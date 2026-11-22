@@ -75,8 +75,11 @@ internal sealed class PlayerDetailsBlur : IDisposable
         }
     }
 
+    private bool disposed;
+
     public void Draw(double amount)
     {
+        if (disposed) return;
         bool blurred = amount > 0;
         // Hide the original on its composition visual: XAML stops rendering a subtree whose Opacity is 0,
         // which would leave the copy empty.
@@ -88,6 +91,7 @@ internal sealed class PlayerDetailsBlur : IDisposable
 
     private void Resize(object sender, SizeChangedEventArgs? args)
     {
+        if (disposed) return;
         var size = new Vector2((float)details.ActualWidth + 2 * Padding, (float)details.ActualHeight + 2 * Padding);
         surface.SourceOffset = new(-Padding, -Padding);
         surface.SourceSize = size;
@@ -97,6 +101,8 @@ internal sealed class PlayerDetailsBlur : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         details.SizeChanged -= Resize;
         sprite.Brush = null;
         brush.Dispose();

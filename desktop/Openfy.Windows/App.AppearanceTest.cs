@@ -64,4 +64,42 @@ public partial class App
         await File.WriteAllTextAsync(sessionPath, JsonSerializer.Serialize(PlaybackSnapshot.Empty, Contracts.Json));
         await model.ImportSessionAsync(sessionPath);
     }
+
+    private async Task ThemeSwitchSmokeAsync(Dictionary<string, object> steps)
+    {
+        void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        var originalBg = ((SolidColorBrush)Resources["OpenfyBackground"]).Color;
+        double startPosition = model!.Engine.Position;
+        var oldWindows = new List<WeakReference<MainWindow>>();
+        async Task SwitchTo(string theme, string mode, string expectedHex)
+        {
+            var previous = main!;
+            oldWindows.Add(new(previous));
+            model.Settings.Theme = theme; model.Settings.ThemeMode = mode;
+            Require(await ApplyThemeAsync(true), $"El cambio a {theme}/{mode} falló.");
+            Require(!ReferenceEquals(main, previous), "La ventana principal no se reconstruyó.");
+            var actualBg = ((SolidColorBrush)Resources["OpenfyBackground"]).Color;
+            Require(actualBg == Ui.Brush(expectedHex).Color, $"OpenfyBackground esperaba {expectedHex} y obtuvo {actualBg}.");
+        }
+        async Task Cycle()
+        {
+            await SwitchTo(Themes.ClassicId, Themes.SystemMode, ThemePalette.Classic.Bg);
+            await SwitchTo("lilac-glass", "dark", Themes.Get("lilac-glass", "dark").Bg);
+            await SwitchTo("lilac-glass", "light", Themes.Get("lilac-glass", "light").Bg);
+            await SwitchTo(Themes.ClassicId, Themes.SystemMode, ThemePalette.Classic.Bg);
+        }
+        for (int i = 0; i < 2; i++) await Cycle();
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(300);
+        using var process = System.Diagnostics.Process.GetCurrentProcess(); process.Refresh();
+        long beforeBytes = process.PrivateMemorySize64; int beforeHandles = process.HandleCount, beforeThreads = process.Threads.Count;
+        for (int i = 0; i < 4; i++) await Cycle();
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(300); process.Refresh();
+        Require(((SolidColorBrush)Resources["OpenfyBackground"]).Color == originalBg, "Clásico no restauró el color original.");
+        Require(model.Playing && model.Engine.Position > startPosition, "El cambio de tema interrumpió la reproducción.");
+        int leaked = oldWindows.Count(reference => reference.TryGetTarget(out _));
+        long handleDelta = process.HandleCount - beforeHandles, threadDelta = process.Threads.Count - beforeThreads;
+        double privateDeltaMiB = (process.PrivateMemorySize64 - beforeBytes) / 1048576d;
+        steps["themeSwitch"] = new { cycles = 6, retainedOldWindows = leaked, handleDelta, threadDelta, privateDeltaMiB };
+        Require(leaked <= 1 && handleDelta < 32 && threadDelta < 8 && privateDeltaMiB < 32, $"El cambio de tema acumuló recursos: retained={leaked}, handles={handleDelta}, threads={threadDelta}, MiB={privateDeltaMiB:F1}.");
+    }
 }

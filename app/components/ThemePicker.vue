@@ -3,12 +3,13 @@ import { Check, Clock, Monitor, Moon, Sun } from '@lucide/vue'
 import type { ResolvedMode, ThemeId, ThemeMode } from '../../shared/types/theme'
 import { THEMES, resolveMode, themeTokens } from '../../shared/utils/themes'
 
+const { t } = useI18n()
 const appearance = useAppearanceStore()
-const modes: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Claro', icon: Sun },
-  { value: 'dark', label: 'Oscuro', icon: Moon },
-  { value: 'system', label: 'Sistema', icon: Monitor },
-]
+const modes = computed<{ value: ThemeMode; label: string; icon: typeof Sun }[]>(() => [
+  { value: 'light', label: t('settings.personalization.modes.light'), icon: Sun },
+  { value: 'dark', label: t('settings.personalization.modes.dark'), icon: Moon },
+  { value: 'system', label: t('settings.personalization.modes.system'), icon: Monitor },
+])
 /** Two future themes shown as disabled cards. */
 const placeholders = [0, 1]
 const modeLocked = computed(() => (THEMES.find(theme => theme.id === appearance.theme)?.modes.length ?? 2) < 2)
@@ -37,8 +38,8 @@ function onModeKey(event: KeyboardEvent, index: number) {
   const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number | undefined>)[event.key]
   if (!step || modeLocked.value) return
   event.preventDefault()
-  const next = (index + step + modes.length) % modes.length
-  choose(modes[next]!.value)
+  const next = (index + step + modes.value.length) % modes.value.length
+  choose(modes.value[next]!.value)
   radios[next]?.focus()
 }
 </script>
@@ -55,22 +56,22 @@ function onModeKey(event: KeyboardEvent, index: number) {
           </span>
         </span>
         <span class="theme-card-head">
-          <span class="theme-card-name">{{ theme.name }}</span>
-          <span v-if="theme.modes.length === 1" class="theme-badge">Solo oscuro</span>
+          <span class="theme-card-name">{{ t(`settings.personalization.themes.${theme.id}.name`) }}</span>
+          <span v-if="theme.modes.length === 1" class="theme-badge">{{ t('settings.personalization.darkOnlyBadge') }}</span>
         </span>
-        <span class="theme-card-philosophy">{{ theme.philosophy }}</span>
+        <span class="theme-card-philosophy">{{ t(`settings.personalization.themes.${theme.id}.philosophy`) }}</span>
         <span v-if="appearance.theme === theme.id" class="theme-check" aria-hidden="true"><Check :size="15" :stroke-width="2.6" /></span>
       </button>
-      <div v-for="slot in placeholders" :key="slot" class="theme-card is-soon" role="group" aria-label="Tema en preparación" aria-disabled="true">
+      <div v-for="slot in placeholders" :key="slot" class="theme-card is-soon" role="group" :aria-label="t('settings.personalization.comingSoonAria')" aria-disabled="true">
         <span class="theme-preview theme-preview-soon" aria-hidden="true"><Clock :size="22" :stroke-width="1.8" /></span>
-        <span class="theme-card-head"><span class="theme-card-name">Próximamente</span></span>
-        <span class="theme-card-philosophy">Nuevo tema en preparación</span>
+        <span class="theme-card-head"><span class="theme-card-name">{{ t('settings.personalization.comingSoon') }}</span></span>
+        <span class="theme-card-philosophy">{{ t('settings.personalization.comingSoonPhilosophy') }}</span>
       </div>
     </div>
     <div class="theme-mode">
       <div class="theme-mode-copy">
-        <h3 id="theme-mode-title">Modo</h3>
-        <p id="theme-mode-note">{{ modeLocked ? 'Clásico solo tiene modo oscuro' : 'Elige entre claro, oscuro o seguir la configuración del sistema.' }}</p>
+        <h3 id="theme-mode-title">{{ t('settings.personalization.modeTitle') }}</h3>
+        <p id="theme-mode-note">{{ modeLocked ? t('settings.personalization.modeLockedNote') : t('settings.personalization.modeNote') }}</p>
       </div>
       <div class="theme-segmented" role="radiogroup" aria-labelledby="theme-mode-title" aria-describedby="theme-mode-note" :aria-disabled="modeLocked">
         <button v-for="(mode, index) in modes" :key="mode.value" :ref="element => setRadio(element, index)" type="button" role="radio" :aria-checked="checkedMode === mode.value" :tabindex="checkedMode === mode.value ? 0 : -1" :disabled="modeLocked" @click="choose(mode.value)" @keydown="onModeKey($event, index)">

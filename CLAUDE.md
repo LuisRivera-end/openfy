@@ -115,3 +115,7 @@ Logging must never include signed stream URLs, tokens, query strings or request/
 - `.ps1` files are UTF-8 with BOM and CRLF (`.editorconfig`); Windows PowerShell 5.1 misreads the Spanish strings otherwise.
 - `docs/` holds design direction (`design.md`, `home-design.md`, `native-design-parity.md`: the web CSS is the visual reference for the native app) and dated validation records. Physical-iPhone checks listed there as pending cannot be claimed from emulated WebKit runs.
 - Generated output (`output/`, `.output/`, `.nuxt/`, `**/bin`, `**/obj`) is ignored and safe to regenerate; `output/desktop` installers and the update feed are release artifacts.
+
+## Android emulators
+
+Before using an Android emulator, or reporting that one could not connect, follow `docs/android-emulators.md` (SDK at `D:\SDK`, AVDs `Openfy_API29`, `Medium_Phone_API_37.0`, `Pixel_7_Pro`; launch detached, wait for `sys.boot_completed`, step-by-step diagnosis).

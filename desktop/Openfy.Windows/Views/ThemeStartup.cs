@@ -8,7 +8,7 @@ namespace Openfy.Windows.Views;
 
 /// <summary>
 /// Chooses the palette before any window exists, from the saved Personalización settings, so the splash and
-/// the main window open in the right theme. Changing the theme later is applied on the next start.
+/// the main window open in the right theme, and updates it when switching themes live.
 /// </summary>
 public static class ThemeStartup
 {
@@ -48,4 +48,7 @@ public static class ThemeStartup
         Resolved = Themes.ResolveMode(Theme, Mode, SystemDark());
         ThemePalette.Current = Themes.Get(Theme, Resolved);
     }
+
+    public static bool Changes(string theme, string mode) =>
+        Themes.Changes(Theme, Resolved, theme, mode, SystemDark());
 }

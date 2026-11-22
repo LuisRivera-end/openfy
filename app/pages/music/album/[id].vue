@@ -5,13 +5,14 @@ import { formatTime } from '../../../../shared/utils/media'
 import { songCount } from '../../../../shared/utils/text'
 import { useAlbumPresentation, type AlbumPresentationIdentity } from '../../../composables/useAlbumPresentation'
 
+const { t, tp } = useI18n()
 const route = useRoute()
 const { disconnected } = useMusicConnection()
 const library = useLibraryStore()
 const player = usePlayerStore()
 const downloads = useDownloadsStore()
 const { data: album, status, error, refresh } = await useFetch<YouTubeAlbumDetail>(() => `/api/music/albums/${encodeURIComponent(String(route.params.id))}`, { lazy: true, timeout: 20000, retry: 0 })
-const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || 'No se pudo consultar este álbum.')
+const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || t('catalog.albumLoadError'))
 const artist = computed(() => album.value?.artists.find(item => item.id))
 const cached = computed(() => downloads.collections[`album:${String(route.params.id)}`])
 const visibleAlbum = computed(() => album.value || (cached.value ? { id: cached.value.id, title: cached.value.title,
@@ -43,7 +44,7 @@ const finalDescription = computed(() => {
 
 useStartupContent(() => !!visibleAlbum.value || disconnected.value || status.value === 'success' || status.value === 'error')
 watch(disconnected, value => { if (!value && (!album.value || error.value)) void refresh() })
-useHead({ title: () => album.value ? `${album.value.title} · Openfy` : 'Álbum · Openfy' })
+useHead({ title: () => album.value ? `${album.value.title} · Openfy` : `${t('common.album')} · Openfy` })
 </script>
 
 <template>
@@ -58,9 +59,9 @@ useHead({ title: () => album.value ? `${album.value.title} · Openfy` : 'Álbum 
     }"
   >
     <DetailBar :title="visibleAlbum?.title" :fallback="artist?.id ? `/music/artist/${artist.id}` : '/search'" :labels="artist?.id ? { [`/music/artist/${artist.id}`]: artist.name } : {}" :tint="tint.background" />
-    <div v-if="!visibleAlbum && disconnected" class="empty-state" role="status"><OIcon name="offline" :size="44" /><h1>Conecta para abrir este álbum.</h1><p>Necesitas conexión con tu PC e Internet.</p><button class="button subtle" @click="library.refresh">Reintentar conexión</button></div>
-    <div v-else-if="!visibleAlbum && (status === 'pending' || status === 'idle')" class="empty-state" role="status"><OIcon name="loading" class="spin" :size="36" /><p>Cargando álbum…</p></div>
-    <div v-else-if="!visibleAlbum" class="empty-state" role="status"><h1>Álbum no disponible.</h1><p>{{ loadError }}</p><button class="button primary" @click="refresh()">Reintentar álbum</button></div>
+    <div v-if="!visibleAlbum && disconnected" class="empty-state" role="status"><OIcon name="offline" :size="44" /><h1>{{ t('catalog.albumConnectTitle') }}</h1><p>{{ t('catalog.needPcAndInternet') }}</p><button class="button subtle" @click="library.refresh">{{ t('search.retryConnection') }}</button></div>
+    <div v-else-if="!visibleAlbum && (status === 'pending' || status === 'idle')" class="empty-state" role="status"><OIcon name="loading" class="spin" :size="36" /><p>{{ t('catalog.loadingAlbum') }}</p></div>
+    <div v-else-if="!visibleAlbum" class="empty-state" role="status"><h1>{{ t('collection.albumUnavailable') }}.</h1><p>{{ loadError }}</p><button class="button primary" @click="refresh()">{{ t('catalog.retryAlbum') }}</button></div>
     <template v-else>
       <header class="collection-header catalog-album-hero">
         <AlbumCover :src="visibleAlbum.artwork" :title="visibleAlbum.title">
@@ -74,8 +75,8 @@ useHead({ title: () => album.value ? `${album.value.title} · Openfy` : 'Álbum 
         </div>
       </header>
       <div class="collection-heading-actions album-heading-actions">
-        <button class="button primary" aria-label="Reproducir álbum" :disabled="!visibleAlbum.songs.length" @click="player.playYouTube(visibleAlbum.songs, 0, listeningContext)">
-          <OIcon name="play" :size="19" /><span class="button-label">Reproducir</span>
+        <button class="button primary" :aria-label="t('catalog.playAlbum')" :disabled="!visibleAlbum.songs.length" @click="player.playYouTube(visibleAlbum.songs, 0, listeningContext)">
+          <OIcon name="play" :size="19" /><span class="button-label">{{ t('collection.play') }}</span>
         </button>
         <DownloadCollectionButton kind="album" :id="visibleAlbum.id" :title="visibleAlbum.title" :artwork="visibleAlbum.artwork" :entries="visibleAlbum.songs.map(song => ({ source: 'youtube' as const, song }))" />
       </div>

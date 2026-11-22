@@ -78,7 +78,13 @@ val buildProvider by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/build-android-provider.mjs", layout.buildDirectory.dir("generated/provider-assets/provider").get().asFile.absolutePath)
     inputs.files(fileTree("../provider-js"),fileTree("../third-party"),fileTree("../../server/utils") { include("music-*.ts","youtube-music.ts","youtube-catalog.ts") },file("../../package-lock.json"),file("../../scripts/build-android-provider.mjs"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider) }
+val buildLocales by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/locale-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/generate-locales.mjs", layout.buildDirectory.dir("generated/locale-assets/locales").get().asFile.absolutePath)
+    inputs.files(fileTree("../../shared/locales"), file("../../scripts/generate-locales.mjs"))
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -87,5 +93,6 @@ val testFixtures by tasks.registering(AndroidAssetsTask::class) {
 }
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildProvider) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }

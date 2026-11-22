@@ -1,0 +1,13 @@
+<resources>
+    <string name="download_channel_name">Music downloads</string>
+    <string name="spotify_import_channel_name">Spotify import</string>
+    <string name="spotify_import_notification_progress">%1$d of %2$d songs processed</string>
+    <string name="wallpaper_label">Openfy live wallpaper</string>
+    <string name="wallpaper_author">Openfy</string>
+    <string name="wallpaper_description">The artwork of what is playing, with the player lighting. When paused or stopped, a static image remains.</string>
+    <string name="wallpaper_lock_summary">Lock screen: full artwork and animated cover when saved</string>
+    <string name="wallpaper_home_summary">Home screen: dimmed artwork</string>
+    <string name="featured_result_title">Top result</string>
+    <string name="featured_play_description">Play %1$s</string>
+    <string name="artist_play_description">Play popular songs by %1$s</string>
+</resources>

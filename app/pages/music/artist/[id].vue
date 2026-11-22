@@ -5,6 +5,7 @@ import type { YouTubeAlbum, YouTubeArtistProfile, YouTubeSong } from '../../../.
 import { useArtistTheme } from '../../../composables/useArtistTheme'
 import { useArtistMotion } from '../../../composables/useArtistMotion'
 
+const { t } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
 const { disconnected } = useMusicConnection()
@@ -13,23 +14,23 @@ const player = usePlayerStore()
 const biographyOpen = ref(false)
 watch(id, () => { biographyOpen.value = false })
 const { data: artist, status, error, refresh } = await useFetch<YouTubeArtistProfile>(() => `/api/music/artists/${encodeURIComponent(id.value)}`, { lazy: true, timeout: 20000, retry: 0 })
-const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || 'No se pudo consultar este artista.')
+const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || t('catalog.artistLoadError'))
 useStartupContent(() => disconnected.value || status.value === 'success' || status.value === 'error')
 const songs = useMusicCollection<YouTubeSong>(() => `/api/music/artists/${encodeURIComponent(id.value)}/songs`, 'songs')
 const albums = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'albums' })
 const singles = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'singles' })
 const visibleSongs = computed(() => songs.started ? songs.items : artist.value?.topSongs || [])
 const releases = computed(() => [
-  { kind: 'albums' as const, title: 'Álbumes', collection: albums, preview: artist.value?.albums || [] },
-  { kind: 'singles' as const, title: 'Singles y EPs', collection: singles, preview: artist.value?.singles || [] },
+  { kind: 'albums' as const, title: t('search.albums'), collection: albums, preview: artist.value?.albums || [] },
+  { kind: 'singles' as const, title: t('catalog.singlesAndEps'), collection: singles, preview: artist.value?.singles || [] },
 ])
 /** Newest release across both shelves; provider order breaks ties. */
 const latest = computed(() => {
-  const all = [...(artist.value?.albums || []).map(album => ({ album, kind: 'Álbum' })), ...(artist.value?.singles || []).map(album => ({ album, kind: 'Single / EP' }))]
+  const all = [...(artist.value?.albums || []).map(album => ({ album, kind: t('common.album') })), ...(artist.value?.singles || []).map(album => ({ album, kind: t('catalog.singleEp') }))]
   return all.reduce<typeof all[number] | null>((best, item) => !best || (item.album.year || 0) > (best.album.year || 0) ? item : best, null)
 })
 const similar = computed(() => artist.value?.similar || [])
-const listeningContext = computed<ListeningContext | undefined>(() => artist.value ? { kind: 'artist', id: 'youtube:' + id.value, title: artist.value.name, subtitle: 'Artista', artwork: artist.value.artwork } : undefined)
+const listeningContext = computed<ListeningContext | undefined>(() => artist.value ? { kind: 'artist', id: 'youtube:' + id.value, title: artist.value.name, subtitle: t('common.artist'), artwork: artist.value.artwork } : undefined)
 function shuffle() {
   const list = visibleSongs.value
   if (!list.length) return
@@ -37,7 +38,7 @@ function shuffle() {
   player.toggleShuffle()
 }
 watch(disconnected, value => { if (!value && (!artist.value || error.value)) void refresh() })
-useHead({ title: () => artist.value ? `${artist.value.name} · Openfy` : 'Artista · Openfy' })
+useHead({ title: () => artist.value ? `${artist.value.name} · Openfy` : `${t('common.artist')} · Openfy` })
 
 /* Artist identity: theme and header motion video */
 const loadedBanner = ref<string | null>()

@@ -5,7 +5,7 @@ import { recentRoute } from '../../shared/utils/recent'
 import { describePlayback } from '../../shared/utils/playback'
 import { isUnknownSong, knownMusic } from '../../shared/utils/discovery'
 import { storeToRefs } from 'pinia'
-import { songCount } from '../../shared/utils/text'
+const { t, tp } = useI18n()
 const library = useLibraryStore(), player = usePlayerStore(), telemetry = useTelemetryStore()
 const importOpen = useState('importOpen', () => false)
 const home = useHomeStore()
@@ -35,25 +35,25 @@ watch(() => library.collectionMap.size, () => { if (ready.value && !suggestions.
 
 <template>
   <div class="home-page">
-    <h1>Inicio</h1>
-    <HomeShelf v-if="hasMusic || busy || !ready || library.loading" title="Sugerencias para ti" featured>
-      <template #action><button class="home-refresh" :disabled="busy || !library.connected" :aria-label="busy ? 'Buscando…' : 'Actualizar'" @click="loadRecommendations(true)"><OIcon class="home-refresh-icon" :class="{ spin: busy }" :name="busy ? 'loading' : 'refresh'" :size="18" /><span class="home-refresh-label">{{ busy ? 'Buscando…' : 'Actualizar' }}</span></button></template>
+    <h1>{{ t('home.title') }}</h1>
+    <HomeShelf v-if="hasMusic || busy || !ready || library.loading" :title="t('home.suggestionsTitle')" featured>
+      <template #action><button class="home-refresh" :disabled="busy || !library.connected" :aria-label="busy ? t('common.searching') : t('common.refresh')" @click="loadRecommendations(true)"><OIcon class="home-refresh-icon" :class="{ spin: busy }" :name="busy ? 'loading' : 'refresh'" :size="18" /><span class="home-refresh-label">{{ busy ? t('common.searching') : t('common.refresh') }}</span></button></template>
       <HomeSongCard v-for="(item, i) in suggestions" :key="item.id" :item="item" featured @play="player.playEntries(suggestions.map(song => song.entry), i)" />
       <template v-if="!suggestions.length && (busy || !ready || library.loading)"><div v-for="i in 4" :key="i" class="home-placeholder" aria-hidden="true"><OIcon name="music" :size="36" /></div></template>
-      <div v-else-if="!suggestions.length" class="home-suggestion-empty"><OIcon name="headphones" :size="30" /><p>{{ error || recommendations?.error || 'Descubre tu próxima canción a partir de lo que escuchas y guardas.' }}</p><NuxtLink class="home-search-link" to="/search">Buscar música</NuxtLink></div>
+      <div v-else-if="!suggestions.length" class="home-suggestion-empty"><OIcon name="headphones" :size="30" /><p>{{ error || recommendations?.error || t('home.suggestionsEmpty') }}</p><NuxtLink class="home-search-link" to="/search">{{ t('home.searchMusic') }}</NuxtLink></div>
     </HomeShelf>
     <p v-if="suggestions.length && (error || recommendations?.error)" class="home-status" role="status">{{ error || recommendations?.error }}</p>
-    <div v-if="ready && !library.loading && !hasMusic && !busy" class="home-welcome"><OIcon name="headphones" :size="36" /><h2>¿Qué quieres escuchar?</h2><p>Busca una canción o añade música de tu PC.</p><div><NuxtLink class="button primary" to="/search">Buscar música</NuxtLink><button class="button subtle" :disabled="!library.connected" @click="importOpen = true">Importar música</button></div></div>
-    <HomeShelf v-if="releases.length" :title="`Lanzamientos de ${releaseYear}`"><NuxtLink v-for="release in releases" :key="release.id" data-home-card :to="`/music/album/${encodeURIComponent(release.id)}`" class="home-collection"><AlbumCover :src="release.artwork" :title="release.title" /><strong :title="release.title">{{ release.title }}</strong><span>{{ release.artists.map(artist => artist.name).join(', ') }}</span><span>{{ release.year }}</span></NuxtLink></HomeShelf>
-    <HomeShelf v-if="recent.items.length" title="Escuchado recientemente">
+    <div v-if="ready && !library.loading && !hasMusic && !busy" class="home-welcome"><OIcon name="headphones" :size="36" /><h2>{{ t('home.welcomeTitle') }}</h2><p>{{ t('home.welcomeSubtitle') }}</p><div><NuxtLink class="button primary" to="/search">{{ t('home.searchMusic') }}</NuxtLink><button class="button subtle" :disabled="!library.connected" @click="importOpen = true">{{ t('home.importMusic') }}</button></div></div>
+    <HomeShelf v-if="releases.length" :title="t('home.releasesOfYear', { year: releaseYear })"><NuxtLink v-for="release in releases" :key="release.id" data-home-card :to="`/music/album/${encodeURIComponent(release.id)}`" class="home-collection"><AlbumCover :src="release.artwork" :title="release.title" /><strong :title="release.title">{{ release.title }}</strong><span>{{ release.artists.map(artist => artist.name).join(', ') }}</span><span>{{ release.year }}</span></NuxtLink></HomeShelf>
+    <HomeShelf v-if="recent.items.length" :title="t('home.recentlyPlayed')">
       <template v-for="card in recent.items" :key="card.key">
         <HomeSongCard v-if="card.kind === 'song' && card.item" :item="card.item" :context="{ kind: 'song' }" @play="playRecent(card)" />
         <NuxtLink v-else-if="recentRoute(card)" data-home-card :to="recentRoute(card)!" class="home-collection"><AlbumCover :src="card.artwork" :title="card.title" :favorite="card.kind === 'favorites'" /><strong :title="card.title">{{ card.title }}</strong><span>{{ card.subtitle }}</span></NuxtLink>
       </template>
     </HomeShelf>
-    <HomeShelf v-if="favorites.length || playlists.length" title="Tus favoritas y playlists">
-      <NuxtLink v-if="favorites.length" data-home-card to="/favorites" class="home-collection"><AlbumCover favorite /><strong>Tus favoritas</strong><span>{{ songCount(favorites.length) }}</span></NuxtLink>
-      <NuxtLink v-for="list in playlists" :key="list.id" data-home-card :to="`/playlist/${encodeURIComponent(list.id)}`" class="home-collection"><AlbumCover :src="playlistCover(list.trackIds)" :title="list.name" /><strong :title="list.name">{{ list.name }}</strong><span>Playlist</span></NuxtLink>
+    <HomeShelf v-if="favorites.length || playlists.length" :title="t('home.favoritesAndPlaylists')">
+      <NuxtLink v-if="favorites.length" data-home-card to="/favorites" class="home-collection"><AlbumCover favorite /><strong>{{ t('nav.favorites') }}</strong><span>{{ tp('counts.song', favorites.length) }}</span></NuxtLink>
+      <NuxtLink v-for="list in playlists" :key="list.id" data-home-card :to="`/playlist/${encodeURIComponent(list.id)}`" class="home-collection"><AlbumCover :src="playlistCover(list.trackIds)" :title="list.name" /><strong :title="list.name">{{ list.name }}</strong><span>{{ t('common.playlist') }}</span></NuxtLink>
     </HomeShelf>
   </div>
 </template>

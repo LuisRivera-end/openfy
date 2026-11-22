@@ -28,8 +28,9 @@ internal val Motion=booleanPreferencesKey("motionArt")
 
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
     effects: Boolean,motion: Boolean,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
-    dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?) {
+    language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?) {
     val context=LocalContext.current
+    val strings=LocalStrings.current
     var address by rememberSaveable { mutableStateOf(origin) }
     var code by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -45,31 +46,31 @@ internal val Motion=booleanPreferencesKey("motionArt")
         Surface(Modifier.fillMaxSize(),color=colors.bg) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac) 8.dp else 0.dp)) {
-                    if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,"Volver",dismiss)
-                    else if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,"Volver",colors,translucent,dismiss)
-                    else ActionIcon(Icons.Default.ArrowBack,"Volver",action=dismiss)
-                    Text("Ajustes",style=typography.headlineMedium)
+                    if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),dismiss)
+                    else if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,strings.t("common.back"),colors,translucent,dismiss)
+                    else ActionIcon(Icons.Default.ArrowBack,strings.t("common.back"),action=dismiss)
+                    Text(strings.t("settings.title"),style=typography.headlineMedium)
                 }
                 Text("Openfy ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",color=colors.textMuted,style=typography.bodyMedium)
-                SectionTitle("Actualizaciones de GitHub")
+                SectionTitle(strings.t("settings.updates.githubTitle"))
                 SettingsSectionCard(colors) {
                     Text(update.message,color=colors.textMuted,style=typography.bodyMedium)
                     update.progress?.let { LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth()); Text("$it %",color=colors.textMuted,style=typography.bodySmall) }
-                    SettingsSecondaryButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text("Buscar actualizaciones") }
+                    SettingsSecondaryButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text(strings.t("settings.updates.check")) }
                     if(update.release!=null) {
-                        if(update.ready) Button(onClick={ vm.run { vm.app.updates.install(context) } },enabled=!update.busy) { Text("Instalar actualización") }
-                        else Button(onClick={ vm.run { vm.app.updates.download() } },enabled=!update.busy) { Text("Descargar APK") }
-                        Text("Android pedirá confirmar la instalación. Se conservan tu biblioteca y descargas.",color=colors.textMuted,style=typography.bodySmall)
+                        if(update.ready) Button(onClick={ vm.run { vm.app.updates.install(context) } },enabled=!update.busy) { Text(strings.t("settings.updates.installUpdate")) }
+                        else Button(onClick={ vm.run { vm.app.updates.download() } },enabled=!update.busy) { Text(strings.t("settings.updates.downloadApk")) }
+                        Text(strings.t("settings.updates.androidConfirmHint"),color=colors.textMuted,style=typography.bodySmall)
                     }
                 }
-                SectionTitle("Tu música")
+                SectionTitle(strings.t("android.settings.yourMusic"))
                 SettingsSectionCard(colors) {
-                    Text("El teléfono mantiene su biblioteca, descargas e historial.",color=colors.textMuted,style=typography.bodyMedium)
-                    SettingsSecondaryButton(onClick=importFiles) { Text("Importar archivos") }
-                    SettingsSecondaryButton(onClick=importFolder) { Text("Importar carpeta") }
-                    SettingsSecondaryButton(onClick={ spotify=true }) { Text("Importar desde Spotify") }
+                    Text(strings.t("android.settings.yourMusicDesc"),color=colors.textMuted,style=typography.bodyMedium)
+                    SettingsSecondaryButton(onClick=importFiles) { Text(strings.t("android.settings.importFiles")) }
+                    SettingsSecondaryButton(onClick=importFolder) { Text(strings.t("android.settings.importFolder")) }
+                    SettingsSecondaryButton(onClick={ spotify=true }) { Text(strings.t("android.settings.importSpotify")) }
                 }
-                SectionTitle("Personalización")
+                SectionTitle(strings.t("settings.personalization.title"))
                 ThemePicker(
                     theme=theme,
                     mode=themeMode,
@@ -79,26 +80,45 @@ internal val Motion=booleanPreferencesKey("motionArt")
                     onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } },
                     onDynamicChange={ checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref]=checked } } }
                 )
-                SectionTitle("Apariencia")
+                SettingsSectionCard(colors) {
+                    Text(strings.t("locale.title"), style=typography.titleSmall)
+                    Text(strings.t("locale.description"), color=colors.textMuted, style=typography.bodySmall)
+                    val localeChoices = listOf(
+                        LocaleSystem to strings.t("locale.system"),
+                        LocaleEsMx to strings.t("locale.esMX"),
+                        LocaleEnUs to strings.t("locale.enUS")
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        localeChoices.forEach { (code, label) ->
+                            FilterChip(
+                                selected = language == code,
+                                onClick = { vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } } },
+                                label = { Text(label, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                SectionTitle(strings.t("settings.playbackAndAppearance.title"))
                 SettingsSectionCard(colors) {
                     val setEffects: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Effects]=checked } } }
                     val setMotion: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Motion]=checked } } }
-                    SettingSwitch("Movimiento ambiental", effects, setEffects)
-                    SettingSwitch("Portadas animadas con Wi-Fi", motion, setMotion)
+                    SettingSwitch(strings.t("settings.playbackAndAppearance.ambientMotion"), effects, setEffects)
+                    SettingSwitch(strings.t("settings.playbackAndAppearance.motionArt"), motion, setMotion)
                 }
                 LiveWallpaperSettings(vm,effects)
-                SectionTitle("Vincular con Windows")
+                SectionTitle(strings.t("android.settings.syncWithPc"))
                 SettingsSectionCard(colors) {
                     Text("Comparte favoritos y playlists de YouTube. Abre Ajustes → Android en el PC para obtener un código.",color=colors.textMuted,style=typography.bodyMedium)
                     Text(status,color=colors.accent,style=typography.bodyMedium)
                     if(linked) {
                         Text(origin,color=colors.textMuted,style=typography.bodyMedium)
-                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } },enabled=!busy) { Text("Sincronizar ahora") }
-                        TextButton(onClick={ vm.app.sync.unlink() }) { Text("Desvincular este teléfono") }
+                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } },enabled=!busy) { Text(strings.t("common.refresh")) }
+                        TextButton(onClick={ vm.app.sync.unlink() }) { Text(strings.t("android.settings.syncUnlink")) }
                     } else {
-                        OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text("https://tu-pc.tu-red.ts.net") },singleLine=true)
-                        OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text("Código de Windows") },singleLine=true)
-                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } },enabled=!busy && address.isNotBlank() && code.isNotBlank()) { Text(if(busy) "Vinculando…" else "Vincular") }
+                        OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncAddress")) },singleLine=true)
+                        OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncCode")) },singleLine=true)
+                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } },enabled=!busy && address.isNotBlank() && code.isNotBlank()) { Text(if(busy) strings.t("common.loading") else strings.t("android.settings.syncConnect")) }
                     }
                 }
                 notice?.let { Text(it,color=colors.textMuted,style=typography.bodyMedium) }

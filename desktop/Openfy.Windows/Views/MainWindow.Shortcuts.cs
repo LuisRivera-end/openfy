@@ -9,13 +9,14 @@ namespace Openfy.Windows.Views;
 /// <summary>Keyboard shortcuts, the mouse side buttons and the Back/Forward history of the main window.</summary>
 public sealed partial class MainWindow
 {
-    private readonly NavigationHistory history = new();
+    private NavigationHistory history = new();
     /// <summary>Set by the player bar: the same toggles as its Letras and Cola buttons.</summary>
     private Action? toggleLyricsPanel, toggleQueuePanel;
 
     private void AttachShortcuts()
     {
-        model.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(model.Page)) history.Visit(model.Route); };
+        System.ComponentModel.PropertyChangedEventHandler pageChanged = (_, args) => { if (args.PropertyName == nameof(model.Page)) history.Visit(model.Route); };
+        Subscribe(() => model.PropertyChanged += pageChanged, () => model.PropertyChanged -= pageChanged);
         history.Visit(model.Route);
         // Preview (tunnelling) so lists and sliders do not swallow the modified arrows before the window sees them.
         root.PreviewKeyDown += (_, args) => {

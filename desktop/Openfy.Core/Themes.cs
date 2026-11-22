@@ -41,6 +41,10 @@ public static class Themes
         return modes.Contains(wanted) ? wanted : modes[0];
     }
 
+    /// <summary>True when the theme or the mode actually shown would change (Clásico or a matching "Sistema" never rebuild).</summary>
+    public static bool Changes(string fromTheme, string fromResolved, string toTheme, string toMode, bool systemDark) =>
+        fromTheme != (IsKnown(toTheme) ? toTheme : ClassicId) || fromResolved != ResolveMode(toTheme, toMode, systemDark);
+
     /// <summary>The palette to use; Clásico is the compiled <see cref="ThemePalette.Classic"/>, pinned to its JSON by tests.</summary>
     public static ThemePalette Get(string id, string resolvedMode) =>
         id != ClassicId && IsKnown(id) ? FromJson(id, resolvedMode) : ThemePalette.Classic;

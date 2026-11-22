@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Openfy.Core;
@@ -97,6 +97,14 @@ public sealed class DesktopSettings
     {
         get => themeMode;
         set => themeMode = value is "light" or "dark" ? value : Themes.SystemMode;
+    }
+    private string language = Locales.SystemPreference;
+    /// <summary>"system", "es-MX" or "en-US"; anything else means "system".</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Language
+    {
+        get => language;
+        set => language = Locales.IsKnownPreference(value) ? value : Locales.SystemPreference;
     }
     public Dictionary<string, WindowPlacement> Windows { get; set; } = [];
     public Dictionary<string, LibraryFilters> LibraryFilters { get; set; } = [];

@@ -3,24 +3,25 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
     private static readonly string[] ThemeModes = ["light", "dark", "system"];
-    private static readonly string[] ThemeModeLabels = ["Claro", "Oscuro", "Sistema"];
 
-    /// <summary>Ajustes → Personalización: theme cards and the light/dark/system mode, applied on the next start.</summary>
+    /// <summary>Ajustes → Personalización: theme cards and the light/dark/system mode, applied immediately.</summary>
     private void PersonalizationSettings()
     {
-        var section = SettingsSection("Personalización");
-        section.Children.Add(Ui.Muted("Elige el aspecto de Openfy en este equipo.", 12));
+        var themeModeLabels = new[] { I18n.T("settings.personalization.modes.light"), I18n.T("settings.personalization.modes.dark"), I18n.T("settings.personalization.modes.system") };
+        var section = personalizationSection = SettingsSection(I18n.T("settings.personalization.title"));
+        section.Children.Add(Ui.Muted(I18n.T("settings.personalization.subtitle"), 12));
         var cards = new Grid { ColumnSpacing = 14, RowSpacing = 14, Margin = new(0, 16, 0, 8) };
-        var mode = new RadioButtons { MaxColumns = 3, ItemsSource = ThemeModeLabels, SelectedIndex = Array.IndexOf(ThemeModes, model.Settings.ThemeMode) };
-        AutomationProperties.SetName(mode, "Modo");
+        var mode = new RadioButtons { MaxColumns = 3, ItemsSource = themeModeLabels, SelectedIndex = Array.IndexOf(ThemeModes, model.Settings.ThemeMode) };
+        AutomationProperties.SetName(mode, I18n.T("settings.personalization.modeTitle"));
         var modeNote = Ui.Muted("", 12);
-        var restart = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Informational, Title = "Reinicia Openfy para aplicar el tema", Margin = new(0, 12, 0, 0) };
+        var restart = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Informational, Title = "No se pudo aplicar el tema", Margin = new(0, 12, 0, 0) };
         Button? restartButton = null;
         restartButton = Ui.Button("Reiniciar ahora", async () => {
             restartButton!.IsEnabled = false;
@@ -29,21 +30,41 @@ public sealed partial class MainWindow
             restart.Message = "No se pudo reiniciar. Cierra Openfy desde la bandeja y vuelve a abrirlo.";
         });
         restart.ActionButton = restartButton;
-        bool updating = false;
+        bool updating = false, switching = false;
+
+        void SetControlsEnabled(bool enabled)
+        {
+            bool single = Themes.Modes(model.Settings.Theme).Count == 1;
+            mode.IsEnabled = enabled && !single;
+            for (int i = 0; i < cards.Children.Count; i++)
+                if (cards.Children[i] is Button card) card.IsEnabled = enabled;
+        }
 
         void Refresh()
         {
             bool single = Themes.Modes(model.Settings.Theme).Count == 1;
-            mode.IsEnabled = !single;
+            mode.IsEnabled = !switching && !single;
             // A single-mode theme shows the mode it really uses, not the stored preference.
             updating = true; mode.SelectedIndex = single ? Array.IndexOf(ThemeModes, Themes.Modes(model.Settings.Theme)[0]) : Array.IndexOf(ThemeModes, model.Settings.ThemeMode); updating = false;
-            modeNote.Text = single ? $"{Themes.Name(model.Settings.Theme)} solo tiene modo oscuro." : "Sistema sigue el modo claro u oscuro de Windows.";
-            // Compare what would actually be shown, so Clásico or a matching "Sistema" never asks for a restart.
-            string resolved = Themes.ResolveMode(model.Settings.Theme, model.Settings.ThemeMode, ThemeStartup.SystemDark());
-            restart.IsOpen = model.Settings.Theme != ThemeStartup.Theme || resolved != ThemeStartup.Resolved;
+            modeNote.Text = single ? I18n.T("settings.personalization.modeLockedNote") : I18n.T("settings.personalization.modeNote");
             for (int i = 0; i < cards.Children.Count; i++) if (cards.Children[i] is Button card && card.Tag is string id) PaintThemeCard(card, id == model.Settings.Theme);
         }
-        void Choose(string id) { model.Settings.Theme = id; Refresh(); _ = model.RunAsync(model.PersistAsync); }
+
+        async Task ApplyChoiceAsync()
+        {
+            Refresh();
+            await model.PersistAsync();
+            if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode)) { restart.IsOpen = false; return; }
+            switching = true; SetControlsEnabled(false);
+            bool applied = false;
+            try { applied = await ((App)Application.Current).ApplyThemeAsync(fromPersonalization: true); }
+            finally { switching = false; }
+            if (applied) return;
+            SetControlsEnabled(true);
+            restart.IsOpen = true;
+        }
+
+        void Choose(string id) { if (switching) return; model.Settings.Theme = id; _ = model.RunAsync(ApplyChoiceAsync); }
 
         var items = Themes.Ids.Select(id => (FrameworkElement)ThemeCard(id, () => Choose(id))).Concat([ComingSoonCard(), ComingSoonCard()]).ToArray();
         for (int i = 0; i < items.Length; i++) cards.Children.Add(items[i]);
@@ -61,8 +82,9 @@ public sealed partial class MainWindow
         section.Children.Add(cards);
 
         SelectionChangedEventHandler modeChanged = (_, _) => {
-            if (updating || mode.SelectedIndex < 0 || !mode.IsEnabled) return;
-            model.Settings.ThemeMode = ThemeModes[mode.SelectedIndex]; Refresh(); _ = model.RunAsync(model.PersistAsync);
+            if (updating || switching || mode.SelectedIndex < 0 || !mode.IsEnabled) return;
+            model.Settings.ThemeMode = ThemeModes[mode.SelectedIndex];
+            _ = model.RunAsync(ApplyChoiceAsync);
         };
         mode.SelectionChanged += modeChanged; Ui.OnRelease(mode, () => mode.SelectionChanged -= modeChanged);
         var modeBlock = new StackPanel { Spacing = 6 }; modeBlock.Children.Add(mode); modeBlock.Children.Add(modeNote);

@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -39,7 +39,10 @@ public sealed partial class MainWindow
         updateNotice.Children.Add(status);
         updateNotice.Children.Add(Ui.Row(Ui.Button("Actualizar y reiniciar", async () => await updates.ApplyAsync(true)), Ui.Button("Posponer", async () => await updates.PostponeAsync())));
         AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        updates.Changed += () => { status.Text = updates.Status; updateNotice.Visibility = updates.Available == null ? Visibility.Collapsed : Visibility.Visible; };
+        Action changed = () => { status.Text = updates.Status; updateNotice.Visibility = updates.Available == null ? Visibility.Collapsed : Visibility.Visible; };
+        updates.Changed += changed;
+        Subscribe(() => { }, () => updates.Changed -= changed);
+        changed();
         root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => updates.Interacted()), true);
         root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => updates.Interacted()), true);
         updates.Editing = () => root.XamlRoot != null && VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Count > 0;
@@ -54,6 +57,7 @@ public sealed partial class MainWindow
         AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         SystemBackdrop = new MicaBackdrop(); WindowsIntegration.ResizeDefault(this, 1320, 880);
         root = new Grid { RequestedTheme = ThemeStartup.ElementTheme, Background = frameBackground };
+        ThemeResources.Scope(root.Resources, ThemePalette.Current);
         var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
         playerGlass = new(compositor, 30, .64f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         sidePanelGlass = new(compositor, 40, .58f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
@@ -73,18 +77,18 @@ public sealed partial class MainWindow
         var clearSearch = clearSearchButton = Ui.IconButton("close", "Limpiar búsqueda", () => { search.Text = ""; search.Focus(FocusState.Programmatic); }); clearSearch.HorizontalAlignment = HorizontalAlignment.Right; clearSearch.Visibility = Visibility.Collapsed; shortcut.Children.Add(clearSearch);
         search.TextChanged += (_, _) => clearSearch.Visibility = search.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         topbarShortcut = shortcut;
-        topbarBack = Ui.IconButton("back", "Volver", ReturnToSearch, 44);
+        topbarBack = Ui.IconButton("back", I18n.T("common.back"), ReturnToSearch, 44);
         topbarBack.CornerRadius = new(22);
         topbarBack.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetName(topbarBack, "Volver a buscar");
-        ToolTipService.SetToolTip(topbarBack, "Volver");
+        AutomationProperties.SetName(topbarBack, I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
+        ToolTipService.SetToolTip(topbarBack, I18n.T("common.back"));
         var searchGroup = Ui.Row(topbarBack, shortcut);
         searchGroup.Spacing = 10;
         searchGroup.VerticalAlignment = VerticalAlignment.Center;
         searchGroup.HorizontalAlignment = HorizontalAlignment.Left;
         topbar.Children.Add(searchGroup);
-        var import = Ui.AsyncButton("Importar música", model, ShowImportAsync); import.Content = Ui.Row(Ui.Icon("plus", 18), Ui.Text("Importar música", 11, true)); import.MinHeight = 38; import.Height = 38; import.Padding = new(14, 0, 14, 0);
-        var avatar = Ui.Button("Ajustes", () => _ = model.RunAsync(SettingsAsync), "Abrir ajustes"); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush(Ui.P.AvatarFill); avatar.Foreground = Ui.Brush(Ui.P.AvatarInk); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, "Ajustes");
+        var import = Ui.AsyncButton(I18n.T("home.importMusic"), model, ShowImportAsync); import.Content = Ui.Row(Ui.Icon("plus", 18), Ui.Text(I18n.T("home.importMusic"), 11, true)); import.MinHeight = 38; import.Height = 38; import.Padding = new(14, 0, 14, 0);
+        var avatar = Ui.Button(I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync), I18n.T("nav.openSettings")); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush(Ui.P.AvatarFill); avatar.Foreground = Ui.Brush(Ui.P.AvatarInk); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, I18n.T("nav.settings"));
         StyleTopBar(search, import, avatar, topbarBack);
         Ui.Tint(searchIcon, frameWhite);
         Ui.Tint((FrameworkElement)clearSearch.Content, frameWhite);
@@ -160,18 +164,38 @@ public sealed partial class MainWindow
         root.KeyDown += (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); } };
         AttachShortcuts();
         Content = root; Appearance.Attach(root);
+        Closed += (_, _) => {
+            foreach (var remove in detach) remove();
+            detach.Clear();
+            Ui.ReleaseTree(root);
+        };
         model.YieldForNavigationAsync = YieldForCatalogPaintAsync; model.CanReuseLocalView = CanReuseLocalCatalog;
-        model.ContentChanged += () => DispatcherQueue.TryEnqueue(() => {
+        detach.Add(() => {
+            if (ReferenceEquals(model.YieldForNavigationAsync.Target, this)) model.YieldForNavigationAsync = static async () => await Task.Yield();
+            if (ReferenceEquals(model.CanReuseLocalView.Target, this)) model.CanReuseLocalView = static _ => false;
+        });
+        Action applyContentAppearance = () => DispatcherQueue.TryEnqueue(() => {
             Appearance.Apply(catalog); Appearance.Apply(catalogTail);
             Appearance.Apply(artistPopularHeading); Appearance.Apply(artistLatestRelease);
         });
-        model.SearchLeaving += () => { if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset; };
-        model.ContentChanged += BuildCatalog; model.ArtworkChanged += () => Ui.Cover(cover, model.Cover); model.LyricsChanged += BuildSide;
-        model.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(model.Query) && search.Text != model.Query) { restoringSearch = true; try { search.Text = model.Query; } finally { restoringSearch = false; } } if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource(); if (args.PropertyName == nameof(model.Library)) BuildPlaylists(); if (args.PropertyName == nameof(model.Position)) HighlightLyrics(); if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed; if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible; };
-        model.PropertyChanged += (_, args) => {
+        Action searchLeaving = () => { if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset; };
+        Action artworkChanged = () => Ui.Cover(cover, model.Cover);
+        System.ComponentModel.PropertyChangedEventHandler shellPropertyChanged = (_, args) => {
+            if (args.PropertyName == nameof(model.Query) && search.Text != model.Query) { restoringSearch = true; try { search.Text = model.Query; } finally { restoringSearch = false; } }
+            if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource();
+            if (args.PropertyName == nameof(model.Library)) BuildPlaylists();
+            if (args.PropertyName == nameof(model.Position)) HighlightLyrics();
+            if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
+            if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible;
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
             if (args.PropertyName == nameof(model.Current) && AlbumSurfacePage) ApplyPageTrackStyle();
         };
+        Subscribe(() => model.ContentChanged += applyContentAppearance, () => model.ContentChanged -= applyContentAppearance);
+        Subscribe(() => model.SearchLeaving += searchLeaving, () => model.SearchLeaving -= searchLeaving);
+        Subscribe(() => model.ContentChanged += BuildCatalog, () => model.ContentChanged -= BuildCatalog);
+        Subscribe(() => model.ArtworkChanged += artworkChanged, () => model.ArtworkChanged -= artworkChanged);
+        Subscribe(() => model.LyricsChanged += BuildSide, () => model.LyricsChanged -= BuildSide);
+        Subscribe(() => model.PropertyChanged += shellPropertyChanged, () => model.PropertyChanged -= shellPropertyChanged);
         AppWindow.Closing += (_, args) => { if (!Exiting) { args.Cancel = true; AppWindow.Hide(); } };
         AppWindow.Changed += (_, _) => { if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) model.Settings.Windows["main"] = WindowsIntegration.Placement(this); };
         BuildPlaylists(); BuildCatalog();
@@ -207,7 +231,8 @@ public sealed partial class MainWindow
     }
 
     private static readonly string[] NavigationStateKeys = ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"];
-    private static readonly global::Windows.UI.Color NavigationHover = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08)), NavigationPressed = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x05));
+    private static global::Windows.UI.Color NavigationHover => ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
+    private static global::Windows.UI.Color NavigationPressed => ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x05));
 
     /// <summary>Sidebar buttons register their hover and pressed brushes when created; selection only recolours them.</summary>
     private static StateBrushes RegisterNavigationStates(Button button)
@@ -236,15 +261,15 @@ public sealed partial class MainWindow
         var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[1]).Foreground = frameText; ((TextBlock)brand.Children[2]).Foreground = Ui.Brush(Ui.P.Accent); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
         var nav = new StackPanel { Spacing = 3, Padding = new(12, 0, 12, 22) };
         void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; }
-        Add("home", "home", "Inicio", () => NavigateLocal("home")); Add("library", "library", "Tu biblioteca", () => NavigateLocal("library")); Add("downloads", "download", "Descargas", () => NavigateLocal("downloads")); Add("most-played", "headphones", "Más reproducidas", () => _ = model.RunAsync(model.ShowMostPlayedAsync));
+        Add("home", "home", I18n.T("nav.home"), () => NavigateLocal("home")); Add("library", "library", I18n.T("library.title"), () => NavigateLocal("library")); Add("downloads", "download", I18n.T("nav.downloads"), () => NavigateLocal("downloads")); Add("most-played", "headphones", I18n.T("nav.mostPlayed"), () => _ = model.RunAsync(model.ShowMostPlayedAsync));
         var navBorder = new Border { Child = nav, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) }; Grid.SetRow(navBorder, 1); grid.Children.Add(navBorder);
-        var collection = new StackPanel { Padding = new(12, 15, 12, 15), Spacing = 8 }; var title = new Grid(); title.Children.Add(new TextBlock { Text = "Tu colección", FontSize = 12, Foreground = frameMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }); var plus = Ui.IconButton("plus", "Crear playlist", () => _ = model.RunAsync(CreatePlaylistAsync)); Ui.Tint((FrameworkElement)plus.Content, frameMuted); plus.HorizontalAlignment = HorizontalAlignment.Right; title.Children.Add(plus); collection.Children.Add(title);
-        var favorites = CollectionButton("Tus favoritas", "0 canciones", "heart", () => NavigateLocal("favorites"), true); collection.Children.Add(favorites); navButtons["favorites"] = favorites; collection.Children.Add(playlists);
+        var collection = new StackPanel { Padding = new(12, 15, 12, 15), Spacing = 8 }; var title = new Grid(); title.Children.Add(new TextBlock { Text = I18n.T("nav.yourCollection"), FontSize = 12, Foreground = frameMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }); var plus = Ui.IconButton("plus", I18n.T("collection.createPlaylist"), () => _ = model.RunAsync(CreatePlaylistAsync)); Ui.Tint((FrameworkElement)plus.Content, frameMuted); plus.HorizontalAlignment = HorizontalAlignment.Right; title.Children.Add(plus); collection.Children.Add(title);
+        var favorites = CollectionButton(I18n.T("nav.favorites"), I18n.Tp("counts.song", 0), "heart", () => NavigateLocal("favorites"), true); collection.Children.Add(favorites); navButtons["favorites"] = favorites; collection.Children.Add(playlists);
         var collections = new ScrollViewer { Content = collection, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(collections, 2); grid.Children.Add(collections);
         // Ajustes is a navigation destination like the others: same box, same hover, same selected state.
-        var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", "Ajustes", () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
+        var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
         var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush(Ui.P.StatusOffline), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
-        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? "Conectado a tu PC" : model.Status; dot.Background = Ui.Brush(model.Host.Connected ? Ui.P.Accent : Ui.P.StatusOffline); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
+        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? I18n.T("connection.pcConnected") : model.Status; dot.Background = Ui.Brush(model.Host.Connected ? Ui.P.Accent : Ui.P.StatusOffline); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
         var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
         // Short windows (common at 175-200 % scaling) would collapse the collection row to nothing and clip the footer.
         // Keep room for the collection and let the whole sidebar scroll when the fixed rows do not fit.

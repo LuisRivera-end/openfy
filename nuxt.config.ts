@@ -17,10 +17,24 @@ export default defineNuxtConfig({
     viewTransition: true,
     head: {
       title: 'Openfy · Tu música, contigo',
-      htmlAttrs: { lang: 'es' },
-      // Runs before first paint. Same rules as app/stores/appearance.ts: Clásico has no data attributes, Lila Glass
-      // resolves "system" from matchMedia, and transparency-off follows the glass setting (default + reduced transparency).
-      script: [{ innerHTML: `try { if (localStorage.getItem('openfy-motion') === 'off') document.documentElement.classList.add('reduce-motion') } catch {}
+      htmlAttrs: { lang: 'es-MX' },
+      // Runs before first paint. Same rules as app/stores/appearance.ts and app/stores/locale.ts.
+      script: [{ innerHTML: `try {
+  var prefLocale = localStorage.getItem('openfy-locale');
+  var lang = 'es-MX';
+  if (prefLocale === 'es-MX' || prefLocale === 'en-US') { lang = prefLocale }
+  else {
+    var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']);
+    for (var li = 0; li < langs.length; li++) {
+      var tag = String(langs[li] || '').trim().toLowerCase();
+      if (!tag) continue;
+      if (tag === 'en' || tag.indexOf('en-') === 0 || tag.indexOf('en_') === 0) { lang = 'en-US'; break }
+      if (tag === 'es' || tag.indexOf('es-') === 0 || tag.indexOf('es_') === 0) { lang = 'es-MX'; break }
+    }
+  }
+  document.documentElement.lang = lang;
+} catch {}
+try { if (localStorage.getItem('openfy-motion') === 'off') document.documentElement.classList.add('reduce-motion') } catch {}
 try {
   var root = document.documentElement, theme = 'classic', mode = 'system', transparency = 'default';
   try { var t = localStorage.getItem('openfy-theme'), m = localStorage.getItem('openfy-theme-mode'), x = localStorage.getItem('openfy-transparency'); if (t === 'lilac-glass') theme = t; if (m === 'light' || m === 'dark') mode = m; if (x === 'on' || x === 'off') transparency = x } catch {}

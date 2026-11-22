@@ -38,8 +38,9 @@ Las páginas de álbum y artista teñidas, el reproductor ampliado, Big Picture,
 - La capa de cristal está en `app/assets/themes/lilac-glass.css`, cargada después de `main.css`. Con «Efectos de transparencia» desactivado (`.transparency-off`), o sin `backdrop-filter`, usa superficies sólidas con el mismo borde.
 
 **Windows**
-- El tema se guarda en `settings.json` (`theme`, `themeMode`) y se aplica al reiniciar: Personalización ofrece «Reiniciar ahora».
-- `ThemeResources` recolorea los pinceles de `App.xaml` en su sitio, y `Ui.Themed` protege cada rama que no es Clásico.
+- El tema se guarda en `settings.json` (`theme`, `themeMode`) y se aplica al momento reconstruyendo la ventana principal dentro del mismo proceso (sin cortar la música, la cola ni Node); el modo «Sistema» sigue los cambios de claro u oscuro de Windows con la app abierta. Si el cambio en caliente falla, Personalización ofrece «Reiniciar ahora» como alternativa.
+- Al reconstruir se conservan la página actual (Ajustes vuelve a Personalización), el desplazamiento, los paneles de Cola y Letras, el texto de búsqueda y el historial Atrás/Adelante.
+- `ThemeResources` recolorea en su sitio los pinceles de `App.xaml` (restaurando una instantánea inicial al volver a Clásico) y aplica las claves por ventana (`ToggleSwitch*`, `SystemAccentColor`) en `root.Resources`; `Ui.Themed` protege cada rama que no es Clásico.
 - Con un tema, el logotipo y la atmósfera siguen al acento, la cápsula y el panel lateral llevan `glassBorder`, y la línea de tiempo, los deslizadores y los interruptores usan el acento.
 - En los temas claros, el panel de cola y letras es sólido.
 - Diferencia conocida: en Lila claro, una página de álbum o artista tiñe todo el marco, porque en Windows el tinte es el propio marco.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatTime } from '../../shared/utils/media'
+const { t } = useI18n()
 const player = usePlayerStore()
 const library = useLibraryStore()
 const lyrics = useLyricsStore()
@@ -119,37 +120,37 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <footer class="player-bar glass" aria-label="Reproductor" v-bind="swipe">
+  <footer class="player-bar glass" :aria-label="t('player.barLabel')" v-bind="swipe">
     <div class="now-playing">
       <!-- The button spans the whole block through a subgrid; the artist sits on top in row 2 so it can link elsewhere. -->
-      <button class="now-playing-open" :disabled="!player.current" aria-label="Abrir reproductor ampliado" @click="player.expanded = true">
+      <button class="now-playing-open" :disabled="!player.current" :aria-label="t('player.openExpanded')" @click="player.expanded = true">
         <AlbumCover :src="player.current?.artwork" :title="player.current?.album" :palette="player.current?.palette" />
-        <strong>{{ player.current?.title || 'Tu música, contigo' }}</strong>
+        <strong>{{ player.current?.title || t('app.tagline') }}</strong>
       </button>
       <TrackArtistLink v-if="player.current" class="now-playing-artist" :entry="entry" :artist="player.current.artist" />
-      <span v-else class="now-playing-artist">Elige una canción para empezar</span>
+      <span v-else class="now-playing-artist">{{ t('player.chooseSongToStart') }}</span>
     </div>
     <div class="player-center">
       <div class="transport">
-        <button class="icon-button desktop-control toggle" :class="{ active: player.shuffle }" aria-label="Reproducción aleatoria" :aria-pressed="player.shuffle" :disabled="!player.current" @click="player.toggleShuffle"><OIcon name="shuffle" :size="18" /></button>
-        <button class="icon-button desktop-control" aria-label="Canción anterior" :disabled="!player.current" @click="player.advance(-1)"><OIcon name="previous" /></button>
-        <button class="play-button" :aria-label="player.playing ? 'Pausar' : 'Reproducir'" :disabled="!player.current" @click="player.toggle"><OIcon :name="player.buffering ? 'loading' : player.playing ? 'pause' : 'play'" :class="{ spin: player.buffering }" :size="21" /></button>
-        <button class="icon-button" aria-label="Siguiente canción" :disabled="!player.current" @click="player.advance(1)"><OIcon name="next" /></button>
-        <button class="icon-button desktop-control toggle" :class="{ active: player.repeat !== 'off' }" :aria-label="`Repetición: ${player.repeat === 'off' ? 'desactivada' : player.repeat === 'all' ? 'toda la cola' : 'una canción'}`" :disabled="!player.current" @click="player.cycleRepeat"><OIcon :name="player.repeat === 'one' ? 'repeatOne' : 'repeat'" :size="18" /></button>
+        <button class="icon-button desktop-control toggle" :class="{ active: player.shuffle }" :aria-label="t('player.shuffle')" :aria-pressed="player.shuffle" :disabled="!player.current" @click="player.toggleShuffle"><OIcon name="shuffle" :size="18" /></button>
+        <button class="icon-button desktop-control" :aria-label="t('player.previous')" :disabled="!player.current" @click="player.advance(-1)"><OIcon name="previous" /></button>
+        <button class="play-button" :aria-label="player.playing ? t('player.pause') : t('player.play')" :disabled="!player.current" @click="player.toggle"><OIcon :name="player.buffering ? 'loading' : player.playing ? 'pause' : 'play'" :class="{ spin: player.buffering }" :size="21" /></button>
+        <button class="icon-button" :aria-label="t('player.next')" :disabled="!player.current" @click="player.advance(1)"><OIcon name="next" /></button>
+        <button class="icon-button desktop-control toggle" :class="{ active: player.repeat !== 'off' }" :aria-label="t('player.repeatStatus', { mode: player.repeat === 'off' ? t('player.repeatModeOff') : player.repeat === 'all' ? t('player.repeatModeAll') : t('player.repeatModeOne') })" :disabled="!player.current" @click="player.cycleRepeat"><OIcon :name="player.repeat === 'one' ? 'repeatOne' : 'repeat'" :size="18" /></button>
       </div>
       <!-- On the desktop pill the times and the thick track only appear while the pointer is near the line (page-chrome.css). -->
-      <div class="seek-row" :style="{ '--progress': progress }"><span class="seek-elapsed" aria-hidden="true">{{ formatTime(player.position) }}</span><input aria-label="Posición de reproducción" :aria-valuetext="`${formatTime(player.position)} de ${formatTime(player.duration)}`" type="range" min="0" :max="Number.isFinite(player.duration) ? player.duration : 0" :value="player.position" step="0.1" :disabled="!player.current" @input="player.seek(Number(($event.target as HTMLInputElement).value))"><span class="seek-total" aria-hidden="true">{{ formatTime(player.duration) }}</span><span class="seek-remaining" aria-hidden="true">−{{ formatTime(Math.max(0, (Number.isFinite(player.duration) ? player.duration : 0) - player.position)) }}</span></div>
+      <div class="seek-row" :style="{ '--progress': progress }"><span class="seek-elapsed" aria-hidden="true">{{ formatTime(player.position) }}</span><input :aria-label="t('player.seekLabel')" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" type="range" min="0" :max="Number.isFinite(player.duration) ? player.duration : 0" :value="player.position" step="0.1" :disabled="!player.current" @input="player.seek(Number(($event.target as HTMLInputElement).value))"><span class="seek-total" aria-hidden="true">{{ formatTime(player.duration) }}</span><span class="seek-remaining" aria-hidden="true">−{{ formatTime(Math.max(0, (Number.isFinite(player.duration) ? player.duration : 0) - player.position)) }}</span></div>
     </div>
     <div class="player-tools">
-      <button class="icon-button" :class="{ active: lyrics.panelOpen }" aria-label="Mostrar letras" :aria-pressed="lyrics.panelOpen" :disabled="!player.current" @click="lyrics.panelOpen = !lyrics.panelOpen"><OIcon name="lyrics" /></button>
-      <button class="icon-button" :class="{ active: player.queueOpen }" aria-label="Mostrar cola" :aria-pressed="player.queueOpen" @click="player.queueOpen = !player.queueOpen"><OIcon name="queue" /></button>
+      <button class="icon-button" :class="{ active: lyrics.panelOpen }" :aria-label="t('player.showLyrics')" :aria-pressed="lyrics.panelOpen" :disabled="!player.current" @click="lyrics.panelOpen = !lyrics.panelOpen"><OIcon name="lyrics" /></button>
+      <button class="icon-button" :class="{ active: player.queueOpen }" :aria-label="t('player.showQueue')" :aria-pressed="player.queueOpen" @click="player.queueOpen = !player.queueOpen"><OIcon name="queue" /></button>
       <div class="player-volume">
         <button
           ref="volumeButtonRef"
           type="button"
           class="icon-button volume-button"
           :class="{ active: volumeOpen }"
-          aria-label="Volumen"
+          :aria-label="t('player.volume')"
           :aria-expanded="volumeOpen"
           @click="toggleVolume"
         >
@@ -165,7 +166,7 @@ onBeforeUnmount(() => {
         >
           <input
             ref="volumeSliderRef"
-            aria-label="Volumen"
+            :aria-label="t('player.volume')"
             class="volume-slider"
             type="range"
             min="0"
@@ -177,13 +178,13 @@ onBeforeUnmount(() => {
           >
         </div>
       </div>
-      <button class="icon-button" aria-label="Ampliar reproductor" :disabled="!player.current" @click="player.expanded = true"><OIcon name="expand" :size="18" /></button>
+      <button class="icon-button" :aria-label="t('player.expand')" :disabled="!player.current" @click="player.expanded = true"><OIcon name="expand" :size="18" /></button>
     </div>
     <span class="mini-progress" :style="{ '--progress': progress }" aria-hidden="true" />
   </footer>
 
-  <aside v-if="lyrics.panelOpen && !player.expanded" class="lyrics-panel glass" aria-label="Letras">
-    <header><div><h2>Letras</h2><p>{{ player.current?.title }}</p></div><button class="icon-button" aria-label="Cerrar letras" @click="lyrics.panelOpen = false"><OIcon name="close" /></button></header>
+  <aside v-if="lyrics.panelOpen && !player.expanded" class="lyrics-panel glass" :aria-label="t('lyrics.title')">
+    <header><div><h2>{{ t('lyrics.title') }}</h2><p>{{ player.current?.title }}</p></div><button class="icon-button" :aria-label="t('player.hideLyrics')" @click="lyrics.panelOpen = false"><OIcon name="close" /></button></header>
     <LyricsPanel @retry="retryLyrics" />
   </aside>
 

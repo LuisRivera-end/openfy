@@ -7,6 +7,7 @@ import type { ListeningContext } from '../../shared/types/telemetry'
  */
 const props = defineProps<{ item: LibraryItem | null; context?: ListeningContext; playlistId?: string }>()
 const emit = defineEmits<{ close: [] }>()
+const { t } = useI18n()
 const library = useLibraryStore(), player = usePlayerStore(), downloads = useDownloadsStore()
 const router = useRouter()
 const shown = ref<LibraryItem | null>(null)
@@ -81,24 +82,24 @@ async function editPlaylist(mode: 'remove' | 'up' | 'down') {
 </script>
 
 <template>
-  <AppDialog :open="!!item" :title="shown?.title || 'Canción'" :subtitle="shown?.artist" class="song-sheet" @close="close">
+  <AppDialog :open="!!item" :title="shown?.title || t('common.song')" :subtitle="shown?.artist" class="song-sheet" @close="close">
     <template #lead><AlbumCover class="song-sheet-cover" :src="shown?.artwork" :title="shown?.album" :palette="shown?.palette" /></template>
     <template v-if="shown">
       <div class="menu-actions">
-        <button class="menu-action" :disabled="!library.connected" @click="toggleFavorite"><OIcon name="heart" />{{ favorite ? 'Quitar de favoritos' : 'Añadir a favoritos' }}</button>
-        <button class="menu-action" @click="enqueue"><OIcon name="queue" />Añadir a la cola</button>
-        <button class="menu-action" :disabled="!downloaded && (!canDownload || !library.connected)" @click="toggleDownload"><OIcon :name="downloaded ? 'trash' : 'download'" />{{ downloaded ? 'Eliminar descarga de este dispositivo' : 'Descargar en este dispositivo' }}</button>
-        <p v-if="song && library.youtubeSongMap.get(song.videoId)?.localAudio" class="muted small">Disponible en el PC</p>
-        <button v-if="albumRoute" class="menu-action" @click="go(albumRoute)"><OIcon name="disc" />Ir al álbum</button>
-        <button v-if="artistRoute" class="menu-action" @click="go(artistRoute)"><OIcon name="music" />Ir al artista</button>
+        <button class="menu-action" :disabled="!library.connected" @click="toggleFavorite"><OIcon name="heart" />{{ favorite ? t('player.unfavorite') : t('player.favorite') }}</button>
+        <button class="menu-action" @click="enqueue"><OIcon name="queue" />{{ t('player.addToQueue') }}</button>
+        <button class="menu-action" :disabled="!downloaded && (!canDownload || !library.connected)" @click="toggleDownload"><OIcon :name="downloaded ? 'trash' : 'download'" />{{ downloaded ? t('downloads.removeFromDevice') : t('downloads.downloadToDevice') }}</button>
+        <p v-if="song && library.youtubeSongMap.get(song.videoId)?.localAudio" class="muted small">{{ t('player.availableOnPc') }}</p>
+        <button v-if="albumRoute" class="menu-action" @click="go(albumRoute)"><OIcon name="disc" />{{ t('player.goToAlbum') }}</button>
+        <button v-if="artistRoute" class="menu-action" @click="go(artistRoute)"><OIcon name="music" />{{ t('player.goToArtist') }}</button>
         <template v-if="playlist && position >= 0">
-          <button class="menu-action" :disabled="!library.connected" @click="editPlaylist('remove')"><OIcon name="trash" />Quitar de esta playlist</button>
-          <button class="menu-action" :disabled="!library.connected || position === 0" @click="editPlaylist('up')"><OIcon name="up" />Mover hacia arriba</button>
-          <button class="menu-action" :disabled="!library.connected || position === playlist.trackIds.length - 1" @click="editPlaylist('down')"><OIcon name="arrowDown" />Mover hacia abajo</button>
+          <button class="menu-action" :disabled="!library.connected" @click="editPlaylist('remove')"><OIcon name="trash" />{{ t('player.removeFromPlaylist') }}</button>
+          <button class="menu-action" :disabled="!library.connected || position === 0" @click="editPlaylist('up')"><OIcon name="up" />{{ t('player.moveUp') }}</button>
+          <button class="menu-action" :disabled="!library.connected || position === playlist.trackIds.length - 1" @click="editPlaylist('down')"><OIcon name="arrowDown" />{{ t('player.moveDown') }}</button>
         </template>
       </div>
       <template v-if="library.playlists.length">
-        <p class="muted small song-sheet-label">Añadir a una playlist</p>
+        <p class="muted small song-sheet-label">{{ t('player.addToAPlaylist') }}</p>
         <button v-for="list in library.playlists" :key="list.id" class="menu-action" :disabled="!library.connected || list.trackIds.includes(shown.id)" @click="addTo(list.id)"><OIcon name="plus" />{{ list.name }}</button>
       </template>
     </template>

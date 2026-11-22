@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { songCount } from '../shared/utils/text'
 import { reconnectDelay } from '../shared/utils/startup'
 import type { PageChromeColors } from './composables/usePageChrome'
 import './assets/artist-chrome.css'
 import './assets/page-chrome.css'
 useAppearanceStore()
+const { t, tp, locale } = useI18n()
+useHead({ htmlAttrs: { lang: () => locale.value } })
 const library = useLibraryStore()
 const downloads = useDownloadsStore()
 const player = usePlayerStore()
@@ -44,7 +45,11 @@ const ready = computed(() => startup.coreReady)
 const hidden = ref(false)
 const updates = useUpdatesStore()
 const releaseNotes = useReleaseNotesStore()
-const nav = [{ to: '/', icon: 'home', label: 'Inicio' }, { to: '/search', icon: 'search', label: 'Buscar' }, { to: '/library', icon: 'library', label: 'Tu biblioteca' }]
+const nav = computed(() => [
+  { to: '/', icon: 'home', label: t('nav.home') },
+  { to: '/search', icon: 'search', label: t('nav.search') },
+  { to: '/library', icon: 'library', label: t('library.title') },
+])
 const currentNav = (path: string) => route.path === path || (path === '/search' && route.path.startsWith('/music/'))
 /** Phone tabs behave like iOS navigation stacks: a detail page keeps the tab it was opened from. */
 const tabRoots = ['/', '/search', '/library', '/downloads']
@@ -132,37 +137,37 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
   <NuxtPwaManifest />
   <StartupScreen @retry="open" @revealed="revealed" />
   <div class="app-shell" :style="artistChromeStyle" :inert="startup.blocked" :aria-hidden="startup.blocked ? true : undefined" :class="{ 'artist-chrome': artistChrome, 'motion-paused': hidden, 'has-queue': player.queueOpen, 'has-mini': !!player.current, 'dock-compact': phone && compactDock, 'startup-pending': startup.visible, 'startup-revealing': startup.phase === 'revealing' }">
-    <a href="#main" class="skip-link">Ir al contenido</a>
+    <a href="#main" class="skip-link">{{ t('common.skipToContent') }}</a>
     <div class="status-backdrop" aria-hidden="true" />
-    <aside class="sidebar glass" aria-label="Navegación principal">
-      <NuxtLink to="/" class="brand" aria-label="Openfy, inicio"><img src="/icons/openfy.svg" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
+    <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
+      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img src="/icons/openfy.svg" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
       <nav><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
-      <div class="sidebar-library"><header><span>Tu colección</span><button class="icon-button" :disabled="!library.connected" aria-label="Crear playlist" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
-        <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>Más reproducidas</strong><span>Tu historial de escucha</span></span></NuxtLink>
-        <NuxtLink to="/favorites" class="collection-link" :class="{ current: route.path === '/favorites' }"><AlbumCover favorite /><span class="track-copy"><strong>Tus favoritas</strong><span>{{ songCount([...library.collectionMap.values()].filter(t => t.favorite).length) }}</span></span></NuxtLink>
-        <NuxtLink to="/downloads" class="collection-link" :class="{ current: route.path === '/downloads' }"><span class="download-cover"><OIcon name="download" :size="23" /></span><span class="track-copy"><strong>Descargas</strong><span>En este dispositivo</span></span></NuxtLink>
-        <NuxtLink v-for="playlist in library.playlists" :key="playlist.id" :to="`/playlist/${playlist.id}`" class="collection-link" :class="{ current: route.path === `/playlist/${playlist.id}` }"><AlbumCover :src="library.collectionMap.get(playlist.trackIds[0] || '')?.artwork" /><span class="track-copy"><strong>{{ playlist.name }}</strong><span>Playlist · {{ songCount(playlist.trackIds.length) }}</span></span></NuxtLink>
-        <div v-if="!library.playlists.length" class="sidebar-empty"><p>Un lugar para cada momento.</p><span>Crea tu primera playlist.</span><button class="button subtle" :disabled="!library.connected" @click="playlistOpen = true">Crear playlist</button></div>
+      <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
+        <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
+        <NuxtLink to="/favorites" class="collection-link" :class="{ current: route.path === '/favorites' }"><AlbumCover favorite /><span class="track-copy"><strong>{{ t('nav.favorites') }}</strong><span>{{ tp('counts.song', [...library.collectionMap.values()].filter(t => t.favorite).length) }}</span></span></NuxtLink>
+        <NuxtLink to="/downloads" class="collection-link" :class="{ current: route.path === '/downloads' }"><span class="download-cover"><OIcon name="download" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.downloads') }}</strong><span>{{ t('nav.onThisDevice') }}</span></span></NuxtLink>
+        <NuxtLink v-for="playlist in library.playlists" :key="playlist.id" :to="`/playlist/${playlist.id}`" class="collection-link" :class="{ current: route.path === `/playlist/${playlist.id}` }"><AlbumCover :src="library.collectionMap.get(playlist.trackIds[0] || '')?.artwork" /><span class="track-copy"><strong>{{ playlist.name }}</strong><span>{{ t('common.playlist') }} · {{ tp('counts.song', playlist.trackIds.length) }}</span></span></NuxtLink>
+        <div v-if="!library.playlists.length" class="sidebar-empty"><p>{{ t('library.empty.playlistsTitle') }}</p><span>{{ t('library.empty.playlistsSidebarSubtitle') }}</span><button class="button subtle" :disabled="!library.connected" @click="playlistOpen = true">{{ t('collection.createPlaylist') }}</button></div>
       </div>
-      <footer><NuxtLink to="/settings" :class="{ current: route.path === '/settings' }"><OIcon name="settings" />Ajustes</NuxtLink><span class="connection" :class="{ connected: library.connected }"><i></i>{{ library.connected ? 'Conectado a tu PC' : 'PC desconectado' }}</span></footer>
+      <footer><NuxtLink to="/settings" :class="{ current: route.path === '/settings' }"><OIcon name="settings" />{{ t('nav.settings') }}</NuxtLink><span class="connection" :class="{ connected: library.connected }"><i></i>{{ library.connected ? t('connection.pcConnected') : t('connection.pcDisconnected') }}</span></footer>
     </aside>
 
     <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
-      <header class="topbar"><div class="topbar-left"><DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" /><NuxtLink v-else to="/" class="mobile-brand" aria-label="Openfy, inicio" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink></div><GlobalSearchField /><div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? 'Importando…' : 'Importar música' }}</button><NuxtLink class="avatar" to="/settings" aria-label="Abrir ajustes" title="Ajustes"><OIcon name="settings" :size="18" /></NuxtLink></div></header>
+      <header class="topbar"><div class="topbar-left"><DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" /><NuxtLink v-else to="/" class="mobile-brand" :aria-label="t('nav.brandHome')" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink></div><GlobalSearchField /><div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div></header>
       <main id="main" tabindex="-1">
-        <div v-if="library.error || downloads.storageError || player.error" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.error }}</span><button class="icon-button" aria-label="Cerrar aviso" @click="library.error = ''; downloads.storageError = ''; player.error = ''"><OIcon name="close" :size="17" /></button></div>
-        <div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>Tu PC está desconectado. Tu música descargada sigue contigo.</span><button @click="library.refresh">Reintentar</button></div>
-        <div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>Importando {{ library.importLabel }}</span></div>
-        <div v-if="updates.available" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">Actualizar y reiniciar</button><button @click="updates.postpone">Posponer</button></div>
+        <div v-if="library.error || downloads.storageError || player.error" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.error }}</span><button class="icon-button" :aria-label="t('connection.closeNotice')" @click="library.error = ''; downloads.storageError = ''; player.error = ''"><OIcon name="close" :size="17" /></button></div>
+        <div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div>
+        <div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div>
+        <div v-if="updates.available" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div>
         <NuxtPage v-if="ready" />
       </main>
     </div>
     <PlayerBar />
-    <nav class="mobile-nav glass" aria-label="Navegación móvil" @click.capture="expandDock"><NuxtLink v-for="item in [...nav, { to: '/downloads', icon: 'download', label: 'Descargas' }]" :key="item.to" :to="item.to" :class="{ current: activeTab === item.to }" @click="tabClick(item.to)"><OIcon :name="item.icon" :size="22" /><span>{{ item.label }}</span></NuxtLink></nav>
+    <nav class="mobile-nav glass" :aria-label="t('nav.mobileLabel')" @click.capture="expandDock"><NuxtLink v-for="item in [...nav, { to: '/downloads', icon: 'download', label: t('nav.downloads') }]" :key="item.to" :to="item.to" :class="{ current: activeTab === item.to }" @click="tabClick(item.to)"><OIcon :name="item.icon" :size="22" /><span>{{ item.label }}</span></NuxtLink></nav>
   </div>
-  <AppDialog :open="importOpen" title="Añade tu música" @close="importOpen = false"><p class="muted">Elige archivos de este dispositivo. Openfy guarda una copia en tu biblioteca personal del PC.</p><div class="import-options"><button class="menu-action" @click="fileInput?.click()"><OIcon name="music" />Seleccionar archivos</button><button v-if="!coarsePointer" class="menu-action" @click="folderInput?.click()"><OIcon name="folder" />Seleccionar una carpeta</button></div><p class="small muted">MP3, AAC, M4A y FLAC · Hasta 1 GB por archivo.<br>Las versiones para el iPhone se preparan en tu PC.</p></AppDialog>
+  <AppDialog :open="importOpen" :title="t('import.title')" @close="importOpen = false"><p class="muted">{{ t('import.subtitle') }}</p><div class="import-options"><button class="menu-action" @click="fileInput?.click()"><OIcon name="music" />{{ t('import.selectFiles') }}</button><button v-if="!coarsePointer" class="menu-action" @click="folderInput?.click()"><OIcon name="folder" />{{ t('import.selectFolder') }}</button></div><p class="small muted">{{ t('import.formatsHint') }}<br>{{ t('import.iphoneHint') }}</p></AppDialog>
   <ReleaseNotesDialog />
   <input ref="fileInput" data-testid="file-input" type="file" accept=".mp3,.aac,.m4a,.flac" multiple hidden @change="selectFiles">
   <input ref="folderInput" type="file" webkitdirectory multiple hidden @change="selectFiles">
-  <AppDialog :open="playlistOpen" title="Nueva playlist" @close="playlistOpen = false"><form @submit.prevent="createPlaylist"><label for="playlist-name">Nombre</label><input id="playlist-name" v-model="playlistName" maxlength="100" placeholder="Por ejemplo, Gym" required autocomplete="off"><button class="button primary" type="submit" :disabled="!playlistName.trim() || !library.connected">Crear playlist</button></form></AppDialog>
+  <AppDialog :open="playlistOpen" :title="t('collection.newPlaylist')" @close="playlistOpen = false"><form @submit.prevent="createPlaylist"><label for="playlist-name">{{ t('collection.playlistNameLabel') }}</label><input id="playlist-name" v-model="playlistName" maxlength="100" :placeholder="t('collection.playlistNamePlaceholder')" required autocomplete="off"><button class="button primary" type="submit" :disabled="!playlistName.trim() || !library.connected">{{ t('collection.createPlaylist') }}</button></form></AppDialog>
 </template>

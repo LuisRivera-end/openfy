@@ -13,53 +13,73 @@ public sealed partial class MainWindow
 
     private void BuildSettingsCatalog()
     {
-        catalog.Children.Add(CatalogPageHeading("A tu manera", "Ajustes"));
-        var library = SettingsSection("Tu biblioteca personal");
-        library.Children.Add(SettingRow("Conexión con tu PC", "Disponible para importar, editar y escuchar.", Ui.AsyncButton("Actualizar", model, model.RefreshAsync)));
+        catalog.Children.Add(CatalogPageHeading(I18n.T("settings.greeting"), I18n.T("settings.title")));
+        var library = SettingsSection(I18n.T("settings.library.title"));
+        library.Children.Add(SettingRow(I18n.T("settings.library.pcConnection"), I18n.T("settings.library.pcConnectedDesc"), Ui.AsyncButton(I18n.T("common.refresh"), model, model.RefreshAsync)));
         PersonalizationSettings();
-        var android = SettingsSection("Android");
-        android.Children.Add(SettingRow("Vincular un teléfono", "Comparte favoritos y playlists de YouTube. Los archivos, las descargas y el historial permanecen en cada dispositivo.", Ui.AsyncButton("Generar código", model, async () => {
+        var languageModes = Locales.Preferences;
+        var languageCombo = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("locale.system"), I18n.T("locale.esMX"), I18n.T("locale.enUS") },
+            SelectedIndex = Math.Max(0, Array.IndexOf(languageModes, model.Settings.Language)),
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(languageCombo, I18n.T("locale.title"));
+        SelectionChangedEventHandler languageChanged = (_, _) => {
+            if (languageCombo.SelectedIndex < 0) return;
+            var chosen = languageModes[languageCombo.SelectedIndex];
+            if (chosen == model.Settings.Language) return;
+            model.Settings.Language = chosen;
+            _ = model.RunAsync(async () => {
+                await model.PersistAsync();
+                await ((App)Application.Current).ApplyLanguageAsync(fromPersonalization: true);
+            });
+        };
+        languageCombo.SelectionChanged += languageChanged;
+        Ui.OnRelease(languageCombo, () => languageCombo.SelectionChanged -= languageChanged);
+        personalizationSection?.Children.Add(SettingRow(I18n.T("locale.title"), I18n.T("locale.description"), languageCombo));
+        var android = SettingsSection(I18n.T("desktop.settings.androidSection"));
+        android.Children.Add(SettingRow(I18n.T("desktop.settings.linkPhone"), I18n.T("desktop.settings.linkPhoneDesc"), Ui.AsyncButton(I18n.T("desktop.settings.generateCode"), model, async () => {
             var pairing = await model.Host.CallAsync<System.Text.Json.JsonElement>("createPairing");
             var text = new StackPanel { Spacing = 14 };
             text.Children.Add(new TextBlock { Text = pairing.GetProperty("origin").GetString(), IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
             text.Children.Add(new TextBlock { Text = pairing.GetProperty("code").GetString(), IsTextSelectionEnabled = true, FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            text.Children.Add(Ui.Muted("Introduce la dirección y el código en Ajustes de Openfy para Android. El código caduca en cinco minutos y solo se puede usar una vez.", 13));
-            await new ContentDialog { Title = "Vincular Android", Content = text, CloseButtonText = "Cerrar", XamlRoot = Content.XamlRoot }.ShowAsync();
+            text.Children.Add(Ui.Muted(I18n.T("desktop.settings.linkDialogHint"), 13));
+            await new ContentDialog { Title = I18n.T("desktop.settings.linkDialogTitle"), Content = text, CloseButtonText = I18n.T("common.close"), XamlRoot = Content.XamlRoot }.ShowAsync();
         })));
-        android.Children.Add(SettingRow("Teléfonos vinculados", "Puedes retirar el acceso de un dispositivo cuando lo necesites.", Ui.AsyncButton("Administrar", model, async () => {
+        android.Children.Add(SettingRow(I18n.T("desktop.settings.linkedPhones"), I18n.T("desktop.settings.linkedPhonesDesc"), Ui.AsyncButton(I18n.T("common.manage"), model, async () => {
             var devices = await model.Host.CallAsync<System.Text.Json.JsonElement>("listSyncDevices");
             var content = new StackPanel { Spacing = 12 };
-            if(devices.GetArrayLength() == 0) content.Children.Add(Ui.Muted("Todavía no hay teléfonos vinculados.", 13));
+            if(devices.GetArrayLength() == 0) content.Children.Add(Ui.Muted(I18n.T("desktop.settings.noLinkedPhones"), 13));
             foreach(var device in devices.EnumerateArray()) {
                 string id = device.GetProperty("id").GetString()!;
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
                 row.Children.Add(Ui.Text(device.GetProperty("name").GetString() ?? "Android", 14));
-                var revoke = new Button { Content = "Retirar acceso" };
-                revoke.Click += async (_, _) => { await model.RunAsync(async () => { await model.Host.CallAsync<System.Text.Json.JsonElement>("revokeSyncDevice", new { id }); revoke.IsEnabled = false; revoke.Content = "Acceso retirado"; }); };
+                var revoke = new Button { Content = I18n.T("desktop.settings.revokeAccess") };
+                revoke.Click += async (_, _) => { await model.RunAsync(async () => { await model.Host.CallAsync<System.Text.Json.JsonElement>("revokeSyncDevice", new { id }); revoke.IsEnabled = false; revoke.Content = I18n.T("desktop.settings.accessRevoked"); }); };
                 row.Children.Add(revoke); content.Children.Add(row);
             }
-            await new ContentDialog { Title = "Teléfonos vinculados", Content = content, CloseButtonText = "Cerrar", XamlRoot = Content.XamlRoot }.ShowAsync();
+            await new ContentDialog { Title = I18n.T("desktop.settings.linkedPhones"), Content = content, CloseButtonText = I18n.T("common.close"), XamlRoot = Content.XamlRoot }.ShowAsync();
         })));
-        library.Children.Add(SettingRow("Añadir música", "Los originales se conservan. Los FLAC tienen una versión AAC para el iPhone.", Ui.AsyncButton("Importar", model, ShowImportAsync)));
-        library.Children.Add(SettingRow("Sesión del navegador", "Importa la cola, posición y preferencias que exportaste desde Openfy web.", Ui.AsyncButton("Importar sesión", model, ImportWebSessionAsync)));
-        library.Children.Add(SettingRow("Exportar sesión", "Guarda la cola, la posición y la preferencia de movimiento de este equipo.", Ui.AsyncButton("Exportar sesión", model, async () => {
+        library.Children.Add(SettingRow(I18n.T("settings.library.addMusic"), I18n.T("settings.library.addMusicDesc"), Ui.AsyncButton(I18n.T("common.import"), model, ShowImportAsync)));
+        library.Children.Add(SettingRow(I18n.T("desktop.settings.webSession"), I18n.T("desktop.settings.webSessionDesc"), Ui.AsyncButton(I18n.T("settings.windowsApp.importSession"), model, ImportWebSessionAsync)));
+        library.Children.Add(SettingRow(I18n.T("desktop.settings.exportSession"), I18n.T("desktop.settings.exportSessionDesc"), Ui.AsyncButton(I18n.T("desktop.settings.exportSession"), model, async () => {
             var picker = new FileSavePicker { SuggestedFileName = "openfy-sesion" }; picker.FileTypeChoices.Add("JSON", new[] { ".json" }); WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowsIntegration.Handle(this));
             var file = await picker.PickSaveFileAsync(); if (file == null) return;
             await model.ExportSessionAsync(file.Path);
         })));
-        var appearance = SettingsSection("Reproducción y apariencia");
-        var effects = new ToggleSwitch { IsOn = model.Settings.Effects, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(effects, "Activar movimiento ambiental");
+        var appearance = SettingsSection(I18n.T("settings.playbackAndAppearance.title"));
+        var effects = new ToggleSwitch { IsOn = model.Settings.Effects, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(effects, I18n.T("settings.playbackAndAppearance.ambientMotionAria"));
         effects.Toggled += (_, _) => { model.Settings.Effects = effects.IsOn; _ = model.RunAsync(model.PersistAsync); };
-        appearance.Children.Add(SettingRow("Movimiento ambiental", "El reproductor ampliado toma sus colores de la portada. Respeta el movimiento reducido de Windows.", effects));
-        var motionArt = new ToggleSwitch { IsOn = model.Settings.MotionArt, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(motionArt, "Activar portadas animadas");
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.ambientMotion"), I18n.T("desktop.settings.ambientMotionDesc"), effects));
+        var motionArt = new ToggleSwitch { IsOn = model.Settings.MotionArt, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(motionArt, I18n.T("settings.playbackAndAppearance.motionArtAria"));
         motionArt.Toggled += (_, _) => { model.Settings.MotionArt = motionArt.IsOn; _ = model.RunAsync(model.PersistAsync); };
-        appearance.Children.Add(SettingRow("Portadas animadas", "La pantalla completa muestra la portada en movimiento cuando el álbum tiene una.", motionArt));
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.motionArt"), I18n.T("desktop.settings.motionArtDesc"), motionArt));
         var transparency = new ComboBox
         {
-            ItemsSource = new[] { "Predeterminado", "Activados", "Desactivados" },
+            ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.transparencyDefault"), I18n.T("settings.playbackAndAppearance.transparencyOn"), I18n.T("settings.playbackAndAppearance.transparencyOff") },
             SelectedIndex = Array.IndexOf(TransparencyModes, model.Settings.Transparency)
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(transparency, TransparencyLabel);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(transparency, I18n.T("settings.playbackAndAppearance.transparency"));
         SelectionChangedEventHandler transparencyChanged = (_, _) => {
             if (transparency.SelectedIndex < 0) return;
             model.Settings.Transparency = TransparencyModes[transparency.SelectedIndex];
@@ -68,24 +88,24 @@ public sealed partial class MainWindow
         };
         transparency.SelectionChanged += transparencyChanged;
         Ui.OnRelease(transparency, () => transparency.SelectionChanged -= transparencyChanged);
-        appearance.Children.Add(SettingRow(TransparencyLabel, "El reproductor, la cola y las letras dejan ver el color de la página como cristal. Predeterminado sigue el ajuste de transparencia del sistema.", transparency));
-        var limit = new ToggleSwitch { IsOn = model.Settings.Force24, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(limit, "Forzar límite de 24 FPS");
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.transparency"), I18n.T("settings.playbackAndAppearance.transparencyDesc"), transparency));
+        var limit = new ToggleSwitch { IsOn = model.Settings.Force24, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(limit, I18n.T("desktop.settings.limit24FpsAria"));
         limit.Toggled += (_, _) => { model.Settings.Force24 = limit.IsOn; _ = model.RunAsync(model.PersistAsync); };
-        appearance.Children.Add(SettingRow("Reducir los efectos a 24 FPS", "Con otra aplicación a pantalla completa, Openfy aplica este límite automáticamente.", limit));
-        var compactLyrics = new ToggleSwitch { IsOn = model.Settings.CompactLyrics, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(compactLyrics, "Letra en minirreproductor y widget");
+        appearance.Children.Add(SettingRow(I18n.T("desktop.settings.limit24Fps"), I18n.T("desktop.settings.limit24FpsDesc"), limit));
+        var compactLyrics = new ToggleSwitch { IsOn = model.Settings.CompactLyrics, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(compactLyrics, I18n.T("desktop.settings.compactLyrics"));
         compactLyrics.Toggled += (_, _) => { model.Settings.CompactLyrics = compactLyrics.IsOn; _ = model.RunAsync(async () => { if (model.WantsLyrics && model.Lyrics == null) await model.LoadLyricsAsync(); else model.RefreshLyricsViews(); await model.PersistAsync(); }); };
-        appearance.Children.Add(SettingRow("Letra en minirreproductor y widget", "Muestra el verso que suena cuando la canción tiene letra sincronizada.", compactLyrics));
-        appearance.Children.Add(SettingRow("Minirreproductor", "Escucha desde una ventana pequeña que permanece visible sobre tus aplicaciones.", Ui.Button("Abrir mini", () => openPlayer("mini"))));
-        appearance.Children.Add(SettingRow("Widget de escritorio", "Una ventana para tu música que puedes colocar y bloquear donde prefieras.", Ui.Button("Abrir widget", () => openPlayer("widget"))));
+        appearance.Children.Add(SettingRow(I18n.T("desktop.settings.compactLyrics"), I18n.T("desktop.settings.compactLyricsDesc"), compactLyrics));
+        appearance.Children.Add(SettingRow(I18n.T("desktop.settings.miniPlayer"), I18n.T("desktop.settings.miniPlayerDesc"), Ui.Button(I18n.T("desktop.settings.openMini"), () => openPlayer("mini"))));
+        appearance.Children.Add(SettingRow(I18n.T("desktop.settings.widget"), I18n.T("desktop.settings.widgetDesc"), Ui.Button(I18n.T("desktop.settings.openWidget"), () => openPlayer("widget"))));
         ShortcutSettings();
-        var conversions = SettingsSection("Preparando para tu iPhone");
+        var conversions = SettingsSection(I18n.T("settings.conversions.title"));
         int pending = model.Library.Tracks.Count(track => track.Conversion != "ready");
-        conversions.Children.Add(SettingRow("Versiones para el iPhone", pending == 0 ? "Tu colección está preparada." : pending + " canciones pendientes o en preparación.", Ui.AsyncButton("Reanudar / reintentar", model, async () => { await model.Api.SendAsync<System.Text.Json.JsonElement>("api/conversions", HttpMethod.Post); })));
-        var diagnostics = SettingsSection("Aplicación para Windows");
+        conversions.Children.Add(SettingRow(I18n.T("desktop.settings.iphoneVersions"), pending == 0 ? I18n.T("desktop.settings.iphoneReady") : I18n.T("desktop.settings.iphonePending", ("count", pending)), Ui.AsyncButton(I18n.T("settings.conversions.resumeRetry"), model, async () => { await model.Api.SendAsync<System.Text.Json.JsonElement>("api/conversions", HttpMethod.Post); })));
+        var diagnostics = SettingsSection(I18n.T("settings.windowsApp.title"));
         var discordToggle = new ToggleSwitch { IsOn = model.Settings.DiscordPresenceEnabled, OffContent = "", OnContent = "", MinWidth = 48 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(discordToggle, "Mostrar lo que escucho en Discord");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(discordToggle, I18n.T("desktop.settings.discord"));
         discordToggle.Toggled += (_, _) => _ = model.RunAsync(() => model.SetDiscordPresenceAsync(discordToggle.IsOn));
-        diagnostics.Children.Add(SettingRow("Mostrar lo que escucho en Discord", "Comparte la canción, su portada y el progreso. Al pausar muestra «En pausa». Requiere Discord de escritorio.", discordToggle));
+        diagnostics.Children.Add(SettingRow(I18n.T("desktop.settings.discord"), I18n.T("desktop.settings.discordDesc"), discordToggle));
         var discordStatus = Ui.Muted(model.DiscordStatus, 12);
         diagnostics.Children.Add(discordStatus);
         System.ComponentModel.PropertyChangedEventHandler discordChanged = (_, args) => { if (args.PropertyName == nameof(model.DiscordStatus)) discordStatus.Text = model.DiscordStatus; };
@@ -94,9 +114,9 @@ public sealed partial class MainWindow
         LaunchAtLoginSetting(diagnostics);
         var version = Openfy.Core.ReleaseInfo.Current;
         var updateStatus = Ui.Muted(model.Updates?.Status ?? $"Openfy {version.Version} · {version.Build}", 12);
-        diagnostics.Children.Add(SettingRow("Actualizaciones", $"Versión {version.Version} · compilación {version.Build}", Ui.Row(Ui.AsyncButton("Novedades", model, ShowReleaseNotesHistoryAsync), Ui.Button("Buscar actualizaciones", async () => {
+        diagnostics.Children.Add(SettingRow(I18n.T("settings.updates.title"), $"v{version.Version} · #{version.Build}", Ui.Row(Ui.AsyncButton(I18n.T("settings.updates.releaseNotes"), model, ShowReleaseNotesHistoryAsync), Ui.Button(I18n.T("settings.updates.check"), async () => {
             if (model.Updates is { } updates) { await updates.CheckAsync(); updateStatus.Text = updates.Status; }
-            else updateStatus.Text = "Disponible en la aplicación instalada.";
+            else updateStatus.Text = I18n.T("settings.updates.title");
         }))));
         diagnostics.Children.Add(updateStatus);
         diagnostics.Children.Add(SettingRow("Conexión de la biblioteca", "Reinicia la conexión local si tu biblioteca no está disponible.", Ui.AsyncButton("Reconectar", model, model.RetryBackendAsync)));

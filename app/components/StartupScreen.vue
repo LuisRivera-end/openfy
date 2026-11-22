@@ -1,16 +1,17 @@
 <script setup lang="ts">
+const { t } = useI18n()
 const startup = useStartupStore()
 defineEmits<{ retry: []; revealed: [] }>()
 </script>
 
 <template>
   <Transition name="startup" @after-leave="startup.complete(); $emit('revealed')">
-    <section v-if="startup.visible" class="startup-screen" :class="{ 'startup-error': startup.phase === 'error' }" aria-label="Abriendo Openfy" :aria-busy="startup.phase === 'loading'" data-testid="startup-screen">
+    <section v-if="startup.visible" class="startup-screen" :class="{ 'startup-error': startup.phase === 'error' }" :aria-label="t('startup.ariaLabel')" :aria-busy="startup.phase === 'loading'" data-testid="startup-screen">
       <img class="startup-logo" src="/icons/openfy.svg" width="80" height="80" alt="Openfy">
-      <p v-if="startup.phase === 'loading'" role="status">Abriendo tu música…</p>
+      <p v-if="startup.phase === 'loading'" role="status">{{ t('startup.opening') }}</p>
       <template v-else>
         <p role="alert">{{ startup.error }}</p>
-        <div class="startup-actions"><button class="button primary" autofocus @click="$emit('retry')">Reintentar</button><button class="button subtle" @click="reloadNuxtApp({ force: true })">Recargar</button></div>
+        <div class="startup-actions"><button class="button primary" autofocus @click="$emit('retry')">{{ t('common.retry') }}</button><button class="button subtle" @click="reloadNuxtApp({ force: true })">{{ t('startup.reload') }}</button></div>
       </template>
     </section>
   </Transition>

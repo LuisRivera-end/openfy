@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
   anchorOffset?: number
 }>(), { variant: 'panel', anchor: .5, snapOnLoad: false, depth: false })
 const emit = defineEmits<{ retry: [] }>()
+const { t } = useI18n()
 const lyrics = useLyricsStore()
 const player = usePlayerStore()
 const downloads = useDownloadsStore()
@@ -97,19 +98,19 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(frame
 </script>
 
 <template>
-  <section class="lyrics-view" :class="[`lyrics-${props.variant}`, { 'lyrics-picture': props.bigPicture, 'lyrics-browsing': !following }]" :style="props.bigPicture ? { '--picture-lyrics-anchor': pictureAnchor } : undefined" aria-label="Letra de la canción" :aria-busy="lyrics.loading">
-    <div v-if="lyrics.loading" class="lyrics-message" role="status"><OIcon name="loading" class="spin" /><p>Buscando la letra…</p></div>
-    <div v-else-if="lyrics.error" class="lyrics-message" role="status"><p>{{ lyrics.error }}</p><button class="button subtle" @click="emit('retry')">Reintentar letras</button></div>
+  <section class="lyrics-view" :class="[`lyrics-${props.variant}`, { 'lyrics-picture': props.bigPicture, 'lyrics-browsing': !following }]" :style="props.bigPicture ? { '--picture-lyrics-anchor': pictureAnchor } : undefined" :aria-label="t('lyrics.ariaLabel')" :aria-busy="lyrics.loading">
+    <div v-if="lyrics.loading" class="lyrics-message" role="status"><OIcon name="loading" class="spin" /><p>{{ t('lyrics.loading') }}</p></div>
+    <div v-else-if="lyrics.error" class="lyrics-message" role="status"><p>{{ lyrics.error }}</p><button class="button subtle" @click="emit('retry')">{{ t('lyrics.retry') }}</button></div>
     <div v-else-if="!lyrics.result || lyrics.result.status === 'not_found'" class="lyrics-message" role="status">
-      <OIcon name="lyrics" :size="32" /><p>{{ lyrics.offline ? 'La letra no está guardada en este dispositivo.' : 'No encontramos letras para esta canción.' }}</p>
-      <span v-if="lyrics.offline && downloads.readyIds.has(player.current?.id || '')">El audio descargado sigue disponible sin conexión.</span>
-      <span v-else-if="lyrics.offline">Conecta con tu PC para buscar esta letra.</span>
-      <button v-else class="button subtle" @click="emit('retry')">Reintentar letras</button>
+      <OIcon name="lyrics" :size="32" /><p>{{ lyrics.offline ? t('lyrics.offlineEmpty') : t('lyrics.empty') }}</p>
+      <span v-if="lyrics.offline && downloads.readyIds.has(player.current?.id || '')">{{ t('lyrics.offlineAudioAvailable') }}</span>
+      <span v-else-if="lyrics.offline">{{ t('lyrics.offlineConnectPc') }}</span>
+      <button v-else class="button subtle" @click="emit('retry')">{{ t('lyrics.retry') }}</button>
     </div>
-    <div v-else-if="lyrics.result.status === 'instrumental'" class="lyrics-message" role="status"><OIcon name="music" :size="32" /><p>Esta canción es instrumental.</p></div>
+    <div v-else-if="lyrics.result.status === 'instrumental'" class="lyrics-message" role="status"><OIcon name="music" :size="32" /><p>{{ t('lyrics.instrumental') }}</p></div>
     <template v-else>
-      <div class="lyrics-mode"><span>{{ lyrics.result.status !== 'synced' ? 'Letra sin sincronización' : wordTimed ? 'Letra sincronizada por palabra' : 'Letra sincronizada' }}</span><span v-if="lyrics.offline">Sin conexión</span></div>
-      <div class="lyrics-scroll-shell" :class="{ 'has-depth': props.depth }"><div ref="viewport" class="lyrics-scroll" v-bind="turnedScroll" tabindex="0" aria-label="Versos de la canción" @wheel.passive="following = false" @touchstart.passive="following = false" @pointerdown="following = false" @keydown="manualKeys.has($event.key) && (following = false)">
+      <div class="lyrics-mode"><span>{{ lyrics.result.status !== 'synced' ? t('lyrics.plain') : wordTimed ? t('lyrics.wordSynced') : t('lyrics.synced') }}</span><span v-if="lyrics.offline">{{ t('lyrics.offlineTag') }}</span></div>
+      <div class="lyrics-scroll-shell" :class="{ 'has-depth': props.depth }"><div ref="viewport" class="lyrics-scroll" v-bind="turnedScroll" tabindex="0" :aria-label="t('lyrics.versesLabel')" @wheel.passive="following = false" @touchstart.passive="following = false" @pointerdown="following = false" @keydown="manualKeys.has($event.key) && (following = false)">
         <template v-if="lyrics.result.status === 'synced'">
           <template v-for="(line, index) in lyrics.result.lines" :key="index">
             <button v-if="line.text" class="lyrics-line"
@@ -125,7 +126,7 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(frame
         <p v-else class="lyrics-plain">{{ lyrics.result.plainText }}</p>
       </div></div>
       <!-- Its space is always reserved: appearing must not shift a verse away from the finger that is tapping it. -->
-      <button v-if="lyrics.result.status === 'synced'" class="button subtle lyrics-follow" :class="{ 'lyrics-follow-idle': following }" :tabindex="following ? -1 : undefined" @click="resume"><OIcon name="down" :size="16" />Seguir reproducción</button>
+      <button v-if="lyrics.result.status === 'synced'" class="button subtle lyrics-follow" :class="{ 'lyrics-follow-idle': following }" :tabindex="following ? -1 : undefined" @click="resume"><OIcon name="down" :size="16" />{{ t('lyrics.followPlayback') }}</button>
     </template>
     <p v-if="lyrics.storageError" class="lyrics-storage" role="status">{{ lyrics.storageError }}</p>
     <footer v-if="lyrics.result?.attribution" class="lyrics-attribution"><a v-if="lyrics.result.sourceUrl" :href="lyrics.result.sourceUrl" target="_blank" rel="noopener noreferrer">{{ lyrics.result.attribution }}</a><span v-else>{{ lyrics.result.attribution }}</span></footer>

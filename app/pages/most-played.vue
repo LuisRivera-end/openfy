@@ -2,6 +2,7 @@
 import type { ListeningPeriod, ListeningStats, MostPlayedPage, LibrarySort } from '../../shared/types/telemetry'
 import { parseListeningPeriod } from '../../shared/utils/telemetry-period'
 import { readLocal, writeLocal } from '../lib/local'
+const { t } = useI18n()
 const library = useLibraryStore(), telemetry = useTelemetryStore(), route = useRoute()
 const period = ref<ListeningPeriod>(parseListeningPeriod(route.query.period))
 const filters = useLibraryFilters('most-played')
@@ -37,7 +38,7 @@ async function load(more = false) {
     if (own !== generation) return
     page.value = { ...result, items: more ? [...page.value.items, ...result.items] : result.items }
     await writeLocal(key, page.value)
-  } catch { if (own === generation) error.value = 'No se pudo actualizar el ranking. Vuelve a intentarlo.' }
+  } catch { if (own === generation) error.value = t('mostPlayed.loadError') }
   finally { if (own === generation) busy.value = false }
 }
 const items = computed(() => page.value.items.map(row => row.item))
@@ -48,13 +49,13 @@ watch([period, () => library.connected, () => telemetry.stats], () => { void loa
 watch([period, filters, () => library.connected, () => telemetry.stats], () => { void load() }, { deep: true })
 </script>
 <template>
-  <div class="page-content"><DetailBar phone-only title="Tus más reproducidas" fallback="/library" /><div class="page-heading"><div><p class="greeting">Tu historial de escucha</p><h1>Tus más reproducidas</h1><p class="muted">Una reproducción cuenta al escuchar el 90 % de la canción.</p></div><select v-model="period" class="period-select" aria-label="Período del ranking"><option value="7d">Últimos 7 días</option><option value="30d">Últimos 30 días</option><option value="year">Este año</option><option value="all">Todo el historial</option></select></div>
+  <div class="page-content"><DetailBar phone-only :title="t('mostPlayed.pageTitle')" fallback="/library" /><div class="page-heading"><div><p class="greeting">{{ t('nav.historySubtitle') }}</p><h1>{{ t('mostPlayed.pageTitle') }}</h1><p class="muted">{{ t('mostPlayed.countRule') }}</p></div><select v-model="period" class="period-select" :aria-label="t('mostPlayed.periodLabel')"><option value="7d">{{ t('mostPlayed.period.7d') }}</option><option value="30d">{{ t('mostPlayed.period.30d') }}</option><option value="year">{{ t('mostPlayed.period.year') }}</option><option value="all">{{ t('mostPlayed.period.all') }}</option></select></div>
     <ListeningSummary :summary="summary" />
     <LibraryFilterBar v-model="filters" :items="[...library.collectionMap.values(), ...items]" :count="page.total" ranking />
-    <div class="ranking-order"><label>Orden del ranking<select v-model="filters.sort" aria-label="Ordenar ranking"><option value="plays">Reproducciones</option><option value="minutes">Minutos escuchados</option><option value="default">Más reproducidas</option></select></label></div>
-    <p v-if="error" role="status" class="muted">{{ error }} <button class="catalog-text-button" @click="load()">Reintentar</button></p>
+    <div class="ranking-order"><label>{{ t('mostPlayed.sortLabel') }}<select v-model="filters.sort" :aria-label="t('mostPlayed.sortAria')"><option value="plays">{{ t('library.sort.plays') }}</option><option value="minutes">{{ t('library.sort.minutes') }}</option><option value="default">{{ t('mostPlayed.sortDefault') }}</option></select></label></div>
+    <p v-if="error" role="status" class="muted">{{ error }} <button class="catalog-text-button" @click="load()">{{ t('common.retry') }}</button></p>
     <CollectionTrackList :items="items" :statistics="statistics" :sort="sort" direction="desc" ranking @sort="order" />
-    <p v-if="!items.length && !busy" class="muted listening-empty">{{ filters.query || filters.artist || filters.album || filters.genre || filters.source !== 'all' || filters.favorite ? 'Ninguna canción coincide con estos filtros.' : 'Todavía no hay canciones para este período. Tu próxima escucha aparecerá aquí.' }}</p>
-    <button v-if="items.length < page.total" class="button subtle load-more" :disabled="busy" @click="load(true)">{{ busy ? 'Cargando…' : 'Cargar 50 canciones más' }}</button>
+    <p v-if="!items.length && !busy" class="muted listening-empty">{{ filters.query || filters.artist || filters.album || filters.genre || filters.source !== 'all' || filters.favorite ? t('mostPlayed.emptyFiltered') : t('mostPlayed.emptyPeriod') }}</p>
+    <button v-if="items.length < page.total" class="button subtle load-more" :disabled="busy" @click="load(true)">{{ busy ? t('common.loading') : t('mostPlayed.loadMore') }}</button>
   </div>
 </template>

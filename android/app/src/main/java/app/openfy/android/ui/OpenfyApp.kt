@@ -99,8 +99,21 @@ import java.time.ZoneId
     }
     val (themeColors, _, dark) = theme
     val effects = preferences[Effects] ?: true
+    val languagePref = themePreferences[LanguagePref] ?: LocaleSystem
+    val strings = remember(context, languagePref, configuration) {
+        val sysLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) configuration.locales[0] else @Suppress("DEPRECATION") configuration.locale
+        LocaleManager.strings(context, languagePref, sysLocale)
+    }
+    CompositionLocalProvider(LocalStrings provides strings) {
     OpenfyTheme(theme, effects) {
-        val colors = OpenfyTheme.colors
+        val strings = LocalStrings.current
+    val dockLabels = listOf(
+        strings.t("nav.home"),
+        strings.t("nav.search"),
+        strings.t("library.tabs.songs").let { strings.t("nav.library") },
+        strings.t("nav.downloads")
+    )
+    val colors = OpenfyTheme.colors
         val activity = LocalActivity.current
         LaunchedEffect(activity, colors.bg) { activity?.window?.decorView?.setBackgroundColor(colors.bg.toArgb()) }
         val library by vm.library.collectAsStateWithLifecycle()
@@ -368,10 +381,10 @@ import java.time.ZoneId
 
         Scaffold(containerColor=animatedChromeBg,contentColor=if(isTintedPage) TintedPageText else MaterialTheme.colorScheme.onBackground,snackbarHost={ SnackbarHost(snack) },topBar={
             val title=playlist?.name ?: page?.title ?: when(tab) {
-                0 -> homeGreeting()
-                1 -> "Buscar"
-                2 -> "Tu biblioteca"
-                else -> "Descargas"
+                0 -> strings.t("home.greeting")
+                1 -> strings.t("nav.search")
+                2 -> strings.t("library.title")
+                else -> strings.t("nav.downloads")
             }
             val back: (() -> Unit)?=if(page!=null) ({ vm.back() }) else null
             key(page?.kind,page?.id) {
@@ -504,7 +517,7 @@ import java.time.ZoneId
         if(settings) {
             val sync=vm.app.sync
             val status by sync.status.collectAsStateWithLifecycle()
-            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,themeId,themeMode,dark,dynamic,{ settings=false },::launchFiles,::launchFolder,notice)
+            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,themeId,themeMode,dark,dynamic,languagePref,{ settings=false },::launchFiles,::launchFolder,notice)
         }
         if(expanded && current!=null) {
             val playerContent: @Composable () -> Unit = {
@@ -535,6 +548,7 @@ import java.time.ZoneId
         deletePlaylist?.let { row -> Confirm("¿Eliminar ${row.name}?","Las canciones locales se conservarán en una playlist independiente.",{ deletePlaylist=null }) { vm.run { vm.app.repository.deletePlaylist(row); vm.back() }; deletePlaylist=null } }
         if(filterDialog) FilterDialog(filters,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
     }
+    }
 }
 
 @Composable private fun UpdateNotice(version: String,onClick: ()->Unit) {
@@ -554,6 +568,13 @@ import java.time.ZoneId
     isTintedPage: Boolean,
     settings: () -> Unit
 ) {
+    val strings = LocalStrings.current
+    val dockLabels = listOf(
+        strings.t("nav.home"),
+        strings.t("nav.search"),
+        strings.t("library.tabs.songs").let { strings.t("nav.library") },
+        strings.t("nav.downloads")
+    )
     val colors = OpenfyTheme.colors
     val lilacBar = !isTintedPage && isLilacGlass(colors)
     val materialBar = !isTintedPage && OpenfyTheme.material
@@ -668,6 +689,13 @@ private val dockDestinations = listOf(
     onExpand: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStrings.current
+    val dockLabels = listOf(
+        strings.t("nav.home"),
+        strings.t("nav.search"),
+        strings.t("library.tabs.songs").let { strings.t("nav.library") },
+        strings.t("nav.downloads")
+    )
     val colors = OpenfyTheme.colors
     val themedDock = !isTintedPage && isLilacGlass(colors)
     val translucent = isGlassTranslucent(OpenfyTheme.effects)
@@ -709,7 +737,8 @@ private val dockDestinations = listOf(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                dockDestinations.forEachIndexed { index, (label, icon) ->
+                dockDestinations.forEachIndexed { index, (_, icon) ->
+                    val label = dockLabels[index]
                     val selected = tab == index
                     val iconTint = if (selected) selectedIconTint else if (isTintedPage) mutedColor else colors.textMuted
                     val labelTint = if (selected) selectedLabelTint else if (isTintedPage) mutedColor else colors.textMuted

@@ -1,5 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup><EmbeddedResource Include="../../shared/release-notes.json" LogicalName="Openfy.ReleaseNotes.json" Link="release-notes.json"/></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../../shared/themes/*.json" LogicalName="Openfy.Themes.%(Filename).json" Link="themes/%(Filename)%(Extension)"/></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../../shared/locales/*.json" LogicalName="Openfy.Locales.%(Filename).json" Link="locales/%(Filename)%(Extension)"/></ItemGroup>
 </Project>

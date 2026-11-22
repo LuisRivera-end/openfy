@@ -23,3 +23,7 @@ El repositorio de GitHub (`LuisRivera-end/openfy`, público) usa dos ramas perma
 - `main` solo recibe las versiones aceptadas, mediante un pull request de `dev` hacia `main` que fusiona el propietario. Nadie hace push directo, tampoco el administrador, y no se puede borrar ni forzar el push. El check obligatorio `Solo dev hacia main` lo produce [.github/workflows/pr-base.yml](.github/workflows/pr-base.yml): un workflow `pull_request_target` que nunca descarga el código del PR y cierra, con un comentario, cualquier PR a `main` que no venga de la rama `dev` de este repositorio.
 
 Trabaja localmente en `dev` (siguiendo `origin/dev`) y nunca hagas push a `main`. Para publicar una versión usa `gh pr create --base main --head dev`. No modifiques los rulesets, la rama por defecto ni ese workflow salvo que el usuario lo pida.
+
+# Emuladores Android
+
+Antes de usar o declarar inaccesible un emulador Android, sigue [docs/android-emulators.md](docs/android-emulators.md): rutas del SDK (`D:\SDK`), los tres AVD (API 29 y 37), cómo lanzarlos desacoplados, esperar a `sys.boot_completed`, capturas e interacción por adb y el diagnóstico paso a paso. No informes de que «el emulador no se conectó» sin la salida del paso que falló.

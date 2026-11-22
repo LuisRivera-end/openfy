@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -76,7 +76,8 @@ public sealed partial class MainWindow
             if (alt && rows.SelectedItem is SongRow row && args.Key is global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down) { model.MoveUpcoming(row.Entry.QueueId!, args.Key == global::Windows.System.VirtualKey.Up ? -1 : 1); args.Handled = true; }
         };
         void Refresh() { if (draggedId != null) return; count.Text = model.Upcoming.Count == 0 ? "No hay más canciones en la cola." : model.Upcoming.Count + " canciones pendientes"; }
-        model.QueueChanged += Refresh; Refresh();
+        Subscribe(() => model.QueueChanged += Refresh, () => model.QueueChanged -= Refresh);
+        Refresh();
         Grid.SetRow(rows, 1); panel.Children.Add(rows);
         queuePanel = panel; queueRefresh = Refresh;
         return panel;

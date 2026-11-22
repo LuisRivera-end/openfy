@@ -28,9 +28,13 @@ public sealed partial class MainWindow : Window
     private StackPanel? verses;
     private DateTime lastCatalogBuild;
     private bool restoringSearch;
+    private readonly List<Action> detach = [];
+    private StackPanel? personalizationSection;
     public bool Exiting { get; set; }
     public bool LyricsOpen => lyricsVisible;
     private event Action? PanelsChanged;
+
+    private void Subscribe(Action add, Action remove) { add(); detach.Add(remove); }
     private void BuildPlaylists()
     {
         foreach (var child in playlists.Children) Ui.ReleaseTree(child);

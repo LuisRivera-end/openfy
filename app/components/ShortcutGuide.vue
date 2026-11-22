@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { SHORTCUT_GUIDE } from '../../shared/utils/shortcuts'
+import { SHORTCUT_GUIDE, SHORTCUT_SEEK_SECONDS } from '../../shared/utils/shortcuts'
+const { t } = useI18n()
+const items = computed(() => SHORTCUT_GUIDE.map((item, index) => ({
+  keys: t(`shortcuts.i${index}Keys`),
+  label: t(`shortcuts.i${index}Label`, { seconds: SHORTCUT_SEEK_SECONDS }),
+})))
 </script>
 
 <template>
   <section class="settings-panel shortcut-guide" aria-labelledby="shortcut-guide-title">
-    <h2 id="shortcut-guide-title">Atajos de teclado</h2>
-    <p class="shortcut-note">Funcionan mientras Openfy está activo y no estás escribiendo.</p>
+    <h2 id="shortcut-guide-title">{{ t('shortcuts.title') }}</h2>
+    <p class="shortcut-note">{{ t('shortcuts.note') }}</p>
     <dl>
-      <div v-for="item in SHORTCUT_GUIDE" :key="item.keys" class="shortcut-row">
+      <div v-for="item in items" :key="item.keys" class="shortcut-row">
         <dt>{{ item.label }}</dt>
         <dd>
           <template v-for="(group, groupIndex) in item.keys.split(' · ')" :key="group">
-            <span v-if="groupIndex" class="shortcut-or">o</span>
+            <span v-if="groupIndex" class="shortcut-or">{{ t('shortcuts.or') }}</span>
             <span class="shortcut-keys"><template v-for="(part, partIndex) in group.split(' + ')" :key="part"><span v-if="partIndex" aria-hidden="true">+</span><kbd>{{ part }}</kbd></template></span>
           </template>
         </dd>

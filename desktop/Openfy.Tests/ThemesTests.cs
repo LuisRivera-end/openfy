@@ -37,4 +37,14 @@ public sealed class ThemesTests
 
     [Fact]
     public void Lists_the_shared_themes() => Assert.Equal(["classic", "lilac-glass"], Themes.Ids);
+
+    [Theory]
+    [InlineData("classic", "dark", "classic", "light", false, false)]
+    [InlineData("classic", "dark", "classic", "dark", true, false)]
+    [InlineData("lilac-glass", "dark", "lilac-glass", "system", true, false)]
+    [InlineData("lilac-glass", "dark", "lilac-glass", "light", false, true)]
+    [InlineData("classic", "dark", "lilac-glass", "dark", true, true)]
+    [InlineData("classic", "dark", "pink", "light", false, false)]
+    public void Detects_when_theme_or_resolved_mode_changes(string fromTheme, string fromResolved, string toTheme, string toMode, bool systemDark, bool expected) =>
+        Assert.Equal(expected, Themes.Changes(fromTheme, fromResolved, toTheme, toMode, systemDark));
 }
