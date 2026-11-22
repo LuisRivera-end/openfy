@@ -381,6 +381,8 @@ private class HeroTitleMeasurement {
             val shadowTint = glassShadowColor(colors)
             Modifier.size(size).shadow(12.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
                 .clip(shape).border(1.dp, lilacCardBorderColor(colors), shape)
+        } else if (OpenfyTheme.material) {
+            Modifier.size(size).clip(shape)
         } else {
             Modifier.size(size).shadow(12.dp,shape)
         }
@@ -756,7 +758,7 @@ private fun ArtistBiographySheet(
             }
         }
         Spacer(Modifier.weight(1f))
-        val playShadow = if (lilac && isLightPalette(colors) && tracks.isNotEmpty()) {
+        val playShadow = if (lilac && isLightGlass(colors) && tracks.isNotEmpty()) {
             val shadowTint = glassShadowColor(colors)
             Modifier.shadow(8.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
         } else Modifier

@@ -1,12 +1,15 @@
 package app.openfy.android
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.ClassicColors
 import app.openfy.android.ui.ClassicDockBackground
 import app.openfy.android.ui.FavoriteArtworkColor
 import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
+import app.openfy.android.ui.LilacMaterialDark
+import app.openfy.android.ui.LilacMaterialLight
 import app.openfy.android.ui.PlayerAccent
 import app.openfy.android.ui.PlayerMuted
 import app.openfy.android.ui.PlayerSurface
@@ -17,20 +20,37 @@ import app.openfy.android.ui.TintedPageMuted
 import app.openfy.android.ui.TintedPageRaised
 import app.openfy.android.ui.TintedPageSurface
 import app.openfy.android.ui.TintedPageText
+import app.openfy.android.ui.ThemeLilacMaterial
 import app.openfy.android.ui.dockFillColor
 import app.openfy.android.ui.glassBorderColor
 import app.openfy.android.ui.glassFillColor
 import app.openfy.android.ui.glassShadowColor
 import app.openfy.android.ui.isGlassTranslucent
+import app.openfy.android.ui.isLilacGlass
 import app.openfy.android.ui.lilacFavoritesBackdropTint
+import app.openfy.android.ui.materialOpenfyColors
+import app.openfy.android.ui.normalizeTheme
+import app.openfy.android.ui.normalizeThemeMode
 import app.openfy.android.ui.resolveMode
-import app.openfy.android.ui.resolveThemeColors
+import app.openfy.android.ui.resolveTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemesTest {
+    private fun resolveThemeColors(theme: String, mode: String, systemDark: Boolean) =
+        resolveTheme(theme, mode, systemDark, dynamic = false, sdkInt = 31) { error("Dynamic colour is off") }.colors
+
+    @Test
+    fun normalizesThemeAndMode() {
+        for (id in listOf("classic", "lilac-glass", "lilac-material")) assertEquals(id, normalizeTheme(id))
+        for (id in listOf(null, "", "unknown")) assertEquals("classic", normalizeTheme(id))
+        for (mode in listOf("light", "dark", "system")) assertEquals(mode, normalizeThemeMode(mode))
+        for (mode in listOf(null, "", "unknown")) assertEquals("system", normalizeThemeMode(mode))
+    }
+
     @Test
     fun generatedLilacGlassPalettesMatchContract() {
         assertEquals(Color(0xff110e18), LilacGlassDark.bg)
@@ -50,10 +70,16 @@ class ThemesTest {
         assertEquals("dark", resolveMode("unknown", "light", false))
         assertEquals("dark", resolveMode("lilac-glass", "unknown", true))
         assertEquals("light", resolveMode("lilac-glass", "unknown", false))
+        assertEquals("dark", resolveMode(ThemeLilacMaterial, "system", true))
+        assertEquals("light", resolveMode(ThemeLilacMaterial, "system", false))
+        assertEquals("light", resolveMode(ThemeLilacMaterial, "light", true))
+        assertEquals("dark", resolveMode(ThemeLilacMaterial, "dark", false))
     }
 
     @Test
     fun resolvesPalettesAndFallsBackToClassic() {
+        assertEquals(Color(0xff09090b), ClassicColors.bg)
+        assertEquals(Color(0xff1ed760), ClassicColors.accent)
         assertEquals(ClassicColors, resolveThemeColors("classic", "light", false))
         assertEquals(ClassicColors, resolveThemeColors("unknown", "light", false))
         assertEquals(ClassicColors, resolveThemeColors("", "light", false))
@@ -61,6 +87,64 @@ class ThemesTest {
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "light", true))
         assertEquals(LilacGlassDark, resolveThemeColors("lilac-glass", "system", true))
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "system", false))
+    }
+
+    @Test
+    fun dynamicColourFallsBackAndOnlyMaterialUsesTheProvider() {
+        for (sdk in 29..30) {
+            for (dark in listOf(false, true)) {
+                val resolved = resolveTheme(ThemeLilacMaterial, "system", dark, dynamic = true, sdkInt = sdk) {
+                    error("No system scheme before API 31")
+                }
+                assertSame(if (dark) LilacMaterialDark else LilacMaterialLight, resolved.scheme)
+                assertEquals(dark, resolved.dark)
+            }
+        }
+        for (id in listOf("classic", "lilac-glass")) {
+            val resolved = resolveTheme(id, "light", false, dynamic = true, sdkInt = 31) { error("Material only") }
+            assertFalse(resolved.material)
+            assertEquals(if (id == "classic") ClassicColors else LilacGlassLight, resolved.colors)
+        }
+        val systemLight = LilacMaterialLight.copy(primary = Color(0xff185a3d))
+        val resolved = resolveTheme(ThemeLilacMaterial, "light", true, dynamic = true, sdkInt = 31) { dark ->
+            assertFalse(dark)
+            systemLight
+        }
+        assertTrue(resolved.material)
+        assertSame(systemLight, resolved.scheme)
+        assertEquals(systemLight.primary, resolved.colors.accent)
+        assertEquals(systemLight.surface, resolved.colors.bg)
+        assertFalse(isLilacGlass(resolved.colors))
+    }
+
+    @Test
+    fun onlyGeneratedGlassPalettesUseGlass() {
+        assertTrue(isLilacGlass(LilacGlassDark))
+        assertTrue(isLilacGlass(LilacGlassLight))
+        assertFalse(isLilacGlass(ClassicColors))
+        assertFalse(isLilacGlass(materialOpenfyColors(LilacMaterialDark, dark = true)))
+        assertFalse(isLilacGlass(materialOpenfyColors(LilacMaterialLight, dark = false)))
+    }
+
+    @Test
+    fun generatedMaterialSchemesMeetContrastRequirements() {
+        for ((mode, scheme) in listOf("light" to LilacMaterialLight, "dark" to LilacMaterialDark)) {
+            fun check(role: String, foreground: Color, background: Color, minimum: Double) {
+                val a = foreground.luminance().toDouble()
+                val b = background.luminance().toDouble()
+                val ratio = (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+                assertTrue("$mode $role contrast $ratio < $minimum", ratio >= minimum)
+            }
+            for (surface in listOf(scheme.surface, scheme.surfaceContainer, scheme.surfaceContainerHigh)) {
+                check("text", scheme.onSurface, surface, 4.5)
+                check("secondary text", scheme.onSurfaceVariant, surface, 4.5)
+                check("primary action and focus indicator", scheme.primary, surface, 3.0)
+                check("control border", scheme.outline, surface, 3.0)
+            }
+            check("primary button label", scheme.onPrimary, scheme.primary, 4.5)
+            check("tonal button and selected labels", scheme.onSecondaryContainer, scheme.secondaryContainer, 4.5)
+            check("progress line", scheme.primary, scheme.surfaceContainerHighest, 3.0)
+        }
     }
 
     @Test

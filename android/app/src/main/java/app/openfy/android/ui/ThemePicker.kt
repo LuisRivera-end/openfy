@@ -1,5 +1,6 @@
 package app.openfy.android.ui
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,12 +24,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -42,7 +49,8 @@ private data class ThemeOption(
 
 private val themeOptions = listOf(
     ThemeOption(ThemeClassic, "Clásico", "Minimalista", "Solo oscuro", glassStyle = false),
-    ThemeOption(ThemeLilacGlass, "Lila Glass", "Cristal", null, glassStyle = true)
+    ThemeOption(ThemeLilacGlass, "Lila Glass", "Cristal", null, glassStyle = true),
+    ThemeOption(ThemeLilacMaterial, "Lila Material 3", "Material You", null, glassStyle = false)
 )
 
 private val modeOptions = listOf(
@@ -56,10 +64,13 @@ internal fun ThemePicker(
     theme: String,
     mode: String,
     dark: Boolean,
+    dynamic: Boolean,
     onSelectTheme: (String) -> Unit,
-    onSelectMode: (String) -> Unit
+    onSelectMode: (String) -> Unit,
+    onDynamicChange: (Boolean) -> Unit
 ) {
     val colors = OpenfyTheme.colors
+    val material = OpenfyTheme.material
     val typography = MaterialTheme.typography
     val light = !OpenfyTheme.isDark
     val modeEnabled = theme != ThemeClassic
@@ -72,14 +83,14 @@ internal fun ThemePicker(
             style = typography.bodyMedium
         )
         Column(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Max).selectableGroup(),
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                for (option in themeOptions) {
+                for (option in themeOptions.take(2)) {
                     val preview = when (option.id) {
                         ThemeLilacGlass -> if (!dark && theme == ThemeLilacGlass) LilacGlassLight else LilacGlassDark
                         else -> ClassicColors
@@ -98,14 +109,28 @@ internal fun ThemePicker(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                UpcomingThemeCard(Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
+                val option = themeOptions.last()
+                val preview = materialOpenfyColors(if (dark) LilacMaterialDark else LilacMaterialLight, dark)
+                ThemeOptionCard(option, preview, theme == option.id, light, { onSelectTheme(option.id) },
+                    Modifier.weight(1f).fillMaxHeight())
                 UpcomingThemeCard(Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
             }
         }
+        if (material && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MaterialSwitchRow("Colores del sistema", dynamic, onDynamicChange, "Usa los colores de tu fondo de pantalla")
+        }
         Spacer(Modifier.height(4.dp))
         Text("Modo", Modifier.semantics { heading() }, color = colors.text, style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-        val segmentBorder = if (colors == ClassicColors) colors.line else colors.textMuted.copy(alpha = 0.45f)
-        val segmentColors = SegmentedButtonDefaults.colors(
+        val scheme = MaterialTheme.colorScheme
+        val segmentBorder = if (isLilacGlass(colors)) colors.textMuted.copy(alpha = 0.45f) else colors.line
+        val segmentColors = if (material) SegmentedButtonDefaults.colors(
+            activeContainerColor = scheme.secondaryContainer,
+            activeContentColor = scheme.onSecondaryContainer,
+            activeBorderColor = scheme.outline,
+            inactiveContainerColor = scheme.surface,
+            inactiveContentColor = scheme.onSurface,
+            inactiveBorderColor = scheme.outline
+        ) else SegmentedButtonDefaults.colors(
             activeContainerColor = colors.accent,
             activeContentColor = colors.onAccent,
             activeBorderColor = colors.accent,
@@ -119,7 +144,24 @@ internal fun ThemePicker(
             disabledInactiveContentColor = colors.textMuted.copy(alpha = 0.65f),
             disabledInactiveBorderColor = segmentBorder
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        val largeLabels = material && LocalDensity.current.fontScale >= 1.5f
+        val rowModifier = if (material) Modifier.height(IntrinsicSize.Min) else Modifier
+        // At large font sizes three segments cannot hold "Sistema" in 360 dp, so Material stacks them as radio rows.
+        if (largeLabels) Column(Modifier.fillMaxWidth().selectableGroup()) {
+            modeOptions.forEach { (id, label) ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                        .openfyFocusRing(MaterialTheme.shapes.medium, offset = (-2).dp)
+                        .selectable(selected = activeMode == id, enabled = modeEnabled, role = Role.RadioButton, onClick = { onSelectMode(id) })
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    RadioButton(selected = activeMode == id, onClick = null, enabled = modeEnabled)
+                    Text(label, color = colors.text, style = typography.bodyLarge)
+                }
+            }
+        } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().then(rowModifier)) {
             modeOptions.forEachIndexed { index, (id, label) ->
                 SegmentedButton(
                     selected = activeMode == id,
@@ -127,12 +169,13 @@ internal fun ThemePicker(
                     shape = SegmentedButtonDefaults.itemShape(index, modeOptions.size),
                     enabled = modeEnabled,
                     colors = segmentColors,
-                    icon = {},
+                    icon = { if (material && activeMode == id) SegmentedButtonDefaults.Icon(active = true) },
                     // TalkBack reads why the segments are disabled together with each one.
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { if (!modeEnabled) stateDescription = "Clásico solo tiene modo oscuro" }
+                    modifier = Modifier.heightIn(min = 48.dp).then(if (material) Modifier.fillMaxHeight() else Modifier)
+                        .semantics { if (!modeEnabled) stateDescription = "Clásico solo tiene modo oscuro" }
                 ) {
-                    // Two lines so the labels survive large font sizes.
-                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (material) Text(label, textAlign = TextAlign.Center)
+                    else Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -157,15 +200,20 @@ private fun ThemeOptionCard(
 ) {
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
+    val material = OpenfyTheme.material
+    val wrapText = material || option.id == ThemeLilacMaterial
+    val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val shape = RoundedCornerShape(Radii.feature)
+    // Wrapped Spanish words break at syllables instead of mid-letter (large fonts at 360 dp).
+    fun TextStyle.wrapping() = if (wrapText) copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale("es"))) else this
+    val shape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
     val borderColor = when {
         selected -> colors.accent
         lilac -> lilacCardBorderColor(colors)
         else -> colors.line
     }
     val border = if (selected) BorderStroke(2.dp, borderColor) else BorderStroke(1.dp, borderColor)
-    val shadowModifier = if (lightSurface) {
+    val shadowModifier = if (lightSurface && !material) {
         val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
         Modifier.shadow(4.dp, shape, ambientColor = tint, spotColor = tint)
     } else Modifier
@@ -175,7 +223,7 @@ private fun ThemeOptionCard(
             .openfyFocusRing(shape)
             .then(shadowModifier)
             .clip(shape)
-            .background(colors.surface)
+            .background(if (material && selected) scheme.secondaryContainer else colors.surface)
             .border(border, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) {}
@@ -186,32 +234,34 @@ private fun ThemeOptionCard(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 option.name,
-                color = colors.text,
-                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 2,
+                color = if (material && selected) scheme.onSecondaryContainer else colors.text,
+                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).wrapping(),
+                maxLines = if (wrapText) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 option.philosophy,
-                color = colors.textMuted,
-                style = typography.bodySmall,
-                maxLines = 2,
+                color = if (material && selected) scheme.onSecondaryContainer else colors.textMuted,
+                style = typography.bodySmall.wrapping(),
+                maxLines = if (wrapText) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
         if (option.badge != null) {
+            // Material lets the badge wrap, so it needs a shape that still fits two lines.
+            val badgeShape = if (material) RoundedCornerShape(12.dp) else CircleShape
             Box(
                 Modifier
-                    .clip(CircleShape)
+                    .clip(badgeShape)
                     .background(colors.raised)
-                    .border(1.dp, colors.line, CircleShape)
+                    .border(1.dp, colors.line, badgeShape)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     option.badge,
                     color = colors.textMuted,
                     style = typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    maxLines = 1,
+                    maxLines = if (material) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -310,14 +360,16 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
 @Composable
 private fun UpcomingThemeCard(icon: ImageVector, modifier: Modifier = Modifier) {
     val colors = OpenfyTheme.colors
+    val material = OpenfyTheme.material
     val typography = MaterialTheme.typography
-    val shape = RoundedCornerShape(Radii.feature)
-    val dashColor = if (colors == ClassicColors) colors.line else colors.textMuted.copy(alpha = 0.32f)
+    val shape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
+    val dashColor = if (isLilacGlass(colors)) colors.textMuted.copy(alpha = 0.32f) else colors.line
+    val titleStyle = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
 
     Column(
         modifier
             .clip(shape)
-            .background(colors.surface.copy(alpha = 0.65f))
+            .background(if (material) colors.surface else colors.surface.copy(alpha = 0.65f))
             .border(1.dp, colors.line, shape)
             .semantics(mergeDescendants = true) { disabled() }
             .padding(10.dp),
@@ -328,7 +380,7 @@ private fun UpcomingThemeCard(icon: ImageVector, modifier: Modifier = Modifier) 
                 .fillMaxWidth()
                 .height(74.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(colors.raised.copy(alpha = 0.45f))
+                .background(if (material) colors.raised else colors.raised.copy(alpha = 0.45f))
                 .drawBehind {
                     val stroke = Stroke(
                         width = 1.dp.toPx(),
@@ -350,15 +402,15 @@ private fun UpcomingThemeCard(icon: ImageVector, modifier: Modifier = Modifier) 
             Text(
                 "Próximamente",
                 color = colors.textMuted,
-                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
+                style = if (material) titleStyle.copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale("es"))) else titleStyle,
+                maxLines = if (material) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 "Nuevo tema",
-                color = colors.textMuted.copy(alpha = 0.85f),
+                color = if (material) colors.textMuted else colors.textMuted.copy(alpha = 0.85f),
                 style = typography.bodySmall,
-                maxLines = 1,
+                maxLines = if (material) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }

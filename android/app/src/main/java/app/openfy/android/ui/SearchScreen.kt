@@ -210,7 +210,7 @@ private fun FeaturedCard(
     val colors = remember(theme) { ArtistPageColors(theme) }
     val appColors = OpenfyTheme.colors
     val shape = RoundedCornerShape(Radii.feature)
-    val shadowMod = if (isLilacGlass(appColors) && isLightPalette(appColors)) {
+    val shadowMod = if (isLilacGlass(appColors) && isLightGlass(appColors)) {
         val shadowTint = glassShadowColor(appColors)
         Modifier.shadow(6.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
     } else Modifier

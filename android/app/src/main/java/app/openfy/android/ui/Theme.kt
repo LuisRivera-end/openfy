@@ -1,5 +1,6 @@
 package app.openfy.android.ui
 
+import android.content.Context
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -9,6 +10,8 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,20 +30,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.openfy.android.R
 
 internal const val ThemeClassic = "classic"
 internal const val ThemeLilacGlass = "lilac-glass"
+internal const val ThemeLilacMaterial = "lilac-material"
 internal const val ModeSystem = "system"
 internal const val ModeLight = "light"
 internal const val ModeDark = "dark"
 
 internal val ThemePref = stringPreferencesKey("theme")
 internal val ThemeModePref = stringPreferencesKey("themeMode")
+internal val ThemeDynamicPref = booleanPreferencesKey("themeDynamic")
 
 internal fun normalizeTheme(theme: String?): String = when (theme) {
-    ThemeClassic, ThemeLilacGlass -> theme
+    ThemeClassic, ThemeLilacGlass, ThemeLilacMaterial -> theme
     else -> ThemeClassic
 }
 
@@ -58,14 +64,40 @@ internal fun resolveMode(theme: String, mode: String, systemDark: Boolean): Stri
     }
 }
 
-internal fun resolveThemeColors(theme: String, mode: String, systemDark: Boolean): OpenfyColors {
-    val normalized = normalizeTheme(theme)
-    val resolved = resolveMode(normalized, mode, systemDark)
-    return when (normalized) {
-        ThemeLilacGlass -> if (resolved == ModeLight) LilacGlassLight else LilacGlassDark
+internal data class ResolvedTheme(val colors: OpenfyColors, val scheme: ColorScheme, val dark: Boolean, val material: Boolean)
+
+internal fun resolveTheme(
+    theme: String, mode: String, systemDark: Boolean, dynamic: Boolean, sdkInt: Int,
+    dynamicScheme: (dark: Boolean) -> ColorScheme?
+): ResolvedTheme {
+    val dark = resolveMode(theme, mode, systemDark) == ModeDark
+    if (normalizeTheme(theme) == ThemeLilacMaterial) {
+        val system = if (dynamic && sdkInt >= Build.VERSION_CODES.S) dynamicScheme(dark) else null
+        val scheme = system ?: if (dark) LilacMaterialDark else LilacMaterialLight
+        return ResolvedTheme(materialOpenfyColors(scheme, dark), scheme, dark, material = true)
+    }
+    val colors = when (normalizeTheme(theme)) {
+        ThemeLilacGlass -> if (dark) LilacGlassDark else LilacGlassLight
         else -> ClassicColors
     }
+    return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false)
 }
+
+internal fun systemColorScheme(context: Context, dark: Boolean): ColorScheme? = when {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> null
+    dark -> dynamicDarkColorScheme(context)
+    else -> dynamicLightColorScheme(context)
+}
+
+// Material roles already encode the mode in the supplied scheme.
+@Suppress("UNUSED_PARAMETER")
+internal fun materialOpenfyColors(scheme: ColorScheme, dark: Boolean) = OpenfyColors(
+    bg = scheme.surface, surface = scheme.surfaceContainer, raised = scheme.surfaceContainerHigh,
+    line = scheme.outlineVariant, text = scheme.onSurface, textMuted = scheme.onSurfaceVariant,
+    accent = scheme.primary, onAccent = scheme.onPrimary, focus = scheme.primary,
+    overlay = scheme.onSurface, scrim = scheme.scrim, glass = scheme.surfaceContainer,
+    glassSolid = scheme.surfaceContainerHigh
+)
 
 @Immutable data class OpenfyColors(
     val bg: Color, val surface: Color, val raised: Color, val line: Color,
@@ -83,6 +115,7 @@ internal val ClassicColors = OpenfyColors(
 internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
 internal val LocalOpenfyDark = staticCompositionLocalOf { true }
 internal val LocalOpenfyEffects = staticCompositionLocalOf { true }
+private val LocalOpenfyMaterial = staticCompositionLocalOf { false }
 
 internal object OpenfyTheme {
     val colors: OpenfyColors
@@ -91,6 +124,8 @@ internal object OpenfyTheme {
         @Composable @ReadOnlyComposable get() = LocalOpenfyDark.current
     val effects: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyEffects.current
+    val material: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyMaterial.current
 }
 
 internal object Radii {
@@ -107,6 +142,8 @@ internal val SectionGap=28.dp
 private val classicColorScheme=darkColorScheme(primary=ClassicColors.accent,onPrimary=ClassicColors.onAccent,secondary=ClassicColors.accent,tertiary=ClassicColors.accent,
     secondaryContainer=Color(0xff1c3528),onSecondaryContainer=ClassicColors.accent,surfaceTint=ClassicColors.accent,outline=ClassicColors.line,
     background=ClassicColors.bg,surface=ClassicColors.surface,onSurface=ClassicColors.text,onBackground=ClassicColors.text)
+
+internal val classicTheme = ResolvedTheme(ClassicColors, classicColorScheme, dark = true, material = false)
 
 private fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme = when {
     colors == ClassicColors && dark -> classicColorScheme
@@ -205,11 +242,16 @@ private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
     content: @Composable ()->Unit
 ) {
     val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
+    OpenfyTheme(ResolvedTheme(colors, scheme, dark, material = false), effects, content)
+}
+
+@Composable internal fun OpenfyTheme(theme: ResolvedTheme, effects: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(
-        LocalOpenfyColors provides colors,
-        LocalOpenfyDark provides dark,
-        LocalOpenfyEffects provides effects
+        LocalOpenfyColors provides theme.colors,
+        LocalOpenfyDark provides theme.dark,
+        LocalOpenfyEffects provides effects,
+        LocalOpenfyMaterial provides theme.material
     ) {
-        MaterialTheme(colorScheme=scheme,typography=openfyTypography,content=content)
+        MaterialTheme(colorScheme=theme.scheme,typography=openfyTypography,content=content)
     }
 }

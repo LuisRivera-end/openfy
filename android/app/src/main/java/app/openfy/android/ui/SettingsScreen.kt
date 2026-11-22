@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,7 +27,7 @@ internal val Effects=booleanPreferencesKey("effects")
 internal val Motion=booleanPreferencesKey("motionArt")
 
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
-    effects: Boolean,motion: Boolean,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,
+    effects: Boolean,motion: Boolean,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
     dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?) {
     val context=LocalContext.current
     var address by rememberSaveable { mutableStateOf(origin) }
@@ -36,14 +37,16 @@ internal val Motion=booleanPreferencesKey("motionArt")
     var spotify by remember { mutableStateOf(false) }
     val typography=MaterialTheme.typography
     val colors=OpenfyTheme.colors
+    val material=OpenfyTheme.material
     val lilac=isLilacGlass(colors)
     val translucent=isGlassTranslucent(effects)
-    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=!material)) {
         SystemBarAppearance(dark=dark,bg=colors.bg)
         Surface(Modifier.fillMaxSize(),color=colors.bg) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac) 8.dp else 0.dp)) {
-                    if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,"Volver",colors,translucent,dismiss)
+                    if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,"Volver",dismiss)
+                    else if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,"Volver",colors,translucent,dismiss)
                     else ActionIcon(Icons.Default.ArrowBack,"Volver",action=dismiss)
                     Text("Ajustes",style=typography.headlineMedium)
                 }
@@ -52,7 +55,7 @@ internal val Motion=booleanPreferencesKey("motionArt")
                 SettingsSectionCard(colors) {
                     Text(update.message,color=colors.textMuted,style=typography.bodyMedium)
                     update.progress?.let { LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth()); Text("$it %",color=colors.textMuted,style=typography.bodySmall) }
-                    OutlinedButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text("Buscar actualizaciones") }
+                    SettingsSecondaryButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text("Buscar actualizaciones") }
                     if(update.release!=null) {
                         if(update.ready) Button(onClick={ vm.run { vm.app.updates.install(context) } },enabled=!update.busy) { Text("Instalar actualización") }
                         else Button(onClick={ vm.run { vm.app.updates.download() } },enabled=!update.busy) { Text("Descargar APK") }
@@ -62,22 +65,26 @@ internal val Motion=booleanPreferencesKey("motionArt")
                 SectionTitle("Tu música")
                 SettingsSectionCard(colors) {
                     Text("El teléfono mantiene su biblioteca, descargas e historial.",color=colors.textMuted,style=typography.bodyMedium)
-                    OutlinedButton(onClick=importFiles) { Text("Importar archivos") }
-                    OutlinedButton(onClick=importFolder) { Text("Importar carpeta") }
-                    OutlinedButton(onClick={ spotify=true }) { Text("Importar desde Spotify") }
+                    SettingsSecondaryButton(onClick=importFiles) { Text("Importar archivos") }
+                    SettingsSecondaryButton(onClick=importFolder) { Text("Importar carpeta") }
+                    SettingsSecondaryButton(onClick={ spotify=true }) { Text("Importar desde Spotify") }
                 }
                 SectionTitle("Personalización")
                 ThemePicker(
                     theme=theme,
                     mode=themeMode,
                     dark=dark,
+                    dynamic=dynamic,
                     onSelectTheme={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref]=chosen } } },
-                    onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } }
+                    onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } },
+                    onDynamicChange={ checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref]=checked } } }
                 )
                 SectionTitle("Apariencia")
                 SettingsSectionCard(colors) {
-                    Row(verticalAlignment=Alignment.CenterVertically) { Text("Movimiento ambiental",Modifier.weight(1f),style=typography.bodyMedium); Switch(effects,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Effects]=it } } }) }
-                    Row(verticalAlignment=Alignment.CenterVertically) { Text("Portadas animadas con Wi-Fi",Modifier.weight(1f),style=typography.bodyMedium); Switch(motion,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Motion]=it } } }) }
+                    val setEffects: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Effects]=checked } } }
+                    val setMotion: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Motion]=checked } } }
+                    SettingSwitch("Movimiento ambiental", effects, setEffects)
+                    SettingSwitch("Portadas animadas con Wi-Fi", motion, setMotion)
                 }
                 LiveWallpaperSettings(vm,effects)
                 SectionTitle("Vincular con Windows")
@@ -122,6 +129,12 @@ internal val Motion=booleanPreferencesKey("motionArt")
 }
 
 @Composable private fun SettingsSectionCard(colors: OpenfyColors, content: @Composable ColumnScope.() -> Unit) {
+    if (OpenfyTheme.material) {
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        }
+        return
+    }
     if (!isLilacGlass(colors)) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
         return
@@ -132,4 +145,12 @@ internal val Motion=booleanPreferencesKey("motionArt")
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content
     )
+}
+
+@Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange)
+    else Row(verticalAlignment=Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style=MaterialTheme.typography.bodyMedium)
+        Switch(checked, onCheckedChange)
+    }
 }

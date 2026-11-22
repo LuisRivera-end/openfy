@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.preferences.core.edit
+import app.openfy.android.ui.ThemeDynamicPref
+import app.openfy.android.ui.ThemeLilacMaterial
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
 import androidx.lifecycle.ViewModelProvider
@@ -14,6 +16,7 @@ import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.Song
 import app.openfy.android.ui.OpenfyViewModel
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
@@ -45,11 +48,17 @@ class DesignQaTest {
     private fun settle(ms: Long) { compose.waitForIdle(); Thread.sleep(ms); compose.waitForIdle() }
     private fun waitDetail(timeout: Long = 20000) { compose.waitUntil(timeout) { model.detail.value?.loading==false } ; settle(1500) }
 
-    /** `designTheme=<id>` (+ `designMode=light|dark|system`): saves the Personalización choice for the next capture round. */
+    /** Saves `designTheme=<id>`, `designMode=light|dark|system` and optional `designDynamic=true|false`. */
     @Test fun applyDesignTheme() {
         val theme=args.getString("designTheme")
         assumeTrue(theme!=null)
-        runBlocking { app.themePreferences.edit { it[ThemePref]=theme!!; it[ThemeModePref]=args.getString("designMode") ?: "system" } }
+        runBlocking {
+            app.themePreferences.edit {
+                it[ThemePref]=theme!!
+                it[ThemeModePref]=args.getString("designMode") ?: "system"
+                args.getString("designDynamic")?.toBooleanStrict()?.let { dynamic -> it[ThemeDynamicPref]=dynamic }
+            }
+        }
     }
 
     @Test fun seedFromRealLibrary() {
@@ -155,12 +164,33 @@ class DesignQaTest {
         }
         // API 29 rejects injected gestures that start over the navigation area; stay mid-screen.
         fun scroll() { runCatching { compose.onRoot().performTouchInput { swipeUp(startY=bottom*0.62f,endY=bottom*0.18f,durationMillis=400) } } }
+        fun captureSettings() {
+            compose.onNodeWithContentDescription("Ajustes").performClick()
+            compose.onNodeWithText("Material You", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            capture("16-settings-themes")
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                compose.onNodeWithText("Usa los colores de tu fondo de pantalla", useUnmergedTree = true)
+                    .performScrollTo().assertIsDisplayed()
+            }
+            compose.onNodeWithText("Apariencia").performScrollTo()
+            compose.onNodeWithText("Sistema", useUnmergedTree = true).assertIsDisplayed()
+            capture("17-settings-mode")
+            compose.onNodeWithContentDescription("Volver").performClick()
+        }
+        val only = args.getString("designOnly")
+        if (only == "settings") {
+            captureSettings()
+            return
+        }
         val songs=runBlocking { app.database.library().songs() }
         val favorites=songs.filter { it.favorite && it.source=="youtube" }
 
-        val playerOnly=args.getString("designOnly")=="player"
+        val playerOnly=only=="player"
         if(!playerOnly) {
         main { model.selectTab(0) }; settle(9000); capture("01-home")
+        if (compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()) {
+            capture("12-home-miniplayer")
+        }
         scroll(); settle(1500); capture("02-home-scrolled")
         scroll(); settle(1500); capture("03-home-bottom")
 
@@ -198,5 +228,6 @@ class DesignQaTest {
             compose.onNodeWithContentDescription("Cerrar reproductor").performClick(); settle(1000)
             main { model.toggle() }
         }
+        if (!playerOnly && runBlocking { app.themePreferences.data.first()[ThemePref] } == ThemeLilacMaterial) captureSettings()
     }
 }

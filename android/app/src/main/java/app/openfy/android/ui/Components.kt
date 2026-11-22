@@ -202,10 +202,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
             .border(2.dp, if (focused) Color.White else Color.Transparent, rowShape)
             .onFocusChanged { focused = it.isFocused }
         lilacPlain -> {
-            val activeBg = if (isCurrent) colors.accent.copy(alpha = if (isLightPalette(colors)) 0.10f else 0.14f) else Color.Transparent
+            val activeBg = if (isCurrent) colors.accent.copy(alpha = if (isLightGlass(colors)) 0.10f else 0.14f) else Color.Transparent
             val activeBorder = when {
                 focused -> Modifier.border(2.dp, colors.focus, rowShape)
-                isCurrent -> Modifier.border(1.dp, colors.accent.copy(alpha = if (isLightPalette(colors)) 0.24f else 0.28f), rowShape)
+                isCurrent -> Modifier.border(1.dp, colors.accent.copy(alpha = if (isLightGlass(colors)) 0.24f else 0.28f), rowShape)
                 else -> Modifier
             }
             val activeBar = if (isCurrent) {
@@ -344,13 +344,20 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
 
 @Composable internal fun FavoritesCover(modifier: Modifier,size: Dp) {
     val colors = OpenfyTheme.colors
+    if (OpenfyTheme.material) {
+        val scheme = MaterialTheme.colorScheme
+        Box(modifier.background(scheme.secondaryContainer),contentAlignment=Alignment.Center) {
+            Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=scheme.onSecondaryContainer)
+        }
+        return
+    }
     if (colors == ClassicColors) {
         Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
             Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=PlayerAccent)
         }
         return
     }
-    val light = isLightPalette(colors)
+    val light = isLightGlass(colors)
     val bgModifier = if (light) {
         Modifier.background(lilacTileColor(colors))
     } else {
@@ -387,8 +394,12 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
 }
 
 @Composable internal fun PillChip(label: String,selected: Boolean,greenSelection: Boolean = false,onClick: ()->Unit) {
+    if (OpenfyTheme.material) {
+        MaterialFilterChip(label, selected, onClick)
+        return
+    }
     val colors=OpenfyTheme.colors
-    val classic = colors == ClassicColors
+    val classic = !isLilacGlass(colors)
     val background=when {
         !selected && !classic -> colors.surface
         !selected -> colors.raised
@@ -403,7 +414,7 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
         else -> Color.Black
     }
     val pillModifier = if (!classic) {
-        val shadowMod = if (!selected && isLightPalette(colors)) {
+        val shadowMod = if (!selected && isLightGlass(colors)) {
             val shadowTint = glassShadowColor(colors)
             Modifier.shadow(2.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
         } else Modifier
@@ -445,7 +456,7 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
         lilacPlain -> Modifier.border(1.dp, lilacCardBorderColor(colors), CircleShape)
         else -> Modifier
     }
-    val shadowMod = if (lilacPlain && isLightPalette(colors)) {
+    val shadowMod = if (lilacPlain && isLightGlass(colors)) {
         val shadowTint = glassShadowColor(colors)
         Modifier.shadow(3.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
     } else Modifier

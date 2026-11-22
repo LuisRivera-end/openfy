@@ -63,7 +63,8 @@ internal fun HomeRail(content: LazyListScope.() -> Unit) {
 internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -> Unit) {
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
-    val tileShape = RoundedCornerShape(if (lilac) Radii.card else Radii.tile)
+    val material = OpenfyTheme.material
+    val tileShape = if (material) MaterialTheme.shapes.medium else RoundedCornerShape(if (lilac) Radii.card else Radii.tile)
     Column(
         Modifier.padding(start = Gutter, end = Gutter, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -82,8 +83,9 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                             Modifier
                                 .weight(1f)
                                 .height(quickTileSize)
+                                .then(if (material) Modifier.openfyFocusRing(tileShape) else Modifier)
                                 .clip(tileShape)
-                                .background(colors.raised)
+                                .background(if (material) colors.surface else colors.raised)
                         }
                         Row(
                             tileSurface.clickable(role = Role.Button) { open(tile) },
@@ -131,11 +133,12 @@ internal fun HomeSuggestionsLoading() {
 @Composable
 internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, more: () -> Unit) {
     val colors = OpenfyTheme.colors
+    val material = OpenfyTheme.material
     val context = LocalContext.current
     val coverPixels = with(LocalDensity.current) { featureWidth.roundToPx().coerceAtLeast(780) }
     val dominant by key(song.artwork) {
-        produceState<Int?>(null, context, song.artwork) {
-            value = try {
+        produceState<Int?>(null, context, song.artwork, material) {
+            value = if (material) null else try {
                 CoverPalette.dominant(context, song.artwork)
             } catch (error: CancellationException) {
                 throw error
@@ -145,9 +148,9 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
         }
     }
     val lilac = isLilacGlass(colors)
-    val cardShape = RoundedCornerShape(Radii.feature)
+    val cardShape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
     val cardFrame = if (lilac) {
-        val shadowMod = if (isLightPalette(colors)) {
+        val shadowMod = if (isLightGlass(colors)) {
             val shadowTint = glassShadowColor(colors)
             Modifier.shadow(6.dp, cardShape, ambientColor = shadowTint, spotColor = shadowTint)
         } else Modifier
@@ -158,7 +161,8 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             .clip(cardShape)
             .border(1.dp, lilacCardBorderColor(colors), cardShape)
     } else {
-        Modifier.size(featureWidth, featureHeight).clip(cardShape)
+        Modifier.size(featureWidth, featureHeight)
+            .then(if (material) Modifier.openfyFocusRing(cardShape) else Modifier).clip(cardShape)
     }
     Column(
         cardFrame
@@ -170,21 +174,21 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             if (current) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp)
-                        .background(if (lilac) colors.accent else AmbientVeil, CircleShape),
+                        .background(if (lilac || material) colors.accent else AmbientVeil, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(8.dp).background(if (lilac) colors.onAccent else PlayerAccent, CircleShape))
+                    Box(Modifier.size(8.dp).background(if (lilac || material) colors.onAccent else PlayerAccent, CircleShape))
                 }
             }
         }
         Column(
             Modifier.fillMaxWidth().height(featureHeight - featureWidth)
-                .background(Color(CoverPalette.surface(dominant))).padding(12.dp),
+                .background(if (material) colors.surface else Color(CoverPalette.surface(dominant))).padding(12.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(song.title, color = PlayerText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            Text(song.title, color = if (material) colors.text else PlayerText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist, color = secondaryTextColor, style = MaterialTheme.typography.bodySmall,
+            Text(song.artist, color = if (material) colors.textMuted else secondaryTextColor, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

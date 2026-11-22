@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -53,10 +52,9 @@ internal enum class GlassLevel {
     Surface
 }
 
-internal fun isLilacGlass(colors: OpenfyColors): Boolean = colors != ClassicColors
+internal fun isLilacGlass(colors: OpenfyColors): Boolean = colors == LilacGlassDark || colors == LilacGlassLight
 
-internal fun isLightPalette(colors: OpenfyColors): Boolean =
-    colors == LilacGlassLight || (colors != ClassicColors && colors.bg.luminance() >= 0.5f)
+internal fun isLightGlass(colors: OpenfyColors): Boolean = colors == LilacGlassLight
 
 // API 31+ supports RenderEffect and live translucency; API 29-30 and disabled effects fall back to solid surfaces.
 internal fun isGlassTranslucent(
@@ -76,51 +74,50 @@ internal fun dockFillColor(
     blurCapable: Boolean = isGlassTranslucent()
 ): Color = when {
     isTintedPage -> tintedGlassBg
-    colors == ClassicColors -> ClassicDockBackground
+    !isLilacGlass(colors) -> ClassicDockBackground
     else -> glassFillColor(colors, blurCapable)
 }
 
 internal fun glassBorderColor(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> colors.line
-    isLightPalette(colors) -> LilacLightGlassBorder
+    !isLilacGlass(colors) -> colors.line
+    isLightGlass(colors) -> LilacLightGlassBorder
     else -> LilacDarkGlassBorder
 }
 
 internal fun lilacCardBorderColor(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> Color.Transparent
-    isLightPalette(colors) -> LilacLightCardBorder
+    !isLilacGlass(colors) -> Color.Transparent
+    isLightGlass(colors) -> LilacLightCardBorder
     else -> LilacDarkCardBorder
 }
 
 internal fun glassShadowColor(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> Color.Black
-    isLightPalette(colors) -> LilacLightGlassShadow
+    !isLilacGlass(colors) -> Color.Black
+    isLightGlass(colors) -> LilacLightGlassShadow
     else -> LilacDarkGlassShadow
 }
 
 internal fun lilacTileColor(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> colors.raised
-    isLightPalette(colors) -> LilacLightTile
+    !isLilacGlass(colors) -> colors.raised
+    isLightGlass(colors) -> LilacLightTile
     else -> LilacDarkTile
 }
 
 internal fun lilacAccentSoft(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> colors.accent
-    isLightPalette(colors) -> LilacLightAccentSoft
+    !isLilacGlass(colors) -> colors.accent
+    isLightGlass(colors) -> LilacLightAccentSoft
     else -> LilacDarkAccentSoft
 }
 
 // Higher-contrast lilac ink for compact labels over tinted glass pills in light mode.
 internal fun lilacAccentInk(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> colors.accent
-    isLightPalette(colors) -> LilacLightAccentStrong
+    isLightGlass(colors) -> LilacLightAccentStrong
     else -> colors.accent
 }
 
-internal fun lilacFavoritesBackdropTint(colors: OpenfyColors): Color = when {
-    colors == ClassicColors -> FavoriteArtworkColor
-    isLightPalette(colors) -> colors.accent
-    else -> LilacDarkFavoritesTint
+internal fun lilacFavoritesBackdropTint(colors: OpenfyColors): Color = when (colors) {
+    ClassicColors -> FavoriteArtworkColor
+    LilacGlassDark -> LilacDarkFavoritesTint
+    else -> colors.accent
 }
 
 internal fun Modifier.openfyGlass(
@@ -129,8 +126,8 @@ internal fun Modifier.openfyGlass(
     level: GlassLevel = GlassLevel.Surface,
     translucent: Boolean = isGlassTranslucent()
 ): Modifier {
-    if (colors == ClassicColors) return this
-    val light = isLightPalette(colors)
+    if (!isLilacGlass(colors)) return this
+    val light = isLightGlass(colors)
     val shadowTint = glassShadowColor(colors)
     val fill = glassFillColor(colors, translucent)
 
@@ -195,8 +192,8 @@ internal fun Modifier.lilacAtmosphere(
     active: Boolean = true,
     yOffsetPx: () -> Float = { 0f }
 ): Modifier {
-    if (!active || colors == ClassicColors) return this
-    val light = isLightPalette(colors)
+    if (!active || !isLilacGlass(colors)) return this
+    val light = isLightGlass(colors)
     val glow = if (light) colors.accent.copy(alpha = 0.06f) else Color(0xff7d5cc6).copy(alpha = 0.16f)
     // The offset is read at draw time, so a moving sticky header redraws without recomposing; the brush is cached
     // per size and offset.
