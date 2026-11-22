@@ -2,15 +2,25 @@
 import { activeLyricsTime, activeLyricsWord } from '../../shared/utils/lyrics'
 import { formatTime } from '../../shared/utils/media'
 import { turnedPlayerKey } from '../composables/useMobileBigPicture'
-const props = withDefaults(defineProps<{ variant?: 'panel' | 'immersive'; anchor?: number; snapOnLoad?: boolean; depth?: boolean }>(), { variant: 'panel', anchor: .5, snapOnLoad: false, depth: false })
+const props = withDefaults(defineProps<{
+  variant?: 'panel' | 'immersive'
+  anchor?: number
+  snapOnLoad?: boolean
+  depth?: boolean
+  bigPicture?: boolean
+  changingScene?: boolean
+  anchorOffset?: number
+}>(), { variant: 'panel', anchor: .5, snapOnLoad: false, depth: false })
 const emit = defineEmits<{ retry: [] }>()
 const lyrics = useLyricsStore()
 const player = usePlayerStore()
 const downloads = useDownloadsStore()
+const appearance = useAppearanceStore()
 const viewport = ref<HTMLElement>()
 const turned = inject(turnedPlayerKey, undefined)
 const turnedScroll = useTurnedScroll(turned, () => viewport.value)
 const following = ref(true)
+const pictureAnchor = computed(() => props.anchorOffset === undefined ? `${props.anchor * 100}%` : `${props.anchorOffset}px`)
 // The clock follows timeupdate, and every animation frame while a line with word timing plays.
 const clock = ref(player.position)
 let frame = 0
@@ -22,7 +32,7 @@ const activeTime = computed(() => activeLyricsTime(lyrics.result?.lines || [], c
 const activeIndex = computed(() => activeTime.value === null ? -1 : (lyrics.result?.lines || []).findIndex(line => line.time === activeTime.value))
 const activeLine = computed(() => activeIndex.value < 0 ? undefined : lyrics.result?.lines[activeIndex.value])
 const nextLineTime = computed(() => lyrics.result?.lines.find(line => activeTime.value !== null && line.time > activeTime.value)?.time ?? null)
-const wordTimed = computed(() => lyrics.result?.status === 'synced' && !!lyrics.result.lines.some(line => line.words?.length))
+const wordTimed = computed(() => !props.bigPicture && lyrics.result?.status === 'synced' && !!lyrics.result.lines.some(line => line.words?.length))
 const wordIndex = computed(() => activeLyricsWord(activeLine.value, nextLineTime.value, clock.value)?.index ?? -1)
 /** Only the sung word's fill variable changes per frame; Vue re-renders when the word or line changes. */
 function sweep() {
@@ -41,25 +51,40 @@ watch([() => player.playing, wordTimed], restartSweep)
 watch(wordIndex, () => void nextTick(paint))
 /** Distance from the active line drives the immersive fall-off; capped so long songs stay cheap to restyle. */
 const distance = (index: number) => activeIndex.value < 0 ? 4 : Math.min(4, Math.abs(index - activeIndex.value))
+const upcomingOpacity = [1, .52, .33, .21, .11, .06] as const
+function lineStyle(index: number) {
+  const delta = index - activeIndex.value
+  if (props.bigPicture) return { '--lyric-strength': delta < 0 ? .08 : upcomingOpacity[Math.min(delta, upcomingOpacity.length - 1)] }
+  return { '--d': distance(index) }
+}
 const manualKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 
 async function follow() {
   if (!following.value || document.hidden) return
   const own = ++followGeneration
   await nextTick()
-  if (own !== followGeneration) return
+  if (own !== followGeneration || !following.value) return
   const container = viewport.value
-  const line = container?.querySelector<HTMLElement>('[aria-current="true"]')
-  if (!container || !line) return
+  const line = container?.querySelector<HTMLElement>('[aria-current="true"]') ?? (props.bigPicture ? container?.querySelector<HTMLElement>('.lyrics-line, .lyrics-gap') : undefined)
+  if (!container || !line || !container.clientHeight) return
   const rect = line.getBoundingClientRect(), outer = container.getBoundingClientRect()
   const vertical = turned?.value ? outer.right - rect.right + rect.width / 2 : rect.top - outer.top + rect.height / 2
   const scale = (turned?.value ? outer.width : outer.height) / container.clientHeight || 1
-  container.scrollTo({ top: container.scrollTop + vertical / scale - container.clientHeight * props.anchor,
-    behavior: initialSync || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  const anchor = props.anchorOffset ?? container.clientHeight * props.anchor
+  const snap = initialSync || props.changingScene || (props.bigPicture && !appearance.effects) || matchMedia('(prefers-reduced-motion: reduce)').matches
+  container.scrollTo({ top: container.scrollTop + vertical / scale - anchor, behavior: snap ? 'instant' : 'smooth' })
   initialSync = false
 }
 function resume() { following.value = true; void follow() }
-watch(activeTime, follow)
+function seek(time: number) {
+  player.seek(time)
+  if (props.bigPicture && !following.value) resume()
+}
+watch([() => props.anchorOffset, () => props.changingScene], () => { initialSync = true; void follow() }, { flush: 'post' })
+watch(activeIndex, (next, previous) => {
+  if (props.bigPicture && Math.abs(next - previous) > 2) initialSync = true
+  void follow()
+})
 if (turned) watch(turned, () => { initialSync = true; void follow() })
 watch(() => lyrics.result, () => {
   following.value = true
@@ -72,7 +97,7 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(frame
 </script>
 
 <template>
-  <section class="lyrics-view" :class="`lyrics-${props.variant}`" aria-label="Letra de la canción" :aria-busy="lyrics.loading">
+  <section class="lyrics-view" :class="[`lyrics-${props.variant}`, { 'lyrics-picture': props.bigPicture, 'lyrics-browsing': !following }]" :style="props.bigPicture ? { '--picture-lyrics-anchor': pictureAnchor } : undefined" aria-label="Letra de la canción" :aria-busy="lyrics.loading">
     <div v-if="lyrics.loading" class="lyrics-message" role="status"><OIcon name="loading" class="spin" /><p>Buscando la letra…</p></div>
     <div v-else-if="lyrics.error" class="lyrics-message" role="status"><p>{{ lyrics.error }}</p><button class="button subtle" @click="emit('retry')">Reintentar letras</button></div>
     <div v-else-if="!lyrics.result || lyrics.result.status === 'not_found'" class="lyrics-message" role="status">
@@ -87,8 +112,14 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(frame
       <div class="lyrics-scroll-shell" :class="{ 'has-depth': props.depth }"><div ref="viewport" class="lyrics-scroll" v-bind="turnedScroll" tabindex="0" aria-label="Versos de la canción" @wheel.passive="following = false" @touchstart.passive="following = false" @pointerdown="following = false" @keydown="manualKeys.has($event.key) && (following = false)">
         <template v-if="lyrics.result.status === 'synced'">
           <template v-for="(line, index) in lyrics.result.lines" :key="index">
-            <button v-if="line.text" class="lyrics-line" :class="{ current: line.time === activeTime, past: activeTime !== null && line.time < activeTime }" :style="{ '--d': distance(index) }" :aria-current="line.time === activeTime ? 'true' : undefined" :aria-label="`${line.text} · ${formatTime(line.time)}`" @click="player.seek(line.time)"><template v-if="line.words && line.time === activeTime"><span v-for="(word, w) in line.words" :key="w" class="lyrics-word" :class="{ sung: w < wordIndex, singing: w === wordIndex }">{{ word.text }}</span></template><template v-else>{{ line.text }}</template></button>
-            <div v-else class="lyrics-gap" :aria-current="line.time === activeTime ? 'true' : undefined" aria-hidden="true">···</div>
+            <button v-if="line.text" class="lyrics-line"
+              :class="{ current: line.time === activeTime, past: activeTime !== null && line.time < activeTime }"
+              :style="lineStyle(index)" :aria-current="line.time === activeTime ? 'true' : undefined"
+              :aria-label="`${line.text} · ${formatTime(line.time)}`" @click="seek(line.time)">
+              <template v-if="wordTimed && line.words && line.time === activeTime"><span v-for="(word, w) in line.words" :key="w" class="lyrics-word" :class="{ sung: w < wordIndex, singing: w === wordIndex }">{{ word.text }}</span></template>
+              <template v-else>{{ line.text }}</template>
+            </button>
+            <div v-else class="lyrics-gap" :style="props.bigPicture ? lineStyle(index) : undefined" :aria-current="line.time === activeTime ? 'true' : undefined" aria-hidden="true">···</div>
           </template>
         </template>
         <p v-else class="lyrics-plain">{{ lyrics.result.plainText }}</p>

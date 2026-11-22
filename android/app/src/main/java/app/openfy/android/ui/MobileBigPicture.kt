@@ -249,8 +249,8 @@ internal fun MobileBigPicture(
                     if (idle) PictureProgress(position, state.duration)
                 }
                 if (split) Box(Modifier.weight(1.2f).fillMaxHeight().padding(bottom = if (card != null && !idle) 76.dp else 0.dp)) {
-                    if (synced != null && lyricsSong == displayedOccurrence.id) key(lyricsSong) {
-                        TimedLyrics(vm, synced, reduced, compact = true)
+                    if (synced != null && lyricsSong == displayedOccurrence.id) key(displayedOccurrence) {
+                        TimedLyrics(vm, synced, reduced = !animate, bigPicture = true)
                     }
                 }
             }

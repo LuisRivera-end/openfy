@@ -547,7 +547,8 @@ test.describe('Big Picture', () => {
           const scroll = element.querySelector<HTMLElement>('.lyrics-scroll'), line = scroll?.querySelector<HTMLElement>('[aria-current="true"]')
           if (!scroll || !line || element.hasAttribute('data-first-lyrics-error')) return
           const rect = line.getBoundingClientRect(), outer = scroll.getBoundingClientRect()
-          const target = Math.max(0, Math.min(scroll.scrollHeight - scroll.clientHeight, scroll.scrollTop + rect.top - outer.top - scroll.clientHeight * .35 + rect.height / 2))
+          const targetAnchor = Number.parseFloat(getComputedStyle(scroll).getPropertyValue('--picture-lyrics-anchor'))
+          const target = Math.max(0, Math.min(scroll.scrollHeight - scroll.clientHeight, scroll.scrollTop + rect.top - outer.top - targetAnchor + rect.height / 2))
           element.setAttribute('data-first-lyrics-error', String(Math.abs(scroll.scrollTop - target)))
           observer.disconnect()
         })

@@ -16,13 +16,15 @@ Después de cuatro segundos sin actividad dentro del reproductor se oculta el do
 
 En reposo la portada, los metadatos, las letras y el mini progreso crecen hasta un 20 %. La transición reversible dura 320 ms y aprovecha el espacio inferior; ventanas pequeñas limitan el crecimiento para evitar recortes. En dos columnas la portada crece hacia la derecha, pero las letras conservan la separación del modo completo: se desplazan hacia el margen exterior vacío, sin acercarse a menos de 48 px (`sideMargin`) del borde de la ventana, en lugar de estrecharse. Los botones superiores mantienen su geometría; la tarjeta siguiente pasa a su versión de esquina (ver «A continuación»). Web usa FLIP sobre elementos separados de los slots del dock; Windows conserva esos slots y presenta el contenido en una capa independiente con transiciones de composición. El movimiento reducido y los efectos desactivados aplican directamente el estado final.
 
-En dos columnas, el borde superior de las letras está al 20 % de la altura de la portada desde su borde superior, en ambos estados. La profundidad es la misma en los dos bordes: los versos se desvanecen en una franja del 18 % del viewport de letras (`lyricsEdge`), arriba igual que abajo. La web usa una máscara simétrica en `.has-depth`; Windows atenúa cada verso según su distancia al borde. Se descartó el desenfoque superior: en Windows el backdrop no puede leer el fondo Direct3D (`SwapChainPanel`) y su copia desenfocada no se veía bien. El verso activo permanece fuera de esa franja. El diseño apilado conserva su orden vertical.
+En dos columnas de escritorio, el borde superior de las letras parte al 20 % de la altura de la portada. El verso activo se alinea con el centro de la portada cuando hay espacio. En el teléfono la posición se ajusta a la altura disponible en horizontal. Cada verso se ilumina completo al llegar a su marca de tiempo. Los anteriores pierden intensidad al subir y los siguientes se atenúan progresivamente. Los versos se desvanecen en los bordes, en una franja del 18 % del área de letras (`lyricsEdge`).
+
+Desplazar las letras a mano aumenta su contraste y suspende el seguimiento. Seleccionar un verso busca su posición y vuelve a seguir la letra. También se puede retomar con «Seguir reproducción».
 
 El borde inferior deja 20 px sobre el dock en modo completo y 24 px respecto a la ventana en compacto. Al anunciar la siguiente canción se recorta únicamente ese borde, dejando 16 px antes de la tarjeta. Los cambios de geometría conservan el seguimiento y el desplazamiento manual; una letra nueva se sincroniza antes de revelarse.
 
 Perder el foco al usar otro monitor mantiene el temporizador activo mientras la ventana siga visible. Salir con el puntero libera la retención del foco de teclado; una pulsación de ratón ya liberada fuera se reconcilia con el estado de botones de Windows. Volver a activar la ventana no cuenta como movimiento ni reinicia el reloj.
 
-Las letras nuevas se colocan sin animación antes de revelarse. El desplazamiento suave se reserva para el seguimiento posterior dentro de la misma canción; durante la expansión se conserva la letra saliente sin aplicarle la posición de la nueva.
+Las letras nuevas se colocan sin animación antes de revelarse. El desplazamiento suave acompaña el seguimiento dentro de la canción. En escritorio, los saltos de varios versos colocan la letra directamente. Durante la expansión se conserva la letra saliente hasta el cambio de escena.
 
 ## Sin letra sincronizada
 

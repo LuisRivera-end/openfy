@@ -761,6 +761,14 @@ h1, h2 { text-wrap: balance; }
 .lyrics-scroll-shell.has-depth { --lyrics-edge: 18%; }
 .big-picture .lyrics-mode { position: absolute; bottom: 100%; width: 100%; }
 .has-depth > .lyrics-scroll { mask-image: linear-gradient(transparent, #000 var(--lyrics-edge), #000 calc(100% - var(--lyrics-edge)), transparent); -webkit-mask-image: linear-gradient(transparent, #000 var(--lyrics-edge), #000 calc(100% - var(--lyrics-edge)), transparent); }
+.big-picture .lyrics-picture .lyrics-mode { clip-path: inset(50%); height: 1px; width: 1px; padding: 0; overflow: hidden; white-space: nowrap; }
+.lyrics-picture .lyrics-scroll::before { height: var(--picture-lyrics-anchor, 50%); }
+.lyrics-picture .lyrics-scroll::after { height: max(0px, calc(100% - var(--picture-lyrics-anchor, 50%))); }
+.lyrics-picture .lyrics-line, .lyrics-picture .lyrics-gap { opacity: var(--lyric-strength, .06); transform: none; transition: opacity .22s ease; }
+.lyrics-picture.lyrics-browsing :is(.lyrics-line, .lyrics-gap):not([aria-current="true"]) { opacity: .72; }
+.lyrics-picture .lyrics-line:focus-visible { opacity: 1; outline-offset: -2px; }
+.lyrics-picture .lyrics-follow { position: absolute; z-index: 1; bottom: 4px; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .lyrics-picture .lyrics-line, .lyrics-picture .lyrics-gap { transition: none; } }
 .big-picture .immersive-seek, .big-picture .immersive-transport, .big-picture .immersive-footer {
   transition: opacity .32s cubic-bezier(.22,1,.36,1), transform .32s cubic-bezier(.22,1,.36,1), visibility .32s;
 }
@@ -873,8 +881,6 @@ h1, h2 { text-wrap: balance; }
 .mobile-picture.is-idle.has-next-card .immersive-lyrics-slot { padding-bottom: 14px; }
 .mobile-picture .immersive-lyrics, .mobile-picture .lyrics-view { height: 100%; }
 .mobile-picture .lyrics-mode { font-size: 10px; }
-.mobile-picture .lyrics-scroll::before { height: 12%; }
-.mobile-picture .lyrics-scroll::after { height: 45%; }
 .mobile-picture .lyrics-immersive .lyrics-line { font-size: clamp(18px, 4vh, 27px); padding: 6px 0; }
 .picture-turned .lyrics-immersive .lyrics-line { font-size: clamp(18px, 4vw, 27px); }
 .mobile-picture .lyrics-attribution { font-size: 10px; }
@@ -1313,7 +1319,7 @@ h1, h2 { text-wrap: balance; }
 }
 
 /* Motion video crossfade */
-:root .album-cover {
+:root .album-cover:not(:where(.next-flying-artwork)) {
   position: relative;
 }
 :root .album-cover .motion-art {

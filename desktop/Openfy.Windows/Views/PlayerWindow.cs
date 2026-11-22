@@ -1,5 +1,4 @@
 ﻿using System.ComponentModel;
-using System.Numerics;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -101,7 +100,7 @@ public sealed partial class PlayerWindow : Window
             // Fade lines in and out at the edges, as the web mask does.
             lyricsHost = new Grid();
             lyricsHost.Children.Add(lyricsScroll);
-            follow = Ui.Button("Seguir reproducción", () => { following = true; active = null; UpdateLyricsFollowing(); PositionChanged(null, new(nameof(model.Position))); }, palette: Fixed);
+            follow = Ui.Button("Seguir reproducción", () => { following = true; UpdateLyricsFollowing(); FollowFullscreenLyrics(); }, palette: Fixed);
             follow.HorizontalAlignment = HorizontalAlignment.Center; follow.VerticalAlignment = VerticalAlignment.Bottom; follow.Margin = new Thickness(0, 0, 0, 12); follow.Visibility = Visibility.Collapsed; lyricsHost.Children.Add(follow);
             Place(lyricsHost);
         }
@@ -158,9 +157,20 @@ public sealed partial class PlayerWindow : Window
             RoutedEventHandler updateLock = (_, _) => { Ui.SetIcon(locked, model.Settings.WidgetLocked ? "lock" : "unlock", 18); Ui.SetActive(locked, model.Settings.WidgetLocked, Fixed); }; locked.Click += updateLock; Ui.OnRelease(locked, () => locked.Click -= updateLock);
             Ui.SetActive(locked, model.Settings.WidgetLocked, Fixed); locked.HorizontalAlignment = HorizontalAlignment.Right; locked.Margin = new Thickness(0, 8, 0, 0); content.Children.Add(locked);
         }
-        PointerEventHandler manual = (_, _) => { following = false; UpdateLyricsFollowing(); };
-        lyricsScroll.PointerWheelChanged += manual; lyricsScroll.PointerPressed += manual;
-        Ui.OnRelease(lyricsScroll, () => { lyricsScroll.PointerWheelChanged -= manual; lyricsScroll.PointerPressed -= manual; });
+        if (full) {
+            void PauseLyricsFollow() {
+                if (!following) return;
+                following = false;
+                UpdateLyricsFollowing();
+            }
+            PointerEventHandler manual = (_, _) => PauseLyricsFollow();
+            lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, manual, true);
+            lyricsScroll.AddHandler(UIElement.PointerPressedEvent, manual, true);
+            Ui.OnRelease(lyricsScroll, () => {
+                lyricsScroll.RemoveHandler(UIElement.PointerWheelChangedEvent, manual);
+                lyricsScroll.RemoveHandler(UIElement.PointerPressedEvent, manual);
+            });
+        }
         var scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         layer = scroll; root.Children.Add(scroll); Content = root; Appearance.Attach(root);
         if (!full)
@@ -299,9 +309,6 @@ public sealed partial class PlayerWindow : Window
             seekBlock.Margin = new Thickness(0);
             transportRow.Width = double.NaN; transportRow.HorizontalAlignment = HorizontalAlignment.Stretch; transportRow.Margin = new Thickness(0, 12, 0, 17);
         }
-        // Leave room so the first and last lines can reach the follow anchor.
-        double box = split ? height * .56 : available;
-        lyricsPanel.Padding = new Thickness(4, Math.Max(0, box * .2), 4, Math.Max(0, box * .6));
         if (changed) { ShowLyricsPane(!cover, slide); BuildLyrics(); RefreshMotion(); }
         else layoutSlide = false;
         QueuePresentation();
@@ -336,7 +343,12 @@ public sealed partial class PlayerWindow : Window
         }
     }
 
-    private void UpdateLyricsFollowing() { if (follow != null) follow.Visibility = !following ? Visibility.Visible : Visibility.Collapsed; }
+    private void UpdateLyricsFollowing()
+    {
+        if (follow == null) return;
+        follow.Visibility = following ? Visibility.Collapsed : Visibility.Visible;
+        UpdateLyricsEmphasis();
+    }
 
     private void UpdatePlayback()
     {
@@ -439,17 +451,23 @@ public sealed partial class PlayerWindow : Window
             for (int i = 0; i < lyrics.Lines.Length; i++)
             {
                 var line = lyrics.Lines[i];
-                var button = Ui.AsyncButton(line.Text.Length > 0 ? line.Text : "···", model, () => model.SeekAsync(line.Time));
+                var button = Ui.AsyncButton(line.Text.Length > 0 ? line.Text : "···", model, async () => {
+                    await model.SeekAsync(line.Time);
+                    if (!ReferenceEquals(model.Lyrics, lyrics) || following) return;
+                    following = true;
+                    UpdateLyricsFollowing();
+                    FollowFullscreenLyrics();
+                });
                 var text = Ui.Text(line.Text.Length > 0 ? line.Text : "···", size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
                 button.Content = text; button.Tag = i; button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new Thickness(0); button.CornerRadius = new CornerRadius(4); button.Padding = new Thickness(0, 10, 6, 10);
-                button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left; button.Opacity = .25;
-                if (WindowsIntegration.AnimationsEnabled) { button.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) }; button.ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(250) }; }
-                button.CenterPoint = new Vector3(0, (float)(size * .65), 0);
+                button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
                 lyricsPanel.Children.Add(button);
             }
         }
         if (lyrics.Attribution != null) { var attribution = Ui.Muted(lyrics.Attribution, 11, Fixed); attribution.Margin = new Thickness(0, 18, 6, 0); lyricsPanel.Children.Add(attribution); }
+        UpdateLyricsEmphasis(snap: true);
         PositionChanged(null, new(nameof(model.Position)));
+        if (lyricsNeedSnap) FollowFullscreenLyrics(snap: true);
     }
 
     private void PositionChanged(object? sender, PropertyChangedEventArgs args)
@@ -460,49 +478,32 @@ public sealed partial class PlayerWindow : Window
         if (args.PropertyName != nameof(model.Position) || model.Lyrics is not { Status: "synced" } lyrics || !LyricsOn) return;
         double? time = RenderPolicy.ActiveLyricsTime(lyrics.Lines, model.Position); if (time == active) return; active = time;
         int index = time == null ? -1 : Array.FindIndex(lyrics.Lines, line => line.Time == time);
+        bool jump = Math.Abs(index - activeIndex) > 2;
         activeIndex = index; activeLine = index >= 0 ? lyrics.Lines[index] : null;
         activeNext = index >= 0 && index + 1 < lyrics.Lines.Length ? lyrics.Lines[index + 1].Time : null;
         activeWords = null;
-        if (Full) HighlightFullscreen(lyrics);
-        else UpdateCompact(lyrics);
+        if (Full) {
+            UpdateLyricsEmphasis(lyricsNeedSnap || jump);
+            FollowFullscreenLyrics(snap: jump);
+        } else UpdateCompact(lyrics);
         UpdateSweep();
     }
 
-    /// <summary>The sung line at full strength, others fading with distance (web: .lyrics-immersive).</summary>
-    private void HighlightFullscreen(LyricsResult lyrics)
+    private static readonly double[] UpcomingLyricsOpacity = [1, .52, .33, .21, .11, .06];
+
+    private void UpdateLyricsEmphasis(bool snap = false)
     {
-        bool motion = WindowsIntegration.AnimationsEnabled;
+        bool animate = !snap && PictureMotion;
         foreach (var button in lyricsPanel.Children.OfType<Button>())
         {
-            if (button.Tag is not int i) continue;
-            int distance = activeIndex < 0 ? 4 : Math.Min(4, Math.Abs(i - activeIndex));
-            bool current = i == activeIndex;
-            button.Opacity = current ? 1 : Math.Max(.25, .65 - distance * .1);
-            button.Scale = current || !motion ? Vector3.One : new Vector3(.97f, .97f, 1);
-            var line = lyrics.Lines[i];
-            if (current && line.Words is { Length: > 0 } words)
-            {
-                double size = LineSize;
-                activeWords = new LyricWords(words, size, size * 1.3, Lit, Dim);
-                button.Content = activeWords.Panel;
-                PaintWords(model.Position);
-            }
-            else if (button.Content is WordWrapPanel)
-            {
-                var text = Ui.Text(line.Text.Length > 0 ? line.Text : "···", LineSize, true); text.LineHeight = LineSize * 1.3; text.TextWrapping = TextWrapping.Wrap; button.Content = text;
-            }
-            if (current && following) {
-                double anchor = layout == Immersive.Split ? .35 : .5;
-                if (lyricsNeedSnap) {
-                    lyricsScroll.UpdateLayout();
-                    double y = button.TransformToVisual(lyricsPanel).TransformPoint(default).Y;
-                    lyricsScroll.ChangeView(null, Math.Clamp(y + button.ActualHeight / 2 - lyricsScroll.ViewportHeight * anchor, 0, lyricsScroll.ScrollableHeight), null, true);
-                    lyricsNeedSnap = false;
-                }
-                else button.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = anchor, AnimationDesired = motion });
-            }
+            if (button.Tag is not int index || button.Content is not TextBlock text) continue;
+            int distance = index - activeIndex;
+            double opacity = distance == 0 ? 1 : !following ? .72 : distance < 0 ? .08 : UpcomingLyricsOpacity[Math.Min(distance, UpcomingLyricsOpacity.Length - 1)];
+            if (text.Opacity == opacity) continue;
+            if (animate) text.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
+            else text.OpacityTransition = null;
+            text.Opacity = opacity;
         }
-        UpdateLyricsDepth();
     }
 
     private void UpdateCompactVisibility()

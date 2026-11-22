@@ -31,6 +31,12 @@ public sealed partial class PlayerWindow
         // Fixtures with synced lyrics use split; the rest keep the song alone in the centre over the same dock.
         bool split = model.Lyrics is { Status: "synced" };
         Require(layout == (split ? Immersive.Split : Immersive.Cover), $"Big Picture eligió {layout} para una letra {model.Lyrics?.Status ?? "ausente"}.");
+        bool LyricsAligned() {
+            if (activeIndex < 0 || lyricsPanel.Children[activeIndex] is not Microsoft.UI.Xaml.Controls.Button row || row.Content is not Microsoft.UI.Xaml.Controls.TextBlock text) return false;
+            double center = row.TransformToVisual(lyricsPanel).TransformPoint(default).Y + row.ActualHeight / 2 - lyricsScroll.VerticalOffset;
+            // Allow a small difference in viewport positioning while the lyric column resizes for the card.
+            return Math.Abs(center - lyricsAnchorOffset) <= 12 && text.Opacity == 1 && row.Opacity > .9;
+        }
         void RequireCentred(string state) {
             Require(Math.Abs(presentationArtBounds.X + presentationArtBounds.Width / 2 - pictureRoot!.ActualWidth / 2) < 2, $"La portada {state} sin letra sincronizada no está centrada.");
             Require(pictureLyricsView?.Visibility == Visibility.Collapsed && pictureLyricsSlot?.Visibility == Visibility.Collapsed, $"La columna de letras sigue visible en la portada {state}.");
@@ -77,6 +83,15 @@ public sealed partial class PlayerWindow
         }
         await RequireEntry(false);
         await Until(() => nextCard?.Visibility == Visibility.Visible && nextCover?.Source != null, "Faltó la tarjeta o su portada precargada.");
+        if (split) {
+            try { await Until(LyricsAligned, "El verso activo no llegó a su posición después de una búsqueda larga.", 800); }
+            catch (InvalidOperationException error) {
+                await CaptureAsync(Path.Combine(directory, "windows-lyrics-alignment-failed.png"));
+                var row = activeIndex >= 0 ? lyricsPanel.Children[activeIndex] as Microsoft.UI.Xaml.Controls.Button : null;
+                double? top = row?.TransformToVisual(lyricsPanel).TransformPoint(default).Y;
+                throw new InvalidOperationException($"{error.Message} Verso {activeIndex + 1} a {model.Position:0.00} s, ancla {lyricsAnchorOffset:0.0}, desplazamiento {lyricsScroll.VerticalOffset:0.0}, inicio del verso {top:0.0}, alto {row?.ActualHeight:0.0}, opacidad {row?.Opacity:0.00}, seguimiento {following}.", error);
+            }
+        }
         Require(previewSong?.Entry.QueueId == model.Queue[1].Entry.QueueId, "Se anunció otra aparición de la cola.");
         Require(nextCard!.Background == null && surface?.Failed == false, "La tarjeta perdió el fondo ambiental compartido.");
         Require(miniFill != null && miniProgress!.ActualWidth > 0, "La línea compacta perdió su geometría.");

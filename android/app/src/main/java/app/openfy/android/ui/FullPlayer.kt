@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -70,6 +71,7 @@ import kotlin.math.roundToLong
 
 private val playerModes = listOf("Portada", "Letras", "Cola")
 private val playerListFade = 32.dp
+private val upcomingLyricsOpacity = floatArrayOf(1f, .52f, .33f, .21f, .11f, .06f)
 private const val ModePillAlpha = 0.12f
 private const val SelectedModeAlpha = 0.20f
 private val lyricsJson = Json { ignoreUnknownKeys = true }
@@ -365,32 +367,51 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, modifier: Modifier
 }
 
 @Composable
-internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: Boolean, compact: Boolean = false) {
+internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: Boolean, bigPicture: Boolean = false) {
     val position = vm.position.collectAsStateWithLifecycle()
     val active by remember(lines) {
         derivedStateOf { lines.indexOfLast { it.time * 1000 <= position.value } }
     }
     val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
+    var aligned by remember { mutableStateOf(false) }
     val dragged by list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) { if (dragged) follow = false }
     LaunchedEffect(active, follow, reduced) {
         if (follow) {
-            if (reduced || active < 0) list.scrollToItem(active.coerceAtLeast(0)) else list.animateScrollToItem(active)
+            val target = active.coerceAtLeast(0)
+            if (reduced || active < 0 || bigPicture && !aligned) list.scrollToItem(target) else list.animateScrollToItem(target)
+            aligned = true
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val anchor = if (active >= 0) (maxHeight / 3f).coerceAtLeast(24.dp) else 24.dp
+        val anchor = if (bigPicture) maxHeight * .28f else if (active >= 0) (maxHeight / 3f).coerceAtLeast(24.dp) else 24.dp
         LazyColumn(
-            Modifier.fillMaxSize().playerListEdges(),
+            Modifier.fillMaxSize().playerListEdges(if (bigPicture) maxHeight * .18f else playerListFade),
             state = list,
             contentPadding = PaddingValues(
                 top = anchor,
-                bottom = if (active >= 0) (maxHeight - anchor - 48.dp).coerceAtLeast(playerListFade) else playerListFade
+                bottom = if (bigPicture || active >= 0) (maxHeight - anchor - 48.dp).coerceAtLeast(playerListFade) else playerListFade
             ),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 14.dp)
+            verticalArrangement = Arrangement.spacedBy(if (bigPicture) 4.dp else 14.dp)
         ) {
-            itemsIndexed(lines) { index, line -> LyricVerse(line, index == active, position, vm::seek, compact) }
+            itemsIndexed(lines) { index, line ->
+                if (bigPicture) {
+                    val distance = index - active
+                    val strength = when {
+                        distance == 0 -> 1f
+                        !follow -> .72f
+                        distance < 0 -> .08f
+                        else -> upcomingLyricsOpacity[distance.coerceAtMost(upcomingLyricsOpacity.lastIndex)]
+                    }
+                    val opacity by animateFloatAsState(strength, if (reduced) snap() else tween(220), label = "Lyric line")
+                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = index == active }
+                        .clickable { vm.seek((line.time * 1000).toLong()); follow = true }, contentAlignment = Alignment.CenterStart) {
+                        Text(line.text.ifBlank { "···" }, color = PlayerText.copy(alpha = opacity), fontSize = 21.sp,
+                            lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else LyricVerse(line, index == active, position, vm::seek)
+            }
         }
         if (!follow) {
             FilledTonalButton(
@@ -405,10 +426,9 @@ internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: 
 }
 
 @Composable
-private fun LyricVerse(line: LyricsLine, active: Boolean, position: State<Long>, seek: (Long) -> Unit, compact: Boolean) {
+private fun LyricVerse(line: LyricsLine, active: Boolean, position: State<Long>, seek: (Long) -> Unit) {
     val modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { seek((line.time * 1000).toLong()) }
-    val style = LocalTextStyle.current.copy(fontSize = if (compact) 21.sp else 26.sp,
-        lineHeight = if (compact) 26.sp else 34.sp, fontWeight = FontWeight.Bold)
+    val style = LocalTextStyle.current.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
     if (active && line.words.isNotEmpty()) {
         val at = position.value
         val text = buildAnnotatedString {
@@ -424,10 +444,10 @@ private fun LyricVerse(line: LyricsLine, active: Boolean, position: State<Long>,
     }
 }
 
-private fun Modifier.playerListEdges(): Modifier = graphicsLayer {
+private fun Modifier.playerListEdges(fade: androidx.compose.ui.unit.Dp = playerListFade): Modifier = graphicsLayer {
     compositingStrategy = CompositingStrategy.Offscreen
 }.drawWithCache {
-    val edge = (playerListFade.toPx() / size.height).coerceAtMost(0.5f)
+    val edge = (fade.toPx() / size.height.coerceAtLeast(1f)).coerceIn(0f, .5f)
     val mask = Brush.verticalGradient(0f to Color.Transparent, edge to Color.White,
         1f - edge to Color.White, 1f to Color.Transparent)
     onDrawWithContent {

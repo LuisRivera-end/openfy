@@ -45,7 +45,7 @@ test.afterAll(async () => {
 test.describe('expanded player', () => {
   test.use({ serviceWorkers: 'block' })
 
-  test('shows the lyrics next to the song and lights each sung word', async ({ page }, info) => {
+  test('shows the lyrics alongside the song and follows whole lines in Big Picture', async ({ page }, info) => {
     const dialog = await openExpanded(page)
     await expect(dialog.locator('.ambient')).toHaveAttribute('data-ambient', /^(webgl|css)$/)
     // Wide screens always show the lyrics beside the song. The iPhone opens on the artwork and switches to the
@@ -73,7 +73,7 @@ test.describe('expanded player', () => {
       expect(dock!.y).toBeGreaterThan(panel!.y + panel!.height)
       await expect(dialog.getByRole('slider', { name: 'Volumen en reproductor ampliado' })).toBeVisible()
     }
-    await expect(lyrics.getByText('Letra sincronizada por palabra', { exact: true })).toBeVisible()
+    await expect(lyrics.getByText(isPhone(info) ? 'Letra sincronizada por palabra' : 'Letra sincronizada', { exact: true })).toBeAttached()
     // Nothing in the lyrics column (verses, attribution, "Seguir reproducción") may reach the seek bar or the transport.
     await lyrics.locator('.lyrics-scroll').dispatchEvent('wheel')
     await expect(lyrics.getByRole('button', { name: 'Seguir reproducción' })).toBeVisible()
@@ -85,17 +85,34 @@ test.describe('expanded player', () => {
 
     await lyrics.getByRole('button', { name: 'Primera palabra cantada · 0:00', exact: true }).click()
     const words = lyrics.locator('.lyrics-line.current .lyrics-word')
-    await expect(words).toHaveText(['Primera ', 'palabra ', 'cantada'])
-    await expect(words.nth(0)).toHaveClass(/singing/)
-    await dialog.getByRole('slider', { name: 'Posición en reproductor ampliado' }).fill('1.4')
-    await expect(words.nth(0)).toHaveClass(/sung/)
-    await expect(words.nth(1)).toHaveClass(/sung/)
-    await expect(words.nth(2)).toHaveClass(/singing/)
+    if (isPhone(info)) {
+      await expect(words).toHaveText(['Primera ', 'palabra ', 'cantada'])
+      await expect(words.nth(0)).toHaveClass(/singing/)
+      await dialog.getByRole('slider', { name: 'Posición en reproductor ampliado' }).fill('1.4')
+      await expect(words.nth(0)).toHaveClass(/sung/)
+      await expect(words.nth(1)).toHaveClass(/sung/)
+      await expect(words.nth(2)).toHaveClass(/singing/)
+    } else {
+      await expect(words).toHaveCount(0)
+      await expect(lyrics.locator('.lyrics-line.current')).toHaveText('Primera palabra cantada')
+      await expect(lyrics.locator('.lyrics-line.current')).toHaveCSS('opacity', '1')
+      await expect.poll(async () => {
+        const line = (await lyrics.locator('.lyrics-line.current').boundingBox())!
+        const cover = (await dialog.locator('.immersive-artwork').boundingBox())!
+        return Math.abs(line.y + line.height / 2 - cover.y - cover.height / 2)
+      }).toBeLessThan(2)
+    }
 
     // A line without word timing keeps the per-line highlight.
     await lyrics.getByRole('button', { name: 'Segunda línea · 0:03', exact: true }).click()
     await expect(lyrics.locator('.lyrics-line.current')).toHaveText('Segunda línea')
     await expect(lyrics.locator('.lyrics-line.current .lyrics-word')).toHaveCount(0)
+    if (!isPhone(info)) {
+      await page.mouse.move(10, 10)
+      await expect(lyrics.getByRole('button', { name: 'Seguir reproducción' })).toBeHidden()
+      await expect(lyrics.locator('.lyrics-line.past')).toHaveCSS('opacity', '0.08')
+      await expect(lyrics.getByRole('button', { name: 'Tercera línea · 0:08' })).toHaveCSS('opacity', '0.52')
+    }
   })
 
   test('keeps the CSS ambient when WebGL2 is unavailable', async ({ page }) => {

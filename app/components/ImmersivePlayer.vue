@@ -50,7 +50,7 @@ watch(() => [lyrics.result?.status ?? null, lyrics.loading, morphing.value] as c
 const lyricsPaneMotion = () => bigPicture.value && layoutSlides.value && !prefersReducedMotion()
 // Every large cover animates, phones included; the 56 px cover of the stacked layout stays static.
 const motion = useMotionArt(computed(() => layout.value !== 'stacked'), sceneEntry)
-useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), morphing, layout, layoutSlides, columnBounds)
+const lyricsAnchorOffset = useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), morphing, layout, layoutSlides, columnBounds)
 const progress = computed(() => Number.isFinite(player.duration) && player.duration > 0 ? Math.max(0, Math.min(100, player.position / player.duration * 100)) : 0)
 
 function favoriteCurrent() {
@@ -122,7 +122,15 @@ onBeforeUnmount(() => {
       <div class="immersive-info-slot"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite }" :disabled="!library.connected" aria-label="Marcar favorito" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
         <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" aria-label="Progreso de la canción" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="`${formatTime(player.position)} de ${formatTime(player.duration)}`" class="mini-track"><span :style="{ width: `${progress}%` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       </div></div>
-      <Transition name="lyrics-pane" :css="lyricsPaneMotion()" :duration="{ enter: BIG_PICTURE.layoutMs, leave: 250 }"><div v-if="layout !== 'cover'" class="immersive-lyrics-slot"><div class="immersive-lyrics" role="region" aria-label="Letras"><LyricsPanel :key="bigPicture ? sceneKey : 'lyrics'" variant="immersive" :snap-on-load="bigPicture" :anchor="layout === 'split' ? .35 : .5" :depth="bigPicture" @retry="emit('retry')" /></div></div></Transition>
+      <Transition name="lyrics-pane" :css="lyricsPaneMotion()" :duration="{ enter: BIG_PICTURE.layoutMs, leave: 250 }">
+        <div v-if="layout !== 'cover'" class="immersive-lyrics-slot">
+          <div class="immersive-lyrics" role="region" aria-label="Letras">
+            <LyricsPanel :key="bigPicture ? sceneKey : 'lyrics'" variant="immersive" :snap-on-load="bigPicture"
+              :anchor="layout === 'split' ? .35 : .5" :depth="bigPicture" :big-picture="bigPicture"
+              :changing-scene="morphing || switching" :anchor-offset="lyricsAnchorOffset" @retry="emit('retry')" />
+          </div>
+        </div>
+      </Transition>
       <div class="immersive-seek" :inert="idle"><input type="range" aria-label="Posición en reproductor ampliado" :aria-valuetext="formatTime(player.position)" min="0" :max="Number.isFinite(player.duration) ? player.duration : 0" :value="player.position" step="0.1" @pointerdown="turnedSeek" @pointermove="turnedSeek" @input="player.seek(Number(($event.target as HTMLInputElement).value))"><div><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       <div class="immersive-transport transport" :inert="idle">
         <button class="icon-button toggle" :class="{ active: player.shuffle }" aria-label="Aleatorio en reproductor ampliado" :aria-pressed="player.shuffle" @click="player.toggleShuffle"><OIcon name="shuffle" :size="22" /></button>

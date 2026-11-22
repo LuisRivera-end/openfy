@@ -26,7 +26,7 @@ const album: YouTubeAlbum = {
   year: 2024,
 }
 
-// Use videoId 'abcdefghijk' which is pre-registered in test fixture paths in tests/helpers/server.mjs
+const songArtwork = 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg'
 const song: YouTubeSong = {
   videoId: 'abcdefghijk',
   title: 'Déjame Entrar',
@@ -34,7 +34,7 @@ const song: YouTubeSong = {
   artistRefs: [{ id: artist.id, name: artist.name }],
   album: album.title,
   albumId: album.id,
-  artwork: 'https://example.com/rauw-song.jpg',
+  artwork: songArtwork,
   duration: 215,
 }
 
@@ -102,9 +102,10 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
       }
     })
 
-    await request.post('/__test/youtube-audio?videoId=' + song.videoId, { data: audio })
+    expect((await request.post('/__test/youtube-audio?videoId=' + song.videoId, { data: audio })).ok()).toBe(true)
 
     await page.route('**/api/activity', route => route.fulfill({ json: { maintenance: false } }))
+    await page.route(songArtwork, route => route.fulfill({ contentType: 'image/png', body: portrait }))
     await page.route('**/api/artwork/remote?*', route => {
       const source = new URL(route.request().url()).searchParams.get('url')
       return route.fulfill({ contentType: 'image/png', body: source === profile.banner ? banner : portrait })
@@ -159,15 +160,20 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     expect(consoleErrors, `${description}: no console errors occurred (${consoleErrors.join('; ')})`).toEqual([])
   }
 
-  async function focusAndHoverControls(page: Page) {
+  async function checkArtistHeader(page: Page, info: TestInfo) {
     const topBar = page.locator('.topbar')
     const searchInput = page.getByRole('textbox', { name: 'Buscar en YouTube Music' })
+    if (isPhone(info)) {
+      await expect(searchInput).toBeHidden()
+      await expect(topBar.getByRole('button', { name: /^Volver/ })).toBeVisible()
+      return
+    }
     await topBar.hover()
     await searchInput.focus()
     await searchInput.hover()
   }
 
-  test('(a) searches Rauw, opens artist page with motion/chrome, hovers/focuses topbar, goes to Inicio, and clears search with X', async ({ page }, info) => {
+  test('(a) searches Rauw, opens the artist page, goes to Inicio, and clears search with X', async ({ page }, info) => {
     await boot(page, '/')
     const searchInput = page.getByRole('textbox', { name: 'Buscar en YouTube Music' })
 
@@ -185,8 +191,7 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
     await expect(page.locator('html')).toHaveClass(/\bpage-chrome\b/)
 
-    // Step 3: Hover and focus search box and top bar while navigating
-    await focusAndHoverControls(page)
+    await checkArtistHeader(page, info)
 
     // Step 4: Go to Inicio
     if (isPhone(info)) {
@@ -213,14 +218,14 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await assertState(page, info, 'After clearing search with X')
   })
 
-  test('(b) from artist page with motion/chrome, hovers/focuses topbar, then visits Biblioteca, Descargas and Más reproducidas', async ({ page }, info) => {
+  test('(b) from the artist page, visits Biblioteca, Descargas and Más reproducidas', async ({ page }, info) => {
     // Open artist page directly
     await boot(page, `/music/artist/${artist.id}`)
     await expect(page.locator('.artist-page')).toBeVisible()
     await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
 
     // --- Sub-step 1: Navigate to Biblioteca ---
-    await focusAndHoverControls(page)
+    await checkArtistHeader(page, info)
     if (isPhone(info)) {
       await page.locator('.mobile-nav').getByRole('link', { name: 'Tu biblioteca', exact: true }).click()
     } else {
@@ -236,7 +241,7 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await page.goBack()
     await expect(page.locator('.artist-page')).toBeVisible()
     await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
-    await focusAndHoverControls(page)
+    await checkArtistHeader(page, info)
 
     if (isPhone(info)) {
       await page.locator('.mobile-nav').getByRole('link', { name: 'Descargas', exact: true }).click()
@@ -253,10 +258,11 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await page.goBack()
     await expect(page.locator('.artist-page')).toBeVisible()
     await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
-    await focusAndHoverControls(page)
+    await checkArtistHeader(page, info)
 
     if (isPhone(info)) {
-      await page.goto('/most-played')
+      await page.locator('.mobile-nav').getByRole('link', { name: 'Tu biblioteca', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Accesos de tu biblioteca' }).getByRole('link', { name: /Más reproducidas/ }).click()
     } else {
       await page.locator('a[href="/most-played"]').first().click()
     }
@@ -267,13 +273,12 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await assertState(page, info, 'After navigating from artist to Más reproducidas')
   })
 
-  test('(c) from artist page with motion/chrome, hovers/focuses topbar, opens album directly, and plays tracks', async ({ page }, info) => {
+  test('(c) opens an album from the artist page and plays and pauses a track', async ({ page }, info) => {
     await boot(page, `/music/artist/${artist.id}`)
     await expect(page.locator('.artist-page')).toBeVisible()
     await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
 
-    // Hover and focus topbar/search box before opening album
-    await focusAndHoverControls(page)
+    await checkArtistHeader(page, info)
 
     // Open album directly from artist releases
     const albumCard = page.locator('.artist-latest-card, .artist-releases .album-card').first()
@@ -295,15 +300,21 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     const playerBar = page.locator('.player-bar')
     await expect(playerBar, 'Player bar is visible and playing').toBeVisible()
     await expect(playerBar).toContainText(song.title)
-    const pauseButton = page.getByRole('button', { name: 'Pausar', exact: true })
+    const pauseButton = playerBar.getByRole('button', { name: 'Pausar', exact: true })
     await expect(pauseButton).toBeVisible()
-    await pauseButton.click()
-    const resumeButton = page.getByRole('button', { name: 'Reproducir', exact: true })
+    await expect.poll(() => page.locator('audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(0.25)
+    const [listening] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/telemetry/listening'
+        && response.request().method() === 'POST', { timeout: 10000 }),
+      pauseButton.click(),
+    ])
+    const resumeButton = playerBar.getByRole('button', { name: 'Reproducir', exact: true })
     await expect(resumeButton).toBeVisible()
+    expect(listening.status(), 'The backend accepts the listening session').toBe(200)
     await assertState(page, info, 'After playing and pausing album track from player bar')
   })
 
-  test('clearing search with X button directly while on the artist page resets search cleanly without crash', async ({ page }, info) => {
+  test('clears search with X after opening an artist from search', async ({ page }, info) => {
     await boot(page, '/')
     const searchInput = page.getByRole('textbox', { name: 'Buscar en YouTube Music' })
 
@@ -316,17 +327,22 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await expect(page.locator('.artist-page')).toBeVisible()
     await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
 
-    // Focus search box and click clear (X) button directly on artist page
-    await searchInput.focus()
-    await searchInput.hover()
+    await checkArtistHeader(page, info)
+    if (isPhone(info)) {
+      await page.getByRole('button', { name: 'Volver a Buscar', exact: true }).click()
+      await expect(page).toHaveURL(/\/search$/)
+    }
+    await expect(searchInput).toHaveValue('Rauw')
     const clearButton = page.getByRole('button', { name: 'Limpiar búsqueda' })
     await expect(clearButton).toBeVisible()
     await clearButton.click()
 
     // Input must be empty, search resets cleanly, no crash
     await expect(searchInput).toHaveValue('')
+    await expect(page).toHaveURL(/\/search$/)
     await expect(clearButton).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '¿Qué quieres escuchar?', exact: true })).toBeVisible()
-    await assertState(page, info, 'After clicking X on artist page')
+    await expect(page.locator('.app-shell')).not.toHaveClass(/\bartist-chrome\b/)
+    await assertState(page, info, 'After clearing the search')
   })
 })
