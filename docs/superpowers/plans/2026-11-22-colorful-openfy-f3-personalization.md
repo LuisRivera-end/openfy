@@ -94,5 +94,26 @@
 
 ### Task 5: Review, verification and commit
 
-- [ ] Opus reviewer per platform diff (contract values, contrast, flash, persistence, tinted-page rule).
-- [ ] Orquestador fixes, reruns Clásico diffs and Lila captures, commits per platform on `dev`.
+- [x] Opus reviewer per platform diff (contract values, contrast, flash, persistence, tinted-page rule).
+- [x] Orquestador fixes, reruns Clásico diffs and Lila captures, commits per platform on `dev`.
+
+## Execution notes (2026-11-22)
+
+Commits: `fe97a11` contract, `d6d07ed` web, `931b8bc` Windows, `c284ea9` Android. Someone else's uncommitted Big Picture work (lyrics in `ImmersivePlayer.vue`, `LyricsPanel.vue`, `PlayerWindow.Presentation.cs`, `FullPlayer.kt` and `MobileBigPicture.kt`, plus their hunks in `main.css` and `PlayerWindow.cs`) was left out with selective staging and stays in the working tree.
+
+Deviations from the plan:
+- **Windows applies the theme on restart**, not live. `ThemeResources.Apply` in the App constructor crashed WinUI (0xC000027B), so it runs in `OnLaunched` and Personalización offers "Reiniciar ahora" (`RestartAsync` with `--after-exit <pid>`).
+- **Player windows keep the Clásico palette** (`PlayerWindow.Palette.cs`, optional `palette` on the Ui helpers), like the immersive player on web and Android.
+- **Android stores theme and mode in their own DataStore** (`openfy-theme`, with a corruption handler), so the blocking read in `MainActivity` stays tiny. Tinted album and artist pages render their content with the Clásico palette (`OpenfyTheme(ClassicColors, dark = true)` around the list).
+- **Android Clásico pixel diff not repeated:** another session changed the emulator data, so the baseline no longer matches. Clásico rests on the review (each fixed constant equals the value it replaced), `ThemesTest` and the F2 diff. To confirm: Settings and the full player on API ≤ 34, where `SystemBarAppearance` now sets the bar colours.
+
+Verification: web Clásico identical to the baseline except Ajustes (new section); Windows identical outside known noise and Ajustes; Vitest 351/351, typecheck, xUnit 164/164, Android compile and unit tests, all on a clean worktree of the commits. Playwright: personalization, mobile and appearance specs pass. The full suite has 7 failures unrelated to F3: 5 in `artist-exit.spec.ts`, which fail the same way on `fe97a11` (no search box on the phone artist page; a 400 from `/api/telemetry/listening`), and 2 in `big-picture.spec.ts`, which belong to the in-progress Big Picture work.
+
+For F4:
+- Generate the boot-script theme list and the Android theme list from the JSON instead of repeating them; Kotlin `resolveMode` should read each theme's `modes`.
+- Web theme cards as a real radiogroup with Home/End keys; a `storage` listener so other tabs follow.
+- Windows card previews closer to the mockups; a generic palette-to-brush converter.
+- Android: 2 px focus ring on theme cards; expose `dark` through a CompositionLocal instead of `colors == ClassicColors` checks and luminance guesses; collect only `(theme, themeMode)` with `distinctUntilChanged()`.
+- Lila light cold start on Android still shows the dark system splash (`styles.xml`); a fix would need `UiModeManager.setApplicationNightMode`, which clashes with "Sistema".
+- Literal leftovers in Lila light (search placeholder, sidebar tiles, brand mark, empty-player green) belong to the Lila Glass layer.
+- Pending: check the iPhone status bar style on a physical iPhone (`apple-mobile-web-app-status-bar-style` = `default` in light mode).
