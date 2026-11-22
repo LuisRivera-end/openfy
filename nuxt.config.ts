@@ -9,7 +9,8 @@ export default defineNuxtConfig({
   runtimeConfig: { public: { release: { version: metadata.version, build: Number(process.env.OPENFY_BUILD || 1) } } },
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
-  css: ['~/assets/main.css'],
+  // Theme layers load after main.css; each one only applies under its own data-theme.
+  css: ['~/assets/main.css', '~/assets/themes/lilac-glass.css'],
   vite: { plugins: [tailwindcss()] },
   app: {
     // Page transitions; main.css limits the visible animation to the phone layout (iOS-style push and tab fade).

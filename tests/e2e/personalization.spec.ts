@@ -1,11 +1,10 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import session from '../fixtures/appearance-session.json' with { type: 'json' }
 
-// The phone stylesheet paints html and body with --surface (main.css), so the page colour seen there is the surface token.
+// Clásico's phone stylesheet paints html and body with --surface (main.css); the Lila Glass layer paints --bg on every
+// width, matching theme-color so the iPhone status bar blends with the page.
 function paints(info: TestInfo) {
-  return info.project.name === 'mobile-webkit'
-    ? { classic: 'rgb(21, 21, 24)', dark: 'rgb(26, 22, 36)', light: 'rgb(255, 255, 255)' }
-    : { classic: 'rgb(9, 9, 11)', dark: 'rgb(17, 14, 24)', light: 'rgb(245, 242, 250)' }
+  return { classic: info.project.name === 'mobile-webkit' ? 'rgb(21, 21, 24)' : 'rgb(9, 9, 11)', dark: 'rgb(17, 14, 24)', light: 'rgb(245, 242, 250)' }
 }
 
 async function openSettings(page: Page) {
