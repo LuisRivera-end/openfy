@@ -10,6 +10,8 @@ Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Op
 
 En Android, **Colores del sistema** (Android 12 o posterior) es un interruptor de Lila Material 3 que usa el esquema de tu fondo de pantalla. En Android 10 y 11 el interruptor no aparece.
 
+Para crear otro tema o diseño, sigue la [Guía para nuevos temas y diseños](guia-nuevos-temas.md): incluye la lista de puntos a tocar, el proceso por fases y las lecciones de este lote.
+
 El tema y el modo se guardan **en cada dispositivo**: no se sincronizan ni se guardan en el servidor. Quien no cambia nada sigue viendo Clásico, idéntico al de la 0.6.x.
 
 ## Fuente única
