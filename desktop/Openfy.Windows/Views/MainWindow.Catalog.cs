@@ -160,7 +160,7 @@ public sealed partial class MainWindow
         foreach (var (key, name) in new[] { ("songs", "Canciones"), ("albums", "Álbumes"), ("artists", "Artistas") })
         {
             var tab = Ui.Button(name, () => { if (libraryTab == key) return; libraryTab = key; _ = model.RunAsync(() => model.NavigateLocalAsync("library", force: true)); });
-            if (libraryTab == key) { tab.Background = Ui.Brush("#E9E9EA"); tab.Foreground = Ui.Brush("#131315"); }
+            if (libraryTab == key) { tab.Background = Ui.Brush(Ui.P.ChipSelected); tab.Foreground = Ui.Brush(Ui.P.OnChipSelected); }
             AutomationProperties.SetName(tab, "Ver " + name.ToLowerInvariant()); tabs.Children.Add(tab);
         }
         catalog.Children.Add(tabs);
@@ -191,7 +191,7 @@ public sealed partial class MainWindow
 
     private FrameworkElement CatalogFilterInput()
     {
-        var filter = new CollectionSearchBox { Text = model.LibraryFilter, PlaceholderText = "Buscar en esta colección", MinWidth = 150, Height = 44, FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(12), Background = Ui.Brush("#FFFFFF0A"), BorderBrush = Ui.Brush("#FFFFFF10") };
+        var filter = new CollectionSearchBox { Text = model.LibraryFilter, PlaceholderText = "Buscar en esta colección", MinWidth = 150, Height = 44, FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(12), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0A)), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)) };
         AutomationProperties.SetName(filter, "Buscar en esta colección");
         TextChangedEventHandler changed = (_, _) => { applyingCatalogFilter = true; try { model.FilterLibrary(filter.Text); } finally { applyingCatalogFilter = false; } refreshCatalogFilter?.Invoke(); };
         filter.TextChanged += changed; Ui.OnRelease(filter, () => filter.TextChanged -= changed);
@@ -550,7 +550,7 @@ public sealed partial class MainWindow
         heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var text = Ui.Text(title, 19, true); text.VerticalAlignment = VerticalAlignment.Center; heading.Children.Add(text);
         if (actionLabel != null && action != null) {
-            var button = Ui.Button(actionLabel, action); button.FontSize = 11; button.Background = Ui.Brush("#00000000"); button.BorderThickness = new Thickness(0);
+            var button = Ui.Button(actionLabel, action); button.FontSize = 11; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0x00)); button.BorderThickness = new Thickness(0);
             if (ArtistSurfacePage) StyleArtistCatalogButton(button);
             Grid.SetColumn(button, 1); heading.Children.Add(button);
         }
@@ -569,7 +569,7 @@ public sealed partial class MainWindow
     private FrameworkElement CatalogCard(string title, string subtitle, string? url, Action action, bool round = false)
     {
         catalogCardsCreated++;
-        var button = Ui.Button(title, action); button.Padding = new Thickness(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top; button.Background = Ui.Brush("#00000000"); button.BorderThickness = new Thickness(0); button.CornerRadius = new CornerRadius(9);
+        var button = Ui.Button(title, action); button.Padding = new Thickness(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0x00)); button.BorderThickness = new Thickness(0); button.CornerRadius = new CornerRadius(9);
         var panel = new StackPanel { Spacing = 9 }; var artwork = CatalogArtworkView(url, 148, round); artwork.Width = double.NaN; artwork.HorizontalAlignment = HorizontalAlignment.Stretch; artwork.Margin = new Thickness(0, 0, 0, 4); panel.Children.Add(artwork);
         panel.Children.Add(CatalogTruncatedText(title, 13, true));
         var detail = CatalogTruncatedText(subtitle, 12);

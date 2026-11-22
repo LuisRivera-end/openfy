@@ -94,9 +94,9 @@ public sealed partial class MainWindow
     {
         var row = new Grid { ColumnSpacing = 12, Padding = new(8), MinHeight = 64, HorizontalAlignment = HorizontalAlignment.Stretch };
         if (compact) {
-            row.Background = Ui.Brush("#FFFFFF00"); row.CornerRadius = new(8);
-            PointerEventHandler entered = (_, _) => row.Background = Ui.Brush("#FFFFFF0D");
-            PointerEventHandler exited = (_, _) => row.Background = Ui.Brush("#FFFFFF00");
+            row.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); row.CornerRadius = new(8);
+            PointerEventHandler entered = (_, _) => row.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
+            PointerEventHandler exited = (_, _) => row.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             row.PointerEntered += entered; row.PointerExited += exited;
             Ui.OnRelease(row, () => { row.PointerEntered -= entered; row.PointerExited -= exited; });
         }
@@ -106,11 +106,11 @@ public sealed partial class MainWindow
         Action play = () => _ = model.RunAsync(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
         var artwork = Ui.Button("", play, "Reproducir " + song.Title); artwork.Content = CatalogArtworkView(song.Artwork, 44); artwork.Padding = new(0); artwork.Width = artwork.Height = 44; artwork.CornerRadius = new(5); artwork.BorderThickness = new(0); Grid.SetColumn(artwork, compact ? 0 : 1); row.Children.Add(artwork);
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 3 };
-        var title = Ui.Button(song.Title, play); title.Content = CatalogTruncatedText(song.Title, 14, true); title.MinHeight = 24; title.Padding = new(0); title.Background = Ui.Brush("#FFFFFF00"); title.BorderThickness = new(0); title.HorizontalContentAlignment = HorizontalAlignment.Left; title.HorizontalAlignment = HorizontalAlignment.Stretch;
-        foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) title.Resources[key] = Ui.Brush("#FFFFFF00");
-        copy.Children.Add(title); var artist = NewArtistLink(12, "#A1A1AA"); artist.Set(song.Artist, ArtistTarget(song)); copy.Children.Add(artist); Grid.SetColumn(copy, compact ? 1 : 2); row.Children.Add(copy);
+        var title = Ui.Button(song.Title, play); title.Content = CatalogTruncatedText(song.Title, 14, true); title.MinHeight = 24; title.Padding = new(0); title.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); title.BorderThickness = new(0); title.HorizontalContentAlignment = HorizontalAlignment.Left; title.HorizontalAlignment = HorizontalAlignment.Stretch;
+        foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) title.Resources[key] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+        copy.Children.Add(title); var artist = NewArtistLink(12, Ui.P.TextMuted); artist.Set(song.Artist, ArtistTarget(song)); copy.Children.Add(artist); Grid.SetColumn(copy, compact ? 1 : 2); row.Children.Add(copy);
         if (!compact) {
-            var album = NewAlbumLink(12, "#A1A1AA"); album.Set(song.Album, AlbumTarget(song)); album.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(album, 3); row.Children.Add(album);
+            var album = NewAlbumLink(12, Ui.P.TextMuted); album.Set(song.Album, AlbumTarget(song)); album.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(album, 3); row.Children.Add(album);
             row.SizeChanged += (_, args) => { bool small = args.NewSize.Width < 650; album.Visibility = small ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[3].Width = small ? new(0) : new(1, GridUnitType.Star); bool narrow = args.NewSize.Width < 500; row.Children[0].Visibility = narrow ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[0].Width = new(narrow ? 0 : 28); };
         }
         var length = Ui.Muted(song.Length, 12); length.VerticalAlignment = VerticalAlignment.Center; length.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(length, compact ? 2 : 4); row.Children.Add(length);
@@ -159,7 +159,7 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(searchSongRows.ItemsSource, model.Songs)) searchSongRows.ItemsSource = model.Songs;
         searchArtistCards.ItemsSource = model.Artists; searchAlbumCards.ItemsSource = model.Albums;
         bool empty = model.Query.Trim().Length < 2;
-        foreach (var pair in searchTabs) { pair.Value.Background = Ui.Brush(pair.Key == searchCategory ? "#E9E9EA" : "#FFFFFF08"); pair.Value.Foreground = Ui.Brush(pair.Key == searchCategory ? "#131315" : "#F4F4F5"); pair.Value.IsTabStop = pair.Key == searchCategory; AutomationProperties.SetHelpText(pair.Value, pair.Key == searchCategory ? "Seleccionado" : ""); }
+        foreach (var pair in searchTabs) { pair.Value.Background = Ui.Brush(pair.Key == searchCategory ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x08)); pair.Value.Foreground = Ui.Brush(pair.Key == searchCategory ? Ui.P.OnChipSelected : Ui.P.Text); pair.Value.IsTabStop = pair.Key == searchCategory; AutomationProperties.SetHelpText(pair.Value, pair.Key == searchCategory ? "Seleccionado" : ""); }
         searchOverviewScroll.Visibility = empty || searchCategory == "all" ? Visibility.Visible : Visibility.Collapsed;
         searchSongRows.Visibility = !empty && searchCategory == "song" ? Visibility.Visible : Visibility.Collapsed;
         searchArtistCards.Visibility = !empty && searchCategory == "artist" ? Visibility.Visible : Visibility.Collapsed;

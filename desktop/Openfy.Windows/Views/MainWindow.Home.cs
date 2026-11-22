@@ -58,12 +58,12 @@ public sealed partial class MainWindow
         {
             var refresh = Ui.Button(model.RecommendationsBusy ? "Buscando…" : "Actualizar", () => _ = model.RunAsync(() => model.LoadRecommendationsAsync(true)));
             AutomationProperties.SetAutomationId(refresh, "home:suggestions-refresh");
-            refresh.IsEnabled = !model.RecommendationsBusy; refresh.Background = Ui.Brush("#FFFFFF00"); refresh.BorderThickness = new(0); refresh.Padding = new(8, 0, 8, 0); refresh.FontSize = 12;
+            refresh.IsEnabled = !model.RecommendationsBusy; refresh.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); refresh.BorderThickness = new(0); refresh.Padding = new(8, 0, 8, 0); refresh.FontSize = 12;
             var cards = suggestions.Select(song => HomeSongCard(song, suggestions, true)).ToArray();
             if (cards.Length > 0) catalog.Children.Add(HomeShelf("Sugerencias para ti", cards, refresh));
             else if (model.RecommendationsBusy)
             {
-                var placeholders = Enumerable.Range(0, 4).Select(_ => (FrameworkElement)new Border { Width = 280, Height = 350, CornerRadius = new(10), Background = Ui.Brush("#202024"), Child = Ui.Icon("music", 36), Tag = "home-artwork", Margin = new(8) }).ToArray();
+                var placeholders = Enumerable.Range(0, 4).Select(_ => (FrameworkElement)new Border { Width = 280, Height = 350, CornerRadius = new(10), Background = Ui.Brush(Ui.P.Raised), Child = Ui.Icon("music", 36), Tag = "home-artwork", Margin = new(8) }).ToArray();
                 catalog.Children.Add(HomeShelf("Sugerencias para ti", placeholders, refresh));
             }
             else
@@ -151,9 +151,9 @@ public sealed partial class MainWindow
     /// <summary>Card chrome shared by every home card: a quiet box hover with room around the artwork, never a pill.</summary>
     private static void HomeCardChrome(Button button)
     {
-        button.Padding = new(8); button.CornerRadius = new(9); button.BorderThickness = new(0); button.Background = Ui.Brush("#FFFFFF00");
+        button.Padding = new(8); button.CornerRadius = new(9); button.BorderThickness = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top; button.Tag = "home-card";
-        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF0D"); button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF08");
+        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)); button.Resources["ButtonBackgroundPressed"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
     }
 
     private static global::Windows.UI.Color Tint(string? hex)

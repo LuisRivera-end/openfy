@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Openfy.Windows.ViewModels;
+using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 
@@ -61,7 +62,7 @@ public sealed partial class MainWindow
         toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto }); toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var input = CatalogFilterInput(); input.MaxWidth = 400; input.HorizontalAlignment = HorizontalAlignment.Left;
         toolbar.Children.Add(input);
-        var downloaded = new ToggleButton { IsChecked = model.Filters.Downloaded, MinHeight = 44, Padding = new(14, 0, 14, 0), CornerRadius = new(12), VerticalContentAlignment = VerticalAlignment.Center, Background = Ui.Brush("#FFFFFF0B"), BorderBrush = Ui.Brush("#FFFFFF10") };
+        var downloaded = new ToggleButton { IsChecked = model.Filters.Downloaded, MinHeight = 44, Padding = new(14, 0, 14, 0), CornerRadius = new(12), VerticalContentAlignment = VerticalAlignment.Center, Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B)), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)) };
         var label = Ui.Text("Solo descargadas", 14); var icon = Ui.Icon("download", 18); downloaded.Content = Ui.Row(icon, label);
         AutomationProperties.SetName(downloaded, "Solo descargadas");
         var count = Ui.Muted("", 12); count.VerticalAlignment = VerticalAlignment.Center;
@@ -89,10 +90,11 @@ public sealed partial class MainWindow
         refresh = () => {
             bool active = model.Filters.Downloaded;
             downloaded.IsChecked = active;
-            var color = album && !active ? albumMuted : Ui.Brush(artist ? ArtistSecondaryText : active ? "#1ED760" : "#A1A1AA");
+            // Album pages keep the fixed Openfy green on their tint (album-pages spec); only plain pages follow the theme.
+            var color = album ? (active ? Ui.Brush("#1ED760") : albumMuted) : Ui.Brush(artist ? ArtistSecondaryText : active ? Ui.P.Accent : Ui.P.TextMuted);
             label.Foreground = color; Ui.Tint(icon, color);
-            downloaded.Background = album ? albumTrackSurface : Ui.Brush(artist ? (active ? "#00000066" : "#00000026") : (active ? "#1ED76014" : "#FFFFFF0B"));
-            downloaded.BorderBrush = album ? active ? Ui.Brush("#1ED760") : albumTrackSurface : Ui.Brush(artist ? (active ? "#FFFFFF9C" : "#FFFFFF40") : (active ? "#1ED76066" : "#FFFFFF10"));
+            downloaded.Background = album ? albumTrackSurface : Ui.Brush(artist ? (active ? "#00000066" : "#00000026") : (active ? ThemePalette.WithAlpha(Ui.P.Accent, 0x14) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B)));
+            downloaded.BorderBrush = album ? active ? Ui.Brush("#1ED760") : albumTrackSurface : Ui.Brush(artist ? (active ? "#FFFFFF9C" : "#FFFFFF40") : (active ? ThemePalette.WithAlpha(Ui.P.Accent, 0x66) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)));
             count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
             if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
         };

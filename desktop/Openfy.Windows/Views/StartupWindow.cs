@@ -18,8 +18,8 @@ public sealed class StartupWindow : Window
     {
         Title = "Openfy";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
-        AppWindow.TitleBar.BackgroundColor = AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush("#09090B").Color;
-        AppWindow.TitleBar.ForegroundColor = AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush("#A1A1AA").Color;
+        AppWindow.TitleBar.BackgroundColor = AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.ForegroundColor = AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) { presenter.IsResizable = false; presenter.IsMaximizable = false; presenter.IsMinimizable = false; }
         WindowsIntegration.ResizeDefault(this, 420, 300);
         var work = WindowsIntegration.Display(WindowsIntegration.Handle(this)).Work;
@@ -37,7 +37,7 @@ public sealed class StartupWindow : Window
         actions.HorizontalAlignment = HorizontalAlignment.Center; actions.Visibility = Visibility.Collapsed;
         var stack = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(logo); stack.Children.Add(message); stack.Children.Add(actions);
-        Content = new Grid { Background = Ui.Brush("#09090B"), RequestedTheme = ElementTheme.Dark, Padding = new(24), Children = { stack } };
+        Content = new Grid { Background = Ui.Brush(Ui.P.Bg), RequestedTheme = ElementTheme.Dark, Padding = new(24), Children = { stack } };
         AutomationProperties.SetAutomationId((FrameworkElement)Content, "startup-screen");
         AppWindow.Closing += (_, args) => { if (!finishing) { args.Cancel = true; exit(); } };
     }

@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Openfy.Windows.Services;
 using Windows.Storage.Pickers;
+using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 
@@ -144,7 +145,7 @@ public sealed partial class MainWindow
     }
     private static FrameworkElement SettingRow(string title, string description, FrameworkElement action)
     {
-        var row = new Grid { Padding = new(0, 17, 0, 17), ColumnSpacing = 26, RowSpacing = 14, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 0, 0, 1) };
+        var row = new Grid { Padding = new(0, 17, 0, 17), ColumnSpacing = 26, RowSpacing = 14, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
         row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); row.RowDefinitions.Add(new() { Height = GridLength.Auto }); row.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var text = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center }; text.Children.Add(Ui.Text(title, 13, true)); var detail = Ui.Muted(description, 12); detail.LineHeight = 21; detail.MaxWidth = 450; detail.HorizontalAlignment = HorizontalAlignment.Left; text.Children.Add(detail); row.Children.Add(text);
         action.VerticalAlignment = VerticalAlignment.Center; action.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(action, 1); row.Children.Add(action);

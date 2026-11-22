@@ -14,6 +14,8 @@ namespace Openfy.Windows.Views;
 
 public static partial class Ui
 {
+    /// <summary>The active theme palette; every theme colour in the views reads from here.</summary>
+    public static ThemePalette P => ThemePalette.Current;
     public static SolidColorBrush Brush(byte r, byte g, byte b) => new(global::Windows.UI.Color.FromArgb(255, r, g, b));
     public static SolidColorBrush Brush(string hex)
     {
@@ -21,6 +23,8 @@ public static partial class Ui
         byte alpha = hex.Length == 8 ? Convert.ToByte(hex[6..8], 16) : (byte)255;
         return new(global::Windows.UI.Color.FromArgb(alpha, Convert.ToByte(hex[..2], 16), Convert.ToByte(hex[2..4], 16), Convert.ToByte(hex[4..6], 16)));
     }
+    /// <summary>Converts "#RRGGBB" or "#RRGGBBAA" into XAML's "#AARRGGBB" for templates parsed at runtime.</summary>
+    public static string Xaml(string hex) { hex = hex.TrimStart('#'); return hex.Length == 8 ? $"#{hex[6..8]}{hex[..6]}" : "#" + hex; }
     public static LinearGradientBrush Gradient(string start, string end) => new()
     {
         StartPoint = new(0, 0), EndPoint = new(1, 1),
@@ -43,21 +47,21 @@ public static partial class Ui
         FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
         // Large headings are tightened as on the web (-0.035em at display sizes).
         CharacterSpacing = size >= 28 ? -35 : size >= 20 ? -20 : 0,
-        TextWrapping = TextWrapping.Wrap, Foreground = Brush(244, 244, 245)
+        TextWrapping = TextWrapping.Wrap, Foreground = Brush(P.Text)
     };
-    public static TextBlock Muted(string text, double size = 13) { var result = Text(text, size); result.Foreground = Brush("#A1A1AA"); return result; }
+    public static TextBlock Muted(string text, double size = 13) { var result = Text(text, size); result.Foreground = Brush(P.TextMuted); return result; }
     public static Button Button(string label, Action action, string? name = null)
     {
-        var button = new Button { Content = label, CornerRadius = new CornerRadius(24), MinHeight = 44, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Background = Brush("#FFFFFF0B"), BorderBrush = Brush("#FFFFFF10"), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(20, 8, 20, 8) };
+        var button = new Button { Content = label, CornerRadius = new CornerRadius(24), MinHeight = 44, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Background = Brush(ThemePalette.WithAlpha(P.Overlay, 0x0B)), BorderBrush = Brush(ThemePalette.WithAlpha(P.Overlay, 0x10)), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(20, 8, 20, 8) };
         RoutedEventHandler handler = (_, _) => action();
         AutomationProperties.SetName(button, name ?? label); button.Click += handler;
         OnRelease(button, () => button.Click -= handler); return button;
     }
     public static Button PrimaryButton(string label, Action action)
     {
-        var button = Button(label, action); button.Background = Brush("#1ED760"); button.Foreground = Brush("#07160B"); button.BorderThickness = new(0);
-        button.Resources["ButtonBackgroundPointerOver"] = Brush("#4AE37F"); button.Resources["ButtonForegroundPointerOver"] = Brush("#07160B");
-        button.Resources["ButtonBackgroundPressed"] = Brush("#19BD54"); button.Resources["ButtonForegroundPressed"] = Brush("#07160B");
+        var button = Button(label, action); button.Background = Brush(P.Accent); button.Foreground = Brush(P.OnAccent); button.BorderThickness = new(0);
+        button.Resources["ButtonBackgroundPointerOver"] = Brush(P.AccentHover); button.Resources["ButtonForegroundPointerOver"] = Brush(P.OnAccent);
+        button.Resources["ButtonBackgroundPressed"] = Brush(P.AccentPressed); button.Resources["ButtonForegroundPressed"] = Brush(P.OnAccent);
         return button;
     }
     public static FrameworkElement Icon(string name, double size = 20)
@@ -66,7 +70,7 @@ public static partial class Ui
         foreach (string data in IconPaths.GetValueOrDefault(name, IconPaths["music"]))
         {
             var path = (Microsoft.UI.Xaml.Shapes.Path)XamlReader.Load("<Path xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Data=\"" + data + "\" />");
-            path.Stroke = Brush("#A1A1AA"); path.StrokeThickness = 1.8; path.StrokeStartLineCap = PenLineCap.Round; path.StrokeEndLineCap = PenLineCap.Round; path.StrokeLineJoin = PenLineJoin.Round;
+            path.Stroke = Brush(P.TextMuted); path.StrokeThickness = 1.8; path.StrokeStartLineCap = PenLineCap.Round; path.StrokeEndLineCap = PenLineCap.Round; path.StrokeLineJoin = PenLineJoin.Round;
             // Solid transport glyphs keep the stroke too, so their corners stay as round as the outline icons.
             if (SolidIcons.Contains(name)) { path.Fill = path.Stroke; path.Tag = Solid; }
             canvas.Children.Add(path);
@@ -75,13 +79,13 @@ public static partial class Ui
     }
     public static Button IconButton(string icon, string label, Action action, double size = 36)
     {
-        var button = Button(label, action, label); button.Width = size; button.Height = size; button.MinHeight = size; button.MinWidth = size; button.Padding = new(0); button.CornerRadius = new(size / 2); button.Background = Brush("#FFFFFF00"); button.Foreground = Brush("#A1A1AA"); button.BorderThickness = new(0); SetIcon(button, icon);
+        var button = Button(label, action, label); button.Width = size; button.Height = size; button.MinHeight = size; button.MinWidth = size; button.Padding = new(0); button.CornerRadius = new(size / 2); button.Background = Brush(ThemePalette.WithAlpha(P.Overlay, 0)); button.Foreground = Brush(P.TextMuted); button.BorderThickness = new(0); SetIcon(button, icon);
         ToolTipService.SetToolTip(button, label); return button;
     }
     public static Button PlayButton(Action action, double size = 44, bool green = false)
     {
-        var button = IconButton("play", "Reproducir", action, size); button.Background = Brush(green ? "#1ED760" : "#F4F4F5"); button.Foreground = Brush("#07160B");
-        button.Resources["ButtonBackgroundPointerOver"] = Brush(green ? "#4AE37F" : "#FFFFFF"); button.Resources["ButtonForegroundPointerOver"] = Brush("#07160B"); SetIcon(button, "play", size > 50 ? 28 : 22); return button;
+        var button = IconButton("play", "Reproducir", action, size); button.Background = Brush(green ? P.Accent : P.Text); button.Foreground = Brush(P.OnAccent);
+        button.Resources["ButtonBackgroundPointerOver"] = Brush(green ? P.AccentHover : P.TextStrong); button.Resources["ButtonForegroundPointerOver"] = Brush(P.OnAccent); SetIcon(button, "play", size > 50 ? 28 : 22); return button;
     }
     private const string Solid = "solid";
     private static readonly HashSet<string> ToggleIcons = ["shuffle", "repeat", "repeatOne"];
@@ -108,7 +112,7 @@ public static partial class Ui
     }
     public static void SetActive(Button button, bool active)
     {
-        button.Foreground = Brush(active ? "#1ED760" : "#A1A1AA"); ColorIcon(button.Content as DependencyObject, button.Foreground);
+        button.Foreground = Brush(active ? P.Accent : P.TextMuted); ColorIcon(button.Content as DependencyObject, button.Foreground);
         if (button.Tag is string icon && ToggleIcons.Contains(icon) && button.Content is Grid { Children.Count: 2 } indicated && indicated.Children[1] is Ellipse dot) { indicated.Tag = active; dot.Visibility = active ? Visibility.Visible : Visibility.Collapsed; }
         if (button.Tag is "heart" && button.Content is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) shape.Fill = active ? button.Foreground : null;
     }

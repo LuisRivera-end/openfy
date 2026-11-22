@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
+using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 
@@ -26,7 +27,7 @@ public sealed partial class MainWindow
             Margin = new(PlayerMargin, 0, PlayerMargin, PlayerMargin),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom
         };
-        var hairline = Ui.Brush("#FFFFFF2E");
+        var hairline = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
         Appearance.SetStyle(bar, () => {
             bar.Background = PlaybackBackground(playerGlass);
             bar.BorderBrush = hairline;
@@ -47,12 +48,12 @@ public sealed partial class MainWindow
         var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var title = PlayerControls.SingleLine("", 14, true); title.Foreground = frameWhite; title.IsHitTestVisible = false;
         Ui.Bind(title, TextBlock.TextProperty, model, nameof(model.Title)); copy.Children.Add(title);
-        var artist = NewArtistLink(12, "#A1A1AA"); artist.SetPageForeground(frameMuted); copy.Children.Add(artist);
+        var artist = NewArtistLink(12, Ui.P.TextMuted); artist.SetPageForeground(frameMuted); copy.Children.Add(artist);
         void UpdateArtist() => artist.Set(model.Artist, ArtistTarget(model.Current));
         Grid.SetColumn(copy, 1); now.Children.Add(copy);
         // The open button lies underneath the cover and title (which ignore hits) so the artist link can sit on top of it.
         var open = Ui.Button("", () => openPlayer("fullscreen"), "Abrir reproductor ampliado");
-        var transparent = Ui.Brush("#FFFFFF00");
+        var transparent = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         open.Padding = new Thickness(0); open.MinHeight = 0; open.Background = transparent; open.BorderThickness = new Thickness(0);
         foreach (string state in new[] { "PointerOver", "Pressed" }) open.Resources["ButtonBackground" + state] = transparent;
         open.HorizontalAlignment = HorizontalAlignment.Stretch; open.VerticalAlignment = VerticalAlignment.Stretch;
@@ -61,7 +62,7 @@ public sealed partial class MainWindow
         var display = new Grid { Children = { nowHost } };
         StylePlayerTimeline(display, nowHost, seek);
 
-        var hover = Ui.Brush("#FFFFFF14");
+        var hover = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x14));
         Button Control(string icon, string label, Action action, double glyphSize = 18)
         {
             var button = Ui.IconButton(icon, label, action, 40);
@@ -78,8 +79,8 @@ public sealed partial class MainWindow
         var previous = Control("previous", "Canción anterior", Previous, 21);
         var play = Control("play", "Reproducir", () => _ = model.RunAsync(model.ToggleAsync), 26);
         var playStates = StateBrushes.Register(play, "ButtonBackgroundDisabled");
-        var emptyPlayBackground = Ui.Brush("#F4F4F5");
-        var emptyPlayInk = Ui.Brush("#07160B");
+        var emptyPlayBackground = Ui.Brush(Ui.P.Text);
+        var emptyPlayInk = Ui.Brush(Ui.P.OnAccent);
         var next = Control("next", "Canción siguiente", Next, 21);
         var repeat = Control("repeat", "Repetición desactivada", model.CycleRepeat, 17);
         foreach (var control in new[] { shuffle, previous, play, next, repeat }) transport.Children.Add(control);
@@ -97,8 +98,8 @@ public sealed partial class MainWindow
         var queue = Control("queue", "Cola de reproducción", ToggleQueue);
         void UpdatePanels()
         {
-            lyrics.Background = lyricsVisible ? frameSurface : Ui.Brush("#FFFFFF00");
-            queue.Background = queueVisible ? frameSurface : Ui.Brush("#FFFFFF00");
+            lyrics.Background = lyricsVisible ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+            queue.Background = queueVisible ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         }
         var expand = Control("expand", "Pantalla completa", () => openPlayer("fullscreen"));
         var more = Control("more", "Más opciones de reproducción", () => { });
@@ -199,12 +200,12 @@ public sealed partial class MainWindow
         seek.VerticalAlignment = VerticalAlignment.Bottom;
         seek.IsThumbToolTipEnabled = false;
         seek.FocusVisualMargin = new(0);
-        seek.FocusVisualPrimaryBrush = Ui.Brush("#FFFFFFB3");
+        seek.FocusVisualPrimaryBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
         seek.FocusVisualPrimaryThickness = new(1);
         seek.FocusVisualSecondaryThickness = new(0);
         // Keep the Slider's tracker and range semantics. A zero-width thumb lets the native
         // decrease rectangle run all the way to either end of the display.
-        seek.Template = (ControlTemplate)XamlReader.Load("""
+        seek.Template = (ControlTemplate)XamlReader.Load($"""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Slider">
             <Grid x:Name="SliderContainer" Background="Transparent">
                 <Grid x:Name="HorizontalTemplate">
@@ -213,7 +214,7 @@ public sealed partial class MainWindow
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="6" RadiusX="3" RadiusY="3" Margin="0,0,0,5" VerticalAlignment="Bottom" Fill="#24FFFFFF" IsHitTestVisible="False"/>
+                    <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="6" RadiusX="3" RadiusY="3" Margin="0,0,0,5" VerticalAlignment="Bottom" Fill="{Ui.Xaml(ThemePalette.WithAlpha(Ui.P.Overlay, 0x24))}" IsHitTestVisible="False"/>
                     <Rectangle x:Name="HorizontalDecreaseRect" Height="6" RadiusX="3" RadiusY="3" Margin="0,0,0,5" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
                     <Thumb x:Name="HorizontalThumb" Grid.Column="1" Width="0" MinWidth="0" Opacity="0" IsHitTestVisible="False"/>
                 </Grid>
@@ -222,7 +223,7 @@ public sealed partial class MainWindow
         </ControlTemplate>
         """);
 
-        var timeInk = Ui.Brush("#FFFFFFE6");
+        var timeInk = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
         TextBlock Time(string name, TextAlignment alignment)
         {
             var text = PlayerControls.Time(alignment);
@@ -260,7 +261,8 @@ public sealed partial class MainWindow
         Ui.OnRelease(seek, () => seek.UnregisterPropertyChangedCallback(Slider.MaximumProperty, maximum));
         UpdateTimes();
 
-        var fill = Ui.Brush("#F4F4F5");
+        var fill = Ui.Brush(Ui.P.Text);
+        global::Windows.UI.Color fillRest = fill.Color, fillLit = Ui.Brush(Ui.P.TextStrong).Color;
         var thickness = new ScaleTransform { ScaleY = .5 };
         seek.Loaded += (_, _) => {
             if (Ui.Find<Grid>(seek)?.Children.FirstOrDefault() is not Grid horizontal) return;
@@ -285,8 +287,9 @@ public sealed partial class MainWindow
             else blur.Draw(amount);
             times.Opacity = amount;
             thickness.ScaleY = .5 + .5 * amount;
-            byte channel = (byte)Math.Round(244 + 11 * amount);
-            fill.Color = global::Windows.UI.Color.FromArgb(255, channel, channel, (byte)Math.Round(245 + 10 * amount));
+            // The fill brightens from the text colour to the strong text colour.
+            byte Lerp(byte rest, byte lit) => (byte)Math.Round(rest + (lit - rest) * amount);
+            fill.Color = global::Windows.UI.Color.FromArgb(255, Lerp(fillRest.R, fillLit.R), Lerp(fillRest.G, fillLit.G), Lerp(fillRest.B, fillLit.B));
         }
         void Stop()
         {
@@ -348,8 +351,8 @@ public sealed partial class MainWindow
 internal static class PlayerControls
 {
     public static Brush Glass() => new AcrylicBrush {
-        TintColor = global::Windows.UI.Color.FromArgb(255, 24, 24, 28), TintOpacity = .86,
-        FallbackColor = global::Windows.UI.Color.FromArgb(255, 24, 24, 28)
+        TintColor = Ui.Brush(Ui.P.PlayerGlass).Color, TintOpacity = .86,
+        FallbackColor = Ui.Brush(Ui.P.PlayerGlass).Color
     };
 
     public static TextBlock SingleLine(string text, double size, bool bold = false)
@@ -362,10 +365,10 @@ internal static class PlayerControls
         slider.Resources["SliderTrackThemeHeight"] = 3d;
         slider.Resources["SliderThumbThemeWidth"] = 10d;
         slider.Resources["SliderThumbThemeHeight"] = 10d;
-        slider.Resources["SliderTrackFill"] = Ui.Brush("#FFFFFF30");
-        slider.Resources["SliderTrackValueFill"] = Ui.Brush("#F4F4F5");
-        slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush("#1ED760");
-        slider.Resources["SliderThumbBackground"] = Ui.Brush("#F4F4F5");
+        slider.Resources["SliderTrackFill"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x30));
+        slider.Resources["SliderTrackValueFill"] = Ui.Brush(Ui.P.Text);
+        slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(Ui.P.Accent);
+        slider.Resources["SliderThumbBackground"] = Ui.Brush(Ui.P.Text);
     }
 
     /// <summary>

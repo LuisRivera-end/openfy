@@ -101,7 +101,7 @@ public sealed partial class MainWindow : Window
         {
             string label = line.Text.Length > 0 ? line.Text : "···";
             var button = Ui.AsyncButton(label, model, () => model.SeekAsync(line.Time));
-            button.Tag = line.Time; button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new(0);
+            button.Tag = line.Time; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0);
             button.CornerRadius = new(6); button.Padding = new(0, 9, 0, 9);
             button.HorizontalContentAlignment = HorizontalAlignment.Left; button.FontSize = 22;
             var text = Ui.Text(label, 22, true); text.Foreground = panelMuted;

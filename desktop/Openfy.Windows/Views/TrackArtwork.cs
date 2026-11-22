@@ -18,7 +18,7 @@ public sealed class TrackArtwork : Grid
     private long generation;
     public TrackArtwork()
     {
-        Width = Height = 44; Background = Ui.Brush("#25252A"); CornerRadius = new(5);
+        Width = Height = 44; Background = Ui.Brush(Ui.P.ArtworkFallback); CornerRadius = new(5);
         fallback.HorizontalAlignment = HorizontalAlignment.Center; fallback.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(fallback); Children.Add(image);
         Loaded += (_, _) => Update();

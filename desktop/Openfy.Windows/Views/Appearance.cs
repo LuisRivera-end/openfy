@@ -44,7 +44,7 @@ public static class Appearance
             text.FontSize = text.FontSize switch { >= 48 => 48, >= 30 => 32, >= 18 => 22, >= 13 => 14, >= 11 => 12, _ => text.FontSize };
         if (node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder")) {
             border.CornerRadius = new(16);
-            border.Background = border.Background is AcrylicBrush ? Ui.Glass("#202024", .8) : Ui.Brush("#151518");
+            border.Background = border.Background is AcrylicBrush ? Ui.Glass(Ui.P.GlassSolid, .8) : Ui.Brush(Ui.P.Surface);
         }
         if (node is Button button && button.CornerRadius.TopLeft > 0 && (button.Width != button.Height || double.IsNaN(button.Width)))
             button.CornerRadius = new(12);

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Openfy.Windows.ViewModels;
+using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
@@ -31,10 +32,10 @@ public sealed partial class MainWindow
         """);
         rows.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><Grid Padding="0,8" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
-        <TextBlock Text="⠿" Foreground="{{PanelMutedColor}}" Opacity="0.45" VerticalAlignment="Center" FontSize="20"/>
+        <TextBlock Text="⠿" Foreground="{{Ui.Xaml(PanelMutedColor)}}" Opacity="0.45" VerticalAlignment="Center" FontSize="20"/>
         <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource TrackCoverTemplate}" IsTabStop="False"/>
-        <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Artist}" FontSize="11" Foreground="{{PanelMutedColor}}" TextTrimming="CharacterEllipsis"/></StackPanel>
-        <TextBlock Grid.Column="3" Text="{Binding Length}" FontSize="10" Foreground="{{PanelMutedColor}}" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Artist}" FontSize="11" Foreground="{{Ui.Xaml(PanelMutedColor)}}" TextTrimming="CharacterEllipsis"/></StackPanel>
+        <TextBlock Grid.Column="3" Text="{Binding Length}" FontSize="10" Foreground="{{Ui.Xaml(PanelMutedColor)}}" VerticalAlignment="Center"/>
         <Button Grid.Column="4" Content="⋯" Width="30" Height="44" MinWidth="0" Padding="0" Background="Transparent" BorderThickness="0"/>
         </Grid></DataTemplate>
         """);
@@ -112,11 +113,11 @@ public sealed partial class MainWindow
     private static void QueueStates(ListView rows)
     {
         var states = new Dictionary<string, string> {
-            ["ListViewItemBackgroundPointerOver"] = "#FFFFFF0F", ["ListViewItemBackgroundPressed"] = "#FFFFFF17",
-            ["ListViewItemBackgroundSelected"] = "#1ED7601C", ["ListViewItemBackgroundSelectedPointerOver"] = "#1ED76026", ["ListViewItemBackgroundSelectedPressed"] = "#1ED76033",
-            ["ListViewItemSelectionIndicatorBrush"] = "#1ED760", ["ListViewItemSelectionIndicatorPointerOverBrush"] = "#1ED760", ["ListViewItemSelectionIndicatorPressedBrush"] = "#1ED760",
-            ["ListViewItemForegroundSelected"] = "#F4F4F5", ["ListViewItemDragBackground"] = "#2C2C33", ["ListViewItemDragForeground"] = "#F4F4F5",
-            ["ListViewItemPlaceholderBackground"] = "#1ED7601A", ["ListViewItemFocusBorderBrush"] = "#8AE9AA",
+            ["ListViewItemBackgroundPointerOver"] = ThemePalette.WithAlpha(Ui.P.Overlay, 0x0F), ["ListViewItemBackgroundPressed"] = ThemePalette.WithAlpha(Ui.P.Overlay, 0x17),
+            ["ListViewItemBackgroundSelected"] = ThemePalette.WithAlpha(Ui.P.Accent, 0x1C), ["ListViewItemBackgroundSelectedPointerOver"] = ThemePalette.WithAlpha(Ui.P.Accent, 0x26), ["ListViewItemBackgroundSelectedPressed"] = ThemePalette.WithAlpha(Ui.P.Accent, 0x33),
+            ["ListViewItemSelectionIndicatorBrush"] = Ui.P.Accent, ["ListViewItemSelectionIndicatorPointerOverBrush"] = Ui.P.Accent, ["ListViewItemSelectionIndicatorPressedBrush"] = Ui.P.Accent,
+            ["ListViewItemForegroundSelected"] = Ui.P.Text, ["ListViewItemDragBackground"] = Ui.P.DragSurface, ["ListViewItemDragForeground"] = Ui.P.Text,
+            ["ListViewItemPlaceholderBackground"] = ThemePalette.WithAlpha(Ui.P.Accent, 0x1A), ["ListViewItemFocusBorderBrush"] = Ui.P.FocusSoft,
         };
         foreach (var (key, color) in states) rows.Resources[key] = Ui.Brush(color);
         rows.Resources["ListViewItemCornerRadius"] = new CornerRadius(8);

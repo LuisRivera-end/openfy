@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     private readonly StackPanel catalogTail = new() { Spacing = 18 };
     private readonly StackPanel trackSection = new();
     private readonly TextBlock trackNumberHeading = Ui.Muted("#", 11);
-    private readonly Grid trackTableHeading = new() { Height = 42, Padding = new(12, 0, 12, 0), ColumnSpacing = 12, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 0, 0, 1) };
+    private readonly Grid trackTableHeading = new() { Height = 42, Padding = new(12, 0, 12, 0), ColumnSpacing = 12, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
     private readonly ScrollViewer trackScroll;
     private readonly Grid trackLayout = new();
     private readonly StackPanel artistPopularHeading = new();
@@ -48,10 +48,10 @@ public sealed partial class MainWindow
     {
         model = state; TrackArtwork.Service = model.Artwork; openPlayer = player; Title = "Openfy";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
-        AppWindow.TitleBar.BackgroundColor = Ui.Brush("#09090B").Color;
-        AppWindow.TitleBar.ForegroundColor = Ui.Brush("#A1A1AA").Color;
-        AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush("#09090B").Color;
-        AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush("#A1A1AA").Color;
+        AppWindow.TitleBar.BackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.ForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
+        AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         SystemBackdrop = new MicaBackdrop(); WindowsIntegration.ResizeDefault(this, 1320, 880);
         root = new Grid { RequestedTheme = ElementTheme.Dark, Background = frameBackground };
         var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         var topbar = new Grid { Padding = new(36, 0, 36, 0), ColumnSpacing = 16 };
         topbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); topbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var shortcut = new Grid { Width = 275, HorizontalAlignment = HorizontalAlignment.Left };
-        search.PlaceholderText = "¿Qué quieres escuchar?"; search.MaxLength = 200; search.Height = 44; search.Padding = new(34, 0, 38, 0); search.VerticalContentAlignment = VerticalAlignment.Center; search.CornerRadius = new(12); search.Background = Ui.Brush("#202024"); search.FontSize = 14;
+        search.PlaceholderText = "¿Qué quieres escuchar?"; search.MaxLength = 200; search.Height = 44; search.Padding = new(34, 0, 38, 0); search.VerticalContentAlignment = VerticalAlignment.Center; search.CornerRadius = new(12); search.Background = Ui.Brush(Ui.P.Raised); search.FontSize = 14;
         AutomationProperties.SetName(search, "Buscar canciones, artistas o álbumes"); shortcut.Children.Add(search);
         var searchIcon = Ui.Icon("search", 18); searchIcon.HorizontalAlignment = HorizontalAlignment.Left; searchIcon.VerticalAlignment = VerticalAlignment.Center; searchIcon.Margin = new(12,0,0,0); shortcut.Children.Add(searchIcon);
         var clearSearch = clearSearchButton = Ui.IconButton("close", "Limpiar búsqueda", () => { search.Text = ""; search.Focus(FocusState.Programmatic); }); clearSearch.HorizontalAlignment = HorizontalAlignment.Right; clearSearch.Visibility = Visibility.Collapsed; shortcut.Children.Add(clearSearch);
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         searchGroup.HorizontalAlignment = HorizontalAlignment.Left;
         topbar.Children.Add(searchGroup);
         var import = Ui.AsyncButton("Importar música", model, ShowImportAsync); import.Content = Ui.Row(Ui.Icon("plus", 18), Ui.Text("Importar música", 11, true)); import.MinHeight = 38; import.Height = 38; import.Padding = new(14, 0, 14, 0);
-        var avatar = Ui.Button("Ajustes", () => _ = model.RunAsync(SettingsAsync), "Abrir ajustes"); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush("#383442"); avatar.Foreground = Ui.Brush("#D5CCE9"); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, "Ajustes");
+        var avatar = Ui.Button("Ajustes", () => _ = model.RunAsync(SettingsAsync), "Abrir ajustes"); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush(Ui.P.AvatarFill); avatar.Foreground = Ui.Brush(Ui.P.AvatarInk); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, "Ajustes");
         StyleTopBar(search, import, avatar, topbarBack);
         Ui.Tint(searchIcon, frameWhite);
         Ui.Tint((FrameworkElement)clearSearch.Content, frameWhite);
@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         foreach (var (key, label) in new[] { ("title", "Título"), ("duration", "Duración"), ("artist", "Artista"), ("album", "Álbum"), ("genre", "Género"), ("favorite", "☆"), ("plays", "Reproducciones"), ("minutes", "Minutos") })
         {
             var button = Ui.Button(label, () => { if (model.Page == "most-played") { if (key is "plays" or "minutes") _ = model.RunAsync(() => model.SortRankingAsync(key)); } else model.SortLibrary(key); });
-            button.FontSize = 11; button.Padding = new(0); button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.FontSize = 11; button.Padding = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
             StateBrushes.Register(button, AlbumButtonStateKeys);
             AutomationProperties.SetName(button, "Ordenar por " + label); Grid.SetColumn(button, column++); tableHeading.Children.Add(button);
         }
@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         BuildSearchSurface(main);
         ObserveSearchScroll(searchSongRows, "song");
         sidePanel = new Border { Child = side, BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Right, Width = 340, Margin = new(0, 0, 0, PlayerInset), Visibility = Visibility.Collapsed };
-        var panelHairline = Ui.Brush("#FFFFFF1F");
+        var panelHairline = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
         Appearance.SetStyle(sidePanel, () => {
             sidePanel.Background = PlaybackBackground(sidePanelGlass);
             sidePanel.CornerRadius = new(20);
@@ -205,7 +205,7 @@ public sealed partial class MainWindow
     }
 
     private static readonly string[] NavigationStateKeys = ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"];
-    private static readonly global::Windows.UI.Color NavigationHover = ArtistThemes.Color("#FFFFFF08"), NavigationPressed = ArtistThemes.Color("#FFFFFF05");
+    private static readonly global::Windows.UI.Color NavigationHover = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08)), NavigationPressed = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x05));
 
     /// <summary>Sidebar buttons register their hover and pressed brushes when created; selection only recolours them.</summary>
     private static StateBrushes RegisterNavigationStates(Button button)
@@ -213,7 +213,7 @@ public sealed partial class MainWindow
 
     private void StyleNavigationSelection(Button button, bool selected)
     {
-        button.Background = selected ? frameSelection : Ui.Brush("#FFFFFF00");
+        button.Background = selected ? frameSelection : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         if (StateBrushes.Of(button) is { } states)
         {
             if (selected) states.Follow(frameSelection, NavigationStateKeys);
@@ -235,15 +235,15 @@ public sealed partial class MainWindow
         var nav = new StackPanel { Spacing = 3, Padding = new(12, 0, 12, 22) };
         void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; }
         Add("home", "home", "Inicio", () => NavigateLocal("home")); Add("library", "library", "Tu biblioteca", () => NavigateLocal("library")); Add("downloads", "download", "Descargas", () => NavigateLocal("downloads")); Add("most-played", "headphones", "Más reproducidas", () => _ = model.RunAsync(model.ShowMostPlayedAsync));
-        var navBorder = new Border { Child = nav, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 0, 0, 1) }; Grid.SetRow(navBorder, 1); grid.Children.Add(navBorder);
+        var navBorder = new Border { Child = nav, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) }; Grid.SetRow(navBorder, 1); grid.Children.Add(navBorder);
         var collection = new StackPanel { Padding = new(12, 15, 12, 15), Spacing = 8 }; var title = new Grid(); title.Children.Add(new TextBlock { Text = "Tu colección", FontSize = 12, Foreground = frameMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }); var plus = Ui.IconButton("plus", "Crear playlist", () => _ = model.RunAsync(CreatePlaylistAsync)); Ui.Tint((FrameworkElement)plus.Content, frameMuted); plus.HorizontalAlignment = HorizontalAlignment.Right; title.Children.Add(plus); collection.Children.Add(title);
         var favorites = CollectionButton("Tus favoritas", "0 canciones", "heart", () => NavigateLocal("favorites"), true); collection.Children.Add(favorites); navButtons["favorites"] = favorites; collection.Children.Add(playlists);
         var collections = new ScrollViewer { Content = collection, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(collections, 2); grid.Children.Add(collections);
         // Ajustes is a navigation destination like the others: same box, same hover, same selected state.
         var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", "Ajustes", () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
-        var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush("#777777"), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
-        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? "Conectado a tu PC" : model.Status; dot.Background = Ui.Brush(model.Host.Connected ? "#1ED760" : "#777777"); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
-        var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
+        var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush(Ui.P.StatusOffline), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
+        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? "Conectado a tu PC" : model.Status; dot.Background = Ui.Brush(model.Host.Connected ? Ui.P.Accent : Ui.P.StatusOffline); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
+        var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
         // Short windows (common at 175-200 % scaling) would collapse the collection row to nothing and clip the footer.
         // Keep room for the collection and let the whole sidebar scroll when the fixed rows do not fit.
         var sidebar = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -279,19 +279,19 @@ public sealed partial class MainWindow
     private static Button NavButton(string icon, string label, Action action)
     {
         var button = Ui.Button(label, action); var row = Ui.Row(Ui.Icon(icon, 20), Ui.Text(label, 14)); row.Spacing = 12; button.Content = row;
-        button.Height = 36; button.MinHeight = 36; button.BorderThickness = new(0); button.Background = Ui.Brush("#FFFFFF00"); button.Padding = new(12, 0, 12, 0);
+        button.Height = 36; button.MinHeight = 36; button.BorderThickness = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.Padding = new(12, 0, 12, 0);
         Appearance.SetStyle(button, () => button.CornerRadius = new(8));
         button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left; button.VerticalContentAlignment = VerticalAlignment.Center;
         RegisterNavigationStates(button);
-        foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = Ui.Brush("#A1A1AA");
+        foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = Ui.Brush(Ui.P.TextMuted);
         return button;
     }
     private Button CollectionButton(string title, string subtitle, string icon, Action action, bool favorite = false)
     {
-        var artwork = favorite ? CatalogArtworkView(null, 44, favorite: true) : new Border { Width = 44, Height = 44, CornerRadius = new(5), Background = Ui.Brush("#26262B"), Child = Ui.Icon(icon, 23) };
+        var artwork = favorite ? CatalogArtworkView(null, 44, favorite: true) : new Border { Width = 44, Height = 44, CornerRadius = new(5), Background = Ui.Brush(Ui.P.Tile), Child = Ui.Icon(icon, 23) };
         var copy = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center }; var name = Ui.Text(title, 13, true); name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(name); var meta = Ui.Muted(subtitle, 11); meta.Foreground = frameMuted; copy.Children.Add(meta);
         var row = new Grid { ColumnSpacing = 12 }; row.ColumnDefinitions.Add(new() { Width = new(44) }); row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.Children.Add(artwork); Grid.SetColumn(copy, 1); row.Children.Add(copy);
-        var button = Ui.Button(title, action); button.Content = row; button.Padding = new(10); button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        var button = Ui.Button(title, action); button.Content = row; button.Padding = new(10); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         RegisterNavigationStates(button);
         Appearance.SetStyle(button, () => button.CornerRadius = new(8));
         return button;
@@ -358,20 +358,20 @@ public sealed partial class MainWindow
         }
         if (template.FindName("DownloadIndicator") is ContentControl download) PrepareDownloadIndicator(download, song);
         if (template.FindName("ArtistSlot") is ContentControl artistSlot) {
-            if (artistSlot.Content is not TrackLink artistLink) artistSlot.Content = artistLink = NewArtistLink(11, "#9999A2");
+            if (artistSlot.Content is not TrackLink artistLink) artistSlot.Content = artistLink = NewArtistLink(11, Ui.P.TextSubtle);
             artistLink.Set(song.Artist, ArtistTarget(song));
             artistLink.SetPageForeground(AlbumSurfacePage ? albumMuted : ArtistSurfacePage ? artistTrackText : null);
             if (AlbumSurfacePage) AlbumFocus(artistLink);
         }
         if (template.FindName("AlbumSlot") is ContentControl albumSlot) {
-            if (albumSlot.Content is not TrackLink albumLink) albumSlot.Content = albumLink = NewAlbumLink(11, "#9999A2");
+            if (albumSlot.Content is not TrackLink albumLink) albumSlot.Content = albumLink = NewAlbumLink(11, Ui.P.TextSubtle);
             albumLink.Set(song.Album, AlbumTarget(song));
             albumLink.SetPageForeground(AlbumSurfacePage ? albumMuted : ArtistSurfacePage ? artistTrackText : null);
             if (AlbumSurfacePage) AlbumFocus(albumLink);
         }
         foreach (var button in template.Children.OfType<Button>().Where(button => Grid.GetColumn(button) is 6 or 9))
         {
-            Ui.ReleaseTree(button); bool favorite = Grid.GetColumn(button) == 6; button.Foreground = Ui.Brush("#A1A1AA"); Ui.SetIcon(button, favorite ? "heart" : "more", 17); button.Visibility = Visibility.Visible;
+            Ui.ReleaseTree(button); bool favorite = Grid.GetColumn(button) == 6; button.Foreground = Ui.Brush(Ui.P.TextMuted); Ui.SetIcon(button, favorite ? "heart" : "more", 17); button.Visibility = Visibility.Visible;
             void TintAction()
             {
                 if (favorite) Ui.SetActive(button, model.Library.IsFavorite(song.Entry));

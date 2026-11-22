@@ -9,18 +9,19 @@ namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
-    private static readonly AlbumTint NeutralFrame = new("#101012", "#202024", "#A1A1AA", "#FFFFFF0B");
-    private static readonly Color NeutralSidebarGlass = ArtistThemes.Color("#151517");
-    private static readonly Color NeutralPlayerGlass = ArtistThemes.Color("#18181C");
-    private const string PanelMutedColor = "#C9C9D2";
+    // The neutral frame (no album or artist on screen) follows the theme palette.
+    private static AlbumTint NeutralFrame => new(Ui.P.FrameBackground, Ui.P.FrameSurface, Ui.P.FrameMuted, Ui.P.FrameEdge);
+    private static Color NeutralSidebarGlass => ArtistThemes.Color(Ui.P.SidebarGlass);
+    private static Color NeutralPlayerGlass => ArtistThemes.Color(Ui.P.PlayerGlass);
+    private static string PanelMutedColor => Ui.P.PanelMuted;
     private readonly SolidColorBrush frameBackground = Ui.Brush(NeutralFrame.Background);
     private readonly SolidColorBrush frameSurface = Ui.Brush(NeutralFrame.Surface);
     private readonly SolidColorBrush frameMuted = Ui.Brush(NeutralFrame.Muted);
     private readonly SolidColorBrush frameEdge = Ui.Brush(NeutralFrame.Edge);
-    private readonly SolidColorBrush frameWhite = Ui.Brush("#FFFFFF");
-    private readonly SolidColorBrush frameSelection = Ui.Brush("#FFFFFF0C");
+    private readonly SolidColorBrush frameWhite = Ui.Brush(Ui.P.TextStrong);
+    private readonly SolidColorBrush frameSelection = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C));
     private readonly SolidColorBrush panelMuted = Ui.Brush(PanelMutedColor);
-    private readonly AcrylicBrush sidebarGlass = Ui.Glass("#151517", .60);
+    private readonly AcrylicBrush sidebarGlass = Ui.Glass(Ui.P.SidebarGlass, .60);
     private readonly GlassBrush playerGlass;
     private readonly GlassBrush sidePanelGlass;
     private readonly SolidColorBrush playbackFallback = new(NeutralPlayerGlass);
@@ -83,7 +84,7 @@ public sealed partial class MainWindow
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);
         frameTintEnd = new(background, surface, ArtistThemes.Color(tint.Muted), ArtistThemes.Color(tint.Edge),
-            tinted ? surface : ArtistThemes.Color("#FFFFFF0C"),
+            tinted ? surface : ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C)),
             tinted ? background : NeutralSidebarGlass,
             tinted ? ArtistThemes.Mix(NeutralPlayerGlass, background, .70) : NeutralPlayerGlass);
         frameTintStart = new(frameBackground.Color, frameSurface.Color, frameMuted.Color, frameEdge.Color,

@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         var note = Ui.Muted("Funcionan mientras Openfy está activo y no estás escribiendo.", 12); note.Margin = new(0, 0, 0, 8); section.Children.Add(note);
         foreach (var (keys, label) in Shortcuts.Guide)
         {
-            var row = new Grid { Padding = new(0, 10, 0, 10), ColumnSpacing = 16, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 0, 0, 1) };
+            var row = new Grid { Padding = new(0, 10, 0, 10), ColumnSpacing = 16, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
             row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var name = Ui.Text(label, 13); name.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(name);
             var caps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
                 for (int part = 0; part < parts.Length; part++)
                 {
                     if (part > 0) caps.Children.Add(KeyText("+"));
-                    caps.Children.Add(new Border { Padding = new(7, 3, 7, 3), MinWidth = 24, CornerRadius = new(6), BorderThickness = new(1, 1, 1, 2), BorderBrush = Ui.Brush("#FFFFFF1F"), Background = Ui.Brush("#FFFFFF0F"), Child = new TextBlock { Text = parts[part], FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush("#E4E4E7"), HorizontalAlignment = HorizontalAlignment.Center } });
+                    caps.Children.Add(new Border { Padding = new(7, 3, 7, 3), MinWidth = 24, CornerRadius = new(6), BorderThickness = new(1, 1, 1, 2), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F)), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0F)), Child = new TextBlock { Text = parts[part], FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush(Ui.P.TextSoft), HorizontalAlignment = HorizontalAlignment.Center } });
                 }
             }
             AutomationProperties.SetName(row, label + ": " + keys.Replace(" · ", " o "));
