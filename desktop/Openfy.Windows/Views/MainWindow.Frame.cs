@@ -80,6 +80,8 @@ public sealed partial class MainWindow
             return;
         }
         frameTintTarget = (tint, tinted);
+        // Over an album or artist colour the frame text stays white; on the neutral frame it follows the theme.
+        frameWhite.Color = tinted ? Microsoft.UI.Colors.White : Ui.Brush(Ui.P.TextStrong).Color;
 
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);

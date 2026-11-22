@@ -67,19 +67,19 @@ public sealed partial class PlayerWindow
         AutomationProperties.SetName(miniBar, "Progreso de la canción"); miniProgress.Children.Add(miniBar);
         miniFill = new Border { Height = 2, Background = Ui.Brush("#FFFFFF"), HorizontalAlignment = HorizontalAlignment.Left };
         miniProgress.Children.Add(new Border { Height = 2, Background = Ui.Brush("#FFFFFF33"), VerticalAlignment = VerticalAlignment.Top, Child = miniFill });
-        miniPosition = PlayerControls.Time(TextAlignment.Left); miniDuration = PlayerControls.Time(TextAlignment.Right);
+        miniPosition = PlayerControls.Time(TextAlignment.Left, Fixed); miniDuration = PlayerControls.Time(TextAlignment.Right, Fixed);
         foreach (var text in new[] { miniPosition, miniDuration }) { text.FontSize = 10; text.Foreground = Ui.Brush("#FFFFFF86"); text.VerticalAlignment = VerticalAlignment.Bottom; miniProgress.Children.Add(text); }
         pictureMiniView = new Grid(); pictureMiniView.Children.Add(miniProgress); pictureOverlay.Children.Add(pictureMiniView);
         var card = new Grid { Padding = new Thickness(16), ColumnSpacing = 16 };
         card.ColumnDefinitions.Add(new() { Width = new GridLength(80) }); card.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         nextCover = Ui.Image(80); var coverFrame = new Border { CornerRadius = new(8), Child = nextCover, Background = Ui.Brush("#FFFFFF12") }; card.Children.Add(coverFrame);
         var copy = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        copy.Children.Add(Ui.Text("A continuación", 12));
-        nextTitle = PlayerControls.SingleLine("", 16, true); nextArtist = PlayerControls.SingleLine("", 13); nextArtist.Opacity = .75;
+        copy.Children.Add(Ui.Text("A continuación", 12, palette: Fixed));
+        nextTitle = PlayerControls.SingleLine("", 16, true, Fixed); nextArtist = PlayerControls.SingleLine("", 13, palette: Fixed); nextArtist.Opacity = .75;
         nextTitle.Tag = nextArtist.Tag = "display";
         copy.Children.Add(nextTitle); copy.Children.Add(nextArtist);
         var timing = new Grid { Margin = new Thickness(0, 4, 0, 0) }; timing.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); timing.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        nextCountdown = Ui.Text("", 12); nextDuration = Ui.Text("", 12); nextCountdown.Opacity = nextDuration.Opacity = .75;
+        nextCountdown = Ui.Text("", 12, palette: Fixed); nextDuration = Ui.Text("", 12, palette: Fixed); nextCountdown.Opacity = nextDuration.Opacity = .75;
         timing.Children.Add(nextCountdown); Grid.SetColumn(nextDuration, 1); timing.Children.Add(nextDuration); copy.Children.Add(timing);
         Grid.SetColumn(copy, 1); card.Children.Add(copy);
         nextCard = new Border { Height = 120, CornerRadius = new(16), Child = card, BorderThickness = new(1), BorderBrush = Ui.Brush("#FFFFFF1A"), Visibility = Visibility.Collapsed, Tag = "ambient-preview" };

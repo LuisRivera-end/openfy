@@ -10,9 +10,25 @@ namespace Openfy.Windows.Views;
 /// </summary>
 public static class ThemeResources
 {
-    public static void Apply(ResourceDictionary resources, ThemePalette palette)
+    public static void Apply(ResourceDictionary resources, ThemePalette palette) => Write(resources, palette, add: false);
+
+    /// <summary>
+    /// Pins the same keys with new brushes in an element's own dictionary (they win over the application ones), for
+    /// windows that keep fixed colours whatever the theme.
+    /// </summary>
+    public static void Override(ResourceDictionary resources, ThemePalette palette)
     {
-        void Set(string key, string color) { if (resources.TryGetValue(key, out var value) && value is SolidColorBrush brush) brush.Color = Ui.Brush(color).Color; }
+        if (ThemePalette.Current == palette) return; // The application brushes already have these colours (Clásico).
+        Write(resources, palette, add: true);
+    }
+
+    private static void Write(ResourceDictionary resources, ThemePalette palette, bool add)
+    {
+        void Set(string key, string color)
+        {
+            if (add) resources[key] = Ui.Brush(color);
+            else if (resources.TryGetValue(key, out var value) && value is SolidColorBrush brush) brush.Color = Ui.Brush(color).Color;
+        }
         string Overlay(byte alpha) => ThemePalette.WithAlpha(palette.Overlay, alpha);
         Set("OpenfyGreen", palette.Accent);
         Set("OpenfyBackground", palette.Bg);

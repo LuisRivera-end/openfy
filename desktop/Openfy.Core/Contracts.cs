@@ -82,6 +82,22 @@ public sealed class DesktopSettings
         get => transparency;
         set => transparency = value is "on" or "off" ? value : "default";
     }
+    private string theme = Themes.ClassicId;
+    /// <summary>Personalización theme id (shared/themes); unknown or missing values fall back to Clásico.</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Theme
+    {
+        get => theme;
+        set => theme = Themes.IsKnown(value) ? value : Themes.ClassicId;
+    }
+    private string themeMode = Themes.SystemMode;
+    /// <summary>"system", "light" or "dark"; anything else means "system".</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string ThemeMode
+    {
+        get => themeMode;
+        set => themeMode = value is "light" or "dark" ? value : Themes.SystemMode;
+    }
     public Dictionary<string, WindowPlacement> Windows { get; set; } = [];
     public Dictionary<string, LibraryFilters> LibraryFilters { get; set; } = [];
 

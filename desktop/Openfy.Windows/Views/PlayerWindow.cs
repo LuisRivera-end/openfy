@@ -65,7 +65,7 @@ public sealed partial class PlayerWindow : Window
         model = state; kind = role; notifyClosed = closed; Title = role == "fullscreen" ? "Openfy · Pantalla completa" : role == "mini" ? "Openfy · Mini" : "Openfy · Widget";
         bool full = role == "fullscreen", mini = role == "mini";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
-        var root = new Grid { RequestedTheme = ElementTheme.Dark, Background = Ui.Brush("#101314") };
+        var root = new Grid { RequestedTheme = ElementTheme.Dark, Background = Ui.Brush("#101314") }; ThemeResources.Override(root.Resources, Fixed);
         var background = new SwapChainPanel(); root.Children.Add(background);
         var presenter = (OverlappedPresenter)AppWindow.Presenter; presenter.SetBorderAndTitleBar(false, false); presenter.IsAlwaysOnTop = mini;
         presenter.IsResizable = role != "widget" || !model.Settings.WidgetLocked;
@@ -84,15 +84,15 @@ public sealed partial class PlayerWindow : Window
         // The mini keeps a shorter header so the sung line fits above the transport.
         var top = new Grid { Height = mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
         top.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); top.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var close = Ui.IconButton(full ? "down" : "close", "Cerrar reproductor", Close, 44);
-        source = PlayerControls.SingleLine(full ? "De tu biblioteca" : "openfy.", full ? 12 : 14, !full); source.Foreground = Ui.Brush(full ? "#FFFFFFA0" : "#F4F4F5"); source.VerticalAlignment = VerticalAlignment.Center;
+        var close = Ui.IconButton(full ? "down" : "close", "Cerrar reproductor", Close, 44, Fixed);
+        source = PlayerControls.SingleLine(full ? "De tu biblioteca" : "openfy.", full ? 12 : 14, !full, Fixed); source.Foreground = Ui.Brush(full ? "#FFFFFFA0" : "#F4F4F5"); source.VerticalAlignment = VerticalAlignment.Center;
         if (full) top.Children.Add(close);
         else { Grid.SetColumnSpan(source, 2); top.Children.Add(source); Grid.SetColumn(close, 2); top.Children.Add(close); }
         header = top; Place(top);
 
         artwork = Ui.Image(full ? 328 : mini ? 53 : 190);
         var art = new Grid { Background = Ui.Gradient("#28483E", "#151B23") }; artHost = art;
-        var disc = Ui.Icon("disc", mini ? 26 : full ? 90 : 62); disc.Opacity = .45; art.Children.Add(disc); art.Children.Add(artwork);
+        var disc = Ui.Icon("disc", mini ? 26 : full ? 90 : 62, Fixed); disc.Opacity = .45; art.Children.Add(disc); art.Children.Add(artwork);
         artworkFrame = new Border { CornerRadius = new CornerRadius(full ? 12 : mini ? 6 : 8), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = art };
         lyricsScroll = new ScrollViewer { Content = lyricsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         if (full)
@@ -101,15 +101,15 @@ public sealed partial class PlayerWindow : Window
             // Fade lines in and out at the edges, as the web mask does.
             lyricsHost = new Grid();
             lyricsHost.Children.Add(lyricsScroll);
-            follow = Ui.Button("Seguir reproducción", () => { following = true; active = null; UpdateLyricsFollowing(); PositionChanged(null, new(nameof(model.Position))); });
+            follow = Ui.Button("Seguir reproducción", () => { following = true; active = null; UpdateLyricsFollowing(); PositionChanged(null, new(nameof(model.Position))); }, palette: Fixed);
             follow.HorizontalAlignment = HorizontalAlignment.Center; follow.VerticalAlignment = VerticalAlignment.Bottom; follow.Margin = new Thickness(0, 0, 0, 12); follow.Visibility = Visibility.Collapsed; lyricsHost.Children.Add(follow);
             Place(lyricsHost);
         }
         else if (!mini) content.Children.Add(artworkFrame);
 
         var copy = new StackPanel { Spacing = full ? 7 : 5, VerticalAlignment = VerticalAlignment.Center };
-        title = PlayerControls.SingleLine("", full ? 28 : mini ? 13 : 21, true); Ui.Bind(title, TextBlock.TextProperty, model, nameof(model.Title)); copy.Children.Add(title);
-        artist = PlayerControls.SingleLine("", full ? 15 : mini ? 11 : 13); artist.Foreground = Ui.Brush(full ? "#FFFFFF91" : "#A1A1AA"); Ui.Bind(artist, TextBlock.TextProperty, model, nameof(model.Artist)); copy.Children.Add(artist);
+        title = PlayerControls.SingleLine("", full ? 28 : mini ? 13 : 21, true, Fixed); Ui.Bind(title, TextBlock.TextProperty, model, nameof(model.Title)); copy.Children.Add(title);
+        artist = PlayerControls.SingleLine("", full ? 15 : mini ? 11 : 13, palette: Fixed); artist.Foreground = Ui.Brush(full ? "#FFFFFF91" : "#A1A1AA"); Ui.Bind(artist, TextBlock.TextProperty, model, nameof(model.Artist)); copy.Children.Add(artist);
         if (!full)
         {
             // The sung line follows the title, with the next line under it in the widget.
@@ -122,24 +122,24 @@ public sealed partial class PlayerWindow : Window
         else
         {
             details.Children.Add(copy);
-            favorite = Ui.IconButton("heart", "Añadir a favoritas", () => { if (model.Current is { } current) _ = model.RunAsync(() => model.FavoriteAsync(current)); }, 44); if (!full) favorite.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(favorite, 1); details.Children.Add(favorite);
+            favorite = Ui.IconButton("heart", "Añadir a favoritas", () => { if (model.Current is { } current) _ = model.RunAsync(() => model.FavoriteAsync(current)); }, 44, Fixed); if (!full) favorite.VerticalAlignment = VerticalAlignment.Top; Grid.SetColumn(favorite, 1); details.Children.Add(favorite);
         }
         info = details; Place(details);
 
-        var seek = PlayerControls.Seek(model);
+        var seek = PlayerControls.Seek(model, Fixed);
         var timing = new Grid(); timing.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); timing.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var position = PlayerControls.Time(TextAlignment.Left); position.FontSize = 10; position.Foreground = Ui.Brush("#FFFFFF86"); Ui.Bind(position, TextBlock.TextProperty, model, nameof(model.PositionText)); timing.Children.Add(position);
-        var duration = PlayerControls.Time(TextAlignment.Right); duration.FontSize = 10; duration.Foreground = position.Foreground; Ui.Bind(duration, TextBlock.TextProperty, model, nameof(model.DurationText)); Grid.SetColumn(duration, 1); timing.Children.Add(duration);
+        var position = PlayerControls.Time(TextAlignment.Left, Fixed); position.FontSize = 10; position.Foreground = Ui.Brush("#FFFFFF86"); Ui.Bind(position, TextBlock.TextProperty, model, nameof(model.PositionText)); timing.Children.Add(position);
+        var duration = PlayerControls.Time(TextAlignment.Right, Fixed); duration.FontSize = 10; duration.Foreground = position.Foreground; Ui.Bind(duration, TextBlock.TextProperty, model, nameof(model.DurationText)); Grid.SetColumn(duration, 1); timing.Children.Add(duration);
         var seeking = new StackPanel(); seeking.Children.Add(seek); if (!mini) seeking.Children.Add(timing);
         seekBlock = full ? Dock(seeking) : seeking; Place(seekBlock);
 
         var transport = new Grid { Margin = new Thickness(0, full ? 12 : 8, 0, full ? 17 : 0), ColumnSpacing = mini ? 2 : 8 };
         for (int i = 0; i < 5; i++) transport.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        shuffle = Ui.IconButton("shuffle", "Reproducción aleatoria", model.Shuffle, 44);
-        var previous = Ui.IconButton("previous", "Canción anterior", () => _ = model.RunAsync(() => model.AdvanceAsync(-1)), 44);
-        play = Ui.PlayButton(() => _ = model.RunAsync(model.ToggleAsync), full ? 68 : 44);
-        var next = Ui.IconButton("next", "Canción siguiente", () => _ = model.RunAsync(() => model.AdvanceAsync(1)), 44);
-        repeat = Ui.IconButton("repeat", "Repetición", model.CycleRepeat, 44);
+        shuffle = Ui.IconButton("shuffle", "Reproducción aleatoria", model.Shuffle, 44, Fixed);
+        var previous = Ui.IconButton("previous", "Canción anterior", () => _ = model.RunAsync(() => model.AdvanceAsync(-1)), 44, Fixed);
+        play = Ui.PlayButton(() => _ = model.RunAsync(model.ToggleAsync), full ? 68 : 44, palette: Fixed);
+        var next = Ui.IconButton("next", "Canción siguiente", () => _ = model.RunAsync(() => model.AdvanceAsync(1)), 44, Fixed);
+        repeat = Ui.IconButton("repeat", "Repetición", model.CycleRepeat, 44, Fixed);
         var controls = new[] { shuffle, previous, play, next, repeat };
         for (int i = 0; i < controls.Length; i++) { Grid.SetColumn(controls[i], i); controls[i].HorizontalAlignment = HorizontalAlignment.Center; transport.Children.Add(controls[i]); }
         transportRow = full ? Dock(transport) : transport; Place(transportRow);
@@ -147,16 +147,16 @@ public sealed partial class PlayerWindow : Window
         if (full)
         {
             var footer = new Grid { ColumnSpacing = 8 }; footer.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            var device = Ui.Row(Ui.Icon("headphones", 16), Ui.Muted("En este equipo", 11)); device.VerticalAlignment = VerticalAlignment.Center; footer.Children.Add(device);
-            var volume = PlayerControls.Volume(90); Ui.Bind(volume, Slider.ValueProperty, model, nameof(model.Volume), BindingMode.TwoWay); AutomationProperties.SetName(volume, "Volumen");
-            var volumeRow = Ui.Row(Ui.Icon("volume", 18), volume); Grid.SetColumn(volumeRow, 1); footer.Children.Add(volumeRow);
+            var device = Ui.Row(Ui.Icon("headphones", 16, Fixed), Ui.Muted("En este equipo", 11, Fixed)); device.VerticalAlignment = VerticalAlignment.Center; footer.Children.Add(device);
+            var volume = PlayerControls.Volume(90, Fixed); Ui.Bind(volume, Slider.ValueProperty, model, nameof(model.Volume), BindingMode.TwoWay); AutomationProperties.SetName(volume, "Volumen");
+            var volumeRow = Ui.Row(Ui.Icon("volume", 18, Fixed), volume); Grid.SetColumn(volumeRow, 1); footer.Children.Add(volumeRow);
             footerRow = Dock(footer); Place(footerRow);
         }
         if (role == "widget")
         {
-            var locked = Ui.IconButton(model.Settings.WidgetLocked ? "lock" : "unlock", "Bloquear o mover widget", () => { model.Settings.WidgetLocked = !model.Settings.WidgetLocked; presenter.IsResizable = !model.Settings.WidgetLocked; UpdateCaptionRegion(); }, 44);
-            RoutedEventHandler updateLock = (_, _) => { Ui.SetIcon(locked, model.Settings.WidgetLocked ? "lock" : "unlock", 18); Ui.SetActive(locked, model.Settings.WidgetLocked); }; locked.Click += updateLock; Ui.OnRelease(locked, () => locked.Click -= updateLock);
-            Ui.SetActive(locked, model.Settings.WidgetLocked); locked.HorizontalAlignment = HorizontalAlignment.Right; locked.Margin = new Thickness(0, 8, 0, 0); content.Children.Add(locked);
+            var locked = Ui.IconButton(model.Settings.WidgetLocked ? "lock" : "unlock", "Bloquear o mover widget", () => { model.Settings.WidgetLocked = !model.Settings.WidgetLocked; presenter.IsResizable = !model.Settings.WidgetLocked; UpdateCaptionRegion(); }, 44, Fixed);
+            RoutedEventHandler updateLock = (_, _) => { Ui.SetIcon(locked, model.Settings.WidgetLocked ? "lock" : "unlock", 18); Ui.SetActive(locked, model.Settings.WidgetLocked, Fixed); }; locked.Click += updateLock; Ui.OnRelease(locked, () => locked.Click -= updateLock);
+            Ui.SetActive(locked, model.Settings.WidgetLocked, Fixed); locked.HorizontalAlignment = HorizontalAlignment.Right; locked.Margin = new Thickness(0, 8, 0, 0); content.Children.Add(locked);
         }
         PointerEventHandler manual = (_, _) => { following = false; UpdateLyricsFollowing(); };
         lyricsScroll.PointerWheelChanged += manual; lyricsScroll.PointerPressed += manual;
@@ -342,10 +342,10 @@ public sealed partial class PlayerWindow : Window
     {
         bool enabled = model.Current != null; play.IsEnabled = shuffle.IsEnabled = repeat.IsEnabled = enabled;
         Ui.SetIcon(play, model.Playing ? "pause" : "play", Full ? 28 : 20); AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
-        Ui.SetActive(shuffle, model.ShuffleEnabled); Ui.SetActive(repeat, model.RepeatMode != "off"); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 18);
+        Ui.SetActive(shuffle, model.ShuffleEnabled, Fixed); Ui.SetActive(repeat, model.RepeatMode != "off", Fixed); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 18);
         string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción"); AutomationProperties.SetName(repeat, repeatLabel); ToolTipService.SetToolTip(repeat, repeatLabel);
         if (Full) source.Text = model.Current?.Entry.Source == "youtube" ? "YouTube Music" : "De tu biblioteca";
-        if (favorite != null) { bool local = model.Current?.Entry.Source == "local"; favorite.Visibility = local ? Visibility.Visible : Visibility.Collapsed; Ui.SetActive(favorite, local && model.Library.Tracks.Any(track => track.Id == model.Current?.Entry.TrackId && track.Favorite)); }
+        if (favorite != null) { bool local = model.Current?.Entry.Source == "local"; favorite.Visibility = local ? Visibility.Visible : Visibility.Collapsed; Ui.SetActive(favorite, local && model.Library.Tracks.Any(track => track.Id == model.Current?.Entry.TrackId && track.Favorite), Fixed); }
         UpdateSweep(); SyncMotionPlayback();
     }
 
@@ -428,10 +428,10 @@ public sealed partial class PlayerWindow : Window
         lyricsPanel.Children.Clear(); following = true; active = null; activeIndex = -1; activeWords = null; activeLine = null; UpdateLyricsFollowing();
         if (compactLyrics != null) { compactLyrics.Children.Clear(); UpdateCompactVisibility(); }
         if (!Full) { PositionChanged(null, new(nameof(model.Position))); return; }
-        if (model.Lyrics is not { } lyrics) { lyricsPanel.Children.Add(Ui.Muted("La letra no está disponible. Puedes reintentar desde la ventana principal.")); return; }
+        if (model.Lyrics is not { } lyrics) { lyricsPanel.Children.Add(Ui.Muted("La letra no está disponible. Puedes reintentar desde la ventana principal.", palette: Fixed)); return; }
         if (lyrics.Status != "synced")
         {
-            var text = Ui.Text(lyrics.Status == "instrumental" ? "Esta canción es instrumental." : lyrics.PlainText.Length > 0 ? lyrics.PlainText : "No encontramos letras para esta canción.", 20); text.LineHeight = 34; text.TextWrapping = TextWrapping.Wrap; lyricsPanel.Children.Add(text);
+            var text = Ui.Text(lyrics.Status == "instrumental" ? "Esta canción es instrumental." : lyrics.PlainText.Length > 0 ? lyrics.PlainText : "No encontramos letras para esta canción.", 20, palette: Fixed); text.LineHeight = 34; text.TextWrapping = TextWrapping.Wrap; lyricsPanel.Children.Add(text);
         }
         else
         {
@@ -440,7 +440,7 @@ public sealed partial class PlayerWindow : Window
             {
                 var line = lyrics.Lines[i];
                 var button = Ui.AsyncButton(line.Text.Length > 0 ? line.Text : "···", model, () => model.SeekAsync(line.Time));
-                var text = Ui.Text(line.Text.Length > 0 ? line.Text : "···", size, true); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
+                var text = Ui.Text(line.Text.Length > 0 ? line.Text : "···", size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
                 button.Content = text; button.Tag = i; button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new Thickness(0); button.CornerRadius = new CornerRadius(4); button.Padding = new Thickness(0, 10, 6, 10);
                 button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left; button.Opacity = .25;
                 if (WindowsIntegration.AnimationsEnabled) { button.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) }; button.ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(250) }; }
@@ -448,7 +448,7 @@ public sealed partial class PlayerWindow : Window
                 lyricsPanel.Children.Add(button);
             }
         }
-        if (lyrics.Attribution != null) { var attribution = Ui.Muted(lyrics.Attribution, 11); attribution.Margin = new Thickness(0, 18, 6, 0); lyricsPanel.Children.Add(attribution); }
+        if (lyrics.Attribution != null) { var attribution = Ui.Muted(lyrics.Attribution, 11, Fixed); attribution.Margin = new Thickness(0, 18, 6, 0); lyricsPanel.Children.Add(attribution); }
         PositionChanged(null, new(nameof(model.Position)));
     }
 
@@ -523,12 +523,12 @@ public sealed partial class PlayerWindow : Window
             double size = mini ? 12 : 16;
             FrameworkElement current;
             if (line.Words is { Length: > 0 } words) { activeWords = new LyricWords(words, size, size * 1.3, Lit, Dim); current = activeWords.Panel; PaintWords(model.Position); }
-            else { var text = Ui.Text(line.Text, size, true); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap; current = text; }
+            else { var text = Ui.Text(line.Text, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap; current = text; }
             // Keep the compact windows to one (mini) or two (widget) lines of the sung verse.
             compactLyrics.Children.Add(new Border { Child = current, MaxHeight = size * 1.3 * (mini ? 1 : 2) + 1 });
             if (!mini && activeIndex + 1 < lyrics.Lines.Length && lyrics.Lines[activeIndex + 1].Text is { Length: > 0 } upcoming)
             {
-                var upcomingText = PlayerControls.SingleLine(upcoming, 13); upcomingText.Opacity = .55; compactLyrics.Children.Add(upcomingText);
+                var upcomingText = PlayerControls.SingleLine(upcoming, 13, palette: Fixed); upcomingText.Opacity = .55; compactLyrics.Children.Add(upcomingText);
             }
         }
         UpdateCompactVisibility();

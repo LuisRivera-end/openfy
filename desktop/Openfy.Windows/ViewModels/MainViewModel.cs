@@ -688,12 +688,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         await PersistAsync();
         var playback = await Store.ReadAsync<PlaybackSnapshot>("playback");
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, playback, preferences = new { effects = Settings.Effects } }, Contracts.Json));
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, playback, preferences = new { effects = Settings.Effects, theme = Settings.Theme, themeMode = Settings.ThemeMode } }, Contracts.Json));
     }
     public async Task ImportSessionAsync(string path)
     {
         var json = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(path));
         if (json.TryGetProperty("preferences", out var preferences) && preferences.TryGetProperty("effects", out var effects)) Settings.Effects = effects.GetBoolean();
+        // The theme applies on the next start, like a change made in Ajustes; older sessions have no theme fields.
+        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String && Themes.IsKnown(theme.GetString())) Settings.Theme = theme.GetString()!;
+        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("themeMode", out var themeMode) && themeMode.ValueKind == JsonValueKind.String) Settings.ThemeMode = themeMode.GetString()!;
         var snapshot = json.TryGetProperty("playback", out var playback) ? playback : json;
         await RestoreSnapshotAsync(snapshot);
         await PersistAsync();

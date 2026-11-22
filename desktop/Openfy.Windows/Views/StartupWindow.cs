@@ -37,7 +37,7 @@ public sealed class StartupWindow : Window
         actions.HorizontalAlignment = HorizontalAlignment.Center; actions.Visibility = Visibility.Collapsed;
         var stack = new StackPanel { Spacing = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(logo); stack.Children.Add(message); stack.Children.Add(actions);
-        Content = new Grid { Background = Ui.Brush(Ui.P.Bg), RequestedTheme = ElementTheme.Dark, Padding = new(24), Children = { stack } };
+        Content = new Grid { Background = Ui.Brush(Ui.P.Bg), RequestedTheme = ThemeStartup.ElementTheme, Padding = new(24), Children = { stack } };
         AutomationProperties.SetAutomationId((FrameworkElement)Content, "startup-screen");
         AppWindow.Closing += (_, args) => { if (!finishing) { args.Cancel = true; exit(); } };
     }

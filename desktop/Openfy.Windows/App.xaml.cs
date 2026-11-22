@@ -30,7 +30,14 @@ public partial class App : Application
     public App()
     {
         UnhandledException += (_, args) => LogNativeError(args.Exception);
-        try { InitializeComponent(); RequestedTheme = ApplicationTheme.Dark; }
+        try {
+            // A restart (theme change) waits for the previous instance to finish saving before reading its settings.
+            if (RestartedFrom() is int previousId)
+                try { using var previous = System.Diagnostics.Process.GetProcessById(previousId); previous.WaitForExit(30000); } catch (ArgumentException) { }
+            Views.ThemeStartup.Load(MainViewModel.StateDirectory());
+            InitializeComponent();
+            RequestedTheme = Views.ThemeStartup.Light ? ApplicationTheme.Light : ApplicationTheme.Dark;
+        }
         catch (Exception error) { LogNativeError(error); throw; }
     }
     private static void LogNativeError(Exception error)
@@ -49,9 +56,18 @@ public partial class App : Application
         { try { using var previous = EventWaitHandle.OpenExisting(quitName); previous.Set(); } catch (WaitHandleCannotBeOpenedException) { } Exit(); return; }
         activationEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Openfy.Native.Activate." + Environment.UserName + profile);
         instance = new Mutex(true, "Local\\Openfy.Native." + Environment.UserName + profile, out bool created);
+        // After a restart the previous instance may still be releasing it; wait instead of handing activation to it.
+        if (!created && RestartedFrom() != null)
+            try { created = instance.WaitOne(30000); } catch (AbandonedMutexException) { created = true; }
         // A late sign-in entry (Windows delays Run entries) must not reopen a window the user already closed.
         if (!created) { if (!LaunchAtLogin.StartedAtLogin(Environment.GetCommandLineArgs())) activationEvent.Set(); activationEvent.Dispose(); Exit(); return; }
         SessionLog.Begin(Path.Combine(MainViewModel.StateDirectory(), "session-logs"));
+        if (Views.ThemeStartup.LoadError is { } themeError) SessionLog.Write("theme.load", "failed", error: themeError);
+        // Clásico is exactly App.xaml; other themes recolour the shared brushes before the first window.
+        if (Views.ThemeStartup.Theme != Openfy.Core.Themes.ClassicId) {
+            try { Views.ThemeResources.Apply(Resources, Openfy.Core.ThemePalette.Current); SessionLog.Write("theme.apply", Views.ThemeStartup.Theme + "/" + Views.ThemeStartup.Resolved); }
+            catch (Exception error) { SessionLog.Write("theme.apply", "failed", error: error); }
+        }
         if (StartupEntry.Available) {
             try { if (StartupEntry.Create().Repair()) SessionLog.Write("startup.entry", "repaired"); }
             catch (Exception error) { SessionLog.Write("startup.entry", "failed", error: error); }
@@ -233,6 +249,32 @@ public partial class App : Application
         else if (kind == "widget") { widget = created; model.Settings.WidgetVisible = true; }
         else { fullscreen = created; main.AppWindow.Hide(); }
         created.Activate();
+    }
+    private static int? RestartedFrom()
+    {
+        var arguments = Environment.GetCommandLineArgs();
+        int at = Array.IndexOf(arguments, "--after-exit");
+        return at >= 0 && at + 1 < arguments.Length && int.TryParse(arguments[at + 1], out int id) ? id : null;
+    }
+    private bool restarting;
+    /// <summary>Starts a fresh instance (which waits for this one to exit) and shuts down: used to apply a new theme. False when it could not start.</summary>
+    internal async Task<bool> RestartAsync()
+    {
+        if (exiting || restarting) return true;
+        var arguments = Environment.GetCommandLineArgs().Skip(1).ToList();
+        int at = arguments.IndexOf("--after-exit"); if (at >= 0) arguments.RemoveRange(at, Math.Min(2, arguments.Count - at));
+        // The new window opens on screen even when this instance started hidden at sign-in.
+        arguments.RemoveAll(argument => string.Equals(argument, LaunchAtLogin.BackgroundFlag, StringComparison.OrdinalIgnoreCase));
+        arguments.AddRange(["--after-exit", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        restarting = true;
+        try {
+            var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, WorkingDirectory = Environment.CurrentDirectory };
+            foreach (string argument in arguments) start.ArgumentList.Add(argument);
+            System.Diagnostics.Process.Start(start);
+            SessionLog.Write("app.restart", "started");
+        } catch (Exception error) { restarting = false; SessionLog.Write("app.restart", "failed", error: error); return false; }
+        await ShutdownAsync();
+        return true;
     }
     private async Task ShutdownAsync()
     {

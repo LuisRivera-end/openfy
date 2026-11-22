@@ -355,20 +355,21 @@ internal static class PlayerControls
         FallbackColor = Ui.Brush(Ui.P.PlayerGlass).Color
     };
 
-    public static TextBlock SingleLine(string text, double size, bool bold = false)
+    public static TextBlock SingleLine(string text, double size, bool bold = false, ThemePalette? palette = null)
     {
-        var block = Ui.Text(text, size, bold); block.TextWrapping = TextWrapping.NoWrap; block.TextTrimming = TextTrimming.CharacterEllipsis; block.MaxLines = 1; return block;
+        var block = Ui.Text(text, size, bold, palette); block.TextWrapping = TextWrapping.NoWrap; block.TextTrimming = TextTrimming.CharacterEllipsis; block.MaxLines = 1; return block;
     }
 
-    public static void StyleSlider(Slider slider)
+    public static void StyleSlider(Slider slider, ThemePalette? palette = null)
     {
+        var p = palette ?? Ui.P;
         slider.Resources["SliderTrackThemeHeight"] = 3d;
         slider.Resources["SliderThumbThemeWidth"] = 10d;
         slider.Resources["SliderThumbThemeHeight"] = 10d;
-        slider.Resources["SliderTrackFill"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x30));
-        slider.Resources["SliderTrackValueFill"] = Ui.Brush(Ui.P.Text);
-        slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(Ui.P.Accent);
-        slider.Resources["SliderThumbBackground"] = Ui.Brush(Ui.P.Text);
+        slider.Resources["SliderTrackFill"] = Ui.Brush(ThemePalette.WithAlpha(p.Overlay, 0x30));
+        slider.Resources["SliderTrackValueFill"] = Ui.Brush(p.Text);
+        slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(p.Accent);
+        slider.Resources["SliderThumbBackground"] = Ui.Brush(p.Text);
     }
 
     /// <summary>
@@ -377,14 +378,14 @@ internal static class PlayerControls
     /// keeps the track in the top rows and floats it above whatever it is centred against.
     /// </summary>
     public const double TrackHeight = 32;
-    public static Slider Track()
+    public static Slider Track(ThemePalette? palette = null)
     {
         var slider = new Slider { Minimum = 0, MinWidth = 0, Height = TrackHeight, MinHeight = TrackHeight, VerticalAlignment = VerticalAlignment.Center };
-        StyleSlider(slider); return slider;
+        StyleSlider(slider, palette); return slider;
     }
-    public static Slider Volume(double width)
+    public static Slider Volume(double width, ThemePalette? palette = null)
     {
-        var slider = Track(); slider.Maximum = 1; slider.StepFrequency = .01; slider.Width = width;
+        var slider = Track(palette); slider.Maximum = 1; slider.StepFrequency = .01; slider.Width = width;
         // The engine works in 0–1; people read volume as a whole percentage.
         slider.ThumbToolTipValueConverter = new PercentLabel();
         return slider;
@@ -401,17 +402,17 @@ internal static class PlayerControls
     }
 
     /// <summary>Elapsed/total time: tabular digits at a fixed width so the bar never shifts while playing.</summary>
-    public static TextBlock Time(TextAlignment alignment)
+    public static TextBlock Time(TextAlignment alignment, ThemePalette? palette = null)
     {
-        var text = Ui.Muted("", 11); text.VerticalAlignment = VerticalAlignment.Center; text.TextAlignment = alignment; text.MinWidth = 36;
+        var text = Ui.Muted("", 11, palette); text.VerticalAlignment = VerticalAlignment.Center; text.TextAlignment = alignment; text.MinWidth = 36;
         text.TextLineBounds = TextLineBounds.Tight; text.TextWrapping = TextWrapping.NoWrap;
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
         return text;
     }
 
-    public static Slider Seek(MainViewModel model)
+    public static Slider Seek(MainViewModel model, ThemePalette? palette = null)
     {
-        var seek = Track(); seek.StepFrequency = .1; seek.ThumbToolTipValueConverter = new TimeLabel();
+        var seek = Track(palette); seek.StepFrequency = .1; seek.ThumbToolTipValueConverter = new TimeLabel();
         // No OneWay binding on Value: a drag or arrow key writes Value locally, which would discard the binding
         // and freeze the bar for the rest of the session. Follow the model by hand instead, except while the
         // person is choosing a position or that seek is still reopening the track.

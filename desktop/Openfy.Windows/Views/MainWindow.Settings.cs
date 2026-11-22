@@ -16,6 +16,7 @@ public sealed partial class MainWindow
         catalog.Children.Add(CatalogPageHeading("A tu manera", "Ajustes"));
         var library = SettingsSection("Tu biblioteca personal");
         library.Children.Add(SettingRow("Conexión con tu PC", "Disponible para importar, editar y escuchar.", Ui.AsyncButton("Actualizar", model, model.RefreshAsync)));
+        PersonalizationSettings();
         var android = SettingsSection("Android");
         android.Children.Add(SettingRow("Vincular un teléfono", "Comparte favoritos y playlists de YouTube. Los archivos, las descargas y el historial permanecen en cada dispositivo.", Ui.AsyncButton("Generar código", model, async () => {
             var pairing = await model.Host.CallAsync<System.Text.Json.JsonElement>("createPairing");

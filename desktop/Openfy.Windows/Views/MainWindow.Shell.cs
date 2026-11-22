@@ -53,7 +53,7 @@ public sealed partial class MainWindow
         AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
         AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         SystemBackdrop = new MicaBackdrop(); WindowsIntegration.ResizeDefault(this, 1320, 880);
-        root = new Grid { RequestedTheme = ElementTheme.Dark, Background = frameBackground };
+        root = new Grid { RequestedTheme = ThemeStartup.ElementTheme, Background = frameBackground };
         var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
         playerGlass = new(compositor, 30, .64f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         sidePanelGlass = new(compositor, 40, .58f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };

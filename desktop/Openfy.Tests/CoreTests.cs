@@ -54,6 +54,21 @@ public class CoreTests
         Assert.Equal(expected, saved["transparency"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(null, null, "classic", "system")]
+    [InlineData("42", "null", "classic", "system")]
+    [InlineData("\"pink\"", "\"auto\"", "classic", "system")]
+    [InlineData("\"lilac-glass\"", "\"light\"", "lilac-glass", "light")]
+    [InlineData("\"classic\"", "\"dark\"", "classic", "dark")]
+    public void ThemeSettingsNormalizeAndRoundTrip(string? themeJson, string? modeJson, string theme, string mode)
+    {
+        var json = themeJson == null ? """{"effects":false}""" : $$"""{"theme":{{themeJson}},"themeMode":{{modeJson}},"effects":false}""";
+        var settings = JsonSerializer.Deserialize<DesktopSettings>(json, Contracts.Json)!;
+        Assert.Equal((theme, mode), (settings.Theme, settings.ThemeMode));
+        var saved = JsonSerializer.SerializeToNode(settings, Contracts.Json)!;
+        Assert.Equal((theme, mode), (saved["theme"]!.GetValue<string>(), saved["themeMode"]!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task MotionProviderRetryHeaderSurvivesTheHttpClientError()
     {

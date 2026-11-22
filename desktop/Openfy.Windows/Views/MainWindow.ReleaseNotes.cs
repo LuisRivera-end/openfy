@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         for (int index = 0; index < releases.Count; index++) body.Children.Add(ReleaseSection(releases[index], index > 0));
         var dialog = new ContentDialog
         {
-            XamlRoot = root.XamlRoot, Title = "Novedades", CloseButtonText = "Entendido", DefaultButton = ContentDialogButton.Close, RequestedTheme = ElementTheme.Dark,
+            XamlRoot = root.XamlRoot, Title = "Novedades", CloseButtonText = "Entendido", DefaultButton = ContentDialogButton.Close, RequestedTheme = ThemeStartup.ElementTheme,
             Content = new ScrollViewer { Content = body, MaxHeight = 460, MaxWidth = 470, Padding = new(0, 0, 12, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         };
         // "Entendido" is the green primary action, as in the PWA (scoped to this dialog's own button).
