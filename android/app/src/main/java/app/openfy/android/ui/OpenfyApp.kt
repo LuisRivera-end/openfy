@@ -37,8 +37,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -76,7 +76,8 @@ import java.time.ZoneId
     val themeMode = normalizeThemeMode(themePreferences[ThemeModePref])
     val dark = resolveMode(themeId, themeMode, systemDark) == ModeDark
     val themeColors = resolveThemeColors(themeId, themeMode, systemDark)
-    OpenfyTheme(colors = themeColors, dark = dark) {
+    val effects = preferences[Effects] ?: true
+    OpenfyTheme(colors = themeColors, dark = dark, effects = effects) {
         val colors = OpenfyTheme.colors
         val activity = LocalActivity.current
         LaunchedEffect(activity, colors.bg) { activity?.window?.decorView?.setBackgroundColor(colors.bg.toArgb()) }
@@ -260,7 +261,6 @@ import java.time.ZoneId
             }.filter { it > 0 }.distinct()
             if (years.size == 1) years.first() else albumPage.year
         } else albumPage?.year
-        val effects = preferences[Effects] ?: true
         val motion = preferences[Motion] ?: true
         val reducedMotion = rememberReducedMotion()
         val unmetered = rememberMotionUnmetered(context.applicationContext as OpenfyApplication)
@@ -433,10 +433,11 @@ import java.time.ZoneId
             val updateNotice: (@Composable ()->Unit)?=if(release==null) null else {{ UpdateNotice(release.version) { settings=true } }}
             val artistBackdrop = artistColors?.run { Modifier.backdrop(scroll) } ?: Modifier
             val albumBackdrop = if (albumPage != null) Modifier.background(animatedChromeBg) else Modifier
+            val atmosphereBackdrop = if (!isTintedPage && isLilacGlass(themeColors)) Modifier.lilacAtmosphere(themeColors) else Modifier
             // Album and artist pages stay dark and tinted in every theme, so everything on them (skeletons, retry,
             // placeholders, buttons) takes the Clásico palette instead of a light theme's colours.
-            OpenfyTheme(colors = if (isTintedPage) ClassicColors else themeColors, dark = isTintedPage || dark) {
-            LazyColumn(state=scroll,modifier=Modifier.fillMaxSize().nestedScroll(nestedScrollConnection).padding(listPadding).then(artistBackdrop).then(albumBackdrop),
+            OpenfyTheme(colors = if (isTintedPage) ClassicColors else themeColors, dark = isTintedPage || dark, effects = effects) {
+            LazyColumn(state=scroll,modifier=Modifier.fillMaxSize().then(atmosphereBackdrop).nestedScroll(nestedScrollConnection).padding(listPadding).then(artistBackdrop).then(albumBackdrop),
                 contentPadding=PaddingValues(bottom=padding.calculateBottomPadding() + 24.dp),verticalArrangement=Arrangement.spacedBy(if(page==null && tab==2) 2.dp else 6.dp)) {
                 if(page!=null) {
                     detailItems(vm,page,playlist,tracks,songMap,current?.id,stats,period,onPeriod={ period=it },
@@ -514,6 +515,9 @@ import java.time.ZoneId
     isTintedPage: Boolean,
     settings: () -> Unit
 ) {
+    val colors = OpenfyTheme.colors
+    val lilacBar = !isTintedPage && isLilacGlass(colors)
+    val translucent = isGlassTranslucent(OpenfyTheme.effects)
     val isArtistPage = artistTint != null
     // Artist pages: clear over the header art, then the section colour once the page title has scrolled away.
     val barFill by animateColorAsState(
@@ -533,8 +537,8 @@ import java.time.ZoneId
         isTintedPage -> Modifier.background(surfaceColor, CircleShape)
         else -> Modifier
     }
-    val lightThemeBar = !isTintedPage && OpenfyTheme.colors.bg.luminance() >= 0.5f
-    val detailInk = if (lightThemeBar) OpenfyTheme.colors.text else Color.White
+    val lightThemeBar = !isTintedPage && !OpenfyTheme.isDark
+    val detailInk = if (lightThemeBar) colors.text else Color.White
     Row(
         Modifier.fillMaxWidth().then(detailBar).statusBarsPadding().then(height)
             .padding(start = if (back == null) Gutter else 12.dp, end = 12.dp),
@@ -546,8 +550,12 @@ import java.time.ZoneId
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         } else {
-            ActionIcon(Icons.Default.ArrowBack, "Volver", tint = detailInk, modifier = backModifier, action = back)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (lilacBar) {
+                TopBarGlassAction(Icons.Default.ArrowBack, "Volver", colors, translucent, back)
+            } else {
+                ActionIcon(Icons.Default.ArrowBack, "Volver", tint = detailInk, modifier = backModifier, action = back)
+            }
+            Box(Modifier.weight(1f).padding(start = if (lilacBar) 4.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showCompactTitle,
                     enter = fadeIn(tween(150)),
@@ -560,13 +568,37 @@ import java.time.ZoneId
                 }
             }
         }
-        ActionIcon(
-            Icons.Default.Settings,
-            "Ajustes",
-            tint = if (back == null && !isArtistPage) OpenfyTheme.colors.text else detailInk,
-            modifier = avatarModifier,
-            action = settings
-        )
+        if (lilacBar) {
+            TopBarGlassAction(Icons.Default.Settings, "Ajustes", colors, translucent, settings)
+        } else {
+            ActionIcon(
+                Icons.Default.Settings,
+                "Ajustes",
+                tint = if (back == null && !isArtistPage) colors.text else detailInk,
+                modifier = avatarModifier,
+                action = settings
+            )
+        }
+    }
+}
+
+@Composable internal fun TopBarGlassAction(
+    icon: ImageVector,
+    label: String,
+    colors: OpenfyColors,
+    translucent: Boolean,
+    action: () -> Unit
+) {
+    IconButton(
+        onClick = action,
+        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = 0.dp)
+    ) {
+        Box(
+            Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, translucent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, tint = colors.text, modifier = Modifier.size(21.dp))
+        }
     }
 }
 
@@ -582,38 +614,41 @@ import java.time.ZoneId
     modifier: Modifier = Modifier
 ) {
     val colors = OpenfyTheme.colors
-    val themedDock = !isTintedPage && colors != ClassicColors
+    val themedDock = !isTintedPage && isLilacGlass(colors)
+    val translucent = isGlassTranslucent(OpenfyTheme.effects)
+    val lightGlass = themedDock && isLightPalette(colors)
     val destinations = listOf(
         "Inicio" to Icons.Default.Home,
         "Buscar" to Icons.Default.Search,
         "Biblioteca" to Icons.Default.LibraryMusic,
         "Descargas" to Icons.Default.Download
     )
-    val barBg = when {
-        isTintedPage -> glassBg
-        themedDock -> colors.glass
-        else -> Color(0xFF1F1F23).copy(alpha = 0.96f)
-    }
-    val barBorder = if (themedDock) colors.line else Color.White.copy(alpha = 0.09f)
-    val selectedBg = if (themedDock) colors.overlay.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.11f)
-    val selectedTint = if (themedDock) colors.text else Color.White
-    Box(
+    val barBg = dockFillColor(colors, isTintedPage, glassBg, translucent)
+    val barBorder = Color.White.copy(alpha = 0.09f)
+    val selectedBg = if (themedDock) colors.accent.copy(alpha = if (lightGlass) 0.12f else 0.18f) else Color.White.copy(alpha = 0.11f)
+    val selectedIconTint = if (themedDock) colors.accent else Color.White
+    val selectedLabelTint = if (themedDock) lilacAccentInk(colors) else Color.White
+    val containerModifier = if (themedDock) {
+        modifier.openfyGlass(CircleShape, colors, GlassLevel.Dock, translucent)
+    } else {
         modifier
             .shadow(12.dp, CircleShape)
             .background(barBg, CircleShape)
             .border(1.dp, barBorder, CircleShape)
             .clip(CircleShape)
-    ) {
+    }
+    Box(containerModifier) {
         if (compact) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .openfyFocusRing(CircleShape, offset = 0.dp)
                     .clickable(role = Role.Button, onClick = onExpand),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
                     val currentIcon = destinations.getOrNull(tab.coerceIn(0, destinations.lastIndex))?.second ?: Icons.Default.Home
-                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = selectedTint)
+                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = selectedIconTint)
                 }
             }
         } else {
@@ -627,11 +662,13 @@ import java.time.ZoneId
             ) {
                 destinations.forEachIndexed { index, (label, icon) ->
                     val selected = tab == index
-                    val tint = if (selected) selectedTint else if (isTintedPage) mutedColor else colors.textMuted
+                    val iconTint = if (selected) selectedIconTint else if (isTintedPage) mutedColor else colors.textMuted
+                    val labelTint = if (selected) selectedLabelTint else if (isTintedPage) mutedColor else colors.textMuted
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .openfyFocusRing(CircleShape, offset = 0.dp)
                             .clip(CircleShape)
                             .then(if (selected) Modifier.background(selectedBg, CircleShape) else Modifier)
                             .selectable(
@@ -642,10 +679,10 @@ import java.time.ZoneId
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = tint)
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint)
                         Text(
                             label,
-                            color = tint,
+                            color = labelTint,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,

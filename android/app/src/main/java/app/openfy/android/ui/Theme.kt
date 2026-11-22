@@ -81,10 +81,16 @@ internal val ClassicColors = OpenfyColors(
 )
 
 internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
+internal val LocalOpenfyDark = staticCompositionLocalOf { true }
+internal val LocalOpenfyEffects = staticCompositionLocalOf { true }
 
 internal object OpenfyTheme {
     val colors: OpenfyColors
         @Composable @ReadOnlyComposable get() = LocalOpenfyColors.current
+    val isDark: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyDark.current
+    val effects: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyEffects.current
 }
 
 internal object Radii {
@@ -114,7 +120,7 @@ private fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme 
         surface = colors.surface, onSurface = colors.text,
         surfaceVariant = colors.raised, onSurfaceVariant = colors.textMuted,
         surfaceContainerLowest = colors.bg, surfaceContainerLow = colors.surface,
-        surfaceContainer = colors.surface, surfaceContainerHigh = colors.raised,
+        surfaceContainer = colors.surface, surfaceContainerHigh = colors.glassSolid,
         surfaceContainerHighest = colors.raised, scrim = colors.scrim
     )
     else -> lightColorScheme(
@@ -127,7 +133,7 @@ private fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme 
         surface = colors.surface, onSurface = colors.text,
         surfaceVariant = colors.raised, onSurfaceVariant = colors.textMuted,
         surfaceContainerLowest = colors.surface, surfaceContainerLow = colors.bg,
-        surfaceContainer = colors.surface, surfaceContainerHigh = colors.raised,
+        surfaceContainer = colors.surface, surfaceContainerHigh = colors.glassSolid,
         surfaceContainerHighest = colors.raised, scrim = colors.scrim
     )
 }
@@ -195,10 +201,15 @@ private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
 @Composable internal fun OpenfyTheme(
     colors: OpenfyColors = ClassicColors,
     dark: Boolean = true,
+    effects: Boolean = true,
     content: @Composable ()->Unit
 ) {
     val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
-    CompositionLocalProvider(LocalOpenfyColors provides colors) {
+    CompositionLocalProvider(
+        LocalOpenfyColors provides colors,
+        LocalOpenfyDark provides dark,
+        LocalOpenfyEffects provides effects
+    ) {
         MaterialTheme(colorScheme=scheme,typography=openfyTypography,content=content)
     }
 }

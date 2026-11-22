@@ -2,6 +2,7 @@ package app.openfy.android.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -35,26 +36,36 @@ internal val Motion=booleanPreferencesKey("motionArt")
     var spotify by remember { mutableStateOf(false) }
     val typography=MaterialTheme.typography
     val colors=OpenfyTheme.colors
+    val lilac=isLilacGlass(colors)
+    val translucent=isGlassTranslucent(effects)
     Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         SystemBarAppearance(dark=dark,bg=colors.bg)
         Surface(Modifier.fillMaxSize(),color=colors.bg) {
-            Column(Modifier.safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically) { ActionIcon(Icons.Default.ArrowBack,"Volver",action=dismiss); Text("Ajustes",style=typography.headlineMedium) }
+            Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac) 8.dp else 0.dp)) {
+                    if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,"Volver",colors,translucent,dismiss)
+                    else ActionIcon(Icons.Default.ArrowBack,"Volver",action=dismiss)
+                    Text("Ajustes",style=typography.headlineMedium)
+                }
                 Text("Openfy ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",color=colors.textMuted,style=typography.bodyMedium)
                 SectionTitle("Actualizaciones de GitHub")
-                Text(update.message,color=colors.textMuted,style=typography.bodyMedium)
-                update.progress?.let { LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth()); Text("$it %",color=colors.textMuted,style=typography.bodySmall) }
-                OutlinedButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text("Buscar actualizaciones") }
-                if(update.release!=null) {
-                    if(update.ready) Button(onClick={ vm.run { vm.app.updates.install(context) } },enabled=!update.busy) { Text("Instalar actualización") }
-                    else Button(onClick={ vm.run { vm.app.updates.download() } },enabled=!update.busy) { Text("Descargar APK") }
-                    Text("Android pedirá confirmar la instalación. Se conservan tu biblioteca y descargas.",color=colors.textMuted,style=typography.bodySmall)
+                SettingsSectionCard(colors) {
+                    Text(update.message,color=colors.textMuted,style=typography.bodyMedium)
+                    update.progress?.let { LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth()); Text("$it %",color=colors.textMuted,style=typography.bodySmall) }
+                    OutlinedButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text("Buscar actualizaciones") }
+                    if(update.release!=null) {
+                        if(update.ready) Button(onClick={ vm.run { vm.app.updates.install(context) } },enabled=!update.busy) { Text("Instalar actualización") }
+                        else Button(onClick={ vm.run { vm.app.updates.download() } },enabled=!update.busy) { Text("Descargar APK") }
+                        Text("Android pedirá confirmar la instalación. Se conservan tu biblioteca y descargas.",color=colors.textMuted,style=typography.bodySmall)
+                    }
                 }
                 SectionTitle("Tu música")
-                Text("El teléfono mantiene su biblioteca, descargas e historial.",color=colors.textMuted,style=typography.bodyMedium)
-                OutlinedButton(onClick=importFiles) { Text("Importar archivos") }
-                OutlinedButton(onClick=importFolder) { Text("Importar carpeta") }
-                OutlinedButton(onClick={ spotify=true }) { Text("Importar desde Spotify") }
+                SettingsSectionCard(colors) {
+                    Text("El teléfono mantiene su biblioteca, descargas e historial.",color=colors.textMuted,style=typography.bodyMedium)
+                    OutlinedButton(onClick=importFiles) { Text("Importar archivos") }
+                    OutlinedButton(onClick=importFolder) { Text("Importar carpeta") }
+                    OutlinedButton(onClick={ spotify=true }) { Text("Importar desde Spotify") }
+                }
                 SectionTitle("Personalización")
                 ThemePicker(
                     theme=theme,
@@ -64,26 +75,32 @@ internal val Motion=booleanPreferencesKey("motionArt")
                     onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } }
                 )
                 SectionTitle("Apariencia")
-                Row(verticalAlignment=Alignment.CenterVertically) { Text("Movimiento ambiental",Modifier.weight(1f),style=typography.bodyMedium); Switch(effects,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Effects]=it } } }) }
-                Row(verticalAlignment=Alignment.CenterVertically) { Text("Portadas animadas con Wi-Fi",Modifier.weight(1f),style=typography.bodyMedium); Switch(motion,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Motion]=it } } }) }
+                SettingsSectionCard(colors) {
+                    Row(verticalAlignment=Alignment.CenterVertically) { Text("Movimiento ambiental",Modifier.weight(1f),style=typography.bodyMedium); Switch(effects,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Effects]=it } } }) }
+                    Row(verticalAlignment=Alignment.CenterVertically) { Text("Portadas animadas con Wi-Fi",Modifier.weight(1f),style=typography.bodyMedium); Switch(motion,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Motion]=it } } }) }
+                }
                 LiveWallpaperSettings(vm,effects)
                 SectionTitle("Vincular con Windows")
-                Text("Comparte favoritos y playlists de YouTube. Abre Ajustes → Android en el PC para obtener un código.",color=colors.textMuted,style=typography.bodyMedium)
-                Text(status,color=colors.accent,style=typography.bodyMedium)
-                if(linked) {
-                    Text(origin,color=colors.textMuted,style=typography.bodyMedium)
-                    Button(onClick={ vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } },enabled=!busy) { Text("Sincronizar ahora") }
-                    TextButton(onClick={ vm.app.sync.unlink() }) { Text("Desvincular este teléfono") }
-                } else {
-                    OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text("https://tu-pc.tu-red.ts.net") },singleLine=true)
-                    OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text("Código de Windows") },singleLine=true)
-                    Button(onClick={ vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } },enabled=!busy && address.isNotBlank() && code.isNotBlank()) { Text(if(busy) "Vinculando…" else "Vincular") }
+                SettingsSectionCard(colors) {
+                    Text("Comparte favoritos y playlists de YouTube. Abre Ajustes → Android en el PC para obtener un código.",color=colors.textMuted,style=typography.bodyMedium)
+                    Text(status,color=colors.accent,style=typography.bodyMedium)
+                    if(linked) {
+                        Text(origin,color=colors.textMuted,style=typography.bodyMedium)
+                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } },enabled=!busy) { Text("Sincronizar ahora") }
+                        TextButton(onClick={ vm.app.sync.unlink() }) { Text("Desvincular este teléfono") }
+                    } else {
+                        OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text("https://tu-pc.tu-red.ts.net") },singleLine=true)
+                        OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text("Código de Windows") },singleLine=true)
+                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } },enabled=!busy && address.isNotBlank() && code.isNotBlank()) { Text(if(busy) "Vinculando…" else "Vincular") }
+                    }
                 }
                 notice?.let { Text(it,color=colors.textMuted,style=typography.bodyMedium) }
                 SectionTitle("Almacenamiento")
-                Text("Las descargas se conservan hasta que las elimines. Android puede pausar los trabajos en segundo plano; se reanudan al permitirlo el sistema.",color=colors.textMuted,style=typography.bodyMedium)
-                Text("YouTube.js · QuickJS-KT · AndroidX Media3",style=typography.bodySmall,color=colors.textMuted)
-                TextButton(onClick={ licenses=true }) { Text("Licencias de código abierto") }
+                SettingsSectionCard(colors) {
+                    Text("Las descargas se conservan hasta que las elimines. Android puede pausar los trabajos en segundo plano; se reanudan al permitirlo el sistema.",color=colors.textMuted,style=typography.bodyMedium)
+                    Text("YouTube.js · QuickJS-KT · AndroidX Media3",style=typography.bodySmall,color=colors.textMuted)
+                    TextButton(onClick={ licenses=true }) { Text("Licencias de código abierto") }
+                }
             }
         }
     }
@@ -92,8 +109,27 @@ internal val Motion=booleanPreferencesKey("motionArt")
         val query=remember { vm.search.value.query }
         SpotifyImportScreen(vm) { spotify=false; if(vm.search.value.query!=query) dismiss() }
     }
-    if(licenses) AlertDialog(onDismissRequest={ licenses=false },title={ Text("Licencias") },text={
-        val text=remember { vm.app.assets.open("provider/NOTICE.txt").bufferedReader().use { it.readText() } }
-        Text(text,Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),style=typography.bodySmall)
-    },confirmButton={ TextButton(onClick={ licenses=false }) { Text("Cerrar") } })
+    if(licenses) AlertDialog(
+        onDismissRequest={ licenses=false },
+        containerColor=if(lilac) colors.glassSolid else AlertDialogDefaults.containerColor,
+        title={ Text("Licencias") },
+        text={
+            val text=remember { vm.app.assets.open("provider/NOTICE.txt").bufferedReader().use { it.readText() } }
+            Text(text,Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),style=typography.bodySmall)
+        },
+        confirmButton={ TextButton(onClick={ licenses=false }) { Text("Cerrar") } }
+    )
+}
+
+@Composable private fun SettingsSectionCard(colors: OpenfyColors, content: @Composable ColumnScope.() -> Unit) {
+    if (!isLilacGlass(colors)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+        return
+    }
+    val shape = RoundedCornerShape(Radii.feature)
+    Column(
+        Modifier.fillMaxWidth().openfyGlass(shape, colors, GlassLevel.Surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content
+    )
 }

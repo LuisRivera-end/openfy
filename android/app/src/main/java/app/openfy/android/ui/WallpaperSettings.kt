@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -57,7 +59,10 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
     }
 
     SectionTitle("Fondo animado de Openfy")
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    val rowModifier = if (isLilacGlass(colors)) {
+        Modifier.fillMaxWidth().openfyGlass(RoundedCornerShape(Radii.feature), colors, GlassLevel.Surface).padding(16.dp)
+    } else Modifier
+    Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         WallpaperPreview(song?.artwork, player.playing, effects)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("En el bloqueo, la portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",

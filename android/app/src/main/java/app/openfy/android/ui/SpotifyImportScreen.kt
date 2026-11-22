@@ -152,9 +152,11 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
     }
 
     val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        SystemBarAppearance(dark = OpenfyTheme.isDark, bg = colors.bg)
         Surface(Modifier.fillMaxSize(), color = colors.bg) {
-            Column(Modifier.safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -232,7 +234,9 @@ private fun ImportInstructions(enabled: Boolean, onPrivacy: () -> Unit, onPick: 
 @Composable
 private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: () -> Unit) {
     val colors = OpenfyTheme.colors
-    Surface(color = colors.raised, shape = RoundedCornerShape(Radii.card)) {
+    val shape = RoundedCornerShape(Radii.card)
+    val cardMod = if (isLilacGlass(colors)) Modifier.openfyGlass(shape, colors, GlassLevel.Surface) else Modifier
+    Surface(modifier = cardMod, color = if (isLilacGlass(colors)) colors.surface else colors.raised, shape = shape) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(library.summary(), style = MaterialTheme.typography.titleSmall)
             if (library.tracks.isEmpty() && library.playlists.isEmpty()) {
@@ -286,7 +290,9 @@ private fun ImportResultRow(
     onSearch: () -> Unit
 ) {
     val colors = OpenfyTheme.colors
-    Surface(color = colors.raised, shape = RoundedCornerShape(Radii.row)) {
+    val shape = RoundedCornerShape(Radii.row)
+    val cardMod = if (isLilacGlass(colors)) Modifier.openfyGlass(shape, colors, GlassLevel.Surface) else Modifier
+    Surface(modifier = cardMod, color = if (isLilacGlass(colors)) colors.surface else colors.raised, shape = shape) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(listOf(track.title, track.artists.joinToString(", ")).filter(String::isNotBlank).joinToString(" – "),
                 style = MaterialTheme.typography.titleSmall)

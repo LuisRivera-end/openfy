@@ -265,7 +265,7 @@ internal fun LazyListScope.detailItems(
     } else {
         item(key="$route:header") {
             val rankingArtwork=if(isTop) fullTracks.take(4).mapNotNull { it.artwork } else emptyList()
-            val tint=if(isFavorites) FavoriteArtworkColor else artworkTint(if(isTop) rankingArtwork.firstOrNull() else artwork)
+            val tint=if(isFavorites) lilacFavoritesBackdropTint(OpenfyTheme.colors) else artworkTint(if(isTop) rankingArtwork.firstOrNull() else artwork)
             val measurement=remember { HeroTitleMeasurement() }
             val titleModifier=Modifier.onGloballyPositioned {
                 measurement.title=it
@@ -376,12 +376,19 @@ private class HeroTitleMeasurement {
     ) {
         val size=if(isArtist) 152.dp else 176.dp
         val shape=if(isArtist) CircleShape else RoundedCornerShape(Radii.feature)
-        val artworkModifier=Modifier.size(size).shadow(12.dp,shape)
+        val lilac = isLilacGlass(colors)
+        val artworkModifier=if (lilac) {
+            val shadowTint = glassShadowColor(colors)
+            Modifier.size(size).shadow(12.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
+                .clip(shape).border(1.dp, lilacCardBorderColor(colors), shape)
+        } else {
+            Modifier.size(size).shadow(12.dp,shape)
+        }
         when {
             isFavorites -> FavoritesCover(artworkModifier,size)
             isAlbum -> MotionArtwork(artist=albumArtist,album=title,fallback=artwork,playing=true,
                 modifier=artworkModifier,shape=shape)
-            else -> Cover(artwork,artworkModifier,1024)
+            else -> Cover(artwork,artworkModifier,1024,background=if(lilac) lilacTileColor(colors) else colors.surface)
         }
         Text(
             title,Modifier.padding(top=16.dp).then(titleModifier),color=colors.text,textAlign=TextAlign.Center,maxLines=2,
@@ -404,19 +411,41 @@ private class HeroTitleMeasurement {
     title: String,artwork: List<String>,period: String,onPeriod: (String)->Unit,listenedMs: Long,plays: Long,
     titleModifier: Modifier,actions: @Composable ()->Unit
 ) {
+    val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
     Column(Modifier.fillMaxWidth().padding(horizontal=Gutter).padding(top=12.dp,bottom=8.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            val titleColor = if(OpenfyTheme.colors.bg.luminance() < 0.5f) Color.White else OpenfyTheme.colors.text
+            val titleColor = if(colors == ClassicColors) Color.White else colors.text
             Text(title,Modifier.weight(1f).then(titleModifier),color=titleColor,style=collectionTitleStyle(),
                 maxLines=2,overflow=TextOverflow.Ellipsis)
-            if(artwork.isNotEmpty()) ArtworkMosaic(artwork,Modifier.size(64.dp).clip(RoundedCornerShape(Radii.card)),64.dp)
+            if(artwork.isNotEmpty()) {
+                val mosaicShape = RoundedCornerShape(Radii.card)
+                val mosaicMod = if (lilac) {
+                    Modifier.size(64.dp).clip(mosaicShape).border(1.dp, lilacCardBorderColor(colors), mosaicShape)
+                } else {
+                    Modifier.size(64.dp).clip(mosaicShape)
+                }
+                ArtworkMosaic(artwork,mosaicMod,64.dp)
+            }
         }
         Spacer(Modifier.height(6.dp))
         Periods(period,onPeriod)
-        Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(24.dp)) {
-            Box(Modifier.weight(1f)) { Stat("${listenedMs/60_000}","minutos escuchados") }
-            Box(Modifier.weight(1f)) { Stat("$plays","reproducciones") }
+        if (lilac) {
+            val statShape = RoundedCornerShape(Radii.card)
+            Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).openfyGlass(statShape, colors, GlassLevel.Surface).padding(12.dp)) {
+                    Stat("${listenedMs/60_000}","minutos escuchados")
+                }
+                Box(Modifier.weight(1f).openfyGlass(statShape, colors, GlassLevel.Surface).padding(12.dp)) {
+                    Stat("$plays","reproducciones")
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(24.dp)) {
+                Box(Modifier.weight(1f)) { Stat("${listenedMs/60_000}","minutos escuchados") }
+                Box(Modifier.weight(1f)) { Stat("$plays","reproducciones") }
+            }
         }
         actions()
     }
@@ -692,18 +721,30 @@ private fun ArtistBiographySheet(
             remaining.forEach { vm.download(it) }
         }
     }
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        IconButton(
-            onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks,true) } },
-            enabled=tracks.isNotEmpty(),modifier=Modifier.size(48.dp)
-        ) { Icon(Icons.Default.Shuffle,"Aleatorio",Modifier.size(24.dp)) }
-        IconButton(
-            onClick={
+    val lilac = isLilacGlass(colors)
+    val translucent = isGlassTranslucent(OpenfyTheme.effects)
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(lilac) 8.dp else 0.dp)) {
+        if (lilac) {
+            CollectionGlassAction(Icons.Default.Shuffle, "Aleatorio", tracks.isNotEmpty(), colors, translucent) {
+                tracks.firstOrNull()?.let { vm.play(it, tracks, true) }
+            }
+            CollectionGlassAction(Icons.Default.Download, "Descargar", downloadable.isNotEmpty(), colors, translucent) {
                 if(downloadable.size>10) pendingDownload=downloadable
                 else downloadSongs(downloadable)
-            },
-            enabled=downloadable.isNotEmpty(),modifier=Modifier.size(48.dp)
-        ) { Icon(Icons.Default.Download,"Descargar") }
+            }
+        } else {
+            IconButton(
+                onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks,true) } },
+                enabled=tracks.isNotEmpty(),modifier=Modifier.size(48.dp)
+            ) { Icon(Icons.Default.Shuffle,"Aleatorio",Modifier.size(24.dp)) }
+            IconButton(
+                onClick={
+                    if(downloadable.size>10) pendingDownload=downloadable
+                    else downloadSongs(downloadable)
+                },
+                enabled=downloadable.isNotEmpty(),modifier=Modifier.size(48.dp)
+            ) { Icon(Icons.Default.Download,"Descargar") }
+        }
         if(playlist!=null) {
             PlaylistActions(playlist,{ onRename(playlist) },{ onDelete(playlist) }) {
                 val keep=!playlist.keepDownloaded
@@ -715,16 +756,22 @@ private fun ArtistBiographySheet(
             }
         }
         Spacer(Modifier.weight(1f))
+        val playShadow = if (lilac && isLightPalette(colors) && tracks.isNotEmpty()) {
+            val shadowTint = glassShadowColor(colors)
+            Modifier.shadow(8.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
+        } else Modifier
         IconButton(
             onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks) } },
             enabled=tracks.isNotEmpty(),
-            modifier=Modifier.size(56.dp).background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
+            modifier=Modifier.size(56.dp).openfyFocusRing(CircleShape).then(playShadow)
+                .background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
             colors=IconButtonDefaults.iconButtonColors(contentColor=colors.onAccent,disabledContentColor=colors.textMuted)
         ) { Icon(Icons.Default.PlayArrow,"Reproducir",Modifier.size(32.dp)) }
     }
     pendingDownload?.let { songs ->
         AlertDialog(
             onDismissRequest={ pendingDownload=null },
+            containerColor=if(lilac) colors.glassSolid else AlertDialogDefaults.containerColor,
             title={ Text("Descargar ${songCount(songs.size)}") },
             confirmButton={
                 TextButton(onClick={ pendingDownload=null; downloadSongs(songs) }) { Text("Descargar") }
@@ -734,13 +781,42 @@ private fun ArtistBiographySheet(
     }
 }
 
+@Composable private fun CollectionGlassAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    colors: OpenfyColors,
+    translucent: Boolean,
+    action: () -> Unit
+) {
+    IconButton(
+        onClick = action,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = 0.dp)
+    ) {
+        Box(
+            Modifier.size(42.dp).alpha(if (enabled) 1f else 0.45f)
+                .openfyGlass(CircleShape, colors, GlassLevel.Control, translucent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, tint = colors.text, modifier = Modifier.size(21.dp))
+        }
+    }
+}
+
 @Composable private fun PlaylistActions(
     playlist: PlaylistRow,onRename: ()->Unit,onDelete: ()->Unit,onKeepDownloaded: ()->Unit
 ) {
+    val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
     var open by remember { mutableStateOf(false) }
     Box {
-        ActionIcon(Icons.Default.MoreHoriz,"Opciones de la colección") { open=true }
-        DropdownMenu(expanded=open,onDismissRequest={ open=false }) {
+        if (lilac) {
+            CollectionGlassAction(Icons.Default.MoreHoriz,"Opciones de la colección",true,colors,isGlassTranslucent(OpenfyTheme.effects)) { open=true }
+        } else {
+            ActionIcon(Icons.Default.MoreHoriz,"Opciones de la colección") { open=true }
+        }
+        DropdownMenu(expanded=open,onDismissRequest={ open=false },containerColor=if(lilac) colors.glassSolid else MenuDefaults.containerColor) {
             DropdownMenuItem(text={ Text("Cambiar nombre") },onClick={ open=false; onRename() })
             DropdownMenuItem(text={ Text("Eliminar") },onClick={ open=false; onDelete() })
             DropdownMenuItem(

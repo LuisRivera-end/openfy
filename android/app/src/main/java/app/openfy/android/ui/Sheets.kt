@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.openfy.android.data.CollectionRules
@@ -25,7 +26,9 @@ import java.util.Collections
 
 @Composable internal fun SongActionsSheet(vm: OpenfyViewModel,song: Song,playlist: PlaylistRow?,dismiss: ()->Unit,
     onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit) {
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=OpenfyTheme.colors.surface) {
+    val colors = OpenfyTheme.colors
+    val sheetBg = if (isLilacGlass(colors)) colors.glassSolid else colors.surface
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=sheetBg,contentColor=colors.text) {
         Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
         SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismiss() }
         SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismiss() }
@@ -50,14 +53,18 @@ import java.util.Collections
 }
 
 @Composable private fun SheetAction(icon: ImageVector,label: String,action: ()->Unit) {
+    val colors = OpenfyTheme.colors
+    val rowBg = if (isLilacGlass(colors)) Color.Transparent else colors.surface
     ListItem(headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },leadingContent={ Icon(icon,null) },
-        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).clickable(onClick=action),colors=ListItemDefaults.colors(containerColor=OpenfyTheme.colors.surface))
+        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).clickable(onClick=action),colors=ListItemDefaults.colors(containerColor=rowBg))
 }
 
 @Composable internal fun LibraryAddSheet(
     dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,createPlaylist: ()->Unit
 ) {
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=OpenfyTheme.colors.surface, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+    val colors = OpenfyTheme.colors
+    val sheetBg = if (isLilacGlass(colors)) colors.glassSolid else colors.surface
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=sheetBg,contentColor=colors.text, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Text("Añadir a tu biblioteca",style=MaterialTheme.typography.titleLarge,
             modifier=Modifier.padding(start=Gutter,end=Gutter,bottom=8.dp))
         SheetAction(Icons.Default.UploadFile,"Importar archivos") { dismiss(); importFiles() }
@@ -68,7 +75,8 @@ import java.util.Collections
 }
 
 @Composable internal fun PlaylistPickerSheet(playlists: List<PlaylistRow>,dismiss: ()->Unit,onSelect: (PlaylistRow)->Unit,onCreate: ()->Unit) {
-    ModalBottomSheet(onDismissRequest=dismiss) {
+    val colors = OpenfyTheme.colors
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=if(isLilacGlass(colors)) colors.glassSolid else BottomSheetDefaults.ContainerColor) {
         Text("Añadir a playlist",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
         LazyColumn(Modifier.heightIn(max=440.dp)) {
             items(playlists,key={ it.id }) { row ->
@@ -80,8 +88,11 @@ import java.util.Collections
 }
 
 @Composable internal fun PlaylistNameDialog(playlist: PlaylistRow?,dismiss: ()->Unit,save: (String)->Unit) {
+    val colors = OpenfyTheme.colors
     var name by rememberSaveable(playlist?.id) { mutableStateOf(playlist?.name.orEmpty()) }
-    AlertDialog(onDismissRequest=dismiss,title={ Text(if(playlist==null) "Crear playlist" else "Cambiar nombre") },
+    AlertDialog(onDismissRequest=dismiss,
+        containerColor=if(isLilacGlass(colors)) colors.glassSolid else AlertDialogDefaults.containerColor,
+        title={ Text(if(playlist==null) "Crear playlist" else "Cambiar nombre") },
         text={ OutlinedTextField(name,{ name=it.take(100) },label={ Text("Nombre") },singleLine=true) },
         confirmButton={ TextButton(enabled=name.isNotBlank(),onClick={ save(name) }) { Text("Guardar") } },
         dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } })
@@ -121,8 +132,11 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
 }
 
 @Composable internal fun FilterDialog(initial: Filters,save: (Filters)->Unit,dismiss: ()->Unit) {
+    val colors = OpenfyTheme.colors
     var value by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest=dismiss,title={ Text("Filtros y orden") },text={
+    AlertDialog(onDismissRequest=dismiss,
+        containerColor=if(isLilacGlass(colors)) colors.glassSolid else AlertDialogDefaults.containerColor,
+        title={ Text("Filtros y orden") },text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value.artist,{ value=value.copy(artist=it) },label={ Text("Artista") })
             OutlinedTextField(value.album,{ value=value.copy(album=it) },label={ Text("Álbum") })

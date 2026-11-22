@@ -15,8 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.platform.LocalContext
@@ -34,7 +37,17 @@ import kotlinx.serialization.json.*
 internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,tracks: List<Song>,songMap: Map<String,Song>,
     currentId: String?,onSongActions: (Song)->Unit) {
     stickyHeader(key="search:controls") {
-        Column(Modifier.fillMaxWidth().background(OpenfyTheme.colors.bg).padding(horizontal=Gutter).padding(top=4.dp)) {
+        val colors = OpenfyTheme.colors
+        val lilac = isLilacGlass(colors)
+        // Read only inside the atmosphere's draw block: scrolling redraws the header without recomposing it.
+        val topY = remember { mutableFloatStateOf(0f) }
+        val headerBg = if (lilac) {
+            Modifier.onGloballyPositioned { topY.floatValue = it.positionInRoot().y }
+                .background(colors.bg).lilacAtmosphere(colors, yOffsetPx = { topY.floatValue })
+        } else {
+            Modifier.background(colors.bg)
+        }
+        Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=4.dp)) {
             SearchPill(search.query,{ vm.query(it) },"¿Qué quieres escuchar?",Modifier.fillMaxWidth(),
                 height=52.dp,clearLabel="Borrar búsqueda")
             Row(
@@ -142,21 +155,36 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
 @Composable
 private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
     val colors=OpenfyTheme.colors
+    val lilac=isLilacGlass(colors)
     val shape=if(kind=="artist") CircleShape else RoundedCornerShape(Radii.card)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap=16.dp
+        val gap=if(lilac) 12.dp else 16.dp
         val size=((maxWidth-gap)/2).coerceAtLeast(1.dp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)) {
             cards.forEach { card ->
                 val id=card.getValue("id").jsonPrimitive.content
                 val name=(card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
-                Column(
-                    Modifier.weight(1f).padding(bottom=16.dp).clickable { open(kind,id,name) },
-                    verticalArrangement=Arrangement.spacedBy(8.dp)
-                ) {
-                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=colors.raised)
-                    Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                if (lilac) {
+                    val cardShape = RoundedCornerShape(Radii.feature)
+                    Column(
+                        Modifier.weight(1f).padding(bottom=12.dp).openfyFocusRing(cardShape)
+                            .openfyGlass(cardShape, colors, GlassLevel.Surface)
+                            .clickable { open(kind,id,name) }.padding(8.dp),
+                        verticalArrangement=Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=lilacTileColor(colors))
+                        Text(name,color=colors.text,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                    }
+                } else {
+                    Column(
+                        Modifier.weight(1f).padding(bottom=16.dp).clickable { open(kind,id,name) },
+                        verticalArrangement=Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=colors.raised)
+                        Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
             if(cards.size==1) Spacer(Modifier.weight(1f))
@@ -180,11 +208,18 @@ private fun FeaturedCard(
         vm.loadSearchTheme(context, artistId, featured.artwork)
     }
     val colors = remember(theme) { ArtistPageColors(theme) }
+    val appColors = OpenfyTheme.colors
     val shape = RoundedCornerShape(Radii.feature)
+    val shadowMod = if (isLilacGlass(appColors) && isLightPalette(appColors)) {
+        val shadowTint = glassShadowColor(appColors)
+        Modifier.shadow(6.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
+    } else Modifier
 
     Box(
         Modifier
             .fillMaxWidth()
+            .openfyFocusRing(shape)
+            .then(shadowMod)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(colors.base, colors.deep)))
             .clickable(onClickLabel = "Abrir ${featured.title}", role = Role.Button, onClick = onClick)

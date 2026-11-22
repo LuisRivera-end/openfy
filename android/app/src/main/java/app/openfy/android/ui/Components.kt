@@ -20,7 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -37,6 +42,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openfy.android.data.ListeningRow
@@ -128,8 +134,15 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     IconButton(onClick=action,modifier=modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)) { Icon(icon,label,tint=tint) }
 }
 @Composable internal fun Confirm(title: String,body: String,dismiss: ()->Unit,confirm: ()->Unit) {
-    AlertDialog(onDismissRequest=dismiss,title={ Text(title) },text={ Text(body) },
-        confirmButton={ TextButton(onClick=confirm) { Text("Eliminar") } },dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } })
+    val colors = OpenfyTheme.colors
+    AlertDialog(
+        onDismissRequest=dismiss,
+        containerColor=if(isLilacGlass(colors)) colors.glassSolid else AlertDialogDefaults.containerColor,
+        title={ Text(title) },
+        text={ Text(body) },
+        confirmButton={ TextButton(onClick=confirm) { Text("Eliminar") } },
+        dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } }
+    )
 }
 
 private val PlayCountEndPadding=4.dp
@@ -167,6 +180,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
     val rowShape = RoundedCornerShape(Radii.row)
     var focused by remember { mutableStateOf(false) }
     val isTinted = albumTint != null || artistColors != null
+    val lilacPlain = !isTinted && isLilacGlass(colors)
     val primaryText = if (isTinted) TintedPageText else colors.text
     val accent = when {
         artistColors != null -> Color.White
@@ -187,18 +201,40 @@ internal fun formatTrackDuration(durationMs: Long): String {
             .background(if (isCurrent) artistColors.surface else Color.Transparent)
             .border(2.dp, if (focused) Color.White else Color.Transparent, rowShape)
             .onFocusChanged { focused = it.isFocused }
+        lilacPlain -> {
+            val activeBg = if (isCurrent) colors.accent.copy(alpha = if (isLightPalette(colors)) 0.10f else 0.14f) else Color.Transparent
+            val activeBorder = when {
+                focused -> Modifier.border(2.dp, colors.focus, rowShape)
+                isCurrent -> Modifier.border(1.dp, colors.accent.copy(alpha = if (isLightPalette(colors)) 0.24f else 0.28f), rowShape)
+                else -> Modifier
+            }
+            val activeBar = if (isCurrent) {
+                Modifier.drawWithContent {
+                    drawContent()
+                    val barW = 3.dp.toPx()
+                    val x = if (layoutDirection == LayoutDirection.Rtl) size.width - barW else 0f
+                    drawRect(colors.accent, topLeft = Offset(x, 0f), size = Size(barW, size.height))
+                }
+            } else Modifier
+            Modifier
+                .background(activeBg)
+                .then(activeBar)
+                .then(activeBorder)
+                .onFocusChanged { focused = it.isFocused }
+        }
         else -> Modifier
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min=56.dp).clip(rowShape).then(rowModifier)
             .combinedClickable(onClickLabel="Reproducir",onLongClickLabel="Abrir opciones",
                 onClick=play,onLongClick=more)
+            .then(if (lilacPlain && isCurrent) Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 4.dp) else Modifier)
             .semantics { if(isCurrent) stateDescription="Canción actual" },
         verticalAlignment=Alignment.CenterVertically
     ) {
         if(trackNumber==null) {
-            Cover(song.artwork,Modifier.size(artworkSize).clip(RoundedCornerShape(Radii.row)),artworkSize,
-                artistColors?.surface ?: colors.surface)
+            val coverBg = artistColors?.surface ?: if (lilacPlain) lilacTileColor(colors) else colors.surface
+            Cover(song.artwork,Modifier.size(artworkSize).clip(RoundedCornerShape(Radii.row)),artworkSize,coverBg)
         } else {
             Text("$trackNumber",Modifier.width(24.dp),color=secondary,style=MaterialTheme.typography.bodySmall,
                 textAlign=TextAlign.Center,maxLines=1)
@@ -255,6 +291,20 @@ internal fun formatTrackDuration(durationMs: Long): String {
 @Composable internal fun SongCard(song: Song,play: ()->Unit,more: ()->Unit) {
     val colors=OpenfyTheme.colors
     val size=144.dp
+    if (isLilacGlass(colors)) {
+        val cardShape = RoundedCornerShape(Radii.feature)
+        val innerSize = size - 16.dp
+        Column(
+            Modifier.width(size).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
+                .combinedClickable(onClick=play,onLongClick=more).padding(8.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)
+        ) {
+            Cover(song.artwork,Modifier.size(innerSize).clip(RoundedCornerShape(Radii.card)),innerSize,background=lilacTileColor(colors))
+            Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.text,style=MaterialTheme.typography.titleSmall)
+            Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.textMuted,style=MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
     Column(Modifier.width(size).combinedClickable(onClick=play,onLongClick=more),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Cover(song.artwork,Modifier.size(size).clip(RoundedCornerShape(Radii.card)),size,background=colors.raised)
         Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
@@ -262,14 +312,29 @@ internal fun formatTrackDuration(durationMs: Long): String {
     }
 }
 @Composable internal fun Cards(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
+    val colors=OpenfyTheme.colors
+    val lilac=isLilacGlass(colors)
     val size=144.dp
     val shape=if(kind=="artist") CircleShape else RoundedCornerShape(Radii.card)
     CardRow {
         items(cards,key={ it.getValue("id").jsonPrimitive.content }) { card ->
             val name=(card["title"] ?: card["name"])?.jsonPrimitive?.content.orEmpty()
-            Column(Modifier.width(size).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=OpenfyTheme.colors.raised)
-                Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+            if (lilac) {
+                val cardShape = RoundedCornerShape(Radii.feature)
+                val innerSize = size - 16.dp
+                Column(
+                    Modifier.width(size).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
+                        .clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) }.padding(8.dp),
+                    verticalArrangement=Arrangement.spacedBy(8.dp)
+                ) {
+                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(innerSize).clip(shape),innerSize,background=lilacTileColor(colors))
+                    Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,color=colors.text,style=MaterialTheme.typography.titleSmall)
+                }
+            } else {
+                Column(Modifier.width(size).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=colors.raised)
+                    Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                }
             }
         }
     }
@@ -278,16 +343,31 @@ internal fun formatTrackDuration(durationMs: Long): String {
 internal val FavoriteArtworkColor=Color(0xff1c3528)
 
 @Composable internal fun FavoritesCover(modifier: Modifier,size: Dp) {
-    Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
-        Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=PlayerAccent)
+    val colors = OpenfyTheme.colors
+    if (colors == ClassicColors) {
+        Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
+            Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=PlayerAccent)
+        }
+        return
+    }
+    val light = isLightPalette(colors)
+    val bgModifier = if (light) {
+        Modifier.background(lilacTileColor(colors))
+    } else {
+        Modifier.background(Brush.linearGradient(listOf(lilacAccentSoft(colors), colors.accent)))
+    }
+    val heartTint = if (light) colors.accent else colors.onAccent
+    Box(modifier.then(bgModifier),contentAlignment=Alignment.Center) {
+        Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=heartTint)
     }
 }
 
 @Composable internal fun ArtworkMosaic(artwork: List<String>,modifier: Modifier,size: Dp) {
     val colors=OpenfyTheme.colors
+    val tileFill = if (isLilacGlass(colors)) lilacTileColor(colors) else colors.raised
     if(artwork.isEmpty()) {
-        Box(modifier.background(colors.raised),contentAlignment=Alignment.Center) {
-            Icon(Icons.Default.BarChart,null,Modifier.size(size*0.55f),tint=colors.textMuted)
+        Box(modifier.background(tileFill),contentAlignment=Alignment.Center) {
+            Icon(Icons.Default.BarChart,null,Modifier.size(size*0.55f),tint=if (isLilacGlass(colors)) colors.accent else colors.textMuted)
         }
         return
     }
@@ -298,8 +378,8 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
                     val index=row*2+column
                     val source=artwork.getOrNull(index)
                     val tile=Modifier.weight(1f).fillMaxHeight()
-                    if(source!=null) Cover(source,tile,size/2)
-                    else Box(tile.background(colors.raised))
+                    if(source!=null) Cover(source,tile,size/2,background=if(isLilacGlass(colors)) tileFill else colors.surface)
+                    else Box(tile.background(tileFill))
                 }
             }
         }
@@ -310,6 +390,7 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
     val colors=OpenfyTheme.colors
     val classic = colors == ClassicColors
     val background=when {
+        !selected && !classic -> colors.surface
         !selected -> colors.raised
         !classic -> colors.accent
         greenSelection -> FavoriteArtworkColor
@@ -321,13 +402,23 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
         greenSelection -> colors.accent
         else -> Color.Black
     }
+    val pillModifier = if (!classic) {
+        val shadowMod = if (!selected && isLightPalette(colors)) {
+            val shadowTint = glassShadowColor(colors)
+            Modifier.shadow(2.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
+        } else Modifier
+        val borderMod = if (!selected) Modifier.border(1.dp, lilacCardBorderColor(colors), CircleShape) else Modifier
+        Modifier.heightIn(min=32.dp).then(shadowMod).background(background,CircleShape).then(borderMod)
+            .padding(horizontal=12.dp,vertical=7.dp)
+    } else {
+        Modifier.heightIn(min=32.dp).background(background,CircleShape).padding(horizontal=12.dp,vertical=7.dp)
+    }
     Box(
-        Modifier.heightIn(min=48.dp).widthIn(min=48.dp).clip(CircleShape)
+        Modifier.heightIn(min=48.dp).widthIn(min=48.dp).openfyFocusRing(CircleShape, offset = 0.dp).clip(CircleShape)
             .selectable(selected=selected,onClick=onClick,role=Role.Tab),
         contentAlignment=Alignment.Center
     ) {
-        Text(label,Modifier.heightIn(min=32.dp).background(background,CircleShape)
-            .padding(horizontal=12.dp,vertical=7.dp),color=foreground,style=MaterialTheme.typography.labelMedium)
+        Text(label,pillModifier,color=foreground,style=MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -342,16 +433,26 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
     surfaceColor: Color? = null
 ) {
     val colors=OpenfyTheme.colors
+    val lilacPlain = artistColors == null && surfaceColor == null && isLilacGlass(colors)
     val fieldStyle=MaterialTheme.typography.bodyLarge.copy(color=if (surfaceColor != null || artistColors != null) Color.White else colors.text,fontSize=16.sp)
     val keyboard=LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
     val accent = if (artistColors == null && surfaceColor == null) colors.accent else Color.White
     val secondary = if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText
-    val focusBorder=if(focused) Modifier.border(2.dp,accent,CircleShape) else Modifier
-    val pillBg = surfaceColor ?: artistColors?.deep ?: colors.raised
+    val focusRingColor = if (lilacPlain) colors.focus else accent
+    val borderMod = when {
+        focused -> Modifier.border(2.dp, focusRingColor, CircleShape)
+        lilacPlain -> Modifier.border(1.dp, lilacCardBorderColor(colors), CircleShape)
+        else -> Modifier
+    }
+    val shadowMod = if (lilacPlain && isLightPalette(colors)) {
+        val shadowTint = glassShadowColor(colors)
+        Modifier.shadow(3.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
+    } else Modifier
+    val pillBg = surfaceColor ?: artistColors?.deep ?: if (lilacPlain) colors.surface else colors.raised
     BasicTextField(
         value=query,onValueChange=onQuery,
-        modifier=modifier.heightIn(min=height).clip(CircleShape).background(pillBg).then(focusBorder)
+        modifier=modifier.heightIn(min=height).then(shadowMod).clip(CircleShape).background(pillBg).then(borderMod)
             .onFocusChanged { focused=it.isFocused }.semantics { contentDescription=placeholder },
         textStyle=fieldStyle,singleLine=true,cursorBrush=SolidColor(accent),
         keyboardOptions=KeyboardOptions(autoCorrectEnabled=false,imeAction=ImeAction.Search),
@@ -382,12 +483,21 @@ internal fun LazyListScope.collectionFilterItem(
         Row(verticalAlignment=Alignment.CenterVertically) {
             SearchPill(query,onQuery,placeholder,Modifier.weight(1f),artistColors=artistColors,surfaceColor=surfaceColor)
             Spacer(Modifier.width(4.dp))
-            IconButton(onClick=onFilters,modifier=Modifier.size(48.dp)) {
-                Box {
-                    Icon(Icons.Default.Tune,if(filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
-                        tint = if (surfaceColor != null || artistColors != null) Color.White else LocalContentColor.current)
-                    if(filtersActive) Box(Modifier.align(Alignment.TopEnd).size(7.dp)
-                        .background(if (artistColors == null && surfaceColor == null) colors.accent else Color.White,CircleShape))
+            val lilacFilter = artistColors == null && surfaceColor == null && isLilacGlass(colors)
+            IconButton(
+                onClick=onFilters,
+                modifier=Modifier.size(48.dp).then(if (lilacFilter) Modifier.openfyFocusRing(CircleShape, offset = 0.dp) else Modifier)
+            ) {
+                Box(
+                    if (lilacFilter) Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, isGlassTranslucent(OpenfyTheme.effects)) else Modifier,
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box {
+                        Icon(Icons.Default.Tune,if(filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
+                            tint = if (surfaceColor != null || artistColors != null) Color.White else if (lilacFilter) colors.text else LocalContentColor.current)
+                        if(filtersActive) Box(Modifier.align(Alignment.TopEnd).size(7.dp)
+                            .background(if (artistColors == null && surfaceColor == null) colors.accent else Color.White,CircleShape))
+                    }
                 }
             }
         }

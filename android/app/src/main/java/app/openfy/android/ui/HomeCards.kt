@@ -3,6 +3,7 @@
 package app.openfy.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
@@ -23,6 +24,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +62,8 @@ internal fun HomeRail(content: LazyListScope.() -> Unit) {
 @Composable
 internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -> Unit) {
     val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
+    val tileShape = RoundedCornerShape(if (lilac) Radii.card else Radii.tile)
     Column(
         Modifier.padding(start = Gutter, end = Gutter, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -68,17 +72,35 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { tile ->
                     key(tile.homeKey) {
+                        val tileSurface = if (lilac) {
+                            Modifier
+                                .weight(1f)
+                                .height(quickTileSize)
+                                .openfyFocusRing(tileShape)
+                                .openfyGlass(tileShape, colors, GlassLevel.Surface)
+                        } else {
+                            Modifier
+                                .weight(1f)
+                                .height(quickTileSize)
+                                .clip(tileShape)
+                                .background(colors.raised)
+                        }
                         Row(
-                            Modifier.weight(1f).height(quickTileSize).clip(RoundedCornerShape(Radii.tile))
-                                .background(colors.raised).clickable(role = Role.Button) { open(tile) },
+                            tileSurface.clickable(role = Role.Button) { open(tile) },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val cover = Modifier.size(quickTileSize)
-                            if (tile.kind == "favorites") FavoritesCover(cover, quickTileSize)
-                            else Cover(tile.artwork, cover, quickTileSize, background = colors.raised)
+                            val cover = if (lilac) {
+                                Modifier.padding(start = 6.dp).size(44.dp).clip(RoundedCornerShape(8.dp))
+                            } else {
+                                Modifier.size(quickTileSize)
+                            }
+                            val coverSize = if (lilac) 44.dp else quickTileSize
+                            if (tile.kind == "favorites") FavoritesCover(cover, coverSize)
+                            else Cover(tile.artwork, cover, coverSize, background = if (lilac) lilacTileColor(colors) else colors.raised)
                             Text(
                                 tile.title,
                                 Modifier.weight(1f).padding(horizontal = 10.dp),
+                                color = colors.text,
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -122,20 +144,36 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             }
         }
     }
+    val lilac = isLilacGlass(colors)
+    val cardShape = RoundedCornerShape(Radii.feature)
+    val cardFrame = if (lilac) {
+        val shadowMod = if (isLightPalette(colors)) {
+            val shadowTint = glassShadowColor(colors)
+            Modifier.shadow(6.dp, cardShape, ambientColor = shadowTint, spotColor = shadowTint)
+        } else Modifier
+        Modifier
+            .size(featureWidth, featureHeight)
+            .openfyFocusRing(cardShape)
+            .then(shadowMod)
+            .clip(cardShape)
+            .border(1.dp, lilacCardBorderColor(colors), cardShape)
+    } else {
+        Modifier.size(featureWidth, featureHeight).clip(cardShape)
+    }
     Column(
-        Modifier.size(featureWidth, featureHeight).clip(RoundedCornerShape(Radii.feature))
+        cardFrame
             .combinedClickable(role = Role.Button, onClick = play, onLongClick = more, onLongClickLabel = "Opciones de canción")
             .semantics { if (current) stateDescription = "Canción actual" },
     ) {
         Box(Modifier.size(featureWidth)) {
-            Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = colors.raised)
+            Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = if (lilac) lilacTileColor(colors) else colors.raised)
             if (current) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp)
-                        .background(AmbientVeil, CircleShape),
+                        .background(if (lilac) colors.accent else AmbientVeil, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(8.dp).background(PlayerAccent, CircleShape))
+                    Box(Modifier.size(8.dp).background(if (lilac) colors.onAccent else PlayerAccent, CircleShape))
                 }
             }
         }
@@ -176,9 +214,32 @@ internal fun HomeCollectionCard(
     more: (() -> Unit)? = null,
 ) {
     val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
     val shape = if (artist) CircleShape else RoundedCornerShape(Radii.card)
     val interaction = if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
         else Modifier.combinedClickable(role = Role.Button, onClick = open, onLongClick = more, onLongClickLabel = "Opciones de canción")
+    if (lilac) {
+        val cardShape = RoundedCornerShape(Radii.feature)
+        val innerCoverSize = collectionSize - 16.dp
+        Column(
+            Modifier
+                .width(collectionSize)
+                .openfyFocusRing(cardShape)
+                .openfyGlass(cardShape, colors, GlassLevel.Surface)
+                .then(interaction)
+                .padding(8.dp)
+        ) {
+            val cover = Modifier.size(innerCoverSize).clip(shape)
+            if (favorite) FavoritesCover(cover, innerCoverSize)
+            else Cover(artwork, cover, innerCoverSize, background = lilacTileColor(colors))
+            Spacer(Modifier.height(8.dp))
+            Text(title, color = colors.text, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        return
+    }
     Column(Modifier.width(collectionSize).then(interaction)) {
         val cover = Modifier.size(collectionSize).clip(shape)
         if (favorite) FavoritesCover(cover, collectionSize)

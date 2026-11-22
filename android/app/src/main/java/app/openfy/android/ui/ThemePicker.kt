@@ -9,7 +9,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
@@ -21,10 +20,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -64,7 +61,7 @@ internal fun ThemePicker(
 ) {
     val colors = OpenfyTheme.colors
     val typography = MaterialTheme.typography
-    val light = colors.bg.luminance() >= 0.5f
+    val light = !OpenfyTheme.isDark
     val modeEnabled = theme != ThemeClassic
     val activeMode = if (modeEnabled) mode else ModeDark
 
@@ -102,7 +99,7 @@ internal fun ThemePicker(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 UpcomingThemeCard(Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
-                UpcomingThemeCard(Icons.Default.AutoAwesome, Modifier.weight(1f).fillMaxHeight())
+                UpcomingThemeCard(Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -159,16 +156,23 @@ private fun ThemeOptionCard(
     modifier: Modifier = Modifier
 ) {
     val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
     val typography = MaterialTheme.typography
     val shape = RoundedCornerShape(Radii.feature)
-    val border = if (selected) BorderStroke(2.dp, colors.accent) else BorderStroke(1.dp, colors.line)
+    val borderColor = when {
+        selected -> colors.accent
+        lilac -> lilacCardBorderColor(colors)
+        else -> colors.line
+    }
+    val border = if (selected) BorderStroke(2.dp, borderColor) else BorderStroke(1.dp, borderColor)
     val shadowModifier = if (lightSurface) {
-        val tint = colors.scrim.copy(alpha = 0.16f)
+        val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
         Modifier.shadow(4.dp, shape, ambientColor = tint, spotColor = tint)
     } else Modifier
 
     Column(
         modifier
+            .openfyFocusRing(shape)
             .then(shadowModifier)
             .clip(shape)
             .background(colors.surface)
@@ -266,13 +270,14 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
                 }
             }
             val pillFill = if (glassStyle) palette.glass else palette.surface
+            val pillBorder = if (glassStyle) glassBorderColor(palette) else palette.line
             Row(
                 Modifier
                     .fillMaxWidth()
                     .height(20.dp)
                     .clip(CircleShape)
                     .background(pillFill)
-                    .border(1.dp, palette.line, CircleShape)
+                    .border(1.dp, pillBorder, CircleShape)
                     .padding(horizontal = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
