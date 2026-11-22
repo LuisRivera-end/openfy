@@ -40,7 +40,7 @@ header { display: flex; align-items: center; justify-content: space-between; min
 h2 { font-size: 22px; line-height: 1.25; letter-spacing: -.5px; }
 .shelf-tools { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .shelf-tools > button { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; color: #c5c5ca; }
-@media (hover: hover) { .shelf-tools > button:hover:not(:disabled) { background: #ffffff0b; } }
+@media (hover: hover) { .shelf-tools > button:hover:not(:disabled) { background: color-mix(in srgb, var(--overlay) 4.3%, transparent); } }
 .shelf-next { transform: rotate(180deg); }
 .home-rail { display: flex; align-items: flex-start; gap: 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 5px 4px 8px; margin: -5px -4px -8px; }
 .home-rail::-webkit-scrollbar { display: none; }

@@ -89,7 +89,7 @@ onBeforeUnmount(() => {
 @container (min-width: 800px) { .search-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
 .search-preview { margin-block: 32px; }
 .search-see-all { color: var(--muted); min-height: 44px; padding-inline: 8px; font-size: 13px; }
-.search-see-all:hover { color: #f4f4f5; text-decoration: underline; }
+.search-see-all:hover { color: var(--text); text-decoration: underline; }
 .search-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 165px; overflow-x: auto; padding-block: 4px 12px; gap: 20px; }
 .search-more { min-height: 1px; padding-block: 12px; }
 :deep(.search-status p) { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }

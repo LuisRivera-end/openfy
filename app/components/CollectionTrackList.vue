@@ -50,11 +50,11 @@ const press = useLongPress()
 }
 @media (hover: hover) {
   .track-row:hover {
-    background: var(--album-surface, #ffffff07);
+    background: var(--album-surface, color-mix(in srgb, var(--overlay) 2.7%, transparent));
   }
 }
 .track-row.selected {
-  background: var(--album-surface, #ffffff04);
+  background: var(--album-surface, color-mix(in srgb, var(--overlay) 1.6%, transparent));
 }
 .song-duration-cell,
 .song-artist-cell,

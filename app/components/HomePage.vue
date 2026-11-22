@@ -61,21 +61,21 @@ watch(() => library.collectionMap.size, () => { if (ready.value && !suggestions.
 <style scoped>
 .home-page { min-width: 0; }
 h1 { font-size: 34px; line-height: 1.15; letter-spacing: -1px; margin: 0 0 20px; }
-.home-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 8px; font-size: 12px; color: #a1a1aa; border-radius: 22px; }
+.home-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 8px; font-size: 12px; color: var(--text-muted); border-radius: 22px; }
 .home-refresh-icon { display: none; }
-@media (hover: hover) { .home-refresh:hover { color: #1ed760; } }
+@media (hover: hover) { .home-refresh:hover { color: var(--accent); } }
 .home-collection { display: flex; flex-direction: column; gap: 3px; border-radius: 8px; }
 .home-collection :deep(.album-cover) { width: 100%; aspect-ratio: 1; border-radius: 8px; margin-bottom: 7px; }
 .home-collection strong, .home-collection > span { font-size: 14px; font-weight: 600; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.home-collection > span { color: #a1a1aa; font-size: 12px; font-weight: 400; }
-.home-placeholder { height: 350px; border-radius: 10px; background: #202024; display: grid; place-items: center; color: #55555e; }
-.home-suggestion-empty { flex-basis: min(100%, 580px) !important; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 22px 0; color: #a1a1aa; line-height: 1.6; }
+.home-collection > span { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.home-placeholder { height: 350px; border-radius: 10px; background: var(--raised); display: grid; place-items: center; color: #55555e; }
+.home-suggestion-empty { flex-basis: min(100%, 580px) !important; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 22px 0; color: var(--text-muted); line-height: 1.6; }
 .home-suggestion-empty p { max-width: 52ch; }
-.home-search-link { color: #1ed760; font-size: 14px; min-height: 32px; }
-.home-status { color: #a1a1aa; font-size: 12px; margin: -16px 0 24px; }
+.home-search-link { color: var(--accent); font-size: 14px; min-height: 32px; }
+.home-status { color: var(--text-muted); font-size: 12px; margin: -16px 0 24px; }
 .home-welcome { padding: 32px 0 44px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
-.home-welcome > svg { color: #a1a1aa; }
-.home-welcome p { color: #a1a1aa; }
+.home-welcome > svg { color: var(--text-muted); }
+.home-welcome p { color: var(--text-muted); }
 .home-welcome > div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
 @media (max-width: 700px) { h1 { font-size: 30px; } .home-placeholder { height: 325px; } }
 /* Phones: the refresh is an icon so the shelf title stays on one line. */

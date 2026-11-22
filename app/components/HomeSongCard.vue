@@ -28,10 +28,10 @@ const press = useLongPress()
 .home-song-copy { display: flex; flex-direction: column; gap: 3px; padding: 10px 30px 0 0; }
 .home-song-copy strong, .home-song-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.4; }
 .home-song-copy strong { font-weight: 600; }
-.home-song-copy > span { color: #a1a1aa; font-size: 12px; }
-.home-song-menu { position: absolute; right: -6px; bottom: 10px; width: 32px; height: 32px; display: grid; place-items: center; color: #a1a1aa; border-radius: 50%; }
-@media (hover: hover) { .home-song-menu:hover { background: #ffffff13; color: white; } }
-.home-song-play-icon { position: absolute; right: 10px; top: calc(100cqi - 42px); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #07160b; background: #1ed760; opacity: 0; }
+.home-song-copy > span { color: var(--text-muted); font-size: 12px; }
+.home-song-menu { position: absolute; right: -6px; bottom: 10px; width: 32px; height: 32px; display: grid; place-items: center; color: var(--text-muted); border-radius: 50%; }
+@media (hover: hover) { .home-song-menu:hover { background: color-mix(in srgb, var(--overlay) 7.5%, transparent); color: var(--text-strong); } }
+.home-song-play-icon { position: absolute; right: 10px; top: calc(100cqi - 42px); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--on-accent); background: var(--accent); opacity: 0; }
 .home-song:focus-within .home-song-play-icon, .home-song-current .home-song-play-icon { opacity: 1; }
 @media (hover: hover) { .home-song:hover .home-song-play-icon { opacity: 1; } }
 .home-song-featured .home-song-play { aspect-ratio: 4 / 5; overflow: hidden; border: 1px solid #ffffff14; border-radius: 10px;

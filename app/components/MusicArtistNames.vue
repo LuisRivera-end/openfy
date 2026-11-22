@@ -8,5 +8,5 @@ defineProps<{ artists?: YouTubeArtistRef[]; names?: string[] }>()
 </template>
 
 <style scoped>
-@media (hover: hover) { a:hover { color: #f4f4f5; text-decoration: underline; } }
+@media (hover: hover) { a:hover { color: var(--text); text-decoration: underline; } }
 </style>

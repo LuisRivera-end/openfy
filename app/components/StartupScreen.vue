@@ -17,9 +17,9 @@ defineEmits<{ retry: []; revealed: [] }>()
 </template>
 
 <style>
-.startup-screen { position: fixed; inset: 0; z-index: 10000; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: max(28px, env(safe-area-inset-top)) 28px max(28px, env(safe-area-inset-bottom)); background: #09090b; color: #f4f4f5; text-align: center; }
+.startup-screen { position: fixed; inset: 0; z-index: 10000; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: max(28px, env(safe-area-inset-top)) 28px max(28px, env(safe-area-inset-bottom)); background: var(--bg); color: var(--text); text-align: center; }
 .startup-logo { width: 80px; height: 80px; flex-shrink: 0; animation: openfy-startup-pulse 1.4s ease-in-out infinite; }
-.startup-screen p { color: #a1a1aa; font-size: 14px; line-height: 1.6; max-width: 44ch; }
+.startup-screen p { color: var(--text-muted); font-size: 14px; line-height: 1.6; max-width: 44ch; }
 .startup-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .startup-error .startup-logo { animation: none; }
 .startup-leave-active { transition: opacity 240ms ease-out; }
