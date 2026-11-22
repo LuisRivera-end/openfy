@@ -7,6 +7,7 @@ import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, restorePlayback, youtubeStreamUrl } from '../../shared/utils/playback'
 import type { PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, YouTubeSong } from '../../shared/types/music'
 import type { ListeningContext } from '../../shared/types/telemetry'
+import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 
 export const usePlayerStore = defineStore('player', () => {
   const appearance = useAppearanceStore()
@@ -568,13 +569,17 @@ export const usePlayerStore = defineStore('player', () => {
         !entry || !snapshot.version || (entry.source === 'local' ? !entry.trackId : entry.source !== 'youtube' || !entry.song?.videoId))) throw Error()
       await restoreSession(snapshot)
       if (typeof report.preferences?.effects === 'boolean') appearance.effects = report.preferences.effects
+      // Older sessions have no theme fields; unknown values keep the current choice.
+      if (isThemeId(report.preferences?.theme)) appearance.theme = report.preferences.theme
+      if (isThemeMode(report.preferences?.themeMode)) appearance.themeMode = report.preferences.themeMode
       await savePlayback()
     } catch { error.value = 'No se pudo importar la sesión. Comprueba el archivo de Openfy.' }
   }
   async function exportDesktopSession() {
     await savePlayback()
     const report = { version: 1, exportedAt: new Date().toISOString(),
-      playback: await readLocal<PlaybackSnapshotV3>('playback'), preferences: { effects: appearance.effects } }
+      playback: await readLocal<PlaybackSnapshotV3>('playback'),
+      preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode } }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
     anchor.href = url; anchor.download = 'openfy-sesion-escritorio.json'; anchor.click()

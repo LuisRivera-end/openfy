@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import './themes.css';
 
 @theme { --color-brand: var(--accent); --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; }
 :root { color-scheme: dark; font-family: var(--font-sans); color: var(--text); background: var(--bg); font-synthesis: none;
@@ -59,7 +60,7 @@
 * { box-sizing: border-box; }
 /* Icons never shrink in a flex row and sit on the text's centre line when inline. */
 .lucide { flex-shrink: 0; vertical-align: middle; }
-body { margin: 0; font-size: 14px; }
+body { margin: 0; font-size: 14px; background: var(--bg); }
 button, input, select { font: inherit; }
 button, a, input { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; color: inherit; border: 0; background: none; }
@@ -302,6 +303,45 @@ progress::-moz-progress-bar { background: var(--accent); }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 30px; padding: 17px 0; }
 .setting-row p { margin-top: 7px; color: var(--text-subtle); font-size: 12px; max-width: 450px; line-height: 1.7; }
 .setting-row h3 { font-size: 13px; } .setting-select { flex: 0 0 auto; width: auto; max-width: none; }
+/* Personalización (Ajustes). Only theme tokens draw the picker, so every theme and mode paints it; each card's preview reads its own colours from inline --pv-* variables. */
+.theme-picker { display: grid; gap: 20px; }
+/* Two columns on phones and narrow windows (as on Android and Windows), one row of four when there is room. */
+.theme-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 1100px) { .theme-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.theme-card { position: relative; display: grid; gap: 10px; align-content: start; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); text-align: left; font: inherit; transition: border-color 160ms ease, box-shadow 160ms ease; }
+.theme-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+@media (hover: hover) { .theme-card:not(.is-soon):hover { border-color: color-mix(in srgb, var(--text) 28%, transparent); } }
+.theme-card.is-soon { cursor: default; border-style: dashed; background: none; color: var(--text-muted); }
+.theme-preview { display: grid; grid-template-columns: 24% minmax(0, 1fr); aspect-ratio: 16 / 10; overflow: hidden; border-radius: 9px; background: var(--pv-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pv-muted) 18%, transparent); }
+.theme-preview-soon { display: grid; grid-template-columns: 1fr; place-items: center; background: none; color: var(--text-muted); box-shadow: none; border: 1px dashed var(--line); border-radius: 9px; }
+.theme-preview-rail, .theme-preview-main, .theme-preview-tiles { display: grid; min-width: 0; }
+.theme-preview-rail { align-content: start; gap: 6px; padding: 12% 10%; background: var(--pv-sidebar); }
+.theme-preview-rail i { display: block; height: 4px; width: 70%; border-radius: 2px; background: var(--pv-muted); opacity: .6; }
+.theme-preview-rail i.pv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--pv-accent); opacity: 1; }
+.theme-preview-main { align-content: center; gap: 10%; padding: 10%; }
+.theme-preview-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6%; }
+.theme-preview-tiles i { display: block; aspect-ratio: 1.3; border-radius: 4px; background: var(--pv-tile); }
+.theme-preview-player { display: flex; align-items: center; height: 18%; padding: 0 8%; border-radius: 6px; background: var(--pv-player); }
+.theme-preview-player i { display: block; height: 3px; width: 60%; border-radius: 2px; background: var(--pv-accent); }
+.theme-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.theme-card-name { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.theme-card-philosophy { margin: 0; font-size: 12px; color: var(--text-muted); }
+.theme-badge { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.theme-check { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.theme-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.theme-mode-copy { min-width: 0; }
+.theme-mode-copy h3 { margin: 0; font-size: 13px; }
+.theme-mode-copy p { margin: 3px 0 0; font-size: 12px; color: var(--text-muted); }
+.theme-segmented { display: inline-flex; flex: 0 0 auto; gap: 2px; padding: 3px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.theme-segmented[aria-disabled="true"] { opacity: .5; }
+.theme-segmented button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 9px; font-size: 13px; color: var(--text-muted); }
+.theme-segmented button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.theme-segmented button:disabled { cursor: default; }
+@media (hover: hover) { .theme-segmented button:not(:disabled):not([aria-checked="true"]):hover { color: var(--text); } }
+@media (max-width: 560px) { .theme-segmented { display: flex; width: 100%; } .theme-segmented button { flex: 1 1 0; min-width: 0; padding: 0 6px; } }
+.theme-card:focus-visible, .theme-segmented button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.reduce-motion .theme-card { transition: none; }
+@media (prefers-reduced-motion: reduce) { .theme-card { transition: none; } }
 .validation-panel > p { color: #9999a3; line-height: 1.8; font-size: 12px; max-width: 650px; margin: 12px 0 20px; }
 .switch { cursor: pointer; position: relative; display: inline-flex; align-items: center; }
 .switch input { position: absolute; opacity: 0; width: 44px; height: 26px; }

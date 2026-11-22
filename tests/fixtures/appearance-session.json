@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "preferences": { "effects": false },
+  "preferences": { "effects": false, "theme": "classic", "themeMode": "system" },
   "playback": {
     "version": 3,
     "queue": [

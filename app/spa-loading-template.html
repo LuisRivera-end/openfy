@@ -4,8 +4,13 @@
   <noscript>Activa JavaScript y vuelve a abrir Openfy.</noscript>
 </div>
 <style>
+  /* The boot script sets data-theme and data-mode on <html> before this renders; Clásico has no attributes. */
   html, body { margin: 0; background: #09090b; }
+  html[data-theme="lilac-glass"], html[data-theme="lilac-glass"] body { background: #110e18; }
+  html[data-theme="lilac-glass"][data-mode="light"], html[data-theme="lilac-glass"][data-mode="light"] body { background: #f5f2fa; }
   .openfy-boot { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 28px; background: #09090b; color: #a1a1aa; font: 14px/1.6 "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; text-align: center; }
+  html[data-theme="lilac-glass"] .openfy-boot { background: #110e18; color: #b8aecb; }
+  html[data-theme="lilac-glass"][data-mode="light"] .openfy-boot { background: #f5f2fa; color: #5b5170; }
   .openfy-boot p { margin: 0; }
   .openfy-boot img { animation: openfy-boot-pulse 1.4s ease-in-out infinite; }
   @keyframes openfy-boot-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }

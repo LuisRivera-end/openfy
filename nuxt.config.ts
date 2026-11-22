@@ -17,7 +17,24 @@ export default defineNuxtConfig({
     head: {
       title: 'Openfy · Tu música, contigo',
       htmlAttrs: { lang: 'es' },
-      script: [{ innerHTML: `try { if (localStorage.getItem('openfy-motion') === 'off') document.documentElement.classList.add('reduce-motion') } catch {}` }],
+      // Runs before first paint. Same rules as app/stores/appearance.ts: Clásico has no data attributes, Lila Glass
+      // resolves "system" from matchMedia, and transparency-off follows the glass setting (default + reduced transparency).
+      script: [{ innerHTML: `try { if (localStorage.getItem('openfy-motion') === 'off') document.documentElement.classList.add('reduce-motion') } catch {}
+try {
+  var root = document.documentElement, theme = 'classic', mode = 'system', transparency = 'default';
+  try { var t = localStorage.getItem('openfy-theme'), m = localStorage.getItem('openfy-theme-mode'), x = localStorage.getItem('openfy-transparency'); if (t === 'lilac-glass') theme = t; if (m === 'light' || m === 'dark') mode = m; if (x === 'on' || x === 'off') transparency = x } catch {}
+  var systemDark = matchMedia('(prefers-color-scheme: dark)').matches, reduced = matchMedia('(prefers-reduced-transparency: reduce)').matches;
+  var resolved = theme === 'lilac-glass' ? (mode === 'system' ? (systemDark ? 'dark' : 'light') : mode) : 'dark';
+  if (theme === 'lilac-glass') { root.dataset.theme = theme; root.dataset.mode = resolved; }
+  root.classList.toggle('transparency-off', transparency === 'off' || (transparency === 'default' && reduced));
+  var color = theme === 'lilac-glass' ? (resolved === 'light' ? '#f5f2fa' : '#110e18') : '#09090b';
+  // The static metas are emitted after this script, so create them here: the first one of each name is the one browsers read.
+  var meta = function (name, value) { var tag = document.querySelector('meta[name="' + name + '"]'); if (!tag) { tag = document.createElement('meta'); tag.setAttribute('name', name); document.head.appendChild(tag) } tag.setAttribute('content', value) };
+  meta('theme-color', color); meta('color-scheme', resolved);
+  meta('apple-mobile-web-app-status-bar-style', resolved === 'light' ? 'default' : 'black-translucent');
+  // Once parsed, drop the static copies so a single meta of each name remains.
+  document.addEventListener('DOMContentLoaded', function () { ['theme-color', 'color-scheme', 'apple-mobile-web-app-status-bar-style'].forEach(function (name) { var tags = document.querySelectorAll('meta[name="' + name + '"]'); for (var i = 1; i < tags.length; i++) tags[i].remove() }) });
+} catch {}` }],
       meta: [
         { name: 'theme-color', content: '#09090b' },
         // Openfy is dark by design; declaring it before the CSS loads keeps Safari's Adaptive Dark Mode away.
