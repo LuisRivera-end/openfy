@@ -3,6 +3,9 @@ package app.openfy.android
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.datastore.preferences.core.edit
+import app.openfy.android.ui.ThemeModePref
+import app.openfy.android.ui.ThemePref
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
@@ -41,6 +44,13 @@ class DesignQaTest {
     private fun play(song: Song,songs: List<Song>) = runBlocking { withContext(Dispatchers.Main) { model.play(song,songs) }.join() }
     private fun settle(ms: Long) { compose.waitForIdle(); Thread.sleep(ms); compose.waitForIdle() }
     private fun waitDetail(timeout: Long = 20000) { compose.waitUntil(timeout) { model.detail.value?.loading==false } ; settle(1500) }
+
+    /** `designTheme=<id>` (+ `designMode=light|dark|system`): saves the Personalización choice for the next capture round. */
+    @Test fun applyDesignTheme() {
+        val theme=args.getString("designTheme")
+        assumeTrue(theme!=null)
+        runBlocking { app.themePreferences.edit { it[ThemePref]=theme!!; it[ThemeModePref]=args.getString("designMode") ?: "system" } }
+    }
 
     @Test fun seedFromRealLibrary() {
         val address=args.getString("designHost")

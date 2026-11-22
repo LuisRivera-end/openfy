@@ -3,6 +3,7 @@ package app.openfy.android.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -16,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,6 +37,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -57,14 +62,24 @@ import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
 import app.openfy.android.preferences
+import app.openfy.android.themePreferences
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import java.time.LocalDate
 import java.time.ZoneId
 
-@Composable internal fun OpenfyApp(vm: OpenfyViewModel) {
-    OpenfyTheme {
+@Composable internal fun OpenfyApp(vm: OpenfyViewModel, initialTheme: Preferences = emptyPreferences()) {
+    val themePreferences by vm.app.themePreferences.data.collectAsStateWithLifecycle(initialValue=initialTheme)
+    val preferences by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue=emptyPreferences())
+    val systemDark = isSystemInDarkTheme()
+    val themeId = normalizeTheme(themePreferences[ThemePref])
+    val themeMode = normalizeThemeMode(themePreferences[ThemeModePref])
+    val dark = resolveMode(themeId, themeMode, systemDark) == ModeDark
+    val themeColors = resolveThemeColors(themeId, themeMode, systemDark)
+    OpenfyTheme(colors = themeColors, dark = dark) {
         val colors = OpenfyTheme.colors
+        val activity = LocalActivity.current
+        LaunchedEffect(activity, colors.bg) { activity?.window?.decorView?.setBackgroundColor(colors.bg.toArgb()) }
         val library by vm.library.collectAsStateWithLifecycle()
         val player by vm.player.collectAsStateWithLifecycle()
         val search by vm.search.collectAsStateWithLifecycle()
@@ -75,7 +90,6 @@ import java.time.ZoneId
         val suggestions by vm.recommendations.collectAsStateWithLifecycle()
         val releases by vm.releases.collectAsStateWithLifecycle()
         val update by vm.app.updates.state.collectAsStateWithLifecycle()
-        val preferences by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue=emptyPreferences())
         val songMap=remember(library.songs) { library.songs.associateBy { it.id } }
         val current=songMap[player.id]
         val page=detail
@@ -278,6 +292,8 @@ import java.time.ZoneId
         val isAlbumPage = albumPage != null
         val isArtistPage = artistPage != null
         val isTintedPage = isAlbumPage || isArtistPage
+        // Tinted album/artist pages stay dark in light mode, so system bar icons stay light over them.
+        SystemBarAppearance(dark = dark || isTintedPage)
 
         val neutralChrome = PageChrome(
             background = colors.bg,
@@ -288,16 +304,16 @@ import java.time.ZoneId
         val targetChrome = when {
             page == null -> neutralChrome
             isAlbumPage -> PageChrome(
-                background = albumTint?.backgroundColor ?: colors.bg,
-                surface = albumTint?.surfaceColor ?: colors.surface,
-                muted = albumTint?.mutedColor ?: colors.textMuted,
+                background = albumTint?.backgroundColor ?: TintedPageBg,
+                surface = albumTint?.surfaceColor ?: TintedPageSurface,
+                muted = albumTint?.mutedColor ?: TintedPageMuted,
                 edge = albumTint?.edgeColor ?: Color.Transparent
             )
             isArtistPage -> PageChrome(
-                background = artistColors?.base ?: colors.bg,
-                surface = artistColors?.surface ?: colors.surface,
+                background = artistColors?.base ?: TintedPageBg,
+                surface = artistColors?.surface ?: TintedPageSurface,
                 muted = ArtistSecondaryText,
-                edge = artistColors?.deep ?: colors.bg
+                edge = artistColors?.deep ?: TintedPageBg
             )
             else -> neutralChrome
         }
@@ -309,7 +325,7 @@ import java.time.ZoneId
         val animatedChromeMuted by animateColorAsState(targetChrome.muted, chromeSpec, label = "chrome muted")
         val animatedChromeEdge by animateColorAsState(targetChrome.edge, chromeSpec, label = "chrome edge")
 
-        val glassBg = mixColors(animatedChromeBg, colors.bg, 0.70f)
+        val glassBg = mixColors(animatedChromeBg, if (isTintedPage) TintedPageBg else colors.bg, 0.70f)
 
         val availableRelease=update.release
         var heroTitleBottomBelowBar by remember(route) { mutableIntStateOf(0) }
@@ -329,7 +345,7 @@ import java.time.ZoneId
             }.filter { it }.take(1).collect { vm.moreSearch() }
         }
 
-        Scaffold(containerColor=animatedChromeBg,contentColor=MaterialTheme.colorScheme.onBackground,snackbarHost={ SnackbarHost(snack) },topBar={
+        Scaffold(containerColor=animatedChromeBg,contentColor=if(isTintedPage) TintedPageText else MaterialTheme.colorScheme.onBackground,snackbarHost={ SnackbarHost(snack) },topBar={
             val title=playlist?.name ?: page?.title ?: when(tab) {
                 0 -> homeGreeting()
                 1 -> "Buscar"
@@ -417,6 +433,9 @@ import java.time.ZoneId
             val updateNotice: (@Composable ()->Unit)?=if(release==null) null else {{ UpdateNotice(release.version) { settings=true } }}
             val artistBackdrop = artistColors?.run { Modifier.backdrop(scroll) } ?: Modifier
             val albumBackdrop = if (albumPage != null) Modifier.background(animatedChromeBg) else Modifier
+            // Album and artist pages stay dark and tinted in every theme, so everything on them (skeletons, retry,
+            // placeholders, buttons) takes the Clásico palette instead of a light theme's colours.
+            OpenfyTheme(colors = if (isTintedPage) ClassicColors else themeColors, dark = isTintedPage || dark) {
             LazyColumn(state=scroll,modifier=Modifier.fillMaxSize().nestedScroll(nestedScrollConnection).padding(listPadding).then(artistBackdrop).then(albumBackdrop),
                 contentPadding=PaddingValues(bottom=padding.calculateBottomPadding() + 24.dp),verticalArrangement=Arrangement.spacedBy(if(page==null && tab==2) 2.dp else 6.dp)) {
                 if(page!=null) {
@@ -444,12 +463,13 @@ import java.time.ZoneId
                     Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)); Text("Importando música…") }
                 }
             }
+            }
         }
 
         if(settings) {
             val sync=vm.app.sync
             val status by sync.status.collectAsStateWithLifecycle()
-            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,{ settings=false },::launchFiles,::launchFolder,notice)
+            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,themeId,themeMode,dark,{ settings=false },::launchFiles,::launchFolder,notice)
         }
         if(expanded && current!=null) FullPlayer(vm,current,player,library,effects,motion,{ expanded=false },{ actions=current },
             contextTitle=player.context,upcomingIndices=player.upcoming,
@@ -513,6 +533,8 @@ import java.time.ZoneId
         isTintedPage -> Modifier.background(surfaceColor, CircleShape)
         else -> Modifier
     }
+    val lightThemeBar = !isTintedPage && OpenfyTheme.colors.bg.luminance() >= 0.5f
+    val detailInk = if (lightThemeBar) OpenfyTheme.colors.text else Color.White
     Row(
         Modifier.fillMaxWidth().then(detailBar).statusBarsPadding().then(height)
             .padding(start = if (back == null) Gutter else 12.dp, end = 12.dp),
@@ -524,7 +546,7 @@ import java.time.ZoneId
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         } else {
-            ActionIcon(Icons.Default.ArrowBack, "Volver", tint = Color.White, modifier = backModifier, action = back)
+            ActionIcon(Icons.Default.ArrowBack, "Volver", tint = detailInk, modifier = backModifier, action = back)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showCompactTitle,
@@ -532,7 +554,7 @@ import java.time.ZoneId
                     exit = fadeOut(tween(150))
                 ) {
                     Text(
-                        title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        title, color = detailInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium)
                     )
                 }
@@ -541,7 +563,7 @@ import java.time.ZoneId
         ActionIcon(
             Icons.Default.Settings,
             "Ajustes",
-            tint = if (back == null && !isArtistPage) OpenfyTheme.colors.text else Color.White,
+            tint = if (back == null && !isArtistPage) OpenfyTheme.colors.text else detailInk,
             modifier = avatarModifier,
             action = settings
         )
@@ -560,18 +582,26 @@ import java.time.ZoneId
     modifier: Modifier = Modifier
 ) {
     val colors = OpenfyTheme.colors
+    val themedDock = !isTintedPage && colors != ClassicColors
     val destinations = listOf(
         "Inicio" to Icons.Default.Home,
         "Buscar" to Icons.Default.Search,
         "Biblioteca" to Icons.Default.LibraryMusic,
         "Descargas" to Icons.Default.Download
     )
-    val barBg = if (isTintedPage) glassBg else Color(0xFF1F1F23).copy(alpha = 0.96f)
+    val barBg = when {
+        isTintedPage -> glassBg
+        themedDock -> colors.glass
+        else -> Color(0xFF1F1F23).copy(alpha = 0.96f)
+    }
+    val barBorder = if (themedDock) colors.line else Color.White.copy(alpha = 0.09f)
+    val selectedBg = if (themedDock) colors.overlay.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.11f)
+    val selectedTint = if (themedDock) colors.text else Color.White
     Box(
         modifier
             .shadow(12.dp, CircleShape)
             .background(barBg, CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.09f), CircleShape)
+            .border(1.dp, barBorder, CircleShape)
             .clip(CircleShape)
     ) {
         if (compact) {
@@ -583,7 +613,7 @@ import java.time.ZoneId
             ) {
                 Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
                     val currentIcon = destinations.getOrNull(tab.coerceIn(0, destinations.lastIndex))?.second ?: Icons.Default.Home
-                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = Color.White)
+                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = selectedTint)
                 }
             }
         } else {
@@ -597,13 +627,13 @@ import java.time.ZoneId
             ) {
                 destinations.forEachIndexed { index, (label, icon) ->
                     val selected = tab == index
-                    val tint = if (selected) Color.White else if (isTintedPage) mutedColor else colors.textMuted
+                    val tint = if (selected) selectedTint else if (isTintedPage) mutedColor else colors.textMuted
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .then(if (selected) Modifier.background(Color.White.copy(alpha = 0.11f), CircleShape) else Modifier)
+                            .then(if (selected) Modifier.background(selectedBg, CircleShape) else Modifier)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,

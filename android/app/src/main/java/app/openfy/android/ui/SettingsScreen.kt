@@ -18,13 +18,15 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import app.openfy.android.BuildConfig
 import app.openfy.android.preferences
+import app.openfy.android.themePreferences
 import app.openfy.android.updates.UpdateState
 
 internal val Effects=booleanPreferencesKey("effects")
 internal val Motion=booleanPreferencesKey("motionArt")
 
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
-    effects: Boolean,motion: Boolean,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?) {
+    effects: Boolean,motion: Boolean,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,
+    dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?) {
     val context=LocalContext.current
     var address by rememberSaveable { mutableStateOf(origin) }
     var code by rememberSaveable { mutableStateOf("") }
@@ -34,6 +36,7 @@ internal val Motion=booleanPreferencesKey("motionArt")
     val typography=MaterialTheme.typography
     val colors=OpenfyTheme.colors
     Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        SystemBarAppearance(dark=dark,bg=colors.bg)
         Surface(Modifier.fillMaxSize(),color=colors.bg) {
             Column(Modifier.safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) { ActionIcon(Icons.Default.ArrowBack,"Volver",action=dismiss); Text("Ajustes",style=typography.headlineMedium) }
@@ -52,6 +55,14 @@ internal val Motion=booleanPreferencesKey("motionArt")
                 OutlinedButton(onClick=importFiles) { Text("Importar archivos") }
                 OutlinedButton(onClick=importFolder) { Text("Importar carpeta") }
                 OutlinedButton(onClick={ spotify=true }) { Text("Importar desde Spotify") }
+                SectionTitle("Personalización")
+                ThemePicker(
+                    theme=theme,
+                    mode=themeMode,
+                    dark=dark,
+                    onSelectTheme={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref]=chosen } } },
+                    onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } }
+                )
                 SectionTitle("Apariencia")
                 Row(verticalAlignment=Alignment.CenterVertically) { Text("Movimiento ambiental",Modifier.weight(1f),style=typography.bodyMedium); Switch(effects,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Effects]=it } } }) }
                 Row(verticalAlignment=Alignment.CenterVertically) { Text("Portadas animadas con Wi-Fi",Modifier.weight(1f),style=typography.bodyMedium); Switch(motion,{ vm.run { vm.app.preferences.edit { prefs -> prefs[Motion]=it } } }) }

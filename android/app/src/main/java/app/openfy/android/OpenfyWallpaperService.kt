@@ -32,12 +32,13 @@ import app.openfy.android.data.Song
 import app.openfy.android.playback.PlaybackService
 import app.openfy.android.ui.AMBIENT
 import app.openfy.android.ui.AmbientPhoneMotion
+import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.ArtworkUrls
-import app.openfy.android.ui.ClassicColors
 import app.openfy.android.ui.Effects
 import app.openfy.android.ui.LightTexture
 import app.openfy.android.ui.Motion
 import app.openfy.android.ui.MotionVideo
+import app.openfy.android.ui.PlayerSurface
 import app.openfy.android.ui.ambientFade
 import app.openfy.android.ui.ambientTexture
 import app.openfy.android.ui.isMotionDecodingError
@@ -272,8 +273,8 @@ class OpenfyWallpaperService : WallpaperService() {
 
         /** Fixed neutral colors: changing them per song would re-theme the whole system on every track. */
         override fun onComputeColors(): WallpaperColors {
-            val primary = android.graphics.Color.valueOf(ClassicColors.surface.toArgb())
-            val secondary = android.graphics.Color.valueOf(ClassicColors.bg.toArgb())
+            val primary = android.graphics.Color.valueOf(PlayerSurface.toArgb())
+            val secondary = android.graphics.Color.valueOf(AmbientVeil.toArgb())
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 WallpaperColors(primary, secondary, secondary, WallpaperColors.HINT_SUPPORTS_DARK_THEME)
             } else WallpaperColors(primary, secondary, secondary)

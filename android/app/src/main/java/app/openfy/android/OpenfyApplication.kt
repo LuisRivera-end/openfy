@@ -1,6 +1,8 @@
 package app.openfy.android
 
 import android.app.Application
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
@@ -23,6 +25,10 @@ import okhttp3.OkHttpClient
 import java.io.File
 
 val android.content.Context.preferences by preferencesDataStore("openfy")
+// Theme and mode only, in their own small file: MainActivity reads it before the first frame, and a damaged file
+// falls back to Clásico instead of crashing.
+val android.content.Context.themePreferences by preferencesDataStore("openfy-theme",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() })
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OpenfyApplication : Application() {

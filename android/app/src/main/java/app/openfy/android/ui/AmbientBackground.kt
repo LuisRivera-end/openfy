@@ -41,6 +41,12 @@ import kotlinx.coroutines.isActive
 
 internal const val AmbientFrameIntervalMs = 34L
 internal const val AmbientPhoneMotion = 0.7
+// Fixed artwork/player colors: they stay dark-optimized regardless of the active app theme.
+internal val AmbientVeil = Color(0xff09090b)
+internal val PlayerSurface = Color(0xff151518)
+internal val PlayerText = Color(0xfff4f4f5)
+internal val PlayerMuted = Color(0xffa1a1aa)
+internal val PlayerAccent = Color(0xff1ed760)
 internal val PlayerSecondaryText = Color(0xffd4d4d8)
 internal val PlayerProgressTrack = Color(0xffb4b4be)
 internal val InactiveLyricsColor = Color.White.copy(alpha = 0.5f)
@@ -118,7 +124,7 @@ internal fun AmbientBackground(
             if (previous !== current) AmbientLayers(previous, animation, fadeIn = false)
             AmbientLayers(current, animation, fadeIn = previous !== current)
         }
-        Box(Modifier.fillMaxSize().ambientScrims(animation, playerBands, OpenfyTheme.colors.bg))
+        Box(Modifier.fillMaxSize().ambientScrims(animation, playerBands, AmbientVeil))
     }
 }
 

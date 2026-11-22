@@ -209,7 +209,7 @@ internal fun MobileBigPicture(
         lyricsSong = lyrics.id
     }
 
-    Box(Modifier.fillMaxSize().background(OpenfyTheme.colors.bg)
+    Box(Modifier.fillMaxSize().background(AmbientVeil)
         .semantics { testTag = "mobile-big-picture" }
         .onPreviewKeyEvent { lastKey++; false }
         .pointerInput(Unit) {
@@ -226,10 +226,10 @@ internal fun MobileBigPicture(
         val safe = WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)
         Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                ActionIcon(Icons.Default.FullscreenExit, "Salir de Big Picture", action = exit)
+                ActionIcon(Icons.Default.FullscreenExit, "Salir de Big Picture", tint = PlayerText, action = exit)
                 Row {
-                    ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, "Cola de reproducción", action = queue)
-                    ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", action = actions)
+                    ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, "Cola de reproducción", tint = PlayerText, action = queue)
+                    ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
                 }
             }
             val synced = lines
@@ -280,7 +280,7 @@ internal fun MobileBigPicture(
             val bounds = lerp(transition.from, transition.to, progress.value)
             Cover(transition.song.artwork, with(density) {
                 Modifier.offset(bounds.left.toDp(), bounds.top.toDp()).size(bounds.width.toDp(), bounds.height.toDp())
-            }.clip(RoundedCornerShape(Radii.player)), sizePx = 1024)
+            }.clip(RoundedCornerShape(Radii.player)), sizePx = 1024, background = PlayerSurface)
         }
     }
 }
@@ -301,20 +301,19 @@ private fun PictureProgress(position: Long, duration: Long) {
 
 @Composable
 private fun PictureNextCard(song: Song, countdown: String, idle: Boolean, animate: Boolean, position: (Rect) -> Unit) {
-    val colors = OpenfyTheme.colors
     val cardShape = RoundedCornerShape(12.dp)
     val width by animateDpAsState(if (idle) 220.dp else 194.dp,
         if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card width")
-    Box(Modifier.width(width).height(if (idle) 72.dp else 68.dp).clip(cardShape).background(colors.bg)) {
+    Box(Modifier.width(width).height(if (idle) 72.dp else 68.dp).clip(cardShape).background(AmbientVeil)) {
         AmbientBackground(song.artwork, playing = false, Modifier.matchParentSize(), enabled = false, playerBands = false)
         Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Cover(song.artwork, Modifier.size(if (idle) 48.dp else 42.dp).clip(RoundedCornerShape(6.dp))
-                .onGloballyPositioned { position(it.boundsInRoot()) }, sizePx = 128)
+                .onGloballyPositioned { position(it.boundsInRoot()) }, sizePx = 128, background = PlayerSurface)
             Column(Modifier.weight(1f)) {
                 Text("A continuación", color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 12.sp)
                 Text(song.title, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = colors.text, fontSize = 13.sp, lineHeight = 15.sp,
+                    color = PlayerText, fontSize = 13.sp, lineHeight = 15.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

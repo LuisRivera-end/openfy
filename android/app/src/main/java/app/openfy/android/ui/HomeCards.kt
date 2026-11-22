@@ -101,7 +101,8 @@ internal fun HomeSuggestionsLoading() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Text("Buscando sugerencias…", color = secondaryTextColor, style = MaterialTheme.typography.bodyMedium)
+        val loadingText = if (OpenfyTheme.colors == ClassicColors) secondaryTextColor else OpenfyTheme.colors.textMuted
+        Text("Buscando sugerencias…", color = loadingText, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -131,10 +132,10 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             if (current) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp)
-                        .background(colors.bg, CircleShape),
+                        .background(AmbientVeil, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(8.dp).background(colors.accent, CircleShape))
+                    Box(Modifier.size(8.dp).background(PlayerAccent, CircleShape))
                 }
             }
         }
@@ -143,7 +144,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                 .background(Color(CoverPalette.surface(dominant))).padding(12.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(song.title, color = colors.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            Text(song.title, color = PlayerText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song.artist, color = secondaryTextColor, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

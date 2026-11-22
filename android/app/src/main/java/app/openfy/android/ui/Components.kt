@@ -166,8 +166,11 @@ internal fun formatTrackDuration(durationMs: Long): String {
     val isCurrent=current==song.id
     val rowShape = RoundedCornerShape(Radii.row)
     var focused by remember { mutableStateOf(false) }
+    val isTinted = albumTint != null || artistColors != null
+    val primaryText = if (isTinted) TintedPageText else colors.text
     val accent = when {
         artistColors != null -> Color.White
+        albumTint != null -> TintedPageAccent
         else -> colors.accent
     }
     val secondary = when {
@@ -204,7 +207,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         Column(Modifier.weight(1f).padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(isCurrent) Box(Modifier.size(5.dp).background(accent,CircleShape))
-                Text(song.title,color=if(isCurrent) accent else colors.text,style=MaterialTheme.typography.titleSmall,
+                Text(song.title,color=if(isCurrent) accent else primaryText,style=MaterialTheme.typography.titleSmall,
                     maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -235,7 +238,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         }
         actions?.invoke()
         Box {
-            ActionIcon(Icons.Default.MoreVert,"Opciones de ${song.title}",action=more)
+            ActionIcon(Icons.Default.MoreVert,"Opciones de ${song.title}",tint=primaryText,action=more)
             menu?.invoke()
         }
         if(plays!=null) {
@@ -276,7 +279,7 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
 
 @Composable internal fun FavoritesCover(modifier: Modifier,size: Dp) {
     Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
-        Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=OpenfyTheme.colors.accent)
+        Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=PlayerAccent)
     }
 }
 
@@ -305,13 +308,16 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
 
 @Composable internal fun PillChip(label: String,selected: Boolean,greenSelection: Boolean = false,onClick: ()->Unit) {
     val colors=OpenfyTheme.colors
+    val classic = colors == ClassicColors
     val background=when {
         !selected -> colors.raised
+        !classic -> colors.accent
         greenSelection -> FavoriteArtworkColor
         else -> Color.White
     }
     val foreground=when {
         !selected -> colors.text
+        !classic -> colors.onAccent
         greenSelection -> colors.accent
         else -> Color.Black
     }

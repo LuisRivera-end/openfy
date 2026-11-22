@@ -407,7 +407,8 @@ private class HeroTitleMeasurement {
     Column(Modifier.fillMaxWidth().padding(horizontal=Gutter).padding(top=12.dp,bottom=8.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(title,Modifier.weight(1f).then(titleModifier),color=Color.White,style=collectionTitleStyle(),
+            val titleColor = if(OpenfyTheme.colors.bg.luminance() < 0.5f) Color.White else OpenfyTheme.colors.text
+            Text(title,Modifier.weight(1f).then(titleModifier),color=titleColor,style=collectionTitleStyle(),
                 maxLines=2,overflow=TextOverflow.Ellipsis)
             if(artwork.isNotEmpty()) ArtworkMosaic(artwork,Modifier.size(64.dp).clip(RoundedCornerShape(Radii.card)),64.dp)
         }
@@ -431,16 +432,17 @@ private class HeroTitleMeasurement {
 }
 
 private fun Modifier.collectionBackdrop(tint: Color,heroTopPadding: Dp,bg: Color) = drawWithCache {
-    val startColor=tint.copy(alpha=0.55f).compositeOver(bg)
+    val dark = bg.luminance() < 0.5f
+    val startColor=tint.copy(alpha=if(dark) 0.55f else 0.28f).compositeOver(bg)
     val backdrop=Brush.verticalGradient(
         0f to startColor,
-        0.45f to tint.copy(alpha=0.18f).compositeOver(bg),
+        0.45f to tint.copy(alpha=if(dark) 0.18f else 0.10f).compositeOver(bg),
         1f to bg,
         endY=(heroTopPadding+360.dp).toPx().coerceAtMost(size.height)
     )
     val barHeight=heroTopPadding.toPx().coerceAtMost(size.height)
     val whiteContrast=1.05f/(startColor.luminance()+0.05f)
-    val scrim=if(barHeight>0f && whiteContrast<4.5f) {
+    val scrim=if(dark && barHeight>0f && whiteContrast<4.5f) {
         Brush.verticalGradient(listOf(bg.copy(alpha=0.35f),bg.copy(alpha=0f)),endY=barHeight)
     } else null
     onDrawBehind {
@@ -717,7 +719,7 @@ private fun ArtistBiographySheet(
             onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks) } },
             enabled=tracks.isNotEmpty(),
             modifier=Modifier.size(56.dp).background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
-            colors=IconButtonDefaults.iconButtonColors(contentColor=Color.Black,disabledContentColor=colors.textMuted)
+            colors=IconButtonDefaults.iconButtonColors(contentColor=colors.onAccent,disabledContentColor=colors.textMuted)
         ) { Icon(Icons.Default.PlayArrow,"Reproducir",Modifier.size(32.dp)) }
     }
     pendingDownload?.let { songs ->
@@ -808,7 +810,6 @@ private fun AlbumHeader(
     vm: OpenfyViewModel,
     requestNotifications: () -> Unit
 ) {
-    val colors = OpenfyTheme.colors
     var dialogOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth().padding(top = heroTopPadding)) {
@@ -845,7 +846,7 @@ private fun AlbumHeader(
             Text(
                 title,
                 modifier = titleModifier,
-                color = colors.text,
+                color = TintedPageText,
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontSize = 28.sp,
                     lineHeight = 32.sp,
@@ -857,7 +858,7 @@ private fun AlbumHeader(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     artist,
-                    color = colors.text,
+                    color = TintedPageText,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 16.sp,
                         lineHeight = 22.sp,
@@ -922,7 +923,7 @@ private fun AlbumHeader(
             title = {
                 Text(
                     title,
-                    color = colors.text,
+                    color = TintedPageText,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
             },
@@ -933,7 +934,7 @@ private fun AlbumHeader(
                 ) {
                     Text(
                         description,
-                        color = colors.text,
+                        color = TintedPageText,
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
                     )
                     Text(
@@ -945,10 +946,10 @@ private fun AlbumHeader(
             },
             confirmButton = {
                 TextButton(onClick = { dialogOpen = false }) {
-                    Text("Cerrar", color = colors.accent)
+                    Text("Cerrar", color = TintedPageAccent)
                 }
             },
-            containerColor = colors.surface
+            containerColor = TintedPageSurface
         )
     }
 }
@@ -990,7 +991,6 @@ private fun AlbumActions(
     requestNotifications: () -> Unit,
     albumTint: AlbumTintColors
 ) {
-    val colors = OpenfyTheme.colors
     fun isDownloadable(song: Song) = song.source == "youtube" && !(songMap[song.id]?.offlineReady ?: song.offlineReady)
     val downloadable = remember(tracks, songMap) { tracks.distinctBy { it.id }.filter(::isDownloadable) }
     var pendingDownload by remember { mutableStateOf<List<Song>?>(null) }
@@ -1012,7 +1012,7 @@ private fun AlbumActions(
             enabled = tracks.isNotEmpty(),
             modifier = Modifier
                 .size(56.dp)
-                .background(if (tracks.isEmpty()) colors.raised else colors.accent, CircleShape)
+                .background(if (tracks.isEmpty()) TintedPageRaised else TintedPageAccent, CircleShape)
                 .semantics { contentDescription = "Reproducir" }
         ) {
             Icon(
@@ -1029,7 +1029,7 @@ private fun AlbumActions(
             modifier = Modifier.height(48.dp),
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = albumTint.surfaceColor,
-                contentColor = colors.text
+                contentColor = TintedPageText
             )
         ) {
             Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -1045,7 +1045,7 @@ private fun AlbumActions(
                 },
                 modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
             ) {
-                Icon(Icons.Default.Download, "Descargar", tint = colors.text)
+                Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
             }
         }
     }

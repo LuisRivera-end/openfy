@@ -122,7 +122,7 @@ internal fun ambientVeil(previous: LightTexture, current: LightTexture, mix: Flo
 private val PlayerSurfaceLumaLimit = minOf(
     (PlayerSecondaryText.luminance() + 0.05f) / 4.5f,
     (PlayerProgressTrack.luminance() + 0.05f) / 3f,
-    (ClassicColors.accent.luminance() + 0.05f) / 3f
+    (PlayerAccent.luminance() + 0.05f) / 3f
 ) - 0.052f
 
 private fun supportsPlayerContrast(sample: Color, veil: Color): Boolean {
@@ -134,21 +134,21 @@ private fun supportsPlayerContrast(sample: Color, veil: Color): Boolean {
 
 // Compress only ambient highlights that would exceed the veil's opacity budget.
 private fun limitAmbientHighlight(sample: Color): Int {
-    val maxVeil = ClassicColors.bg.copy(alpha = MaxPlayerScrim)
+    val maxVeil = AmbientVeil.copy(alpha = MaxPlayerScrim)
     if (supportsPlayerContrast(sample, maxVeil)) return sample.toArgb()
     var low = 0f
     var high = 1f
     repeat(9) {
         val middle = (low + high) / 2f
-        val dimmed = ClassicColors.bg.copy(alpha = 1f - middle).compositeOver(sample)
+        val dimmed = AmbientVeil.copy(alpha = 1f - middle).compositeOver(sample)
         if (supportsPlayerContrast(dimmed, maxVeil)) low = middle else high = middle
     }
-    return ClassicColors.bg.copy(alpha = 1f - low).compositeOver(sample).toArgb()
+    return AmbientVeil.copy(alpha = 1f - low).compositeOver(sample).toArgb()
 }
 
 private fun contrastScrim(vararg mipLevels: IntArray): Float {
     fun meetsContrast(alpha: Float): Boolean {
-        val veil = ClassicColors.bg.copy(alpha = alpha)
+        val veil = AmbientVeil.copy(alpha = alpha)
         return mipLevels.all { level -> level.all { supportsPlayerContrast(Color(it), veil) } }
     }
     if (meetsContrast(0f)) return 0f

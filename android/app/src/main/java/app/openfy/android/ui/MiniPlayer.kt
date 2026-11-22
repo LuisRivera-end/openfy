@@ -67,7 +67,7 @@ internal fun MiniPlayer(
     ) {
         Box(Modifier.matchParentSize().background(playerBg))
         Row(Modifier.fillMaxWidth().padding(start = startPadding, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(song.artwork, Modifier.size(size).clip(RoundedCornerShape(Radii.tile)), size)
+            Cover(song.artwork, Modifier.size(size).clip(RoundedCornerShape(Radii.tile)), size, background = PlayerSurface)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White,
                     fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -75,8 +75,8 @@ internal fun MiniPlayer(
                     fontSize = 12.sp, lineHeight = 16.sp)
             }
             ActionIcon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (state.playing) "Pausar" else "Reproducir", action = toggle)
-            ActionIcon(Icons.Default.SkipNext, "Siguiente", action = next)
+                if (state.playing) "Pausar" else "Reproducir", tint = PlayerText, action = toggle)
+            ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = PlayerText, action = next)
         }
         MiniProgress(state.duration, Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)))
     }
