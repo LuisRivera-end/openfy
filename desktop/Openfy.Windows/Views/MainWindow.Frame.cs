@@ -9,6 +9,29 @@ namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
+    // Theme atmosphere (not in Clásico): two soft accent glows behind the whole window, as in the Lila Glass mockups.
+    // Static and hit-test free; hidden while an album or artist colour fills the frame.
+    private Grid? atmosphere;
+
+    private static Grid Atmosphere()
+    {
+        byte strength = ThemeStartup.Resolved == "light" ? (byte)0x30 : (byte)0x26;
+        Border Glow(double x, double y, double radiusX, double radiusY) => new() {
+            Background = new RadialGradientBrush {
+                Center = new(x, y), GradientOrigin = new(x, y), RadiusX = radiusX, RadiusY = radiusY,
+                MappingMode = BrushMappingMode.RelativeToBoundingBox,
+                GradientStops = {
+                    new() { Color = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Accent, strength)).Color, Offset = 0 },
+                    new() { Color = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Accent, 0)).Color, Offset = 1 }
+                }
+            }
+        };
+        var layer = new Grid { IsHitTestVisible = false };
+        layer.Children.Add(Glow(.9, 0, .55, .6));
+        layer.Children.Add(Glow(.25, 1, .5, .5));
+        return layer;
+    }
+
     // The neutral frame (no album or artist on screen) follows the theme palette.
     private static AlbumTint NeutralFrame => new(Ui.P.FrameBackground, Ui.P.FrameSurface, Ui.P.FrameMuted, Ui.P.FrameEdge);
     private static Color NeutralSidebarGlass => ArtistThemes.Color(Ui.P.SidebarGlass);
@@ -19,6 +42,8 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush frameMuted = Ui.Brush(NeutralFrame.Muted);
     private readonly SolidColorBrush frameEdge = Ui.Brush(NeutralFrame.Edge);
     private readonly SolidColorBrush frameWhite = Ui.Brush(Ui.P.TextStrong);
+    // Body text on the frame (sidebar names, brand): the theme text on the neutral frame, light over album/artist colours.
+    private readonly SolidColorBrush frameText = Ui.Brush(Ui.P.Text);
     private readonly SolidColorBrush frameSelection = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C));
     private readonly SolidColorBrush panelMuted = Ui.Brush(PanelMutedColor);
     private readonly AcrylicBrush sidebarGlass = Ui.Glass(Ui.P.SidebarGlass, .60);
@@ -43,6 +68,12 @@ public sealed partial class MainWindow
 
     private Brush PlaybackBackground(GlassBrush glass) => PlaybackGlassEnabled ? glass : playbackFallback;
 
+    // Light themes keep the queue/lyrics panel on their own solid player colour: its text is the dark theme ink, so it
+    // must never take an album or artist tint (nor blur one through).
+    private static bool SolidSidePanel => Ui.Themed && ThemeStartup.Resolved == "light";
+    private readonly SolidColorBrush sidePanelSolid = Ui.Brush(Ui.P.PlayerGlass);
+    private Brush SidePanelBackground() => SolidSidePanel ? sidePanelSolid : PlaybackBackground(sidePanelGlass);
+
     private void ObserveTransparency()
     {
         var dispatcher = DispatcherQueue;
@@ -57,7 +88,7 @@ public sealed partial class MainWindow
     private void UpdatePlaybackTransparency()
     {
         playerPill.Background = PlaybackBackground(playerGlass);
-        sidePanel.Background = PlaybackBackground(sidePanelGlass);
+        sidePanel.Background = SidePanelBackground();
         ApplyTopBarStyle();
     }
 
@@ -74,6 +105,8 @@ public sealed partial class MainWindow
             tint = new(theme.Base, theme.Surface, ArtistSecondaryText, theme.Deep);
         }
         bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+        // Album and artist colours replace the theme atmosphere.
+        if (atmosphere != null) atmosphere.Opacity = tinted ? 0 : 1;
         if (frameTintTarget == (tint, tinted))
         {
             if (!PageEffects && frameTintAnimating) EndFrameTint();
@@ -82,6 +115,7 @@ public sealed partial class MainWindow
         frameTintTarget = (tint, tinted);
         // Over an album or artist colour the frame text stays white; on the neutral frame it follows the theme.
         frameWhite.Color = tinted ? Microsoft.UI.Colors.White : Ui.Brush(Ui.P.TextStrong).Color;
+        frameText.Color = Ui.Brush(tinted ? ThemePalette.Classic.Text : Ui.P.Text).Color;
 
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);

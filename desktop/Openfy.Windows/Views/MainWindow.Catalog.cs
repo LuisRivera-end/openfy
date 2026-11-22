@@ -248,6 +248,7 @@ public sealed partial class MainWindow
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         var heading = Ui.Text(title, 44, true);
         heading.Tag = "display";
+        heading.Foreground = albumPrimary; // the album page stays dark in every theme
         heading.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
         heading.CharacterSpacing = -30;
         copy.Children.Add(heading);

@@ -57,6 +57,7 @@ public sealed partial class MainWindow
         var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
         playerGlass = new(compositor, 30, .64f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         sidePanelGlass = new(compositor, 40, .58f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
+        if (Ui.Themed) root.Children.Add(atmosphere = Atmosphere());
         var body = new Grid();
         body.ColumnDefinitions.Add(new() { Width = new(244) }); body.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         root.Children.Add(body);
@@ -136,9 +137,10 @@ public sealed partial class MainWindow
         BuildSearchSurface(main);
         ObserveSearchScroll(searchSongRows, "song");
         sidePanel = new Border { Child = side, BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Right, Width = 340, Margin = new(0, 0, 0, PlayerInset), Visibility = Visibility.Collapsed };
-        var panelHairline = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
+        // Themes draw glass edges with their own border token so panels separate from light pages.
+        var panelHairline = Ui.Brush(Ui.Themed ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
         Appearance.SetStyle(sidePanel, () => {
-            sidePanel.Background = PlaybackBackground(sidePanelGlass);
+            sidePanel.Background = SidePanelBackground();
             sidePanel.CornerRadius = new(20);
             sidePanel.BorderBrush = panelHairline;
         });
@@ -230,8 +232,8 @@ public sealed partial class MainWindow
     private Border Navigation()
     {
         var grid = new Grid(); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        var logo = Ui.Image(34); Ui.Cover(logo, Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.png"));
-        var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[2]).Foreground = Ui.Brush("#1ED760"); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
+        var logo = Ui.Image(34); Ui.Cover(logo, Path.Combine(AppContext.BaseDirectory, "Assets", !Ui.Themed ? "Openfy.png" : ThemeStartup.Resolved == "light" ? "Openfy-lilac-light.png" : "Openfy-lilac.png"));
+        var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[1]).Foreground = frameText; ((TextBlock)brand.Children[2]).Foreground = Ui.Brush(Ui.P.Accent); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
         var nav = new StackPanel { Spacing = 3, Padding = new(12, 0, 12, 22) };
         void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; }
         Add("home", "home", "Inicio", () => NavigateLocal("home")); Add("library", "library", "Tu biblioteca", () => NavigateLocal("library")); Add("downloads", "download", "Descargas", () => NavigateLocal("downloads")); Add("most-played", "headphones", "Más reproducidas", () => _ = model.RunAsync(model.ShowMostPlayedAsync));
@@ -289,7 +291,7 @@ public sealed partial class MainWindow
     private Button CollectionButton(string title, string subtitle, string icon, Action action, bool favorite = false)
     {
         var artwork = favorite ? CatalogArtworkView(null, 44, favorite: true) : new Border { Width = 44, Height = 44, CornerRadius = new(5), Background = Ui.Brush(Ui.P.Tile), Child = Ui.Icon(icon, 23) };
-        var copy = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center }; var name = Ui.Text(title, 13, true); name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(name); var meta = Ui.Muted(subtitle, 11); meta.Foreground = frameMuted; copy.Children.Add(meta);
+        var copy = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center }; var name = Ui.Text(title, 13, true); name.Foreground = frameText; name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(name); var meta = Ui.Muted(subtitle, 11); meta.Foreground = frameMuted; copy.Children.Add(meta);
         var row = new Grid { ColumnSpacing = 12 }; row.ColumnDefinitions.Add(new() { Width = new(44) }); row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.Children.Add(artwork); Grid.SetColumn(copy, 1); row.Children.Add(copy);
         var button = Ui.Button(title, action); button.Content = row; button.Padding = new(10); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         RegisterNavigationStates(button);

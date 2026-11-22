@@ -50,5 +50,14 @@ public static class ThemeResources
         Set("FocusVisualPrimaryBrush", palette.Focus);
         Set("FocusVisualSecondaryBrush", palette.Bg);
         resources["SystemAccentColor"] = Ui.Brush(palette.Accent).Color;
+        if (add) return;
+        // Switches otherwise take the Windows accent colour; themes give them their own accent and on-accent knob.
+        // (Apply only runs for themes other than Clásico, so Clásico keeps the WinUI defaults.)
+        foreach (var (state, color) in new[] { ("", palette.Accent), ("PointerOver", palette.AccentHover), ("Pressed", palette.AccentPressed) })
+        {
+            resources["ToggleSwitchFillOn" + state] = Ui.Brush(color);
+            resources["ToggleSwitchStrokeOn" + state] = Ui.Brush(color);
+            resources["ToggleSwitchKnobFillOn" + state] = Ui.Brush(palette.OnAccent);
+        }
     }
 }

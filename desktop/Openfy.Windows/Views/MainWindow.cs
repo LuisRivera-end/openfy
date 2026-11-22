@@ -38,7 +38,7 @@ public sealed partial class MainWindow : Window
         if (navButtons.TryGetValue("favorites", out var favorites) && favorites.Content is Grid grid && grid.Children.OfType<StackPanel>().FirstOrDefault() is { } copy && copy.Children.Count > 1 && copy.Children[1] is TextBlock count) count.Text = (model.Library.Tracks.Count(track => track.Favorite) + model.Library.SavedSongs.Count(song => song.Favorite)) + " canciones";
         if (model.Library.Playlists.Count == 0)
         {
-            var empty = new StackPanel { Spacing = 7, Margin = new(10, 24, 10, 0) }; empty.Children.Add(Ui.Text("Un lugar para cada momento.", 12, true)); var hint = Ui.Muted("Crea tu primera playlist.", 12); hint.Foreground = frameMuted; empty.Children.Add(hint); var create = Ui.AsyncButton("Crear playlist", model, CreatePlaylistAsync); create.FontSize = 11; create.MinHeight = 36; create.Margin = new(0, 9, 0, 0); create.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(create); playlists.Children.Add(empty);
+            var empty = new StackPanel { Spacing = 7, Margin = new(10, 24, 10, 0) }; var heading = Ui.Text("Un lugar para cada momento.", 12, true); heading.Foreground = frameText; empty.Children.Add(heading); var hint = Ui.Muted("Crea tu primera playlist.", 12); hint.Foreground = frameMuted; empty.Children.Add(hint); var create = Ui.AsyncButton("Crear playlist", model, CreatePlaylistAsync); create.FontSize = 11; if (Ui.Themed) create.Foreground = frameText; create.MinHeight = 36; create.Margin = new(0, 9, 0, 0); create.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(create); playlists.Children.Add(empty);
         }
         foreach (var playlist in model.Library.Playlists)
         {

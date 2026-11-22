@@ -31,7 +31,7 @@ public sealed partial class MainWindow
         void CheckPlaybackBrushes(bool glass)
         {
             Require(glass
-                ? playerPill.Background is GlassBrush && sidePanel.Background is GlassBrush
+                ? playerPill.Background is GlassBrush && (SolidSidePanel ? sidePanel.Background is SolidColorBrush : sidePanel.Background is GlassBrush)
                 : playerPill.Background is SolidColorBrush && sidePanel.Background is SolidColorBrush,
                 "El fondo del reproductor o del panel no coincide con la opción de transparencia.");
         }

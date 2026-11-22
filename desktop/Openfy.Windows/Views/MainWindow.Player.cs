@@ -27,7 +27,7 @@ public sealed partial class MainWindow
             Margin = new(PlayerMargin, 0, PlayerMargin, PlayerMargin),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom
         };
-        var hairline = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
+        var hairline = Ui.Brush(Ui.Themed ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
         Appearance.SetStyle(bar, () => {
             bar.Background = PlaybackBackground(playerGlass);
             bar.BorderBrush = hairline;
@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         var now = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
         now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         now.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        var picture = new Grid { Background = Ui.Gradient("#28483E", "#151B23") };
+        var picture = new Grid { Background = Ui.Themed ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile) : Ui.Gradient("#28483E", "#151B23") };
         var fallback = Ui.Icon("music", 20); Ui.Tint(fallback, frameMuted); picture.Children.Add(fallback); picture.Children.Add(cover);
         var artwork = new Border { Child = picture, IsHitTestVisible = false };
         now.Children.Add(artwork);
@@ -80,7 +80,9 @@ public sealed partial class MainWindow
         var play = Control("play", "Reproducir", () => _ = model.RunAsync(model.ToggleAsync), 26);
         var playStates = StateBrushes.Register(play, "ButtonBackgroundDisabled");
         var emptyPlayBackground = Ui.Brush(Ui.P.Text);
-        var emptyPlayInk = Ui.Brush(Ui.P.OnAccent);
+        var emptyPlayInk = Ui.Brush(Ui.Themed ? Ui.P.TextMuted : Ui.P.OnAccent);
+        // The empty player's play button is disabled; themes give its disabled state their own quiet colours.
+        if (Ui.Themed) play.Resources["ButtonForegroundDisabled"] = Ui.Brush(Ui.P.TextMuted);
         var next = Control("next", "Canción siguiente", Next, 21);
         var repeat = Control("repeat", "Repetición desactivada", model.CycleRepeat, 17);
         foreach (var control in new[] { shuffle, previous, play, next, repeat }) transport.Children.Add(control);
@@ -147,6 +149,7 @@ public sealed partial class MainWindow
             play.CornerRadius = new(play.Width / 2);
             play.Background = hasPlayback ? transparent : emptyPlayBackground;
             if (hasPlayback) playStates.Set(transparent.Color, "ButtonBackgroundDisabled");
+            else if (Ui.Themed) playStates.Set(Ui.Brush(Ui.P.Raised).Color, "ButtonBackgroundDisabled");
 
             shuffle.Visibility = repeat.Visibility = hasPlayback && !narrow ? Visibility.Visible : Visibility.Collapsed;
             previous.Visibility = next.Visibility = hasPlayback && showAdjacent ? Visibility.Visible : Visibility.Collapsed;
@@ -261,8 +264,9 @@ public sealed partial class MainWindow
         Ui.OnRelease(seek, () => seek.UnregisterPropertyChangedCallback(Slider.MaximumProperty, maximum));
         UpdateTimes();
 
-        var fill = Ui.Brush(Ui.P.Text);
-        global::Windows.UI.Color fillRest = fill.Color, fillLit = Ui.Brush(Ui.P.TextStrong).Color;
+        // Clásico draws the timeline in its text colour; other themes use the accent (Lila Glass mockups).
+        var fill = Ui.Brush(Ui.Themed ? Ui.P.Accent : Ui.P.Text);
+        global::Windows.UI.Color fillRest = fill.Color, fillLit = Ui.Brush(Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong).Color;
         var thickness = new ScaleTransform { ScaleY = .5 };
         seek.Loaded += (_, _) => {
             if (Ui.Find<Grid>(seek)?.Children.FirstOrDefault() is not Grid horizontal) return;
@@ -367,9 +371,11 @@ internal static class PlayerControls
         slider.Resources["SliderThumbThemeWidth"] = 10d;
         slider.Resources["SliderThumbThemeHeight"] = 10d;
         slider.Resources["SliderTrackFill"] = Ui.Brush(ThemePalette.WithAlpha(p.Overlay, 0x30));
-        slider.Resources["SliderTrackValueFill"] = Ui.Brush(p.Text);
-        slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(p.Accent);
-        slider.Resources["SliderThumbBackground"] = Ui.Brush(p.Text);
+        // Clásico fills with its text colour and shows the accent on hover; other themes fill with the accent.
+        bool themed = p != ThemePalette.Classic;
+        slider.Resources["SliderTrackValueFill"] = Ui.Brush(themed ? p.Accent : p.Text);
+        slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(themed ? p.AccentHover : p.Accent);
+        slider.Resources["SliderThumbBackground"] = Ui.Brush(themed ? p.Accent : p.Text);
     }
 
     /// <summary>

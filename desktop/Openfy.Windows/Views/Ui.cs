@@ -16,6 +16,8 @@ public static partial class Ui
 {
     /// <summary>The active theme palette; every theme colour in the views reads from here.</summary>
     public static ThemePalette P => ThemePalette.Current;
+    /// <summary>A theme other than Clásico is active: its own layer (glass borders, atmosphere, accent timeline) applies.</summary>
+    public static bool Themed => P != ThemePalette.Classic;
     public static SolidColorBrush Brush(byte r, byte g, byte b) => new(global::Windows.UI.Color.FromArgb(255, r, g, b));
     public static SolidColorBrush Brush(string hex)
     {
