@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-11-22",
+      "summary": "Colorful Openfy: elige el aspecto de Openfy en Ajustes → Personalización.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización tiene temas. Clásico es el aspecto de siempre y sigue siendo el predeterminado; Lila Glass es un tema de cristal lila en modo claro y oscuro, en Windows, la web, el iPhone y Android." },
+        { "type": "new", "text": "Elige el modo Claro, Oscuro o Sistema, que sigue al de tu dispositivo. El tema se guarda en cada dispositivo y se restaura al abrir Openfy, sin destellos. En Windows se aplica al reiniciar Openfy, con el botón «Reiniciar ahora»." },
+        { "type": "new", "text": "En Android, Lila Material 3 trae el estilo de Android con barra de navegación, interruptores y botones de Material 3. Con «Colores del sistema» (Android 12 o posterior) usa los colores de tu fondo de pantalla." },
+        { "type": "improved", "text": "Las páginas de álbum y artista, el reproductor ampliado y Big Picture conservan sus colores en todos los temas, y «Efectos de transparencia» sigue funcionando con Lila Glass." }
+      ]
+    },
+    {
       "version": "0.6.4",
       "date": "2026-11-21",
       "summary": "Openfy puede iniciarse con Windows y esperar en la bandeja, como Spotify o Discord.",

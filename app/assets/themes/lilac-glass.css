@@ -753,10 +753,11 @@
     background: var(--accent);
   }
 
-  /* Keep the phone detail bar readable on dark tinted album pages in light mode. */
+  /* Keep the phone detail bar readable on dark tinted album pages in light mode: the page keeps its fixed light
+     text (main.css .album-page), since --on-accent is dark inside tinted pages. */
   :root[data-theme="lilac-glass"][data-mode="light"] .album-page .detail-back,
   :root[data-theme="lilac-glass"][data-mode="light"] .album-page .detail-bar-title {
-    color: var(--on-accent);
+    color: #f4f4f5;
   }
 
   :root[data-theme="lilac-glass"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {

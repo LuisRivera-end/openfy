@@ -1,5 +1,7 @@
 # Apariencia única de Openfy
 
+> Desde la 0.7.0 la apariencia admite temas por dispositivo (Clásico, Lila Glass y, en Android, Lila Material 3). Ver [Temas](themes.md). Lo que sigue describe la retirada de «Nuevo diseño», que sigue vigente: Clásico es esa apariencia única.
+
 Windows y web/PWA utilizan la apariencia que antes se activaba mediante «Nuevo diseño». El selector, su estado y las ramas de presentación anterior se han retirado. El movimiento ambiental mantiene su preferencia independiente.
 
 ## Presentación
@@ -12,7 +14,7 @@ En Windows, `Appearance.Attach` y `Appearance.Apply` aplican siempre la presenta
 
 - La web elimina únicamente `openfy-new-design`, con manejo de errores de almacenamiento. `openfy-motion`, los filtros, IndexedDB y las cachés se conservan.
 - Windows acepta los archivos de ajustes existentes ignorando el campo retirado. El siguiente guardado omite ese campo y conserva efectos, ventanas, posiciones, filtros y bloqueo del widget.
-- Ambas aplicaciones aceptan sesiones antiguas e ignoran `preferences.newDesign`. Las exportaciones mantienen el sobre de versión 1 y los formatos de reproducción existentes; `preferences` contiene únicamente `effects`.
+- Ambas aplicaciones aceptan sesiones antiguas e ignoran `preferences.newDesign`. Las exportaciones mantienen el sobre de versión 1 y los formatos de reproducción existentes; `preferences` contiene `effects` y, desde la 0.7.0, `theme` y `themeMode`. Una sesión sin esos campos conserva el tema del dispositivo.
 - Las migraciones de colas antiguas y de almacenamiento siguen disponibles. La retirada afecta a la presentación, sin migrar la biblioteca ni borrar descargas.
 
 ## Comprobación

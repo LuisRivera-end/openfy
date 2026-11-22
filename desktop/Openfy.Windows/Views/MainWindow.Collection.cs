@@ -42,7 +42,15 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(mix, "Reproducir esta colección en aleatorio");
         if (AlbumSurfacePage)
         {
-            play.Foreground = Ui.Brush("#09090B");
+            // Tinted album pages stay dark, so light themes take their dark accent family there, as the web does.
+            var dark = Ui.Themed && ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
+            if (dark is not null)
+            {
+                play.Background = Ui.Brush(dark.Accent);
+                play.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(dark.AccentHover);
+                play.Resources["ButtonBackgroundPressed"] = Ui.Brush(dark.AccentPressed);
+            }
+            play.Foreground = Ui.Brush(dark?.OnAccent ?? "#09090B");
             play.Resources["ButtonForegroundPointerOver"] = play.Foreground;
             play.Resources["ButtonForegroundPressed"] = play.Foreground;
             StyleAlbumButton(mix);

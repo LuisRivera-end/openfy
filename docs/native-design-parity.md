@@ -101,3 +101,7 @@ El lavado del artista sigue al desplazamiento y acaba en el fondo de la aplicaci
 ## Páginas de álbum (20 de noviembre de 2026)
 
 El tinte de álbum usa OKLab con luminosidad máxima de 0,30 y cromaticidad máxima de 0,125. El texto secundario se aclara hasta alcanzar un contraste mínimo de 4,5:1 con la superficie. `AlbumTint` comparte el contrato `tests/fixtures/album-tint-contract.json` con la web. El fondo, la superficie, el texto secundario y el borde se propagan por el marco con una transición sRGB de 240 ms. Con movimiento reducido el cambio es inmediato. La portada mide 224 DIP (168 entre 560 y 719), la descripción de tres líneas se amplía con «Más» y `LoopingVideo` muestra el vídeo en la portada. [Diseño de páginas de álbum](superpowers/specs/2026-11-19-album-pages-design.md)
+
+## Temas (22 de noviembre de 2026)
+
+La web sigue siendo la referencia visual también con temas: Lila Glass en Windows reproduce la capa `app/assets/themes/lilac-glass.css` con pinceles de la paleta (`ThemePalette`, `ThemeResources`, `GlassBrush`). Clásico no cambia: las capturas `--visual-check` de cada fase coinciden con las anteriores fuera del ruido conocido (orden de la cola y borde de ventana). Diferencia aceptada: en Lila claro, las páginas de álbum y artista tiñen todo el marco de Windows, mientras la web mantiene el marco lila. Ver [Temas](themes.md).
