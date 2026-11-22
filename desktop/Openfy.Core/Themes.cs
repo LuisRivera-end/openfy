@@ -1,0 +1,62 @@
+using System.Reflection;
+using System.Text.Json;
+
+namespace Openfy.Core;
+
+/// <summary>
+/// Native twin of shared/utils/themes.ts: reads the embedded shared/themes/*.json, applies the Windows
+/// overrides and builds <see cref="ThemePalette"/> values. Unknown themes or modes fall back to Clásico.
+/// </summary>
+public static class Themes
+{
+    public const string ClassicId = "classic";
+    public const string SystemMode = "system";
+
+    private sealed record Definition(string Id, string Name, string Philosophy, string[] Modes,
+        Dictionary<string, Dictionary<string, string>> Tokens,
+        Dictionary<string, Dictionary<string, Dictionary<string, string>>>? Platforms);
+
+    private static readonly Lazy<IReadOnlyList<Definition>> definitions = new(Load);
+
+    private static IReadOnlyList<Definition> Load()
+    {
+        var assembly = typeof(Themes).Assembly;
+        return assembly.GetManifestResourceNames().Where(name => name.StartsWith("Openfy.Themes.", StringComparison.Ordinal)).Order()
+            .Select(name => { using var stream = assembly.GetManifestResourceStream(name)!; return JsonSerializer.Deserialize<Definition>(stream, Contracts.Json)!; })
+            .ToArray();
+    }
+
+    public static IReadOnlyList<string> Ids => definitions.Value.Select(theme => theme.Id).ToArray();
+    public static bool IsKnown(string? id) => definitions.Value.Any(theme => theme.Id == id);
+    public static string Name(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Name ?? id;
+    public static string Philosophy(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Philosophy ?? "";
+    public static IReadOnlyList<string> Modes(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Modes ?? ["dark"];
+
+    /// <summary>A single-mode theme always uses it; "system" follows the operating system.</summary>
+    public static string ResolveMode(string theme, string mode, bool systemDark)
+    {
+        var modes = Modes(IsKnown(theme) ? theme : ClassicId);
+        if (modes.Count == 1) return modes[0];
+        string wanted = mode is "light" or "dark" ? mode : systemDark ? "dark" : "light";
+        return modes.Contains(wanted) ? wanted : modes[0];
+    }
+
+    /// <summary>The palette to use; Clásico is the compiled <see cref="ThemePalette.Classic"/>, pinned to its JSON by tests.</summary>
+    public static ThemePalette Get(string id, string resolvedMode) =>
+        id != ClassicId && IsKnown(id) ? FromJson(id, resolvedMode) : ThemePalette.Classic;
+
+    public static ThemePalette FromJson(string id, string resolvedMode)
+    {
+        var theme = definitions.Value.First(theme => theme.Id == id);
+        string mode = theme.Tokens.ContainsKey(resolvedMode) ? resolvedMode : theme.Modes[0];
+        var values = new Dictionary<string, string>(theme.Tokens[mode], StringComparer.OrdinalIgnoreCase);
+        if (theme.Platforms?.GetValueOrDefault("windows")?.GetValueOrDefault(mode) is { } overrides)
+            foreach (var (key, value) in overrides) values[key] = value;
+        var constructor = typeof(ThemePalette).GetConstructors().Single(c => c.GetParameters().Length > 1);
+        object?[] arguments = constructor.GetParameters()
+            .Select(parameter => (object?)(values.TryGetValue(parameter.Name!, out var value) ? value
+                : throw new InvalidDataException($"El tema {id} ({mode}) no define {parameter.Name}.")))
+            .ToArray();
+        return (ThemePalette)constructor.Invoke(arguments);
+    }
+}

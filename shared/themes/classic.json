@@ -1,0 +1,26 @@
+{
+  "id": "classic",
+  "name": "Clásico",
+  "philosophy": "Minimalista",
+  "modes": ["dark"],
+  "tokens": {
+    "dark": {
+      "bg": "#09090B", "surface": "#151518", "surfaceAlt": "#18181B", "raised": "#202024", "raisedAlt": "#1C1C1F",
+      "text": "#F4F4F5", "textStrong": "#FFFFFF", "textMuted": "#A1A1AA", "textSubtle": "#9999A2",
+      "textSoft": "#E4E4E7", "textBody": "#DCDCE2", "textSecondary": "#B5B5BF", "textMeta": "#8F8F99", "textFaint": "#757581",
+      "accent": "#1ED760", "accentHover": "#4AE37F", "accentPressed": "#19BD54", "accentSoft": "#5BDA87",
+      "onAccent": "#07160B", "onAccentAlt": "#061C0E", "onText": "#111111", "focus": "#6DED9A", "focusSoft": "#8AE9AA",
+      "line": "#FFFFFF12", "overlay": "#FFFFFF", "scrim": "#000000",
+      "glass": "#202024D9", "glassSolid": "#202024", "glassBorder": "#FFFFFF12", "glassShadow": "none",
+      "frameBackground": "#101012", "frameSurface": "#202024", "frameMuted": "#A1A1AA", "frameEdge": "#FFFFFF0B",
+      "sidebarGlass": "#151517", "playerGlass": "#18181C", "panelMuted": "#C9C9D2",
+      "chipSelected": "#E9E9EA", "onChipSelected": "#131315", "tile": "#26262B", "artworkFallback": "#25252A",
+      "skeleton": "#29292F", "dragSurface": "#2C2C33", "statusOffline": "#777777",
+      "avatarFill": "#383442", "avatarInk": "#D5CCE9", "danger": "#D84050"
+    }
+  },
+  "platforms": {
+    "web": { "dark": { "textSubtle": "#8F8F99", "frameBackground": "#1C1C1F" } },
+    "windows": { "dark": { "onText": "#07160B", "danger": "#FFA3A3" } }
+  }
+}

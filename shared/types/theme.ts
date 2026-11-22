@@ -1,0 +1,27 @@
+export type ThemeId = 'classic' | 'lilac-glass'
+export type ThemeMode = 'system' | 'light' | 'dark'
+export type ResolvedMode = 'light' | 'dark'
+
+/** Semantic color tokens shared by web, Windows and Android (camelCase; the web uses kebab-case custom properties). */
+export const THEME_TOKENS = [
+  'bg', 'surface', 'surfaceAlt', 'raised', 'raisedAlt',
+  'text', 'textStrong', 'textMuted', 'textSubtle', 'textSoft', 'textBody', 'textSecondary', 'textMeta', 'textFaint',
+  'accent', 'accentHover', 'accentPressed', 'accentSoft', 'onAccent', 'onAccentAlt', 'onText', 'focus', 'focusSoft',
+  'line', 'overlay', 'scrim', 'glass', 'glassSolid', 'glassBorder', 'glassShadow',
+  'frameBackground', 'frameSurface', 'frameMuted', 'frameEdge', 'sidebarGlass', 'playerGlass', 'panelMuted',
+  'chipSelected', 'onChipSelected', 'tile', 'artworkFallback', 'skeleton', 'dragSurface', 'statusOffline',
+  'avatarFill', 'avatarInk', 'danger',
+] as const
+export type ThemeToken = typeof THEME_TOKENS[number]
+export type ThemeTokens = Record<ThemeToken, string>
+export type ThemePlatform = 'web' | 'windows' | 'android'
+
+export interface ThemeDefinition {
+  id: ThemeId
+  name: string
+  philosophy: string
+  modes: ResolvedMode[]
+  seed?: string
+  tokens: Partial<Record<ResolvedMode, ThemeTokens>>
+  platforms?: Partial<Record<ThemePlatform, Partial<Record<ResolvedMode, Partial<ThemeTokens>>>>>
+}
