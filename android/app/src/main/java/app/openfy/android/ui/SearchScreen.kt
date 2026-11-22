@@ -34,7 +34,7 @@ import kotlinx.serialization.json.*
 internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,tracks: List<Song>,songMap: Map<String,Song>,
     currentId: String?,onSongActions: (Song)->Unit) {
     stickyHeader(key="search:controls") {
-        Column(Modifier.fillMaxWidth().background(Ink).padding(horizontal=Gutter).padding(top=4.dp)) {
+        Column(Modifier.fillMaxWidth().background(OpenfyTheme.colors.bg).padding(horizontal=Gutter).padding(top=4.dp)) {
             SearchPill(search.query,{ vm.query(it) },"¿Qué quieres escuchar?",Modifier.fillMaxWidth(),
                 height=52.dp,clearLabel="Borrar búsqueda")
             Row(
@@ -52,7 +52,7 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
             Text(
                 if(search.query.isBlank()) "Escribe el nombre de una canción, artista o álbum."
                 else "Escribe al menos dos caracteres.",
-                Modifier.padding(top=16.dp),color=Muted,style=MaterialTheme.typography.bodyMedium
+                Modifier.padding(top=16.dp),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium
             )
         }
         return
@@ -141,6 +141,7 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
 
 @Composable
 private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
+    val colors=OpenfyTheme.colors
     val shape=if(kind=="artist") CircleShape else RoundedCornerShape(Radii.card)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap=16.dp
@@ -154,7 +155,7 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                     verticalArrangement=Arrangement.spacedBy(8.dp)
                 ) {
                     Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=Raised)
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=colors.raised)
                     Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                 }
             }

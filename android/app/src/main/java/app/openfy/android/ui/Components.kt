@@ -69,7 +69,7 @@ internal fun <T> LazyListScope.gutterItems(values: List<T>,key: (T)->Any,content
 @Composable internal fun Stat(value: String,label: String) {
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
         Text(value,style=MaterialTheme.typography.headlineMedium.copy(fontSize=28.sp,fontWeight=FontWeight.Bold))
-        Text(label,color=Muted,style=MaterialTheme.typography.bodySmall)
+        Text(label,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodySmall)
     }
 }
 @Composable internal fun Periods(current: String,select: (String)->Unit) {
@@ -82,40 +82,41 @@ internal fun <T> LazyListScope.gutterItems(values: List<T>,key: (T)->Any,content
 @Composable internal fun Empty(title: String,body: String) {
     Column(Modifier.padding(vertical=SectionGap),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text(title,style=MaterialTheme.typography.titleLarge)
-        Text(body,color=Muted,style=MaterialTheme.typography.bodyMedium)
+        Text(body,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
     }
 }
 @Composable internal fun Retry(message: String,retry: ()->Unit) {
-    Column { Text(message,color=Muted,style=MaterialTheme.typography.bodyMedium); TextButton(onClick=retry) { Text("Reintentar") } }
+    Column { Text(message,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium); TextButton(onClick=retry) { Text("Reintentar") } }
 }
 internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     repeat(7) { index ->
         gutterItem("$keyPrefix:$index") {
+            val colors=OpenfyTheme.colors
             Row(
                 Modifier.fillMaxWidth().heightIn(min=64.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),
                 verticalAlignment=Alignment.CenterVertically
             ) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(Radii.row)).background(Raised))
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(Radii.row)).background(colors.raised))
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.width(148.dp).height(14.dp).background(Raised,CircleShape))
-                    Box(Modifier.width(88.dp).height(10.dp).background(Raised,CircleShape))
+                    Box(Modifier.width(148.dp).height(14.dp).background(colors.raised,CircleShape))
+                    Box(Modifier.width(88.dp).height(10.dp).background(colors.raised,CircleShape))
                 }
             }
         }
     }
 }
 
-@Composable internal fun Cover(source: String?,modifier: Modifier,size: Dp,background: Color = Surface) {
+@Composable internal fun Cover(source: String?,modifier: Modifier,size: Dp,background: Color = OpenfyTheme.colors.surface) {
     Cover(source,modifier,with(LocalDensity.current) { size.roundToPx() },background)
 }
 
-@Composable internal fun Cover(source: String?,modifier: Modifier,sizePx: Int,background: Color = Surface) {
+@Composable internal fun Cover(source: String?,modifier: Modifier,sizePx: Int,background: Color = OpenfyTheme.colors.surface) {
     val url=remember(source,sizePx) { ArtworkUrls.sized(source,sizePx) }
     var fallback by remember(source,url) { mutableStateOf<String?>(null) }
     val request=fallback ?: url
     Box(modifier.background(background),contentAlignment=Alignment.Center) {
-        Icon(Icons.Default.MusicNote,null,Modifier.size(28.dp),tint=Muted)
+        Icon(Icons.Default.MusicNote,null,Modifier.size(28.dp),tint=OpenfyTheme.colors.textMuted)
         if(request!=null) AsyncImage(model=if(request.startsWith("https:")) request else File(request),
             contentDescription=null,modifier=Modifier.matchParentSize(),contentScale=ContentScale.Crop,onError={
                 if(request==url && fallback==null) fallback=ArtworkUrls.fallback(request)?.takeUnless { it==request }
@@ -123,7 +124,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     }
 }
 
-@Composable internal fun ActionIcon(icon: ImageVector,label: String,tint: Color = TextColor,modifier: Modifier = Modifier,action: ()->Unit) {
+@Composable internal fun ActionIcon(icon: ImageVector,label: String,tint: Color = OpenfyTheme.colors.text,modifier: Modifier = Modifier,action: ()->Unit) {
     IconButton(onClick=action,modifier=modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)) { Icon(icon,label,tint=tint) }
 }
 @Composable internal fun Confirm(title: String,body: String,dismiss: ()->Unit,confirm: ()->Unit) {
@@ -134,7 +135,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
 private val PlayCountEndPadding=4.dp
 
 @Composable internal fun PlayCountHeading() {
-    Text("Reprod.",Modifier.padding(end=PlayCountEndPadding),color=Muted,style=MaterialTheme.typography.labelSmall)
+    Text("Reprod.",Modifier.padding(end=PlayCountEndPadding),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.labelSmall)
 }
 
 internal fun formatTrackDuration(durationMs: Long): String {
@@ -161,17 +162,18 @@ internal fun formatTrackDuration(durationMs: Long): String {
     albumTint: AlbumTintColors? = null,
     albumArtist: String? = null
 ) {
+    val colors=OpenfyTheme.colors
     val isCurrent=current==song.id
     val rowShape = RoundedCornerShape(Radii.row)
     var focused by remember { mutableStateOf(false) }
     val accent = when {
         artistColors != null -> Color.White
-        else -> Green
+        else -> colors.accent
     }
     val secondary = when {
         albumTint != null -> albumTint.mutedColor
         artistColors != null -> ArtistSecondaryText
-        else -> Muted
+        else -> colors.textMuted
     }
     val rowModifier = when {
         albumTint != null -> Modifier
@@ -193,7 +195,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
     ) {
         if(trackNumber==null) {
             Cover(song.artwork,Modifier.size(artworkSize).clip(RoundedCornerShape(Radii.row)),artworkSize,
-                artistColors?.surface ?: Surface)
+                artistColors?.surface ?: colors.surface)
         } else {
             Text("$trackNumber",Modifier.width(24.dp),color=secondary,style=MaterialTheme.typography.bodySmall,
                 textAlign=TextAlign.Center,maxLines=1)
@@ -202,7 +204,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         Column(Modifier.weight(1f).padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(isCurrent) Box(Modifier.size(5.dp).background(accent,CircleShape))
-                Text(song.title,color=if(isCurrent) accent else TextColor,style=MaterialTheme.typography.titleSmall,
+                Text(song.title,color=if(isCurrent) accent else colors.text,style=MaterialTheme.typography.titleSmall,
                     maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -248,11 +250,12 @@ internal fun formatTrackDuration(durationMs: Long): String {
     }
 }
 @Composable internal fun SongCard(song: Song,play: ()->Unit,more: ()->Unit) {
+    val colors=OpenfyTheme.colors
     val size=144.dp
     Column(Modifier.width(size).combinedClickable(onClick=play,onLongClick=more),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Cover(song.artwork,Modifier.size(size).clip(RoundedCornerShape(Radii.card)),size,background=Raised)
+        Cover(song.artwork,Modifier.size(size).clip(RoundedCornerShape(Radii.card)),size,background=colors.raised)
         Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
-        Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,color=Muted,style=MaterialTheme.typography.bodySmall)
+        Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.textMuted,style=MaterialTheme.typography.bodySmall)
     }
 }
 @Composable internal fun Cards(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
@@ -262,7 +265,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         items(cards,key={ it.getValue("id").jsonPrimitive.content }) { card ->
             val name=(card["title"] ?: card["name"])?.jsonPrimitive?.content.orEmpty()
             Column(Modifier.width(size).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=Raised)
+                Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=OpenfyTheme.colors.raised)
                 Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
             }
         }
@@ -273,18 +276,19 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
 
 @Composable internal fun FavoritesCover(modifier: Modifier,size: Dp) {
     Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
-        Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=Green)
+        Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=OpenfyTheme.colors.accent)
     }
 }
 
 @Composable internal fun ArtworkMosaic(artwork: List<String>,modifier: Modifier,size: Dp) {
+    val colors=OpenfyTheme.colors
     if(artwork.isEmpty()) {
-        Box(modifier.background(Raised),contentAlignment=Alignment.Center) {
-            Icon(Icons.Default.BarChart,null,Modifier.size(size*0.55f),tint=Muted)
+        Box(modifier.background(colors.raised),contentAlignment=Alignment.Center) {
+            Icon(Icons.Default.BarChart,null,Modifier.size(size*0.55f),tint=colors.textMuted)
         }
         return
     }
-    Column(modifier.background(Ink),verticalArrangement=Arrangement.spacedBy(1.dp)) {
+    Column(modifier.background(colors.bg),verticalArrangement=Arrangement.spacedBy(1.dp)) {
         repeat(2) { row ->
             Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(1.dp)) {
                 repeat(2) { column ->
@@ -292,7 +296,7 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
                     val source=artwork.getOrNull(index)
                     val tile=Modifier.weight(1f).fillMaxHeight()
                     if(source!=null) Cover(source,tile,size/2)
-                    else Box(tile.background(Raised))
+                    else Box(tile.background(colors.raised))
                 }
             }
         }
@@ -300,14 +304,15 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
 }
 
 @Composable internal fun PillChip(label: String,selected: Boolean,greenSelection: Boolean = false,onClick: ()->Unit) {
+    val colors=OpenfyTheme.colors
     val background=when {
-        !selected -> Raised
+        !selected -> colors.raised
         greenSelection -> FavoriteArtworkColor
         else -> Color.White
     }
     val foreground=when {
-        !selected -> TextColor
-        greenSelection -> Green
+        !selected -> colors.text
+        greenSelection -> colors.accent
         else -> Color.Black
     }
     Box(
@@ -330,13 +335,14 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
     artistColors: ArtistPageColors? = null,
     surfaceColor: Color? = null
 ) {
-    val fieldStyle=MaterialTheme.typography.bodyLarge.copy(color=if (surfaceColor != null || artistColors != null) Color.White else TextColor,fontSize=16.sp)
+    val colors=OpenfyTheme.colors
+    val fieldStyle=MaterialTheme.typography.bodyLarge.copy(color=if (surfaceColor != null || artistColors != null) Color.White else colors.text,fontSize=16.sp)
     val keyboard=LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
-    val accent = if (artistColors == null && surfaceColor == null) Green else Color.White
-    val secondary = if (artistColors == null && surfaceColor == null) Muted else ArtistSecondaryText
+    val accent = if (artistColors == null && surfaceColor == null) colors.accent else Color.White
+    val secondary = if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText
     val focusBorder=if(focused) Modifier.border(2.dp,accent,CircleShape) else Modifier
-    val pillBg = surfaceColor ?: artistColors?.deep ?: Raised
+    val pillBg = surfaceColor ?: artistColors?.deep ?: colors.raised
     BasicTextField(
         value=query,onValueChange=onQuery,
         modifier=modifier.heightIn(min=height).clip(CircleShape).background(pillBg).then(focusBorder)
@@ -366,6 +372,7 @@ internal fun LazyListScope.collectionFilterItem(
     artistColors: ArtistPageColors? = null,surfaceColor: Color? = null
 ) {
     gutterItem(key) {
+        val colors=OpenfyTheme.colors
         Row(verticalAlignment=Alignment.CenterVertically) {
             SearchPill(query,onQuery,placeholder,Modifier.weight(1f),artistColors=artistColors,surfaceColor=surfaceColor)
             Spacer(Modifier.width(4.dp))
@@ -374,13 +381,13 @@ internal fun LazyListScope.collectionFilterItem(
                     Icon(Icons.Default.Tune,if(filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
                         tint = if (surfaceColor != null || artistColors != null) Color.White else LocalContentColor.current)
                     if(filtersActive) Box(Modifier.align(Alignment.TopEnd).size(7.dp)
-                        .background(if (artistColors == null && surfaceColor == null) Green else Color.White,CircleShape))
+                        .background(if (artistColors == null && surfaceColor == null) colors.accent else Color.White,CircleShape))
                 }
             }
         }
         if(filteredCount!=null) {
             Text(if(filteredCount==1) "1 coincidencia" else "$filteredCount coincidencias",
-                Modifier.padding(start=14.dp,top=8.dp,bottom=4.dp),color=if (artistColors == null && surfaceColor == null) Muted else ArtistSecondaryText,
+                Modifier.padding(start=14.dp,top=8.dp,bottom=4.dp),color=if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText,
                 style=MaterialTheme.typography.bodySmall)
         }
     }

@@ -59,6 +59,7 @@ internal fun HomeRail(content: LazyListScope.() -> Unit) {
 
 @Composable
 internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -> Unit) {
+    val colors = OpenfyTheme.colors
     Column(
         Modifier.padding(start = Gutter, end = Gutter, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -69,12 +70,12 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                     key(tile.homeKey) {
                         Row(
                             Modifier.weight(1f).height(quickTileSize).clip(RoundedCornerShape(Radii.tile))
-                                .background(Raised).clickable(role = Role.Button) { open(tile) },
+                                .background(colors.raised).clickable(role = Role.Button) { open(tile) },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val cover = Modifier.size(quickTileSize)
                             if (tile.kind == "favorites") FavoritesCover(cover, quickTileSize)
-                            else Cover(tile.artwork, cover, quickTileSize, background = Raised)
+                            else Cover(tile.artwork, cover, quickTileSize, background = colors.raised)
                             Text(
                                 tile.title,
                                 Modifier.weight(1f).padding(horizontal = 10.dp),
@@ -106,6 +107,7 @@ internal fun HomeSuggestionsLoading() {
 
 @Composable
 internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, more: () -> Unit) {
+    val colors = OpenfyTheme.colors
     val context = LocalContext.current
     val coverPixels = with(LocalDensity.current) { featureWidth.roundToPx().coerceAtLeast(780) }
     val dominant by key(song.artwork) {
@@ -125,14 +127,14 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             .semantics { if (current) stateDescription = "Canción actual" },
     ) {
         Box(Modifier.size(featureWidth)) {
-            Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = Raised)
+            Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = colors.raised)
             if (current) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp)
-                        .background(Ink, CircleShape),
+                        .background(colors.bg, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(8.dp).background(Green, CircleShape))
+                    Box(Modifier.size(8.dp).background(colors.accent, CircleShape))
                 }
             }
         }
@@ -141,7 +143,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                 .background(Color(CoverPalette.surface(dominant))).padding(12.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(song.title, color = TextColor, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            Text(song.title, color = colors.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song.artist, color = secondaryTextColor, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -172,17 +174,18 @@ internal fun HomeCollectionCard(
     open: () -> Unit,
     more: (() -> Unit)? = null,
 ) {
+    val colors = OpenfyTheme.colors
     val shape = if (artist) CircleShape else RoundedCornerShape(Radii.card)
     val interaction = if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
         else Modifier.combinedClickable(role = Role.Button, onClick = open, onLongClick = more, onLongClickLabel = "Opciones de canción")
     Column(Modifier.width(collectionSize).then(interaction)) {
         val cover = Modifier.size(collectionSize).clip(shape)
         if (favorite) FavoritesCover(cover, collectionSize)
-        else Cover(artwork, cover, collectionSize, background = Raised)
+        else Cover(artwork, cover, collectionSize, background = colors.raised)
         Spacer(Modifier.height(8.dp))
         Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotEmpty()) {
-            Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -173,12 +173,13 @@ private fun HomeSuggestions(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeEmpty(search: () -> Unit, importFiles: () -> Unit) {
+    val colors = OpenfyTheme.colors
     Column(Modifier.padding(horizontal = Gutter).padding(top = SectionGap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HomeHeading("Empieza con tu música")
-        Text("Busca canciones o importa tus archivos.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Text("Busca canciones o importa tus archivos.", color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = search, modifier = Modifier.heightIn(min = 48.dp)) { Text("Buscar música") }
-            OutlinedButton(onClick = importFiles, modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, Muted)) {
+            OutlinedButton(onClick = importFiles, modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, colors.textMuted)) {
                 Text("Importar archivos")
             }
         }

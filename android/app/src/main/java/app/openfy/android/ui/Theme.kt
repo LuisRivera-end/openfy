@@ -4,6 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -12,13 +16,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openfy.android.R
 
-internal val Ink=Color(0xff09090b)
-internal val Surface=Color(0xff151518)
-internal val Raised=Color(0xff202024)
-internal val Hairline=Color(0xff303034)
-internal val TextColor=Color(0xfff4f4f5)
-internal val Muted=Color(0xffa1a1aa)
-internal val Green=Color(0xff1ed760)
+@Immutable data class OpenfyColors(
+    val bg: Color, val surface: Color, val raised: Color, val line: Color,
+    val text: Color, val textMuted: Color, val accent: Color, val onAccent: Color,
+    val focus: Color, val overlay: Color, val scrim: Color, val glass: Color, val glassSolid: Color
+)
+
+internal val ClassicColors = OpenfyColors(
+    bg = Color(0xff09090b), surface = Color(0xff151518), raised = Color(0xff202024),
+    line = Color(0xff303034), text = Color(0xfff4f4f5), textMuted = Color(0xffa1a1aa), accent = Color(0xff1ed760),
+    onAccent = Color(0xff09090b), focus = Color(0xff6ded9a), overlay = Color.White, scrim = Color.Black,
+    glass = Color(0xd9202024), glassSolid = Color(0xff202024)
+)
+
+internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
+
+internal object OpenfyTheme {
+    val colors: OpenfyColors
+        @Composable @ReadOnlyComposable get() = LocalOpenfyColors.current
+}
 
 internal object Radii {
     val tile=6.dp
@@ -31,9 +47,9 @@ internal object Radii {
 internal val Gutter=20.dp
 internal val SectionGap=28.dp
 
-private val openfyColors=darkColorScheme(primary=Green,onPrimary=Ink,secondary=Green,tertiary=Green,
-    secondaryContainer=Color(0xff1c3528),onSecondaryContainer=Green,surfaceTint=Green,outline=Hairline,
-    background=Ink,surface=Surface,onSurface=TextColor,onBackground=TextColor)
+private val openfyColors=darkColorScheme(primary=ClassicColors.accent,onPrimary=ClassicColors.onAccent,secondary=ClassicColors.accent,tertiary=ClassicColors.accent,
+    secondaryContainer=Color(0xff1c3528),onSecondaryContainer=ClassicColors.accent,surfaceTint=ClassicColors.accent,outline=ClassicColors.line,
+    background=ClassicColors.bg,surface=ClassicColors.surface,onSurface=ClassicColors.text,onBackground=ClassicColors.text)
 
 // Inter (SIL Open Font License 1.1, https://github.com/rsms/inter) stands in for the web's Segoe UI Variable,
 // which is a Microsoft font and cannot be shipped on Android. Files: res/font/inter_*.ttf (static 4.0 cuts).
@@ -69,5 +85,7 @@ private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
 }
 
 @Composable internal fun OpenfyTheme(content: @Composable ()->Unit) {
-    MaterialTheme(colorScheme=openfyColors,typography=openfyTypography,content=content)
+    CompositionLocalProvider(LocalOpenfyColors provides ClassicColors) {
+        MaterialTheme(colorScheme=openfyColors,typography=openfyTypography,content=content)
+    }
 }

@@ -91,6 +91,7 @@ internal fun FullPlayer(
     queueOccurrenceKeys: List<String>? = null,
     overlayOpen: Boolean = false
 ) {
+    val colors = OpenfyTheme.colors
     var mode by rememberSaveable { mutableStateOf("Portada") }
     val picture = rememberMobilePicture()
     var pictureQueue by rememberSaveable { mutableStateOf(false) }
@@ -106,7 +107,7 @@ internal fun FullPlayer(
         ExpandedMotionArtworkScope {
             if (picture.active) {
                 MobilePictureWindow(state.playing)
-                if (pictureQueue) Box(Modifier.fillMaxSize().background(Ink)) {
+                if (pictureQueue) Box(Modifier.fillMaxSize().background(colors.bg)) {
                     // The queue keeps the cover's tint, as in the portrait player, instead of a flat panel.
                     AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
@@ -116,7 +117,7 @@ internal fun FullPlayer(
                     }
                 } else MobileBigPicture(vm, song, state, library, effects, motion, overlayOpen,
                     picture.leave, actions) { pictureQueue = true }
-            } else Box(Modifier.fillMaxSize().background(Ink)) {
+            } else Box(Modifier.fillMaxSize().background(colors.bg)) {
                 AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                 val reduced = rememberReducedMotion()
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
@@ -172,7 +173,7 @@ private fun PlayerHeader(context: String?, dismiss: () -> Unit, actions: () -> U
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Sonando ahora", color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
             if (!context.isNullOrBlank()) {
-                Text(context, color = TextColor, fontSize = 13.sp, lineHeight = 17.sp,
+                Text(context, color = OpenfyTheme.colors.text, fontSize = 13.sp, lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -183,6 +184,7 @@ private fun PlayerHeader(context: String?, dismiss: () -> Unit, actions: () -> U
 
 @Composable
 private fun ModeSelector(mode: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = OpenfyTheme.colors
     val selectedOverlay = (SelectedModeAlpha - ModePillAlpha) / (1f - ModePillAlpha)
     Row(modifier.selectableGroup().clip(CircleShape).background(Color.White.copy(alpha = ModePillAlpha)).padding(3.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +197,7 @@ private fun ModeSelector(mode: String, onSelect: (String) -> Unit, modifier: Mod
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = if (selected) TextColor else PlayerSecondaryText,
+                Text(label, color = if (selected) colors.text else PlayerSecondaryText,
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -236,17 +238,18 @@ internal fun PlayerArtwork(
 
 @Composable
 internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, compact: Boolean = false) {
+    val colors = OpenfyTheme.colors
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val marquee = if (reduced) Modifier else Modifier.basicMarquee()
-            Text(song.title, Modifier.fillMaxWidth().then(marquee), color = TextColor, fontSize = if (compact) 18.sp else 22.sp,
+            Text(song.title, Modifier.fillMaxWidth().then(marquee), color = colors.text, fontSize = if (compact) 18.sp else 22.sp,
                 lineHeight = if (compact) 21.sp else 27.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song.artist, color = PlayerSecondaryText, fontSize = if (compact) 13.sp else 15.sp, lineHeight = if (compact) 16.sp else 21.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         ActionIcon(if (song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             if (song.favorite) "Quitar de favoritas" else "Añadir a favoritas",
-            if (song.favorite) Green else TextColor) { vm.favorite(song) }
+            if (song.favorite) colors.accent else colors.text) { vm.favorite(song) }
     }
 }
 
@@ -279,12 +282,13 @@ private fun TransportSkip(icon: ImageVector, label: String, action: () -> Unit) 
 
 @Composable
 private fun TransportMode(icon: ImageVector, label: String, active: Boolean, action: () -> Unit) {
+    val colors = OpenfyTheme.colors
     IconButton(onClick = action, modifier = Modifier.size(48.dp).semantics {
         stateDescription = if (active) "Activado" else "Desactivado"
     }) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(24.dp), tint = if (active) Green else Color.White)
-            if (active) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).background(Green, CircleShape))
+            Icon(icon, label, Modifier.size(24.dp), tint = if (active) colors.accent else Color.White)
+            if (active) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).background(colors.accent, CircleShape))
         }
     }
 }
@@ -352,7 +356,7 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, modifier: Modifier
                         "not_found" -> "No encontramos letras para esta canción."
                         else -> lyrics.plainText
                     }
-                    Text(text, color = TextColor, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(text, color = OpenfyTheme.colors.text, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                     if (lyrics.status == "error" || lyrics.status == "not_found") {
                         TextButton(onClick = { vm.loadLyrics(true) }) { Text("Reintentar", color = PlayerSecondaryText) }
                     }
@@ -401,6 +405,7 @@ internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: 
 
 @Composable
 private fun LyricVerse(line: LyricsLine, active: Boolean, position: State<Long>, seek: (Long) -> Unit, compact: Boolean) {
+    val colors = OpenfyTheme.colors
     val modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { seek((line.time * 1000).toLong()) }
     val style = LocalTextStyle.current.copy(fontSize = if (compact) 21.sp else 26.sp,
         lineHeight = if (compact) 26.sp else 34.sp, fontWeight = FontWeight.Bold)
@@ -410,12 +415,12 @@ private fun LyricVerse(line: LyricsLine, active: Boolean, position: State<Long>,
             line.words.forEachIndexed { index, word ->
                 val next = line.words.getOrNull(index + 1)
                 val sung = next != null && next.time * 1000 <= at
-                withStyle(SpanStyle(color = if (sung) InactiveLyricsColor else TextColor)) { append(word.text) }
+                withStyle(SpanStyle(color = if (sung) InactiveLyricsColor else colors.text)) { append(word.text) }
             }
         }
         Text(text, modifier, style = style)
     } else {
-        Text(line.text, modifier, color = if (active) TextColor else InactiveLyricsColor, style = style)
+        Text(line.text, modifier, color = if (active) colors.text else InactiveLyricsColor, style = style)
     }
 }
 
@@ -479,6 +484,7 @@ private fun QueueHeading(text: String) {
 
 @Composable
 private fun QueueRow(vm: OpenfyViewModel, row: QueueOccurrence, song: Song?, displayed: List<QueueOccurrence>, active: Boolean) {
+    val colors = OpenfyTheme.colors
     var menu by remember { mutableStateOf(false) }
     val at = displayed.indexOf(row)
     val previous = displayed.getOrNull(at - 1)
@@ -488,8 +494,8 @@ private fun QueueRow(vm: OpenfyViewModel, row: QueueOccurrence, song: Song?, dis
         Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (active) Box(Modifier.padding(end = 6.dp).size(6.dp).background(Green, CircleShape))
-                Text(song?.title ?: "Canción", color = TextColor, fontSize = 14.sp,
+                if (active) Box(Modifier.padding(end = 6.dp).size(6.dp).background(colors.accent, CircleShape))
+                Text(song?.title ?: "Canción", color = colors.text, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(song?.artist.orEmpty(), color = PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

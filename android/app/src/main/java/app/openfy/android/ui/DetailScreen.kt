@@ -286,7 +286,7 @@ internal fun LazyListScope.detailItems(
                     CollectionActions(vm,playlist,tracks,fullTracks,songMap,requestNotifications,onRename,onDelete)
                 }
             }
-            Box(Modifier.fillMaxWidth().collectionBackdrop(tint,heroTopPadding).onGloballyPositioned {
+            Box(Modifier.fillMaxWidth().collectionBackdrop(tint,heroTopPadding,OpenfyTheme.colors.bg).onGloballyPositioned {
                 measurement.hero=it
                 measurement.bottomPx()?.let(onHeroTitleMeasured)
             }) {
@@ -369,6 +369,7 @@ private class HeroTitleMeasurement {
     title: String,subtitle: String,artwork: String?,isArtist: Boolean,isFavorites: Boolean,
     isAlbum: Boolean,albumArtist: String?,titleModifier: Modifier,description: String,actions: @Composable ()->Unit
 ) {
+    val colors=OpenfyTheme.colors
     Column(
         Modifier.fillMaxWidth().padding(horizontal=Gutter).padding(top=16.dp,bottom=8.dp),
         horizontalAlignment=Alignment.CenterHorizontally
@@ -383,11 +384,11 @@ private class HeroTitleMeasurement {
             else -> Cover(artwork,artworkModifier,1024)
         }
         Text(
-            title,Modifier.padding(top=16.dp).then(titleModifier),color=TextColor,textAlign=TextAlign.Center,maxLines=2,
+            title,Modifier.padding(top=16.dp).then(titleModifier),color=colors.text,textAlign=TextAlign.Center,maxLines=2,
             overflow=TextOverflow.Ellipsis,style=collectionTitleStyle()
         )
         Text(
-            subtitle,Modifier.padding(top=4.dp),color=Muted,textAlign=TextAlign.Center,maxLines=2,
+            subtitle,Modifier.padding(top=4.dp),color=colors.textMuted,textAlign=TextAlign.Center,maxLines=2,
             overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall.copy(fontSize=13.sp)
         )
         if(description.isNotBlank()) {
@@ -426,21 +427,21 @@ private class HeroTitleMeasurement {
     LaunchedEffect(context,artwork) {
         dominant=CoverPalette.dominant(context,artwork)
     }
-    return dominant?.let { Color(it) } ?: Raised
+    return dominant?.let { Color(it) } ?: OpenfyTheme.colors.raised
 }
 
-private fun Modifier.collectionBackdrop(tint: Color,heroTopPadding: Dp) = drawWithCache {
-    val startColor=tint.copy(alpha=0.55f).compositeOver(Ink)
+private fun Modifier.collectionBackdrop(tint: Color,heroTopPadding: Dp,bg: Color) = drawWithCache {
+    val startColor=tint.copy(alpha=0.55f).compositeOver(bg)
     val backdrop=Brush.verticalGradient(
         0f to startColor,
-        0.45f to tint.copy(alpha=0.18f).compositeOver(Ink),
-        1f to Ink,
+        0.45f to tint.copy(alpha=0.18f).compositeOver(bg),
+        1f to bg,
         endY=(heroTopPadding+360.dp).toPx().coerceAtMost(size.height)
     )
     val barHeight=heroTopPadding.toPx().coerceAtMost(size.height)
     val whiteContrast=1.05f/(startColor.luminance()+0.05f)
     val scrim=if(barHeight>0f && whiteContrast<4.5f) {
-        Brush.verticalGradient(listOf(Ink.copy(alpha=0.35f),Ink.copy(alpha=0f)),endY=barHeight)
+        Brush.verticalGradient(listOf(bg.copy(alpha=0.35f),bg.copy(alpha=0f)),endY=barHeight)
     } else null
     onDrawBehind {
         drawRect(backdrop)
@@ -677,6 +678,7 @@ private fun ArtistBiographySheet(
     vm: OpenfyViewModel,playlist: PlaylistRow?,tracks: List<Song>,fullTracks: List<Song>,songMap: Map<String,Song>,
     requestNotifications: ()->Unit,onRename: (PlaylistRow)->Unit,onDelete: (PlaylistRow)->Unit
 ) {
+    val colors=OpenfyTheme.colors
     fun isDownloadable(song: Song) = song.source=="youtube" && !(songMap[song.id]?.offlineReady ?: song.offlineReady)
 
     val downloadable=remember(tracks,songMap) { tracks.distinctBy { it.id }.filter(::isDownloadable) }
@@ -714,8 +716,8 @@ private fun ArtistBiographySheet(
         IconButton(
             onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks) } },
             enabled=tracks.isNotEmpty(),
-            modifier=Modifier.size(56.dp).background(if(tracks.isEmpty()) Raised else Green,CircleShape),
-            colors=IconButtonDefaults.iconButtonColors(contentColor=Color.Black,disabledContentColor=Muted)
+            modifier=Modifier.size(56.dp).background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
+            colors=IconButtonDefaults.iconButtonColors(contentColor=Color.Black,disabledContentColor=colors.textMuted)
         ) { Icon(Icons.Default.PlayArrow,"Reproducir",Modifier.size(32.dp)) }
     }
     pendingDownload?.let { songs ->
@@ -745,7 +747,7 @@ private fun ArtistBiographySheet(
                 modifier=Modifier.semantics {
                     stateDescription=if(playlist.keepDownloaded) "Activado" else "Desactivado"
                 },
-                trailingIcon={ if(playlist.keepDownloaded) Icon(Icons.Default.Check,null,tint=Green) }
+                trailingIcon={ if(playlist.keepDownloaded) Icon(Icons.Default.Check,null,tint=OpenfyTheme.colors.accent) }
             )
         }
     }
@@ -755,7 +757,7 @@ private fun ArtistBiographySheet(
     var expanded by rememberSaveable(description) { mutableStateOf(false) }
     var hasOverflow by remember(description) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Text(description,color=if(artist) ArtistSecondaryText else Muted,style=MaterialTheme.typography.bodyMedium,maxLines=if(expanded) Int.MAX_VALUE else collapsedLines,
+        Text(description,color=if(artist) ArtistSecondaryText else OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium,maxLines=if(expanded) Int.MAX_VALUE else collapsedLines,
             overflow=TextOverflow.Ellipsis,onTextLayout={ if(!expanded) hasOverflow=it.hasVisualOverflow })
         if(expanded || hasOverflow) TextButton(onClick={ expanded=!expanded },modifier=Modifier.heightIn(min=48.dp),
             colors=ButtonDefaults.textButtonColors(contentColor=if(artist) Color.White else MaterialTheme.colorScheme.primary)) {
@@ -806,6 +808,7 @@ private fun AlbumHeader(
     vm: OpenfyViewModel,
     requestNotifications: () -> Unit
 ) {
+    val colors = OpenfyTheme.colors
     var dialogOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth().padding(top = heroTopPadding)) {
@@ -842,7 +845,7 @@ private fun AlbumHeader(
             Text(
                 title,
                 modifier = titleModifier,
-                color = TextColor,
+                color = colors.text,
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontSize = 28.sp,
                     lineHeight = 32.sp,
@@ -854,7 +857,7 @@ private fun AlbumHeader(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     artist,
-                    color = TextColor,
+                    color = colors.text,
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 16.sp,
                         lineHeight = 22.sp,
@@ -919,7 +922,7 @@ private fun AlbumHeader(
             title = {
                 Text(
                     title,
-                    color = TextColor,
+                    color = colors.text,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                 )
             },
@@ -930,7 +933,7 @@ private fun AlbumHeader(
                 ) {
                     Text(
                         description,
-                        color = TextColor,
+                        color = colors.text,
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
                     )
                     Text(
@@ -942,10 +945,10 @@ private fun AlbumHeader(
             },
             confirmButton = {
                 TextButton(onClick = { dialogOpen = false }) {
-                    Text("Cerrar", color = Green)
+                    Text("Cerrar", color = colors.accent)
                 }
             },
-            containerColor = Surface
+            containerColor = colors.surface
         )
     }
 }
@@ -987,6 +990,7 @@ private fun AlbumActions(
     requestNotifications: () -> Unit,
     albumTint: AlbumTintColors
 ) {
+    val colors = OpenfyTheme.colors
     fun isDownloadable(song: Song) = song.source == "youtube" && !(songMap[song.id]?.offlineReady ?: song.offlineReady)
     val downloadable = remember(tracks, songMap) { tracks.distinctBy { it.id }.filter(::isDownloadable) }
     var pendingDownload by remember { mutableStateOf<List<Song>?>(null) }
@@ -1008,7 +1012,7 @@ private fun AlbumActions(
             enabled = tracks.isNotEmpty(),
             modifier = Modifier
                 .size(56.dp)
-                .background(if (tracks.isEmpty()) Raised else Green, CircleShape)
+                .background(if (tracks.isEmpty()) colors.raised else colors.accent, CircleShape)
                 .semantics { contentDescription = "Reproducir" }
         ) {
             Icon(
@@ -1025,7 +1029,7 @@ private fun AlbumActions(
             modifier = Modifier.height(48.dp),
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = albumTint.surfaceColor,
-                contentColor = TextColor
+                contentColor = colors.text
             )
         ) {
             Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -1041,7 +1045,7 @@ private fun AlbumActions(
                 },
                 modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
             ) {
-                Icon(Icons.Default.Download, "Descargar", tint = TextColor)
+                Icon(Icons.Default.Download, "Descargar", tint = colors.text)
             }
         }
     }

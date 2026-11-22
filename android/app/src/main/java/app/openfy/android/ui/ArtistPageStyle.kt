@@ -26,7 +26,7 @@ internal data class ArtistPageColors(val base: Color, val secondary: Color, val 
     private fun destination(key: String) = when {
         key.endsWith(":fade-discography") -> secondary
         key.endsWith(":fade-details") -> deep
-        key.endsWith(":fade-end") -> Ink
+        key.endsWith(":fade-end") -> ClassicColors.bg
         else -> null
     }
 

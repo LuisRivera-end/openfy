@@ -64,6 +64,7 @@ import java.time.ZoneId
 
 @Composable internal fun OpenfyApp(vm: OpenfyViewModel) {
     OpenfyTheme {
+        val colors = OpenfyTheme.colors
         val library by vm.library.collectAsStateWithLifecycle()
         val player by vm.player.collectAsStateWithLifecycle()
         val search by vm.search.collectAsStateWithLifecycle()
@@ -278,21 +279,27 @@ import java.time.ZoneId
         val isArtistPage = artistPage != null
         val isTintedPage = isAlbumPage || isArtistPage
 
+        val neutralChrome = PageChrome(
+            background = colors.bg,
+            surface = colors.surface,
+            muted = colors.textMuted,
+            edge = Color.Transparent
+        )
         val targetChrome = when {
-            page == null -> NeutralChrome
+            page == null -> neutralChrome
             isAlbumPage -> PageChrome(
-                background = albumTint?.backgroundColor ?: Ink,
-                surface = albumTint?.surfaceColor ?: Surface,
-                muted = albumTint?.mutedColor ?: Muted,
+                background = albumTint?.backgroundColor ?: colors.bg,
+                surface = albumTint?.surfaceColor ?: colors.surface,
+                muted = albumTint?.mutedColor ?: colors.textMuted,
                 edge = albumTint?.edgeColor ?: Color.Transparent
             )
             isArtistPage -> PageChrome(
-                background = artistColors?.base ?: Ink,
-                surface = artistColors?.surface ?: Surface,
+                background = artistColors?.base ?: colors.bg,
+                surface = artistColors?.surface ?: colors.surface,
                 muted = ArtistSecondaryText,
-                edge = artistColors?.deep ?: Ink
+                edge = artistColors?.deep ?: colors.bg
             )
-            else -> NeutralChrome
+            else -> neutralChrome
         }
 
         val chromeEasing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f)
@@ -302,7 +309,7 @@ import java.time.ZoneId
         val animatedChromeMuted by animateColorAsState(targetChrome.muted, chromeSpec, label = "chrome muted")
         val animatedChromeEdge by animateColorAsState(targetChrome.edge, chromeSpec, label = "chrome edge")
 
-        val glassBg = mixColors(animatedChromeBg, Ink, 0.70f)
+        val glassBg = mixColors(animatedChromeBg, colors.bg, 0.70f)
 
         val availableRelease=update.release
         var heroTitleBottomBelowBar by remember(route) { mutableIntStateOf(0) }
@@ -534,7 +541,7 @@ import java.time.ZoneId
         ActionIcon(
             Icons.Default.Settings,
             "Ajustes",
-            tint = if (back == null && !isArtistPage) TextColor else Color.White,
+            tint = if (back == null && !isArtistPage) OpenfyTheme.colors.text else Color.White,
             modifier = avatarModifier,
             action = settings
         )
@@ -552,6 +559,7 @@ import java.time.ZoneId
     onExpand: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val colors = OpenfyTheme.colors
     val destinations = listOf(
         "Inicio" to Icons.Default.Home,
         "Buscar" to Icons.Default.Search,
@@ -589,7 +597,7 @@ import java.time.ZoneId
             ) {
                 destinations.forEachIndexed { index, (label, icon) ->
                     val selected = tab == index
-                    val tint = if (selected) Color.White else if (isTintedPage) mutedColor else Muted
+                    val tint = if (selected) Color.White else if (isTintedPage) mutedColor else colors.textMuted
                     Column(
                         Modifier
                             .weight(1f)
@@ -625,13 +633,6 @@ internal data class PageChrome(
     val surface: Color,
     val muted: Color,
     val edge: Color
-)
-
-private val NeutralChrome = PageChrome(
-    background = Ink,
-    surface = Surface,
-    muted = Muted,
-    edge = Color.Transparent
 )
 
 private fun mixColors(a: Color, b: Color, fraction: Float): Color = Color(

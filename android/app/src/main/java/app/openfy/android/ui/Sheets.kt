@@ -25,7 +25,7 @@ import java.util.Collections
 
 @Composable internal fun SongActionsSheet(vm: OpenfyViewModel,song: Song,playlist: PlaylistRow?,dismiss: ()->Unit,
     onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit) {
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=Surface) {
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=OpenfyTheme.colors.surface) {
         Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
         SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismiss() }
         SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismiss() }
@@ -51,13 +51,13 @@ import java.util.Collections
 
 @Composable private fun SheetAction(icon: ImageVector,label: String,action: ()->Unit) {
     ListItem(headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },leadingContent={ Icon(icon,null) },
-        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).clickable(onClick=action),colors=ListItemDefaults.colors(containerColor=Surface))
+        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).clickable(onClick=action),colors=ListItemDefaults.colors(containerColor=OpenfyTheme.colors.surface))
 }
 
 @Composable internal fun LibraryAddSheet(
     dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,createPlaylist: ()->Unit
 ) {
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=Surface, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=OpenfyTheme.colors.surface, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Text("Añadir a tu biblioteca",style=MaterialTheme.typography.titleLarge,
             modifier=Modifier.padding(start=Gutter,end=Gutter,bottom=8.dp))
         SheetAction(Icons.Default.UploadFile,"Importar archivos") { dismiss(); importFiles() }

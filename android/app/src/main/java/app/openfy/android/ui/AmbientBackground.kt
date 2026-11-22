@@ -118,21 +118,21 @@ internal fun AmbientBackground(
             if (previous !== current) AmbientLayers(previous, animation, fadeIn = false)
             AmbientLayers(current, animation, fadeIn = previous !== current)
         }
-        Box(Modifier.fillMaxSize().ambientScrims(animation, playerBands))
+        Box(Modifier.fillMaxSize().ambientScrims(animation, playerBands, OpenfyTheme.colors.bg))
     }
 }
 
-private fun Modifier.ambientScrims(animation: AmbientAnimation, bands: Boolean): Modifier = drawWithCache {
-    val clear = Ink.copy(alpha = 0f)
-    val topBand = Brush.verticalGradient(0f to Ink.copy(alpha = 0.50f), 0.65f to Ink.copy(alpha = 0.45f),
+private fun Modifier.ambientScrims(animation: AmbientAnimation, bands: Boolean, bg: Color): Modifier = drawWithCache {
+    val clear = bg.copy(alpha = 0f)
+    val topBand = Brush.verticalGradient(0f to bg.copy(alpha = 0.50f), 0.65f to bg.copy(alpha = 0.45f),
         1f to clear, endY = 190.dp.toPx())
-    val bottomBand = Brush.verticalGradient(listOf(clear, Ink.copy(alpha = 0.60f)),
+    val bottomBand = Brush.verticalGradient(listOf(clear, bg.copy(alpha = 0.60f)),
         startY = size.height - 320.dp.toPx(), endY = size.height)
     onDrawBehind {
         val previous = animation.previous
         val current = animation.current
         val mix = animation.mix
-        drawRect(Ink.copy(alpha = ambientVeil(previous, current, mix)))
+        drawRect(bg.copy(alpha = ambientVeil(previous, current, mix)))
         if (bands) {
             drawRect(topBand)
             drawRect(bottomBand)

@@ -21,7 +21,7 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
         gutterItem("downloads:empty") {
             Column(Modifier.padding(top=SectionGap),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("Aún no tienes descargas",style=MaterialTheme.typography.titleLarge)
-                Text("Descarga canciones para escucharlas sin conexión.",color=Muted,style=MaterialTheme.typography.bodyMedium)
+                Text("Descarga canciones para escucharlas sin conexión.",color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
                 Button(onClick={ vm.selectTab(2) },modifier=Modifier.heightIn(min=48.dp)) { Text("Ir a biblioteca") }
             }
         }
@@ -30,7 +30,7 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
     val count=songCount(visible.count { it.state=="ready" })
     val megabytes=String.format(Locale.US,"%.1f",visible.sumOf { it.bytes }.toDouble()/1_048_576)
     gutterItem("downloads:summary") {
-        Text("$count · $megabytes MB",color=Muted,style=MaterialTheme.typography.bodySmall,
+        Text("$count · $megabytes MB",color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodySmall,
             modifier=Modifier.padding(top=8.dp,bottom=6.dp))
     }
     gutterItems(visible,key={ "downloads:song:${it.id}" }) { row ->
@@ -60,6 +60,7 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
 
 @Composable
 private fun DownloadStatus(row: DownloadRow) {
+    val colors=OpenfyTheme.colors
     val status=when(row.state) {
         "verifying" -> "Verificando audio"
         "paused" -> "En pausa"
@@ -67,14 +68,14 @@ private fun DownloadStatus(row: DownloadRow) {
         "downloading" -> "Descargando"
         else -> "En cola"
     }
-    Text(status,color=Muted,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
+    Text(status,color=colors.textMuted,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
     val progressModifier=Modifier.fillMaxWidth().padding(top=4.dp,end=8.dp).height(3.dp)
     if(row.total>0 && (row.state=="downloading" || row.state=="paused")) {
         LinearProgressIndicator(
             progress={ (row.bytes.toFloat()/row.total).coerceIn(0f,1f) },modifier=progressModifier,
-            color=Green,trackColor=Raised,strokeCap=StrokeCap.Round,gapSize=0.dp,drawStopIndicator={}
+            color=colors.accent,trackColor=colors.raised,strokeCap=StrokeCap.Round,gapSize=0.dp,drawStopIndicator={}
         )
     } else if(row.state=="downloading" || row.state=="verifying") {
-        LinearProgressIndicator(modifier=progressModifier,color=Green,trackColor=Raised,strokeCap=StrokeCap.Round)
+        LinearProgressIndicator(modifier=progressModifier,color=colors.accent,trackColor=colors.raised,strokeCap=StrokeCap.Round)
     }
 }

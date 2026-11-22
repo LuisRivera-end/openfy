@@ -43,6 +43,7 @@ import app.openfy.android.WallpaperScene
 internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
     val context = LocalContext.current
     val typography = MaterialTheme.typography
+    val colors = OpenfyTheme.colors
     val player by vm.player.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
     val song = remember(player.id, library.songs) { library.songs.find { it.id == player.id } }
@@ -60,17 +61,17 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
         WallpaperPreview(song?.artwork, player.playing, effects)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("En el bloqueo, la portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
-                color = Muted, style = typography.bodyMedium)
+                color = colors.textMuted, style = typography.bodyMedium)
             Text("Solo se mueve con música sonando. En pausa queda una imagen fija y no descarga nada por su cuenta.",
-                color = Muted, style = typography.bodySmall)
-            Text(status.label, color = if (status == LiveWallpaperStatus.INACTIVE) Muted else Green, style = typography.bodyMedium)
+                color = colors.textMuted, style = typography.bodySmall)
+            Text(status.label, color = if (status == LiveWallpaperStatus.INACTIVE) colors.textMuted else colors.accent, style = typography.bodyMedium)
             if (!supported) {
-                Text("Este teléfono no admite fondos animados.", color = Muted, style = typography.bodySmall)
+                Text("Este teléfono no admite fondos animados.", color = colors.textMuted, style = typography.bodySmall)
             } else {
                 val open = { failed = !openWallpaperPicker(context) }
                 if (status == LiveWallpaperStatus.INACTIVE) Button(onClick = open) { Text("Elegir como fondo") }
                 else OutlinedButton(onClick = open) { Text("Cambiar en el sistema") }
-                if (failed) Text("No se pudo abrir el selector de fondos del sistema.", color = Muted, style = typography.bodySmall)
+                if (failed) Text("No se pudo abrir el selector de fondos del sistema.", color = colors.textMuted, style = typography.bodySmall)
             }
         }
     }

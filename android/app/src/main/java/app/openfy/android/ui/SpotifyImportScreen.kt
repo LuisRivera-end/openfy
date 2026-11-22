@@ -151,8 +151,9 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
         }
     }
 
+    val colors = OpenfyTheme.colors
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = Ink) {
+        Surface(Modifier.fillMaxSize(), color = colors.bg) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
@@ -191,14 +192,14 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
                             }
                             groups != null -> {
                                 item {
-                                    Text(currentPlan.library.summary(), color = Muted)
+                                    Text(currentPlan.library.summary(), color = colors.textMuted)
                                     ImportResultTabs(groups, tab, onSelect = { tab = it })
                                     if (groups.omitted > 0) {
-                                        Text("Omitidas: ${groups.omitted}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        Text("Omitidas: ${groups.omitted}", color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 val rows = groups.sections[tab]
-                                if (rows.isEmpty()) item { Text(groups.emptyMessage(tab), color = Muted) }
+                                if (rows.isEmpty()) item { Text(groups.emptyMessage(tab), color = colors.textMuted) }
                                 items(rows, key = { it.key }) { (index, outcome) ->
                                     val track = currentPlan.library.tracks[index]
                                     ImportResultRow(track, outcome, enabled = !disabled,
@@ -230,11 +231,12 @@ private fun ImportInstructions(enabled: Boolean, onPrivacy: () -> Unit, onPick: 
 
 @Composable
 private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: () -> Unit) {
-    Surface(color = Raised, shape = RoundedCornerShape(Radii.card)) {
+    val colors = OpenfyTheme.colors
+    Surface(color = colors.raised, shape = RoundedCornerShape(Radii.card)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(library.summary(), style = MaterialTheme.typography.titleSmall)
             if (library.tracks.isEmpty() && library.playlists.isEmpty()) {
-                Text("El archivo no contiene canciones ni playlists para importar.", color = Muted)
+                Text("El archivo no contiene canciones ni playlists para importar.", color = colors.textMuted)
             } else {
                 Button(onClick = onImport, enabled = enabled) { Text("Importar") }
             }
@@ -253,7 +255,7 @@ private fun ImportProgress(work: WorkInfo, total: Int) {
         }, style = MaterialTheme.typography.titleSmall)
         if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
         else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
-        Text("$processed de $total canciones procesadas", color = Muted)
+        Text("$processed de $total canciones procesadas", color = OpenfyTheme.colors.textMuted)
     }
 }
 
@@ -283,12 +285,13 @@ private fun ImportResultRow(
     onReview: (JsonObject?) -> Unit,
     onSearch: () -> Unit
 ) {
-    Surface(color = Raised, shape = RoundedCornerShape(Radii.row)) {
+    val colors = OpenfyTheme.colors
+    Surface(color = colors.raised, shape = RoundedCornerShape(Radii.row)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(listOf(track.title, track.artists.joinToString(", ")).filter(String::isNotBlank).joinToString(" – "),
                 style = MaterialTheme.typography.titleSmall)
             if (result.status == SpotifyTrackStatus.REVIEW) {
-                track.album?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodySmall) }
+                track.album?.let { Text(it, color = colors.textMuted, style = MaterialTheme.typography.bodySmall) }
                 result.candidates.forEach { candidate ->
                     OutlinedButton(onClick = { onReview(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
@@ -300,7 +303,7 @@ private fun ImportResultRow(
                                 "${it / 60}:${(it % 60).toString().padStart(2, '0')}"
                             }
                             val details = listOfNotNull(artists.takeIf(String::isNotBlank), album, duration).joinToString(" · ")
-                            if (details.isNotEmpty()) Text(details, color = Muted, style = MaterialTheme.typography.bodySmall)
+                            if (details.isNotEmpty()) Text(details, color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

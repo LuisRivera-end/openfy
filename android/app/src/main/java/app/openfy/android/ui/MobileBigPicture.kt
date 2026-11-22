@@ -209,7 +209,7 @@ internal fun MobileBigPicture(
         lyricsSong = lyrics.id
     }
 
-    Box(Modifier.fillMaxSize().background(Ink)
+    Box(Modifier.fillMaxSize().background(OpenfyTheme.colors.bg)
         .semantics { testTag = "mobile-big-picture" }
         .onPreviewKeyEvent { lastKey++; false }
         .pointerInput(Unit) {
@@ -301,10 +301,11 @@ private fun PictureProgress(position: Long, duration: Long) {
 
 @Composable
 private fun PictureNextCard(song: Song, countdown: String, idle: Boolean, animate: Boolean, position: (Rect) -> Unit) {
+    val colors = OpenfyTheme.colors
     val cardShape = RoundedCornerShape(12.dp)
     val width by animateDpAsState(if (idle) 220.dp else 194.dp,
         if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card width")
-    Box(Modifier.width(width).height(if (idle) 72.dp else 68.dp).clip(cardShape).background(Ink)) {
+    Box(Modifier.width(width).height(if (idle) 72.dp else 68.dp).clip(cardShape).background(colors.bg)) {
         AmbientBackground(song.artwork, playing = false, Modifier.matchParentSize(), enabled = false, playerBands = false)
         Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -313,7 +314,7 @@ private fun PictureNextCard(song: Song, countdown: String, idle: Boolean, animat
             Column(Modifier.weight(1f)) {
                 Text("A continuación", color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 12.sp)
                 Text(song.title, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = TextColor, fontSize = 13.sp, lineHeight = 15.sp,
+                    color = colors.text, fontSize = 13.sp, lineHeight = 15.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
