@@ -48,7 +48,7 @@ private data class ThemeOption(
 )
 
 private val themeOptions = listOf(
-    ThemeOption(ThemeClassic, "Clásico", "Minimalista", "Solo oscuro", glassStyle = false),
+    ThemeOption(ThemeClassic, "Clásico", "Minimalista", null, glassStyle = false),
     ThemeOption(ThemeLilacGlass, "Lila Glass", "Cristal", null, glassStyle = true),
     ThemeOption(ThemeLilacMaterial, "Lila Material 3", "Material You", null, glassStyle = false)
 )
@@ -73,8 +73,8 @@ internal fun ThemePicker(
     val material = OpenfyTheme.material
     val typography = MaterialTheme.typography
     val light = !OpenfyTheme.isDark
-    val modeEnabled = theme != ThemeClassic
-    val activeMode = if (modeEnabled) mode else ModeDark
+    val modeEnabled = true
+    val activeMode = mode
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -92,8 +92,8 @@ internal fun ThemePicker(
             ) {
                 for (option in themeOptions.take(2)) {
                     val preview = when (option.id) {
-                        ThemeLilacGlass -> if (!dark && theme == ThemeLilacGlass) LilacGlassLight else LilacGlassDark
-                        else -> ClassicColors
+                        ThemeLilacGlass -> if (!dark) LilacGlassLight else LilacGlassDark
+                        else -> if (!dark) ClassicLight else ClassicColors
                     }
                     ThemeOptionCard(
                         option = option,
@@ -122,7 +122,7 @@ internal fun ThemePicker(
         Spacer(Modifier.height(4.dp))
         Text("Modo", Modifier.semantics { heading() }, color = colors.text, style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         val scheme = MaterialTheme.colorScheme
-        val segmentBorder = if (isLilacGlass(colors)) colors.textMuted.copy(alpha = 0.45f) else colors.line
+        val segmentBorder = if (isLilacGlass(colors) || colors == ClassicLight) colors.textMuted.copy(alpha = 0.45f) else colors.line
         val segmentColors = if (material) SegmentedButtonDefaults.colors(
             activeContainerColor = scheme.secondaryContainer,
             activeContentColor = scheme.onSecondaryContainer,
@@ -170,21 +170,12 @@ internal fun ThemePicker(
                     enabled = modeEnabled,
                     colors = segmentColors,
                     icon = { if (material && activeMode == id) SegmentedButtonDefaults.Icon(active = true) },
-                    // TalkBack reads why the segments are disabled together with each one.
                     modifier = Modifier.heightIn(min = 48.dp).then(if (material) Modifier.fillMaxHeight() else Modifier)
-                        .semantics { if (!modeEnabled) stateDescription = "Clásico solo tiene modo oscuro" }
                 ) {
                     if (material) Text(label, textAlign = TextAlign.Center)
                     else Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-        }
-        if (!modeEnabled) {
-            Text(
-                "Clásico solo tiene modo oscuro",
-                color = colors.textMuted,
-                style = typography.bodySmall
-            )
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices.WindowsRuntime;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Graphics.Canvas;
@@ -72,28 +72,47 @@ public sealed partial class MainWindow
         {
             await Task.Delay(450);
             root.UpdateLayout();
-            // RenderTargetBitmap omits backdrop effects. Capture only this window after composition.
-            var item = CaptureItemForWindow(WindowsIntegration.Handle(this));
-            var device = CanvasDevice.GetSharedDevice();
-            using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(device,
-                DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, item.Size);
-            using var session = frames.CreateCaptureSession(item);
-            session.IsCursorCaptureEnabled = false;
-            session.StartCapture();
-            var deadline = Environment.TickCount64 + 5000;
-            while (Environment.TickCount64 < deadline)
+            var hwnd = WindowsIntegration.Handle(this);
+            if (!GraphicsCaptureSession.IsSupported() || hwnd == IntPtr.Zero)
             {
-                using var frame = frames.TryGetNextFrame();
-                if (frame != null)
+                await CaptureElement(name, root);
+                return;
+            }
+            try
+            {
+                // RenderTargetBitmap omits backdrop effects. Capture only this window after composition.
+                var item = CaptureItemForWindow(hwnd);
+                if (item.Size.Width <= 0 || item.Size.Height <= 0)
                 {
-                    using var bitmap = CanvasBitmap.CreateFromDirect3D11Surface(device, frame.Surface);
-                    await bitmap.SaveAsync(Path.Combine(directory, name + ".png"), CanvasBitmapFileFormat.Png);
-                    steps[name] = new { width = frame.ContentSize.Width, height = frame.ContentSize.Height,
-                        page = model.Page, mode = model.Settings.Transparency, transparencySettings.AdvancedEffectsEnabled,
-                        tint = playbackFallback.Color.ToString() };
+                    await CaptureElement(name, root);
                     return;
                 }
-                await Task.Delay(50);
+                var device = CanvasDevice.GetSharedDevice();
+                using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(device,
+                    DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, item.Size);
+                using var session = frames.CreateCaptureSession(item);
+                session.IsCursorCaptureEnabled = false;
+                session.StartCapture();
+                var deadline = Environment.TickCount64 + 5000;
+                while (Environment.TickCount64 < deadline)
+                {
+                    using var frame = frames.TryGetNextFrame();
+                    if (frame != null)
+                    {
+                        using var bitmap = CanvasBitmap.CreateFromDirect3D11Surface(device, frame.Surface);
+                        await bitmap.SaveAsync(Path.Combine(directory, name + ".png"), CanvasBitmapFileFormat.Png);
+                        steps[name] = new { width = frame.ContentSize.Width, height = frame.ContentSize.Height,
+                            page = model.Page, mode = model.Settings.Transparency, transparencySettings.AdvancedEffectsEnabled,
+                            tint = playbackFallback.Color.ToString() };
+                        return;
+                    }
+                    await Task.Delay(50);
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
+            {
+                await CaptureElement(name, root);
+                return;
             }
             throw new TimeoutException("No se recibió un fotograma de la ventana compuesta.");
         }

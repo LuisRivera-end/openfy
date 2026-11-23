@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -348,7 +348,7 @@ public sealed partial class MainWindow
                 var text = new StackPanel { Spacing = 16, Children = { full, source } };
                 var scroll = new ScrollViewer { Content = text, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                     MaxHeight = Math.Clamp(root.ActualHeight - 220, 120, 440) };
-                await new ContentDialog { Title = title, Content = scroll, CloseButtonText = "Cerrar", XamlRoot = root.XamlRoot }.ShowAsync();
+                await new ContentDialog { Title = title, Content = scroll, CloseButtonText = "Cerrar", XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme }.ShowAsync();
             }
             finally {
                 albumDialogOpen = false;
@@ -549,7 +549,9 @@ public sealed partial class MainWindow
     {
         var heading = new Grid { Margin = new Thickness(0, 20, 0, 7), ColumnSpacing = 15 };
         heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var text = Ui.Text(title, 19, true); text.VerticalAlignment = VerticalAlignment.Center; heading.Children.Add(text);
+        var text = Ui.Text(title, 19, true); text.VerticalAlignment = VerticalAlignment.Center;
+        if (ArtistSurfacePage) text.Foreground = Ui.Brush(ThemePalette.Classic.Text);
+        heading.Children.Add(text);
         if (actionLabel != null && action != null) {
             var button = Ui.Button(actionLabel, action); button.FontSize = 11; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0x00)); button.BorderThickness = new Thickness(0);
             if (ArtistSurfacePage) StyleArtistCatalogButton(button);
@@ -563,7 +565,7 @@ public sealed partial class MainWindow
         var empty = new StackPanel { Spacing = 16, Padding = new Thickness(24, 46, 24, 52), HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         var symbol = Ui.Icon(icon, 42); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.Opacity = .5; empty.Children.Add(symbol);
         var heading = Ui.Text(title, 22, true); heading.TextAlignment = TextAlignment.Center; empty.Children.Add(heading); var description = Ui.Muted(text, 13); description.TextAlignment = TextAlignment.Center; description.LineHeight = 23; empty.Children.Add(description);
-        if (ArtistSurfacePage) description.Foreground = Ui.Brush(ArtistSecondaryText);
+        if (ArtistSurfacePage) { Ui.Tint(symbol, Ui.Brush(ArtistSecondaryText)); heading.Foreground = Ui.Brush(ThemePalette.Classic.Text); description.Foreground = Ui.Brush(ArtistSecondaryText); }
         if (import) { var button = Ui.PrimaryButton("Importar música", () => _ = model.RunAsync(ImportAsync)); button.HorizontalAlignment = HorizontalAlignment.Center; empty.Children.Add(button); } return empty;
     }
 
@@ -572,9 +574,9 @@ public sealed partial class MainWindow
         catalogCardsCreated++;
         var button = Ui.Button(title, action); button.Padding = new Thickness(8); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0x00)); button.BorderThickness = new Thickness(0); button.CornerRadius = new CornerRadius(9);
         var panel = new StackPanel { Spacing = 9 }; var artwork = CatalogArtworkView(url, 148, round); artwork.Width = double.NaN; artwork.HorizontalAlignment = HorizontalAlignment.Stretch; artwork.Margin = new Thickness(0, 0, 0, 4); panel.Children.Add(artwork);
-        panel.Children.Add(CatalogTruncatedText(title, 13, true));
+        var heading = CatalogTruncatedText(title, 13, true); panel.Children.Add(heading);
         var detail = CatalogTruncatedText(subtitle, 12);
-        if (ArtistSurfacePage) { detail.Foreground = Ui.Brush(ArtistSecondaryText); StyleArtistCatalogButton(button); }
+        if (ArtistSurfacePage) { heading.Foreground = Ui.Brush(ThemePalette.Classic.Text); detail.Foreground = Ui.Brush(ArtistSecondaryText); StyleArtistCatalogButton(button); }
         panel.Children.Add(detail); button.Content = panel; ToolTipService.SetToolTip(button, title);
         SizeChangedEventHandler resize = (_, args) => artwork.Height = Math.Max(80, args.NewSize.Width - 16);
         button.SizeChanged += resize; Ui.OnRelease(button, () => button.SizeChanged -= resize); return button;
@@ -587,7 +589,8 @@ public sealed partial class MainWindow
     {
         var artwork = new Grid(); var placeholder = Ui.Icon(favorite ? "heart" : "music", Math.Min(46, size * .4)); placeholder.HorizontalAlignment = HorizontalAlignment.Center; placeholder.VerticalAlignment = VerticalAlignment.Center; placeholder.Opacity = favorite ? 1 : .55; artwork.Children.Add(placeholder);
         if (favorite && placeholder is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) { shape.Fill = Ui.Brush("#FFFFFF"); shape.Stroke = Ui.Brush("#FFFFFF"); }
-        var border = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(round ? 1000 : 7), Background = favorite ? Ui.Gradient("#5142A4", "#A7BFB6") : Ui.Gradient("#28483E", "#151B23"), Child = artwork };
+        var fallbackBg = favorite ? Ui.Gradient("#5142A4", "#A7BFB6") : ThemeStartup.Light ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile) : Ui.Gradient("#28483E", "#151B23");
+        var border = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(round ? 1000 : 7), Background = fallbackBg, Child = artwork };
         if (!string.IsNullOrWhiteSpace(url))
         {
             bool released = false; Ui.OnRelease(border, () => released = true);

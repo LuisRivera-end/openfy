@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -182,7 +182,7 @@ public sealed partial class MainWindow
         var content = new Grid { Width = width };
         var copy = new StackPanel { Spacing = 3 };
         var name = CatalogTruncatedText(song.Title, featured ? 19 : 14, true);
-        if (featured) { name.TextWrapping = TextWrapping.Wrap; name.MaxLines = 2; name.LineHeight = 25; }
+        if (featured) { name.TextWrapping = TextWrapping.Wrap; name.MaxLines = 2; name.LineHeight = 25; name.Foreground = Ui.Brush("#FFFFFF"); }
         copy.Children.Add(name); var artist = CatalogTruncatedText(song.Artist, featured ? 13 : 12); if (featured) artist.Foreground = Ui.Brush("#E0E0E5"); copy.Children.Add(artist);
         if (featured)
         {
@@ -214,7 +214,7 @@ public sealed partial class MainWindow
         var play = Ui.Button(song.Title, () => _ = model.RunAsync(() => model.PlayAsync(song, collection, listening)), "Reproducir " + song.Title);
         play.Content = content; HomeCardChrome(play); card.Children.Add(play); ToolTipService.SetToolTip(play, song.Title + "\n" + song.Artist);
         AutomationProperties.SetAutomationId(play, song.Key);
-        var menu = Ui.IconButton("more", "Opciones de " + song.Title, () => { }, 32); menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Bottom; menu.Margin = featured ? new(0, 0, 18, 24) : new(0, 0, 4, 12); if (featured) menu.Background = Ui.Brush("#00000066");
+        var menu = Ui.IconButton("more", "Opciones de " + song.Title, () => { }, 32); menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Bottom; menu.Margin = featured ? new(0, 0, 18, 24) : new(0, 0, 4, 12); if (featured) { menu.Background = Ui.Brush("#00000066"); menu.Foreground = Ui.Brush("#FFFFFF"); Ui.Tint((FrameworkElement)menu.Content, menu.Foreground); }
         AutomationProperties.SetAutomationId(menu, "options:" + song.Key);
         RoutedEventHandler open = (_, _) => SongMenu(song, listening).ShowAt(menu); menu.Click += open; Ui.OnRelease(menu, () => menu.Click -= open); card.Children.Add(menu);
         return card;

@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expand')" tabindex="-1" autofocus @close="close" @cancel="cancel" @keydown.esc="escape">
+  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expanded')" tabindex="-1" autofocus @close="close" @cancel="cancel" @keydown.esc="escape">
   <div ref="stage" class="picture-stage">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <div class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked }]" :data-layout="layout">
@@ -143,8 +143,8 @@ onBeforeUnmount(() => {
       <div class="immersive-footer" :inert="idle">
         <span><OIcon :name="downloads.readyIds.has(current.id) ? 'check' : 'headphones'" :size="16" />{{ downloads.readyIds.has(current.id) ? t('downloads.availableOffline') : current.format }}</span>
         <div class="immersive-tools">
-          <button v-if="!wide && (!bigPicture || lyricsPane)" class="icon-button toggle" :class="{ active: showLyrics }" :aria-label="t('player.lyrics')" :aria-pressed="showLyrics" @click="appearance.immersiveLyrics = !appearance.immersiveLyrics"><OIcon name="lyrics" /></button>
-          <button class="icon-button" :aria-label="t('player.showQueue')" @click="openQueue"><OIcon name="queue" /></button>
+          <button v-if="!wide && (!bigPicture || lyricsPane)" class="icon-button toggle" :class="{ active: showLyrics }" :aria-label="t('player.expandedLyrics')" :aria-pressed="showLyrics" @click="appearance.immersiveLyrics = !appearance.immersiveLyrics"><OIcon name="lyrics" /></button>
+          <button class="icon-button" :aria-label="t('player.expandedQueue')" @click="openQueue"><OIcon name="queue" /></button>
           <span class="immersive-volume"><OIcon name="volume" :size="18" /><input :aria-label="t('player.volume')" class="volume-slider" type="range" min="0" max="1" step="0.01" :value="player.volume" :aria-valuetext="`${Math.round(player.volume * 100)} %`" @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"></span>
         </div>
       </div>

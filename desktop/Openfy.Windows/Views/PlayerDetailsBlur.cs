@@ -19,6 +19,7 @@ internal sealed class PlayerDetailsBlur : IDisposable
     private const string Amount = "Blur.BlurAmount";
     private const float Radius = 8, Padding = 3 * Radius;
     private readonly Visual sharpVisual;
+    private readonly Grid host;
     private readonly FrameworkElement details;
     private readonly CompositionVisualSurface surface;
     private readonly CompositionSurfaceBrush source;
@@ -28,6 +29,7 @@ internal sealed class PlayerDetailsBlur : IDisposable
     private PlayerDetailsBlur(Grid sharp, Grid host, FrameworkElement details)
     {
         sharpVisual = ElementCompositionPreview.GetElementVisual(sharp);
+        this.host = host;
         this.details = details;
         var visual = ElementCompositionPreview.GetElementVisual(details);
         var compositor = visual.Compositor;
@@ -104,6 +106,7 @@ internal sealed class PlayerDetailsBlur : IDisposable
         if (disposed) return;
         disposed = true;
         details.SizeChanged -= Resize;
+        ElementCompositionPreview.SetElementChildVisual(host, null);
         sprite.Brush = null;
         brush.Dispose();
         source.Dispose();

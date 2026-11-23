@@ -304,7 +304,10 @@
     "barLabel": "Reproductor",
     "chooseSongToStart": "Elige una canción para empezar",
     "openExpanded": "Abrir reproductor ampliado",
+    "expanded": "Reproductor ampliado",
     "closeExpanded": "Cerrar reproductor ampliado",
+    "expandedLyrics": "Letra en reproductor ampliado",
+    "expandedQueue": "Abrir cola desde reproductor ampliado",
     "repeatStatus": "Repetición: {mode}",
     "repeatModeOff": "desactivada",
     "repeatModeAll": "toda la cola",
@@ -454,7 +457,7 @@
       "themes": {
         "classic": {
           "name": "Clásico",
-          "philosophy": "Obsidiana con profundidad cálida y lila eléctrico"
+          "philosophy": "Minimalista"
         },
         "lilac-glass": {
           "name": "Lila Glass",

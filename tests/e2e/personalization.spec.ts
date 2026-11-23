@@ -1,10 +1,15 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import session from '../fixtures/appearance-session.json' with { type: 'json' }
 
-// Clásico's phone stylesheet paints html and body with --surface (main.css); the Lila Glass layer paints --bg on every
-// width, matching theme-color so the iPhone status bar blends with the page.
+// Clásico dark phone stylesheet paints html and body with --surface (main.css); Clásico light and Lila Glass
+// paint --bg on every width, matching theme-color so the iPhone status bar blends with the page.
 function paints(info: TestInfo) {
-  return { classic: info.project.name === 'mobile-webkit' ? 'rgb(21, 21, 24)' : 'rgb(9, 9, 11)', dark: 'rgb(17, 14, 24)', light: 'rgb(245, 242, 250)' }
+  return {
+    classicDark: info.project.name === 'mobile-webkit' ? 'rgb(21, 21, 24)' : 'rgb(9, 9, 11)',
+    classicLight: 'rgb(245, 245, 247)',
+    dark: 'rgb(17, 14, 24)',
+    light: 'rgb(245, 242, 250)',
+  }
 }
 
 async function openSettings(page: Page) {
@@ -91,25 +96,83 @@ test('Sistema follows the operating colour scheme while the app is open', async 
   expect(await meta(page, 'theme-color')).toBe('#110e18')
 })
 
-test('Clásico removes the attributes, locks Modo and restores the baseline', async ({ page }, info) => {
+test('Clásico supports Claro, Oscuro and Sistema with the same mode logic as Lila Glass', async ({ page }, info) => {
   const c = paints(info)
   await page.emulateMedia({ colorScheme: 'light' })
   await openSettings(page)
   await lila(page).click()
   await mode(page, 'Claro').click()
   await classic(page).click()
+  await expect(classic(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(mode(page, 'Oscuro')).toBeEnabled()
+  await expect(mode(page, 'Claro')).toBeEnabled()
+  await expect(mode(page, 'Sistema')).toBeEnabled()
+  await expect(page.getByText('Solo oscuro')).toHaveCount(0)
+  await expect(page.getByText('Clásico solo tiene modo oscuro')).toHaveCount(0)
+
+  // Claro sets data-theme="classic" + data-mode="light" and light browser colours.
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect.poll(() => bodyBackground(page)).toBe(c.classicLight)
+  expect(await meta(page, 'theme-color')).toBe('#f5f5f7')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
+
+  // Oscuro removes the attributes and restores the dark Clásico baseline.
+  await mode(page, 'Oscuro').click()
   await expect(page.locator('html')).not.toHaveAttribute('data-theme')
   await expect(page.locator('html')).not.toHaveAttribute('data-mode')
-  await expect.poll(() => bodyBackground(page)).toBe(c.classic)
+  await expect.poll(() => bodyBackground(page)).toBe(c.classicDark)
   expect(await meta(page, 'theme-color')).toBe('#09090b')
   expect(await meta(page, 'color-scheme')).toBe('dark')
-  await expect(mode(page, 'Oscuro')).toBeDisabled()
-  await expect(mode(page, 'Claro')).toBeDisabled()
-  await expect(page.getByText('Clásico solo tiene modo oscuro')).toBeVisible()
-  await expect(classic(page)).toHaveAttribute('aria-pressed', 'true')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('black-translucent')
+
+  // Sistema follows the operating colour scheme while the app is open.
+  await mode(page, 'Sistema').click()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect.poll(() => bodyBackground(page)).toBe(c.classicLight)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  await expect(page.locator('html')).not.toHaveAttribute('data-mode')
+  await expect.poll(() => bodyBackground(page)).toBe(c.classicDark)
+
   const soon = page.getByRole('group', { name: 'Tema en preparación' })
   await expect(soon).toHaveCount(2)
   for (const card of await soon.all()) await expect(card).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('the boot script restores Clásico Claro and Clásico Sistema before the app scripts run', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'classic'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+  })
+  await page.route('**/_nuxt/**', route => route.abort())
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'classic')
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  expect(await meta(page, 'theme-color')).toBe('#f5f5f7')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
+})
+
+test('transparency off applies in Clásico Claro and survives reload; session import applies classic/light', async ({ page }, info) => {
+  await openSettings(page)
+  await classic(page).click()
+  await mode(page, 'Claro').click()
+  await page.getByLabel('Efectos de transparencia').selectOption('off')
+  await expect(page.locator('html')).toHaveClass(/transparency-off/)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect(page.locator('html')).toHaveClass(/transparency-off/)
+  const input = page.locator('input[type="file"][accept=".json,application/json"]')
+  await input.setInputFiles({ name: 'classic-light-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...session, preferences: { effects: false, theme: 'classic', themeMode: 'light' } })) })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect.poll(() => bodyBackground(page)).toBe(paints(info).classicLight)
 })
 
 test('the mode radio group moves and selects with the arrow keys', async ({ page }) => {

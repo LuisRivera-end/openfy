@@ -132,17 +132,17 @@ watch(() => props.description?.text, () => {
   padding-right: 4px;
 }
 .album-description-dialog-p {
-  color: #f4f4f5;
+  color: var(--text);
   font-size: 14px;
   line-height: 1.6;
   margin: 0 0 14px;
   white-space: pre-line;
 }
 .album-description-attribution {
-  color: var(--album-muted, #a1a1aa);
+  color: var(--text-muted);
   font-size: 12px;
   margin-top: 18px;
-  border-top: 1px solid var(--album-surface, #ffffff15);
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 </style>

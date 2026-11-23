@@ -42,8 +42,8 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(mix, "Reproducir esta colección en aleatorio");
         if (AlbumSurfacePage)
         {
-            // Tinted album pages stay dark, so light themes take their dark accent family there, as the web does.
-            var dark = Ui.Themed && ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
+            // Tinted album pages stay dark, so light modes take their theme's dark accent family there, as the web does.
+            var dark = ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
             if (dark is not null)
             {
                 play.Background = Ui.Brush(dark.Accent);
@@ -78,6 +78,13 @@ public sealed partial class MainWindow
         bool album = model.Page == "localalbum";
         if (artist) {
             count.Foreground = Ui.Brush(ArtistSecondaryText);
+            if (input is Grid { Children.Count: > 0 } artistWrapper && artistWrapper.Children[0] is TextBox artistSearch)
+            {
+                StyleTintedSearchBox(artistSearch);
+                if (artistWrapper.Children.Count > 1 && artistWrapper.Children[1] is FrameworkElement artistSearchIcon)
+                    Ui.Tint(artistSearchIcon, frameMuted);
+                ArtistFocus(artistSearch);
+            }
             ArtistFocus(downloaded);
             ArtistFocus(input);
         }
@@ -87,6 +94,8 @@ public sealed partial class MainWindow
             if (input is Grid { Children.Count: > 0 } wrapper && wrapper.Children[0] is TextBox searchBox)
             {
                 StyleTintedSearchBox(searchBox);
+                if (wrapper.Children.Count > 1 && wrapper.Children[1] is FrameworkElement searchIcon)
+                    Ui.Tint(searchIcon, albumMuted);
                 AlbumFocus(searchBox);
             }
             foreach (var state in new[] { "PointerOver", "Pressed", "Checked", "CheckedPointerOver", "CheckedPressed" })
@@ -149,7 +158,7 @@ public sealed partial class MainWindow
         var title = Ui.Text(model.Heading, 40, true); title.Tag = "display"; title.CharacterSpacing = -30; copy.Children.Add(title);
         string time = CatalogDuration(model.UnfilteredSongs.Sum(song => song.Duration));
         var detail = Ui.Muted((model.CatalogSubtitle.Length > 0 ? model.CatalogSubtitle + " · " : "") + model.UnfilteredSongs.Length + " canciones" + (time.Length > 0 ? " · " + time : ""), 12);
-        if (artist) kind.Foreground = detail.Foreground = Ui.Brush(ArtistSecondaryText);
+        if (artist) { kind.Foreground = detail.Foreground = Ui.Brush(ArtistSecondaryText); title.Foreground = Ui.Brush(ThemePalette.Classic.Text); }
         copy.Children.Add(detail);
         Grid.SetColumn(copy, 1); hero.Children.Add(copy);
         var actions = new StackPanel { Spacing = 8 }; actions.Children.Add(CollectionPlaybackControls(out var refreshPlayback));

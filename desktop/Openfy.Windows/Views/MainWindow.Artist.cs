@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private Grid? artistMedia;
     private StackPanel? pagePanel;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? albumHeaderTimer;
-    private readonly global::Windows.UI.ViewManagement.UISettings albumAccessibility = new();
+    private static readonly global::Windows.UI.ViewManagement.UISettings albumAccessibility = new();
     private ArtistThemeColors? artistTheme;
     private string? artistThemeKey, artistVideoKey;
     private string? artistVideoUrl;
@@ -55,31 +55,46 @@ public sealed partial class MainWindow
         artistMediaLayer.Clip = artistMediaClip;
         body.Children.Insert(0, pageWash);
         body.Children.Insert(1, artistMediaLayer);
-        artistMediaLayer.SizeChanged += (_, _) => LayoutArtistMedia();
-        pageScroll.ViewChanged += (_, _) => UpdatePageWash();
-        pageScroll.SizeChanged += (_, _) => { LayoutPageInsets(); UpdatePageWash(); };
-        page.SizeChanged += (_, _) => UpdatePageWash();
-        VisibilityChanged += (_, _) => { SyncArtistVideo(); SyncAlbumVideo(); };
-        AppWindow.Changed += (_, _) => SyncAlbumVideo();
+        SizeChangedEventHandler mediaLayerSized = (_, _) => LayoutArtistMedia();
+        artistMediaLayer.SizeChanged += mediaLayerSized;
+        EventHandler<ScrollViewerViewChangedEventArgs> pageScrolled = (_, _) => UpdatePageWash();
+        pageScroll.ViewChanged += pageScrolled;
+        SizeChangedEventHandler pageScrolledSized = (_, _) => { LayoutPageInsets(); UpdatePageWash(); };
+        pageScroll.SizeChanged += pageScrolledSized;
+        SizeChangedEventHandler pageSized = (_, _) => UpdatePageWash();
+        page.SizeChanged += pageSized;
+        global::Windows.Foundation.TypedEventHandler<object, WindowVisibilityChangedEventArgs> visibilityChanged = (_, _) => { SyncArtistVideo(); SyncAlbumVideo(); };
+        VisibilityChanged += visibilityChanged;
+        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowChangedEventArgs> appWindowChanged = (_, _) => SyncAlbumVideo();
+        AppWindow.Changed += appWindowChanged;
         NetworkStatusChangedEventHandler networkChanged = _ => DispatcherQueue.TryEnqueue(() => {
             networkCost = null; SyncArtistVideo(); SyncAlbumVideo();
         });
         NetworkInformation.NetworkStatusChanged += networkChanged;
         albumHeaderTimer = DispatcherQueue.CreateTimer();
         albumHeaderTimer.Interval = TimeSpan.FromMilliseconds(200);
-        albumHeaderTimer.Tick += (_, _) => { UpdateAlbumTint(); SyncAlbumVideo(); };
+        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Dispatching.DispatcherQueueTimer, object> albumHeaderTick = (_, _) => { UpdateAlbumTint(); SyncAlbumVideo(); };
+        albumHeaderTimer.Tick += albumHeaderTick;
         model.AlbumPresentationChanged += AlbumPresentationChanged;
         albumAccessibility.AnimationsEnabledChanged += AnimationsChanged;
-        Closed += (_, _) => {
+        detach.Add(() => {
+            artistMediaLayer.SizeChanged -= mediaLayerSized;
+            pageScroll.ViewChanged -= pageScrolled;
+            pageScroll.SizeChanged -= pageScrolledSized;
+            page.SizeChanged -= pageSized;
+            VisibilityChanged -= visibilityChanged;
+            AppWindow.Changed -= appWindowChanged;
+            albumHeaderTimer.Tick -= albumHeaderTick;
             NetworkInformation.NetworkStatusChanged -= networkChanged;
             model.AlbumPresentationChanged -= AlbumPresentationChanged;
             albumAccessibility.AnimationsEnabledChanged -= AnimationsChanged;
-            albumHeaderTimer.Stop();
+            albumHeaderTimer?.Stop();
+            albumHeaderTimer = null;
             artistVideo?.Release();
             ReleaseAlbumVideo();
             albumCover = null;
             if (frameTintAnimating) EndFrameTint();
-        };
+        });
 
         void AnimationsChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
             => DispatcherQueue.TryEnqueue(() => { UpdateAlbumTint(); UpdateFrameTint(); UpdatePageWash(); });
@@ -155,7 +170,7 @@ public sealed partial class MainWindow
         var baseColor = ArtistThemes.Color(theme.Base);
         var secondaryColor = ArtistThemes.Color(theme.Secondary);
         var deepColor = ArtistThemes.Color(theme.Deep);
-        var appColor = ArtistThemes.Color(NeutralFrame.Background);
+        var appColor = ArtistThemes.Color(ThemeStartup.Light ? ThemePalette.Classic.Bg : NeutralFrame.Background);
 
         var stops = artistWashBrush.GradientStops;
         // The bar above the scroll area takes the colour of the section passing under it.
@@ -404,7 +419,7 @@ public sealed partial class MainWindow
         closeStyle.Setters.Add(new Setter(Control.ForegroundProperty, frameWhite));
         closeStyle.Setters.Add(new Setter(Control.BackgroundProperty, Ui.Brush("#FFFFFF18")));
         closeStyle.Setters.Add(new Setter(Control.BorderBrushProperty, Ui.Brush("#FFFFFF40")));
-        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Content = scroll,
+        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Content = scroll,
             CloseButtonText = "Cerrar", CloseButtonStyle = closeStyle };
         AutomationProperties.SetName(dialog, $"Acerca de {name}");
         dialog.Resources["ContentDialogBackground"] = deep;
@@ -447,6 +462,12 @@ public sealed partial class MainWindow
 
     private static void StyleArtistCatalogButton(Button button)
     {
+        var secondary = Ui.Brush(ArtistSecondaryText);
+        var white = Ui.Brush(ThemePalette.Classic.Text);
+        button.Foreground = secondary;
+        button.Resources["ButtonForeground"] = secondary;
+        button.Resources["ButtonForegroundPointerOver"] = white;
+        button.Resources["ButtonForegroundPressed"] = white;
         button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#00000026");
         button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#00000040");
         ArtistFocus(button);
@@ -615,7 +636,7 @@ public sealed partial class MainWindow
         cover.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(cover);
         AutomationProperties.SetAutomationId(cover, "ArtistLatestReleaseCover");
         var copy = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        var title = Ui.Text(album.Title, 16, true); title.Tag = "display"; title.MaxLines = 2; title.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(title);
+        var title = Ui.Text(album.Title, 16, true); title.Tag = "display"; title.Foreground = Ui.Brush(ThemePalette.Classic.Text); title.MaxLines = 2; title.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(title);
         var meta = Ui.Text(string.Join(" · ", new[] { album.Year?.ToString() ?? "", kind }.Where(part => part.Length > 0)), 13); meta.Foreground = Ui.Brush(ArtistSecondaryText); copy.Children.Add(meta);
         row.Children.Add(copy);
         var button = Ui.Button(album.Title, () => _ = model.RunAsync(() => model.AlbumAsync(album.Id)), "Abrir " + album.Title);

@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.7.1",
+      "date": "2026-11-22",
+      "summary": "Modo claro para Clásico, cambio de tema en vivo en Windows y soporte multidioma.",
+      "items": [
+        { "type": "new", "text": "Clásico ahora incluye modo Claro, Oscuro y Sistema en Web/PWA, Windows y Android, conservando su identidad minimalista en zinc y verde." },
+        { "type": "improved", "text": "En Windows, cambiar entre temas y modos claro u oscuro (o seguir el tema del sistema) se aplica al instante sin reiniciar la aplicación." },
+        { "type": "new", "text": "Ajustes → Idioma permite cambiar entre español (es-MX) e inglés (en-US) de forma sincronizada en Web, Windows y Android." }
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-11-22",
       "summary": "Colorful Openfy: elige el aspecto de Openfy en Ajustes → Personalización.",

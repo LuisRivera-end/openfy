@@ -1,4 +1,4 @@
-﻿using Microsoft.UI;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -17,7 +17,9 @@ public static partial class Ui
     /// <summary>The active theme palette; every theme colour in the views reads from here.</summary>
     public static ThemePalette P => ThemePalette.Current;
     /// <summary>A theme other than Clásico is active: its own layer (glass borders, atmosphere, accent timeline) applies.</summary>
-    public static bool Themed => P != ThemePalette.Classic;
+    public static bool Themed => ThemeStartup.Theme != Themes.ClassicId;
+    /// <summary>Active palette differs from App.xaml's compiled Clásico Dark baseline (Clásico Light, Lila Dark/Light).</summary>
+    public static bool CustomPalette => P != ThemePalette.Classic;
     public static SolidColorBrush Brush(byte r, byte g, byte b) => new(global::Windows.UI.Color.FromArgb(255, r, g, b));
     public static SolidColorBrush Brush(string hex)
     {
@@ -137,12 +139,69 @@ public static partial class Ui
     }
     public static void Bind(FrameworkElement element, DependencyProperty property, object source, string path, BindingMode mode = BindingMode.OneWay)
     { element.SetBinding(property, new Binding { Source = source, Path = new PropertyPath(path), Mode = mode }); OnRelease(element, () => element.ClearValue(property)); }
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, List<Action>> releases = new();
-    public static void OnRelease(FrameworkElement element, Action release) => releases.GetOrCreateValue(element).Add(release);
-    public static void ReleaseTree(DependencyObject element)
+    // Stored on the XAML element itself (not a ConditionalWeakTable): CsWinRT can collect a local control's
+    // managed wrapper while the native element stays in the tree, and later hand out a fresh wrapper that
+    // would miss the table entry during ReleaseTree.
+    private static readonly DependencyProperty ReleasesProperty = DependencyProperty.RegisterAttached(
+        "OpenfyReleases", typeof(object), typeof(Ui), new PropertyMetadata(null));
+    public static void OnRelease(FrameworkElement element, Action release)
     {
-        for (int i = VisualTreeHelper.GetChildrenCount(element) - 1; i >= 0; i--) ReleaseTree(VisualTreeHelper.GetChild(element, i));
-        if (element is FrameworkElement control && releases.TryGetValue(control, out var callbacks)) { releases.Remove(control); foreach (var release in callbacks) release(); }
+        if (element.GetValue(ReleasesProperty) is not List<Action> callbacks)
+        {
+            callbacks = [];
+            element.SetValue(ReleasesProperty, callbacks);
+        }
+        callbacks.Add(release);
+    }
+    public static void ReleaseTree(DependencyObject element, bool permanent = false) => ReleaseTree(element, [], permanent);
+    private static void ReleaseTree(DependencyObject? element, HashSet<DependencyObject> visited, bool permanent)
+    {
+        if (element == null || !visited.Add(element)) return;
+        for (int i = VisualTreeHelper.GetChildrenCount(element) - 1; i >= 0; i--) ReleaseTree(VisualTreeHelper.GetChild(element, i), visited, permanent);
+        switch (element)
+        {
+            case Panel panel:
+                for (int i = panel.Children.Count - 1; i >= 0; i--) ReleaseTree(panel.Children[i], visited, permanent);
+                break;
+            case Border border:
+                ReleaseTree(border.Child, visited, permanent);
+                break;
+            case ScrollViewer viewer:
+                ReleaseTree(viewer.Content as DependencyObject, visited, permanent);
+                break;
+            case ContentControl content:
+                ReleaseTree(content.Content as DependencyObject, visited, permanent);
+                break;
+            case ContentPresenter presenter:
+                ReleaseTree(presenter.Content as DependencyObject, visited, permanent);
+                break;
+        }
+        if (element is ListViewBase list)
+        {
+            list.ItemsSource = null;
+            if (permanent) { ReleaseTree(list.Header as DependencyObject, visited, true); list.Header = null; }
+        }
+        if (element is FrameworkElement control)
+        {
+            Appearance.Release(control);
+            if (control.GetValue(ReleasesProperty) is List<Action> callbacks)
+            {
+                control.ClearValue(ReleasesProperty);
+                foreach (var release in callbacks) release();
+            }
+            if (permanent)
+            {
+                StateBrushes.Release(control);
+                if (control is TrackLink link) link.Release();
+                if (control is TrackArtwork artwork) artwork.Release();
+                if (control is Button button && button.Flyout != null)
+                {
+                    if (button.Flyout is Flyout flyout) ReleaseTree(flyout.Content as DependencyObject, visited, true);
+                    button.Flyout = null;
+                }
+                if (control.ContextFlyout != null) control.ContextFlyout = null;
+            }
+        }
     }
     public static Image Image(double size) => new() { Width = size, Height = size, Stretch = Stretch.UniformToFill };
     // Keep the fallback visible until decoding, not just the network request, finishes.

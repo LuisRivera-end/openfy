@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -70,7 +70,7 @@ public sealed partial class PlayerWindow : Window
         presenter.IsResizable = role != "widget" || !model.Settings.WidgetLocked;
         // Without the maximize style Windows does not Snap the mini or widget to half the screen during touch drags.
         if (!full) presenter.IsMaximizable = false;
-        AppWindow.IsShownInSwitchers = full;
+        WindowsIntegration.SetShownInSwitchers(this, full);
         if (mini) WindowsIntegration.ResizeDefault(this, 460, 230); else if (role == "widget") WindowsIntegration.ResizeDefault(this, 360, 520); else WindowsIntegration.ResizeDefault(this, 1280, 800);
         WindowsIntegration.Restore(this, placement);
 

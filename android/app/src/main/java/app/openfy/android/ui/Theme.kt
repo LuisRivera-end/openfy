@@ -56,7 +56,7 @@ internal fun normalizeThemeMode(mode: String?): String = when (mode) {
 }
 
 internal fun resolveMode(theme: String, mode: String, systemDark: Boolean): String {
-    if (normalizeTheme(theme) == ThemeClassic) return ModeDark
+    normalizeTheme(theme)
     return when (normalizeThemeMode(mode)) {
         ModeLight -> ModeLight
         ModeDark -> ModeDark
@@ -78,7 +78,7 @@ internal fun resolveTheme(
     }
     val colors = when (normalizeTheme(theme)) {
         ThemeLilacGlass -> if (dark) LilacGlassDark else LilacGlassLight
-        else -> ClassicColors
+        else -> if (dark) ClassicColors else ClassicLight
     }
     return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false)
 }

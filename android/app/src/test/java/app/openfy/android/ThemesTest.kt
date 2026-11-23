@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.luminance
 import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.ClassicColors
 import app.openfy.android.ui.ClassicDockBackground
+import app.openfy.android.ui.ClassicLight
+import app.openfy.android.ui.ClassicLightDockBackground
 import app.openfy.android.ui.FavoriteArtworkColor
 import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
@@ -60,14 +62,36 @@ class ThemesTest {
     }
 
     @Test
+    fun generatedClassicLightPaletteMatchesContractAndMeetsContrast() {
+        assertEquals(Color(0xfff5f5f7), ClassicLight.bg)
+        assertEquals(Color(0xff117a37), ClassicLight.accent)
+        fun contrastRatio(foreground: Color, background: Color): Double {
+            val a = foreground.luminance().toDouble()
+            val b = background.luminance().toDouble()
+            return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+        }
+        for ((surfaceName, surface) in listOf("bg" to ClassicLight.bg, "surface" to ClassicLight.surface, "raised" to ClassicLight.raised)) {
+            assertTrue("text on $surfaceName", contrastRatio(ClassicLight.text, surface) >= 4.5)
+            assertTrue("textMuted on $surfaceName", contrastRatio(ClassicLight.textMuted, surface) >= 4.5)
+        }
+        for ((surfaceName, surface) in listOf("bg" to ClassicLight.bg, "surface" to ClassicLight.surface)) {
+            assertTrue("accent on $surfaceName", contrastRatio(ClassicLight.accent, surface) >= 3.0)
+        }
+        assertTrue("onAccent on accent", contrastRatio(ClassicLight.onAccent, ClassicLight.accent) >= 4.5)
+    }
+
+    @Test
     fun resolvesModesAcrossThemesAndSystemState() {
-        assertEquals("dark", resolveMode("classic", "light", false))
-        assertEquals("dark", resolveMode("classic", "system", false))
+        assertEquals("light", resolveMode("classic", "light", false))
+        assertEquals("light", resolveMode("classic", "light", true))
+        assertEquals("light", resolveMode("classic", "system", false))
+        assertEquals("dark", resolveMode("classic", "system", true))
+        assertEquals("dark", resolveMode("classic", "dark", false))
         assertEquals("dark", resolveMode("lilac-glass", "system", true))
         assertEquals("light", resolveMode("lilac-glass", "system", false))
         assertEquals("light", resolveMode("lilac-glass", "light", true))
         assertEquals("dark", resolveMode("lilac-glass", "dark", false))
-        assertEquals("dark", resolveMode("unknown", "light", false))
+        assertEquals("light", resolveMode("unknown", "light", false))
         assertEquals("dark", resolveMode("lilac-glass", "unknown", true))
         assertEquals("light", resolveMode("lilac-glass", "unknown", false))
         assertEquals("dark", resolveMode(ThemeLilacMaterial, "system", true))
@@ -80,9 +104,11 @@ class ThemesTest {
     fun resolvesPalettesAndFallsBackToClassic() {
         assertEquals(Color(0xff09090b), ClassicColors.bg)
         assertEquals(Color(0xff1ed760), ClassicColors.accent)
-        assertEquals(ClassicColors, resolveThemeColors("classic", "light", false))
-        assertEquals(ClassicColors, resolveThemeColors("unknown", "light", false))
-        assertEquals(ClassicColors, resolveThemeColors("", "light", false))
+        assertEquals(ClassicLight, resolveThemeColors("classic", "light", false))
+        assertEquals(ClassicColors, resolveThemeColors("classic", "dark", false))
+        assertEquals(ClassicLight, resolveThemeColors("unknown", "light", false))
+        assertEquals(ClassicLight, resolveThemeColors("", "light", false))
+        assertEquals(ClassicColors, resolveThemeColors("unknown", "system", true))
         assertEquals(LilacGlassDark, resolveThemeColors("lilac-glass", "dark", false))
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "light", true))
         assertEquals(LilacGlassDark, resolveThemeColors("lilac-glass", "system", true))
@@ -103,7 +129,7 @@ class ThemesTest {
         for (id in listOf("classic", "lilac-glass")) {
             val resolved = resolveTheme(id, "light", false, dynamic = true, sdkInt = 31) { error("Material only") }
             assertFalse(resolved.material)
-            assertEquals(if (id == "classic") ClassicColors else LilacGlassLight, resolved.colors)
+            assertEquals(if (id == "classic") ClassicLight else LilacGlassLight, resolved.colors)
         }
         val systemLight = LilacMaterialLight.copy(primary = Color(0xff185a3d))
         val resolved = resolveTheme(ThemeLilacMaterial, "light", true, dynamic = true, sdkInt = 31) { dark ->
@@ -122,6 +148,7 @@ class ThemesTest {
         assertTrue(isLilacGlass(LilacGlassDark))
         assertTrue(isLilacGlass(LilacGlassLight))
         assertFalse(isLilacGlass(ClassicColors))
+        assertFalse(isLilacGlass(ClassicLight))
         assertFalse(isLilacGlass(materialOpenfyColors(LilacMaterialDark, dark = true)))
         assertFalse(isLilacGlass(materialOpenfyColors(LilacMaterialLight, dark = false)))
     }
@@ -178,6 +205,9 @@ class ThemesTest {
         val tinted = Color(0xff2c1a24)
         assertEquals(ClassicDockBackground, dockFillColor(ClassicColors, isTintedPage = false, tintedGlassBg = tinted, blurCapable = true))
         assertEquals(ClassicDockBackground, dockFillColor(ClassicColors, isTintedPage = false, tintedGlassBg = tinted, blurCapable = false))
+        assertEquals(ClassicLightDockBackground, dockFillColor(ClassicLight, isTintedPage = false, tintedGlassBg = tinted, blurCapable = true))
+        assertEquals(ClassicLightDockBackground, dockFillColor(ClassicLight, isTintedPage = false, tintedGlassBg = tinted, blurCapable = false))
+        assertEquals(ClassicLight.line, glassBorderColor(ClassicLight))
         assertEquals(tinted, dockFillColor(LilacGlassLight, isTintedPage = true, tintedGlassBg = tinted, blurCapable = true))
         assertEquals(LilacGlassLight.glass, dockFillColor(LilacGlassLight, isTintedPage = false, tintedGlassBg = tinted, blurCapable = true))
         assertEquals(LilacGlassLight.glassSolid, dockFillColor(LilacGlassLight, isTintedPage = false, tintedGlassBg = tinted, blurCapable = false))

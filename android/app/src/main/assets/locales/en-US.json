@@ -304,7 +304,10 @@
     "barLabel": "Player",
     "chooseSongToStart": "Choose a song to start",
     "openExpanded": "Open expanded player",
+    "expanded": "Expanded player",
     "closeExpanded": "Close expanded player",
+    "expandedLyrics": "Lyrics in expanded player",
+    "expandedQueue": "Open queue from expanded player",
     "repeatStatus": "Repeat: {mode}",
     "repeatModeOff": "off",
     "repeatModeAll": "all",
@@ -454,7 +457,7 @@
       "themes": {
         "classic": {
           "name": "Classic",
-          "philosophy": "Obsidian with warm depth and electric lilac"
+          "philosophy": "Minimalist"
         },
         "lilac-glass": {
           "name": "Lilac Glass",

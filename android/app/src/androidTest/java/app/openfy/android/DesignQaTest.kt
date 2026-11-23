@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.preferences.core.edit
+import app.openfy.android.ui.ThemeClassic
 import app.openfy.android.ui.ThemeDynamicPref
 import app.openfy.android.ui.ThemeLilacMaterial
 import app.openfy.android.ui.ThemeModePref
@@ -165,15 +166,18 @@ class DesignQaTest {
         // API 29 rejects injected gestures that start over the navigation area; stay mid-screen.
         fun scroll() { runCatching { compose.onRoot().performTouchInput { swipeUp(startY=bottom*0.62f,endY=bottom*0.18f,durationMillis=400) } } }
         fun captureSettings() {
+            val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
             compose.onNodeWithContentDescription("Ajustes").performClick()
             compose.onNodeWithText("Material You", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             capture("16-settings-themes")
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
+            if (activeTheme == ThemeLilacMaterial && android.os.Build.VERSION.SDK_INT >= 31) {
                 compose.onNodeWithText("Usa los colores de tu fondo de pantalla", useUnmergedTree = true)
                     .performScrollTo().assertIsDisplayed()
             }
-            compose.onNodeWithText("Apariencia").performScrollTo()
-            compose.onNodeWithText("Sistema", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("Reproducción y apariencia").performScrollTo()
+            compose.onNodeWithText("Claro", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("Oscuro", useUnmergedTree = true).assertIsDisplayed()
+            compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().assertIsDisplayed()
             capture("17-settings-mode")
             compose.onNodeWithContentDescription("Volver").performClick()
         }
@@ -228,6 +232,7 @@ class DesignQaTest {
             compose.onNodeWithContentDescription("Cerrar reproductor").performClick(); settle(1000)
             main { model.toggle() }
         }
-        if (!playerOnly && runBlocking { app.themePreferences.data.first()[ThemePref] } == ThemeLilacMaterial) captureSettings()
+        val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
+        if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic)) captureSettings()
     }
 }

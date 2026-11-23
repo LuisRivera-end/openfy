@@ -341,6 +341,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
 }
 
 internal val FavoriteArtworkColor=Color(0xff1c3528)
+internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
 
 @Composable internal fun FavoritesCover(modifier: Modifier,size: Dp) {
     val colors = OpenfyTheme.colors
@@ -354,6 +355,12 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
     if (colors == ClassicColors) {
         Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
             Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=PlayerAccent)
+        }
+        return
+    }
+    if (colors == ClassicLight) {
+        Box(modifier.background(FavoriteArtworkColorLight),contentAlignment=Alignment.Center) {
+            Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=colors.accent)
         }
         return
     }
@@ -400,17 +407,20 @@ internal val FavoriteArtworkColor=Color(0xff1c3528)
     }
     val colors=OpenfyTheme.colors
     val classic = !isLilacGlass(colors)
+    val lightClassic = colors == ClassicLight
     val background=when {
         !selected && !classic -> colors.surface
         !selected -> colors.raised
         !classic -> colors.accent
-        greenSelection -> FavoriteArtworkColor
+        greenSelection -> if (lightClassic) FavoriteArtworkColorLight else FavoriteArtworkColor
+        lightClassic -> colors.text
         else -> Color.White
     }
     val foreground=when {
         !selected -> colors.text
         !classic -> colors.onAccent
         greenSelection -> colors.accent
+        lightClassic -> colors.surface
         else -> Color.Black
     }
     val pillModifier = if (!classic) {

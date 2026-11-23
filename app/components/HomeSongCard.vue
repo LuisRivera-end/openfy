@@ -40,7 +40,7 @@ const press = useLongPress()
 .home-song-featured .home-song-play :deep(.album-cover) { position: absolute; inset: 0 0 auto; width: 100%; aspect-ratio: 1; border-radius: 0; }
 .home-song-featured .home-song-copy { position: absolute; inset: auto 0 0; min-height: 54%; justify-content: flex-end; padding: 0 50px 20px 18px;
   background: linear-gradient(color-mix(in srgb, var(--card-surface) 0%, transparent), color-mix(in srgb, var(--card-surface) 84%, transparent) 45%, var(--card-surface) 72%); }
-.home-song-featured .home-song-copy strong { font-size: 19px; line-height: 1.32; padding-bottom: .08em; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.home-song-featured .home-song-copy strong { color: #ffffff; font-size: 19px; line-height: 1.32; padding-bottom: .08em; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .home-song-featured .home-song-copy > span { color: #e0e0e5; font-size: 13px; }
 .home-song-featured .home-song-menu { right: 10px; bottom: 16px; color: white; background: #0005; }
 .home-song-featured .home-song-play-icon { top: 14px; right: 14px; width: 40px; height: 40px; }

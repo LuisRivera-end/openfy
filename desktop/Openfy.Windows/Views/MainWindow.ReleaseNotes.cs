@@ -58,7 +58,9 @@ public sealed partial class MainWindow
 
     private static FrameworkElement ReleaseItem(ReleaseNoteItem item)
     {
-        var (foreground, background) = item.Type switch { "improved" => ("#9CC4FF", "#6AA2FF18"), "fixed" => ("#F2C27B", "#F2A93B18"), _ => ("#7BEA9F", "#1ED76018") };
+        var (foreground, background) = ThemeStartup.Light
+            ? item.Type switch { "improved" => ("#1D4ED8", "#1D4ED81A"), "fixed" => ("#9A5B00", "#B4690E1A"), _ => ("#117A37", "#117A371A") }
+            : item.Type switch { "improved" => ("#9CC4FF", "#6AA2FF18"), "fixed" => ("#F2C27B", "#F2A93B18"), _ => ("#7BEA9F", "#1ED76018") };
         var label = Ui.Text(ReleaseNotes.Labels.GetValueOrDefault(item.Type, "Nuevo").ToUpperInvariant(), 10, true); label.Foreground = Ui.Brush(foreground); label.HorizontalAlignment = HorizontalAlignment.Center; label.CharacterSpacing = 20;
         var tag = new Border { CornerRadius = new(9), Background = Ui.Brush(background), Padding = new(8, 2, 8, 2), MinWidth = 62, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 0, 0), Child = label };
         var text = Ui.Text(item.Text, 13); text.Foreground = Ui.Brush(Ui.P.TextBody); text.LineHeight = 20;

@@ -698,18 +698,32 @@ private val dockDestinations = listOf(
     )
     val colors = OpenfyTheme.colors
     val themedDock = !isTintedPage && isLilacGlass(colors)
+    val lightClassic = !isTintedPage && colors == ClassicLight
     val translucent = isGlassTranslucent(OpenfyTheme.effects)
     val lightGlass = themedDock && isLightGlass(colors)
     val barBg = dockFillColor(colors, isTintedPage, glassBg, translucent)
-    val barBorder = Color.White.copy(alpha = 0.09f)
-    val selectedBg = if (themedDock) colors.accent.copy(alpha = if (lightGlass) 0.12f else 0.18f) else Color.White.copy(alpha = 0.11f)
-    val selectedIconTint = if (themedDock) colors.accent else Color.White
-    val selectedLabelTint = if (themedDock) lilacAccentInk(colors) else Color.White
+    val barBorder = if (lightClassic) colors.line else Color.White.copy(alpha = 0.09f)
+    val selectedBg = when {
+        themedDock -> colors.accent.copy(alpha = if (lightGlass) 0.12f else 0.18f)
+        lightClassic -> colors.overlay.copy(alpha = 0.08f)
+        else -> Color.White.copy(alpha = 0.11f)
+    }
+    val selectedIconTint = when {
+        themedDock -> colors.accent
+        lightClassic -> colors.text
+        else -> Color.White
+    }
+    val selectedLabelTint = when {
+        themedDock -> lilacAccentInk(colors)
+        lightClassic -> colors.text
+        else -> Color.White
+    }
     val containerModifier = if (themedDock) {
         modifier.openfyGlass(CircleShape, colors, GlassLevel.Dock, translucent)
     } else {
+        val shadowColor = if (lightClassic) colors.scrim.copy(alpha = 0.18f) else Color.Black
         modifier
-            .shadow(12.dp, CircleShape)
+            .shadow(12.dp, CircleShape, ambientColor = shadowColor, spotColor = shadowColor)
             .background(barBg, CircleShape)
             .border(1.dp, barBorder, CircleShape)
             .clip(CircleShape)

@@ -168,8 +168,25 @@ public static class WindowsIntegration
         // At 200 % a 1080p monitor is only 960x540 design pixels: never open larger than its work area.
         return new(Math.Min((int)Math.Round(width * factor), Math.Max(1, work.Width)), Math.Min((int)Math.Round(height * factor), Math.Max(1, work.Height)));
     }
+    public static nint Handle(Views.MainWindow window) => Handle(window.Host);
+    public static void Restore(Views.MainWindow window, WindowPlacement? placement) => Restore(window.Host, placement);
+    public static void ResizeDefault(Views.MainWindow window, int width, int height) => ResizeDefault(window.Host, width, height);
+    public static WindowPlacement Placement(Views.MainWindow window) => Placement(window.Host);
+    public static int Dpi(Views.MainWindow window) => Dpi(window.Host);
+    public static global::Windows.Graphics.SizeInt32 Scaled(Views.MainWindow window, int width, int height) => Scaled(window.Host, width, height);
     public static void ActivateExisting()
     { var hwnd = FindWindow(null, "Openfy"); if (hwnd != 0) { ShowWindow(hwnd, 9); SetForegroundWindow(hwnd); } }
+    public static void SetShownInSwitchers(Window window, bool shown)
+    {
+        try { window.AppWindow.IsShownInSwitchers = shown; }
+        catch (Exception ex) when (ex is NotImplementedException or COMException)
+        {
+            nint hwnd = Handle(window);
+            long current = GetWindowLongPtr(hwnd, -20).ToInt64();
+            long updated = shown ? (current & ~0x80L) : ((current | 0x80L) & ~0x40000L);
+            if (updated != current) SetWindowLongPtr(hwnd, -20, (nint)updated);
+        }
+    }
     private delegate bool EnumProc(nint hwnd, nint data);
     private delegate void WinEventProc(nint hook, uint eventId, nint hwnd, int objectId, int childId, uint threadId, uint time);
     [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint min, uint max, nint module, WinEventProc callback, uint processId, uint threadId, uint flags);
@@ -184,6 +201,7 @@ public static class WindowsIntegration
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);

@@ -72,4 +72,17 @@ public sealed partial class MainWindow
             model.Settings.Windows["main"] = WindowsIntegration.Placement(this);
         } finally { root.Loaded -= handler; }
     }
+    internal async Task RevealSwapAsync(CancellationToken cancellation)
+    {
+        var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        RoutedEventHandler? handler = null;
+        handler = (_, _) => { root.Loaded -= handler; loaded.TrySetResult(); };
+        root.Loaded += handler;
+        try {
+            if (root.IsLoaded) loaded.TrySetResult();
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation);
+            root.UpdateLayout();
+            StartupRevealed = true;
+        } finally { root.Loaded -= handler; }
+    }
 }

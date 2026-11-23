@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
+internal val ClassicLight = OpenfyColors(bg = Color(0xfff5f5f7), surface = Color(0xffffffff), raised = Color(0xffeaeaef), line = Color(0x1a18181b), text = Color(0xff18181b), textMuted = Color(0xff52525b), accent = Color(0xff117a37), onAccent = Color(0xffffffff), focus = Color(0xff117a37), overlay = Color(0xff18181b), scrim = Color(0xff09090b), glass = Color(0xd9ffffff), glassSolid = Color(0xffefeff3))
 internal val LilacGlassDark = OpenfyColors(bg = Color(0xff110e18), surface = Color(0xff1a1624), raised = Color(0xff252033), line = Color(0x14ffffff), text = Color(0xfff4f0fb), textMuted = Color(0xffb8aecb), accent = Color(0xffc3b2ee), onAccent = Color(0xff1b1430), focus = Color(0xffdccfff), overlay = Color(0xffffffff), scrim = Color(0xff000000), glass = Color(0xdb2a2240), glassSolid = Color(0xff221c30))
 internal val LilacGlassLight = OpenfyColors(bg = Color(0xfff5f2fa), surface = Color(0xffffffff), raised = Color(0xffede7f6), line = Color(0x1a1f1830), text = Color(0xff1c1628), textMuted = Color(0xff5b5170), accent = Color(0xff6e54b5), onAccent = Color(0xffffffff), focus = Color(0xff6e54b5), overlay = Color(0xff1c1628), scrim = Color(0xff2a1f45), glass = Color(0xccffffff), glassSolid = Color(0xfff1ecf8))
 internal val LilacMaterialDark = darkColorScheme(

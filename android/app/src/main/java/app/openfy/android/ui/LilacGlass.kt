@@ -44,6 +44,7 @@ private val LilacLightAccentSoft = Color(0xff8c74cc)
 private val LilacLightAccentStrong = Color(0xff5e46a3)
 private val LilacDarkFavoritesTint = Color(0xff523b8a)
 internal val ClassicDockBackground = Color(0xff1f1f23).copy(alpha = 0.96f)
+internal val ClassicLightDockBackground = Color(0xffffffff).copy(alpha = 0.96f)
 
 internal enum class GlassLevel {
     Dock,
@@ -74,6 +75,7 @@ internal fun dockFillColor(
     blurCapable: Boolean = isGlassTranslucent()
 ): Color = when {
     isTintedPage -> tintedGlassBg
+    colors == ClassicLight -> ClassicLightDockBackground
     !isLilacGlass(colors) -> ClassicDockBackground
     else -> glassFillColor(colors, blurCapable)
 }

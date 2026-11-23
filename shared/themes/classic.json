@@ -2,7 +2,7 @@
   "id": "classic",
   "name": "Clásico",
   "philosophy": "Minimalista",
-  "modes": ["dark"],
+  "modes": ["dark", "light"],
   "tokens": {
     "dark": {
       "bg": "#09090B", "surface": "#151518", "surfaceAlt": "#18181B", "raised": "#202024", "raisedAlt": "#1C1C1F",
@@ -17,6 +17,20 @@
       "chipSelected": "#E9E9EA", "onChipSelected": "#131315", "tile": "#26262B", "artworkFallback": "#25252A",
       "skeleton": "#29292F", "dragSurface": "#2C2C33", "statusOffline": "#777777",
       "avatarFill": "#383442", "avatarInk": "#D5CCE9", "danger": "#D84050"
+    },
+    "light": {
+      "bg": "#F5F5F7", "surface": "#FFFFFF", "surfaceAlt": "#FAFAFC", "raised": "#EAEAEF", "raisedAlt": "#EFEFF3",
+      "text": "#18181B", "textStrong": "#09090B", "textMuted": "#52525B", "textSubtle": "#585862",
+      "textSoft": "#27272A", "textBody": "#323238", "textSecondary": "#4B4B54", "textMeta": "#585862", "textFaint": "#5E5E68",
+      "accent": "#117A37", "accentHover": "#0E682F", "accentPressed": "#0B5726", "accentSoft": "#168E42",
+      "onAccent": "#FFFFFF", "onAccentAlt": "#FFFFFF", "onText": "#FFFFFF", "focus": "#117A37", "focusSoft": "#168E42",
+      "line": "#18181B1A", "overlay": "#18181B", "scrim": "#09090B",
+      "glass": "#FFFFFFD9", "glassSolid": "#EFEFF3", "glassBorder": "#18181B26", "glassShadow": "0 10px 30px #09090B1A",
+      "frameBackground": "#F0F0F3", "frameSurface": "#E4E4E9", "frameMuted": "#52525B", "frameEdge": "#18181B1A",
+      "sidebarGlass": "#F3F3F6", "playerGlass": "#FFFFFF", "panelMuted": "#4B4B54",
+      "chipSelected": "#18181B", "onChipSelected": "#FFFFFF", "tile": "#E4E4EA", "artworkFallback": "#E4E4EA",
+      "skeleton": "#E4E4EA", "dragSurface": "#DCDCE3", "statusOffline": "#6B6B75",
+      "avatarFill": "#E4E4EA", "avatarInk": "#27272A", "danger": "#B91C2E"
     }
   },
   "platforms": {

@@ -45,9 +45,13 @@ public static class Themes
     public static bool Changes(string fromTheme, string fromResolved, string toTheme, string toMode, bool systemDark) =>
         fromTheme != (IsKnown(toTheme) ? toTheme : ClassicId) || fromResolved != ResolveMode(toTheme, toMode, systemDark);
 
-    /// <summary>The palette to use; Clásico is the compiled <see cref="ThemePalette.Classic"/>, pinned to its JSON by tests.</summary>
-    public static ThemePalette Get(string id, string resolvedMode) =>
-        id != ClassicId && IsKnown(id) ? FromJson(id, resolvedMode) : ThemePalette.Classic;
+    /// <summary>The palette to use; Clásico dark is the compiled <see cref="ThemePalette.Classic"/>, pinned to its JSON by tests.</summary>
+    public static ThemePalette Get(string id, string resolvedMode)
+    {
+        string normalized = IsKnown(id) ? id : ClassicId;
+        if (normalized == ClassicId && resolvedMode != "light") return ThemePalette.Classic;
+        return FromJson(normalized, resolvedMode);
+    }
 
     public static ThemePalette FromJson(string id, string resolvedMode)
     {

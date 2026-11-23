@@ -203,19 +203,33 @@ public sealed partial class MainWindow
         </Grid></DataTemplate>
         """);
         // Containers get their state brushes before they are templated; recycled ones arrive already registered.
-        rows.ChoosingItemContainer += (_, args) => {
+        global::Windows.Foundation.TypedEventHandler<ListViewBase, ChoosingItemContainerEventArgs> choosingItemContainer = (_, args) => {
             if (args.ItemContainer != null) return;
             var container = new ListViewItem { Style = rows.ItemContainerStyle };
             StateBrushes.Register(container, ArtistTrackBackgroundKeys);
             args.ItemContainer = container;
         };
-        rows.ItemClick += (_, args) => _ = model.RunAsync(() => model.PlayAsync((SongRow)args.ClickedItem, source.ToArray(), model.ItemContext)); rows.ContainerContentChanging += PrepareTrack;
-        rows.ContextRequested += (_, args) => { var song = (args.OriginalSource as FrameworkElement)?.DataContext as SongRow ?? rows.SelectedItem as SongRow; if (song == null) return; SongMenu(song).ShowAt(args.OriginalSource as FrameworkElement ?? rows); args.Handled = true; };
+        ItemClickEventHandler itemClick = (_, args) => _ = model.RunAsync(() => model.PlayAsync((SongRow)args.ClickedItem, source.ToArray(), model.ItemContext));
+        global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> containerChanging = PrepareTrack;
+        global::Windows.Foundation.TypedEventHandler<UIElement, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs> contextRequested = (_, args) => { var song = (args.OriginalSource as FrameworkElement)?.DataContext as SongRow ?? rows.SelectedItem as SongRow; if (song == null) return; SongMenu(song).ShowAt(args.OriginalSource as FrameworkElement ?? rows); args.Handled = true; };
+        rows.ChoosingItemContainer += choosingItemContainer;
+        rows.ItemClick += itemClick;
+        rows.ContainerContentChanging += containerChanging;
+        rows.ContextRequested += contextRequested;
         System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) => { if (ReferenceEquals(rows, tracks)) ResizeTracks(); };
         source.CollectionChanged += changed;
         ScrollViewer? observed = null;
-        rows.Loaded += (_, _) => { var scroll = Ui.Find<ScrollViewer>(rows); if (scroll != null && !ReferenceEquals(scroll, observed)) observed = scroll; };
-        Ui.OnRelease(rows, () => { source.CollectionChanged -= changed; rows.ItemsSource = null; });
+        RoutedEventHandler loaded = (_, _) => { var scroll = Ui.Find<ScrollViewer>(rows); if (scroll != null && !ReferenceEquals(scroll, observed)) observed = scroll; };
+        rows.Loaded += loaded;
+        Ui.OnRelease(rows, () => {
+            rows.ChoosingItemContainer -= choosingItemContainer;
+            rows.ItemClick -= itemClick;
+            rows.ContainerContentChanging -= containerChanging;
+            rows.ContextRequested -= contextRequested;
+            rows.Loaded -= loaded;
+            source.CollectionChanged -= changed;
+            rows.ItemsSource = null;
+        });
         return rows;
     }
     private void SwitchTrackSource()

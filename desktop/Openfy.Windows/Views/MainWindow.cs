@@ -11,8 +11,21 @@ using Windows.Storage.Pickers;
 
 namespace Openfy.Windows.Views;
 
-public sealed partial class MainWindow : Window
+public sealed partial class MainWindow
 {
+    internal Window Host { get; }
+    public Microsoft.UI.Windowing.AppWindow AppWindow { get; }
+    public Microsoft.UI.Dispatching.DispatcherQueue DispatcherQueue => Host.DispatcherQueue;
+    public string Title { get => Host.Title; set => Host.Title = value; }
+    public UIElement Content { get => Host.Content; set => Host.Content = value; }
+    public bool Visible => Host.Visible;
+    public SystemBackdrop? SystemBackdrop { get => Host.SystemBackdrop; set => Host.SystemBackdrop = value; }
+    public void Activate() => Host.Activate();
+    public void Close() => Host.Close();
+    public event global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs> Activated { add => Host.Activated += value; remove => Host.Activated -= value; }
+    public event global::Windows.Foundation.TypedEventHandler<object, WindowEventArgs> Closed { add => Host.Closed += value; remove => Host.Closed -= value; }
+    public event global::Windows.Foundation.TypedEventHandler<object, WindowVisibilityChangedEventArgs> VisibilityChanged { add => Host.VisibilityChanged += value; remove => Host.VisibilityChanged -= value; }
+
     private readonly MainViewModel model;
     private readonly Action<string> openPlayer;
     private readonly StackPanel playlists = new() { Spacing = 4 };
@@ -42,7 +55,7 @@ public sealed partial class MainWindow : Window
         if (navButtons.TryGetValue("favorites", out var favorites) && favorites.Content is Grid grid && grid.Children.OfType<StackPanel>().FirstOrDefault() is { } copy && copy.Children.Count > 1 && copy.Children[1] is TextBlock count) count.Text = (model.Library.Tracks.Count(track => track.Favorite) + model.Library.SavedSongs.Count(song => song.Favorite)) + " canciones";
         if (model.Library.Playlists.Count == 0)
         {
-            var empty = new StackPanel { Spacing = 7, Margin = new(10, 24, 10, 0) }; var heading = Ui.Text("Un lugar para cada momento.", 12, true); heading.Foreground = frameText; empty.Children.Add(heading); var hint = Ui.Muted("Crea tu primera playlist.", 12); hint.Foreground = frameMuted; empty.Children.Add(hint); var create = Ui.AsyncButton("Crear playlist", model, CreatePlaylistAsync); create.FontSize = 11; if (Ui.Themed) create.Foreground = frameText; create.MinHeight = 36; create.Margin = new(0, 9, 0, 0); create.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(create); playlists.Children.Add(empty);
+            var empty = new StackPanel { Spacing = 7, Margin = new(10, 24, 10, 0) }; var heading = Ui.Text("Un lugar para cada momento.", 12, true); heading.Foreground = frameText; empty.Children.Add(heading); var hint = Ui.Muted("Crea tu primera playlist.", 12); hint.Foreground = frameMuted; empty.Children.Add(hint); var create = Ui.AsyncButton("Crear playlist", model, CreatePlaylistAsync); create.FontSize = 11; if (Ui.CustomPalette) { create.Foreground = frameText; create.Resources["ButtonForeground"] = frameText; create.Resources["ButtonForegroundPointerOver"] = frameWhite; create.Resources["ButtonForegroundPressed"] = frameWhite; create.Resources["ButtonBackground"] = frameSelection; create.Resources["ButtonBackgroundPointerOver"] = frameSurface; create.Resources["ButtonBackgroundPressed"] = frameSurface; } create.MinHeight = 36; create.Margin = new(0, 9, 0, 0); create.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(create); playlists.Children.Add(empty);
         }
         foreach (var playlist in model.Library.Playlists)
         {
@@ -52,11 +65,17 @@ public sealed partial class MainWindow : Window
             if (button.Content is Grid row && row.Children[0] is Border picture) picture.Child = CatalogArtworkView(artwork, 44);
             StyleNavigationSelection(button, model.CurrentPlaylist?.Id == playlist.Id);
             var menu = new MenuFlyout();
-            var rename = new MenuFlyoutItem { Text = "Renombrar" }; rename.Click += async (_, _) => { var name = await AskAsync("Renombrar playlist", playlist.Name); if (name != null) await model.RunAsync(() => model.EditPlaylistAsync(playlist, name)); }; menu.Items.Add(rename);
-            var delete = new MenuFlyoutItem { Text = "Eliminar playlist" }; delete.Click += async (_, _) => {
-                var confirm = new ContentDialog { XamlRoot = root.XamlRoot, Title = "Eliminar «" + playlist.Name + "»", Content = "Las canciones de tu biblioteca se conservan.", PrimaryButtonText = "Eliminar", CloseButtonText = "Cancelar" };
+            var rename = new MenuFlyoutItem { Text = "Renombrar" };
+            RoutedEventHandler renameClick = async (_, _) => { var name = await AskAsync("Renombrar playlist", playlist.Name); if (name != null) await model.RunAsync(() => model.EditPlaylistAsync(playlist, name)); };
+            rename.Click += renameClick; menu.Items.Add(rename);
+            var delete = new MenuFlyoutItem { Text = "Eliminar playlist" };
+            RoutedEventHandler deleteClick = async (_, _) => {
+                var confirm = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme, Title = "Eliminar «" + playlist.Name + "»", Content = "Las canciones de tu biblioteca se conservan.", PrimaryButtonText = "Eliminar", CloseButtonText = "Cancelar" };
                 if (await confirm.ShowAsync() == ContentDialogResult.Primary) await model.RunAsync(() => model.DeletePlaylistAsync(playlist));
-            }; menu.Items.Add(delete); button.ContextFlyout = menu; playlists.Children.Add(button);
+            };
+            delete.Click += deleteClick; menu.Items.Add(delete); button.ContextFlyout = menu;
+            Ui.OnRelease(button, () => { rename.Click -= renameClick; delete.Click -= deleteClick; button.ContextFlyout = null; menu.Items.Clear(); });
+            playlists.Children.Add(button);
         }
     }
     private void ReturnToSearch()
@@ -134,7 +153,7 @@ public sealed partial class MainWindow : Window
         foreach (var button in verses.Children.OfType<Button>())
         {
             bool current = button.Tag is double time && time == stamp;
-            if (button.Content is TextBlock text) text.Foreground = current ? frameWhite : panelMuted;
+            if (button.Content is TextBlock text) text.Foreground = current ? (SolidSidePanel ? panelStrong : frameWhite) : panelMuted;
             if (current && following) button.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
         }
     }
@@ -152,7 +171,7 @@ public sealed partial class MainWindow : Window
     }
     private async Task<string?> AskAsync(string title, string initial = "")
     {
-        var input = new TextBox { Text = initial, MaxLength = 100 }; var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Title = title, Content = input, PrimaryButtonText = "Guardar", CloseButtonText = "Cancelar", DefaultButton = ContentDialogButton.Primary };
+        var input = new TextBox { Text = initial, MaxLength = 100 }; var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme, Title = title, Content = input, PrimaryButtonText = "Guardar", CloseButtonText = "Cancelar", DefaultButton = ContentDialogButton.Primary };
         return await dialog.ShowAsync() == ContentDialogResult.Primary && input.Text.Trim().Length > 0 ? input.Text.Trim() : null;
     }
     private async Task CreatePlaylistAsync() { var name = await AskAsync("Nueva playlist"); if (name != null) await model.CreatePlaylistAsync(name); }

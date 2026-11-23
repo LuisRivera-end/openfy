@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Openfy.Core;
 using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
@@ -12,17 +14,54 @@ public sealed class TrackArtwork : Grid
     public static readonly DependencyProperty ArtworkUrlProperty = DependencyProperty.Register(
         nameof(ArtworkUrl), typeof(string), typeof(TrackArtwork), new PropertyMetadata(null, (sender, _) => ((TrackArtwork)sender).Update()));
     public string? ArtworkUrl { get => (string?)GetValue(ArtworkUrlProperty); set => SetValue(ArtworkUrlProperty, value); }
+    private static readonly SolidColorBrush DarkFallbackBg = Ui.Brush(ThemePalette.Classic.Raised);
+    private static readonly SolidColorBrush DarkFallbackFg = Ui.Brush(ThemePalette.Classic.TextMuted);
+    private readonly Brush lightFallbackBg = Ui.Brush(Ui.P.ArtworkFallback);
+    private readonly Brush lightFallbackFg = Ui.Brush(Ui.P.TextMuted);
     private readonly Image image = Ui.Image(44);
     private readonly TextBlock fallback = Ui.Muted("♫", 19);
     private string? shown;
     private long generation;
+    private readonly RoutedEventHandler loaded, unloaded;
     public TrackArtwork()
     {
-        Width = Height = 44; Background = Ui.Brush(Ui.P.ArtworkFallback); CornerRadius = new(5);
+        Width = Height = 44; Background = lightFallbackBg; CornerRadius = new(5);
         fallback.HorizontalAlignment = HorizontalAlignment.Center; fallback.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(fallback); Children.Add(image);
-        Loaded += (_, _) => Update();
-        Unloaded += (_, _) => generation++;
+        loaded = (_, _) => { RefreshSurface(); Update(); };
+        unloaded = (_, _) => generation++;
+        Loaded += loaded;
+        Unloaded += unloaded;
+    }
+    internal void Release()
+    {
+        generation++;
+        Loaded -= loaded;
+        Unloaded -= unloaded;
+        image.Source = null;
+        shown = null;
+    }
+    public void RefreshSurface()
+    {
+        bool dark = ThemeStartup.Light && HasDarkAncestor();
+        Background = dark ? DarkFallbackBg : lightFallbackBg;
+        fallback.Foreground = dark ? DarkFallbackFg : lightFallbackFg;
+    }
+    private bool HasDarkAncestor()
+    {
+        DependencyObject? node = VisualTreeHelper.GetParent(this);
+        while (node != null)
+        {
+            if (node is FrameworkElement fe && Equals(fe.Tag, "dark-surface")) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
+    }
+    public static void RefreshIn(DependencyObject? root)
+    {
+        if (root == null) return;
+        if (root is TrackArtwork art) art.RefreshSurface();
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) RefreshIn(VisualTreeHelper.GetChild(root, i));
     }
     private async void Update()
     {

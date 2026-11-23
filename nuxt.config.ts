@@ -10,7 +10,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.
-  css: ['~/assets/main.css', '~/assets/themes/lilac-glass.css'],
+  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/lilac-glass.css'],
   vite: { plugins: [tailwindcss()] },
   app: {
     // Page transitions; main.css limits the visible animation to the phone layout (iOS-style push and tab fade).
@@ -39,10 +39,10 @@ try {
   var root = document.documentElement, theme = 'classic', mode = 'system', transparency = 'default';
   try { var t = localStorage.getItem('openfy-theme'), m = localStorage.getItem('openfy-theme-mode'), x = localStorage.getItem('openfy-transparency'); if (t === 'lilac-glass') theme = t; if (m === 'light' || m === 'dark') mode = m; if (x === 'on' || x === 'off') transparency = x } catch {}
   var systemDark = matchMedia('(prefers-color-scheme: dark)').matches, reduced = matchMedia('(prefers-reduced-transparency: reduce)').matches;
-  var resolved = theme === 'lilac-glass' ? (mode === 'system' ? (systemDark ? 'dark' : 'light') : mode) : 'dark';
-  if (theme === 'lilac-glass') { root.dataset.theme = theme; root.dataset.mode = resolved; }
+  var resolved = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
+  if (theme !== 'classic' || resolved !== 'dark') { root.dataset.theme = theme; root.dataset.mode = resolved; }
   root.classList.toggle('transparency-off', transparency === 'off' || (transparency === 'default' && reduced));
-  var color = theme === 'lilac-glass' ? (resolved === 'light' ? '#f5f2fa' : '#110e18') : '#09090b';
+  var color = theme === 'lilac-glass' ? (resolved === 'light' ? '#f5f2fa' : '#110e18') : (resolved === 'light' ? '#f5f5f7' : '#09090b');
   // The static metas are emitted after this script, so create them here: the first one of each name is the one browsers read.
   var meta = function (name, value) { var tag = document.querySelector('meta[name="' + name + '"]'); if (!tag) { tag = document.createElement('meta'); tag.setAttribute('name', name); document.head.appendChild(tag) } tag.setAttribute('content', value) };
   meta('theme-color', color); meta('color-scheme', resolved);

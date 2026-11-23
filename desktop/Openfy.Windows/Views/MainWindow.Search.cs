@@ -32,25 +32,36 @@ public sealed partial class MainWindow
         foreach (var (key, label) in categories) {
             var button = Ui.Button(label, () => SelectSearchCategory(key)); searchTabs[key] = button;
             button.Padding = new(14, 8, 14, 8); tabs.Children.Add(button);
-            button.KeyDown += (_, args) => {
+            KeyEventHandler tabKeyDown = (_, args) => {
                 int index = Array.FindIndex(categories, item => item.Item1 == key);
                 int next = args.Key switch { global::Windows.System.VirtualKey.Left => (index + 3) % 4, global::Windows.System.VirtualKey.Right => (index + 1) % 4, global::Windows.System.VirtualKey.Home => 0, global::Windows.System.VirtualKey.End => 3, _ => -1 };
                 if (next < 0) return; args.Handled = true; SelectSearchCategory(categories[next].Item1); searchTabs[categories[next].Item1].Focus(FocusState.Keyboard);
             };
+            button.KeyDown += tabKeyDown;
+            Ui.OnRelease(button, () => button.KeyDown -= tabKeyDown);
         }
         searchSurface.Children.Add(tabs);
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         KeepAbovePlayer(searchOverview, searchOverviewScroll);
         searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0) };
-        searchSongRows.ItemTemplate = SearchHostTemplate(); searchSongRows.ContainerContentChanging += PrepareSearchSong;
+        searchSongRows.ItemTemplate = SearchHostTemplate();
+        global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> prepareSearchSong = PrepareSearchSong;
+        searchSongRows.ContainerContentChanging += prepareSearchSong;
         searchSongRows.Header = SearchSongHeading();
         AutomationProperties.SetName(searchSongRows, "Canciones de YouTube Music");
         searchArtistCards = SearchCards("artist"); searchAlbumCards = SearchCards("album");
         foreach (var results in new ListViewBase[] { searchSongRows, searchArtistCards, searchAlbumCards })
             results.Margin = new(0, 0, 0, PlayerInset);
         foreach (var element in new FrameworkElement[] { searchOverviewScroll, searchSongRows, searchArtistCards, searchAlbumCards }) { Grid.SetRow(element, 1); searchSurface.Children.Add(element); }
-        searchOverviewScroll.ViewChanged += (_, _) => { if (!restoringSearchOffset && model.Page == "search" && searchCategory == "all") searchOffsets["all"] = searchOverviewScroll.VerticalOffset; };
-        searchSurface.SizeChanged += (_, _) => QueueSearchMore();
+        EventHandler<ScrollViewerViewChangedEventArgs> overviewScrolled = (_, _) => { if (!restoringSearchOffset && model.Page == "search" && searchCategory == "all") searchOffsets["all"] = searchOverviewScroll.VerticalOffset; };
+        SizeChangedEventHandler surfaceSized = (_, _) => QueueSearchMore();
+        searchOverviewScroll.ViewChanged += overviewScrolled;
+        searchSurface.SizeChanged += surfaceSized;
+        detach.Add(() => {
+            searchSongRows.ContainerContentChanging -= prepareSearchSong;
+            searchOverviewScroll.ViewChanged -= overviewScrolled;
+            searchSurface.SizeChanged -= surfaceSized;
+        });
         Grid.SetRow(searchSurface, 2); main.Children.Add(searchSurface);
     }
     private static DataTemplate SearchHostTemplate() => (DataTemplate)XamlReader.Load("""
@@ -63,15 +74,18 @@ public sealed partial class MainWindow
         cards.ItemsPanel = (ItemsPanelTemplate)XamlReader.Load("""
             <ItemsPanelTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="165" ItemHeight="235"/></ItemsPanelTemplate>
             """);
-        cards.ContainerContentChanging += (_, args) => {
+        global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> cardsChanging = (_, args) => {
             if (args.ItemContainer.ContentTemplateRoot is not ContentControl host) return;
             Ui.ReleaseTree(host); host.Content = null;
             if (!args.InRecycleQueue) host.Content = args.Item switch { YouTubeArtist artist => SearchArtistCard(artist), YouTubeAlbum album => SearchAlbumCard(album), _ => null };
         };
-        cards.SizeChanged += (_, _) => {
+        SizeChangedEventHandler cardsSized = (_, _) => {
             if (Ui.Find<ItemsWrapGrid>(cards) is { } panel) { int columns = Math.Max(1, (int)(cards.ActualWidth / 165)); panel.ItemWidth = Math.Max(145, cards.ActualWidth / columns); panel.ItemHeight = panel.ItemWidth + 70; }
             QueueSearchMore();
         };
+        cards.ContainerContentChanging += cardsChanging;
+        cards.SizeChanged += cardsSized;
+        Ui.OnRelease(cards, () => { cards.ContainerContentChanging -= cardsChanging; cards.SizeChanged -= cardsSized; cards.ItemsSource = null; });
         ObserveSearchScroll(cards, kind); return cards;
     }
     private FrameworkElement SearchArtistCard(YouTubeArtist artist) => CatalogCard(artist.Name, "Artista", artist.Artwork, () => _ = model.RunAsync(() => model.ArtistAsync(artist.Id)), true);
@@ -87,7 +101,9 @@ public sealed partial class MainWindow
         var row = new Grid { Height = 38, ColumnSpacing = 12, Margin = new(24, 0, 24, 0) };
         foreach (var width in new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36) }) row.ColumnDefinitions.Add(new() { Width = width });
         foreach (var (column, label) in new[] { (0, "#"), (2, "Título"), (3, "Álbum"), (4, "Duración") }) { var text = Ui.Muted(label, 12); text.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(text, column); row.Children.Add(text); }
-        row.SizeChanged += (_, args) => { row.ColumnDefinitions[0].Width = new(args.NewSize.Width < 500 ? 0 : 28); row.ColumnDefinitions[3].Width = args.NewSize.Width < 650 ? new(0) : new(1, GridUnitType.Star); foreach (var text in row.Children.OfType<FrameworkElement>()) if (Grid.GetColumn(text) is 0 or 3) text.Visibility = Grid.GetColumn(text) == 0 ? args.NewSize.Width < 500 ? Visibility.Collapsed : Visibility.Visible : args.NewSize.Width < 650 ? Visibility.Collapsed : Visibility.Visible; };
+        SizeChangedEventHandler sized = (_, args) => { row.ColumnDefinitions[0].Width = new(args.NewSize.Width < 500 ? 0 : 28); row.ColumnDefinitions[3].Width = args.NewSize.Width < 650 ? new(0) : new(1, GridUnitType.Star); foreach (var text in row.Children.OfType<FrameworkElement>()) if (Grid.GetColumn(text) is 0 or 3) text.Visibility = Grid.GetColumn(text) == 0 ? args.NewSize.Width < 500 ? Visibility.Collapsed : Visibility.Visible : args.NewSize.Width < 650 ? Visibility.Collapsed : Visibility.Visible; };
+        row.SizeChanged += sized;
+        Ui.OnRelease(row, () => row.SizeChanged -= sized);
         return row;
     }
     private FrameworkElement SearchSongRow(SongRow song, bool compact = true, int number = 0)
@@ -120,13 +136,22 @@ public sealed partial class MainWindow
     private void ObserveSearchScroll(ListViewBase view, string kind)
     {
         ScrollViewer? observed = null;
+        EventHandler<ScrollViewerViewChangedEventArgs> scrollChanged = (_, _) => { if (model.Page != "search" || searchCategory != kind || restoringSearchOffset) return; searchOffsets[kind] = observed!.VerticalOffset; QueueSearchMore(); };
         void Attach() {
             view.ApplyTemplate();
-            var scroll = Ui.Find<ScrollViewer>(view); if (scroll == null || ReferenceEquals(scroll, observed)) return; observed = scroll;
-            scroll.ViewChanged += (_, _) => { if (model.Page != "search" || searchCategory != kind || restoringSearchOffset) return; searchOffsets[kind] = scroll.VerticalOffset; QueueSearchMore(); };
+            var scroll = Ui.Find<ScrollViewer>(view); if (scroll == null || ReferenceEquals(scroll, observed)) return;
+            if (observed != null) observed.ViewChanged -= scrollChanged;
+            observed = scroll;
+            scroll.ViewChanged += scrollChanged;
             QueueSearchMore();
         }
-        view.Loaded += (_, _) => Attach(); view.SizeChanged += (_, _) => Attach();
+        RoutedEventHandler loaded = (_, _) => Attach();
+        SizeChangedEventHandler sized = (_, _) => Attach();
+        view.Loaded += loaded; view.SizeChanged += sized;
+        Ui.OnRelease(view, () => {
+            view.Loaded -= loaded; view.SizeChanged -= sized;
+            if (observed != null) { observed.ViewChanged -= scrollChanged; observed = null; }
+        });
     }
     private ScrollViewer? ActiveSearchScroll() => searchCategory switch { "all" => searchOverviewScroll, "song" => Ui.Find<ScrollViewer>(searchSongRows), "artist" => Ui.Find<ScrollViewer>(searchArtistCards), _ => Ui.Find<ScrollViewer>(searchAlbumCards) };
     private void SelectSearchCategory(string category)

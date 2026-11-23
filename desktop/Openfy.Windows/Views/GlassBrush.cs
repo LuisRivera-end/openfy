@@ -59,6 +59,8 @@ internal sealed class GlassBrush(Compositor compositor, float blurAmount, float 
         }
     }
 
+    internal void Dispose() => OnDisconnected();
+
     protected override void OnDisconnected()
     {
         var brush = CompositionBrush;

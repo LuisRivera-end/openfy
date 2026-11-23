@@ -4,7 +4,7 @@ Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Op
 
 | Tema | Filosofía | Modos | Plataformas |
 |---|---|---|---|
-| **Clásico** (predeterminado) | Minimalista: oscuro y verde `#1ED760` | Solo oscuro | Todas |
+| **Clásico** (predeterminado) | Minimalista: zinc y verde (`#1ED760` en oscuro, `#117A37` en claro) | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Glass** | Cristal lila | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Material 3** | Material You con semilla `#B5A6D6` | Claro, Oscuro, Sistema | Solo Android |
 

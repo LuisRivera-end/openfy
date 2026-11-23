@@ -52,6 +52,7 @@ test.describe('phone shell', () => {
   test.beforeEach(async ({}, info) => { test.skip(!isPhone(info), 'Phone layout only') })
 
   test('fits the screen below the Dynamic Island with 16 px fields and 44 px targets', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
     await boot(page, '/library')
     await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark')
     const geometry = await page.evaluate(() => {
@@ -146,7 +147,7 @@ test.describe('phone shell', () => {
     // iOS tints the status bar from the strip even under the top layer, so the player removes it while open.
     await expect(page.locator('.status-backdrop')).toBeHidden()
     // A saved song shows a filled heart, not only a green outline.
-    const heart = player.getByRole('button', { name: 'Marcar favorito', exact: true })
+    const heart = player.getByRole('button', { name: /^(Añadir a favoritas|Quitar de favoritas)$/ })
     const fill = () => heart.locator('svg').evaluate(icon => getComputedStyle(icon).fill)
     if (await heart.getAttribute('aria-pressed') === 'true') await heart.click()
     await expect(heart).toHaveAttribute('aria-pressed', 'false')

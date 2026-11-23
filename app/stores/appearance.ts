@@ -11,7 +11,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   /** Desktop Big Picture: replace the cover with the album's looping video when it has one. */
   const motionArt = ref(true)
   const transparency = ref<TransparencyMode>('default')
-  /** Visual theme and colour mode, per device. Clásico keeps the :root values of main.css (no attributes). */
+  /** Visual theme and colour mode, per device. Clásico Oscuro keeps the :root values of main.css (no attributes). */
   const theme = ref<ThemeId>(DEFAULT_THEME)
   const themeMode = ref<ThemeMode>(DEFAULT_THEME_MODE)
   const systemDarkQuery = import.meta.client ? matchMedia('(prefers-color-scheme: dark)') : undefined
@@ -49,7 +49,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   function applyTheme() {
     if (!import.meta.client) return
     const root = document.documentElement
-    if (theme.value === 'classic') { delete root.dataset.theme; delete root.dataset.mode }
+    if (theme.value === 'classic' && resolvedMode.value === 'dark') { delete root.dataset.theme; delete root.dataset.mode }
     else { root.dataset.theme = theme.value; root.dataset.mode = resolvedMode.value }
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor(theme.value, resolvedMode.value))
     document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', resolvedMode.value)

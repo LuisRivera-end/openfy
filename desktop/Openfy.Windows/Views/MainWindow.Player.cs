@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -27,7 +27,7 @@ public sealed partial class MainWindow
             Margin = new(PlayerMargin, 0, PlayerMargin, PlayerMargin),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom
         };
-        var hairline = Ui.Brush(Ui.Themed ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
+        var hairline = Ui.Brush(Ui.CustomPalette ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
         Appearance.SetStyle(bar, () => {
             bar.Background = PlaybackBackground(playerGlass);
             bar.BorderBrush = hairline;
@@ -41,7 +41,9 @@ public sealed partial class MainWindow
         var now = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
         now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         now.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        var picture = new Grid { Background = Ui.Themed ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile) : Ui.Gradient("#28483E", "#151B23") };
+        var emptyPictureStart = new GradientStop { Color = Ui.Brush(Ui.CustomPalette ? Ui.P.Raised : "#28483E").Color, Offset = 0 };
+        var emptyPictureEnd = new GradientStop { Color = Ui.Brush(Ui.CustomPalette ? Ui.P.Tile : "#151B23").Color, Offset = 1 };
+        var picture = new Grid { Background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1), GradientStops = { emptyPictureStart, emptyPictureEnd } } };
         var fallback = Ui.Icon("music", 20); Ui.Tint(fallback, frameMuted); picture.Children.Add(fallback); picture.Children.Add(cover);
         var artwork = new Border { Child = picture, IsHitTestVisible = false };
         now.Children.Add(artwork);
@@ -60,7 +62,7 @@ public sealed partial class MainWindow
         var nowHost = new Grid { Children = { open, now } };
         var seek = PlayerControls.Seek(model);
         var display = new Grid { Children = { nowHost } };
-        StylePlayerTimeline(display, nowHost, seek);
+        var updateTimelineBrushes = StylePlayerTimeline(display, nowHost, seek);
 
         var hover = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x14));
         Button Control(string icon, string label, Action action, double glyphSize = 18)
@@ -80,9 +82,10 @@ public sealed partial class MainWindow
         var play = Control("play", "Reproducir", () => _ = model.RunAsync(model.ToggleAsync), 26);
         var playStates = StateBrushes.Register(play, "ButtonBackgroundDisabled");
         var emptyPlayBackground = Ui.Brush(Ui.P.Text);
-        var emptyPlayInk = Ui.Brush(Ui.Themed ? Ui.P.TextMuted : Ui.P.OnAccent);
+        var emptyPlayDisabledColor = Ui.Brush(Ui.CustomPalette ? Ui.P.Raised : Ui.P.Text).Color;
+        var emptyPlayInk = Ui.Brush(Ui.CustomPalette ? Ui.P.TextMuted : Ui.P.OnAccent);
         // The empty player's play button is disabled; themes give its disabled state their own quiet colours.
-        if (Ui.Themed) play.Resources["ButtonForegroundDisabled"] = Ui.Brush(Ui.P.TextMuted);
+        if (Ui.CustomPalette) play.Resources["ButtonForegroundDisabled"] = emptyPlayInk;
         var next = Control("next", "Canción siguiente", Next, 21);
         var repeat = Control("repeat", "Repetición desactivada", model.CycleRepeat, 17);
         foreach (var control in new[] { shuffle, previous, play, next, repeat }) transport.Children.Add(control);
@@ -149,7 +152,7 @@ public sealed partial class MainWindow
             play.CornerRadius = new(play.Width / 2);
             play.Background = hasPlayback ? transparent : emptyPlayBackground;
             if (hasPlayback) playStates.Set(transparent.Color, "ButtonBackgroundDisabled");
-            else if (Ui.Themed) playStates.Set(Ui.Brush(Ui.P.Raised).Color, "ButtonBackgroundDisabled");
+            else if (Ui.CustomPalette) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
 
             shuffle.Visibility = repeat.Visibility = hasPlayback && !narrow ? Visibility.Visible : Visibility.Collapsed;
             previous.Visibility = next.Visibility = hasPlayback && showAdjacent ? Visibility.Visible : Visibility.Collapsed;
@@ -188,14 +191,26 @@ public sealed partial class MainWindow
             if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
             else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) UpdateArtist();
         };
-        model.PropertyChanged += changed; Ui.OnRelease(bar, () => model.PropertyChanged -= changed); UpdatePlayback();
+        updateEmptyPlayerBrushes = tinted => {
+            updateTimelineBrushes(tinted);
+            if (!Ui.CustomPalette) return;
+            emptyPictureStart.Color = Ui.Brush(tinted ? "#28483E" : Ui.P.Raised).Color;
+            emptyPictureEnd.Color = Ui.Brush(tinted ? "#151B23" : Ui.P.Tile).Color;
+            emptyPlayDisabledColor = ArtistThemes.Color(tinted ? "#FFFFFF20" : Ui.P.Raised);
+            emptyPlayBackground.Color = ArtistThemes.Color(tinted ? ThemePalette.Classic.Text : Ui.P.Text);
+            emptyPlayInk.Color = ArtistThemes.Color(tinted ? "#EDEDF0" : Ui.P.TextMuted);
+            if (!hasPlayback) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
+            StateBrushes.Refresh();
+        };
+        updateEmptyPlayerBrushes(AlbumSurfacePage || ArtistSurfacePage);
+        model.PropertyChanged += changed; Ui.OnRelease(bar, () => { model.PropertyChanged -= changed; volumeIcon.Flyout = null; more.Flyout = null; expand.ContextFlyout = null; menu.Items.Clear(); }); UpdatePlayback();
         PanelsChanged += UpdatePanels; Ui.OnRelease(bar, () => PanelsChanged -= UpdatePanels);
         SizeChangedEventHandler responsive = (_, _) => LayoutPlayer();
         main.SizeChanged += responsive; Ui.OnRelease(bar, () => main.SizeChanged -= responsive);
         return bar;
     }
 
-    private static void StylePlayerTimeline(Grid display, Grid nowPlaying, Slider seek)
+    private static Action<bool> StylePlayerTimeline(Grid display, Grid nowPlaying, Slider seek)
     {
         seek.Name = "PillSeek";
         seek.MinHeight = 0;
@@ -203,7 +218,8 @@ public sealed partial class MainWindow
         seek.VerticalAlignment = VerticalAlignment.Bottom;
         seek.IsThumbToolTipEnabled = false;
         seek.FocusVisualMargin = new(0);
-        seek.FocusVisualPrimaryBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
+        var focusBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
+        seek.FocusVisualPrimaryBrush = focusBrush;
         seek.FocusVisualPrimaryThickness = new(1);
         seek.FocusVisualSecondaryThickness = new(0);
         // Keep the Slider's tracker and range semantics. A zero-width thumb lets the native
@@ -227,6 +243,7 @@ public sealed partial class MainWindow
         """);
 
         var timeInk = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
+        var trackBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
         TextBlock Time(string name, TextAlignment alignment)
         {
             var text = PlayerControls.Time(alignment);
@@ -259,24 +276,26 @@ public sealed partial class MainWindow
             elapsed.Text = Clock(seek.Value);
             remaining.Text = "−" + Clock(seek.Maximum - seek.Value);
         }
-        seek.ValueChanged += (_, _) => UpdateTimes();
+        Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventHandler valueChanged = (_, _) => UpdateTimes();
+        seek.ValueChanged += valueChanged;
         long maximum = seek.RegisterPropertyChangedCallback(Slider.MaximumProperty, (_, _) => UpdateTimes());
-        Ui.OnRelease(seek, () => seek.UnregisterPropertyChangedCallback(Slider.MaximumProperty, maximum));
         UpdateTimes();
 
         // Clásico draws the timeline in its text colour; other themes use the accent (Lila Glass mockups).
         var fill = Ui.Brush(Ui.Themed ? Ui.P.Accent : Ui.P.Text);
         global::Windows.UI.Color fillRest = fill.Color, fillLit = Ui.Brush(Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong).Color;
         var thickness = new ScaleTransform { ScaleY = .5 };
-        seek.Loaded += (_, _) => {
+        RoutedEventHandler seekLoaded = (_, _) => {
             if (Ui.Find<Grid>(seek)?.Children.FirstOrDefault() is not Grid horizontal) return;
             foreach (var line in horizontal.Children.OfType<Rectangle>())
             {
                 line.RenderTransformOrigin = new(.5, .5);
                 line.RenderTransform = thickness;
-                if (line.Name == "HorizontalDecreaseRect") line.Fill = fill;
+                if (line.Name == "HorizontalTrackRect") line.Fill = trackBrush;
+                else if (line.Name == "HorizontalDecreaseRect") line.Fill = fill;
             }
         };
+        seek.Loaded += seekLoaded;
 
         var blur = PlayerDetailsBlur.Attach(display, nowPlaying);
 
@@ -318,11 +337,16 @@ public sealed partial class MainWindow
             started = Environment.TickCount64;
             if (!animating) { CompositionTarget.Rendering += Animate; animating = true; }
         }
-        seek.PointerEntered += (_, _) => { pointerOver = true; UpdateScrub(); };
-        seek.PointerExited += (_, _) => { pointerOver = false; UpdateScrub(); };
-        seek.GotFocus += (_, _) => UpdateScrub();
-        seek.LostFocus += (_, _) => UpdateScrub();
-        seek.IsEnabledChanged += (_, _) => UpdateScrub();
+        PointerEventHandler pointerEntered = (_, _) => { pointerOver = true; UpdateScrub(); };
+        PointerEventHandler pointerExited = (_, _) => { pointerOver = false; UpdateScrub(); };
+        RoutedEventHandler gotFocus = (_, _) => UpdateScrub();
+        RoutedEventHandler lostFocus = (_, _) => UpdateScrub();
+        DependencyPropertyChangedEventHandler enabledChanged = (_, _) => UpdateScrub();
+        seek.PointerEntered += pointerEntered;
+        seek.PointerExited += pointerExited;
+        seek.GotFocus += gotFocus;
+        seek.LostFocus += lostFocus;
+        seek.IsEnabledChanged += enabledChanged;
         PointerEventHandler pressed = (_, args) => { dragging = args.GetCurrentPoint(seek).Properties.IsLeftButtonPressed; UpdateScrub(); };
         PointerEventHandler released = (_, args) => {
             dragging = false;
@@ -336,19 +360,47 @@ public sealed partial class MainWindow
         seek.AddHandler(UIElement.PointerReleasedEvent, released, true);
         seek.AddHandler(UIElement.PointerCaptureLostEvent, released, true);
         seek.AddHandler(UIElement.PointerCanceledEvent, canceled, true);
-        seek.Unloaded += (_, _) => { Stop(); pointerOver = dragging = false; target = 0; Draw(0); };
-        Ui.OnRelease(seek, Stop);
-        if (blur is not null) Ui.OnRelease(seek, blur.Dispose);
+        RoutedEventHandler seekUnloaded = (_, _) => { Stop(); pointerOver = dragging = false; target = 0; Draw(0); };
+        seek.Unloaded += seekUnloaded;
+        Ui.OnRelease(seek, () => {
+            seek.ValueChanged -= valueChanged;
+            seek.UnregisterPropertyChangedCallback(Slider.MaximumProperty, maximum);
+            seek.Loaded -= seekLoaded;
+            seek.PointerEntered -= pointerEntered;
+            seek.PointerExited -= pointerExited;
+            seek.GotFocus -= gotFocus;
+            seek.LostFocus -= lostFocus;
+            seek.IsEnabledChanged -= enabledChanged;
+            seek.RemoveHandler(UIElement.PointerPressedEvent, pressed);
+            seek.RemoveHandler(UIElement.PointerReleasedEvent, released);
+            seek.RemoveHandler(UIElement.PointerCaptureLostEvent, released);
+            seek.RemoveHandler(UIElement.PointerCanceledEvent, canceled);
+            seek.Unloaded -= seekUnloaded;
+            Stop();
+            blur?.Dispose();
+        });
+        var darkAccentPalette = ThemeStartup.Light && Ui.Themed ? Themes.Get(ThemeStartup.Theme, "dark") : null;
+        return tinted => {
+            if (!ThemeStartup.Light) return;
+            focusBrush.Color = ArtistThemes.Color(tinted ? "#FFFFFFB3" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
+            trackBrush.Color = ArtistThemes.Color(tinted ? "#FFFFFF2E" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
+            timeInk.Color = ArtistThemes.Color(tinted ? "#FFFFFFE6" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
+            fillRest = ArtistThemes.Color(tinted ? (darkAccentPalette?.Accent ?? ThemePalette.Classic.Text) : (Ui.Themed ? Ui.P.Accent : Ui.P.Text));
+            fillLit = ArtistThemes.Color(tinted ? (darkAccentPalette?.AccentHover ?? ThemePalette.Classic.TextStrong) : (Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong));
+            Draw(progress);
+        };
     }
 
     private static void KeepAbovePlayer(FrameworkElement content, ScrollViewer viewport)
     {
-        content.BringIntoViewRequested += (_, args) => {
+        global::Windows.Foundation.TypedEventHandler<UIElement, BringIntoViewRequestedEventArgs> bringingIntoView = (_, args) => {
             if (viewport.ViewportHeight <= PlayerInset) return;
             var rect = args.TargetElement.TransformToVisual(viewport).TransformBounds(args.TargetRect);
             double covered = rect.Bottom - (viewport.ViewportHeight - PlayerInset);
             if (covered > 0) args.VerticalOffset -= Math.Min(covered, PlayerInset);
         };
+        content.BringIntoViewRequested += bringingIntoView;
+        Ui.OnRelease(content, () => content.BringIntoViewRequested -= bringingIntoView);
     }
 }
 
@@ -372,7 +424,7 @@ internal static class PlayerControls
         slider.Resources["SliderThumbThemeHeight"] = 10d;
         slider.Resources["SliderTrackFill"] = Ui.Brush(ThemePalette.WithAlpha(p.Overlay, 0x30));
         // Clásico fills with its text colour and shows the accent on hover; other themes fill with the accent.
-        bool themed = p != ThemePalette.Classic;
+        bool themed = palette != null ? palette != ThemePalette.Classic : Ui.Themed;
         slider.Resources["SliderTrackValueFill"] = Ui.Brush(themed ? p.Accent : p.Text);
         slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(themed ? p.AccentHover : p.Accent);
         slider.Resources["SliderThumbBackground"] = Ui.Brush(themed ? p.Accent : p.Text);

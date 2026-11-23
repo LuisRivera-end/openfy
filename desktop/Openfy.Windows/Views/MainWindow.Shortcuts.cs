@@ -19,12 +19,18 @@ public sealed partial class MainWindow
         Subscribe(() => model.PropertyChanged += pageChanged, () => model.PropertyChanged -= pageChanged);
         history.Visit(model.Route);
         // Preview (tunnelling) so lists and sliders do not swallow the modified arrows before the window sees them.
-        root.PreviewKeyDown += (_, args) => {
+        KeyEventHandler previewKeyDown = (_, args) => {
             if (ShortcutKeys.Command(args, root.XamlRoot) is { } command && Run(command)) args.Handled = true;
         };
-        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => {
+        PointerEventHandler pointerPressed = (_, args) => {
             if (ShortcutKeys.Command(args, root) is { } command && Run(command)) args.Handled = true;
-        }), true);
+        };
+        root.PreviewKeyDown += previewKeyDown;
+        root.AddHandler(UIElement.PointerPressedEvent, pointerPressed, true);
+        detach.Add(() => {
+            root.PreviewKeyDown -= previewKeyDown;
+            root.RemoveHandler(UIElement.PointerPressedEvent, pointerPressed);
+        });
     }
 
     private bool Run(string command)

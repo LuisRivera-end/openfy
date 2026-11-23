@@ -34,12 +34,15 @@ describe('theme contract', () => {
       expect(contrast(t.accent, t[bg]), `accent on ${bg}`).toBeGreaterThanOrEqual(3)
       expect(contrast(t.focus, t[bg]), `focus on ${bg}`).toBeGreaterThanOrEqual(3)
     }
-    // Clásico keeps its 0.6 track numbers (textFaint, 4.18:1); every new theme must meet AA with them too.
-    if (id !== 'classic') expect(contrast(t.textFaint, t.raised), 'textFaint on raised').toBeGreaterThanOrEqual(4.5)
+    // Clásico dark keeps its 0.6 track numbers (textFaint, 4.18:1); every other theme and mode must meet AA with them too.
+    if (!(id === 'classic' && mode === 'dark')) expect(contrast(t.textFaint, t.raised), 'textFaint on raised').toBeGreaterThanOrEqual(4.5)
   })
 
   it('resolves modes', () => {
-    expect(resolveMode('classic', 'light', false)).toBe('dark')
+    expect(resolveMode('classic', 'light', false)).toBe('light')
+    expect(resolveMode('classic', 'system', false)).toBe('light')
+    expect(resolveMode('classic', 'system', true)).toBe('dark')
+    expect(resolveMode('classic', 'dark', false)).toBe('dark')
     expect(resolveMode('lilac-glass', 'system', true)).toBe('dark')
     expect(resolveMode('lilac-glass', 'system', false)).toBe('light')
     expect(resolveMode('lilac-glass', 'light', true)).toBe('light')
@@ -52,6 +55,8 @@ describe('theme contract', () => {
     expect(isThemeMode('auto')).toBe(false)
     expect(themeTokens('classic', 'dark', 'web').textSubtle).toBe('#8F8F99')
     expect(themeTokens('classic', 'dark', 'windows').textSubtle).toBe('#9999A2')
+    expect(themeColor('classic', 'light')).toBe('#F5F5F7')
+    expect(themeColor('classic', 'dark')).toBe('#09090B')
     expect(themeColor('lilac-glass', 'light')).toBe('#F5F2FA')
   })
 

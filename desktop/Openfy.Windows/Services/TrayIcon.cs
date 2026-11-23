@@ -8,15 +8,17 @@ public sealed class TrayIcon : IDisposable
     private readonly nint hwnd;
     private readonly Subclass callback;
     private IconData data;
+    private readonly bool ownsIcon;
     private readonly Action<int> command;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     public TrayIcon(Window window, Action<int> action)
     {
         hwnd = WindowsIntegration.Handle(window); command = action; callback = WndProc;
         SetWindowSubclass(hwnd, callback, 1, 0);
+        nint loadedIcon = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"), 1, 32, 32, 0x10);
+        ownsIcon = loadedIcon != 0;
         data = new IconData { Size = (uint)Marshal.SizeOf<IconData>(), Window = hwnd, Id = 1, Flags = 7, Callback = 0x8001,
-            Icon = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"), 1, 32, 32, 0x10), Tip = "Openfy · Tu música, contigo", Info = "", InfoTitle = "" };
-        if (data.Icon == 0) data.Icon = LoadIcon(0, 32512);
+            Icon = loadedIcon != 0 ? loadedIcon : LoadIcon(0, 32512), Tip = "Openfy · Tu música, contigo", Info = "", InfoTitle = "" };
         Shell_NotifyIcon(0, ref data);
     }
     private nint WndProc(nint window, uint message, nint wparam, nint lparam, nuint id, nuint reference)
@@ -37,7 +39,7 @@ public sealed class TrayIcon : IDisposable
         }
         return DefSubclassProc(window, message, wparam, lparam);
     }
-    public void Dispose() { Shell_NotifyIcon(2, ref data); RemoveWindowSubclass(hwnd, callback, 1); }
+    public void Dispose() { Shell_NotifyIcon(2, ref data); RemoveWindowSubclass(hwnd, callback, 1); if (ownsIcon && data.Icon != 0) { DestroyIcon(data.Icon); data.Icon = 0; } }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct IconData
     {
@@ -55,6 +57,7 @@ public sealed class TrayIcon : IDisposable
     [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint hwnd, uint message, nint wparam, nint lparam);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIcon(uint action, ref IconData data);
     [DllImport("user32.dll")] private static extern nint LoadIcon(nint instance, nint resource);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(nint hIcon);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadImage(nint instance, string name, uint type, int width, int height, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern nint CreatePopupMenu();

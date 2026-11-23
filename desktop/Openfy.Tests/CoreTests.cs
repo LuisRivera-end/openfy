@@ -59,6 +59,7 @@ public class CoreTests
     [InlineData("42", "null", "classic", "system")]
     [InlineData("\"pink\"", "\"auto\"", "classic", "system")]
     [InlineData("\"lilac-glass\"", "\"light\"", "lilac-glass", "light")]
+    [InlineData("\"classic\"", "\"light\"", "classic", "light")]
     [InlineData("\"classic\"", "\"dark\"", "classic", "dark")]
     public void ThemeSettingsNormalizeAndRoundTrip(string? themeJson, string? modeJson, string theme, string mode)
     {

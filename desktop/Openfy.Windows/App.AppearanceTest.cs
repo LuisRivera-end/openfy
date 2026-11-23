@@ -26,7 +26,7 @@ public partial class App
             }
             Walk(node); return string.Join(";", values);
         }
-        var root = (FrameworkElement)main!.Content;
+        var root = (FrameworkElement)main!.Content!;
         Appearance.Apply(root);
         string first = Style(root);
         Appearance.Apply(root); Appearance.Apply(root);
@@ -56,7 +56,12 @@ public partial class App
         await model.ExportSessionAsync(exportPath);
         var exported = JsonNode.Parse(await File.ReadAllTextAsync(exportPath))!;
         Require(JsonNode.DeepEquals(exported["playback"], JsonSerializer.SerializeToNode(playback, Contracts.Json)), "La sesión intercambiada cambió la cola o el orden original.");
-        Require(exported["preferences"]!.AsObject().Count == 1 && exported["preferences"]!["effects"]!.GetValue<bool>() == false, "La exportación conserva preferencias de diseño retiradas.");
+        var exportedPreferences = exported["preferences"]!.AsObject();
+        Require(exportedPreferences.Count == 3 && !exportedPreferences.ContainsKey("newDesign")
+            && exportedPreferences["effects"]!.GetValue<bool>() == false
+            && exportedPreferences["theme"]?.GetValue<string>() == model.Settings.Theme
+            && exportedPreferences["themeMode"]?.GetValue<string>() == model.Settings.ThemeMode,
+            "La exportación conserva preferencias de diseño retiradas.");
         await model.ImportSessionAsync(exportPath);
         steps["appearanceSessionCompatibility"] = true;
         steps["appearanceWebSessionImported"] = external >= 0;
@@ -69,32 +74,51 @@ public partial class App
     {
         void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
         var originalBg = ((SolidColorBrush)Resources["OpenfyBackground"]).Color;
+        string initialTheme = ThemeStartup.Theme, initialMode = ThemeStartup.Mode, initialBgHex = ThemePalette.Current.Bg;
+        var initialHost = main!.Host;
         double startPosition = model!.Engine.Position;
         var oldWindows = new List<WeakReference<MainWindow>>();
         async Task SwitchTo(string theme, string mode, string expectedHex)
         {
+            bool shouldRebuild = ThemeStartup.Changes(theme, mode);
             var previous = main!;
-            oldWindows.Add(new(previous));
+            if (shouldRebuild) oldWindows.Add(new(previous));
             model.Settings.Theme = theme; model.Settings.ThemeMode = mode;
             Require(await ApplyThemeAsync(true), $"El cambio a {theme}/{mode} falló.");
-            Require(!ReferenceEquals(main, previous), "La ventana principal no se reconstruyó.");
+            if (shouldRebuild) Require(!ReferenceEquals(main, previous), "La ventana principal no se reconstruyó.");
+            Require(ReferenceEquals(main!.Host, initialHost), "La ventana anfitriona no debe recrearse.");
+            var expectedColor = Ui.Brush(expectedHex).Color;
             var actualBg = ((SolidColorBrush)Resources["OpenfyBackground"]).Color;
-            Require(actualBg == Ui.Brush(expectedHex).Color, $"OpenfyBackground esperaba {expectedHex} y obtuvo {actualBg}.");
+            Require(actualBg == expectedColor, $"OpenfyBackground esperaba {expectedHex} y obtuvo {actualBg}.");
+            Require(main.AppWindow.TitleBar.BackgroundColor == expectedColor, $"TitleBar esperaba {expectedHex} y obtuvo {main.AppWindow.TitleBar.BackgroundColor}.");
         }
         async Task Cycle()
         {
-            await SwitchTo(Themes.ClassicId, Themes.SystemMode, ThemePalette.Classic.Bg);
+            await SwitchTo(Themes.ClassicId, "dark", ThemePalette.Classic.Bg);
+            await SwitchTo(Themes.ClassicId, "light", Themes.Get(Themes.ClassicId, "light").Bg);
             await SwitchTo("lilac-glass", "dark", Themes.Get("lilac-glass", "dark").Bg);
             await SwitchTo("lilac-glass", "light", Themes.Get("lilac-glass", "light").Bg);
-            await SwitchTo(Themes.ClassicId, Themes.SystemMode, ThemePalette.Classic.Bg);
         }
         for (int i = 0; i < 2; i++) await Cycle();
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(300);
+        await SwitchTo(initialTheme, initialMode, initialBgHex);
+        await Task.Delay(500);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        await Task.Delay(250);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         using var process = System.Diagnostics.Process.GetCurrentProcess(); process.Refresh();
         long beforeBytes = process.PrivateMemorySize64; int beforeHandles = process.HandleCount, beforeThreads = process.Threads.Count;
         for (int i = 0; i < 4; i++) await Cycle();
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(300); process.Refresh();
-        Require(((SolidColorBrush)Resources["OpenfyBackground"]).Color == originalBg, "Clásico no restauró el color original.");
+        await SwitchTo(initialTheme, initialMode, initialBgHex);
+        await Task.Delay(500);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        await Task.Delay(250);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        process.Refresh();
+        Require(((SolidColorBrush)Resources["OpenfyBackground"]).Color == originalBg, "No se restauró el color original.");
         Require(model.Playing && model.Engine.Position > startPosition, "El cambio de tema interrumpió la reproducción.");
         int leaked = oldWindows.Count(reference => reference.TryGetTarget(out _));
         long handleDelta = process.HandleCount - beforeHandles, threadDelta = process.Threads.Count - beforeThreads;

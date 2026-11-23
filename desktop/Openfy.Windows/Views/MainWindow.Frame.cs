@@ -46,11 +46,13 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush frameText = Ui.Brush(Ui.P.Text);
     private readonly SolidColorBrush frameSelection = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C));
     private readonly SolidColorBrush panelMuted = Ui.Brush(PanelMutedColor);
+    private readonly SolidColorBrush panelStrong = Ui.Brush(Ui.P.TextStrong);
+    private Action<bool>? updateEmptyPlayerBrushes;
     private readonly AcrylicBrush sidebarGlass = Ui.Glass(Ui.P.SidebarGlass, .60);
     private readonly GlassBrush playerGlass;
     private readonly GlassBrush sidePanelGlass;
     private readonly SolidColorBrush playbackFallback = new(NeutralPlayerGlass);
-    private readonly UISettings transparencySettings = new();
+    private static readonly UISettings transparencySettings = new();
     private bool frameTintAnimating;
     private long frameTintStarted;
     private (AlbumTint Tint, bool Tinted)? frameTintTarget;
@@ -68,21 +70,19 @@ public sealed partial class MainWindow
 
     private Brush PlaybackBackground(GlassBrush glass) => PlaybackGlassEnabled ? glass : playbackFallback;
 
-    // Light themes keep the queue/lyrics panel on their own solid player colour: its text is the dark theme ink, so it
+    // Light modes keep the queue/lyrics panel on their own solid player colour: its text is the dark theme ink, so it
     // must never take an album or artist tint (nor blur one through).
-    private static bool SolidSidePanel => Ui.Themed && ThemeStartup.Resolved == "light";
+    private static bool SolidSidePanel => ThemeStartup.Light;
     private readonly SolidColorBrush sidePanelSolid = Ui.Brush(Ui.P.PlayerGlass);
     private Brush SidePanelBackground() => SolidSidePanel ? sidePanelSolid : PlaybackBackground(sidePanelGlass);
 
     private void ObserveTransparency()
     {
         var dispatcher = DispatcherQueue;
-        transparencySettings.AdvancedEffectsEnabledChanged += SystemTransparencyChanged;
-        Closed += (_, _) => transparencySettings.AdvancedEffectsEnabledChanged -= SystemTransparencyChanged;
+        global::Windows.Foundation.TypedEventHandler<UISettings, object> systemTransparencyChanged = (_, _) => dispatcher.TryEnqueue(UpdatePlaybackTransparency);
+        transparencySettings.AdvancedEffectsEnabledChanged += systemTransparencyChanged;
+        detach.Add(() => transparencySettings.AdvancedEffectsEnabledChanged -= systemTransparencyChanged);
         UpdatePlaybackTransparency();
-
-        void SystemTransparencyChanged(UISettings sender, object args)
-            => dispatcher.TryEnqueue(UpdatePlaybackTransparency);
     }
 
     private void UpdatePlaybackTransparency()
@@ -107,6 +107,10 @@ public sealed partial class MainWindow
         bool tinted = AlbumSurfacePage || ArtistSurfacePage;
         // Album and artist colours replace the theme atmosphere.
         if (atmosphere != null) atmosphere.Opacity = tinted ? 0 : 1;
+        string? surfaceTag = tinted ? "dark-surface" : null;
+        if (!Equals(catalog.Tag, surfaceTag)) { catalog.Tag = surfaceTag; TrackArtwork.RefreshIn(catalog); }
+        if (!Equals(trackSection.Tag, surfaceTag)) { trackSection.Tag = surfaceTag; TrackArtwork.RefreshIn(trackSection); }
+        updateEmptyPlayerBrushes?.Invoke(tinted);
         if (frameTintTarget == (tint, tinted))
         {
             if (!PageEffects && frameTintAnimating) EndFrameTint();
@@ -119,10 +123,11 @@ public sealed partial class MainWindow
 
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);
+        var darkPlayerBase = ThemeStartup.Light ? ArtistThemes.Color(ThemePalette.Classic.PlayerGlass) : NeutralPlayerGlass;
         frameTintEnd = new(background, surface, ArtistThemes.Color(tint.Muted), ArtistThemes.Color(tint.Edge),
             tinted ? surface : ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C)),
             tinted ? background : NeutralSidebarGlass,
-            tinted ? ArtistThemes.Mix(NeutralPlayerGlass, background, .70) : NeutralPlayerGlass);
+            tinted ? ArtistThemes.Mix(darkPlayerBase, background, .70) : NeutralPlayerGlass);
         frameTintStart = new(frameBackground.Color, frameSurface.Color, frameMuted.Color, frameEdge.Color,
             frameSelection.Color, sidebarGlass.TintColor, playerGlass.TintColor);
         frameTintStarted = Environment.TickCount64;

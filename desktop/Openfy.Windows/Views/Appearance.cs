@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -9,13 +8,17 @@ namespace Openfy.Windows.Views;
 public static class Appearance
 {
     private sealed record ElementStyle(Action Apply, bool PreserveTemplate);
-    private static readonly ConditionalWeakTable<FrameworkElement, ElementStyle> styles = new();
+    // Stored on the XAML element itself so CsWinRT wrapper recycling never drops a control's style callback.
+    private static readonly DependencyProperty StyleProperty = DependencyProperty.RegisterAttached(
+        "OpenfyAppearanceStyle", typeof(object), typeof(Appearance), new PropertyMetadata(null));
 
     internal static void SetStyle(FrameworkElement element, Action apply, bool preserveTemplate = false)
     {
-        styles.Add(element, new(apply, preserveTemplate));
+        element.SetValue(StyleProperty, new ElementStyle(apply, preserveTemplate));
         apply();
     }
+
+    internal static void Release(FrameworkElement element) => element.ClearValue(StyleProperty);
 
     public static void Attach(FrameworkElement root)
     {
@@ -28,7 +31,7 @@ public static class Appearance
     public static void Apply(DependencyObject node)
     {
         // Each step is idempotent when dynamic content is styled repeatedly.
-        if (node is FrameworkElement element && styles.TryGetValue(element, out var style))
+        if (node is FrameworkElement element && element.GetValue(StyleProperty) is ElementStyle style)
         {
             style.Apply();
             if (style.PreserveTemplate) return;

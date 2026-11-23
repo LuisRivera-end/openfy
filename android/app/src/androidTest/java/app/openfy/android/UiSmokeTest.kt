@@ -5,8 +5,13 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.datastore.preferences.core.edit
 import androidx.test.platform.app.InstrumentationRegistry
+import app.openfy.android.ui.LanguagePref
+import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.OpenfyViewModel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -21,29 +26,41 @@ class UiSmokeTest {
         }
     }
     @Test fun nativeNavigationSettingsAndPlaylistCreation() {
-        compose.onAllNodesWithText("Inicio",useUnmergedTree=true).onFirst().assertExists()
-        capture("home")
-        compose.onNodeWithText("Biblioteca",useUnmergedTree=true).performClick()
-        compose.onNodeWithText("Tu biblioteca").assertExists()
-        capture("library")
-        compose.onNodeWithText("Playlists").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Añadir").performClick()
-        compose.onNodeWithText("Crear playlist").performClick()
-        compose.onNode(hasSetTextAction() and hasText("Nombre")).performTextInput("Prueba Android")
-        compose.onNodeWithText("Guardar").performClick()
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Prueba Android").fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodesWithText("Prueba Android").onFirst().performClick()
-        capture("playlist")
-        compose.onNodeWithContentDescription("Volver").performClick()
-        compose.onNodeWithText("Buscar",useUnmergedTree=true).performClick()
-        compose.onNodeWithText("¿Qué quieres escuchar?").assertIsDisplayed()
-        capture("search")
-        compose.onNodeWithText("Descargas",useUnmergedTree=true).performClick()
-        capture("downloads")
-        compose.onNodeWithContentDescription("Ajustes").performClick()
-        compose.onNodeWithText("Vincular con Windows").assertExists()
-        capture("settings")
-        compose.onNodeWithContentDescription("Volver").performClick()
+        val app = compose.activity.application as OpenfyApplication
+        val previousLanguage = runBlocking { app.themePreferences.data.first()[LanguagePref] }
+        runBlocking { app.themePreferences.edit { it[LanguagePref] = LocaleEsMx } }
+        compose.waitForIdle()
+        try {
+            compose.onAllNodesWithText("Inicio",useUnmergedTree=true).onFirst().assertExists()
+            capture("home")
+            compose.onNodeWithText("Biblioteca",useUnmergedTree=true).performClick()
+            compose.onNodeWithText("Tu biblioteca").assertExists()
+            capture("library")
+            compose.onNodeWithText("Playlists").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Añadir").performClick()
+            compose.onNodeWithText("Crear playlist").performClick()
+            compose.onNode(hasSetTextAction() and hasText("Nombre")).performTextInput("Prueba Android")
+            compose.onNodeWithText("Guardar").performClick()
+            compose.waitUntil(10000) { compose.onAllNodesWithText("Prueba Android").fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodesWithText("Prueba Android").onFirst().performClick()
+            capture("playlist")
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.onNodeWithText("Buscar",useUnmergedTree=true).performClick()
+            compose.onNodeWithText("¿Qué quieres escuchar?").assertIsDisplayed()
+            capture("search")
+            compose.onNodeWithText("Descargas",useUnmergedTree=true).performClick()
+            capture("downloads")
+            compose.onNodeWithContentDescription("Ajustes").performClick()
+            compose.onNodeWithText("Sincronizar con tu PC").assertExists()
+            capture("settings")
+            compose.onNodeWithContentDescription("Volver").performClick()
+        } finally {
+            runBlocking {
+                app.themePreferences.edit {
+                    if (previousLanguage == null) it.remove(LanguagePref) else it[LanguagePref] = previousLanguage
+                }
+            }
+        }
     }
     @Test fun fullPlayerKeepsTransportAndLyricsAccessibleAfterRotation() {
         val app=compose.activity.application as OpenfyApplication
