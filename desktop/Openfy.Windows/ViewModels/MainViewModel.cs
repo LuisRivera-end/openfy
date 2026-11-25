@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Openfy.Core;
@@ -25,6 +26,7 @@ public record SongRow(PlaybackEntry Entry, string Title, string Artist, string A
 public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 {
     private const int RepeatShuffleRecoveryMatches = 5;
+    private const int CurrentLyricsFormat = 3;
     public BackendClient Api { get; private set; } = new();
     public BackendHost Host { get; }
     private ArtworkService? artworkService;
@@ -128,6 +130,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public bool LyricsVisible { get; set; }
     /// <summary>A lyrics request for the current song is in flight (Lyrics is null while loading and after a failure).</summary>
     public bool LyricsPending { get; private set; }
+    public bool LyricsLoadFailed { get; private set; }
+    private string? pendingLyricsKey;
+    private CancellationTokenSource? networkDebounce;
+    private bool disposed;
+    public bool NeedsLyricsRefresh => Lyrics == null || LyricsLoadFailed || Lyrics.Format != CurrentLyricsFormat
+        || (Lyrics.Status == "not_found" && Lyrics.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     /// <summary>Set while the mini or widget is visible; with Settings.CompactLyrics they show the sung line.</summary>
     public bool CompactLyricsVisible { get; set; }
     public bool WantsLyrics => LyricsVisible || CompactLyricsVisible && Settings.CompactLyrics;
@@ -146,6 +154,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         Queue.CollectionChanged += (_, _) => { nextShuffleRound = null; queueRevision++; };
         ui = dispatch; Host = new(Api); Engine = new(Api); Listening = new(Api, Store);
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
         Host.Status += value => ui(() => Status = value);
         Host.Event += (type, payload) => {
             if (type == "tracksChanged") ui(() => {
@@ -167,9 +176,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             if (type == "conversionProgress") ui(() => Status = "Preparando audio para iPhone: " + payload.GetProperty("progress").GetInt32() + "%");
             if (type == "downloadProgress") ui(() => OnDownloadProgress(payload));
         };
-        Host.Reconnected += () => ui(() => { if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); }); });
+        Host.Reconnected += () => ui(() => { if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); if (WantsLyrics && NeedsLyricsRefresh) await LoadLyricsAsync(); }); });
         Engine.PresenceChanged += snapshot => ui(() => OnAudioPresence(snapshot));
         Engine.Changed += () => ui(() => { SampleListening(); if (!Engine.Playing) _ = Listening.CheckpointAsync(); Notify(nameof(Playing)); Notify(nameof(PlayLabel)); _ = ActivityAsync(); });
+    }
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs args)
+    {
+        if (!args.IsAvailable) return;
+        ui(() => {
+            if (!initialized || disposed) return;
+            networkDebounce?.Cancel();
+            networkDebounce?.Dispose();
+            var cts = networkDebounce = new CancellationTokenSource();
+            _ = HandleNetworkAvailableAsync(cts.Token);
+        });
+    }
+    private async Task HandleNetworkAvailableAsync(CancellationToken token)
+    {
+        try { await Task.Delay(1500, token); } catch (OperationCanceledException) { return; }
+        if (disposed || token.IsCancellationRequested || !Host.Connected) return;
+        await RunAsync(async () => {
+            try { await Api.SendAsync<JsonElement>("api/lyrics/backfill", HttpMethod.Post, cancellation: token); } catch { }
+            if (WantsLyrics && NeedsLyricsRefresh && (!LyricsPending || LyricsLoadFailed)) await LoadLyricsAsync();
+        });
     }
     private readonly Dictionary<string, Task> startupStages = new();
     private async Task StartupStageAsync(string name, Func<Task> action, CancellationToken cancellation)
@@ -481,6 +510,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         lyricsGeneration++;
         Error = ""; Title = row.Title; Artist = row.Artist; Album = row.Album; Duration = row.Duration; Position = restore;
         if (artworkIdentity != row.Artwork) { artworkIdentity = row.Artwork; Cover = ""; Palette = ["#28483e", "#18212e", "#111113"]; AmbientPixels = null; ArtworkPending = row.Artwork != null; ArtworkChanged?.Invoke(); }
+        LyricsLoadFailed = false; pendingLyricsKey = null;
         Lyrics = null; LyricsPending = WantsLyrics; LyricsChanged?.Invoke();
         if (row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, own);
         if (autoplay || prepare)
@@ -625,7 +655,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public async Task LoadLyricsAsync(bool refresh = false)
     {
         var current = Current; if (current == null) return;
+        if (!refresh && LyricsPending && pendingLyricsKey == current.Key) return;
         int own = ++lyricsGeneration;
+        pendingLyricsKey = current.Key;
         LyricsPending = true;
         var cached = await Store.ReadAsync<LyricsResult>(AtomicStore.CacheKey(current.Key));
         var expected = new LyricsSignature(current.Title, current.Entry.Source == "youtube" ? current.Entry.Song!.Artists : current.Artist == "Artista desconocido" ? [] : [current.Artist],
@@ -635,10 +667,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         {
             var result = await Api.SendAsync<LyricsResult>("api/lyrics/resolve", HttpMethod.Post, new { entry = current.Entry, duration = Duration > 0 ? (double?)Duration : null, refresh });
             if (own != lyricsGeneration) return;
+            LyricsLoadFailed = false;
             Lyrics = result; await Store.WriteAsync(AtomicStore.CacheKey(current.Key), result);
         }
-        catch { if (own == lyricsGeneration) { Lyrics = matches ? cached : null; if (!matches) Status = "La letra no está disponible. Puedes reintentar."; } }
-        if (own == lyricsGeneration) { LyricsPending = false; LyricsChanged?.Invoke(); }
+        catch { if (own == lyricsGeneration) { LyricsLoadFailed = true; Lyrics = matches ? cached : null; if (!matches) Status = "La letra no está disponible. Puedes reintentar."; } }
+        finally { if (own == lyricsGeneration) { LyricsPending = false; pendingLyricsKey = null; LyricsChanged?.Invoke(); } }
     }
     public void Tick()
     {
@@ -714,6 +747,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private string ClientId { get; } = Guid.NewGuid().ToString();
     public async Task ExportDiagnosticsAsync(string path) => await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow, backend = Host.Connected, Host.Port, Playing, Position, Duration, audio = "WASAPI", process = Environment.ProcessId, rendering = RenderDiagnostics() }, Contracts.Json));
     public async ValueTask DisposeAsync() {
+        disposed = true;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        networkDebounce?.Cancel();
+        networkDebounce?.Dispose();
+        networkDebounce = null;
         EndAlbumPresentation();
         await CloseDiscordAsync();
         SampleListening(); Engine.Pause();

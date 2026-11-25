@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { closeDatabase } from '../../server/database'
+import { LYRICS_FORMAT } from '../../shared/types/lyrics'
 import { conversionPaused, setPlaybackActivity } from '../../server/utils/workers'
 import { backfillFailureDelay, DownloadedLyricsBackfill } from '../../server/utils/downloaded-lyrics'
 
@@ -32,7 +33,7 @@ describe('workers playback client timeout', () => {
 describe('downloaded lyrics backfill retries pruning', () => {
   it('prunes entries from retries map when their time has passed', async () => {
     let now = 500_000
-    const resolver = vi.fn(async () => ({ key: 'k', signature: {} as never, status: 'synced' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now, format: 2 }))
+    const resolver = vi.fn(async () => ({ key: 'k', signature: {} as never, status: 'synced' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now, format: LYRICS_FORMAT }))
     const backfill = new DownloadedLyricsBackfill(resolver, () => now)
     const retries = (backfill as unknown as { retries: Map<string, number> }).retries
 
@@ -70,14 +71,14 @@ describe('downloaded lyrics backfill retries pruning', () => {
     const sig1 = lyricsSignature({ source: 'youtube', song: song1 }, undefined, 100)
     db.insert(lyrics).values({
       key: 'youtube:v1',
-      result: { key: 'youtube:v1', signature: sig1, status: 'synced', source: 'lrclib', lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: 2 }
+      result: { key: 'youtube:v1', signature: sig1, status: 'synced', source: 'lrclib', lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: LYRICS_FORMAT }
     }).run()
 
     const resolved: string[] = []
     const resolver = vi.fn(async (req: { entry: { source: 'youtube'; song: typeof song1 }; duration: number }) => {
       resolved.push(req.entry.song.videoId)
       const sig = lyricsSignature(req.entry, undefined, req.duration)
-      return { key: 'youtube:' + req.entry.song.videoId, signature: sig, status: 'synced' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: 2 }
+      return { key: 'youtube:' + req.entry.song.videoId, signature: sig, status: 'synced' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: LYRICS_FORMAT }
     })
 
     const backfill = new DownloadedLyricsBackfill(resolver, () => now)
@@ -90,7 +91,7 @@ describe('downloaded lyrics backfill retries pruning', () => {
     const sig2 = lyricsSignature({ source: 'youtube', song: song2 }, undefined, 200)
     db.insert(lyrics).values({
       key: 'youtube:v2',
-      result: { key: 'youtube:v2', signature: sig2, status: 'synced', source: 'lrclib', lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: 2 }
+      result: { key: 'youtube:v2', signature: sig2, status: 'synced', source: 'lrclib', lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: LYRICS_FORMAT }
     }).run()
 
     // Second step should pick v3
@@ -117,7 +118,7 @@ describe('downloaded lyrics backfill failure backoff', () => {
     let fail = true
     const resolver = vi.fn(async () => {
       if (fail) throw new Error('No se pudieron consultar las letras. Vuelve a intentarlo.')
-      return { key: 'youtube:' + song.videoId, signature: {} as never, status: 'not_found' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now, format: 2 }
+      return { key: 'youtube:' + song.videoId, signature: {} as never, status: 'not_found' as const, source: null, lines: [], plainText: '', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now, format: LYRICS_FORMAT }
     })
     const backfill = new DownloadedLyricsBackfill(resolver, () => now)
     // Simulate the scheduler for six hours, one step per returned delay.
@@ -131,5 +132,48 @@ describe('downloaded lyrics backfill failure backoff', () => {
     await backfill.step()
     expect(resolver).toHaveBeenCalledTimes(8)
     expect((backfill as unknown as { failures: Map<string, number> }).failures.has(song.videoId)).toBe(false)
+  })
+
+  it('upgrades format 2 downloads, backs off stale offline fallbacks and prunes deleted failures', async () => {
+    const { eq } = await import('drizzle-orm')
+    const { getDatabase } = await import('../../server/database')
+    const { lyrics, youtubeAudio, youtubeSongs } = await import('../../server/database/schema')
+    const { lyricsSignature } = await import('../../shared/utils/lyrics')
+    const db = getDatabase()
+    db.delete(lyrics).run(); db.delete(youtubeAudio).run(); db.delete(youtubeSongs).run()
+    let now = 20_000_000
+    const song = { videoId: 'legacy00001', title: 'Legacy', artists: ['Openfy'], album: null, artwork: null, duration: 120 }
+    const sig = lyricsSignature({ source: 'youtube', song }, undefined, 120)
+    db.insert(youtubeSongs).values({ videoId: song.videoId, song, addedAt: now }).run()
+    db.insert(youtubeAudio).values({ videoId: song.videoId, assetId: 'al1', duration: 120, palette: [], downloadedAt: now }).run()
+    db.insert(lyrics).values({
+      key: 'youtube:' + song.videoId,
+      result: { key: 'youtube:' + song.videoId, signature: sig, status: 'synced', source: 'lrclib', lines: [{ time: 1, text: 'Vieja' }], plainText: 'Vieja', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: 2 },
+    }).run()
+
+    let upgrade = false
+    const resolver = vi.fn(async () => {
+      const nextResult = { key: 'youtube:' + song.videoId, signature: sig, status: 'synced' as const, source: 'lrclib' as const, lines: [{ time: 1, text: 'Nueva' }], plainText: 'Nueva', attribution: null, sourceUrl: null, fetchedAt: now, expiresAt: now + 100000, format: upgrade ? LYRICS_FORMAT : 2 }
+      if (upgrade) db.update(lyrics).set({ result: nextResult }).where(eq(lyrics.key, nextResult.key)).run()
+      return nextResult
+    })
+    const backfill = new DownloadedLyricsBackfill(resolver, () => now)
+    // Stale format 2 fallback during outage triggers backoff + 60s pause instead of 1s spinning.
+    expect(await backfill.step()).toBe(60_000)
+    const failures = (backfill as unknown as { failures: Map<string, number> }).failures
+    expect(failures.get(song.videoId)).toBe(1)
+
+    // Deleting the download prunes its stale failure entry on the next scan.
+    db.delete(youtubeAudio).where(eq(youtubeAudio.videoId, song.videoId)).run()
+    expect(await backfill.step()).toBe(60_000)
+    expect(failures.has(song.videoId)).toBe(false)
+
+    // Re-adding and upgrading to LYRICS_FORMAT completes once and stops re-querying.
+    db.insert(youtubeAudio).values({ videoId: song.videoId, assetId: 'al1', duration: 120, palette: [], downloadedAt: now }).run()
+    upgrade = true
+    now += 400_000
+    expect(await backfill.step()).toBe(1000)
+    expect(await backfill.step()).toBe(60_000)
+    expect(resolver).toHaveBeenCalledTimes(2)
   })
 })

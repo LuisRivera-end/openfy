@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,11 +63,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
 import app.openfy.android.data.Song
 import app.openfy.android.lyrics.LyricsLine
+import app.openfy.android.lyrics.activeLyricsWord
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 private val playerModes = listOf("Portada", "Letras", "Cola")
@@ -132,7 +140,7 @@ internal fun FullPlayer(
                             when (mode) {
                                 "Portada" -> PlayerArtwork(song, state.playing, effects && motion, dismiss, modifier,
                                     if (wide) Alignment.Center else Alignment.BottomCenter, reduced)
-                                "Letras" -> PlayerLyrics(vm, song.id, modifier, reduced)
+                                "Letras" -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
                                 "Cola" -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
                             }
                         }
@@ -336,7 +344,7 @@ internal fun playerTime(ms: Long): String {
 }
 
 @Composable
-private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, modifier: Modifier, reduced: Boolean) {
+private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, modifier: Modifier, reduced: Boolean) {
     val row by vm.lyrics.collectAsStateWithLifecycle()
     Box(modifier, contentAlignment = Alignment.Center) {
         val lyrics = row
@@ -345,7 +353,7 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, modifier: Modifier
         } else {
             val lines = remember(lyrics.lines) { decodePlayerLyrics(lyrics.lines) }
             if (lines.isNotEmpty()) {
-                key(songId) { TimedLyrics(vm, lines, reduced) }
+                key(songId) { TimedLyrics(vm, lines, reduced, playing = playing) }
             } else {
                 Column(Modifier.fillMaxSize().playerListEdges().verticalScroll(rememberScrollState())
                     .padding(top = 24.dp, bottom = playerListFade),
@@ -367,7 +375,13 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, modifier: Modifier
 }
 
 @Composable
-internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: Boolean, bigPicture: Boolean = false) {
+internal fun TimedLyrics(
+    vm: OpenfyViewModel,
+    lines: List<LyricsLine>,
+    reduced: Boolean,
+    bigPicture: Boolean = false,
+    playing: Boolean = false
+) {
     val position = vm.position.collectAsStateWithLifecycle()
     val active by remember(lines) {
         derivedStateOf { lines.indexOfLast { it.time * 1000 <= position.value } }
@@ -410,7 +424,12 @@ internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: 
                         Text(line.text.ifBlank { "···" }, color = PlayerText.copy(alpha = opacity), fontSize = 21.sp,
                             lineHeight = 26.sp, fontWeight = FontWeight.Bold)
                     }
-                } else LyricVerse(line, index == active, position, vm::seek)
+                } else {
+                    val nextLineTime = remember(lines, index) {
+                        lines.drop(index + 1).firstOrNull { it.time > line.time }?.time
+                    }
+                    LyricVerse(line, nextLineTime, index == active, playing, reduced, position, vm::livePositionMs, vm::seek)
+                }
             }
         }
         if (!follow) {
@@ -426,19 +445,107 @@ internal fun TimedLyrics(vm: OpenfyViewModel, lines: List<LyricsLine>, reduced: 
 }
 
 @Composable
-private fun LyricVerse(line: LyricsLine, active: Boolean, position: State<Long>, seek: (Long) -> Unit) {
-    val modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { seek((line.time * 1000).toLong()) }
+private fun LyricVerse(
+    line: LyricsLine,
+    nextLineTime: Double?,
+    active: Boolean,
+    playing: Boolean,
+    reduced: Boolean,
+    position: State<Long>,
+    livePositionMs: () -> Long,
+    seek: (Long) -> Unit
+) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .semantics { selected = active }
+        .clickable { seek((line.time * 1000).toLong()) }
     val style = LocalTextStyle.current.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
     if (active && line.words.isNotEmpty()) {
-        val at = position.value
-        val text = buildAnnotatedString {
-            line.words.forEachIndexed { index, word ->
-                val next = line.words.getOrNull(index + 1)
-                val sung = next != null && next.time * 1000 <= at
-                withStyle(SpanStyle(color = if (sung) InactiveLyricsColor else PlayerText)) { append(word.text) }
+        val baseAt = position.value
+        var liveAt by remember(line) { mutableLongStateOf(baseAt) }
+        LaunchedEffect(line, baseAt, playing, reduced) {
+            if (!playing || reduced || abs(liveAt - baseAt) > 500L) {
+                liveAt = baseAt
             }
         }
-        Text(text, modifier, style = style)
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(line, playing, reduced, lifecycle) {
+            if (!playing || reduced) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    liveAt = livePositionMs()
+                    delay(33L)
+                }
+            }
+        }
+        val at = if (playing && !reduced) liveAt else baseAt
+        val wordState = remember(line, nextLineTime, at) {
+            activeLyricsWord(line, nextLineTime, at / 1000.0)
+        }
+        val wordRanges = remember(line) {
+            var offset = 0
+            line.words.map { word ->
+                val start = offset
+                offset += word.text.length
+                val visibleEnd = (start + word.text.trimEnd().length).coerceAtLeast(start)
+                start to visibleEnd
+            }
+        }
+        var layoutSnapshot by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
+        val text = remember(line, wordState, reduced, layoutSnapshot) {
+            buildAnnotatedString {
+                val currentIndex = wordState?.first ?: -1
+                val progress = wordState?.second ?: 0f
+                line.words.forEachIndexed { index, word ->
+                    when {
+                        index < currentIndex -> withStyle(SpanStyle(color = PlayerText)) { append(word.text) }
+                        index > currentIndex -> withStyle(SpanStyle(color = InactiveLyricsColor)) { append(word.text) }
+                        reduced || progress >= 0.999f -> withStyle(SpanStyle(color = PlayerText)) { append(word.text) }
+                        progress <= 0.001f -> withStyle(SpanStyle(color = InactiveLyricsColor)) { append(word.text) }
+                        else -> {
+                            val (charStart, charEnd) = wordRanges[index]
+                            val layout = layoutSnapshot
+                            val sweepBrush = if (
+                                layout != null &&
+                                charStart < charEnd &&
+                                charEnd <= layout.layoutInput.text.length &&
+                                layout.getLineForOffset(charStart) == layout.getLineForOffset(charEnd - 1)
+                            ) {
+                                val x0 = layout.getHorizontalPosition(charStart, usePrimaryDirection = true)
+                                val x1 = layout.getHorizontalPosition(charEnd, usePrimaryDirection = true)
+                                if (abs(x1 - x0) > 1f) {
+                                    val litStop = (progress - 0.06f).coerceIn(0f, 1f)
+                                    val dimStop = (progress + 0.06f).coerceIn(0f, 1f)
+                                    Brush.horizontalGradient(
+                                        colorStops = arrayOf(litStop to PlayerText, dimStop to InactiveLyricsColor),
+                                        startX = x0,
+                                        endX = x1
+                                    )
+                                } else null
+                            } else null
+                            val styleSpan = if (sweepBrush != null) {
+                                SpanStyle(brush = sweepBrush)
+                            } else {
+                                SpanStyle(color = androidx.compose.ui.graphics.lerp(InactiveLyricsColor, PlayerText, progress))
+                            }
+                            withStyle(styleSpan) { append(word.text) }
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            text = text,
+            modifier = modifier,
+            style = style,
+            onTextLayout = { result ->
+                val prev = layoutSnapshot
+                if (prev == null || prev.size != result.size || prev.lineCount != result.lineCount) {
+                    layoutSnapshot = result
+                }
+            }
+        )
     } else {
         Text(line.text, modifier, color = if (active) PlayerText else InactiveLyricsColor, style = style)
     }

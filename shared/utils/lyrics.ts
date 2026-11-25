@@ -22,7 +22,7 @@ const stampTime = (minutes: string, seconds: string, fraction: string | undefine
  * Builds a line from timed fragments. Whitespace-only fragments join the previous word, a trailing empty
  * fragment becomes the explicit end, and the outer whitespace is trimmed so the words concatenate to the text.
  */
-export function wordLine(fragments: LyricsWord[], lineTime?: number): LyricsLine | null {
+export function wordLine(fragments: LyricsWord[], lineTime?: number, explicitEnd?: number): LyricsLine | null {
   const words: LyricsWord[] = []
   let end: number | undefined
   fragments.forEach((fragment, index) => {
@@ -31,21 +31,31 @@ export function wordLine(fragments: LyricsWord[], lineTime?: number): LyricsLine
       else if (words.length) words[words.length - 1]!.text += fragment.text
       return
     }
-    words.push({ time: Math.max(0, fragment.time), text: fragment.text })
+    const time = Math.max(0, fragment.time)
+    const word: LyricsWord = { time, text: fragment.text }
+    if (fragment.end !== undefined && Number.isFinite(fragment.end) && fragment.end >= time) word.end = fragment.end
+    words.push(word)
   })
   if (!words.length) return null
   words[0]!.text = words[0]!.text.trimStart()
   words[words.length - 1]!.text = words[words.length - 1]!.text.trimEnd()
   const line: LyricsLine = { time: Math.max(0, lineTime ?? words[0]!.time), text: words.map(word => word.text).join(''), words }
-  if (end !== undefined && end >= words[words.length - 1]!.time) line.end = end
+  const resolvedEnd = explicitEnd ?? end
+  if (resolvedEnd !== undefined && Number.isFinite(resolvedEnd) && resolvedEnd >= words[words.length - 1]!.time) line.end = resolvedEnd
   return line
 }
 
-/** Per-word timing is kept only when it is increasing and stays inside its line. */
-function validWords(line: LyricsLine, next: number | undefined) {
+/** Per-word timing is kept only when it is increasing and stays inside its line (or explicit end when overlaps are allowed). */
+function validWords(line: LyricsLine, next: number | undefined, allowLineEndOverlap = false) {
   const words = line.words!
   if (words[0]!.time < line.time - .5) return false
   for (let i = 1; i < words.length; i++) if (words[i]!.time < words[i - 1]!.time) return false
+  if (line.end !== undefined && line.end < words[words.length - 1]!.time) delete line.end
+  for (const word of words) if (word.end !== undefined && word.end < word.time) delete word.end
+  if (allowLineEndOverlap) {
+    const upper = line.end ?? next
+    return upper === undefined || words[words.length - 1]!.time <= upper + .5
+  }
   const last = line.end ?? words[words.length - 1]!.time
   return next === undefined || last <= next + .5
 }
@@ -66,10 +76,12 @@ export function timedLine(time: number, content: string, offset = 0): LyricsLine
   return timed && timed.text.replace(/\s+/g, ' ') === text ? timed : line
 }
 
-/** Drops per-word timing that decreases or runs past the next line. Lines must be sorted. */
-export function checkWordTiming(lines: LyricsLine[]) {
+/** Drops per-word timing that decreases or runs past its line boundary. Lines must be sorted. */
+export function checkWordTiming(lines: LyricsLine[], allowLineEndOverlap = false) {
   lines.forEach((line, i) => {
-    if (line.words && !validWords(line, lines[i + 1]?.time)) { delete line.words; delete line.end }
+    if (!line.words) return
+    const next = lines.slice(i + 1).find(candidate => candidate.time > line.time)?.time
+    if (!validWords(line, next, allowLineEndOverlap)) { delete line.words; delete line.end }
   })
   return lines
 }
@@ -94,7 +106,8 @@ export function parseLrc(input: string): LyricsContent {
 
 /**
  * The word being sung inside the active line: index -1 before the first word, progress 0..1 across the word.
- * A word lasts until the next word, the line's explicit end, or the next line. Null when the line has no word timing.
+ * A word lasts until its own end (capped at the next word), the next word, the line's explicit end, or the next line.
+ * Null when the line has no word timing.
  */
 export function activeLyricsWord(line: LyricsLine | undefined, nextTime: number | null | undefined, position: number): { index: number; progress: number } | null {
   const words = line?.words
@@ -107,7 +120,11 @@ export function activeLyricsWord(line: LyricsLine | undefined, nextTime: number 
     else high = middle - 1
   }
   const start = words[found]!.time
-  const end = words[found + 1]?.time ?? line!.end ?? nextTime ?? start + 1
+  const nextStart = words[found + 1]?.time
+  const wordEnd = words[found]!.end
+  const end = wordEnd !== undefined
+    ? (nextStart !== undefined ? Math.min(wordEnd, nextStart) : wordEnd)
+    : (nextStart ?? line!.end ?? nextTime ?? start + 1)
   return { index: found, progress: end <= start ? 1 : Math.min(1, Math.max(0, (position - start) / (end - start))) }
 }
 

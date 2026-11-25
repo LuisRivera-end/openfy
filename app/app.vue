@@ -10,7 +10,11 @@ const library = useLibraryStore()
 const downloads = useDownloadsStore()
 const player = usePlayerStore()
 const lyrics = useLyricsStore()
-watch(() => library.connected, (connected) => { if (connected) void lyrics.backfill().catch(() => {}) })
+watch(() => library.connected, (connected) => {
+  if (!connected) return
+  void lyrics.onOnline().catch(() => {})
+  void $fetch('/api/lyrics/backfill', { method: 'POST', retry: 0 }).catch(() => {})
+})
 const route = useRoute()
 const artistPalette = useArtistShellPalette()
 const artistChrome = computed(() => artistPalette.value?.path === route.path ? artistPalette.value.theme : undefined)
@@ -95,6 +99,11 @@ async function createPlaylist() {
 }
 
 function offline() { library.connected = false }
+function online() {
+  void library.refresh()
+  void lyrics.onOnline().catch(() => {})
+  if (library.connected) void $fetch('/api/lyrics/backfill', { method: 'POST', retry: 0 }).catch(() => {})
+}
 async function open() {
   await startup.start(async signal => {
     await startup.stage('library', () => library.initialize(signal))
@@ -115,7 +124,7 @@ async function revealed() {
     void updates.initialize()
     releaseNotes.initialize()
     document.addEventListener('visibilitychange', visibility)
-    window.addEventListener('online', library.refresh)
+    window.addEventListener('online', online)
     window.addEventListener('offline', offline)
     polling = setInterval(() => {
       if (document.hidden || refreshing) return
@@ -130,7 +139,7 @@ async function revealed() {
   }
 }
 onMounted(() => { void open(); window.addEventListener('scroll', trackScroll, { passive: true }) })
-onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cancelAnimationFrame(scrollFrame); startup.cancel(); if (polling) clearInterval(polling); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', library.refresh); window.removeEventListener('offline', offline) })
+onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cancelAnimationFrame(scrollFrame); startup.cancel(); if (polling) clearInterval(polling); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', online); window.removeEventListener('offline', offline) })
 </script>
 
 <template>

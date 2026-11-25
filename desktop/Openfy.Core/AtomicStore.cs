@@ -51,7 +51,11 @@ public static class RenderPolicy
         if (position < words[0].Time) return (-1, 0);
         int low = 0, high = words.Length - 1, found = 0;
         while (low <= high) { int mid = (low + high) / 2; if (words[mid].Time <= position) { found = mid; low = mid + 1; } else high = mid - 1; }
-        double start = words[found].Time, end = found + 1 < words.Length ? words[found + 1].Time : line!.End ?? nextTime ?? start + 1;
+        double start = words[found].Time;
+        double? nextStart = found + 1 < words.Length ? words[found + 1].Time : null;
+        double end = words[found].End is { } wordEnd
+            ? (nextStart is { } nextWord ? Math.Min(wordEnd, nextWord) : wordEnd)
+            : (nextStart ?? line!.End ?? nextTime ?? start + 1);
         return (found, end <= start ? 1 : Math.Clamp((position - start) / (end - start), 0, 1));
     }
 }

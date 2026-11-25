@@ -216,6 +216,7 @@ public sealed partial class MainWindow
             if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource();
             if (args.PropertyName == nameof(model.Library)) BuildPlaylists();
             if (args.PropertyName == nameof(model.Position)) HighlightLyrics();
+            if (args.PropertyName == nameof(model.Playing)) UpdateLyricsSweep();
             if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
             if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible;
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
@@ -227,11 +228,13 @@ public sealed partial class MainWindow
         Subscribe(() => model.ArtworkChanged += artworkChanged, () => model.ArtworkChanged -= artworkChanged);
         Subscribe(() => model.LyricsChanged += BuildSide, () => model.LyricsChanged -= BuildSide);
         Subscribe(() => model.PropertyChanged += shellPropertyChanged, () => model.PropertyChanged -= shellPropertyChanged);
-        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowClosingEventArgs> onClosing = (_, args) => { if (!Exiting) { args.Cancel = true; AppWindow.Hide(); } };
+        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowClosingEventArgs> onClosing = (_, args) => { if (!Exiting) { args.Cancel = true; StopLyricsSweep(); AppWindow.Hide(); } };
         global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowChangedEventArgs> onAppWindowChanged = (_, _) => { if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) model.Settings.Windows["main"] = WindowsIntegration.Placement(this); };
+        global::Windows.Foundation.TypedEventHandler<object, WindowVisibilityChangedEventArgs> onVisibilityChanged = (_, _) => UpdateLyricsSweep();
         AppWindow.Closing += onClosing;
         AppWindow.Changed += onAppWindowChanged;
-        detach.Add(() => { AppWindow.Closing -= onClosing; AppWindow.Changed -= onAppWindowChanged; });
+        VisibilityChanged += onVisibilityChanged;
+        detach.Add(() => { AppWindow.Closing -= onClosing; AppWindow.Changed -= onAppWindowChanged; VisibilityChanged -= onVisibilityChanged; });
         BuildPlaylists(); BuildCatalog();
     }
 
@@ -240,6 +243,7 @@ public sealed partial class MainWindow
     {
         if (released) return;
         released = true;
+        ClearSideLyrics();
         debounce?.Cancel();
         debounce = null;
         if (frameTintAnimating) EndFrameTint();

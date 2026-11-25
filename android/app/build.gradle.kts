@@ -48,6 +48,7 @@ android {
     providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
+    sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -63,9 +64,10 @@ dependencies {
     implementation(libs.okhttp); implementation(libs.coil); implementation(libs.coil.network)
     implementation(libs.palette)
     implementation(libs.quickjs); implementation(libs.coroutines); implementation(libs.serialization)
+    implementation(libs.snakeyaml.engine)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test); androidTestImplementation(libs.test.runner)
-    androidTestImplementation(libs.test.espresso)
+    androidTestImplementation(libs.test.espresso); androidTestImplementation(libs.room.testing)
     androidTestImplementation(platform(libs.compose.bom)); androidTestImplementation(libs.compose.test)
     debugImplementation(libs.compose.tooling); debugImplementation(libs.compose.test.manifest)
 }

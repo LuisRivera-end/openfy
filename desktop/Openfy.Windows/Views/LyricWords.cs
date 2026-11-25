@@ -66,6 +66,14 @@ public sealed class LyricWords
         Panel.IsHitTestVisible = false;
     }
 
+    public void SetColors(global::Windows.UI.Color lit, global::Windows.UI.Color dim)
+    {
+        on.Color = lit;
+        off.Color = dim;
+        litEdge.Color = lit;
+        dimEdge.Color = dim;
+    }
+
     public void Update(int current, double progress)
     {
         if (current != index)

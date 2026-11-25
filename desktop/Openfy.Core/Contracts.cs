@@ -55,12 +55,13 @@ public record PlaybackSnapshot(int Version, List<PlaybackEntry> Queue, int Index
     public static PlaybackSnapshot Empty => new(2, [], 0, 0, "off", false, .75);
 }
 /// <summary>A timed fragment of a line; fragments concatenate to the line text (shared/types/lyrics.ts).</summary>
-public record LyricsWord(double Time, string Text);
+public record LyricsWord(double Time, string Text, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? End = null);
 /// <summary>Words exist only when the source carries real per-word timing; End is the source's explicit end of the last word.</summary>
 public record LyricsLine(double Time, string Text, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LyricsWord[]? Words = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? End = null);
 public record LyricsSignature(string Title, string[] Artists, string? Album, double? Duration);
 public record LyricsResult(string Key, LyricsSignature Signature, string Status, string? Source,
-    string? Attribution, string? SourceUrl, long FetchedAt, long ExpiresAt, string PlainText, LyricsLine[] Lines);
+    string? Attribution, string? SourceUrl, long FetchedAt, long ExpiresAt, string PlainText, LyricsLine[] Lines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Format = null);
 // Width and Height are physical pixels at Dpi; 0 marks placements saved before Dpi was recorded.
 public record WindowPlacement(int X, int Y, int Width, int Height, string Monitor = "", int Dpi = 0);
 public sealed class DesktopSettings

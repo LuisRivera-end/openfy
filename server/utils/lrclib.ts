@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { normalizeLyricsName, parseLrc } from '../../shared/utils/lyrics'
-import type { LyricsContent, LyricsSignature } from '../../shared/types/lyrics'
+import { MAX_LYRICSFILE_LENGTH, parseLyricsfile } from '../../shared/utils/lyricsfile'
+import { LYRICS_FORMAT, type LyricsContent, type LyricsSignature } from '../../shared/types/lyrics'
 
 export class LyricsProviderError extends Error {
   constructor(message = 'No se pudieron consultar las letras. Vuelve a intentarlo.', public retryAfter = 0) {
@@ -11,7 +12,9 @@ export class LyricsProviderError extends Error {
 
 const recordSchema = z.object({
   id: z.number(), trackName: z.string(), artistName: z.string(), albumName: z.string(), duration: z.number().finite(),
-  instrumental: z.boolean(), plainLyrics: z.string().max(200000).nullable(), syncedLyrics: z.string().max(200000).nullable(),
+  instrumental: z.boolean(), hasWordSync: z.boolean().optional(),
+  plainLyrics: z.string().max(200000).nullable(), syncedLyrics: z.string().max(200000).nullable(),
+  lyricsfile: z.string().max(MAX_LYRICSFILE_LENGTH).nullable().optional(),
 })
 export type LrcRecord = z.infer<typeof recordSchema>
 export interface ProviderLyrics extends LyricsContent {
@@ -66,12 +69,24 @@ export class LrcClient {
       if (!parsed.success) throw new LyricsProviderError()
       const record = parsed.data
       if (!matchesLyrics(record, signature)) return null
-      const lrc = parseLrc(record.syncedLyrics || '')
-      const lines = lrc.lines.some(line => line.text) ? lrc.lines : []
-      const plainText = record.plainLyrics?.trim() || lrc.plainText
-      if (!record.instrumental && !plainText && !lines.length) return null
-      return { lines: record.instrumental ? [] : lines, plainText: record.instrumental ? '' : plainText,
-        instrumental: record.instrumental, source: 'lrclib', attribution: 'Letras de LRCLIB', sourceUrl: `https://lrclib.net/api/get/${record.id}` }
+      const sourceUrl = `https://lrclib.net/api/get/${record.id}`
+      if (record.instrumental) {
+        return { lines: [], plainText: '', instrumental: true, source: 'lrclib', attribution: 'Letras de LRCLIB', sourceUrl, format: LYRICS_FORMAT }
+      }
+      const parsedYaml = record.lyricsfile && (record.hasWordSync !== false || !record.syncedLyrics)
+        ? parseLyricsfile(record.lyricsfile)
+        : null
+      const yamlLines = parsedYaml?.lines.some(line => line.text) ? parsedYaml.lines : []
+      const yamlHasWords = yamlLines.some(line => line.words?.length)
+      const lrc = !yamlHasWords && record.syncedLyrics ? parseLrc(record.syncedLyrics) : null
+      const lrcLines = lrc?.lines.some(line => line.text) ? lrc.lines : []
+      const lrcHasWords = lrcLines.some(line => line.words?.length)
+      const lines = yamlHasWords ? yamlLines : lrcHasWords ? lrcLines : lrcLines.length ? lrcLines : yamlLines
+      const plainText = record.plainLyrics?.trim() || parsedYaml?.plainText || lrc?.plainText || lines.map(line => line.text).join('\n').trim()
+      const instrumental = Boolean(parsedYaml?.instrumental && !lines.length && !plainText)
+      if (!instrumental && !plainText && !lines.length) return null
+      return { lines: instrumental ? [] : lines, plainText: instrumental ? '' : plainText,
+        instrumental, source: 'lrclib', attribution: 'Letras de LRCLIB', sourceUrl, format: LYRICS_FORMAT }
     })
     this.tail = pending.catch(() => {})
     return pending

@@ -10,6 +10,7 @@ const lyricsVisible = computed(() => player.expanded || lyrics.panelOpen)
 const lyricsIdentity = computed(() => entry.value ? JSON.stringify([player.current?.id, lyrics.signature(entry.value, player.duration)]) : '')
 watch([lyricsVisible, lyricsIdentity, () => library.connected], () => {
   if (lyricsVisible.value) void lyrics.show(entry.value, player.duration)
+  else lyrics.clearActiveTarget()
 }, { immediate: true })
 watch(() => lyrics.panelOpen, (open) => { if (open) player.queueOpen = false })
 watch(() => player.queueOpen, (open) => { if (open) lyrics.panelOpen = false })
