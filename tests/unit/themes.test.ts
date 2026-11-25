@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { THEME_TOKENS, type ResolvedMode } from '../../shared/types/theme'
-import { THEMES, isThemeId, isThemeMode, resolveMode, themeColor, themeTokens } from '../../shared/utils/themes'
+import { THEMES, isLiquidTheme, isThemeId, isThemeMode, resolveMode, themeColor, themeTokens } from '../../shared/utils/themes'
 
 const linear = (c: number) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
@@ -58,6 +58,8 @@ describe('theme contract', () => {
     expect(themeColor('classic', 'light')).toBe('#F5F5F7')
     expect(themeColor('classic', 'dark')).toBe('#09090B')
     expect(themeColor('lilac-glass', 'light')).toBe('#F5F2FA')
+    expect(isLiquidTheme('classic')).toBe(true)
+    expect(isLiquidTheme('lilac-glass')).toBe(true)
   })
 
   it('keeps the generated web and Android files current', () => {

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 
 namespace Openfy.Windows.Views;
@@ -94,7 +95,7 @@ public sealed partial class MainWindow
             collections.Add(HomeCollectionCard(list.Name, "Playlist", art, () => NavigateLocal("playlist", list.Id), key: list.Id));
         }
         if (collections.Count > 0) catalog.Children.Add(HomeShelf("Tus favoritas y playlists", collections));
-
+        MotionUi.StaggerChildren(catalog, maxItems: 6, stepMs: 22, offsetY: 12f);
     }
 
     private FrameworkElement HomeShelf(string title, IEnumerable<FrameworkElement> cards, Button? action = null)
@@ -110,9 +111,10 @@ public sealed partial class MainWindow
             foreach (var button in HomeButtons(card)) AutomationProperties.SetAutomationId(button, title + ":" + AutomationProperties.GetAutomationId(button));
             row.Children.Add(card);
         }
+        MotionUi.StaggerChildren(row, maxItems: 6, stepMs: 22, offsetY: 10f);
         var scroll = new ScrollViewer { Content = row, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, ZoomMode = ZoomMode.Disabled, IsTabStop = false, Margin = new(-12, -12, -12, -12) };
         Button? previous = null, next = null;
-        void Move(double direction) => scroll.ChangeView(Math.Clamp(scroll.HorizontalOffset + direction * Math.Max(200, scroll.ViewportWidth * .85), 0, scroll.ScrollableWidth), null, null, true);
+        void Move(double direction) => scroll.ChangeView(Math.Clamp(scroll.HorizontalOffset + direction * Math.Max(200, scroll.ViewportWidth * .85), 0, scroll.ScrollableWidth), null, null, !MotionUi.BaseMotion);
         previous = Ui.IconButton("back", "Anterior en " + title, () => Move(-1), 34);
         next = Ui.IconButton("back", "Siguiente en " + title, () => Move(1), 34);
         AutomationProperties.SetAutomationId(previous, title + ":previous"); AutomationProperties.SetAutomationId(next, title + ":next");
@@ -128,7 +130,7 @@ public sealed partial class MainWindow
             var focused = FocusManager.GetFocusedElement(root.XamlRoot) as Button; int index = Array.IndexOf(buttons, focused);
             if (index < 0) return;
             int target = args.Key == global::Windows.System.VirtualKey.Home ? 0 : args.Key == global::Windows.System.VirtualKey.End ? buttons.Length - 1 : Math.Clamp(index + (args.Key == global::Windows.System.VirtualKey.Right ? 1 : -1), 0, buttons.Length - 1);
-            args.Handled = true; buttons[target].Focus(FocusState.Keyboard); buttons[target].StartBringIntoView();
+            args.Handled = true; buttons[target].Focus(FocusState.Keyboard); buttons[target].StartBringIntoView(new BringIntoViewOptions { AnimationDesired = WindowsIntegration.AnimationsEnabled });
         };
         scroll.ViewChanged += changed; scroll.SizeChanged += resized; scroll.Loaded += loaded; scroll.KeyDown += keys;
         Ui.OnRelease(scroll, () => { homeOffsets[title] = scroll.HorizontalOffset; scroll.ViewChanged -= changed; scroll.SizeChanged -= resized; scroll.Loaded -= loaded; scroll.KeyDown -= keys; });
@@ -154,6 +156,7 @@ public sealed partial class MainWindow
         button.Padding = new(8); button.CornerRadius = new(9); button.BorderThickness = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top; button.Tag = "home-card";
         button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)); button.Resources["ButtonBackgroundPressed"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
+        MotionUi.AttachTactile(button, TactileKind.Card);
     }
 
     private static global::Windows.UI.Color Tint(string? hex)
@@ -225,6 +228,6 @@ public sealed partial class MainWindow
         var card = new StackPanel { Width = 180, Spacing = 3, Padding = new(0, 0, 0, 2) };
         var art = CatalogArtworkView(artwork, 180, favorite: favorite); art.CornerRadius = new(8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
         card.Children.Add(CatalogTruncatedText(title, 14, true)); card.Children.Add(CatalogTruncatedText(subtitle, 12));
-        var button = Ui.Button(title, action); button.Content = card; HomeCardChrome(button); AutomationProperties.SetAutomationId(button, key ?? title); ToolTipService.SetToolTip(button, title); return button;
+        var button = Ui.Button(title, () => { MotionUi.CaptureFlight(root, art, art.CornerRadius); action(); }); button.Content = card; HomeCardChrome(button); AutomationProperties.SetAutomationId(button, key ?? title); ToolTipService.SetToolTip(button, title); return button;
     }
 }

@@ -1,9 +1,11 @@
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Openfy.Core;
 using MediaPlaybackState = global::Windows.Media.Playback.MediaPlaybackState;
 using MediaPlayer = global::Windows.Media.Playback.MediaPlayer;
@@ -21,8 +23,10 @@ internal sealed class LoopingVideo
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private MediaPlayer? player;
     private CanvasRenderTarget? frame;
+    private CompositionScopedBatch? hideBatch;
+    private global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? hideBatchCompleted;
     private int generation, queued;
-    private bool pending, shown, released, wantPlaying;
+    private bool pending, shown, hiding, released, wantPlaying;
 
     /// <summary>0 keeps the top of the frame, .5 the centre: the fraction of the overflow cropped above.</summary>
     public double VerticalAnchor { get; init; } = .3;
@@ -47,6 +51,8 @@ internal sealed class LoopingVideo
     public void Show(Uri source)
     {
         if (released) return;
+        CancelHideBatch();
+        hiding = false;
         if (player == null) {
             player = new MediaPlayer { IsLoopingEnabled = true, IsMuted = true, AutoPlay = false, IsVideoFrameServerEnabled = true };
             // The system media controls belong to the music, never to this video.
@@ -54,7 +60,9 @@ internal sealed class LoopingVideo
             player.VideoFrameAvailable += FrameAvailable;
             player.MediaFailed += MediaFailed;
         }
-        generation++; SetVisible(false); view.OpacityTransition = null; view.Opacity = 0;
+        generation++; SetVisible(false);
+        ElementCompositionPreview.GetElementVisual(view).StopAnimation("Opacity");
+        view.Opacity = 0;
         SetSource(global::Windows.Media.Core.MediaSource.CreateFromUri(source));
         if (wantPlaying) player.Play();
     }
@@ -72,12 +80,48 @@ internal sealed class LoopingVideo
         player?.Pause();
     }
 
+    private void CancelHideBatch()
+    {
+        if (hideBatch == null) return;
+        if (hideBatchCompleted != null) hideBatch.Completed -= hideBatchCompleted;
+        hideBatchCompleted = null;
+        hideBatch.Dispose();
+        hideBatch = null;
+    }
+
     public void Hide()
     {
-        generation++; SetVisible(false); pending = false;
-        view.OpacityTransition = null; view.Opacity = 0;
-        if (player != null) { player.Pause(); SetSource(null); }
-        frame?.Dispose(); frame = null;
+        CancelHideBatch();
+        int own = ++generation;
+        bool wasShown = shown;
+        SetVisible(false);
+        if (released || !Fade || !wasShown) {
+            hiding = false; pending = false;
+            ElementCompositionPreview.GetElementVisual(view).StopAnimation("Opacity");
+            view.Opacity = 0;
+            if (player != null) { player.Pause(); SetSource(null); }
+            frame?.Dispose(); frame = null;
+            return;
+        }
+        hiding = true;
+        var visual = ElementCompositionPreview.GetElementVisual(view);
+        var compositor = visual.Compositor;
+        var anim = compositor.CreateScalarKeyFrameAnimation();
+        anim.InsertKeyFrame(1f, 0f, compositor.CreateCubicBezierEasingFunction(new(0.4f, 0f), new(1f, 1f)));
+        anim.Duration = TimeSpan.FromMilliseconds(200);
+        var batch = hideBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        hideBatchCompleted = (_, _) => {
+            CancelHideBatch();
+            if (released || own != generation) return;
+            hiding = false; pending = false;
+            visual.StopAnimation("Opacity");
+            view.Opacity = 0;
+            if (player != null) { player.Pause(); SetSource(null); }
+            frame?.Dispose(); frame = null;
+        };
+        batch.Completed += hideBatchCompleted;
+        visual.StartAnimation("Opacity", anim);
+        batch.End();
     }
 
     private void SetVisible(bool visible)
@@ -142,10 +186,19 @@ internal sealed class LoopingVideo
             var source = new global::Windows.Foundation.Rect((w - cropWidth) / 2, (h - cropHeight) * VerticalAnchor, cropWidth, cropHeight);
             args.DrawingSession.DrawImage(frame, new global::Windows.Foundation.Rect(0, 0, sender.ActualWidth, sender.ActualHeight), source);
             // Reveal only after a decoded frame has actually been drawn, never on PlaybackState alone.
-            if (!shown) {
-                sender.OpacityTransition = Fade ? new ScalarTransition { Duration = TimeSpan.FromMilliseconds(FadeMilliseconds) } : null;
-                sender.Opacity = 1;
+            if (!shown && !hiding) {
                 SetVisible(true);
+                var visual = ElementCompositionPreview.GetElementVisual(sender);
+                visual.StopAnimation("Opacity");
+                sender.Opacity = 1;
+                if (Fade) {
+                    var compositor = visual.Compositor;
+                    var anim = compositor.CreateScalarKeyFrameAnimation();
+                    anim.InsertKeyFrame(0f, 0f);
+                    anim.InsertKeyFrame(1f, 1f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
+                    anim.Duration = TimeSpan.FromMilliseconds(FadeMilliseconds);
+                    visual.StartAnimation("Opacity", anim);
+                }
             }
         } catch (Exception error) when (!sender.Device.IsDeviceLost(error.HResult)) {
             SessionLog.Write("motion.render", "failed", error: error);

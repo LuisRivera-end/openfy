@@ -1,5 +1,6 @@
 package app.openfy.android.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -7,9 +8,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -20,14 +28,41 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun MaterialDock(tab: Int, selectTab: (Int) -> Unit, destinations: List<Pair<String, ImageVector>>) {
     val scheme = MaterialTheme.colorScheme
+    val motion = LocalMotionUiConfig.current
+    val view = LocalView.current
     NavigationBar(containerColor = scheme.surfaceContainer, tonalElevation = 0.dp) {
         destinations.forEachIndexed { index, (label, icon) ->
+            val selected = tab == index
+            var wasSelected by remember { mutableStateOf(selected) }
+            val iconScale = remember { Animatable(1f) }
+            LaunchedEffect(selected, motion.active) {
+                if (selected && !wasSelected && motion.active) {
+                    iconScale.snapTo(1f)
+                    iconScale.animateTo(1.12f, motion.specs.fastSpatial())
+                    iconScale.animateTo(1f, motion.specs.defaultSpatial())
+                } else if (!motion.active) {
+                    iconScale.snapTo(1f)
+                }
+                wasSelected = selected
+            }
             NavigationBarItem(
-                selected = tab == index,
-                onClick = { selectTab(index) },
+                selected = selected,
+                onClick = {
+                    MotionHaptics.tick(view, motion)
+                    selectTab(index)
+                },
                 icon = {
                     // Material 3 adds 16 dp horizontally and 4 dp vertically per side to this slot.
-                    Box(Modifier.size(width = 32.dp, height = 24.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(width = 32.dp, height = 24.dp)
+                            .graphicsLayer {
+                                val s = iconScale.value
+                                scaleX = s
+                                scaleY = s
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(icon, null, Modifier.size(22.dp))
                     }
                 },
@@ -50,7 +85,7 @@ internal fun MaterialDock(tab: Int, selectTab: (Int) -> Unit, destinations: List
 internal fun MaterialIconAction(icon: ImageVector, label: String, action: () -> Unit) {
     FilledTonalIconButton(
         onClick = action,
-        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = 0.dp)
+        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = (-1).dp)
     ) { Icon(icon, label, Modifier.size(21.dp)) }
 }
 

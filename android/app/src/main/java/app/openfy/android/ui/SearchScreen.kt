@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package app.openfy.android.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -209,6 +213,10 @@ private fun FeaturedCard(
     }
     val colors = remember(theme) { ArtistPageColors(theme) }
     val appColors = OpenfyTheme.colors
+    val reduced = LocalReducedMotion.current
+    val tintSpec = if (reduced) snap<Color>() else tween<Color>(280)
+    val animatedBase = animateColorAsState(colors.base, tintSpec, label = "featuredBase")
+    val animatedDeep = animateColorAsState(colors.deep, tintSpec, label = "featuredDeep")
     val shape = RoundedCornerShape(Radii.feature)
     val shadowMod = if (isLilacGlass(appColors) && isLightGlass(appColors)) {
         val shadowTint = glassShadowColor(appColors)
@@ -221,7 +229,7 @@ private fun FeaturedCard(
             .openfyFocusRing(shape)
             .then(shadowMod)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(colors.base, colors.deep)))
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(animatedBase.value, animatedDeep.value))) }
             .clickable(onClickLabel = "Abrir ${featured.title}", role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${featured.subtitle}: ${featured.title}"

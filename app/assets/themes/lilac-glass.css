@@ -43,8 +43,15 @@
 
 :root[data-theme="lilac-glass"][data-mode="light"] {
   --lg-blur: 24px;
-  --lg-panel-blur: 28px;
+  --lg-panel-blur: 36px;
   --lg-saturate: 1.45;
+  --lg-panel-saturate: 1.75;
+  --lg-panel-bg: color-mix(in srgb, var(--player-glass) 62%, transparent);
+  --lg-panel-sheen: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 18%, transparent) 0%,
+    color-mix(in srgb, var(--raised-alt) 10%, transparent) 100%
+  );
   /* Protective veil over --glass (#ffffffcc = 80%) lifts effective opacity to ~89% over saturated covers. */
   --lg-glass-sheen: linear-gradient(
     180deg,
@@ -433,8 +440,8 @@
   }
 }
 
-:root[data-theme="lilac-glass"][data-mode] .app-shell .topbar .search-field:focus-within,
-:root[data-theme="lilac-glass"][data-mode] .app-shell.artist-chrome .topbar .search-field:focus-within {
+:root[data-theme="lilac-glass"][data-mode] .app-shell .topbar .search-field:has(input:focus-visible),
+:root[data-theme="lilac-glass"][data-mode] .app-shell.artist-chrome .topbar .search-field:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-color: var(--accent);
@@ -577,23 +584,23 @@
     color: var(--panel-muted);
   }
 
-  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row::before {
+  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-track {
     background: var(--lg-rail-track);
   }
 
-  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row::after {
+  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-fill {
     background: var(--accent);
   }
 
-  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled))::before {
+  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled)) .seek-track {
     background: color-mix(in srgb, var(--overlay) 24%, transparent);
   }
 
-  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled))::after {
+  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled)) .seek-fill {
     background: var(--accent);
   }
 
-  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row:has(input:focus-visible)::before {
+  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .seek-row:has(input:focus-visible) .seek-track {
     outline: 2px solid var(--focus);
     outline-offset: 3px;
   }
@@ -639,8 +646,8 @@
   outline-offset: 2px;
 }
 
-/* Volume popover (<=960px desktop). */
-:root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .volume-popover {
+/* Volume popover (<=960px desktop, teleported to body). */
+:root[data-theme="lilac-glass"][data-mode] .volume-popover.volume-popover-floating {
   background-color: var(--glass);
   background-image: var(--lg-glass-sheen);
   border: 1px solid var(--glass-border);
@@ -761,12 +768,22 @@
   }
 
   :root[data-theme="lilac-glass"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+    --detail-bar-bg: var(--lg-topbar-bg);
     background: var(--lg-topbar-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(var(--lg-saturate));
+    backdrop-filter: blur(18px) saturate(var(--lg-saturate));
+  }
+  @supports (animation-timeline: scroll()) {
+    :root[data-theme="lilac-glass"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+      background: transparent;
+    }
   }
 
-  /* Keep search categories bar transparent over the atmosphere on phone. */
+  /* Frosted backdrop on sticky search categories so scrolled cards do not clash behind chip text. */
   :root[data-theme="lilac-glass"][data-mode] .search-categories {
-    background: transparent;
+    background: var(--lg-topbar-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(var(--lg-saturate));
+    backdrop-filter: blur(18px) saturate(var(--lg-saturate));
   }
 }
 
@@ -788,6 +805,17 @@
   box-shadow: var(--lg-glass-inset), var(--glass-shadow);
   -webkit-backdrop-filter: blur(var(--lg-panel-blur)) saturate(var(--lg-saturate));
   backdrop-filter: blur(var(--lg-panel-blur)) saturate(var(--lg-saturate));
+}
+
+:root[data-theme="lilac-glass"][data-mode="light"]:not(.transparency-off) :is(.queue-panel, .queue-panel.glass, .lyrics-panel, .lyrics-panel.glass) {
+  background-color: var(--lg-panel-bg);
+  background-image: var(--lg-panel-sheen);
+  -webkit-backdrop-filter: blur(var(--lg-panel-blur)) saturate(var(--lg-panel-saturate));
+  backdrop-filter: blur(var(--lg-panel-blur)) saturate(var(--lg-panel-saturate));
+}
+
+:root[data-theme="lilac-glass"][data-mode="light"].page-chrome:not(.transparency-off) :is(.queue-panel, .lyrics-panel).glass {
+  background-color: color-mix(in srgb, var(--player-glass) 72%, transparent);
 }
 
 :root[data-theme="lilac-glass"][data-mode] .queue-panel > header,
@@ -1154,7 +1182,7 @@
   border-bottom: 1px solid var(--line);
   color: var(--text-muted);
   margin-bottom: 0;
-  padding-inline: 15px 12px;
+  padding-inline: 15px 18px;
 }
 
 :root[data-theme="lilac-glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-list-heading > button[aria-pressed="true"] {
@@ -1165,8 +1193,17 @@
   border-radius: 0;
   border-bottom: 1px solid var(--line);
   border-left: 3px solid transparent;
-  padding-left: 9px;
+  padding-left: 11px;
+  padding-right: 18px;
   transition: background-color 140ms ease;
+}
+
+:root[data-theme="lilac-glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-list :focus-visible {
+  outline-offset: 1px;
+}
+
+:root[data-theme="lilac-glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-list :is(.track-list-heading > button, .track-row > .icon-button):focus-visible {
+  outline-offset: -2px;
 }
 
 :root[data-theme="lilac-glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row:last-of-type {
@@ -1212,12 +1249,14 @@
 /* Show row play button on hover AND keyboard focus (critique 6) with high-contrast white glyph over the dark scrim. */
 @media (hover: hover) {
   :root[data-theme="lilac-glass"] .track-row:hover .cover-play-icon {
-    display: grid;
+    opacity: 1;
+    transform: none;
   }
 }
 
 :root[data-theme="lilac-glass"] .track-row:focus-within .cover-play-icon {
-  display: grid;
+  opacity: 1;
+  transform: none;
 }
 
 :root[data-theme="lilac-glass"][data-mode="dark"] .cover-play-icon {
@@ -1438,6 +1477,14 @@
   background: var(--danger);
   color: var(--on-accent);
 }
+@media (hover: hover) {
+  :root[data-theme="lilac-glass"] :where(.app-shell, .app-dialog) .button.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 88%, #ffffff);
+  }
+}
+:root[data-theme="lilac-glass"] :where(.app-shell, .app-dialog) .button.danger:active:not(:disabled) {
+  transform: scale(.97);
+}
 
 :root[data-theme="lilac-glass"] :where(.app-shell) .play-button,
 :root[data-theme="lilac-glass"] :where(.app-shell) .play-button.green {
@@ -1527,6 +1574,13 @@
   border-color: var(--accent);
 }
 
+@media (hover: hover) {
+  :root[data-theme="lilac-glass"] .collection-toolbar .collection-download-filter.chosen:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-color: var(--accent-hover);
+  }
+}
+
 /* Neutral search fields (library / collection filter). */
 :root[data-theme="lilac-glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field {
   background: var(--lg-search-bg);
@@ -1544,7 +1598,7 @@
   opacity: 1;
 }
 
-:root[data-theme="lilac-glass"] .search-field:focus-within {
+:root[data-theme="lilac-glass"] .search-field:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-color: var(--accent);
@@ -1605,14 +1659,14 @@
   outline-offset: 2px;
 }
 
-/* Range sliders inside .app-shell (volume & touch seek; never touch teleported .immersive). */
-:root[data-theme="lilac-glass"] .app-shell input[type="range"]::-webkit-slider-runnable-track {
+/* Range sliders inside .app-shell and teleported volume popover (never touch teleported .immersive). */
+:root[data-theme="lilac-glass"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
   background: var(--lg-rail-track);
 }
 
-:root[data-theme="lilac-glass"] .app-shell input[type="range"]::-webkit-slider-thumb {
+:root[data-theme="lilac-glass"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   margin-top: -4px;
@@ -1622,13 +1676,13 @@
   box-shadow: 0 2px 6px color-mix(in srgb, var(--scrim) 26%, transparent);
 }
 
-:root[data-theme="lilac-glass"] .app-shell input[type="range"]::-moz-range-track {
+:root[data-theme="lilac-glass"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: 999px;
   background: var(--lg-rail-track);
 }
 
-:root[data-theme="lilac-glass"] .app-shell input[type="range"]::-moz-range-thumb {
+:root[data-theme="lilac-glass"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -1637,9 +1691,11 @@
   box-shadow: 0 2px 6px color-mix(in srgb, var(--scrim) 26%, transparent);
 }
 
-/* Search categories bar stays transparent over the atmosphere. */
-:root[data-theme="lilac-glass"] .search-categories {
-  background: transparent;
+/* Frosted backdrop on sticky search categories so scrolled rows do not clash behind chip text. */
+:root[data-theme="lilac-glass"][data-mode] .search-categories {
+  background: var(--lg-topbar-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--lg-saturate));
+  backdrop-filter: blur(18px) saturate(var(--lg-saturate));
 }
 
 /* ==========================================================================
@@ -1741,7 +1797,9 @@
 :root[data-theme="lilac-glass"][data-mode].transparency-off .app-shell .topbar,
 :root[data-theme="lilac-glass"][data-mode].transparency-off.page-chrome .app-shell .topbar,
 :root[data-theme="lilac-glass"][data-mode].transparency-off .app-shell.artist-chrome .topbar,
-:root[data-theme="lilac-glass"][data-mode].transparency-off .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+:root[data-theme="lilac-glass"][data-mode].transparency-off .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+:root[data-theme="lilac-glass"][data-mode].transparency-off .search-categories {
+  --detail-bar-bg: var(--frame-background);
   background-color: var(--frame-background);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -1763,7 +1821,7 @@
 :root[data-theme="lilac-glass"][data-mode].transparency-off.page-chrome .app-shell > .mobile-nav.glass,
 :root[data-theme="lilac-glass"][data-mode].transparency-off .app-shell.artist-chrome > .mobile-nav.glass,
 :root[data-theme="lilac-glass"][data-mode].transparency-off .app-shell:has(.artist-tinted, .library-artist-page) .mobile-nav,
-:root[data-theme="lilac-glass"][data-mode].transparency-off .app-shell > .player-bar .volume-popover,
+:root[data-theme="lilac-glass"][data-mode].transparency-off .volume-popover.volume-popover-floating,
 :root[data-theme="lilac-glass"][data-mode].transparency-off .queue-panel,
 :root[data-theme="lilac-glass"][data-mode].transparency-off .queue-panel.glass,
 :root[data-theme="lilac-glass"][data-mode].transparency-off .lyrics-panel,
@@ -1793,7 +1851,9 @@
   :root[data-theme="lilac-glass"][data-mode] .app-shell .topbar,
   :root[data-theme="lilac-glass"][data-mode].page-chrome .app-shell .topbar,
   :root[data-theme="lilac-glass"][data-mode] .app-shell.artist-chrome .topbar,
-  :root[data-theme="lilac-glass"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+  :root[data-theme="lilac-glass"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+  :root[data-theme="lilac-glass"][data-mode] .search-categories {
+    --detail-bar-bg: var(--frame-background);
     background-color: var(--frame-background);
   }
 
@@ -1811,7 +1871,7 @@
   :root[data-theme="lilac-glass"][data-mode].page-chrome .app-shell > .mobile-nav.glass,
   :root[data-theme="lilac-glass"][data-mode] .app-shell.artist-chrome > .mobile-nav.glass,
   :root[data-theme="lilac-glass"][data-mode] .app-shell:has(.artist-tinted, .library-artist-page) .mobile-nav,
-  :root[data-theme="lilac-glass"][data-mode] .app-shell > .player-bar .volume-popover,
+  :root[data-theme="lilac-glass"][data-mode] .volume-popover.volume-popover-floating,
   :root[data-theme="lilac-glass"][data-mode] .queue-panel,
   :root[data-theme="lilac-glass"][data-mode] .queue-panel.glass,
   :root[data-theme="lilac-glass"][data-mode]:not(.transparency-off) .queue-panel.glass,
@@ -1833,13 +1893,13 @@
    11. Reduced motion
    ========================================================================== */
 
-:root[data-theme="lilac-glass"].reduce-motion :is(.album-card, .home-collection, .home-song-play, .track-row, .switch span, .switch span::before, .button, .icon-button, .play-button) {
+:root[data-theme="lilac-glass"].reduce-motion :is(.album-card, .home-collection, .home-song-play, .track-row, .cover-play-icon, .switch span, .switch span::before, .button, .icon-button, .play-button) {
   transition: none;
   transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-theme="lilac-glass"] :is(.album-card, .home-collection, .home-song-play, .track-row, .switch span, .switch span::before, .button, .icon-button, .play-button) {
+  :root[data-theme="lilac-glass"] :is(.album-card, .home-collection, .home-song-play, .track-row, .cover-play-icon, .switch span, .switch span::before, .button, .icon-button, .play-button) {
     transition: none;
     transform: none;
   }
@@ -1855,4 +1915,16 @@
   --accent-pressed: #AE9AE3;
   --on-accent: #1B1430;
   --focus: #DCCFFF;
+}
+
+:root[data-theme="lilac-glass"][data-mode="light"] :is(.artist-page, .library-artist-page) .button.subtle {
+  color: #ffffff;
+  background: color-mix(in srgb, #ffffff 12%, transparent);
+  border: 1px solid color-mix(in srgb, #ffffff 22%, transparent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-glass"][data-mode="light"] :is(.artist-page, .library-artist-page) .button.subtle:hover:not(:disabled) {
+    background: color-mix(in srgb, #ffffff 18%, transparent);
+  }
 }

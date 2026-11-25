@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -142,6 +142,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public event Action? SearchLeaving;
     public event Action? ArtworkChanged;
     public event Action? LyricsChanged;
+    public event Action? SettingsChanged;
+    public void NotifySettingsChanged() => SettingsChanged?.Invoke();
     public MainViewModel(Action<Action> dispatch)
     {
         Queue.CollectionChanged += (_, _) => { nextShuffleRound = null; queueRevision++; };
@@ -693,13 +695,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public async Task ImportSessionAsync(string path)
     {
         var json = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(path));
+        bool prevEffects = Settings.Effects;
+        string prevTheme = Settings.Theme, prevMode = Settings.ThemeMode;
         if (json.TryGetProperty("preferences", out var preferences) && preferences.TryGetProperty("effects", out var effects)) Settings.Effects = effects.GetBoolean();
-        // The theme applies on the next start, like a change made in Ajustes; older sessions have no theme fields.
+        // Older sessions have no theme fields; unknown values keep the current choice.
         if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String && Themes.IsKnown(theme.GetString())) Settings.Theme = theme.GetString()!;
         if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("themeMode", out var themeMode) && themeMode.ValueKind == JsonValueKind.String) Settings.ThemeMode = themeMode.GetString()!;
         var snapshot = json.TryGetProperty("playback", out var playback) ? playback : json;
         await RestoreSnapshotAsync(snapshot);
         await PersistAsync();
+        if (Settings.Effects != prevEffects) NotifySettingsChanged();
+        if ((Settings.Theme != prevTheme || Settings.ThemeMode != prevMode) && Microsoft.UI.Xaml.Application.Current is App app)
+            await app.ApplyThemeAsync(fromPersonalization: false);
     }
     private async Task RestoreSnapshotAsync(JsonElement snapshot)
     {

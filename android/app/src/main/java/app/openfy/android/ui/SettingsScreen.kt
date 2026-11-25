@@ -1,5 +1,13 @@
 package app.openfy.android.ui
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,23 +20,25 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import app.openfy.android.BuildConfig
 import app.openfy.android.preferences
 import app.openfy.android.themePreferences
 import app.openfy.android.updates.UpdateState
+import kotlinx.coroutines.CancellationException
 
 internal val Effects=booleanPreferencesKey("effects")
 internal val Motion=booleanPreferencesKey("motionArt")
+internal val MotionUi=booleanPreferencesKey("motionUi")
 
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
-    effects: Boolean,motion: Boolean,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
-    language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?) {
+    effects: Boolean,motion: Boolean,motionUi: Boolean = true,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
+    language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?,backEnabled: Boolean = true) {
     val context=LocalContext.current
     val strings=LocalStrings.current
     var address by rememberSaveable { mutableStateOf(origin) }
@@ -40,10 +50,44 @@ internal val Motion=booleanPreferencesKey("motionArt")
     val colors=OpenfyTheme.colors
     val material=OpenfyTheme.material
     val lilac=isLilacGlass(colors)
-    val translucent=isGlassTranslucent(effects)
-    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=!material)) {
+    val translucent=isGlassTranslucent()
+    val reduced=LocalReducedMotion.current
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = backEnabled && !spotify && !licenses) { progress ->
+        try {
+            progress.collect { event -> backProgress = event.progress }
+            backProgress = 0f
+            dismiss()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
+    ) {
         SystemBarAppearance(dark=dark,bg=colors.bg)
-        Surface(Modifier.fillMaxSize(),color=colors.bg) {
+        Surface(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = backProgress
+                    if (!reduced && p > 0f) {
+                        translationX = p * 36.dp.toPx()
+                        val s = 1f - p * 0.04f
+                        scaleX = s
+                        scaleY = s
+                    }
+                },
+            color=colors.bg
+        ) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac) 8.dp else 0.dp)) {
                     if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),dismiss)
@@ -103,13 +147,30 @@ internal val Motion=booleanPreferencesKey("motionArt")
                 SettingsSectionCard(colors) {
                     val setEffects: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Effects]=checked } } }
                     val setMotion: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Motion]=checked } } }
-                    SettingSwitch(strings.t("settings.playbackAndAppearance.ambientMotion"), effects, setEffects)
-                    SettingSwitch(strings.t("settings.playbackAndAppearance.motionArt"), motion, setMotion)
+                    val setMotionUi: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[MotionUi]=checked } } }
+                    SettingSwitch(
+                        strings.t("settings.playbackAndAppearance.ambientMotion"),
+                        effects,
+                        setEffects,
+                        strings.t("settings.playbackAndAppearance.ambientMotionDesc")
+                    )
+                    SettingSwitch(
+                        strings.t("settings.playbackAndAppearance.motionArt"),
+                        motion,
+                        setMotion,
+                        strings.t("android.settings.motionArtDesc")
+                    )
+                    SettingSwitch(
+                        strings.t("settings.playbackAndAppearance.uiMotion"),
+                        motionUi,
+                        setMotionUi,
+                        strings.t("settings.playbackAndAppearance.uiMotionDesc")
+                    )
                 }
                 LiveWallpaperSettings(vm,effects)
                 SectionTitle(strings.t("android.settings.syncWithPc"))
                 SettingsSectionCard(colors) {
-                    Text("Comparte favoritos y playlists de YouTube. Abre Ajustes → Android en el PC para obtener un código.",color=colors.textMuted,style=typography.bodyMedium)
+                    Text(strings.t("android.settings.syncDesc"),color=colors.textMuted,style=typography.bodyMedium)
                     Text(status,color=colors.accent,style=typography.bodyMedium)
                     if(linked) {
                         Text(origin,color=colors.textMuted,style=typography.bodyMedium)
@@ -122,29 +183,33 @@ internal val Motion=booleanPreferencesKey("motionArt")
                     }
                 }
                 notice?.let { Text(it,color=colors.textMuted,style=typography.bodyMedium) }
-                SectionTitle("Almacenamiento")
+                SectionTitle(strings.t("android.settings.storageTitle"))
                 SettingsSectionCard(colors) {
-                    Text("Las descargas se conservan hasta que las elimines. Android puede pausar los trabajos en segundo plano; se reanudan al permitirlo el sistema.",color=colors.textMuted,style=typography.bodyMedium)
+                    Text(strings.t("android.settings.storageDesc"),color=colors.textMuted,style=typography.bodyMedium)
                     Text("YouTube.js · QuickJS-KT · AndroidX Media3",style=typography.bodySmall,color=colors.textMuted)
-                    TextButton(onClick={ licenses=true }) { Text("Licencias de código abierto") }
+                    TextButton(onClick={ licenses=true }) { Text(strings.t("android.settings.openSourceLicenses")) }
                 }
             }
         }
-    }
-    if(spotify) {
-        // A manual search from the review list switches to Buscar, so Settings closes with it.
-        val query=remember { vm.search.value.query }
-        SpotifyImportScreen(vm) { spotify=false; if(vm.search.value.query!=query) dismiss() }
+        AnimatedVisibility(
+            visible = spotify,
+            enter = if (reduced) fadeIn(snap()) else fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 },
+            exit = if (reduced) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+        ) {
+            // A manual search from the review list switches to Buscar, so Settings closes with it.
+            val query=remember { vm.search.value.query }
+            SpotifyImportScreen(vm) { spotify=false; if(vm.search.value.query!=query) dismiss() }
+        }
     }
     if(licenses) AlertDialog(
         onDismissRequest={ licenses=false },
         containerColor=if(lilac) colors.glassSolid else AlertDialogDefaults.containerColor,
-        title={ Text("Licencias") },
+        title={ Text(strings.t("android.settings.licensesTitle")) },
         text={
             val text=remember { vm.app.assets.open("provider/NOTICE.txt").bufferedReader().use { it.readText() } }
             Text(text,Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),style=typography.bodySmall)
         },
-        confirmButton={ TextButton(onClick={ licenses=false }) { Text("Cerrar") } }
+        confirmButton={ TextButton(onClick={ licenses=false }) { Text(strings.t("common.close")) } }
     )
 }
 
@@ -167,10 +232,13 @@ internal val Motion=booleanPreferencesKey("motionArt")
     )
 }
 
-@Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange)
-    else Row(verticalAlignment=Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style=MaterialTheme.typography.bodyMedium)
+@Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
+    if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange, subtitle)
+    else Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            Text(title, style=MaterialTheme.typography.bodyMedium)
+            if (subtitle != null) Text(subtitle, color=OpenfyTheme.colors.textMuted, style=MaterialTheme.typography.bodySmall)
+        }
         Switch(checked, onCheckedChange)
     }
 }

@@ -15,12 +15,14 @@ export const THEME_TOKENS = [
 export type ThemeToken = typeof THEME_TOKENS[number]
 export type ThemeTokens = Record<ThemeToken, string>
 export type ThemePlatform = 'web' | 'windows' | 'android'
+export type ThemeSurface = 'liquid' | 'material' | 'brutalist' | 'clay' | 'minimal'
 
 export interface ThemeDefinition {
   id: ThemeId
   name: string
   philosophy: string
   modes: ResolvedMode[]
+  surface?: ThemeSurface
   seed?: string
   tokens: Partial<Record<ResolvedMode, ThemeTokens>>
   platforms?: Partial<Record<ThemePlatform, Partial<Record<ResolvedMode, Partial<ThemeTokens>>>>>

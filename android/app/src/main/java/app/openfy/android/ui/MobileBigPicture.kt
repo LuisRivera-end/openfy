@@ -4,11 +4,23 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,8 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,18 +48,21 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -101,7 +117,7 @@ internal fun rememberMobilePicture(): MobilePictureMode {
 
 @Composable
 internal fun MobilePictureWindow(playing: Boolean) {
-    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val window = LocalActivity.current?.window ?: return
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
     DisposableEffect(window) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -144,7 +160,7 @@ internal fun MobileBigPicture(
     actions: () -> Unit,
     queue: () -> Unit
 ) {
-    val reduced = rememberReducedMotion()
+    val reduced = LocalReducedMotion.current
     val animate = effects && !reduced
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
     var idle by remember { mutableStateOf(false) }
@@ -160,14 +176,18 @@ internal fun MobileBigPicture(
     val scale by animateFloatAsState(if (idle) 1.08f else 1f,
         if (animate) tween(CompactMillis) else snap(), label = "Big Picture artwork")
 
-    val position by vm.position.collectAsStateWithLifecycle()
-    val remaining = (state.duration - position).takeIf { state.duration > 0 && it in 0..PreviewMillis }
+    val positionState = vm.position.collectAsStateWithLifecycle()
+    val inPreviewWindow by remember(state.duration) {
+        derivedStateOf {
+            state.duration > 0 && (state.duration - positionState.value) in 0..PreviewMillis
+        }
+    }
     val occurrence = Occurrence(state.index, song.id)
     val nextSong = remember(state.nextIndex, state.queue, library.songs) {
         val id = state.nextIndex?.let(state.queue::getOrNull)
         library.songs.firstOrNull { it.id == id }
     }
-    val next = if (remaining != null && nextSong != null && !state.failed)
+    val next = if (inPreviewWindow && nextSong != null && !state.failed)
         Preview(Occurrence(state.nextIndex!!, nextSong.id), nextSong) else null
     var displayed by remember { mutableStateOf(song) }
     var displayedOccurrence by remember { mutableStateOf(occurrence) }
@@ -209,7 +229,15 @@ internal fun MobileBigPicture(
         lyricsSong = lyrics.id
     }
 
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val fadeSpec = if (reduced) snap<Float>() else tween<Float>(CompactMillis)
+    val slideSpec = if (reduced) snap<IntOffset>() else tween<IntOffset>(CompactMillis)
+    val expandSpec = if (reduced) snap<IntSize>() else tween<IntSize>(CompactMillis)
+    var lastCard by remember { mutableStateOf(card) }
+    if (card != null) lastCard = card
+
     Box(Modifier.fillMaxSize().background(AmbientVeil)
+        .onGloballyPositioned { rootOrigin = it.positionInRoot() }
         .semantics { testTag = "mobile-big-picture" }
         .onPreviewKeyEvent { lastKey++; false }
         .pointerInput(Unit) {
@@ -246,7 +274,13 @@ internal fun MobileBigPicture(
                         }, Alignment.Center, reduced, onArtworkPositioned = { artwork = it })
                     Spacer(Modifier.height(16.dp))
                     PlayerMetadata(vm, displayed, reduced, compact = true)
-                    if (idle) PictureProgress(position, state.duration)
+                    AnimatedVisibility(
+                        visible = idle,
+                        enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 } + expandVertically(expandSpec),
+                        exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 } + shrinkVertically(expandSpec)
+                    ) {
+                        PictureProgress(vm, state.duration)
+                    }
                 }
                 if (split) Box(Modifier.weight(1.2f).fillMaxHeight().padding(bottom = if (card != null && !idle) 76.dp else 0.dp)) {
                     if (synced != null && lyricsSong == displayedOccurrence.id) key(displayedOccurrence) {
@@ -260,55 +294,127 @@ internal fun MobileBigPicture(
                 label = "Big Picture controls"
             )
             Box(Modifier.fillMaxWidth().height(dockHeight).clipToBounds(), contentAlignment = Alignment.Center) {
-                if (!idle) Box(Modifier.widthIn(max = 500.dp)) { PlayerTransport(vm, song, state, compact = true) }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !idle,
+                    enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 },
+                    exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 }
+                ) {
+                    Box(Modifier.widthIn(max = 500.dp)) { PlayerTransport(vm, song, state, compact = true) }
+                }
             }
         }
-        if (card != null && reveal == null) {
-            val countdown = when {
-                state.buffering || remaining == null || remaining == 0L -> "Preparando reproducción…"
-                !state.playing -> "En pausa · ${(remaining + 999) / 1000} s"
-                else -> "Empieza en ${(remaining + 999) / 1000} s"
-            }
-            val bottom by animateDpAsState(if (idle) 8.dp else 95.dp,
-                if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card")
-            Box(Modifier.align(Alignment.BottomEnd).windowInsetsPadding(safe).padding(end = 20.dp, bottom = bottom)) {
-                PictureNextCard(card.song, countdown, idle, animate) { previewCover = it }
+        val bottom by animateDpAsState(if (idle) 8.dp else 95.dp,
+            if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card")
+        AnimatedVisibility(
+            visible = card != null && reveal == null,
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(safe).padding(end = 20.dp, bottom = bottom),
+            enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 },
+            exit = if (reveal != null) fadeOut(snap()) else fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 }
+        ) {
+            lastCard?.let { shown ->
+                PictureNextCard(vm, shown.song, state.duration, state.playing, state.buffering, idle, animate) { previewCover = it }
             }
         }
         reveal?.let { transition ->
             val density = LocalDensity.current
-            val bounds = lerp(transition.from, transition.to, progress.value)
-            Cover(transition.song.artwork, with(density) {
-                Modifier.offset(bounds.left.toDp(), bounds.top.toDp()).size(bounds.width.toDp(), bounds.height.toDp())
-            }.clip(RoundedCornerShape(Radii.player)), sizePx = 1024, background = PlayerSurface)
+            val toWidthDp = with(density) { transition.to.width.toDp() }
+            val toHeightDp = with(density) { transition.to.height.toDp() }
+            Cover(
+                transition.song.artwork,
+                Modifier
+                    .size(toWidthDp, toHeightDp)
+                    .graphicsLayer {
+                        val t = progress.value
+                        val left = transition.from.left + (transition.to.left - transition.from.left) * t
+                        val top = transition.from.top + (transition.to.top - transition.from.top) * t
+                        val width = transition.from.width + (transition.to.width - transition.from.width) * t
+                        val height = transition.from.height + (transition.to.height - transition.from.height) * t
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = left - rootOrigin.x
+                        translationY = top - rootOrigin.y
+                        scaleX = if (transition.to.width > 0f) width / transition.to.width else 1f
+                        scaleY = if (transition.to.height > 0f) height / transition.to.height else 1f
+                    }
+                    .clip(RoundedCornerShape(Radii.player)),
+                sizePx = 1024,
+                background = PlayerSurface
+            )
         }
     }
 }
 
 @Composable
-private fun PictureProgress(position: Long, duration: Long) {
-    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+private fun PictureProgress(vm: OpenfyViewModel, duration: Long) {
+    val positionState = vm.position.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .22f))) {
-            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Color.White))
+        Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+            drawRect(Color.White.copy(alpha = .22f))
+            val fraction = if (duration > 0) (positionState.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            val fillWidth = size.width * fraction
+            val from = if (layoutDirection == LayoutDirection.Rtl) size.width - fillWidth else 0f
+            if (fillWidth > 0f) {
+                drawRect(Color.White, topLeft = Offset(from, 0f), size = Size(fillWidth, size.height))
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(playerTime(position), color = PlayerSecondaryText, fontSize = 11.sp)
+            PictureProgressTime(positionState)
             Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp)
         }
     }
 }
 
 @Composable
-private fun PictureNextCard(song: Song, countdown: String, idle: Boolean, animate: Boolean, position: (Rect) -> Unit) {
+private fun PictureProgressTime(positionState: State<Long>) {
+    val formatted by remember { derivedStateOf { playerTime(positionState.value) } }
+    Text(formatted, color = PlayerSecondaryText, fontSize = 11.sp)
+}
+
+@Composable
+private fun PictureCountdownText(
+    vm: OpenfyViewModel,
+    duration: Long,
+    playing: Boolean,
+    buffering: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val positionState = vm.position.collectAsStateWithLifecycle()
+    val countdown by remember(duration, playing, buffering) {
+        derivedStateOf {
+            val remaining = (duration - positionState.value).takeIf { duration > 0 && it in 0..PreviewMillis }
+            when {
+                buffering || remaining == null || remaining == 0L -> "Preparando reproducción…"
+                !playing -> "En pausa · ${(remaining + 999) / 1000} s"
+                else -> "Empieza en ${(remaining + 999) / 1000} s"
+            }
+        }
+    }
+    Text(countdown, modifier, color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
+}
+
+@Composable
+private fun PictureNextCard(
+    vm: OpenfyViewModel,
+    song: Song,
+    duration: Long,
+    playing: Boolean,
+    buffering: Boolean,
+    idle: Boolean,
+    animate: Boolean,
+    position: (Rect) -> Unit
+) {
     val cardShape = RoundedCornerShape(12.dp)
-    val width by animateDpAsState(if (idle) 220.dp else 194.dp,
-        if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card width")
-    Box(Modifier.width(width).height(if (idle) 72.dp else 68.dp).clip(cardShape).background(AmbientVeil)) {
+    val transition = updateTransition(idle, label = "Big Picture next card")
+    val cardSpec: @Composable Transition.Segment<Boolean>.() -> FiniteAnimationSpec<Dp> = {
+        if (animate) tween(CompactMillis) else snap()
+    }
+    val width by transition.animateDp(transitionSpec = cardSpec, label = "width") { if (it) 220.dp else 194.dp }
+    val height by transition.animateDp(transitionSpec = cardSpec, label = "height") { if (it) 72.dp else 68.dp }
+    val coverSize by transition.animateDp(transitionSpec = cardSpec, label = "coverSize") { if (it) 48.dp else 42.dp }
+    Box(Modifier.width(width).height(height).clip(cardShape).background(AmbientVeil)) {
         AmbientBackground(song.artwork, playing = false, Modifier.matchParentSize(), enabled = false, playerBands = false)
         Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Cover(song.artwork, Modifier.size(if (idle) 48.dp else 42.dp).clip(RoundedCornerShape(6.dp))
+            Cover(song.artwork, Modifier.size(coverSize).clip(RoundedCornerShape(6.dp))
                 .onGloballyPositioned { position(it.boundsInRoot()) }, sizePx = 128, background = PlayerSurface)
             Column(Modifier.weight(1f)) {
                 Text("A continuación", color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 12.sp)
@@ -318,7 +424,7 @@ private fun PictureNextCard(song: Song, countdown: String, idle: Boolean, animat
                 Text(song.artist, color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 11.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(countdown, Modifier.weight(1f), color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 1)
+                    PictureCountdownText(vm, duration, playing, buffering, Modifier.weight(1f))
                     if (song.duration > 0) Text(playerTime(song.duration), color = PlayerSecondaryText, fontSize = 10.sp, lineHeight = 11.sp)
                 }
             }

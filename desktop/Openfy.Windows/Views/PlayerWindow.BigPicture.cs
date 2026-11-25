@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.Numerics;
@@ -30,9 +32,10 @@ public sealed partial class PlayerWindow
     private DispatcherQueueTimer? pictureTimer;
     private SongRow? previewSong;
     private string? visualQueueId;
-    private int previewGeneration;
-    private long lastInteraction, hideAfter, morphStarted;
-    private long sceneSwitchAt;
+    private int previewGeneration, idleGeneration, sceneFadeGeneration;
+    private long lastInteraction, morphStarted;
+    private CompositionScopedBatch? idleBatch, sceneFadeBatch;
+    private global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? idleBatchCompleted, sceneFadeBatchCompleted;
     private bool sceneSwitching;
     private bool pictureIdle, pointerHeld, keyboardInput, promoting;
     private bool pictureActive = true, pointerAway, mouseHeld;
@@ -42,7 +45,7 @@ public sealed partial class PlayerWindow
     private Immersive.CardBounds cardFrom, cardTo;
     private double cardScale = 1;
     private long cardMoveStarted, cardMoveEnds;
-    private bool cardMoving, cardEntering, cardPlaced;
+    private bool cardMoving, cardEntering, cardLeaving, cardPlaced;
     private bool HoldingBigPicture => Full && previewSong != null && previewSong.Entry.QueueId == model.Current?.Entry.QueueId && visualQueueId != model.Current?.Entry.QueueId;
     private bool PictureMotion => model.Settings.Effects && WindowsIntegration.AnimationsEnabled;
 
@@ -62,8 +65,14 @@ public sealed partial class PlayerWindow
         pictureCapture = new Grid(); root.Children.Remove(layer); pictureCapture.Children.Add(layer); root.Children.Add(pictureCapture);
         InitializePresentation();
         pictureOverlay = new Canvas { IsHitTestVisible = false }; pictureCapture.Children.Add(pictureOverlay);
-        miniProgress = new Grid { Height = 28, Visibility = Visibility.Collapsed };
-        miniBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 2, MinHeight = 0, Foreground = Ui.Brush("#FFFFFF"), Background = Ui.Brush("#FFFFFF33"), VerticalAlignment = VerticalAlignment.Top };
+        miniProgress = new Grid { Height = 28, Visibility = Visibility.Collapsed, Opacity = 0, Translation = new Vector3(0, 8, 0) };
+        ElementCompositionPreview.SetIsTranslationEnabled(miniProgress, true);
+        ElementCompositionPreview.SetIsTranslationEnabled(artworkFrame, true);
+        if (info != null) ElementCompositionPreview.SetIsTranslationEnabled(info, true);
+        if (lyricsHost != null) ElementCompositionPreview.SetIsTranslationEnabled(lyricsHost, true);
+        foreach (var dock in PictureDocks)
+            if (dock.Children.Count > 0) ElementCompositionPreview.SetIsTranslationEnabled(dock.Children[0], true);
+        miniBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 2, MinHeight = 0, Opacity = 0, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
         AutomationProperties.SetName(miniBar, "Progreso de la canción"); miniProgress.Children.Add(miniBar);
         miniFill = new Border { Height = 2, Background = Ui.Brush("#FFFFFF"), HorizontalAlignment = HorizontalAlignment.Left };
         miniProgress.Children.Add(new Border { Height = 2, Background = Ui.Brush("#FFFFFF33"), VerticalAlignment = VerticalAlignment.Top, Child = miniFill });
@@ -109,6 +118,8 @@ public sealed partial class PlayerWindow
         global::Windows.Foundation.TypedEventHandler<object, WindowActivatedEventArgs> activated = (_, args) => SetPictureActive(args.WindowActivationState != WindowActivationState.Deactivated);
         Activated += activated;
         Ui.OnRelease(root, () => {
+            CancelIdleBatch();
+            CancelSceneFade();
             ReleasePresentation();
             StopBigPicture(); pictureTimer.Tick -= PictureTick; model.PropertyChanged -= PictureChanged; model.QueueChanged -= PictureQueueChanged;
             root.RemoveHandler(UIElement.PointerMovedEvent, moved); root.RemoveHandler(UIElement.PointerPressedEvent, pressed);
@@ -128,7 +139,7 @@ public sealed partial class PlayerWindow
     }
     private void StopBigPicture()
     {
-        pictureTimer?.Stop(); CancelPreview(); sceneSwitching = false;
+        pictureTimer?.Stop(); CancelIdleBatch(); CancelSceneFade(); CancelPreview(immediate: true);
     }
     private void PictureActivity() { lastInteraction = Environment.TickCount64; SetPictureIdle(false); }
     private void LeavePicture() { pointerAway = true; keyboardInput = false; }
@@ -147,28 +158,103 @@ public sealed partial class PlayerWindow
         while (focused != null) { if (PictureDocks.Any(dock => ReferenceEquals(dock, focused))) return true; focused = VisualTreeHelper.GetParent(focused); }
         return false;
     }
-    private static void Fade(FrameworkElement element, bool show, bool motion)
+    private void CancelIdleBatch()
     {
-        element.OpacityTransition = motion ? new ScalarTransition { Duration = TimeSpan.FromMilliseconds(320) } : null;
-        element.Opacity = show ? 1 : 0;
-        // Use the XAML composition properties together; RenderTransform cannot be mixed with facade transitions.
-        element.TranslationTransition = motion ? new Vector3Transition { Duration = TimeSpan.FromMilliseconds(320) } : null;
-        element.Translation = new Vector3(0, show ? 0 : 8, 0);
+        if (idleBatch == null) return;
+        if (idleBatchCompleted != null) idleBatch.Completed -= idleBatchCompleted;
+        idleBatchCompleted = null;
+        idleBatch.Dispose();
+        idleBatch = null;
     }
+
+    private void CancelSceneFade()
+    {
+        sceneFadeGeneration++;
+        sceneSwitching = false;
+        if (sceneFadeBatch == null) return;
+        if (sceneFadeBatchCompleted != null) sceneFadeBatch.Completed -= sceneFadeBatchCompleted;
+        sceneFadeBatchCompleted = null;
+        sceneFadeBatch.Dispose();
+        sceneFadeBatch = null;
+    }
+
+    private static void AnimateFade(FrameworkElement element, bool show, bool motion, int durationMs = 320, bool explicitStart = false)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        if (!motion) {
+            visual.StopAnimation("Opacity");
+            visual.StopAnimation("Translation.Y");
+            element.Opacity = show ? 1 : 0;
+            element.Translation = new Vector3(0, show ? 0 : 8, 0);
+            return;
+        }
+        var compositor = visual.Compositor;
+        var ease = compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f));
+        var opacity = compositor.CreateScalarKeyFrameAnimation();
+        if (explicitStart) opacity.InsertKeyFrame(0f, show ? 0f : 1f);
+        opacity.InsertKeyFrame(1f, show ? 1f : 0f, ease);
+        opacity.Duration = TimeSpan.FromMilliseconds(durationMs);
+        var translate = compositor.CreateScalarKeyFrameAnimation();
+        if (explicitStart) translate.InsertKeyFrame(0f, show ? 8f : 0f);
+        translate.InsertKeyFrame(1f, show ? 0f : 8f, ease);
+        translate.Duration = TimeSpan.FromMilliseconds(durationMs);
+        visual.StartAnimation("Opacity", opacity);
+        visual.StartAnimation("Translation.Y", translate);
+    }
+
     private void SetPictureIdle(bool idle)
     {
         if (miniProgress == null || pictureIdle == idle) return;
-        pictureIdle = idle; hideAfter = Environment.TickCount64 + (PictureMotion ? 320 : 0);
+        pictureIdle = idle;
+        int own = ++idleGeneration;
+        CancelIdleBatch();
+        bool motion = PictureMotion;
         foreach (var dock in PictureDocks) {
             var child = (FrameworkElement)dock.Children[0];
             if (idle) dock.Height = Math.Max(dock.ActualHeight, child.ActualHeight);
             child.Visibility = Visibility.Visible; child.IsHitTestVisible = !idle;
             if (idle && pictureRoot?.XamlRoot != null && FocusManager.GetFocusedElement(pictureRoot.XamlRoot) is Control focused && focused.FocusState != FocusState.Keyboard)
                 (header as Grid)?.Children.OfType<Button>().FirstOrDefault()?.Focus(FocusState.Programmatic);
-            Fade(child, !idle, PictureMotion);
             if (!idle) dock.Height = double.NaN;
         }
-        miniProgress.Visibility = Visibility.Visible; Fade(miniProgress, idle, PictureMotion); UpdatePresentation(true); PositionPicture();
+        miniProgress.Visibility = Visibility.Visible;
+        if (!motion) {
+            foreach (var dock in PictureDocks) {
+                var child = (FrameworkElement)dock.Children[0];
+                AnimateFade(child, !idle, false);
+                if (idle) child.Visibility = Visibility.Collapsed;
+            }
+            AnimateFade(miniProgress, idle, false);
+            if (!idle) miniProgress.Visibility = Visibility.Collapsed;
+        } else {
+            var compositor = ElementCompositionPreview.GetElementVisual(miniProgress).Compositor;
+            var batch = idleBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            idleBatchCompleted = (_, _) => {
+                CancelIdleBatch();
+                if (released || own != idleGeneration) return;
+                foreach (var dock in PictureDocks) {
+                    var child = (FrameworkElement)dock.Children[0];
+                    var v = ElementCompositionPreview.GetElementVisual(child);
+                    v.StopAnimation("Opacity"); v.StopAnimation("Translation.Y");
+                    child.Opacity = pictureIdle ? 0 : 1;
+                    child.Translation = new Vector3(0, pictureIdle ? 8 : 0, 0);
+                    if (pictureIdle) child.Visibility = Visibility.Collapsed;
+                }
+                if (miniProgress != null) {
+                    var mv = ElementCompositionPreview.GetElementVisual(miniProgress);
+                    mv.StopAnimation("Opacity"); mv.StopAnimation("Translation.Y");
+                    miniProgress.Opacity = pictureIdle ? 1 : 0;
+                    miniProgress.Translation = new Vector3(0, pictureIdle ? 0 : 8, 0);
+                    if (!pictureIdle) miniProgress.Visibility = Visibility.Collapsed;
+                }
+            };
+            batch.Completed += idleBatchCompleted;
+            foreach (var dock in PictureDocks) AnimateFade((FrameworkElement)dock.Children[0], !idle, true);
+            AnimateFade(miniProgress, idle, true);
+            batch.End();
+        }
+        UpdatePresentation(true); PositionPicture();
     }
     private void PictureTick(DispatcherQueueTimer sender, object args)
     {
@@ -176,10 +262,6 @@ public sealed partial class PlayerWindow
         // A release outside this window may not be routed back to the pressed control.
         if (pointerHeld && mouseHeld && !WindowsIntegration.PointerButtonsDown) { pointerHeld = false; mouseHeld = false; }
         if (!pointerHeld && !DockKeyboardFocus() && Environment.TickCount64 - lastInteraction >= Immersive.IdleMilliseconds) SetPictureIdle(true);
-        if (Environment.TickCount64 >= hideAfter) {
-            foreach (var dock in PictureDocks) if (pictureIdle) ((FrameworkElement)dock.Children[0]).Visibility = Visibility.Collapsed;
-            if (!pictureIdle && miniProgress != null) miniProgress.Visibility = Visibility.Collapsed;
-        }
         UpdatePicture();
     }
     private void PositionPicture()
@@ -188,14 +270,19 @@ public sealed partial class PlayerWindow
         UpdatePresentation();
         if (previewSong == null || promoting) return;
         var target = CardTarget();
-        if (!PictureMotion) { StopCardMove(); ApplyCard(target); return; }
+        if (!PictureMotion) { StopCardMove(); cardLeaving = false; ApplyCard(target); return; }
         if (cardMoving) {
-            if (cardEntering && cardTo != target) { cardFrom = VisibleCardBounds(); cardMoveStarted = Stopwatch.GetTimestamp(); }
-            cardTo = target;
+            if (!cardLeaving && cardTo != target) {
+                cardFrom = VisibleCardBounds();
+                cardTo = target;
+                cardMoveStarted = Stopwatch.GetTimestamp();
+                var duration = cardEntering ? Immersive.CardEnterMilliseconds : Immersive.CompactMilliseconds;
+                cardMoveEnds = cardMoveStarted + duration * Stopwatch.Frequency / 1000;
+            }
             return;
         }
         if (!cardPlaced) MoveCard(target with { X = pictureRoot.ActualWidth }, target, true);
-        else if (target.Scale != cardScale) MoveCard(VisibleCardBounds(), target, false);
+        else if (Math.Abs(previewBounds.X - target.X) > 1 || Math.Abs(previewBounds.Y - target.Y) > 1 || target.Scale != cardScale) MoveCard(VisibleCardBounds(), target, false);
         else ApplyCard(target);
     }
     /// <summary>Above the dock with the controls visible; the larger bottom-right corner card in compact mode.</summary>
@@ -206,7 +293,7 @@ public sealed partial class PlayerWindow
         double right = (stage?.TransformToVisual(pictureRoot).TransformPoint(default).X ?? 20) + (stage?.ActualWidth ?? Math.Max(1, Math.Min(Immersive.CardWidth, contentWidth)));
         return Immersive.NextCardBounds(pictureRoot!.ActualWidth, pictureRoot.ActualHeight, right, contentWidth, seek.Y, pictureIdle, presentationColumnBounds?.Right, presentationColumnBounds?.Bottom);
     }
-    private void ApplyCard(Immersive.CardBounds bounds)
+    private void ApplyCard(Immersive.CardBounds bounds, double opacity = 1)
     {
         if (nextCard == null) return;
         previewBounds = new(bounds.X, bounds.Y, bounds.Width, bounds.Height); cardScale = bounds.Scale; cardPlaced = true;
@@ -214,33 +301,49 @@ public sealed partial class PlayerWindow
         nextCard.Width = bounds.Width / bounds.Scale; nextCard.Height = Immersive.CardHeight;
         nextCard.Scale = new((float)bounds.Scale, (float)bounds.Scale, 1);
         Canvas.SetLeft(nextCard, bounds.X); Canvas.SetTop(nextCard, bounds.Y);
-        surface?.PositionPreview(bounds.X, bounds.Y, bounds.Width, bounds.Height, 16 * bounds.Scale);
+        surface?.PositionPreview(bounds.X, bounds.Y, bounds.Width, bounds.Height, 16 * bounds.Scale, opacity);
     }
     private Immersive.CardBounds VisibleCardBounds() => new(previewBounds.X, previewBounds.Y, previewBounds.Width, previewBounds.Height, cardScale);
-    private void MoveCard(Immersive.CardBounds from, Immersive.CardBounds to, bool entering)
+    private void MoveCard(Immersive.CardBounds from, Immersive.CardBounds to, bool entering, bool leaving = false)
     {
-        cardFrom = from; cardTo = to; cardEntering = entering;
+        StopCardMove();
+        cardFrom = from; cardTo = to; cardEntering = entering; cardLeaving = leaving;
         cardMoveStarted = Stopwatch.GetTimestamp();
-        var duration = entering ? Immersive.CardEnterMilliseconds : Immersive.CompactMilliseconds;
+        var duration = entering || leaving ? Immersive.CardEnterMilliseconds : Immersive.CompactMilliseconds;
         cardMoveEnds = cardMoveStarted + duration * Stopwatch.Frequency / 1000;
         cardMoving = true;
-        ApplyCard(from);
+        ApplyCard(from, leaving ? nextCard?.Opacity ?? 1 : 1);
         CompositionTarget.Rendering += CardFrame;
     }
     private void CardFrame(object? sender, object args)
     {
         if (!cardMoving || promoting || released) { StopCardMove(); return; }
         long now = Stopwatch.GetTimestamp();
-        if (now >= cardMoveEnds || !PictureMotion) { StopCardMove(); ApplyCard(cardTo); return; }
+        if (now >= cardMoveEnds || !PictureMotion) {
+            bool leaving = cardLeaving;
+            var finalTarget = cardTo;
+            StopCardMove();
+            if (leaving) FinishCardLeave();
+            else ApplyCard(finalTarget);
+            return;
+        }
         double raw = (now - cardMoveStarted) / (double)(cardMoveEnds - cardMoveStarted);
-        double rest = 1 - raw, t = cardEntering ? 1 - rest * rest * rest : raw * raw * (3 - 2 * raw);
+        double rest = 1 - raw, t = cardEntering ? 1 - rest * rest * rest : cardLeaving ? raw * raw * raw : raw * raw * (3 - 2 * raw);
         double Mix(double a, double b) => a + (b - a) * t;
-        ApplyCard(new(Mix(cardFrom.X, cardTo.X), Mix(cardFrom.Y, cardTo.Y), Mix(cardFrom.Width, cardTo.Width), Mix(cardFrom.Height, cardTo.Height), Mix(cardFrom.Scale, cardTo.Scale)));
+        double opacity = cardLeaving ? 1 - t : 1;
+        if (nextCard != null) nextCard.Opacity = opacity;
+        ApplyCard(new(Mix(cardFrom.X, cardTo.X), Mix(cardFrom.Y, cardTo.Y), Mix(cardFrom.Width, cardTo.Width), Mix(cardFrom.Height, cardTo.Height), Mix(cardFrom.Scale, cardTo.Scale)), opacity);
     }
     private void StopCardMove()
     {
         if (!cardMoving) return;
-        cardMoving = false; cardEntering = false; CompositionTarget.Rendering -= CardFrame;
+        cardMoving = false; cardEntering = false; cardLeaving = false; CompositionTarget.Rendering -= CardFrame;
+    }
+    private void FinishCardLeave(bool clearSurface = true)
+    {
+        cardLeaving = false; cardPlaced = false;
+        if (clearSurface) surface?.ClearPreview();
+        if (nextCard != null) { nextCard.Visibility = Visibility.Collapsed; nextCard.Opacity = 1; }
     }
     private void UpdatePicture()
     {
@@ -251,7 +354,7 @@ public sealed partial class PlayerWindow
         if (miniDuration != null) miniDuration.Text = model.DurationText;
         if (nextCard != null) nextCard.Background = surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;
         string? currentId = model.Current?.Entry.QueueId;
-        if (promoting) { if (previewSong?.Entry.QueueId != currentId || model.Error.Length > 0) { CancelPreview(); BeginSceneFade(); } return; }
+        if (promoting) { if (previewSong?.Entry.QueueId != currentId || model.Error.Length > 0) { CancelPreview(immediate: true); BeginSceneFade(); } return; }
         if (currentId != visualQueueId) {
             if (HoldingBigPicture && model.Error.Length == 0) {
                 var audio = model.Engine.CapturePresence();
@@ -261,11 +364,7 @@ public sealed partial class PlayerWindow
             }
             CancelPreview(); BeginSceneFade(); return;
         }
-        if (sceneSwitching) {
-            if (Environment.TickCount64 < sceneSwitchAt) return;
-            sceneSwitching = false; SyncPicture();
-            Fade(artworkFrame, true, PictureMotion); if (info != null) Fade(info, true, PictureMotion); if (lyricsHost != null) Fade(lyricsHost, true, PictureMotion);
-        }
+        if (sceneSwitching) return;
         title.Text = model.Title; artist.Text = model.Artist;
         if (pictureRoot.ActualWidth <= 0 || pictureRoot.ActualHeight <= 0) return;
         var seconds = Immersive.UpcomingSeconds(model.Position, model.Duration);
@@ -273,6 +372,7 @@ public sealed partial class PlayerWindow
         if (seconds == null || next == null || next.Entry.QueueId == currentId || model.RepeatMode == "one" || model.Error.Length > 0) { if (previewSong != null) CancelPreview(); return; }
         if (previewSong?.Entry.QueueId != next.Entry.QueueId || previewSong?.Artwork != next.Artwork) {
             previewSong = next;
+            if (cardLeaving) StopCardMove();
             nextTitle!.Text = next.Title; nextArtist!.Text = next.Artist; nextDuration!.Text = next.Duration > 0 ? next.Length : "";
             nextCover!.Source = null;
             previewPalette = ["#28483e", "#18212e", "#111113"];
@@ -300,15 +400,34 @@ public sealed partial class PlayerWindow
         if (path != null) Ui.Cover(nextCover!, path, 1024, 1024, pixelWidth, pixelHeight);
         surface?.SetPreview(pixels); PositionPicture();
     }
-    private void CancelPreview()
+    private void CancelPreview(bool immediate = false, bool clearSurface = true)
     {
         previewGeneration++; CompositionTarget.Rendering -= PromotionFrame;
-        StopCardMove(); cardPlaced = false;
-        promoting = false; previewSong = null; surface?.ClearPreview();
-        if (nextCard != null) nextCard.Visibility = Visibility.Collapsed;
+        bool wasPromoting = promoting;
+        promoting = false; previewSong = null;
         if (flyingCover != null) flyingCover.Visibility = Visibility.Collapsed;
+        if (Full) {
+            foreach (var element in new FrameworkElement?[] { artworkFrame, info, lyricsHost }) {
+                if (element == null) continue;
+                var visual = ElementCompositionPreview.GetElementVisual(element);
+                visual.StopAnimation("Opacity");
+                visual.StopAnimation("Translation.Y");
+                visual.StopAnimation("Translation");
+                element.Translation = Vector3.Zero;
+                element.Opacity = 1;
+            }
+        }
+        if (!immediate && !wasPromoting && PictureMotion && pictureRoot != null && nextCard is { Visibility: Visibility.Visible }) {
+            if (!cardLeaving) {
+                var origin = VisibleCardBounds();
+                MoveCard(origin, origin with { X = pictureRoot.ActualWidth }, false, leaving: true);
+            }
+            QueuePresentation();
+            return;
+        }
+        StopCardMove();
+        FinishCardLeave(clearSurface);
         QueuePresentation();
-        if (Full) { artworkFrame.Opacity = 1; if (info != null) info.Opacity = 1; if (lyricsHost != null) lyricsHost.Opacity = 1; }
     }
     private void SyncPicture()
     {
@@ -317,9 +436,29 @@ public sealed partial class PlayerWindow
     }
     private void BeginSceneFade()
     {
-        if (!PictureMotion) { SyncPicture(); return; }
-        visualQueueId = model.Current?.Entry.QueueId; sceneSwitching = true; sceneSwitchAt = Environment.TickCount64 + 160;
-        Fade(artworkFrame, false, true); if (info != null) Fade(info, false, true); if (lyricsHost != null) Fade(lyricsHost, false, true);
+        CancelSceneFade();
+        if (!PictureMotion || released) { SyncPicture(); return; }
+        int own = ++sceneFadeGeneration;
+        visualQueueId = model.Current?.Entry.QueueId; sceneSwitching = true;
+        var compositor = ElementCompositionPreview.GetElementVisual(artworkFrame).Compositor;
+        var batch = sceneFadeBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        sceneFadeBatchCompleted = (_, _) => {
+            if (sceneFadeBatch != null && sceneFadeBatchCompleted != null) sceneFadeBatch.Completed -= sceneFadeBatchCompleted;
+            sceneFadeBatchCompleted = null;
+            sceneFadeBatch?.Dispose();
+            sceneFadeBatch = null;
+            if (released || own != sceneFadeGeneration) return;
+            sceneSwitching = false;
+            SyncPicture();
+            AnimateFade(artworkFrame, true, PictureMotion, 240, explicitStart: true);
+            if (info != null) AnimateFade(info, true, PictureMotion, 240, explicitStart: true);
+            if (lyricsHost != null) AnimateFade(lyricsHost, true, PictureMotion, 240, explicitStart: true);
+        };
+        batch.Completed += sceneFadeBatchCompleted;
+        AnimateFade(artworkFrame, false, true, 160);
+        if (info != null) AnimateFade(info, false, true, 160);
+        if (lyricsHost != null) AnimateFade(lyricsHost, false, true, 160);
+        batch.End();
     }
     private void BeginPromotion()
     {
@@ -328,17 +467,19 @@ public sealed partial class PlayerWindow
         if (cardEntering && previewBounds.X >= pictureRoot.ActualWidth) ApplyCard(cardTo);
         StopCardMove(); UpdatePresentation();
         destinationBounds = presentationArtBounds;
-        promoting = true; morphStarted = Environment.TickCount64;
+        promoting = true; morphStarted = Stopwatch.GetTimestamp();
         flyingCover.Source = nextCover.Source; flyingCover.Visibility = Visibility.Visible;
         nextCard.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) }; nextCard.Opacity = 0;
+        ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
         artworkFrame.Opacity = 0;
-        if (info != null) Fade(info, false, true); if (lyricsHost != null) Fade(lyricsHost, false, true);
+        if (info != null) AnimateFade(info, false, true);
+        if (lyricsHost != null) AnimateFade(lyricsHost, false, true);
         CompositionTarget.Rendering += PromotionFrame; PromotionFrame(null, EventArgs.Empty);
     }
     private void PromotionFrame(object? sender, object args)
     {
         if (!promoting || pictureRoot == null || flyingCover == null) return;
-        double raw = Math.Clamp((Environment.TickCount64 - morphStarted) / (double)Immersive.TransitionMilliseconds, 0, 1), t = raw * raw * (3 - 2 * raw);
+        double raw = Math.Clamp((Stopwatch.GetTimestamp() - morphStarted) * 1000.0 / (Immersive.TransitionMilliseconds * (double)Stopwatch.Frequency), 0, 1), t = raw * raw * (3 - 2 * raw);
         double Mix(double a, double b) => a + (b - a) * t;
         surface?.PositionPreview(Mix(previewBounds.X, 0), Mix(previewBounds.Y, 0), Mix(previewBounds.Width, pictureRoot.ActualWidth), Mix(previewBounds.Height, pictureRoot.ActualHeight), 16 * cardScale * (1 - t));
         // The cover leaves from its place inside the (possibly scaled) card.
@@ -348,11 +489,9 @@ public sealed partial class PlayerWindow
     }
     private void FinishPromotion()
     {
-        surface?.ClearPreview(true); CancelPreview(); SyncPicture(); BuildLyrics();
-        if (PictureMotion) {
-            if (info != null) { info.OpacityTransition = null; info.Opacity = 0; }
-            if (lyricsHost != null) { lyricsHost.OpacityTransition = null; lyricsHost.Opacity = 0; }
-        }
-        if (info != null) Fade(info, true, PictureMotion); if (lyricsHost != null) Fade(lyricsHost, true, PictureMotion);
+        surface?.ClearPreview(true); CancelPreview(immediate: true, clearSurface: false); SyncPicture(); BuildLyrics();
+        if (!PictureMotion) return;
+        if (info != null) AnimateFade(info, true, true, explicitStart: true);
+        if (lyricsHost != null) AnimateFade(lyricsHost, true, true, explicitStart: true);
     }
 }

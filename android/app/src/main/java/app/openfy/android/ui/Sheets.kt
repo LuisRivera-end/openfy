@@ -21,6 +21,7 @@ import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Collections
 
@@ -28,24 +29,32 @@ import java.util.Collections
     onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit) {
     val colors = OpenfyTheme.colors
     val sheetBg = if (isLilacGlass(colors)) colors.glassSolid else colors.surface
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=sheetBg,contentColor=colors.text) {
-        Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
-        SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismiss() }
-        SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismiss() }
-        if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
-            if(song.offlineReady) onRemoveDownload(song) else onDownload(song)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissSheet(after: () -> Unit = {}) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
             dismiss()
+            after()
         }
-        song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { onOpenRemote("album",id,song.album); dismiss() } }
-        song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { onOpenRemote("artist",id,song.artist); dismiss() } }
-        SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { onPlaylistPicker(song); dismiss() }
+    }
+    ModalBottomSheet(onDismissRequest=dismiss,sheetState=sheetState,containerColor=sheetBg,contentColor=colors.text) {
+        Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
+        SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismissSheet() }
+        SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismissSheet() }
+        if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
+            if(song.offlineReady) dismissSheet { onRemoveDownload(song) }
+            else { onDownload(song); dismissSheet() }
+        }
+        song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { dismissSheet { onOpenRemote("album",id,song.album) } } }
+        song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { dismissSheet { onOpenRemote("artist",id,song.artist) } } }
+        SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { dismissSheet { onPlaylistPicker(song) } }
         playlist?.let { row ->
             val ids=CollectionRules.entries(row.entries)
             val index=ids.indexOf(song.id)
             if(index>=0) {
-                SheetAction(Icons.Default.RemoveCircleOutline,"Quitar de esta playlist") { vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(ids.filterNot { it==song.id }))) }; dismiss() }
-                if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismiss() }
-                if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismiss() }
+                SheetAction(Icons.Default.RemoveCircleOutline,"Quitar de esta playlist") { vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(ids.filterNot { it==song.id }))) }; dismissSheet() }
+                if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
+                if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -64,25 +73,41 @@ import java.util.Collections
 ) {
     val colors = OpenfyTheme.colors
     val sheetBg = if (isLilacGlass(colors)) colors.glassSolid else colors.surface
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=sheetBg,contentColor=colors.text, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissAndRun(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            dismiss()
+            action()
+        }
+    }
+    ModalBottomSheet(onDismissRequest=dismiss,containerColor=sheetBg,contentColor=colors.text, sheetState=sheetState) {
         Text("Añadir a tu biblioteca",style=MaterialTheme.typography.titleLarge,
             modifier=Modifier.padding(start=Gutter,end=Gutter,bottom=8.dp))
-        SheetAction(Icons.Default.UploadFile,"Importar archivos") { dismiss(); importFiles() }
-        SheetAction(Icons.Default.FolderOpen,"Importar carpeta") { dismiss(); importFolder() }
-        SheetAction(Icons.Default.PlaylistAdd,"Crear playlist") { dismiss(); createPlaylist() }
+        SheetAction(Icons.Default.UploadFile,"Importar archivos") { dismissAndRun(importFiles) }
+        SheetAction(Icons.Default.FolderOpen,"Importar carpeta") { dismissAndRun(importFolder) }
+        SheetAction(Icons.Default.PlaylistAdd,"Crear playlist") { dismissAndRun(createPlaylist) }
         Spacer(Modifier.height(16.dp))
     }
 }
 
 @Composable internal fun PlaylistPickerSheet(playlists: List<PlaylistRow>,dismiss: ()->Unit,onSelect: (PlaylistRow)->Unit,onCreate: ()->Unit) {
     val colors = OpenfyTheme.colors
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=if(isLilacGlass(colors)) colors.glassSolid else BottomSheetDefaults.ContainerColor) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissAndRun(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            dismiss()
+            action()
+        }
+    }
+    ModalBottomSheet(onDismissRequest=dismiss,sheetState=sheetState,containerColor=if(isLilacGlass(colors)) colors.glassSolid else BottomSheetDefaults.ContainerColor) {
         Text("Añadir a playlist",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
         LazyColumn(Modifier.heightIn(max=440.dp)) {
             items(playlists,key={ it.id }) { row ->
-                TextButton(onClick={ onSelect(row) },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(row.name,Modifier.fillMaxWidth()) }
+                TextButton(onClick={ dismissAndRun { onSelect(row) } },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(row.name,Modifier.fillMaxWidth()) }
             }
-            item { TextButton(onClick=onCreate) { Text("Crear playlist") } }
+            item { TextButton(onClick={ dismissAndRun(onCreate) }) { Text("Crear playlist") } }
         }
     }
 }

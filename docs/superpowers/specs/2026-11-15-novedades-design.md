@@ -1,5 +1,7 @@
 # Novedades — diseño (2026-11-15)
 
+> **Categoría:** Spec de diseño · General (Lanzamientos) | **Plataformas:** Windows, Web/PWA | **Estado:** Implementado
+
 ## Intención
 
 Después de actualizar, Openfy no explicaba qué había cambiado. Se quiere un cuadro compacto de **Novedades** que aparezca una vez tras la actualización. Si se saltaron varias versiones, el mismo cuadro se divide en una sección por versión intermedia. Solo incluye versiones posteriores a la que estaba instalada. No es una página grande.

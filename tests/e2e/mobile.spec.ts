@@ -6,7 +6,7 @@ import { generateAudio } from '../helpers/audio'
 import type { Library, Track } from '../../shared/types/music'
 import { importButton, isPhone } from '../helpers/ui'
 
-// The phone shell (docs/mobile-ux.md). Emulated WebKit reports 0 px safe areas, so the Dynamic Island is simulated
+// The phone shell (docs/platforms/web-pwa/mobile-ux.md). Emulated WebKit reports 0 px safe areas, so the Dynamic Island is simulated
 // through the --safe-* tokens the CSS reads; a physical iPhone check is still listed in the docs.
 let directory: string, tracks: Track[] = [], playlistId = ''
 const titles = ['Mañana clara', 'Brisa lenta', 'Camino norte']

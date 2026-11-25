@@ -9,6 +9,7 @@
     "back": "Back",
     "backTo": "Back to {label}",
     "close": "Close",
+    "closeDialog": "Close dialog",
     "cancel": "Cancel",
     "save": "Save",
     "delete": "Delete",
@@ -305,9 +306,26 @@
     "chooseSongToStart": "Choose a song to start",
     "openExpanded": "Open expanded player",
     "expanded": "Expanded player",
+    "expandedDialog": "Expanded player",
+    "expandAction": "Expand player",
     "closeExpanded": "Close expanded player",
+    "songProgress": "Song progress",
+    "expandedSeek": "Expanded player position",
+    "expandedShuffle": "Shuffle in expanded player",
+    "expandedPrevious": "Previous in expanded player",
+    "expandedPlay": "Play in expanded player",
+    "expandedPause": "Pause in expanded player",
+    "expandedNext": "Next in expanded player",
+    "expandedRepeat": "Repeat in expanded player",
     "expandedLyrics": "Lyrics in expanded player",
     "expandedQueue": "Open queue from expanded player",
+    "expandedVolume": "Volume in expanded player",
+    "shuffleControl": "Shuffle playback",
+    "previousTrack": "Previous song",
+    "nextTrack": "Next song",
+    "closeLyrics": "Close lyrics",
+    "addToFavorites": "Add to favorites",
+    "removeFromFavorites": "Remove from favorites",
     "repeatStatus": "Repeat: {mode}",
     "repeatModeOff": "off",
     "repeatModeAll": "all",
@@ -449,6 +467,9 @@
       "comingSoon": "Coming soon",
       "comingSoonAria": "Theme in progress",
       "comingSoonPhilosophy": "New theme in the works",
+      "selectedState": "Selected",
+      "themeCardAria": "Theme {name}, {philosophy}",
+      "themeCardSelectedAria": "Theme {name}, {philosophy}, selected",
       "modes": {
         "light": "Light",
         "dark": "Dark",
@@ -462,6 +483,10 @@
         "lilac-glass": {
           "name": "Lilac Glass",
           "philosophy": "Frosted glass, translucent layers, and soft light"
+        },
+        "lilac-material": {
+          "name": "Lilac Material 3",
+          "philosophy": "Material You"
         }
       }
     },
@@ -473,6 +498,9 @@
       "motionArt": "Animated artwork",
       "motionArtDesc": "Show videos in artist headers and supported players. Data Saver keeps a static image when signaled by the browser.",
       "motionArtAria": "Enable animated artwork",
+      "uiMotion": "Interface animations",
+      "uiMotionDesc": "Enable screen transitions, control motion, and micro-interactions. Respects your system's reduced motion setting.",
+      "uiMotionAria": "Enable interface animations",
       "transparency": "Transparency effects",
       "transparencyDesc": "The player, queue, and lyrics let the page color shine through like glass. Default follows the system transparency setting.",
       "transparencyDefault": "Default",
@@ -600,6 +628,17 @@
     "youtubeUnavailable": "Could not reach YouTube Music. Please try again."
   },
   "desktop": {
+    "personalization": {
+      "modeDescription": "Light, dark, or match Windows. Available for themes with light and dark appearances.",
+      "applyErrorTitle": "Couldn't apply the theme",
+      "restartNow": "Restart now",
+      "restartFailed": "Couldn't restart. Close Openfy from the tray and open it again."
+    },
+    "startup": {
+      "exit": "Exit",
+      "timeoutError": "Openfy is taking too long to open. Please try again.",
+      "launchError": "Couldn't open your library. Please try again."
+    },
     "settings": {
       "androidSection": "Android",
       "linkPhone": "Link a phone",
@@ -634,7 +673,17 @@
       "iphonePending": "{count} songs pending or preparing.",
       "discord": "Show what I'm listening to on Discord",
       "discordDesc": "Share the song, cover art, and progress. Shows “Paused” when paused. Requires Discord desktop.",
-      "launchAtLogin": "Open at sign-in"
+      "launchAtLogin": "Open at sign-in",
+      "launchAtLoginDesc": "Opens Openfy at sign-in with the startup screen so your library and iPhone server are ready.",
+      "launchAtLoginInstalledOnly": "Available in the installed app.",
+      "launchAtLoginDisabledBySystem": "Disabled from Task Manager or Windows Settings. Turn it on here to allow it again.",
+      "launchAtLoginError": "Couldn't read sign-in startup status.",
+      "libraryConnection": "Library connection",
+      "libraryConnectionDesc": "Restart the local connection if your library isn't available.",
+      "reconnect": "Reconnect",
+      "diagnostics": "Diagnostics",
+      "diagnosticsDesc": "Save a local report on playback and visual effects.",
+      "trayHint": "When you close the window, Openfy stays in the system tray. Use Exit to close the app and the iPhone server."
     }
   },
   "android": {
@@ -644,14 +693,38 @@
       "importFiles": "Import files",
       "importFolder": "Import folder",
       "importSpotify": "Import from Spotify",
+      "themePickerSubtitle": "Choose how Openfy looks on this device.",
+      "upcomingThemeSubtitle": "New theme",
+      "systemColors": "System colors",
+      "systemColorsDesc": "Use colors from your wallpaper",
+      "motionArtDesc": "Show videos in artist headers and the player on unmetered connections.",
       "syncWithPc": "Sync with your PC",
+      "syncDesc": "Share favorites and YouTube playlists. Open Settings → Android on your PC to get a code.",
       "syncAddress": "PC address",
       "syncCode": "Pairing code",
       "syncConnect": "Link",
       "syncUnlink": "Unlink",
       "dynamicColors": "Dynamic colors (Material You)",
       "wallpaper": "Live wallpaper",
-      "wallpaperSettings": "Live wallpaper settings"
+      "wallpaperSettings": "Live wallpaper settings",
+      "storageTitle": "Storage",
+      "storageDesc": "Downloads stay on this device until you remove them. Android may pause background work; it resumes when the system allows.",
+      "openSourceLicenses": "Open-source licenses",
+      "licensesTitle": "Licenses"
+    },
+    "wallpaper": {
+      "title": "Openfy live wallpaper",
+      "description": "On the lock screen, shows the current cover with player lighting and, if already cached, its animated artwork. Dimmed on the home screen.",
+      "motionNote": "Moves only while music is playing. When paused it stays still and never downloads anything on its own.",
+      "statusInactive": "Not active",
+      "statusLock": "Active on lock screen",
+      "statusHome": "Active on home screen",
+      "statusBoth": "Active on lock and home screens",
+      "unsupported": "This phone doesn't support live wallpapers.",
+      "chooseAction": "Set as wallpaper",
+      "changeAction": "Change in system",
+      "openFailed": "Couldn't open the system wallpaper picker.",
+      "previewAria": "Live wallpaper preview"
     }
   }
 }

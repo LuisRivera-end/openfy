@@ -1,5 +1,7 @@
 # Colorful Openfy 0.7.0 · F4 Lila Glass Implementation Plan
 
+> **Categoría:** Plan de implementación · General (Temas 0.7.0) | **Plataformas:** Web/PWA, Windows, Android | **Estado:** Completado (F4)
+
 > **For agentic workers:** execution is by the agents named in the spec (Orquestador Opus 5.5, Gemini 4 Neon xhigh, Claude reviewer Opus 5.5). Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Turn the Lila Glass palette (F3) into the approved Lila Glass look, light and dark, on web/PWA, Windows and Android.

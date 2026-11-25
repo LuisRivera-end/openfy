@@ -1,5 +1,7 @@
 # Colorful Openfy 0.7.0 · F3 Theme Contract and Personalización Implementation Plan
 
+> **Categoría:** Plan de implementación · General (Temas 0.7.0) | **Plataformas:** Web/PWA, Windows, Android | **Estado:** Completado (F3)
+
 > **For agentic workers:** executed by the agents assigned in the spec: Orquestador Opus 5.5 (contract, generator, Windows), Claude Haiku 5.5 (web), Gemini 4 Neon xhigh (Android), Claude Opus 5.5 reviewer. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** the person picks a theme (Clásico or Lila Glass) and a mode (Claro / Oscuro / Sistema) in Ajustes → Personalización on web/PWA, Windows and Android; the choice is saved per device and recolors the app through the F2 tokens.

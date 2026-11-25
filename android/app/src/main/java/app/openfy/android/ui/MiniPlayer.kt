@@ -1,6 +1,8 @@
 package app.openfy.android.ui
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,14 +14,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -28,21 +28,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -50,6 +59,18 @@ import app.openfy.android.data.Song
 import coil3.compose.AsyncImage
 import java.io.File
 
+private class InterpolatedRoundedShape(
+    private val from: Dp,
+    private val to: Dp,
+    private val fraction: () -> Float
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val radiusPx = with(density) { lerp(from, to, fraction()).toPx() }
+        return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radiusPx, radiusPx)))
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun MiniPlayer(
     song: Song,
@@ -60,35 +81,74 @@ internal fun MiniPlayer(
     shape: Shape = RoundedCornerShape(16.dp),
     startPadding: Dp = 6.dp,
     glassColor: Color? = null,
+    cornerFraction: (() -> Float)? = null,
+    glassColorProvider: (() -> Color)? = null,
+    sharedTransition: PlayerSharedTransition? = null,
     expand: () -> Unit
 ) {
     val colors = OpenfyTheme.colors
-    val lilacGlass = glassColor == null && isLilacGlass(colors)
-    val material = glassColor == null && OpenfyTheme.material
+    val motion = LocalMotionUiConfig.current
+    val lilacGlass = glassColor == null && glassColorProvider == null && isLilacGlass(colors)
+    val material = glassColor == null && glassColorProvider == null && OpenfyTheme.material
     val artTint = !lilacGlass && !material
-    val translucent = isGlassTranslucent(OpenfyTheme.effects)
+    val translucent = isGlassTranslucent()
     val context = LocalContext.current
-    val reduced = rememberReducedMotion()
+    val reduced = LocalReducedMotion.current
     val dominant by produceState<Int?>(null, song.artwork, artTint) {
         value = if (artTint) CoverPalette.dominant(context, song.artwork) else null
     }
-    val surface by animateColorAsState(Color(CoverPalette.surface(dominant)),
+    val surfaceState = animateColorAsState(Color(CoverPalette.surface(dominant)),
         if (reduced) snap() else tween(300), label = "miniplayer cover tint")
     val size = 44.dp
-    val playerBg = glassColor ?: surface
+    val activeShape = remember(shape, cornerFraction) {
+        if (cornerFraction != null) InterpolatedRoundedShape(16.dp, 31.dp, cornerFraction) else shape
+    }
+    val swipeOffset = remember { Animatable(0f) }
+    val swipeShiftModifier = Modifier.graphicsLayer {
+        val y = swipeOffset.value
+        translationY = y
+        if (motion.active && y < 0f) {
+            val lift = (-y / 96.dp.toPx()).coerceIn(0f, 1f)
+            val s = 1f + lift * 0.02f
+            scaleX = s
+            scaleY = s
+        }
+    }
+    val sharedBoundsModifier = if (sharedTransition != null && motion.active) {
+        with(sharedTransition.scope) {
+            Modifier.sharedBounds(
+                rememberSharedContentState("player-container"),
+                animatedVisibilityScope = sharedTransition.visibility,
+                boundsTransform = { _, _ -> motion.specs.defaultSpatial() }
+            )
+        }
+    } else Modifier
+    val sharedCoverModifier = if (sharedTransition != null && motion.active) {
+        with(sharedTransition.scope) {
+            Modifier.sharedElement(
+                rememberSharedContentState("player-cover-${song.id}"),
+                animatedVisibilityScope = sharedTransition.visibility,
+                boundsTransform = { _, _ -> motion.specs.defaultSpatial() }
+            )
+        }
+    } else Modifier
     val lightGlass = lilacGlass && isLightGlass(colors)
     val containerModifier = if (lilacGlass) {
         modifier
-            .openfyFocusRing(shape)
-            .openfyGlass(shape, colors, GlassLevel.MiniPlayer, translucent)
+            .then(sharedBoundsModifier)
+            .then(swipeShiftModifier)
+            .openfyFocusRing(activeShape)
+            .openfyGlass(activeShape, colors, GlassLevel.MiniPlayer, translucent)
     } else if (material) {
-        Modifier.fillMaxSize().openfyFocusRing(shape, offset = (-2).dp) // inside the Card clip
+        Modifier.fillMaxSize().openfyFocusRing(activeShape, offset = (-2).dp) // inside the Card clip
     } else {
         modifier
-            .shadow(10.dp, shape)
-            .clip(shape)
+            .then(sharedBoundsModifier)
+            .then(swipeShiftModifier)
+            .shadow(10.dp, activeShape)
+            .clip(activeShape)
             // Glass edge, matching the web and Windows pill: a hairline over the cover or page tint.
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), shape)
+            .border(0.5.dp, Color.White.copy(alpha = 0.16f), activeShape)
     }
     val titleColor = if (lilacGlass || material) colors.text else Color.White
     val artistColor = if (lilacGlass || material) colors.textMuted else Color.White.copy(alpha = 0.7f)
@@ -100,11 +160,23 @@ internal fun MiniPlayer(
     val blurredArtworkUrl = remember(song.artwork, lilacGlass, translucent) {
         if (lilacGlass && translucent) ArtworkUrls.sized(song.artwork, 160) else null
     }
+    val startPadModifier = if (cornerFraction != null) {
+        Modifier.layout { measurable, constraints ->
+            val padPx = lerp(6.dp, 10.dp, cornerFraction()).roundToPx()
+            val placeable = measurable.measure(constraints.offset(horizontal = -padPx))
+            layout((placeable.width + padPx).coerceIn(constraints.minWidth, constraints.maxWidth), placeable.height) {
+                placeable.placeRelative(padPx, 0)
+            }
+        }
+    } else {
+        Modifier.padding(start = startPadding)
+    }
+    val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
     val playerContent: @Composable () -> Unit = {
         Box(
             containerModifier
                 .semantics { contentDescription = "Abrir reproductor" }.clickable(role = Role.Button, onClick = expand)
-                .playerSwipe(down = false, onSwipe = expand), contentAlignment = Alignment.CenterStart
+                .playerSwipe(down = false, onSwipe = expand, offset = swipeOffset), contentAlignment = Alignment.CenterStart
         ) {
             if (lilacGlass) {
                 // Solid base prevents sharp unblurred list text from bleeding through; on API 31+ a blurred copy
@@ -126,10 +198,17 @@ internal fun MiniPlayer(
                     Box(Modifier.matchParentSize().background(glassSpecularSheen(lightGlass)))
                 }
             } else if (!material) {
-                Box(Modifier.matchParentSize().background(playerBg))
+                Box(Modifier.matchParentSize().drawBehind {
+                    drawRect(glassColorProvider?.invoke() ?: glassColor ?: surfaceState.value)
+                })
             }
-            Row(Modifier.fillMaxWidth().padding(start = startPadding, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(song.artwork, Modifier.size(size).clip(RoundedCornerShape(if (lilacGlass) 10.dp else Radii.tile)), size, background = coverBg)
+            Row(Modifier.fillMaxWidth().then(startPadModifier).padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(
+                    song.artwork,
+                    Modifier.size(size).then(sharedCoverModifier).clip(RoundedCornerShape(if (lilacGlass) 10.dp else Radii.tile)),
+                    size,
+                    background = coverBg
+                )
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = titleColor,
                         fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -140,35 +219,41 @@ internal fun MiniPlayer(
                     FilledIconButton(
                         onClick = toggle,
                         modifier = Modifier.minimumInteractiveComponentSize()
-                            .openfyFocusRing(CircleShape, offset = 0.dp).size(34.dp)
+                            .motionPressScale(MotionPressTier.Row)
+                            .semantics { contentDescription = playPauseLabel }
+                            .openfyFocusRing(CircleShape, offset = (-1).dp).size(34.dp)
                     ) {
-                        Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (state.playing) "Pausar" else "Reproducir", Modifier.size(20.dp))
+                        MotionPlayPauseIcon(state.playing, LocalContentColor.current, Modifier.size(20.dp))
                     }
                     ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = colors.text,
-                        modifier = Modifier.openfyFocusRing(CircleShape, offset = 0.dp), action = next)
+                        modifier = Modifier.motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp), action = next)
                 } else if (lilacGlass) {
                     IconButton(
                         onClick = toggle,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).openfyFocusRing(CircleShape, offset = 0.dp)
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .motionPressScale(MotionPressTier.Row)
+                            .semantics { contentDescription = playPauseLabel }
+                            .openfyFocusRing(CircleShape, offset = (-1).dp)
                     ) {
                         Box(Modifier.size(34.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                if (state.playing) "Pausar" else "Reproducir",
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            MotionPlayPauseIcon(state.playing, colors.onAccent, Modifier.size(20.dp))
                         }
                     }
                     ActionIcon(
                         Icons.Default.SkipNext, "Siguiente", tint = colors.text,
-                        modifier = Modifier.openfyFocusRing(CircleShape, offset = 0.dp), action = next
+                        modifier = Modifier.motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp), action = next
                     )
                 } else {
-                    ActionIcon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        if (state.playing) "Pausar" else "Reproducir", tint = PlayerText, action = toggle)
-                    ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = PlayerText, action = next)
+                    IconButton(
+                        onClick = toggle,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .motionPressScale(MotionPressTier.Row)
+                            .semantics { contentDescription = playPauseLabel }
+                    ) {
+                        MotionPlayPauseIcon(state.playing, PlayerText, Modifier.size(24.dp))
+                    }
+                    ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = PlayerText,
+                        modifier = Modifier.motionPressScale(MotionPressTier.Row), action = next)
                 }
             }
             val progressTrack = when {
@@ -181,26 +266,48 @@ internal fun MiniPlayer(
                 state.duration,
                 progressTrack,
                 progressFill,
-                Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp))
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp),
+                horizontalPadding = if (cornerFraction != null) {
+                    { lerp(14.dp, 28.dp, cornerFraction()) }
+                } else {
+                    { 14.dp }
+                }
             )
         }
     }
     if (material) {
         // Elevation and an outline keep the floating card apart from the tonal content scrolling under it.
-        Card(modifier, shape = shape, colors = CardDefaults.cardColors(containerColor = colors.raised),
-            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp), border = BorderStroke(1.dp, colors.line)) { playerContent() }
+        Card(
+            modifier.then(sharedBoundsModifier).then(swipeShiftModifier),
+            shape = activeShape,
+            colors = CardDefaults.cardColors(containerColor = colors.raised),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            border = BorderStroke(1.dp, colors.line)
+        ) { playerContent() }
     } else playerContent()
 }
 
 @Composable
-private fun MiniProgress(duration: Long, trackColor: Color, fillColor: Color, modifier: Modifier) {
+private fun MiniProgress(
+    duration: Long,
+    trackColor: Color,
+    fillColor: Color,
+    modifier: Modifier,
+    horizontalPadding: () -> Dp = { 14.dp }
+) {
     val vm: OpenfyViewModel = viewModel()
     val position = vm.position.collectAsStateWithLifecycle()
     Canvas(modifier) {
+        val padPx = horizontalPadding().toPx().coerceAtMost(size.width / 2f)
+        val barWidth = (size.width - padPx * 2f).coerceAtLeast(0f)
+        if (barWidth <= 0f) return@Canvas
+        val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
         val fraction = if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
-        val progress = size.width * fraction
-        val from = if (layoutDirection == LayoutDirection.Rtl) size.width - progress else 0f
-        drawRect(trackColor)
-        drawRect(fillColor, topLeft = Offset(from, 0f), size = Size(progress, size.height))
+        val progress = barWidth * fraction
+        val from = if (layoutDirection == LayoutDirection.Rtl) padPx + barWidth - progress else padPx
+        drawRoundRect(trackColor, topLeft = Offset(padPx, 0f), size = Size(barWidth, size.height), cornerRadius = cornerRadius)
+        if (progress > 0f) {
+            drawRoundRect(fillColor, topLeft = Offset(from, 0f), size = Size(progress, size.height), cornerRadius = cornerRadius)
+        }
     }
 }

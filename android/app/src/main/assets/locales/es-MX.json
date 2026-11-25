@@ -9,6 +9,7 @@
     "back": "Volver",
     "backTo": "Volver a {label}",
     "close": "Cerrar",
+    "closeDialog": "Cerrar diálogo",
     "cancel": "Cancelar",
     "save": "Guardar",
     "delete": "Eliminar",
@@ -305,9 +306,26 @@
     "chooseSongToStart": "Elige una canción para empezar",
     "openExpanded": "Abrir reproductor ampliado",
     "expanded": "Reproductor ampliado",
+    "expandedDialog": "Reproductor ampliado",
+    "expandAction": "Ampliar reproductor",
     "closeExpanded": "Cerrar reproductor ampliado",
+    "songProgress": "Progreso de la canción",
+    "expandedSeek": "Posición en reproductor ampliado",
+    "expandedShuffle": "Aleatorio en reproductor ampliado",
+    "expandedPrevious": "Anterior en reproductor ampliado",
+    "expandedPlay": "Reproducir en reproductor ampliado",
+    "expandedPause": "Pausar en reproductor ampliado",
+    "expandedNext": "Siguiente en reproductor ampliado",
+    "expandedRepeat": "Repetir en reproductor ampliado",
     "expandedLyrics": "Letra en reproductor ampliado",
     "expandedQueue": "Abrir cola desde reproductor ampliado",
+    "expandedVolume": "Volumen en reproductor ampliado",
+    "shuffleControl": "Reproducción aleatoria",
+    "previousTrack": "Canción anterior",
+    "nextTrack": "Siguiente canción",
+    "closeLyrics": "Cerrar letras",
+    "addToFavorites": "Añadir a favoritos",
+    "removeFromFavorites": "Quitar de favoritos",
     "repeatStatus": "Repetición: {mode}",
     "repeatModeOff": "desactivada",
     "repeatModeAll": "toda la cola",
@@ -449,6 +467,9 @@
       "comingSoon": "Próximamente",
       "comingSoonAria": "Tema en preparación",
       "comingSoonPhilosophy": "Nuevo tema en preparación",
+      "selectedState": "Seleccionado",
+      "themeCardAria": "Tema {name}, {philosophy}",
+      "themeCardSelectedAria": "Tema {name}, {philosophy}, seleccionado",
       "modes": {
         "light": "Claro",
         "dark": "Oscuro",
@@ -462,6 +483,10 @@
         "lilac-glass": {
           "name": "Lila Glass",
           "philosophy": "Cristal esmerilado, capas translúcidas y luz suave"
+        },
+        "lilac-material": {
+          "name": "Lila Material 3",
+          "philosophy": "Material You"
         }
       }
     },
@@ -473,6 +498,9 @@
       "motionArt": "Portadas animadas",
       "motionArtDesc": "Muestra vídeos en las cabeceras de artistas y en el reproductor compatible. El ahorro de datos mantiene la imagen fija cuando el navegador lo indica.",
       "motionArtAria": "Activar portadas animadas",
+      "uiMotion": "Animaciones de interfaz",
+      "uiMotionDesc": "Activa transiciones de pantallas, controles y microinteracciones. Respeta la configuración de movimiento reducido del sistema.",
+      "uiMotionAria": "Activar animaciones de interfaz",
       "transparency": "Efectos de transparencia",
       "transparencyDesc": "El reproductor, la cola y las letras dejan ver el color de la página como cristal. Predeterminado sigue el ajuste de transparencia del sistema.",
       "transparencyDefault": "Predeterminado",
@@ -600,6 +628,17 @@
     "youtubeUnavailable": "No se pudo consultar YouTube Music. Vuelve a intentarlo."
   },
   "desktop": {
+    "personalization": {
+      "modeDescription": "Claro, oscuro o el mismo que Windows. Disponible en los temas con aspecto claro y oscuro.",
+      "applyErrorTitle": "No se pudo aplicar el tema",
+      "restartNow": "Reiniciar ahora",
+      "restartFailed": "No se pudo reiniciar. Cierra Openfy desde la bandeja y vuelve a abrirlo."
+    },
+    "startup": {
+      "exit": "Salir",
+      "timeoutError": "Openfy está tardando demasiado en abrirse. Vuelve a intentarlo.",
+      "launchError": "No se pudo abrir tu biblioteca. Vuelve a intentarlo."
+    },
     "settings": {
       "androidSection": "Android",
       "linkPhone": "Vincular un teléfono",
@@ -634,7 +673,17 @@
       "iphonePending": "{count} canciones pendientes o en preparación.",
       "discord": "Mostrar lo que escucho en Discord",
       "discordDesc": "Comparte la canción, su portada y el progreso. Al pausar muestra «En pausa». Requiere Discord de escritorio.",
-      "launchAtLogin": "Abrir al iniciar sesión"
+      "launchAtLogin": "Abrir al iniciar sesión",
+      "launchAtLoginDesc": "Abre Openfy al iniciar sesión con su pantalla de apertura para que tu biblioteca y el servidor del iPhone estén listos.",
+      "launchAtLoginInstalledOnly": "Disponible en la aplicación instalada.",
+      "launchAtLoginDisabledBySystem": "Desactivado desde el Administrador de tareas o la configuración de Windows. Actívalo aquí para volver a permitirlo.",
+      "launchAtLoginError": "No se pudo leer el inicio automático.",
+      "libraryConnection": "Conexión de la biblioteca",
+      "libraryConnectionDesc": "Reinicia la conexión local si tu biblioteca no está disponible.",
+      "reconnect": "Reconectar",
+      "diagnostics": "Diagnóstico",
+      "diagnosticsDesc": "Guarda un informe local sobre la reproducción y los efectos visuales.",
+      "trayHint": "Al cerrar la ventana, Openfy permanece en la bandeja. Usa Salir para cerrar la aplicación y el servidor del iPhone."
     }
   },
   "android": {
@@ -644,14 +693,38 @@
       "importFiles": "Importar archivos",
       "importFolder": "Importar carpeta",
       "importSpotify": "Importar desde Spotify",
+      "themePickerSubtitle": "Elige el aspecto de Openfy en este dispositivo.",
+      "upcomingThemeSubtitle": "Nuevo tema",
+      "systemColors": "Colores del sistema",
+      "systemColorsDesc": "Usa los colores de tu fondo de pantalla",
+      "motionArtDesc": "Muestra vídeos en las cabeceras de artistas y en el reproductor con conexión sin límite de datos.",
       "syncWithPc": "Sincronizar con tu PC",
+      "syncDesc": "Comparte favoritos y playlists de YouTube. Abre Ajustes → Android en el PC para obtener un código.",
       "syncAddress": "Dirección del PC",
       "syncCode": "Código de vinculación",
       "syncConnect": "Vincular",
       "syncUnlink": "Desvincular",
       "dynamicColors": "Colores dinámicos (Material You)",
       "wallpaper": "Fondo animado",
-      "wallpaperSettings": "Configurar fondo animado"
+      "wallpaperSettings": "Configurar fondo animado",
+      "storageTitle": "Almacenamiento",
+      "storageDesc": "Las descargas se conservan hasta que las elimines. Android puede pausar los trabajos en segundo plano; se reanudan al permitirlo el sistema.",
+      "openSourceLicenses": "Licencias de código abierto",
+      "licensesTitle": "Licencias"
+    },
+    "wallpaper": {
+      "title": "Fondo animado de Openfy",
+      "description": "En el bloqueo, la portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
+      "motionNote": "Solo se mueve con música sonando. En pausa queda una imagen fija y no descarga nada por su cuenta.",
+      "statusInactive": "No está activo",
+      "statusLock": "Activo en el bloqueo",
+      "statusHome": "Activo en el inicio",
+      "statusBoth": "Activo en el bloqueo y el inicio",
+      "unsupported": "Este teléfono no admite fondos animados.",
+      "chooseAction": "Elegir como fondo",
+      "changeAction": "Cambiar en el sistema",
+      "openFailed": "No se pudo abrir el selector de fondos del sistema.",
+      "previewAria": "Vista previa del fondo animado"
     }
   }
 }

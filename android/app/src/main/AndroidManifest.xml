@@ -13,6 +13,7 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="false"/>
     <application android:name=".OpenfyApplication" android:label="Openfy" android:icon="@drawable/ic_openfy"
         android:theme="@style/Theme.Openfy" android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:enableOnBackInvokedCallback="true"
         android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates"
             android:exported="false" android:grantUriPermissions="true">

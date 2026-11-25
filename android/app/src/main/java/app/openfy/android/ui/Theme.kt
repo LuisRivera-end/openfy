@@ -64,7 +64,13 @@ internal fun resolveMode(theme: String, mode: String, systemDark: Boolean): Stri
     }
 }
 
-internal data class ResolvedTheme(val colors: OpenfyColors, val scheme: ColorScheme, val dark: Boolean, val material: Boolean)
+internal data class ResolvedTheme(
+    val colors: OpenfyColors,
+    val scheme: ColorScheme,
+    val dark: Boolean,
+    val material: Boolean,
+    val liquid: Boolean = true
+)
 
 internal fun resolveTheme(
     theme: String, mode: String, systemDark: Boolean, dynamic: Boolean, sdkInt: Int,
@@ -74,13 +80,13 @@ internal fun resolveTheme(
     if (normalizeTheme(theme) == ThemeLilacMaterial) {
         val system = if (dynamic && sdkInt >= Build.VERSION_CODES.S) dynamicScheme(dark) else null
         val scheme = system ?: if (dark) LilacMaterialDark else LilacMaterialLight
-        return ResolvedTheme(materialOpenfyColors(scheme, dark), scheme, dark, material = true)
+        return ResolvedTheme(materialOpenfyColors(scheme, dark), scheme, dark, material = true, liquid = false)
     }
     val colors = when (normalizeTheme(theme)) {
         ThemeLilacGlass -> if (dark) LilacGlassDark else LilacGlassLight
         else -> if (dark) ClassicColors else ClassicLight
     }
-    return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false)
+    return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false, liquid = true)
 }
 
 internal fun systemColorScheme(context: Context, dark: Boolean): ColorScheme? = when {
@@ -116,6 +122,8 @@ internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
 internal val LocalOpenfyDark = staticCompositionLocalOf { true }
 internal val LocalOpenfyEffects = staticCompositionLocalOf { true }
 private val LocalOpenfyMaterial = staticCompositionLocalOf { false }
+internal val LocalOpenfyLiquid = staticCompositionLocalOf { true }
+internal val LocalOpenfyMotionUi = staticCompositionLocalOf { true }
 
 internal object OpenfyTheme {
     val colors: OpenfyColors
@@ -126,6 +134,10 @@ internal object OpenfyTheme {
         @Composable @ReadOnlyComposable get() = LocalOpenfyEffects.current
     val material: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyMaterial.current
+    val isLiquid: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyLiquid.current
+    val motionUi: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyMotionUi.current
 }
 
 internal object Radii {
@@ -239,18 +251,26 @@ private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
     colors: OpenfyColors = ClassicColors,
     dark: Boolean = true,
     effects: Boolean = true,
+    motionUi: Boolean = true,
     content: @Composable ()->Unit
 ) {
     val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
-    OpenfyTheme(ResolvedTheme(colors, scheme, dark, material = false), effects, content)
+    OpenfyTheme(ResolvedTheme(colors, scheme, dark, material = false, liquid = true), effects, motionUi, content)
 }
 
-@Composable internal fun OpenfyTheme(theme: ResolvedTheme, effects: Boolean, content: @Composable () -> Unit) {
+@Composable internal fun OpenfyTheme(
+    theme: ResolvedTheme,
+    effects: Boolean,
+    motionUi: Boolean = true,
+    content: @Composable () -> Unit
+) {
     CompositionLocalProvider(
         LocalOpenfyColors provides theme.colors,
         LocalOpenfyDark provides theme.dark,
         LocalOpenfyEffects provides effects,
-        LocalOpenfyMaterial provides theme.material
+        LocalOpenfyMaterial provides theme.material,
+        LocalOpenfyLiquid provides theme.liquid,
+        LocalOpenfyMotionUi provides motionUi
     ) {
         MaterialTheme(colorScheme=theme.scheme,typography=openfyTypography,content=content)
     }

@@ -1,5 +1,7 @@
 # Colorful Openfy (0.7.0) — Fase 1: Lila (Glass claro/oscuro + Material 3 en Android)
 
+> **Categoría:** Spec de diseño · General (Temas 0.7.0) | **Plataformas:** Web/PWA, Windows, Android | **Estado:** Implementado (Fase 1 Lila)
+
 ## Contexto
 
 "Colorful Openfy" convierte el aspecto único de Openfy (oscuro + verde `#1ED760`) en **temas** que se eligen en **Ajustes → Personalización**. Cada tema combina un color (lila, gris, amarillo, azul…) con la filosofía visual que mejor le siente (minimalista, glass, clay, brutalista…). Android añade una familia exclusiva **Material 3**. Cada tema lo aprueba el usuario y debe verse bien en web/PWA (iPhone), Windows nativo y Android nativo.
@@ -182,7 +184,7 @@ Las tres tokenizaciones corren en paralelo porque no comparten archivos.
 |---|---|
 | GPT · `gpt-6.1-terra` (Playwright y computer use) | Capturas finales: 3 plataformas × (Clásico, Lila Glass claro, Lila Glass oscuro), más Lila M3 claro y oscuro y "Colores del sistema" en Android. Auditoría con `design:accessibility-review`. |
 | GPT · `gpt-6.1-terra` | QA visual sobre esas capturas: contraste, coherencia y defectos (1 llamada). |
-| Orquestador · Opus 5.5 | Corregir lo que salga. Subir `package.json` 0.6.4 → **0.7.0** y añadir la entrada "Colorful Openfy" en `shared/release-notes.json`. Actualizar `docs/design.md`, `docs/appearance.md` y `docs/native-design-parity.md`. Correr la verificación completa. Publicar un artifact con las capturas reales para tu aprobación antes del siguiente color. |
+| Orquestador · Opus 5.5 | Corregir lo que salga. Subir `package.json` 0.6.4 → **0.7.0** y añadir la entrada "Colorful Openfy" en `shared/release-notes.json`. Actualizar `docs/general/design.md`, `docs/general/appearance.md` y `docs/platforms/windows/native-design-parity.md`. Correr la verificación completa. Publicar un artifact con las capturas reales para tu aprobación antes del siguiente color. |
 
 ## Verificación
 

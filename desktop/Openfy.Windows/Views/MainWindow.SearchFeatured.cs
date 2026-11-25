@@ -22,14 +22,25 @@ public sealed partial class MainWindow
         string? artwork = artist != null ? artist.Artwork : song != null ? song.Artwork : album!.Artwork;
         string? key = artist != null ? "youtube:" + artist.Id : null;
 
-        var background = ArtistThemes.Panel(ArtistThemes.Cached(key) ?? PendingArtistTheme);
-        var ink = new SolidColorBrush(ArtistThemes.Color((ArtistThemes.Cached(key) ?? PendingArtistTheme).Deep));
+        var initial = ArtistThemes.Cached(key) ?? PendingArtistTheme;
+        var background = ArtistThemes.Panel(initial);
+        var hoverBackground = ArtistThemes.Panel(initial);
+        var pressedBackground = ArtistThemes.Panel(initial);
+        var ink = new SolidColorBrush(ArtistThemes.Color(initial.Deep));
         void Paint(ArtistThemeColors theme)
         {
-            background.GradientStops[0].Color = ArtistThemes.Color(theme.Base);
-            background.GradientStops[1].Color = ArtistThemes.Color(theme.Deep);
-            ink.Color = ArtistThemes.Color(theme.Deep);
+            var baseColor = ArtistThemes.Color(theme.Base);
+            var deepColor = ArtistThemes.Color(theme.Deep);
+            var white = ArtistThemes.Color("#FFFFFF");
+            background.GradientStops[0].Color = baseColor;
+            background.GradientStops[1].Color = deepColor;
+            hoverBackground.GradientStops[0].Color = ArtistThemes.Mix(baseColor, white, .06);
+            hoverBackground.GradientStops[1].Color = ArtistThemes.Mix(deepColor, white, .06);
+            pressedBackground.GradientStops[0].Color = ArtistThemes.Mix(baseColor, white, .12);
+            pressedBackground.GradientStops[1].Color = ArtistThemes.Mix(deepColor, white, .12);
+            ink.Color = deepColor;
         }
+        Paint(initial);
         var host = new Grid { MinHeight = 236 };
         bool released = false; Ui.OnRelease(host, () => released = true);
         _ = Theme();
@@ -52,10 +63,15 @@ public sealed partial class MainWindow
         card.Content = content; card.Padding = new(22, 22, 22, 20); card.CornerRadius = new(12); card.BorderThickness = new(0);
         card.HorizontalAlignment = HorizontalAlignment.Stretch; card.VerticalAlignment = VerticalAlignment.Stretch; card.HorizontalContentAlignment = HorizontalAlignment.Stretch; card.VerticalContentAlignment = VerticalAlignment.Top;
         card.Background = background;
-        foreach (var state in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) card.Resources[state] = background;
+        card.Resources["ButtonBackgroundPointerOver"] = hoverBackground;
+        card.Resources["ButtonBackgroundPressed"] = pressedBackground;
         foreach (var state in new[] { "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) card.Resources[state] = Ui.Brush("#FFFFFF");
         ArtistFocus(card);
+        MotionUi.AttachTactile(card, TactileKind.Card);
         host.Children.Add(card);
+        var specularOverlay = new Border { IsHitTestVisible = false };
+        host.Children.Add(specularOverlay);
+        MotionSpecular.Attach(card, specularOverlay, cornerRadius: 12f, radius: 220f, peakAlpha: 0x2E);
 
         Func<Task> playFeatured = song != null ? () => model.PlayAsync(song, model.Songs.ToArray(), new("song"))
             : artist != null ? () => model.PlayFeaturedArtistAsync(artist.Id) : () => model.PlayFeaturedAlbumAsync(album!.Id);
@@ -69,10 +85,14 @@ public sealed partial class MainWindow
         play.HorizontalAlignment = HorizontalAlignment.Right; play.VerticalAlignment = VerticalAlignment.Bottom; play.Margin = new(0, 0, 20, 20);
         // Revealed on hover or keyboard focus; always shown without a mouse, and without animations it simply appears.
         bool revealOnHover = new global::Windows.Devices.Input.MouseCapabilities().MousePresent != 0 && new global::Windows.Devices.Input.TouchCapabilities().TouchPresent == 0;
-        if (model.Settings.Effects && WindowsIntegration.AnimationsEnabled) play.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(160) };
         bool hovered = false, focused = false;
-        void Reveal() { bool visible = !revealOnHover || hovered || focused; play.Opacity = visible ? 1 : 0; play.IsHitTestVisible = visible; }
-        Reveal();
+        void Reveal(bool instant = false)
+        {
+            bool visible = !revealOnHover || hovered || focused;
+            play.IsHitTestVisible = visible;
+            MotionUi.SetOpacity(play, visible ? 1f : 0f, durationMs: instant ? 0 : 160, requireRich: false);
+        }
+        Reveal(instant: true);
         PointerEventHandler entered = (_, _) => { hovered = true; Reveal(); }, exited = (_, _) => { hovered = false; Reveal(); };
         RoutedEventHandler gotFocus = (_, _) => { focused = true; Reveal(); }, lostFocus = (_, _) => { focused = false; Reveal(); };
         host.PointerEntered += entered; host.PointerExited += exited; host.GotFocus += gotFocus; host.LostFocus += lostFocus;

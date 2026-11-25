@@ -83,6 +83,14 @@
   background: var(--danger);
   color: var(--on-accent);
 }
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .button.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 88%, #ffffff);
+  }
+}
+:root[data-theme="classic"][data-mode="light"] .button.danger:active:not(:disabled) {
+  transform: scale(.97);
+}
 
 :root[data-theme="classic"][data-mode="light"] .brand,
 :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .mobile-brand {
@@ -300,7 +308,7 @@
   opacity: 1;
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field:focus-within {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-color: var(--accent);
@@ -391,19 +399,19 @@
   background: var(--cl-active-tint);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row::before {
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-track {
   background: var(--cl-rail-track);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row::after {
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-fill {
   background: color-mix(in srgb, var(--text) 82%, transparent);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled))::after {
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled)) .seek-fill {
   background: var(--accent);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row:has(input:focus-visible)::before {
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row:has(input:focus-visible) .seek-track {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -414,8 +422,8 @@
   outline-offset: 2px;
 }
 
-/* Volume popover (<=960px desktop) */
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .volume-popover {
+/* Volume popover (<=960px desktop, teleported to body) */
+:root[data-theme="classic"][data-mode="light"] .volume-popover.volume-popover-floating {
   background: var(--glass);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
@@ -423,20 +431,20 @@
   backdrop-filter: blur(28px) saturate(1.3);
 }
 
-/* Range sliders inside .app-shell (never touch teleported .immersive) */
-:root[data-theme="classic"][data-mode="light"] .app-shell input[type="range"]::-webkit-slider-runnable-track {
+/* Range sliders inside .app-shell and teleported volume popover (never touch teleported .immersive) */
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-runnable-track {
   background: var(--cl-rail-track);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell input[type="range"]::-webkit-slider-thumb {
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-thumb {
   background: var(--text);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell input[type="range"]::-moz-range-track {
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-track {
   background: var(--cl-rail-track);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell input[type="range"]::-moz-range-thumb {
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-thumb {
   background: var(--text);
 }
 
@@ -499,7 +507,15 @@
   }
 
   :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+    --detail-bar-bg: var(--cl-topbar-bg);
     background: var(--cl-topbar-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(1.25);
+    backdrop-filter: blur(18px) saturate(1.25);
+  }
+  @supports (animation-timeline: scroll()) {
+    :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+      background: transparent;
+    }
   }
 
   :root[data-theme="classic"][data-mode="light"] .album-page .detail-back,
@@ -512,7 +528,9 @@
   }
 
   :root[data-theme="classic"][data-mode="light"] .search-categories {
-    background: transparent;
+    background: var(--cl-topbar-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(1.25);
+    backdrop-filter: blur(18px) saturate(1.25);
   }
 }
 
@@ -527,11 +545,17 @@
 :root[data-theme="classic"][data-mode="light"] .lyrics-panel.glass,
 :root[data-theme="classic"][data-mode="light"]:not(.transparency-off) .lyrics-panel.glass {
   color: var(--text);
-  background: var(--glass-solid);
+  background: color-mix(in srgb, var(--player-glass) 64%, transparent);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, var(--surface) 75%, transparent);
+  -webkit-backdrop-filter: blur(36px) saturate(1.8);
+  backdrop-filter: blur(36px) saturate(1.8);
+}
+
+:root[data-theme="classic"][data-mode="light"].page-chrome:not(.transparency-off) :is(.queue-panel, .lyrics-panel).glass {
+  background: color-mix(in srgb, var(--player-glass) 74%, transparent);
+  -webkit-backdrop-filter: blur(36px) saturate(1.6);
+  backdrop-filter: blur(36px) saturate(1.6);
 }
 
 :root[data-theme="classic"][data-mode="light"] .queue-panel > header,
@@ -761,9 +785,50 @@
   }
 }
 
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:not(.chosen),
+:root[data-theme="classic"][data-mode="light"] .app-dialog .button.subtle,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .button.subtle,
+:root[data-theme="classic"][data-mode="light"] .startup-screen .button.subtle {
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:not(.chosen):hover:not(:disabled),
+  :root[data-theme="classic"][data-mode="light"] .app-dialog .button.subtle:hover:not(:disabled),
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel .button.subtle:hover:not(:disabled),
+  :root[data-theme="classic"][data-mode="light"] .startup-screen .button.subtle:hover:not(:disabled) {
+    background: var(--frame-surface);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:not(.chosen):active:not(:disabled),
+:root[data-theme="classic"][data-mode="light"] .app-dialog .button.subtle:active:not(:disabled),
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .button.subtle:active:not(:disabled),
+:root[data-theme="classic"][data-mode="light"] .startup-screen .button.subtle:active:not(:disabled) {
+  background: var(--drag-surface);
+}
+
+:root[data-theme="classic"][data-mode="light"] .collection-toolbar .collection-download-filter.chosen {
+  color: var(--accent);
+  background: var(--cl-active-tint);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 :root[data-theme="classic"][data-mode="light"] .filter-chips button.chosen {
   color: var(--on-chip-selected);
   background: var(--chip-selected);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .filter-chips button:hover:not(:disabled):not(.chosen) {
+    background: var(--cl-hover);
+    color: var(--text-strong);
+  }
+  :root[data-theme="classic"][data-mode="light"] .filter-chips button.chosen:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--chip-selected) 88%, var(--overlay));
+  }
 }
 
 :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field {
@@ -781,7 +846,7 @@
   opacity: 1;
 }
 
-:root[data-theme="classic"][data-mode="light"] .search-field:focus-within {
+:root[data-theme="classic"][data-mode="light"] .search-field:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -887,7 +952,9 @@
 }
 
 :root[data-theme="classic"][data-mode="light"] .search-categories {
-  background: transparent;
+  background: var(--cl-topbar-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
 }
 
 /* ==========================================================================
@@ -906,7 +973,9 @@
 
 :root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) .topbar,
 :root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome) .topbar,
-:root[data-theme="classic"][data-mode="light"].transparency-off .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+:root[data-theme="classic"][data-mode="light"].transparency-off .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+:root[data-theme="classic"][data-mode="light"].transparency-off .search-categories {
+  --detail-bar-bg: var(--bg);
   background: var(--bg);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -925,7 +994,7 @@
 :root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav,
 :root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
 :root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
-:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell > .player-bar .volume-popover,
+:root[data-theme="classic"][data-mode="light"].transparency-off .volume-popover.volume-popover-floating,
 :root[data-theme="classic"][data-mode="light"].transparency-off .queue-panel,
 :root[data-theme="classic"][data-mode="light"].transparency-off .queue-panel.glass,
 :root[data-theme="classic"][data-mode="light"].transparency-off .lyrics-panel,
@@ -948,7 +1017,9 @@
 
   :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar,
   :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar,
-  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+  :root[data-theme="classic"][data-mode="light"] .search-categories {
+    --detail-bar-bg: var(--bg);
     background: var(--bg);
   }
 
@@ -962,7 +1033,11 @@
   :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav,
   :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
   :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .volume-popover,
+  :root[data-theme="classic"][data-mode="light"] .volume-popover.volume-popover-floating,
+  :root[data-theme="classic"][data-mode="light"] .queue-panel,
+  :root[data-theme="classic"][data-mode="light"] .queue-panel.glass,
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel,
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel.glass,
   :root[data-theme="classic"][data-mode="light"] .app-dialog,
   :root[data-theme="classic"][data-mode="light"] .app-dialog.release-notes-dialog {
     background: var(--glass-solid);
@@ -1051,4 +1126,16 @@
   background: color-mix(in srgb, #ffffff 10%, transparent);
   border: 1px solid color-mix(in srgb, #ffffff 18%, transparent);
   color: #f4f4f5;
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.artist-page, .library-artist-page) .button.subtle {
+  color: #ffffff;
+  background: color-mix(in srgb, #ffffff 12%, transparent);
+  border: 1px solid color-mix(in srgb, #ffffff 22%, transparent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] :is(.artist-page, .library-artist-page) .button.subtle:hover:not(:disabled) {
+    background: color-mix(in srgb, #ffffff 18%, transparent);
+  }
 }

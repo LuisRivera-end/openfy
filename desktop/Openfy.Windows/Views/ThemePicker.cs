@@ -21,13 +21,13 @@ public sealed partial class MainWindow
         var mode = new RadioButtons { MaxColumns = 3, ItemsSource = themeModeLabels, SelectedIndex = Array.IndexOf(ThemeModes, model.Settings.ThemeMode) };
         AutomationProperties.SetName(mode, I18n.T("settings.personalization.modeTitle"));
         var modeNote = Ui.Muted("", 12);
-        var restart = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Informational, Title = "No se pudo aplicar el tema", Margin = new(0, 12, 0, 0) };
+        var restart = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Informational, Title = I18n.T("desktop.personalization.applyErrorTitle"), Margin = new(0, 12, 0, 0) };
         Button? restartButton = null;
-        restartButton = Ui.Button("Reiniciar ahora", async () => {
+        restartButton = Ui.Button(I18n.T("desktop.personalization.restartNow"), async () => {
             restartButton!.IsEnabled = false;
             if (await ((App)Application.Current).RestartAsync()) return;
             restartButton.IsEnabled = true; restart.Severity = InfoBarSeverity.Error;
-            restart.Message = "No se pudo reiniciar. Cierra Openfy desde la bandeja y vuelve a abrirlo.";
+            restart.Message = I18n.T("desktop.personalization.restartFailed");
         });
         restart.ActionButton = restartButton;
         bool updating = false, switching = false;
@@ -88,9 +88,23 @@ public sealed partial class MainWindow
         };
         mode.SelectionChanged += modeChanged; Ui.OnRelease(mode, () => mode.SelectionChanged -= modeChanged);
         var modeBlock = new StackPanel { Spacing = 6 }; modeBlock.Children.Add(mode); modeBlock.Children.Add(modeNote);
-        section.Children.Add(SettingRow("Modo", "Claro, oscuro o el mismo que Windows. Disponible en los temas con aspecto claro y oscuro.", modeBlock));
+        section.Children.Add(SettingRow(I18n.T("settings.personalization.modeTitle"), I18n.T("desktop.personalization.modeDescription"), modeBlock));
         section.Children.Add(restart);
         Refresh();
+    }
+
+    private static string ThemeName(string id)
+    {
+        string key = $"settings.personalization.themes.{id}.name";
+        string text = I18n.T(key);
+        return text == key ? Themes.Name(id) : text;
+    }
+
+    private static string ThemePhilosophy(string id)
+    {
+        string key = $"settings.personalization.themes.{id}.philosophy";
+        string text = I18n.T(key);
+        return text == key ? Themes.Philosophy(id) : text;
     }
 
     private Button ThemeCard(string id, Action choose)
@@ -113,41 +127,62 @@ public sealed partial class MainWindow
         player.Child = new Border { Width = 34, Height = 3, CornerRadius = new(2), Background = Ui.Brush(palette.Accent), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         Grid.SetRow(player, 1); body.Children.Add(player);
         preview.Children.Add(body);
+        var specularOverlay = new Border { IsHitTestVisible = false };
+        Grid.SetColumnSpan(specularOverlay, 2);
+        preview.Children.Add(specularOverlay);
 
-        var name = Ui.Text(Themes.Name(id), 14, true);
+        string displayName = ThemeName(id);
+        string displayPhilosophy = ThemePhilosophy(id);
+        var name = Ui.Text(displayName, 14, true);
         var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right };
         Ui.Tint((FrameworkElement)check.Child, Ui.Brush(Ui.P.OnAccent));
         var heading = new Grid(); heading.Children.Add(name); heading.Children.Add(check);
         var text = new StackPanel { Spacing = 4 }; text.Children.Add(heading);
-        var philosophy = Ui.Row(Ui.Muted(Themes.Philosophy(id), 12));
-        if (Themes.Modes(id).Count == 1) philosophy.Children.Add(new Border { CornerRadius = new(10), Padding = new(8, 2, 8, 2), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)), Child = Ui.Muted("Solo oscuro", 11) });
+        var philosophy = Ui.Row(Ui.Muted(displayPhilosophy, 12));
+        if (Themes.Modes(id).Count == 1) philosophy.Children.Add(new Border { CornerRadius = new(10), Padding = new(8, 2, 8, 2), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)), Child = Ui.Muted(I18n.T("settings.personalization.darkOnlyBadge"), 11) });
         text.Children.Add(philosophy);
         var content = new StackPanel { Spacing = 12 }; content.Children.Add(preview); content.Children.Add(text);
         var card = new Button { Tag = id, Content = content, Padding = new(10), CornerRadius = new(14), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = Ui.Brush(Ui.P.Surface), BorderThickness = new(2) };
-        AutomationProperties.SetName(card, $"Tema {Themes.Name(id)}, {Themes.Philosophy(id)}");
+        StateBrushes.Register(card, "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed", "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+            .Set(ArtistThemes.Color(Ui.P.SurfaceAlt), "ButtonBackgroundPointerOver")
+            .Set(ArtistThemes.Color(Ui.P.Raised), "ButtonBackgroundPressed");
+        AutomationProperties.SetName(card, I18n.T("settings.personalization.themeCardAria", ("name", displayName), ("philosophy", displayPhilosophy)));
         RoutedEventHandler clicked = (_, _) => choose();
         card.Click += clicked; Ui.OnRelease(card, () => card.Click -= clicked);
+        MotionUi.AttachTactile(card, TactileKind.Card);
+        MotionSpecular.Attach(card, specularOverlay, cornerRadius: 10f, radius: 150f, peakAlpha: 0x38);
         return card;
     }
 
     private static void PaintThemeCard(Button card, bool selected)
     {
-        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12));
+        var border = ArtistThemes.Color(selected ? Ui.P.Accent : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12));
+        card.BorderBrush = new SolidColorBrush(border);
+        StateBrushes.Of(card)?
+            .Set(selected ? border : ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x24)), "ButtonBorderBrushPointerOver")
+            .Set(selected ? border : ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x30)), "ButtonBorderBrushPressed");
         if (card.Content is StackPanel { Children: [_, StackPanel { Children: [Grid heading, ..] }] } && heading.Children.OfType<Border>().FirstOrDefault() is { } check)
             check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetItemStatus(card, selected ? "Seleccionado" : "");
+        AutomationProperties.SetItemStatus(card, selected ? I18n.T("settings.personalization.selectedState") : "");
         // Narrator does not reliably read ItemStatus on a button, so the name carries the state too.
-        if (card.Tag is string id) AutomationProperties.SetName(card, $"Tema {Themes.Name(id)}, {Themes.Philosophy(id)}{(selected ? ", seleccionado" : "")}");
+        if (card.Tag is string id)
+        {
+            string displayName = ThemeName(id);
+            string displayPhilosophy = ThemePhilosophy(id);
+            AutomationProperties.SetName(card, I18n.T(selected ? "settings.personalization.themeCardSelectedAria" : "settings.personalization.themeCardAria", ("name", displayName), ("philosophy", displayPhilosophy)));
+        }
     }
 
     private static FrameworkElement ComingSoonCard()
     {
         var placeholder = new Border { Height = 92, CornerRadius = new(10), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A)), BorderThickness = new(1), Child = Ui.Icon("clock", 20) };
         ((FrameworkElement)placeholder.Child).HorizontalAlignment = HorizontalAlignment.Center; ((FrameworkElement)placeholder.Child).VerticalAlignment = VerticalAlignment.Center;
-        var text = new StackPanel { Spacing = 4 }; text.Children.Add(Ui.Muted("Próximamente", 14)); text.Children.Add(Ui.Muted("Nuevo tema en preparación", 12));
+        string soon = I18n.T("settings.personalization.comingSoon");
+        string soonDesc = I18n.T("settings.personalization.comingSoonPhilosophy");
+        var text = new StackPanel { Spacing = 4 }; text.Children.Add(Ui.Muted(soon, 14)); text.Children.Add(Ui.Muted(soonDesc, 12));
         var content = new StackPanel { Spacing = 12, Opacity = .6 }; content.Children.Add(placeholder); content.Children.Add(text);
         var card = new Border { Padding = new(10), CornerRadius = new(14), Background = Ui.Brush(Ui.P.Surface), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(2), Child = content };
-        AutomationProperties.SetName(card, "Próximamente, nuevo tema en preparación");
+        AutomationProperties.SetName(card, $"{soon}, {soonDesc}");
         return card;
     }
 }

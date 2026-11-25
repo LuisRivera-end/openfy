@@ -1,5 +1,7 @@
 # Recientes por contexto — resultados
 
+> **Categoría:** Resultados de plan · Sistema general (Telemetría) | **Plataformas:** Backend, Windows, Web/PWA | **Estado:** Registro fechado (2026-11-15)
+
 Implementado el 2026-11-15 en servidor, PWA y Windows. Se conservan las reglas del diseño: origen por entrada de cola, escucha efectiva mayor que cero, una tarjeta por origen y exclusión del historial antiguo sin contexto, conservando todas sus estadísticas.
 
 ## Cambios incluidos

@@ -9,6 +9,14 @@ public static class WindowsIntegration
 {
     private static readonly global::Windows.UI.ViewManagement.UISettings accessibility = new();
     public static bool AnimationsEnabled => accessibility.AnimationsEnabled;
+    public static double TextScaleFactor => accessibility.TextScaleFactor;
+    public static event Action? AnimationsEnabledChanged;
+    public static event Action? TextScaleFactorChanged;
+    static WindowsIntegration()
+    {
+        accessibility.AnimationsEnabledChanged += (_, _) => AnimationsEnabledChanged?.Invoke();
+        accessibility.TextScaleFactorChanged += (_, _) => TextScaleFactorChanged?.Invoke();
+    }
     public static bool PointerButtonsDown => GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0 || GetAsyncKeyState(4) < 0 || GetAsyncKeyState(5) < 0 || GetAsyncKeyState(6) < 0;
     private static readonly Dictionary<nint, nint> lastDisplays = [];
     private static readonly Dictionary<string, double> displayRates = [];

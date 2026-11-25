@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,7 +17,8 @@ public sealed partial class PlayerWindow
     private Rect? presentationColumnBounds;
     private double pictureScale = 1;
     private double lyricsAnchorOffset;
-    private bool presentationQueued;
+    private bool presentationQueued, presentationPlaced;
+    private long presentationAnimatingUntil;
     private bool lyricsAlignOnViewChanged, lyricsCorrectionQueued;
 
     private void InitializePresentation()
@@ -69,11 +71,21 @@ public sealed partial class PlayerWindow
         double y = column && pictureIdle ? Math.Max(head.Bottom + 24, Math.Min(art.Y, (head.Bottom + 24 + height - 24 - group) / 2)) : art.Y;
         double infoY = column ? y + side + 22 * scale : copy.Y;
         bool motion = animate && PictureMotion;
+        if (motion) presentationAnimatingUntil = Stopwatch.GetTimestamp() + duration * Stopwatch.Frequency / 1000;
+        else if (!PictureMotion) presentationAnimatingUntil = 0;
+        bool keepInFlight = PictureMotion && presentationPlaced && Stopwatch.GetTimestamp() < presentationAnimatingUntil;
         void Move(Grid view, double left, double top, double w, double h, bool animated = true) {
             view.Width = Math.Max(1, w); view.Height = Math.Max(1, h);
-            bool eased = motion && animated;
-            view.ScaleTransition = eased ? new Vector3Transition { Duration = TimeSpan.FromMilliseconds(duration) } : null;
-            view.TranslationTransition = eased ? new Vector3Transition { Duration = TimeSpan.FromMilliseconds(duration) } : null;
+            if (!PictureMotion || !presentationPlaced || !animated) {
+                view.ScaleTransition = null;
+                view.TranslationTransition = null;
+            } else if (motion) {
+                view.ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(duration) };
+                view.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(duration) };
+            } else if (!keepInFlight) {
+                view.ScaleTransition = null;
+                view.TranslationTransition = null;
+            }
             view.Scale = new((float)scale, (float)scale, 1); view.Translation = new((float)left, (float)top, 0);
         }
         Move(pictureArtView, x, y, art.Width, art.Height);
@@ -101,11 +113,13 @@ public sealed partial class PlayerWindow
         // directly; its own fade (ShowLyricsPane) reveals it once the song has moved aside.
         if (!cover) {
             double viewport = lyricHeight / scale;
+            double viewportWidth = lyricWidth / scale;
+            double rightPadding = Math.Max(28, Math.Ceiling(viewportWidth * 0.04) + 12);
             // Keep the verse level with the centre of the cover when there is room below it.
             lyricsAnchorOffset = split ? Math.Min(y + side / 2 - top, lyricHeight / 2) / scale : viewport / 2;
-            lyricsPanel.Padding = new Thickness(4, lyricsAnchorOffset, 4, viewport - lyricsAnchorOffset);
-            lyricsHost.Width = lyricWidth / scale; lyricsHost.Height = viewport;
-            Move(pictureLyricsView, left, top, lyricWidth / scale, lyricHeight / scale, duration == Immersive.CompactMilliseconds);
+            lyricsPanel.Padding = new Thickness(6, lyricsAnchorOffset, rightPadding, viewport - lyricsAnchorOffset);
+            lyricsHost.Width = viewportWidth; lyricsHost.Height = viewport;
+            Move(pictureLyricsView, left, top, viewportWidth, viewport, duration == Immersive.CompactMilliseconds);
             presentationLyricsBounds = new(left, top, lyricWidth, lyricHeight);
             FollowFullscreenLyrics(snap: true);
             UpdateLyricsDepth();
@@ -115,6 +129,7 @@ public sealed partial class PlayerWindow
             miniProgress.Width = infoWidth;
             if (pictureMiniView != null) Move(pictureMiniView, infoX, infoY + copy.Height * scale + 12 * scale, infoWidth, 28);
         }
+        presentationPlaced = true;
     }
 
     private void FollowFullscreenLyrics(bool snap = false, bool settle = true)
@@ -153,6 +168,7 @@ public sealed partial class PlayerWindow
             QueueLyricsCorrection();
         }
     }
+
     /// <summary>Lines fade out at both edges of the viewport over the same band (web: .has-depth mask).</summary>
     private void UpdateLyricsDepth()
     {

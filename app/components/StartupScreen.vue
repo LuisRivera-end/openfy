@@ -26,11 +26,8 @@ defineEmits<{ retry: []; revealed: [] }>()
 .startup-leave-active { transition: opacity 240ms ease-out; }
 .startup-leave-to { opacity: 0; }
 .startup-pending { opacity: 0; }
-.startup-revealing { animation: openfy-startup-reveal 240ms ease-out; }
 @keyframes openfy-startup-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
-@keyframes openfy-startup-reveal { from { opacity: 0; } to { opacity: 1; } }
 .reduce-motion .startup-logo { animation: none; }
-.reduce-motion .startup-revealing { animation: none; }
 .reduce-motion .startup-leave-active { transition: none; }
-@media (prefers-reduced-motion: reduce) { .startup-logo, .startup-revealing { animation: none; } .startup-leave-active { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .startup-logo { animation: none; } .startup-leave-active { transition: none; } }
 </style>

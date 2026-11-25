@@ -90,19 +90,22 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .music-search { container-type: inline-size; }
-.search-categories { position: sticky; top: var(--search-header-height, 80px); z-index: 25; padding-block: 12px; margin: -12px 0 24px; background: var(--surface); overflow-x: auto; }
+.search-categories { position: sticky; top: var(--search-header-height, 80px); z-index: 25; padding-block: 12px; margin: -12px 0 24px; background: var(--surface); overflow-x: auto; scrollbar-width: none; }
+.search-categories::-webkit-scrollbar { display: none; }
 .search-categories button { flex: 0 0 auto; }
 .search-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-bottom: 32px; }
 @container (min-width: 800px) { .search-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
 .search-preview { margin-block: 32px; }
 .search-see-all { color: var(--muted); min-height: 44px; padding-inline: 8px; font-size: 13px; }
 .search-see-all:hover { color: var(--text); text-decoration: underline; }
-.search-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 165px; overflow-x: auto; padding-block: 4px 12px; gap: 20px; }
+.search-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 165px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding-block: 4px 12px; gap: 20px; }
+.search-rail::-webkit-scrollbar { display: none; }
+.search-rail :deep(> *) { scroll-snap-align: start; }
 .search-more { min-height: 1px; padding-block: 12px; }
 :deep(.search-status p) { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 :deep(.search-status button) { margin-top: 12px; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
-  .search-categories { margin-bottom: 16px; gap: 6px; }
+  .search-categories { margin: -12px calc(-1 * (var(--gutter, 20px) + var(--safe-right))) 16px calc(-1 * (var(--gutter, 20px) + var(--safe-left))); padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right)); gap: 6px; background: color-mix(in srgb, var(--surface) 86%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
   .search-categories button { flex: 0 0 auto; padding-inline: 14px; }
   .search-rail { grid-auto-columns: 145px; gap: 12px; }
 }

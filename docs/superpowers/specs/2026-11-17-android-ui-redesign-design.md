@@ -1,5 +1,7 @@
 # Rediseño visual de Openfy Android, orquestado con GPT (Codex)
 
+> **Categoría:** Spec de diseño · Plataforma (Android) | **Plataformas:** Android | **Estado:** Implementado
+
 ## Contexto
 
 La app Android nativa (`android/`, Kotlin + Jetpack Compose) funciona, pero se ve básica. El inicio abre con «Tu música, contigo / Inicio», luego «0 minutos escuchados / 0 reproducciones» con chips de período, y después filas de tarjetas de 144 dp. El usuario quiere que el inicio se sienta como Spotify, Apple Music o el inicio de Windows; las métricas de minutos no le gustan. También quiere mejorar el resto de la interfaz, aprovechar las portadas animadas e investigar la pantalla de bloqueo animada. Claude orquesta los agentes GPT 6.2 (Codex CLI) e itera con ellos.
@@ -23,14 +25,14 @@ Del usuario:
 3. **Respaldo:** commit base del estado actual en `main`, sin push.
 
 Mías, corregibles:
-- Las métricas pasan a «Más reproducidas», igual que en web/Windows (`docs/home-design.md`).
+- Las métricas pasan a «Más reproducidas», igual que en web/Windows (`docs/general/home-design.md`).
 - Los commits de punto de control se hacen al final de cada ronda, en local y sin push. Aprobar este plan los autoriza.
 - No se sube la versión ni se publica en GitHub sin preguntar. Al final se entrega el APK local.
 - La cuadrícula de acceso rápido es solo para Android. Llevarla a web/Windows queda como seguimiento.
 
 ## Dirección visual
 
-La identidad de Openfy se mantiene: base oscura, verde y las portadas como fuente de color. La referencia visual es `app/assets/main.css` (`docs/native-design-parity.md`).
+La identidad de Openfy se mantiene: base oscura, verde y las portadas como fuente de color. La referencia visual es `app/assets/main.css` (`docs/platforms/windows/native-design-parity.md`).
 
 **Tokens** (nuevo `ui/Theme.kt`):
 - **Color:** fondo `#09090B`, superficies del inicio `#202024`, separadores `#303034`, texto `#F4F4F5`, secundarios `#A1A1AA`, verde `#1ED760`. El tinte de tarjeta es `palette[0]` mezclado al 32 % con `#09090B`, la misma fórmula que `HomeSongCard.vue`, con contraste AA para texto blanco.
@@ -92,9 +94,9 @@ Tus favoritas y playlists [□][□][□]→
 ### 0. Preparación (Claude)
 1. Commit base: todo lo no ignorado, después de revisar que no entren secretos (`artifacts/` pesa 0,2 MB; `.env`, `local.properties` y las claves ya están ignorados).
 2. Guardar este diseño en `docs/superpowers/specs/2026-11-17-android-ui-redesign-design.md`.
-3. Emulador `Pixel_7_Pro` o `Medium_Phone_API_37` con DNS explícito (lo exige `docs/android-validation.md`), más `Openfy_API29` para el mínimo. Se usa el paquete debug `app.openfy.android.debug`, con datos aislados.
+3. Emulador `Pixel_7_Pro` o `Medium_Phone_API_37` con DNS explícito (lo exige `docs/platforms/android/android-validation.md`), más `Openfy_API29` para el mínimo. Se usa el paquete debug `app.openfy.android.debug`, con datos aislados.
 4. **Datos reales, no fixtures** (pedido del usuario). El emulador trabaja con el contenido real del usuario:
-   - **Copia de la biblioteca real.** Se hace una copia consistente con la API de backup de SQLite, en solo lectura sobre el origen, en `%TEMP%\Openfy\design-qa\data`. La biblioteca personal nunca se escribe ni se abre en modo escritura; esto sigue la regla de `docs/home-design.md` («copia consistente de la biblioteca»).
+   - **Copia de la biblioteca real.** Se hace una copia consistente con la API de backup de SQLite, en solo lectura sobre el origen, en `%TEMP%\Openfy\design-qa\data`. La biblioteca personal nunca se escribe ni se abre en modo escritura; esto sigue la regla de `docs/general/home-design.md` («copia consistente de la biblioteca»).
    - **Host de diseño.** Nuevo `scripts/android-design-host.ts`, derivado de `android-sync-host.ts` pero **sin sembrar canciones**:
      - Abre solo esa copia y se niega a arrancar si el directorio es `%LOCALAPPDATA%\Openfy\data`.
      - Escucha en loopback y emite el código de vinculación.
@@ -109,7 +111,7 @@ Tus favoritas y playlists [□][□][□]→
 6. Capturas de partida («ronda 0») con la biblioteca real.
 
 ### 1. Crítica inicial
-El crítico GPT recibe las capturas de la ronda 0 junto con `docs/design.md`, `home-design.md`, `mobile-ux.md`, `native-design-parity.md` y la sección «Teléfono» de `main.css`. Claude añade su propia crítica y fusiona ambas en el spec: lista de cambios por pantalla con criterios.
+El crítico GPT recibe las capturas de la ronda 0 junto con `docs/general/design.md`, `docs/general/home-design.md`, `docs/platforms/web-pwa/mobile-ux.md`, `docs/platforms/windows/native-design-parity.md` y la sección «Teléfono» de `main.css`. Claude añade su propia crítica y fusiona ambas en el spec: lista de cambios por pantalla con criterios.
 
 ### 2. Base estructural (un trabajador, secuencial)
 - Dividir `OpenfyApp.kt` sin cambiar el comportamiento, en funciones `LazyListScope.homeItems(...)` y equivalentes:
@@ -182,7 +184,7 @@ En cada ronda:
 Se para cuando ninguna de las dos revisiones encuentra problemas de prioridad alta y las pruebas pasan. Las capturas de cada ronda se comparten con el usuario.
 
 ### 5. Investigación de la pantalla de bloqueo (Claude, durante la fase 3)
-Nuevo `docs/android-lock-screen.md`, en español. Cubre:
+Nuevo `docs/platforms/android/android-lock-screen.md`, en español. Cubre:
 - Android 11 quitó la portada del bloqueo; lo que queda es la tarjeta multimedia.
 - Fondo animado propio (`WallpaperService`):
   - En la mayoría de dispositivos aplica a inicio y bloqueo a la vez.
@@ -228,7 +230,7 @@ Nuevo `docs/android-lock-screen.md`, en español. Cubre:
 - **Seguimiento.** La entrada de web/Windows (subir ZIP al servidor) y la vía API van después. El historial de reproducción del export (`StreamingHistory_music_*.json`) podría alimentar las sugerencias, pero queda fuera.
 
 ### 7. Cierre
-- Actualizar en español `docs/android-native.md` (interfaz), `docs/home-design.md` (sección Android), `docs/motion-art.md` (cliente Android) y añadir el registro fechado en `docs/android-validation.md`.
+- Actualizar en español `docs/platforms/android/android-native.md` (interfaz), `docs/general/home-design.md` (sección Android), `docs/system/motion-art.md` (cliente Android) y añadir el registro fechado en `docs/platforms/android/android-validation.md`.
 - `scripts/package-android.ps1`: pruebas, lint, compilación, firma y APK en `output/android/`.
 - Sin subida de versión ni publicación en GitHub salvo que el usuario lo pida. Si se publica, hace falta la entrada en `shared/release-notes.json`.
 

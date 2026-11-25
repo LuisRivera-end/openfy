@@ -75,6 +75,8 @@ public sealed class DesktopSettings
     public bool CompactLyrics { get; set; } = true;
     /// <summary>Fullscreen replaces the cover with the album's looping video when it has one.</summary>
     public bool MotionArt { get; set; } = true;
+    /// <summary>Screen transitions, control motion, and micro-interactions (respects OS animations setting).</summary>
+    public bool MotionUi { get; set; } = true;
     private string transparency = "default";
     [JsonConverter(typeof(TransparencyValueConverter))]
     public string Transparency

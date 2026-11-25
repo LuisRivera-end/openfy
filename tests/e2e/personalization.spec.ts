@@ -207,3 +207,66 @@ test('a session without theme fields keeps the theme; one with them applies it',
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
   await expect.poll(() => bodyBackground(page)).toBe(paints(info).light)
 })
+
+test('light modes keep translucent glass panels and readable collection buttons', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'Desktop side panel transparency check')
+  const sampleLibrary = {
+    tracks: [{ id: 'fav-1', title: 'Prueba Luz', artist: 'Openfy', album: 'Pruebas', genre: 'Pop', duration: 120, artwork: null, favorite: true, addedAt: 1, conversion: 'ready', conversionProgress: 100 }],
+    playlists: [],
+    youtubeSongs: [],
+  }
+  await page.route('**/api/library', route => route.fulfill({ json: sampleLibrary }))
+
+  for (const variant of [
+    { name: 'classic', card: classic, ink: 'rgb(24, 24, 27)' },
+    { name: 'lilac-glass', card: lila, ink: 'rgb(28, 22, 40)' },
+  ]) {
+    await openSettings(page)
+    await variant.card(page).click()
+    await mode(page, 'Claro').click()
+    const transparency = page.getByLabel('Efectos de transparencia')
+    await transparency.selectOption('on')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', variant.name)
+    await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+
+    const queueButton = page.getByRole('button', { name: 'Mostrar cola', exact: true })
+    await queueButton.click()
+    const queue = page.getByRole('complementary', { name: 'Cola de reproducción' })
+    await expect(queue).toBeVisible()
+
+    const glassStyle = await queue.evaluate(el => {
+      const style = getComputedStyle(el)
+      const match = style.backgroundColor.match(/\/\s*([\d.]+)\s*\)$/) || style.backgroundColor.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)/)
+      return {
+        bg: style.backgroundColor,
+        backdrop: style.backdropFilter || (style as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
+        alpha: match?.[1] === undefined ? 1 : Number(match[1]),
+      }
+    })
+    expect(glassStyle.backdrop).toContain('blur(')
+    expect(glassStyle.alpha).toBeLessThan(0.8)
+
+    await transparency.selectOption('off')
+    const solidStyle = await queue.evaluate(el => {
+      const style = getComputedStyle(el)
+      const match = style.backgroundColor.match(/\/\s*([\d.]+)\s*\)$/) || style.backgroundColor.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)/)
+      return {
+        bg: style.backgroundColor,
+        backdrop: style.backdropFilter,
+        alpha: match?.[1] === undefined ? 1 : Number(match[1]),
+      }
+    })
+    expect(solidStyle.backdrop).toBe('none')
+    expect(solidStyle.alpha).toBe(1)
+    await transparency.selectOption('on')
+    await queue.getByRole('button', { name: 'Cerrar cola' }).click()
+
+    await page.goto('/favorites')
+    const shuffle = page.getByRole('button', { name: 'Reproducir esta colección en aleatorio', exact: true })
+    const download = page.getByRole('button', { name: 'Descargar favoritas', exact: true })
+    await expect(shuffle).toBeEnabled()
+    await expect(download).toBeEnabled()
+    expect(await shuffle.evaluate(el => getComputedStyle(el).color)).toBe(variant.ink)
+    expect(await download.evaluate(el => getComputedStyle(el).color)).toBe(variant.ink)
+  }
+})

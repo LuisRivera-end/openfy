@@ -80,7 +80,7 @@
   color: #fff;
 }
 
-:root .artist-chrome .topbar .search-field:focus-within {
+:root .artist-chrome .topbar .search-field:has(input:focus-visible) {
   outline-color: #fff;
 }
 
@@ -106,6 +106,26 @@
     color-mix(in srgb, var(--artist-base) 44%, var(--artist-chrome-dark)),
     var(--artist-chrome-dark) 70%);
   border-color: #ffffff22;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root:not(.transparency-off) .app-shell.artist-chrome > :is(.player-bar, .mobile-nav).glass {
+    color: #fff;
+    background: linear-gradient(115deg,
+      color-mix(in srgb, color-mix(in srgb, var(--artist-base) 44%, var(--artist-chrome-dark)) 78%, transparent),
+      color-mix(in srgb, var(--artist-chrome-dark) 78%, transparent) 70%);
+    border-color: #ffffff22;
+    -webkit-backdrop-filter: blur(24px) saturate(1.7);
+    backdrop-filter: blur(24px) saturate(1.7);
+  }
+  :root.transparency-off .app-shell.artist-chrome > :is(.player-bar, .mobile-nav).glass {
+    color: #fff;
+    background: linear-gradient(115deg,
+      color-mix(in srgb, var(--artist-base) 44%, var(--artist-chrome-dark)),
+      var(--artist-chrome-dark) 70%);
+    border-color: #ffffff22;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 :root .artist-chrome .status-backdrop { background: var(--artist-chrome-dark); }
@@ -191,20 +211,34 @@
     0 8px 22px #0000004d;
   backdrop-filter: blur(18px) saturate(1.8) brightness(1.08);
   -webkit-backdrop-filter: blur(18px) saturate(1.8) brightness(1.08);
-  transition: transform .14s ease, background-color .18s, box-shadow .18s;
+  transition: transform .14s ease;
 }
-.artist-page .artist-glass-button > svg { display: block; filter: drop-shadow(0 1px 1px #0000004d); }
+.artist-page .artist-glass-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(160deg, #ffffff4d 0%, #ffffff17 42%, #ffffff0a 58%, #ffffff29 100%);
+  box-shadow: inset 0 1px 0 #ffffff80, inset 0 -1px 0 #ffffff26, inset 0 0 0 1px #ffffff47;
+  transition: opacity .18s ease;
+}
+.artist-page .artist-glass-button > svg { position: relative; z-index: 1; display: block; filter: drop-shadow(0 1px 1px #0000004d); }
 .artist-page .artist-glass-button:disabled { opacity: .45; }
 .artist-page .artist-glass-button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .artist-page .artist-glass-button:active:not(:disabled) { transform: scale(.94); }
 
 @media (hover: hover) {
-  .artist-page .artist-glass-button:hover:not(:disabled) {
-    box-shadow: inset 0 1px 0 #ffffff80, inset 0 -1px 0 #ffffff26, inset 0 0 0 1px #ffffff47, 0 10px 26px #00000059;
-    background:
-      linear-gradient(160deg, #ffffff4d 0%, #ffffff17 42%, #ffffff0a 58%, #ffffff29 100%),
-      color-mix(in srgb, var(--artist-deep, #101012) 28%, transparent);
+  .artist-page .artist-glass-button:hover:not(:disabled)::before {
+    opacity: 1;
   }
+}
+:root.reduce-motion .artist-page .artist-glass-button,
+:root.reduce-motion .artist-page .artist-glass-button::before { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .artist-page .artist-glass-button,
+  .artist-page .artist-glass-button::before { transition: none; }
 }
 :root.transparency-off .artist-page .artist-glass-button { background: var(--artist-glass, #252635); backdrop-filter: none; -webkit-backdrop-filter: none; }
 

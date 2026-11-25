@@ -2,6 +2,9 @@
 
 package app.openfy.android.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,10 +27,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -69,20 +74,22 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
         Modifier.padding(start = Gutter, end = Gutter, top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        tiles.chunked(2).forEach { pair ->
+        tiles.chunked(2).forEachIndexed { pairIndex, pair ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { tile ->
+                pair.forEachIndexed { colIndex, tile ->
+                    val tileIndex = pairIndex * 2 + colIndex
                     key(tile.homeKey) {
+                        val entranceMod = Modifier
+                            .weight(1f)
+                            .height(quickTileSize)
+                            .motionStaggeredEntrance(tileIndex, "home:quick")
+                            .motionPressScale(MotionPressTier.Row)
                         val tileSurface = if (lilac) {
-                            Modifier
-                                .weight(1f)
-                                .height(quickTileSize)
+                            entranceMod
                                 .openfyFocusRing(tileShape)
                                 .openfyGlass(tileShape, colors, GlassLevel.Surface)
                         } else {
-                            Modifier
-                                .weight(1f)
-                                .height(quickTileSize)
+                            entranceMod
                                 .then(if (material) Modifier.openfyFocusRing(tileShape) else Modifier)
                                 .clip(tileShape)
                                 .background(if (material) colors.surface else colors.raised)
@@ -164,9 +171,17 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
         Modifier.size(featureWidth, featureHeight)
             .then(if (material) Modifier.openfyFocusRing(cardShape) else Modifier).clip(cardShape)
     }
+    val motion = LocalMotionUiConfig.current
+    val view = LocalView.current
     Column(
         cardFrame
-            .combinedClickable(role = Role.Button, onClick = play, onLongClick = more, onLongClickLabel = "Opciones de canción")
+            .motionPressScale(MotionPressTier.Card)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = play,
+                onLongClick = { MotionHaptics.longPress(view, motion); more() },
+                onLongClickLabel = "Opciones de canción"
+            )
             .semantics { if (current) stateDescription = "Canción actual" },
     ) {
         Box(Modifier.size(featureWidth)) {
@@ -181,9 +196,16 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                 }
             }
         }
+        val reduced = LocalReducedMotion.current
+        val targetSurface = if (material) colors.surface else Color(CoverPalette.surface(dominant))
+        val animatedSurface = animateColorAsState(
+            targetSurface,
+            if (reduced || material) snap() else tween(280),
+            label = "suggestionCardSurface"
+        )
         Column(
             Modifier.fillMaxWidth().height(featureHeight - featureWidth)
-                .background(if (material) colors.surface else Color(CoverPalette.surface(dominant))).padding(12.dp),
+                .drawBehind { drawRect(animatedSurface.value) }.padding(12.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(song.title, color = if (material) colors.text else PlayerText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -218,16 +240,24 @@ internal fun HomeCollectionCard(
     more: (() -> Unit)? = null,
 ) {
     val colors = OpenfyTheme.colors
+    val motion = LocalMotionUiConfig.current
+    val view = LocalView.current
     val lilac = isLilacGlass(colors)
     val shape = if (artist) CircleShape else RoundedCornerShape(Radii.card)
     val interaction = if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
-        else Modifier.combinedClickable(role = Role.Button, onClick = open, onLongClick = more, onLongClickLabel = "Opciones de canción")
+        else Modifier.combinedClickable(
+            role = Role.Button,
+            onClick = open,
+            onLongClick = { MotionHaptics.longPress(view, motion); more() },
+            onLongClickLabel = "Opciones de canción"
+        )
     if (lilac) {
         val cardShape = RoundedCornerShape(Radii.feature)
         val innerCoverSize = collectionSize - 16.dp
         Column(
             Modifier
                 .width(collectionSize)
+                .motionPressScale(MotionPressTier.Card)
                 .openfyFocusRing(cardShape)
                 .openfyGlass(cardShape, colors, GlassLevel.Surface)
                 .then(interaction)
@@ -244,7 +274,7 @@ internal fun HomeCollectionCard(
         }
         return
     }
-    Column(Modifier.width(collectionSize).then(interaction)) {
+    Column(Modifier.width(collectionSize).motionPressScale(MotionPressTier.Card).then(interaction)) {
         val cover = Modifier.size(collectionSize).clip(shape)
         if (favorite) FavoritesCover(cover, collectionSize)
         else Cover(artwork, cover, collectionSize, background = colors.raised)

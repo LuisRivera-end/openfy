@@ -12,6 +12,7 @@ import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
 import app.openfy.android.ui.LilacMaterialDark
 import app.openfy.android.ui.LilacMaterialLight
+import app.openfy.android.ui.MotionUi
 import app.openfy.android.ui.PlayerAccent
 import app.openfy.android.ui.PlayerMuted
 import app.openfy.android.ui.PlayerSurface
@@ -113,6 +114,13 @@ class ThemesTest {
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "light", true))
         assertEquals(LilacGlassDark, resolveThemeColors("lilac-glass", "system", true))
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "system", false))
+    }
+
+    @Test
+    fun resolvedThemeExposesLiquidSurfaceCapability() {
+        assertTrue(resolveTheme("classic", "dark", true, dynamic = false, sdkInt = 31) { null }.liquid)
+        assertTrue(resolveTheme("lilac-glass", "light", false, dynamic = false, sdkInt = 31) { null }.liquid)
+        assertFalse(resolveTheme(ThemeLilacMaterial, "dark", true, dynamic = false, sdkInt = 31) { null }.liquid)
     }
 
     @Test
@@ -221,5 +229,10 @@ class ThemesTest {
         assertEquals(Color(0x9905030a), glassShadowColor(LilacGlassDark))
         assertEquals(FavoriteArtworkColor, lilacFavoritesBackdropTint(ClassicColors))
         assertEquals(LilacGlassLight.accent, lilacFavoritesBackdropTint(LilacGlassLight))
+    }
+
+    @Test
+    fun motionUiPreferenceKeyMatchesContract() {
+        assertEquals("motionUi", MotionUi.name)
     }
 }

@@ -1,10 +1,12 @@
 using System.ComponentModel;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
@@ -47,7 +49,11 @@ public sealed partial class PlayerWindow : Window
     private double? activeNext;
     private bool sweeping;
     private readonly Action notifyClosed;
+    private readonly Grid rootElement;
     private readonly ScrollViewer layer;
+    private int windowVisibilityGeneration;
+    private CompositionScopedBatch? windowVisibilityBatch;
+    private global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? windowVisibilityBatchCompleted;
     private bool released, destroying;
     // Closing only hides the window: skip lyric/artwork rebuilds while hidden and catch up in ShowView.
     private bool hidden, lyricsStale, artworkStale;
@@ -61,10 +67,10 @@ public sealed partial class PlayerWindow : Window
 
     public PlayerWindow(MainViewModel state, string role, WindowPlacement? placement, Action closed)
     {
-        model = state; kind = role; notifyClosed = closed; Title = role == "fullscreen" ? "Openfy · Pantalla completa" : role == "mini" ? "Openfy · Mini" : "Openfy · Widget";
+        model = state; MotionUi.Attach(model); kind = role; notifyClosed = closed; Title = role == "fullscreen" ? "Openfy · Pantalla completa" : role == "mini" ? "Openfy · Mini" : "Openfy · Widget";
         bool full = role == "fullscreen", mini = role == "mini";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
-        var root = new Grid { RequestedTheme = ElementTheme.Dark, Background = Ui.Brush("#101314") }; ThemeResources.Override(root.Resources, Fixed);
+        var root = rootElement = new Grid { RequestedTheme = ElementTheme.Dark, Background = Ui.Brush("#101314") }; ThemeResources.Override(root.Resources, Fixed);
         var background = new SwapChainPanel(); root.Children.Add(background);
         var presenter = (OverlappedPresenter)AppWindow.Presenter; presenter.SetBorderAndTitleBar(false, false); presenter.IsAlwaysOnTop = mini;
         presenter.IsResizable = role != "widget" || !model.Settings.WidgetLocked;
@@ -198,6 +204,32 @@ public sealed partial class PlayerWindow : Window
         AttachShortcuts(root);
         surface = new(background, this, model);
         if (full) InitializeBigPicture(root);
+        if (PictureMotion) root.Opacity = 0;
+        RoutedEventHandler? firstReveal = null;
+        firstReveal = (_, _) => { root.Loaded -= firstReveal; if (!released && !hidden) AnimateWindowReveal(); };
+        root.Loaded += firstReveal;
+        Action settingsChanged = () => {
+            if (released) return;
+            if (!Full && !mini) {
+                double side = Math.Clamp(Math.Min(rootElement.ActualWidth - 56, rootElement.ActualHeight * (model.Settings.CompactLyrics ? .3 : .36)), 110, 250);
+                artwork.Width = artwork.Height = side;
+            }
+            if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); }
+            UpdateSweep();
+        };
+        Action animationsChanged = () => DispatcherQueue.TryEnqueue(() => {
+            if (released) return;
+            if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); }
+            UpdateSweep();
+        });
+        model.SettingsChanged += settingsChanged;
+        WindowsIntegration.AnimationsEnabledChanged += animationsChanged;
+        Ui.OnRelease(root, () => {
+            root.Loaded -= firstReveal;
+            CancelWindowVisibilityBatch();
+            model.SettingsChanged -= settingsChanged;
+            WindowsIntegration.AnimationsEnabledChanged -= animationsChanged;
+        });
         model.ArtworkChanged += ArtworkChanged; model.LyricsChanged += BuildLyrics; model.PropertyChanged += PositionChanged; model.ContentChanged += UpdatePlayback;
         ArtworkChanged(); UpdatePlayback(); BuildLyrics();
         if (full) { model.LyricsVisible = true; _ = model.RunAsync(() => model.LoadLyricsAsync()); }
@@ -309,7 +341,7 @@ public sealed partial class PlayerWindow : Window
             seekBlock.Margin = new Thickness(0);
             transportRow.Width = double.NaN; transportRow.HorizontalAlignment = HorizontalAlignment.Stretch; transportRow.Margin = new Thickness(0, 12, 0, 17);
         }
-        if (changed) { ShowLyricsPane(!cover, slide); BuildLyrics(); RefreshMotion(); }
+        if (changed) { ShowLyricsPane(!cover, slide); if (!cover) BuildLyrics(); RefreshMotion(); }
         else layoutSlide = false;
         QueuePresentation();
         return changed;
@@ -331,22 +363,37 @@ public sealed partial class PlayerWindow : Window
     {
         if (pictureLyricsView is not { } view) return;
         int own = ++lyricsPaneGeneration;
-        view.OpacityTransition = motion ? new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) } : null;
         if (show) {
             view.Visibility = Visibility.Visible;
-            if (motion) { view.Opacity = 0; await Task.Delay(Immersive.LayoutMilliseconds - 250); if (own != lyricsPaneGeneration || released) return; }
+            if (motion) {
+                view.OpacityTransition = null;
+                view.Opacity = 0;
+                await Task.Delay(Immersive.LayoutMilliseconds - 250);
+                if (own != lyricsPaneGeneration || released) return;
+                view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
+            } else {
+                view.OpacityTransition = null;
+            }
             view.Opacity = 1;
         } else {
-            view.Opacity = 0;
-            if (motion) { await Task.Delay(250); if (own != lyricsPaneGeneration || released) return; }
+            if (motion && view.Visibility == Visibility.Visible && view.Opacity > 0) {
+                view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
+                view.Opacity = 0;
+                await Task.Delay(250);
+                if (own != lyricsPaneGeneration || released) return;
+            } else {
+                view.OpacityTransition = null;
+                view.Opacity = 0;
+            }
             view.Visibility = Visibility.Collapsed;
+            if (layout == Immersive.Cover) ClearLyricsPanel();
         }
     }
 
     private void UpdateLyricsFollowing()
     {
         if (follow == null) return;
-        follow.Visibility = following ? Visibility.Collapsed : Visibility.Visible;
+        MotionUi.SetVisible(follow, !following, durationMs: PictureMotion ? 180 : 0, slideY: 16f, scaleFrom: 0.94f, requireRich: true);
         UpdateLyricsEmphasis();
     }
 
@@ -367,11 +414,79 @@ public sealed partial class PlayerWindow : Window
         model.Settings.Windows[kind] = WindowsIntegration.Placement(this);
         if (args.DidPositionChange || args.DidSizeChange) model.Updates?.Interacted();
     }
+    private void CancelWindowVisibilityBatch()
+    {
+        if (windowVisibilityBatch == null) return;
+        if (windowVisibilityBatchCompleted != null) windowVisibilityBatch.Completed -= windowVisibilityBatchCompleted;
+        windowVisibilityBatchCompleted = null;
+        windowVisibilityBatch.Dispose();
+        windowVisibilityBatch = null;
+    }
+
+    private void AnimateWindowReveal()
+    {
+        CancelWindowVisibilityBatch();
+        int own = ++windowVisibilityGeneration;
+        var visual = ElementCompositionPreview.GetElementVisual(rootElement);
+        if (!PictureMotion || released) {
+            visual.StopAnimation("Opacity");
+            rootElement.Opacity = 1;
+            return;
+        }
+        var compositor = visual.Compositor;
+        var anim = compositor.CreateScalarKeyFrameAnimation();
+        anim.InsertKeyFrame(1f, 1f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
+        anim.Duration = TimeSpan.FromMilliseconds(200);
+        var batch = windowVisibilityBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        windowVisibilityBatchCompleted = (_, _) => {
+            CancelWindowVisibilityBatch();
+            if (released || own != windowVisibilityGeneration) return;
+            visual.StopAnimation("Opacity");
+            rootElement.Opacity = 1;
+        };
+        batch.Completed += windowVisibilityBatchCompleted;
+        visual.StartAnimation("Opacity", anim);
+        batch.End();
+    }
+
     private void OnClosed(object sender, WindowEventArgs args) { ReleaseResources(); Closed -= OnClosed; }
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) { if (!destroying) { args.Cancel = true; Close(); } }
-    public new void Close() { StopBigPicture(); PauseMotion(); AppWindow.Hide(); StopSweep(); hidden = true; surface?.Suspend(); notifyClosed(); }
+    public new void Close()
+    {
+        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true;
+        CancelWindowVisibilityBatch();
+        int own = ++windowVisibilityGeneration;
+        var visual = ElementCompositionPreview.GetElementVisual(rootElement);
+        if (!PictureMotion || released) {
+            visual.StopAnimation("Opacity");
+            rootElement.Opacity = 0;
+            AppWindow.Hide(); surface?.Suspend(); notifyClosed();
+            return;
+        }
+        var compositor = visual.Compositor;
+        var anim = compositor.CreateScalarKeyFrameAnimation();
+        anim.InsertKeyFrame(1f, 0f, compositor.CreateCubicBezierEasingFunction(new(0.4f, 0f), new(1f, 1f)));
+        anim.Duration = TimeSpan.FromMilliseconds(180);
+        var batch = windowVisibilityBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        windowVisibilityBatchCompleted = (_, _) => {
+            CancelWindowVisibilityBatch();
+            if (released || own != windowVisibilityGeneration) return;
+            visual.StopAnimation("Opacity");
+            rootElement.Opacity = 0;
+            AppWindow.Hide(); surface?.Suspend(); notifyClosed();
+        };
+        batch.Completed += windowVisibilityBatchCompleted;
+        visual.StartAnimation("Opacity", anim);
+        batch.End();
+    }
     public void ShowView(WindowPlacement? placement = null)
     {
+        bool wasVisible = AppWindow.IsVisible;
+        CancelWindowVisibilityBatch();
+        windowVisibilityGeneration++;
+        var visual = ElementCompositionPreview.GetElementVisual(rootElement);
+        visual.StopAnimation("Opacity");
+        if (!wasVisible && PictureMotion) rootElement.Opacity = 0;
         if (Full && placement != null) { AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped); WindowsIntegration.Restore(this, placement); AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen); }
         AppWindow.Show(); Activate();
         if (hidden) {
@@ -381,6 +496,7 @@ public sealed partial class PlayerWindow : Window
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
         } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.Lyrics == null) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
         UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); }
+        AnimateWindowReveal();
     }
     internal void SeekLyricsForCheck() { active = null; PositionChanged(null, new(nameof(model.Position))); }
     /// <summary>Opt-in QA capture: the Direct3D background (CaptureFrame) with the XAML layer composited on top.</summary>
@@ -427,17 +543,47 @@ public sealed partial class PlayerWindow : Window
 
     private double LineSize => layout == Immersive.Split ? Math.Clamp((Content as FrameworkElement)?.ActualWidth * .026 ?? 34, 28, 42) : 24;
 
+    private void ClearLyricsPanel()
+    {
+        foreach (var child in lyricsPanel.Children) Ui.ReleaseTree(child);
+        lyricsPanel.Children.Clear(); following = true; active = null; activeIndex = -1; activeWords = null; activeLine = null; UpdateLyricsFollowing();
+    }
+
+    private Button LyricLineButton(string label, Func<Task> action)
+    {
+        var transparent = Ui.Brush("#FFFFFF00");
+        var button = new Button
+        {
+            Padding = new Thickness(0, 10, 6, 10),
+            Background = transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(4),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left
+        };
+        foreach (string state in new[] { "PointerOver", "Pressed" })
+        {
+            button.Resources["ButtonBackground" + state] = transparent;
+            button.Resources["ButtonBorderBrush" + state] = transparent;
+        }
+        AutomationProperties.SetName(button, label);
+        RoutedEventHandler handler = (_, _) => _ = model.RunAsync(action);
+        button.Click += handler;
+        Ui.OnRelease(button, () => button.Click -= handler);
+        return button;
+    }
+
     private void BuildLyrics()
     {
         if (hidden) { lyricsStale = true; return; }
         if (HoldingBigPicture || UpdateLyricsPane()) return;
+        if (Full && layout == Immersive.Cover) return;
         if (Full) {
             lyricsNeedSnap = true;
             // Cancel the previous song's in-flight scroll before replacing its rows.
             lyricsScroll.ChangeView(null, 0, null, true);
         }
-        foreach (var child in lyricsPanel.Children) Ui.ReleaseTree(child);
-        lyricsPanel.Children.Clear(); following = true; active = null; activeIndex = -1; activeWords = null; activeLine = null; UpdateLyricsFollowing();
+        ClearLyricsPanel();
         if (compactLyrics != null) { compactLyrics.Children.Clear(); UpdateCompactVisibility(); }
         if (!Full) { PositionChanged(null, new(nameof(model.Position))); return; }
         if (model.Lyrics is not { } lyrics) { lyricsPanel.Children.Add(Ui.Muted("La letra no está disponible. Puedes reintentar desde la ventana principal.", palette: Fixed)); return; }
@@ -451,16 +597,16 @@ public sealed partial class PlayerWindow : Window
             for (int i = 0; i < lyrics.Lines.Length; i++)
             {
                 var line = lyrics.Lines[i];
-                var button = Ui.AsyncButton(line.Text.Length > 0 ? line.Text : "···", model, async () => {
+                string label = line.Text.Length > 0 ? line.Text : "···";
+                var button = LyricLineButton(label, async () => {
                     await model.SeekAsync(line.Time);
                     if (!ReferenceEquals(model.Lyrics, lyrics) || following) return;
                     following = true;
                     UpdateLyricsFollowing();
                     FollowFullscreenLyrics();
                 });
-                var text = Ui.Text(line.Text.Length > 0 ? line.Text : "···", size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
-                button.Content = text; button.Tag = i; button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new Thickness(0); button.CornerRadius = new CornerRadius(4); button.Padding = new Thickness(0, 10, 6, 10);
-                button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                var text = Ui.Text(label, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
+                button.Content = text; button.Tag = i;
                 lyricsPanel.Children.Add(button);
             }
         }
@@ -499,10 +645,13 @@ public sealed partial class PlayerWindow : Window
             if (button.Tag is not int index || button.Content is not TextBlock text) continue;
             int distance = index - activeIndex;
             double opacity = distance == 0 ? 1 : !following ? .72 : distance < 0 ? .08 : UpcomingLyricsOpacity[Math.Min(distance, UpcomingLyricsOpacity.Length - 1)];
-            if (text.Opacity == opacity) continue;
-            if (animate) text.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
-            else text.OpacityTransition = null;
-            text.Opacity = opacity;
+            if (text.Opacity != opacity)
+            {
+                if (animate) text.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
+                else text.OpacityTransition = null;
+                text.Opacity = opacity;
+            }
+            MotionUi.SetLyricEmphasis(button, distance == 0 && MotionUi.RichMotion && PictureMotion, animate);
         }
     }
 
@@ -533,19 +682,21 @@ public sealed partial class PlayerWindow : Window
             }
         }
         UpdateCompactVisibility();
+        if (compactLyrics.Children.Count > 0 && PictureMotion && compactLyrics.IsLoaded)
+            MotionUi.SlideVerticalSwap(compactLyrics, offsetY: 10f, durationMs: 180);
     }
 
     private void PaintWords(double position)
     {
         if (activeWords == null) return;
         var state = RenderPolicy.ActiveLyricsWord(activeLine, activeNext, position);
-        if (state is { } value) activeWords.Update(value.Index, value.Progress);
+        if (state is { } value) activeWords.Update(value.Index, value.Progress, PictureMotion);
     }
 
     // Per-frame word fill, only while a timed line is sung in a visible window.
     private void UpdateSweep()
     {
-        bool want = activeWords != null && model.Playing && LyricsOn && !released && AppWindow.IsVisible;
+        bool want = activeWords != null && model.Playing && LyricsOn && PictureMotion && !released && AppWindow.IsVisible;
         if (want && !sweeping) { sweeping = true; CompositionTarget.Rendering += OnRendering; }
         else if (!want) StopSweep();
         if (!want && activeWords != null) PaintWords(model.Position);

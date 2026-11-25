@@ -39,6 +39,11 @@ public sealed partial class MainWindow
     private bool following = true, queueVisible, lyricsVisible;
     private double? activeLyrics;
     private StackPanel? verses;
+    private int sidePanelGeneration;
+    private bool sidePanelClosing, sidePanelTranslationEnabled;
+    private bool? lastSideWasQueue;
+    private Microsoft.UI.Composition.CompositionScopedBatch? sidePanelBatch;
+    private global::Windows.Foundation.TypedEventHandler<object, Microsoft.UI.Composition.CompositionBatchCompletedEventArgs>? sidePanelBatchCompleted;
     private DateTime lastCatalogBuild;
     private bool restoringSearch;
     private readonly List<Action> detach = [];
@@ -89,15 +94,183 @@ public sealed partial class MainWindow
         finally { restoringSearch = false; }
         if (!restored) search.Focus(FocusState.Programmatic);
     }
+    private static readonly string[] SidePanelButtonStateKeys = [
+        "ButtonBackgroundPointerOver", "ButtonBackgroundPressed",
+        "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed",
+        "ButtonForegroundPointerOver", "ButtonForegroundPressed"
+    ];
+
+    private Button StyleSidePanelButton(Button button)
+    {
+        button.Foreground = frameText;
+        button.Background = sidePanelButtonBg;
+        button.BorderBrush = sidePanelButtonBorder;
+        StateBrushes.Register(button, SidePanelButtonStateKeys)
+            .Follow(sidePanelButtonHover, "ButtonBackgroundPointerOver")
+            .Follow(sidePanelButtonPressed, "ButtonBackgroundPressed")
+            .Follow(sidePanelButtonBorder, "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed")
+            .Follow(frameWhite, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+        return button;
+    }
+
+    private void CancelSidePanelBatch()
+    {
+        if (sidePanelBatch == null) return;
+        if (sidePanelBatchCompleted != null) sidePanelBatch.Completed -= sidePanelBatchCompleted;
+        sidePanelBatchCompleted = null;
+        sidePanelBatch.Dispose();
+        sidePanelBatch = null;
+    }
+
+    private void CollapseSidePanel()
+    {
+        sidePanelClosing = false;
+        lastSideWasQueue = null;
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(sidePanel);
+        if (sidePanelTranslationEnabled)
+        {
+            visual.StopAnimation("Translation.X");
+            visual.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
+        }
+        visual.StopAnimation("Scale");
+        visual.StopAnimation("Opacity");
+        visual.Scale = System.Numerics.Vector3.One;
+        visual.Opacity = 1f;
+        sidePanel.Visibility = Visibility.Collapsed;
+        sidePanel.IsHitTestVisible = true;
+        foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
+        side.Children.Clear();
+        verses = null; activeLyrics = null;
+    }
+
     private void BuildSide()
     {
+        bool wantOpen = queueVisible || lyricsVisible;
+        PanelsChanged?.Invoke();
+        if (!wantOpen)
+        {
+            if (sidePanel.Visibility == Visibility.Collapsed)
+            {
+                sidePanelClosing = false;
+                lastSideWasQueue = null;
+                foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
+                side.Children.Clear();
+                verses = null; activeLyrics = null;
+                return;
+            }
+            if (sidePanelClosing) return;
+            int own = ++sidePanelGeneration;
+            CancelSidePanelBatch();
+            if (!PageEffects || released)
+            {
+                CollapseSidePanel();
+                return;
+            }
+            sidePanelClosing = true;
+            sidePanel.IsHitTestVisible = false;
+            var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
+            sidePanelTranslationEnabled = true;
+            var compositor = visual.Compositor;
+            using var ease = MotionTokens.EaseExit(compositor);
+            using var slide = compositor.CreateScalarKeyFrameAnimation();
+            slide.InsertKeyFrame(1f, 32f, ease);
+            slide.Duration = TimeSpan.FromMilliseconds(190);
+            using var fade = compositor.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(1f, 0f, ease);
+            fade.Duration = TimeSpan.FromMilliseconds(190);
+            using var shrink = compositor.CreateVector3KeyFrameAnimation();
+            shrink.InsertKeyFrame(1f, new System.Numerics.Vector3(0.985f, 0.985f, 1f), ease);
+            shrink.Duration = TimeSpan.FromMilliseconds(190);
+            var batch = sidePanelBatch = compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+            sidePanelBatchCompleted = (_, _) => {
+                CancelSidePanelBatch();
+                if (released || own != sidePanelGeneration || queueVisible || lyricsVisible) return;
+                CollapseSidePanel();
+            };
+            batch.Completed += sidePanelBatchCompleted;
+            visual.StartAnimation("Translation.X", slide);
+            visual.StartAnimation("Opacity", fade);
+            if (MotionUi.RichMotion) visual.StartAnimation("Scale", shrink);
+            batch.End();
+            return;
+        }
+        int openGen = ++sidePanelGeneration;
+        bool fromCollapsed = sidePanel.Visibility == Visibility.Collapsed;
+        bool wasClosed = fromCollapsed || sidePanelClosing;
+        bool modeChanged = !wasClosed && lastSideWasQueue != null && lastSideWasQueue != queueVisible;
+        bool targetIsQueue = queueVisible;
+        lastSideWasQueue = targetIsQueue;
+        sidePanelClosing = false;
+        CancelSidePanelBatch();
         // The queue view is kept and reused (QueueView); release everything else.
         foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
-        side.Children.Clear(); sidePanel.Visibility = queueVisible || lyricsVisible ? Visibility.Visible : Visibility.Collapsed;
+        side.Children.Clear(); sidePanel.Visibility = Visibility.Visible; sidePanel.IsHitTestVisible = true;
         sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(240, root.ActualWidth - 40));
-        PanelsChanged?.Invoke();
         verses = null; activeLyrics = null;
-        if (!queueVisible && !lyricsVisible) return;
+        if (wasClosed)
+        {
+            var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
+            sidePanelTranslationEnabled = true;
+            visual.StopAnimation("Translation.X");
+            visual.StopAnimation("Scale");
+            visual.StopAnimation("Opacity");
+            if (!PageEffects)
+            {
+                visual.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
+                visual.Scale = System.Numerics.Vector3.One;
+                visual.Opacity = 1f;
+            }
+            else
+            {
+                if (fromCollapsed)
+                {
+                    visual.Properties.InsertVector3("Translation", new System.Numerics.Vector3(32f, 0f, 0f));
+                    visual.Scale = MotionUi.RichMotion ? new System.Numerics.Vector3(0.985f, 0.985f, 1f) : System.Numerics.Vector3.One;
+                    visual.Opacity = 0f;
+                }
+                var compositor = visual.Compositor;
+                using var ease = MotionTokens.EaseStandard(compositor);
+                var batch = sidePanelBatch = compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+                sidePanelBatchCompleted = (_, _) => {
+                    CancelSidePanelBatch();
+                    if (released || openGen != sidePanelGeneration || sidePanelClosing) return;
+                    visual.StopAnimation("Translation.X");
+                    visual.StopAnimation("Scale");
+                    visual.StopAnimation("Opacity");
+                    visual.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
+                    visual.Scale = System.Numerics.Vector3.One;
+                    visual.Opacity = 1f;
+                };
+                batch.Completed += sidePanelBatchCompleted;
+                if (MotionUi.RichMotion)
+                {
+                    using var slide = MotionTokens.SpringResponsiveScalar(compositor, 0f);
+                    using var scale = MotionTokens.SpringResponsiveVector3(compositor, System.Numerics.Vector3.One);
+                    using var fade = compositor.CreateScalarKeyFrameAnimation();
+                    fade.InsertKeyFrame(1f, 1f, ease);
+                    fade.Duration = TimeSpan.FromMilliseconds(180);
+                    visual.StartAnimation("Translation.X", slide);
+                    visual.StartAnimation("Scale", scale);
+                    visual.StartAnimation("Opacity", fade);
+                }
+                else
+                {
+                    using var slide = compositor.CreateScalarKeyFrameAnimation();
+                    slide.InsertKeyFrame(1f, 0f, ease);
+                    slide.Duration = TimeSpan.FromMilliseconds(220);
+                    using var fade = compositor.CreateScalarKeyFrameAnimation();
+                    fade.InsertKeyFrame(1f, 1f, ease);
+                    fade.Duration = TimeSpan.FromMilliseconds(220);
+                    visual.StartAnimation("Translation.X", slide);
+                    visual.StartAnimation("Opacity", fade);
+                }
+                batch.End();
+            }
+        }
+        else if (modeChanged)
+        {
+            MotionUi.SlideSwap(side, targetIsQueue ? -14f : 14f);
+        }
         if (side.RowDefinitions.Count == 0)
         {
             side.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -105,8 +278,13 @@ public sealed partial class MainWindow
             side.RowDefinitions.Add(new() { Height = GridLength.Auto });
         }
         var header = new Grid(); header.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var heading = Ui.Text(queueVisible ? "Cola de reproducción" : "Letras", 19, true); heading.VerticalAlignment = VerticalAlignment.Center; header.Children.Add(heading);
-        var close = Ui.IconButton("close", queueVisible ? "Cerrar cola" : "Cerrar letras", () => { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); }); Grid.SetColumn(close, 1); header.Children.Add(close); side.Children.Add(header);
+        var heading = Ui.Text(queueVisible ? "Cola de reproducción" : "Letras", 19, true); heading.Foreground = frameText; heading.VerticalAlignment = VerticalAlignment.Center; header.Children.Add(heading);
+        var close = Ui.IconButton("close", queueVisible ? "Cerrar cola" : "Cerrar letras", () => { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); });
+        close.Foreground = panelMuted; Ui.Tint((FrameworkElement)close.Content, panelMuted);
+        StateBrushes.Register(close, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+            .Follow(queueHover, "ButtonBackgroundPointerOver")
+            .Follow(queuePressed, "ButtonBackgroundPressed");
+        Grid.SetColumn(close, 1); header.Children.Add(close); side.Children.Add(header);
         if (queueVisible)
         {
             var queue = QueueView();
@@ -117,9 +295,15 @@ public sealed partial class MainWindow
         var lyricsPanel = new Grid { RowSpacing = 12 };
         lyricsPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
         lyricsPanel.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
-        lyricsPanel.Children.Add(PlayerControls.SingleLine(model.Title, 13));
+        var songTitle = PlayerControls.SingleLine(model.Title, 13); songTitle.Foreground = frameText;
+        lyricsPanel.Children.Add(songTitle);
         verses = new StackPanel { Spacing = 14 };
-        if (model.Lyrics is not { } lyrics) verses.Children.Add(Ui.Text("Busca la letra o reintenta cuando tengas conexión."));
+        if (model.Lyrics is not { } lyrics)
+        {
+            var emptyLyrics = Ui.Text("Busca la letra o reintenta cuando tengas conexión.");
+            emptyLyrics.Foreground = frameText;
+            verses.Children.Add(emptyLyrics);
+        }
         else if (lyrics.Status == "synced") foreach (var line in lyrics.Lines)
         {
             string label = line.Text.Length > 0 ? line.Text : "···";
@@ -127,17 +311,27 @@ public sealed partial class MainWindow
             button.Tag = line.Time; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0);
             button.CornerRadius = new(6); button.Padding = new(0, 9, 0, 9);
             button.HorizontalContentAlignment = HorizontalAlignment.Left; button.FontSize = 22;
+            StateBrushes.Register(button, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                .Follow(queueHover, "ButtonBackgroundPointerOver")
+                .Follow(queuePressed, "ButtonBackgroundPressed");
             var text = Ui.Text(label, 22, true); text.Foreground = panelMuted;
             button.Content = text; verses.Children.Add(button);
         }
-        else verses.Children.Add(Ui.Text(lyrics.Status == "instrumental" ? "Esta canción es instrumental." : lyrics.PlainText.Length > 0 ? lyrics.PlainText : "No encontramos letras para esta canción.", 19));
+        else
+        {
+            var plain = Ui.Text(lyrics.Status == "instrumental" ? "Esta canción es instrumental." : lyrics.PlainText.Length > 0 ? lyrics.PlainText : "No encontramos letras para esta canción.", 19);
+            plain.Foreground = frameText;
+            verses.Children.Add(plain);
+        }
         var scroll = new ScrollViewer { Content = verses, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        scroll.PointerWheelChanged += (_, _) => following = false; scroll.PointerPressed += (_, _) => following = false;
+        PointerEventHandler stopFollowing = (_, _) => following = false;
+        scroll.PointerWheelChanged += stopFollowing; scroll.PointerPressed += stopFollowing;
+        Ui.OnRelease(scroll, () => { scroll.PointerWheelChanged -= stopFollowing; scroll.PointerPressed -= stopFollowing; });
         Grid.SetRow(scroll, 1); lyricsPanel.Children.Add(scroll);
         Grid.SetRow(lyricsPanel, 1); side.Children.Add(lyricsPanel);
         var footer = new StackPanel { Spacing = 8 };
-        footer.Children.Add(Ui.Button("Seguir reproducción", () => following = true));
-        footer.Children.Add(Ui.AsyncButton("Reintentar letras", model, () => model.LoadLyricsAsync(true)));
+        footer.Children.Add(StyleSidePanelButton(Ui.Button("Seguir reproducción", () => following = true)));
+        footer.Children.Add(StyleSidePanelButton(Ui.AsyncButton("Reintentar letras", model, () => model.LoadLyricsAsync(true))));
         if (model.Lyrics?.Attribution != null)
         {
             var attribution = Ui.Text(model.Lyrics.Attribution, 12); attribution.Foreground = panelMuted;
@@ -153,7 +347,7 @@ public sealed partial class MainWindow
         foreach (var button in verses.Children.OfType<Button>())
         {
             bool current = button.Tag is double time && time == stamp;
-            if (button.Content is TextBlock text) text.Foreground = current ? (SolidSidePanel ? panelStrong : frameWhite) : panelMuted;
+            if (button.Content is TextBlock text) text.Foreground = current ? frameWhite : panelMuted;
             if (current && following) button.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
         }
     }

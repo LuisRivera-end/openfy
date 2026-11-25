@@ -177,7 +177,7 @@ test('plays YouTube in the existing player, persists a mixed queue and never cac
   await closeQueue(page)
   await page.getByRole('button', { name: 'Abrir reproductor ampliado' }).click()
   await expect(page.getByRole('dialog').getByText('YouTube Music', { exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Marcar favorito' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Añadir a favoritas' })).toBeVisible()
   await page.getByRole('slider', { name: 'Posición en reproductor ampliado' }).evaluate((element: HTMLInputElement) => { element.value = '6'; element.dispatchEvent(new Event('input', { bubbles: true })) })
   await page.getByRole('button', { name: 'Pausar en reproductor ampliado' }).click()
   await page.getByRole('button', { name: 'Cerrar reproductor ampliado' }).click()

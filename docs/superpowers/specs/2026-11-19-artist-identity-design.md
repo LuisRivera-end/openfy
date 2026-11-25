@@ -1,5 +1,7 @@
 # Identidad visual de artista
 
+> **Categoría:** Spec de diseño · General (Diseño UI) | **Plataformas:** Windows, Web/PWA, Android | **Estado:** Implementado
+
 Fecha: 19 de noviembre de 2026. Alcance: Windows nativo, web/PWA y Android nativo.
 
 ## Problema
@@ -60,7 +62,7 @@ La regla `artistTheme` (más abajo) devuelve:
 
 ## Vídeo de la cabecera
 
-- Fuente: el vídeo editorial del artista en Apple Music (`motionArtistWide16x9`, y si no existe `motionArtistFullscreen16x9`). Se usa el mismo endpoint no oficial que las portadas animadas (`docs/motion-art.md`).
+- Fuente: el vídeo editorial del artista en Apple Music (`motionArtistWide16x9`, y si no existe `motionArtistFullscreen16x9`). Se usa el mismo endpoint no oficial que las portadas animadas (`docs/system/motion-art.md`).
 - Se resuelve en el servidor (web y Windows) con `POST /api/motion/resolve` y `{ entry: { source: 'artist', artistId, name, albums } }`. Android lo resuelve en el teléfono con `MotionRepository`.
 - Coincidencia estricta: el mismo nombre de artista (`metadataKey`) y al menos uno de los títulos de álbumes o singles que ofrece YouTube Music en el catálogo de ese artista en Apple. Si hay duda, no se muestra vídeo.
 - Se reproduce silenciado y en bucle, con un fundido al primer fotograma, y se pausa al salir de la vista o al ocultar la ventana.

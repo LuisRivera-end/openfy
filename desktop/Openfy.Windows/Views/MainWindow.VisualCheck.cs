@@ -31,7 +31,7 @@ public sealed partial class MainWindow
         void CheckPlaybackBrushes(bool glass)
         {
             Require(glass
-                ? playerPill.Background is GlassBrush && (SolidSidePanel ? sidePanel.Background is SolidColorBrush : sidePanel.Background is GlassBrush)
+                ? playerPill.Background is GlassBrush && sidePanel.Background is GlassBrush
                 : playerPill.Background is SolidColorBrush && sidePanel.Background is SolidColorBrush,
                 "El fondo del reproductor o del panel no coincide con la opción de transparencia.");
         }
@@ -418,5 +418,70 @@ public sealed partial class MainWindow
         var item = interop.CreateForWindow(window, new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760"));
         try { return GraphicsCaptureItem.FromAbi(item); }
         finally { Marshal.Release(item); }
+    }
+
+    internal async Task VerifyLightModeAppearanceAsync()
+    {
+        if (!ThemeStartup.Light) return;
+        static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        static IEnumerable<DependencyObject> Walk(DependencyObject node)
+        {
+            yield return node;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                foreach (var child in Walk(VisualTreeHelper.GetChild(node, i))) yield return child;
+        }
+        string originalPage = model.Page;
+        string? originalPlaylist = model.CurrentPlaylist?.Id;
+        string originalTransparency = model.Settings.Transparency;
+        bool originalQueue = queueVisible, originalLyrics = lyricsVisible;
+        Openfy.Windows.ViewModels.SongRow? addedFavorite = null;
+        try
+        {
+            if (!model.Library.Tracks.Any(t => t.Favorite) && !model.Library.SavedSongs.Any(s => s.Favorite) && model.Library.Tracks.FirstOrDefault() is { } first)
+            {
+                addedFavorite = model.Describe(new("local", first.Id));
+                await model.FavoriteAsync(addedFavorite);
+            }
+            model.ShowLocal("favorites");
+            root.UpdateLayout();
+            var expectedText = Ui.Brush(Ui.P.Text).Color;
+            var buttons = Walk(catalog).OfType<Button>().ToArray();
+            foreach (var name in new[] { "Reproducir esta colección en aleatorio", "Descargar favoritas" })
+            {
+                var button = buttons.FirstOrDefault(item => AutomationProperties.GetName(item) == name);
+                Require(button != null, $"Falta el botón {name} en Favoritas.");
+                Require(button!.Foreground is SolidColorBrush fg && fg.Color == expectedText, $"El botón {name} no usa el color de texto del tema claro.");
+                foreach (var text in Walk(button).OfType<TextBlock>())
+                    Require(text.Foreground is SolidColorBrush tfg && tfg.Color == expectedText, $"La etiqueta de {name} perdió contraste en modo claro.");
+                foreach (var shape in Walk(button).OfType<Microsoft.UI.Xaml.Shapes.Shape>())
+                    Require(shape.Stroke is SolidColorBrush sfg && sfg.Color == expectedText, $"El icono de {name} perdió contraste en modo claro.");
+            }
+            var downloaded = Walk(catalog).OfType<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>()
+                .FirstOrDefault(toggle => AutomationProperties.GetName(toggle) == "Solo descargadas");
+            Require(downloaded != null, "Falta el filtro Solo descargadas en Favoritas.");
+            Require(downloaded!.Resources.TryGetValue("ToggleButtonBackgroundChecked", out var checkedBg)
+                && checkedBg is SolidColorBrush checkedBrush && checkedBrush.Color != Ui.Brush(Ui.P.Accent).Color,
+                "Solo descargadas usa un fondo sólido de acento que tapa su texto.");
+
+            model.Settings.Transparency = "on";
+            queueVisible = true; lyricsVisible = false;
+            BuildSide(); UpdatePlaybackTransparency();
+            root.UpdateLayout();
+            Require(sidePanel.Background is GlassBrush, "La cola en modo claro no usa GlassBrush cuando la transparencia está activada.");
+
+            model.Settings.Transparency = "off";
+            UpdatePlaybackTransparency();
+            root.UpdateLayout();
+            Require(sidePanel.Background is SolidColorBrush, "La cola no volvió a SolidColorBrush al desactivar la transparencia.");
+        }
+        finally
+        {
+            if (addedFavorite != null) await model.FavoriteAsync(addedFavorite);
+            queueVisible = originalQueue; lyricsVisible = originalLyrics;
+            model.Settings.Transparency = originalTransparency;
+            BuildSide(); UpdatePlaybackTransparency();
+            if (originalPage is "home" or "library" or "favorites" or "downloads" or "settings" or "playlist")
+                model.ShowLocal(originalPage, originalPlaylist);
+        }
     }
 }

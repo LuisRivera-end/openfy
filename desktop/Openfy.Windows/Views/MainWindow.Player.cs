@@ -1,9 +1,12 @@
 using System.ComponentModel;
+using System.Numerics;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -27,16 +30,18 @@ public sealed partial class MainWindow
             Margin = new(PlayerMargin, 0, PlayerMargin, PlayerMargin),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom
         };
-        var hairline = Ui.Brush(Ui.CustomPalette ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
         Appearance.SetStyle(bar, () => {
             bar.Background = PlaybackBackground(playerGlass);
-            bar.BorderBrush = hairline;
+            bar.BorderBrush = playerHairline;
         });
         var layout = new Grid { ColumnSpacing = 20 };
         layout.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         layout.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        bar.Child = layout;
+        var pillSpecular = new Border { IsHitTestVisible = false };
+        var barContent = new Grid { Children = { layout, pillSpecular } };
+        bar.Child = barContent;
+        MotionSpecular.Attach(bar, pillSpecular, cornerRadius: 36f, radius: 220f, peakAlpha: 0x26);
 
         var now = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
         now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -64,17 +69,21 @@ public sealed partial class MainWindow
         var display = new Grid { Children = { nowHost } };
         var updateTimelineBrushes = StylePlayerTimeline(display, nowHost, seek);
 
-        var hover = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x14));
         Button Control(string icon, string label, Action action, double glyphSize = 18)
         {
             var button = Ui.IconButton(icon, label, action, 40);
             button.Foreground = frameWhite;
-            button.Resources["ButtonBackgroundPointerOver"] = hover;
+            button.Resources["ButtonBackgroundPointerOver"] = queueHover;
+            button.Resources["ButtonBackgroundPressed"] = queuePressed;
+            button.Resources["ButtonForegroundPointerOver"] = frameWhite;
+            button.Resources["ButtonForegroundPressed"] = frameWhite;
             Ui.SetIcon(button, icon, glyphSize);
             return button;
         }
-        void Previous() => _ = model.RunAsync(() => model.AdvanceAsync(-1));
-        void Next() => _ = model.RunAsync(() => model.AdvanceAsync(1));
+        int pendingTrackSlideDir = 0;
+        string? lastTrackKey = model.Current == null ? null : model.Current.Entry.Source + ":" + (model.Current.Entry.TrackId ?? model.Current.Entry.Song?.VideoId);
+        void Previous() { pendingTrackSlideDir = -1; _ = model.RunAsync(() => model.AdvanceAsync(-1)); }
+        void Next() { pendingTrackSlideDir = 1; _ = model.RunAsync(() => model.AdvanceAsync(1)); }
         var transport = Ui.Row(); transport.Spacing = 4;
         transport.VerticalAlignment = VerticalAlignment.Center; transport.HorizontalAlignment = HorizontalAlignment.Center;
         var shuffle = Control("shuffle", "Reproducción aleatoria", model.Shuffle, 17);
@@ -128,7 +137,8 @@ public sealed partial class MainWindow
         foreach (var control in new[] { lyrics, queue, volumeIcon, expand, more }) tools.Children.Add(control);
         Grid.SetColumn(tools, 2); layout.Children.Add(tools);
 
-        bool hasPlayback = false;
+        bool hasPlayback = false, wasPillPlayback = false;
+        double lastPillWidth = EmptyPlayerWidth, lastPillHeight = EmptyPlayerHeight;
         void LayoutPlayer()
         {
             double available = main.ActualWidth;
@@ -136,11 +146,25 @@ public sealed partial class MainWindow
             double width = Math.Min(PlayerMaxWidth, Math.Max(0, available - PlayerMargin * 2));
             bool narrow = available < 900, compactTools = width < 480;
             bool showExpand = width >= 405, showVolume = width >= 350, showAdjacent = width >= 300;
-            bar.Height = hasPlayback ? PlayerHeight : EmptyPlayerHeight;
-            bar.CornerRadius = new(bar.Height / 2);
-            bar.Width = hasPlayback ? width : Math.Min(EmptyPlayerWidth, width);
+            double targetHeight = hasPlayback ? PlayerHeight : EmptyPlayerHeight;
+            double targetWidth = hasPlayback ? width : Math.Min(EmptyPlayerWidth, width);
+            bar.Height = targetHeight;
+            bar.CornerRadius = new(targetHeight / 2);
+            bar.Width = targetWidth;
             bar.Visibility = width >= (hasPlayback ? 172 : EmptyPlayerWidth) ? Visibility.Visible : Visibility.Collapsed;
-            bar.Padding = hasPlayback ? new(12, 0, 14, 0) : new(10, 0, 10, 0);
+            layout.Margin = hasPlayback ? new(12, 0, 14, 0) : new(10, 0, 10, 0);
+            if (hasPlayback != wasPillPlayback && MotionUi.RichMotion && bar.ActualWidth > 0 && targetWidth > 0 && targetHeight > 0)
+            {
+                var barVisual = MotionUi.EnsureVisual(bar, MotionUi.GetOrCreate(bar), center: true);
+                float sx = (float)Math.Clamp(lastPillWidth / targetWidth, 0.12, 3.0);
+                float sy = (float)Math.Clamp(lastPillHeight / targetHeight, 0.5, 2.0);
+                barVisual.Scale = new System.Numerics.Vector3(sx, sy, 1f);
+                using var spring = MotionTokens.SpringResponsiveVector3(barVisual.Compositor, System.Numerics.Vector3.One);
+                barVisual.StartAnimation("Scale", spring);
+            }
+            wasPillPlayback = hasPlayback;
+            lastPillWidth = targetWidth;
+            lastPillHeight = targetHeight;
             layout.ColumnSpacing = hasPlayback ? width < 350 ? 8 : 20 : 4;
             Grid.SetColumn(display, hasPlayback ? 1 : 0);
             Grid.SetColumn(transport, hasPlayback ? 0 : 1);
@@ -174,6 +198,13 @@ public sealed partial class MainWindow
         {
             bool enabled = model.Current != null;
             hasPlayback |= enabled;
+            string? trackKey = model.Current == null ? null : model.Current.Entry.Source + ":" + (model.Current.Entry.TrackId ?? model.Current.Entry.Song?.VideoId);
+            if (trackKey != null && lastTrackKey != null && trackKey != lastTrackKey)
+            {
+                MotionUi.SlideSwap(copy, pendingTrackSlideDir < 0 ? -12f : 12f);
+                pendingTrackSlideDir = 0;
+            }
+            lastTrackKey = trackKey;
             foreach (var control in new[] { open, shuffle, previous, play, next, repeat, lyrics }) control.IsEnabled = enabled;
             menuLyrics.IsEnabled = enabled;
             UpdateArtist();
@@ -183,7 +214,14 @@ public sealed partial class MainWindow
             Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? 26 : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
             Ui.SetActive(shuffle, model.ShuffleEnabled); Ui.SetActive(repeat, model.RepeatMode != "off"); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 17);
-            foreach (var toggle in new[] { shuffle, repeat }) { toggle.Foreground = frameWhite; Ui.Tint((FrameworkElement)toggle.Content, frameWhite); }
+            void PaintToggle(Button toggle, bool active)
+            {
+                var brush = active ? queueAccent : frameMuted;
+                toggle.Foreground = brush;
+                Ui.Tint((FrameworkElement)toggle.Content, brush);
+            }
+            PaintToggle(shuffle, model.ShuffleEnabled);
+            PaintToggle(repeat, model.RepeatMode != "off");
             string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción");
             AutomationProperties.SetName(repeat, repeatLabel); ToolTipService.SetToolTip(repeat, repeatLabel); UpdatePanels(); LayoutPlayer();
         }
@@ -210,7 +248,7 @@ public sealed partial class MainWindow
         return bar;
     }
 
-    private static Action<bool> StylePlayerTimeline(Grid display, Grid nowPlaying, Slider seek)
+    private Action<bool> StylePlayerTimeline(Grid display, Grid nowPlaying, Slider seek)
     {
         seek.Name = "PillSeek";
         seek.MinHeight = 0;
@@ -282,60 +320,171 @@ public sealed partial class MainWindow
         UpdateTimes();
 
         // Clásico draws the timeline in its text colour; other themes use the accent (Lila Glass mockups).
-        var fill = Ui.Brush(Ui.Themed ? Ui.P.Accent : Ui.P.Text);
-        global::Windows.UI.Color fillRest = fill.Color, fillLit = Ui.Brush(Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong).Color;
+        const int ScrubDurationMs = 150;
+        var compositor = ElementCompositionPreview.GetElementVisual(display).Compositor;
+        var timesVisual = ElementCompositionPreview.GetElementVisual(times);
+        var fillRest = Ui.Brush(Ui.Themed ? Ui.P.Accent : Ui.P.Text).Color;
+        var fillLit = Ui.Brush(Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong).Color;
+        var fill = new AnimatedColorBrush(compositor, fillRest);
         var thickness = new ScaleTransform { ScaleY = .5 };
-        RoutedEventHandler seekLoaded = (_, _) => {
+        Rectangle? trackRect = null, decreaseRect = null;
+        Visual? trackVisual = null, decreaseVisual = null;
+        ExpressionAnimation? trackCenterExpr = null, decreaseCenterExpr = null;
+
+        (Rectangle Rect, Visual Visual, ExpressionAnimation Expr) AttachLineVisual(Rectangle line, ExpressionAnimation? previousExpr)
+        {
+            previousExpr?.Dispose();
+            var visual = ElementCompositionPreview.GetElementVisual(line);
+            var expr = compositor.CreateExpressionAnimation("Vector3(this.Target.Size.X * 0.5f, this.Target.Size.Y * 0.5f, 0f)");
+            visual.StartAnimation("CenterPoint", expr);
+            return (line, visual, expr);
+        }
+
+        void EnsureTrackVisuals()
+        {
             if (Ui.Find<Grid>(seek)?.Children.FirstOrDefault() is not Grid horizontal) return;
             foreach (var line in horizontal.Children.OfType<Rectangle>())
             {
                 line.RenderTransformOrigin = new(.5, .5);
                 line.RenderTransform = thickness;
-                if (line.Name == "HorizontalTrackRect") line.Fill = trackBrush;
-                else if (line.Name == "HorizontalDecreaseRect") line.Fill = fill;
+                if (line.Name == "HorizontalTrackRect")
+                {
+                    line.Fill = trackBrush;
+                    if (!ReferenceEquals(trackRect, line)) (trackRect, trackVisual, trackCenterExpr) = AttachLineVisual(line, trackCenterExpr);
+                }
+                else if (line.Name == "HorizontalDecreaseRect")
+                {
+                    line.Fill = fill;
+                    if (!ReferenceEquals(decreaseRect, line)) (decreaseRect, decreaseVisual, decreaseCenterExpr) = AttachLineVisual(line, decreaseCenterExpr);
+                }
             }
-        };
-        seek.Loaded += seekLoaded;
+        }
 
         var blur = PlayerDetailsBlur.Attach(display, nowPlaying);
 
-        bool pointerOver = false, dragging = false, animating = false;
-        double progress = 0, start = 0, target = 0;
-        long started = 0;
-        void Draw(double amount)
+        bool pointerOver = false, dragging = false, scrubActive = false;
+        int animationGeneration = 0;
+        CompositionScopedBatch? activeBatch = null;
+        global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? activeCompleted = null;
+
+        void CancelBatch()
         {
-            progress = amount;
-            // Like the web pill: the song details blur back (8 px) and fade to 22 %.
-            if (blur is null) nowPlaying.Opacity = 1 - .78 * amount;
-            else blur.Draw(amount);
-            times.Opacity = amount;
-            thickness.ScaleY = .5 + .5 * amount;
-            // The fill brightens from the text colour to the strong text colour.
-            byte Lerp(byte rest, byte lit) => (byte)Math.Round(rest + (lit - rest) * amount);
-            fill.Color = global::Windows.UI.Color.FromArgb(255, Lerp(fillRest.R, fillLit.R), Lerp(fillRest.G, fillLit.G), Lerp(fillRest.B, fillLit.B));
+            if (activeBatch == null) return;
+            if (activeCompleted != null) activeBatch.Completed -= activeCompleted;
+            activeCompleted = null;
+            activeBatch.Dispose();
+            activeBatch = null;
         }
-        void Stop()
+
+        void Snap(bool active)
         {
-            if (!animating) return;
-            CompositionTarget.Rendering -= Animate;
-            animating = false;
+            timesVisual.StopAnimation("Opacity");
+            timesVisual.Opacity = 1f;
+            times.Opacity = active ? 1 : 0;
+
+            thickness.ScaleY = active ? 1 : .5;
+            if (trackVisual != null) { trackVisual.StopAnimation("Scale"); trackVisual.Scale = Vector3.One; }
+            if (decreaseVisual != null) { decreaseVisual.StopAnimation("Scale"); decreaseVisual.Scale = Vector3.One; }
+
+            fill.Set(active ? fillLit : fillRest, 0);
+            if (blur is null)
+            {
+                var detailsVisual = ElementCompositionPreview.GetElementVisual(nowPlaying);
+                detailsVisual.StopAnimation("Opacity");
+                detailsVisual.Opacity = active ? .22f : 1f;
+            }
+            else
+            {
+                blur.SetImmediate(active);
+            }
         }
-        void Animate(object? sender, object args)
-        {
-            double t = Math.Clamp((Environment.TickCount64 - started) / 160.0, 0, 1);
-            if (t >= 1 || !WindowsIntegration.AnimationsEnabled) { Stop(); Draw(target); return; }
-            double rest = 1 - t;
-            Draw(start + (target - start) * (1 - rest * rest * rest));
-        }
+
+        RoutedEventHandler seekLoaded = (_, _) => {
+            EnsureTrackVisuals();
+            if (activeBatch == null) Snap(scrubActive);
+        };
+        seek.Loaded += seekLoaded;
+
         void UpdateScrub()
         {
-            double next = seek.IsEnabled && (pointerOver || dragging || seek.FocusState == FocusState.Keyboard) ? 1 : 0;
-            if (target == next) return;
-            target = next;
-            if (!WindowsIntegration.AnimationsEnabled) { Stop(); Draw(target); return; }
-            start = progress;
-            started = Environment.TickCount64;
-            if (!animating) { CompositionTarget.Rendering += Animate; animating = true; }
+            bool next = seek.IsEnabled && (pointerOver || dragging || seek.FocusState == FocusState.Keyboard);
+            if (scrubActive == next) return;
+            scrubActive = next;
+            int own = ++animationGeneration;
+            CancelBatch();
+            EnsureTrackVisuals();
+
+            if (!PageEffects)
+            {
+                Snap(next);
+                return;
+            }
+
+            var duration = TimeSpan.FromMilliseconds(ScrubDurationMs);
+            using var ease = compositor.CreateCubicBezierEasingFunction(new(0.16f, 1f), new(0.3f, 1f));
+
+            if (next)
+            {
+                if (times.Opacity < 0.99)
+                {
+                    timesVisual.StopAnimation("Opacity");
+                    timesVisual.Opacity = 0f;
+                    times.Opacity = 1;
+                }
+                if (thickness.ScaleY < 0.99)
+                {
+                    var initialScale = new Vector3(1f, (float)thickness.ScaleY, 1f);
+                    if (trackVisual != null) { trackVisual.StopAnimation("Scale"); trackVisual.Scale = initialScale; }
+                    if (decreaseVisual != null) { decreaseVisual.StopAnimation("Scale"); decreaseVisual.Scale = initialScale; }
+                    thickness.ScaleY = 1;
+                }
+            }
+
+            var batch = activeBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            activeCompleted = (_, _) => {
+                if (own != animationGeneration) return;
+                CancelBatch();
+                Snap(next);
+            };
+            batch.Completed += activeCompleted;
+
+            using var timesFade = compositor.CreateScalarKeyFrameAnimation();
+            timesFade.InsertKeyFrame(1f, next ? 1f : 0f, ease);
+            timesFade.Duration = duration;
+            timesVisual.StartAnimation("Opacity", timesFade);
+
+            var targetScale = new Vector3(1f, next ? 1f : 0.5f, 1f);
+            if (trackVisual != null)
+            {
+                using var trackScale = compositor.CreateVector3KeyFrameAnimation();
+                trackScale.InsertKeyFrame(1f, targetScale, ease);
+                trackScale.Duration = duration;
+                trackVisual.StartAnimation("Scale", trackScale);
+            }
+            if (decreaseVisual != null)
+            {
+                using var decreaseScale = compositor.CreateVector3KeyFrameAnimation();
+                decreaseScale.InsertKeyFrame(1f, targetScale, ease);
+                decreaseScale.Duration = duration;
+                decreaseVisual.StartAnimation("Scale", decreaseScale);
+            }
+
+            fill.Set(next ? fillLit : fillRest, ScrubDurationMs, ease);
+
+            if (blur is null)
+            {
+                var detailsVisual = ElementCompositionPreview.GetElementVisual(nowPlaying);
+                using var detailsFade = compositor.CreateScalarKeyFrameAnimation();
+                detailsFade.InsertKeyFrame(1f, next ? .22f : 1f, ease);
+                detailsFade.Duration = duration;
+                detailsVisual.StartAnimation("Opacity", detailsFade);
+            }
+            else
+            {
+                blur.Animate(next, duration, ease);
+            }
+
+            batch.End();
         }
         PointerEventHandler pointerEntered = (_, _) => { pointerOver = true; UpdateScrub(); };
         PointerEventHandler pointerExited = (_, _) => { pointerOver = false; UpdateScrub(); };
@@ -360,7 +509,7 @@ public sealed partial class MainWindow
         seek.AddHandler(UIElement.PointerReleasedEvent, released, true);
         seek.AddHandler(UIElement.PointerCaptureLostEvent, released, true);
         seek.AddHandler(UIElement.PointerCanceledEvent, canceled, true);
-        RoutedEventHandler seekUnloaded = (_, _) => { Stop(); pointerOver = dragging = false; target = 0; Draw(0); };
+        RoutedEventHandler seekUnloaded = (_, _) => { animationGeneration++; CancelBatch(); pointerOver = dragging = scrubActive = false; Snap(false); };
         seek.Unloaded += seekUnloaded;
         Ui.OnRelease(seek, () => {
             seek.ValueChanged -= valueChanged;
@@ -376,7 +525,14 @@ public sealed partial class MainWindow
             seek.RemoveHandler(UIElement.PointerCaptureLostEvent, released);
             seek.RemoveHandler(UIElement.PointerCanceledEvent, canceled);
             seek.Unloaded -= seekUnloaded;
-            Stop();
+            animationGeneration++;
+            CancelBatch();
+            if (trackVisual != null) { trackVisual.StopAnimation("CenterPoint"); trackVisual.StopAnimation("Scale"); trackVisual = null; }
+            if (decreaseVisual != null) { decreaseVisual.StopAnimation("CenterPoint"); decreaseVisual.StopAnimation("Scale"); decreaseVisual = null; }
+            trackCenterExpr?.Dispose(); trackCenterExpr = null;
+            decreaseCenterExpr?.Dispose(); decreaseCenterExpr = null;
+            trackRect = decreaseRect = null;
+            fill.Dispose();
             blur?.Dispose();
         });
         var darkAccentPalette = ThemeStartup.Light && Ui.Themed ? Themes.Get(ThemeStartup.Theme, "dark") : null;
@@ -387,8 +543,51 @@ public sealed partial class MainWindow
             timeInk.Color = ArtistThemes.Color(tinted ? "#FFFFFFE6" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
             fillRest = ArtistThemes.Color(tinted ? (darkAccentPalette?.Accent ?? ThemePalette.Classic.Text) : (Ui.Themed ? Ui.P.Accent : Ui.P.Text));
             fillLit = ArtistThemes.Color(tinted ? (darkAccentPalette?.AccentHover ?? ThemePalette.Classic.TextStrong) : (Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong));
-            Draw(progress);
+            fill.Set(scrubActive ? fillLit : fillRest, 0);
         };
+    }
+
+    private sealed class AnimatedColorBrush(Compositor compositor, global::Windows.UI.Color initialColor) : XamlCompositionBrushBase
+    {
+        private CompositionColorBrush? brush;
+        private global::Windows.UI.Color color = initialColor;
+
+        public void Set(global::Windows.UI.Color next, int durationMs, CompositionEasingFunction? easing = null)
+        {
+            color = next;
+            FallbackColor = next;
+            if (brush == null) return;
+            if (durationMs <= 0 || easing == null)
+            {
+                brush.StopAnimation("Color");
+                brush.Color = next;
+                return;
+            }
+            using var anim = compositor.CreateColorKeyFrameAnimation();
+            anim.InterpolationColorSpace = CompositionColorSpace.Rgb;
+            anim.InsertKeyFrame(1f, next, easing);
+            anim.Duration = TimeSpan.FromMilliseconds(durationMs);
+            brush.StartAnimation("Color", anim);
+        }
+
+        protected override void OnConnected()
+        {
+            if (CompositionBrush != null) return;
+            FallbackColor = color;
+            brush = compositor.CreateColorBrush(color);
+            CompositionBrush = brush;
+        }
+
+        internal void Dispose() => OnDisconnected();
+
+        protected override void OnDisconnected()
+        {
+            brush?.StopAnimation("Color");
+            var current = CompositionBrush;
+            CompositionBrush = null;
+            brush = null;
+            current?.Dispose();
+        }
     }
 
     private static void KeepAbovePlayer(FrameworkElement content, ScrollViewer viewport)

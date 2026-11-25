@@ -1,5 +1,7 @@
 # Colorful Openfy 0.7.0 · F0–F1 Implementation Plan
 
+> **Categoría:** Plan de implementación · General (Temas 0.7.0) | **Plataformas:** Web/PWA, Windows, Android | **Estado:** Completado (F0–F1)
+
 > **For agentic workers:** execution is by the agents named in the spec (Orquestador Opus 5.5, Gemini 4, GPT Terra). Steps use checkbox (`- [ ]`) syntax for tracking. F0–F1 write no product code: everything except the spec and this plan lives in the session scratchpad.
 
 **Goal:** choose the Gemini model, confirm GPT image generation, capture the Classic baselines and put Lilac Glass (light/dark) and Lilac M3 mockups in front of the user for approval gate 1.

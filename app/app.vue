@@ -3,7 +3,22 @@ import { reconnectDelay } from '../shared/utils/startup'
 import type { PageChromeColors } from './composables/usePageChrome'
 import './assets/artist-chrome.css'
 import './assets/page-chrome.css'
-useAppearanceStore()
+import './assets/motion-ui.css'
+import './assets/motion-ui-mobile.css'
+const appearance = useAppearanceStore()
+let themeSwitchFrame = 0
+watch([() => appearance.theme, () => appearance.resolvedMode], () => {
+  if (!import.meta.client) return
+  const root = document.documentElement
+  root.classList.add('theme-switching')
+  cancelAnimationFrame(themeSwitchFrame)
+  themeSwitchFrame = requestAnimationFrame(() => {
+    themeSwitchFrame = requestAnimationFrame(() => {
+      root.classList.remove('theme-switching')
+      themeSwitchFrame = 0
+    })
+  })
+}, { flush: 'sync' })
 const { t, tp, locale } = useI18n()
 useHead({ htmlAttrs: { lang: () => locale.value } })
 const library = useLibraryStore()
@@ -57,10 +72,12 @@ const tabFor = (path: string) => tabRoots.includes(path) ? path : path.startsWit
   : ['/album/', '/artist/', '/playlist/'].some(prefix => path.startsWith(prefix)) || ['/favorites', '/most-played'].includes(path) ? '/library' : '/'
 const activeTab = ref(tabFor(route.path))
 watch(() => route.path, path => { if (tabRoots.includes(path)) activeTab.value = path })
-/** Tapping the tab you are already on scrolls back to the top. */
+/** Tapping the tab you are already on scrolls back to the top (and re-tapping Search focuses the field). */
 function tabClick(to: string) {
-  if (to === '/search') document.getElementById('global-search')?.focus({ preventScroll: true })
-  if (route.path === to) window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
+  if (route.path === to) {
+    if (to === '/search') document.getElementById('global-search')?.focus({ preventScroll: true })
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
+  }
 }
 const coarsePointer = useMediaQuery('(pointer: coarse)')
 const phone = usePhone()
@@ -71,7 +88,8 @@ function trackScroll() {
   if (scrollFrame) return
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0
-    const y = window.scrollY, delta = y - lastScroll
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+    const y = Math.min(maxScroll, Math.max(0, window.scrollY)), delta = y - lastScroll
     if (y < 80) { compactDock.value = false; lastScroll = y }
     else if (Math.abs(delta) > 8) { compactDock.value = delta > 0; lastScroll = y }
   })
@@ -130,18 +148,44 @@ async function revealed() {
   }
 }
 onMounted(() => { void open(); window.addEventListener('scroll', trackScroll, { passive: true }) })
-onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cancelAnimationFrame(scrollFrame); startup.cancel(); if (polling) clearInterval(polling); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', library.refresh); window.removeEventListener('offline', offline) })
+const sidebarNavRef = ref<HTMLElement>()
+const mainRef = ref<HTMLElement>()
+useSlidingIndicator(sidebarNavRef, 'a.current', () => [route.path, locale.value], { desktopOnly: true })
+function syncMainChips(animate = true) {
+  if (!import.meta.client) return
+  const root = mainRef.value
+  if (!root) return
+  if (!appearance.effectiveMotionUi) {
+    root.querySelectorAll('.filter-chips > .motion-pill').forEach(node => node.remove())
+    return
+  }
+  for (const chips of root.querySelectorAll<HTMLElement>('.filter-chips')) {
+    syncElementIndicator(chips, 'button.chosen, button[aria-selected="true"]', animate)
+  }
+}
+function onMainClick(event: MouseEvent) {
+  if (!appearance.effectiveMotionUi) return
+  const target = event.target as HTMLElement | null
+  if (!target?.closest('.filter-chips button')) return
+  void nextTick(() => syncMainChips(true))
+}
+const search = useSearchStore()
+watch([() => route.fullPath, () => appearance.effectiveMotionUi, () => search.category], () => {
+  void nextTick(() => syncMainChips(route.fullPath === '/search'))
+}, { flush: 'post' })
+onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(themeSwitchFrame); startup.cancel(); if (polling) clearInterval(polling); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', library.refresh); window.removeEventListener('offline', offline) })
 </script>
 
 <template>
   <NuxtPwaManifest />
   <StartupScreen @retry="open" @revealed="revealed" />
-  <div class="app-shell" :style="artistChromeStyle" :inert="startup.blocked" :aria-hidden="startup.blocked ? true : undefined" :class="{ 'artist-chrome': artistChrome, 'motion-paused': hidden, 'has-queue': player.queueOpen, 'has-mini': !!player.current, 'dock-compact': phone && compactDock, 'startup-pending': startup.visible, 'startup-revealing': startup.phase === 'revealing' }">
+  <MotionToast />
+  <div class="app-shell" :style="artistChromeStyle" :inert="startup.blocked" :aria-hidden="startup.blocked ? true : undefined" :class="{ 'artist-chrome': artistChrome, 'motion-paused': hidden, 'has-queue': player.queueOpen, 'has-mini': !!player.current, 'dock-compact': phone && compactDock && !!player.current, 'startup-pending': !startup.coreReady }">
     <a href="#main" class="skip-link">{{ t('common.skipToContent') }}</a>
     <div class="status-backdrop" aria-hidden="true" />
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
       <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img src="/icons/openfy.svg" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
-      <nav><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
+      <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
         <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
         <NuxtLink to="/favorites" class="collection-link" :class="{ current: route.path === '/favorites' }"><AlbumCover favorite /><span class="track-copy"><strong>{{ t('nav.favorites') }}</strong><span>{{ tp('counts.song', [...library.collectionMap.values()].filter(t => t.favorite).length) }}</span></span></NuxtLink>
@@ -154,16 +198,22 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
 
     <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
       <header class="topbar"><div class="topbar-left"><DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" /><NuxtLink v-else to="/" class="mobile-brand" :aria-label="t('nav.brandHome')" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink></div><GlobalSearchField /><div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div></header>
-      <main id="main" tabindex="-1">
-        <div v-if="library.error || downloads.storageError || player.error" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.error }}</span><button class="icon-button" :aria-label="t('connection.closeNotice')" @click="library.error = ''; downloads.storageError = ''; player.error = ''"><OIcon name="close" :size="17" /></button></div>
-        <div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div>
-        <div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div>
-        <div v-if="updates.available" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div>
+      <main id="main" ref="mainRef" tabindex="-1" @click="onMainClick">
+        <Transition name="notice"><div v-if="library.error || downloads.storageError || player.error" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.error }}</span><button class="icon-button" :aria-label="t('connection.closeNotice')" @click="library.error = ''; downloads.storageError = ''; player.error = ''"><OIcon name="close" :size="17" /></button></div></Transition>
+        <Transition name="notice"><div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div></Transition>
+        <Transition name="notice"><div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div></Transition>
+        <Transition name="notice"><div v-if="updates.available" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div></Transition>
         <NuxtPage v-if="ready" />
       </main>
     </div>
     <PlayerBar />
-    <nav class="mobile-nav glass" :aria-label="t('nav.mobileLabel')" @click.capture="expandDock"><NuxtLink v-for="item in [...nav, { to: '/downloads', icon: 'download', label: t('nav.downloads') }]" :key="item.to" :to="item.to" :class="{ current: activeTab === item.to }" @click="tabClick(item.to)"><OIcon :name="item.icon" :size="22" /><span>{{ item.label }}</span></NuxtLink></nav>
+    <MobileTabBar
+      :items="[...nav, { to: '/downloads', icon: 'download', label: t('nav.downloads') }]"
+      :active-tab="activeTab"
+      :compact="phone && compactDock && !!player.current"
+      @tab-click="tabClick"
+      @expand-dock="expandDock"
+    />
   </div>
   <AppDialog :open="importOpen" :title="t('import.title')" @close="importOpen = false"><p class="muted">{{ t('import.subtitle') }}</p><div class="import-options"><button class="menu-action" @click="fileInput?.click()"><OIcon name="music" />{{ t('import.selectFiles') }}</button><button v-if="!coarsePointer" class="menu-action" @click="folderInput?.click()"><OIcon name="folder" />{{ t('import.selectFolder') }}</button></div><p class="small muted">{{ t('import.formatsHint') }}<br>{{ t('import.iphoneHint') }}</p></AppDialog>
   <ReleaseNotesDialog />

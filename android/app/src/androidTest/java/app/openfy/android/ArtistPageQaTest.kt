@@ -11,6 +11,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import app.openfy.android.data.Song
 import app.openfy.android.ui.DetailState
+import app.openfy.android.ui.LanguagePref
+import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.Motion
 import app.openfy.android.ui.OpenfyViewModel
 import app.openfy.android.ui.SearchState
@@ -37,7 +39,9 @@ class ArtistPageQaTest {
         val activity = compose.activity
         val model = ViewModelProvider(activity)[OpenfyViewModel::class.java]
         val prefs = (activity.application as OpenfyApplication).preferences
+        val themePrefs = (activity.application as OpenfyApplication).themePreferences
         val previousMotion = runBlocking { prefs.data.first()[Motion] }
+        val previousLanguage = runBlocking { themePrefs.data.first()[LanguagePref] }
         val captures = File(checkNotNull(activity.getExternalFilesDir(null)), "qa/artist")
         check(captures.isDirectory || captures.mkdirs())
         val fixtureDir = File(activity.cacheDir, "artist-visual-fixture")
@@ -74,7 +78,11 @@ class ArtistPageQaTest {
         )
 
         try {
-            runBlocking { prefs.edit { it[Motion] = false } }
+            runBlocking {
+                prefs.edit { it[Motion] = false }
+                themePrefs.edit { it[LanguagePref] = LocaleEsMx }
+            }
+            compose.waitForIdle()
             compose.runOnIdle { model.detail.value = profile }
             compose.onAllNodesWithText(title).onFirst().assertIsDisplayed()
             captureTint(captures, "01-artist-banner", banner.base)
@@ -109,6 +117,9 @@ class ArtistPageQaTest {
             runBlocking {
                 prefs.edit { values ->
                     if (previousMotion == null) values.remove(Motion) else values[Motion] = previousMotion
+                }
+                themePrefs.edit { values ->
+                    if (previousLanguage == null) values.remove(LanguagePref) else values[LanguagePref] = previousLanguage
                 }
             }
             banner.file.delete()

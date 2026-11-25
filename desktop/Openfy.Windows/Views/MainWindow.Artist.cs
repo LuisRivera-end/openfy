@@ -1,7 +1,9 @@
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
 using Openfy.Windows.Services;
@@ -31,7 +33,6 @@ public sealed partial class MainWindow
     private Grid? artistMedia;
     private StackPanel? pagePanel;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? albumHeaderTimer;
-    private static readonly global::Windows.UI.ViewManagement.UISettings albumAccessibility = new();
     private ArtistThemeColors? artistTheme;
     private string? artistThemeKey, artistVideoKey;
     private string? artistVideoUrl;
@@ -76,7 +77,12 @@ public sealed partial class MainWindow
         global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Dispatching.DispatcherQueueTimer, object> albumHeaderTick = (_, _) => { UpdateAlbumTint(); SyncAlbumVideo(); };
         albumHeaderTimer.Tick += albumHeaderTick;
         model.AlbumPresentationChanged += AlbumPresentationChanged;
-        albumAccessibility.AnimationsEnabledChanged += AnimationsChanged;
+        model.SettingsChanged += SettingsChanged;
+        WindowsIntegration.AnimationsEnabledChanged += AnimationsChanged;
+        Ui.OnRelease(page, () => {
+            model.SettingsChanged -= SettingsChanged;
+            WindowsIntegration.AnimationsEnabledChanged -= AnimationsChanged;
+        });
         detach.Add(() => {
             artistMediaLayer.SizeChanged -= mediaLayerSized;
             pageScroll.ViewChanged -= pageScrolled;
@@ -87,7 +93,6 @@ public sealed partial class MainWindow
             albumHeaderTimer.Tick -= albumHeaderTick;
             NetworkInformation.NetworkStatusChanged -= networkChanged;
             model.AlbumPresentationChanged -= AlbumPresentationChanged;
-            albumAccessibility.AnimationsEnabledChanged -= AnimationsChanged;
             albumHeaderTimer?.Stop();
             albumHeaderTimer = null;
             artistVideo?.Release();
@@ -96,8 +101,10 @@ public sealed partial class MainWindow
             if (frameTintAnimating) EndFrameTint();
         });
 
-        void AnimationsChanged(global::Windows.UI.ViewManagement.UISettings sender, object args)
-            => DispatcherQueue.TryEnqueue(() => { UpdateAlbumTint(); UpdateFrameTint(); UpdatePageWash(); });
+        void RefreshAppearanceSettings()
+            => DispatcherQueue.TryEnqueue(() => { if (released) return; UpdateAlbumTint(); UpdateFrameTint(); UpdatePageWash(); SyncArtistVideo(); SyncAlbumVideo(); UpdatePlaybackTransparency(); });
+        void SettingsChanged() => RefreshAppearanceSettings();
+        void AnimationsChanged() => RefreshAppearanceSettings();
     }
 
     private void AlbumPresentationChanged()
@@ -216,7 +223,7 @@ public sealed partial class MainWindow
         artistMediaClip.Rect = new(0, 0, width, height);
         artistMedia.Width = width;
         artistMedia.Height = stage.ActualHeight + bleed;
-        Canvas.SetTop(artistMedia, stageTop - bleed);
+        Canvas.SetTop(artistMedia, stageTop + pageScroll.VerticalOffset - bleed);
     }
 
     private void BuildArtistCatalog()
@@ -253,8 +260,69 @@ public sealed partial class MainWindow
         artistHeroStage = stage;
         artistMedia = media;
         artistMediaLayer.Children.Add(media);
-        stage.Loaded += (_, _) => LayoutArtistMedia();
+        ElementCompositionPreview.SetIsTranslationEnabled(media, true);
+        var mediaVisual = ElementCompositionPreview.GetElementVisual(media);
+        var scrollProps = ElementCompositionPreview.GetScrollViewerManipulationPropertySet(pageScroll);
+        var compositor = mediaVisual.Compositor;
+        ExpressionAnimation? parallax = null, overscroll = null, center = null;
+        void ApplyParallax()
+        {
+            mediaVisual.StopAnimation("Translation.Y");
+            mediaVisual.StopAnimation("Scale");
+            mediaVisual.StopAnimation("CenterPoint");
+            parallax?.Dispose(); parallax = null;
+            overscroll?.Dispose(); overscroll = null;
+            center?.Dispose(); center = null;
+
+            bool rich = MotionUi.RichMotion;
+            parallax = compositor.CreateExpressionAnimation(rich
+                ? "scroll.Translation.Y <= 0 ? scroll.Translation.Y * 0.45f : 0f"
+                : "scroll.Translation.Y");
+            parallax.SetReferenceParameter("scroll", scrollProps);
+            mediaVisual.StartAnimation("Translation.Y", parallax);
+
+            if (rich)
+            {
+                center = compositor.CreateExpressionAnimation("Vector3(this.Target.Size.X * 0.5f, 0f, 0f)");
+                mediaVisual.StartAnimation("CenterPoint", center);
+                overscroll = compositor.CreateExpressionAnimation(
+                    "Vector3(Clamp(1f + Max(0f, scroll.Translation.Y) * 0.0005f, 1f, 1.06f), Clamp(1f + Max(0f, scroll.Translation.Y) * 0.0005f, 1f, 1.06f), 1f)");
+                overscroll.SetReferenceParameter("scroll", scrollProps);
+                mediaVisual.StartAnimation("Scale", overscroll);
+            }
+            else
+            {
+                mediaVisual.Scale = System.Numerics.Vector3.One;
+            }
+        }
+        ApplyParallax();
+        Action motionChanged = () => DispatcherQueue.TryEnqueue(() => { if (artistMedia == media) ApplyParallax(); });
+        MotionUi.Changed += motionChanged;
+        RoutedEventHandler stageLoaded = (_, _) => LayoutArtistMedia();
+        stage.Loaded += stageLoaded;
+        bool portraitShown = !banner;
+        int portraitGeneration = 0;
+        CompositionScopedBatch? portraitBatch = null;
+        global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? portraitBatchCompleted = null;
+        void CancelPortraitBatch()
+        {
+            if (portraitBatch == null) return;
+            if (portraitBatchCompleted != null) portraitBatch.Completed -= portraitBatchCompleted;
+            portraitBatchCompleted = null;
+            portraitBatch.Dispose();
+            portraitBatch = null;
+        }
         Ui.OnRelease(stage, () => {
+            portraitGeneration++;
+            CancelPortraitBatch();
+            stage.Loaded -= stageLoaded;
+            MotionUi.Changed -= motionChanged;
+            mediaVisual.StopAnimation("Translation.Y");
+            mediaVisual.StopAnimation("Scale");
+            mediaVisual.StopAnimation("CenterPoint");
+            parallax?.Dispose(); parallax = null;
+            overscroll?.Dispose(); overscroll = null;
+            center?.Dispose(); center = null;
             Ui.ReleaseTree(media);
             artistMediaLayer.Children.Remove(media);
             artistMedia = null;
@@ -274,6 +342,7 @@ public sealed partial class MainWindow
         var portrait = CatalogArtworkView(model.CatalogArtwork, 210, round: true);
         Appearance.SetStyle(portrait, () => portrait.CornerRadius = new(1000));
         portrait.VerticalAlignment = VerticalAlignment.Bottom;
+        if (!banner) MotionUi.TryPlayFlight(root, flightOverlay, portrait, new CornerRadius(1000));
         row.Children.Add(portrait);
         bool hasImage = false;
         bool imagePending = banner;
@@ -298,9 +367,12 @@ public sealed partial class MainWindow
                 Canvas.SetLeft(image, (width - image.Width) / 2); Canvas.SetTop(image, (height - image.Height) * .32);
             }
             SizeChangedEventHandler place = (_, _) => Place(); media.SizeChanged += place; Ui.OnRelease(media, () => media.SizeChanged -= place);
-            bool released = false; Ui.OnRelease(image, () => released = true);
-            image.ImageOpened += (_, _) => { imagePending = false; hasImage = true; UpdateMedia(); };
-            image.ImageFailed += (_, _) => { imagePending = false; hasImage = false; UpdateMedia(); };
+            bool released = false;
+            RoutedEventHandler bannerOpened = (_, _) => { imagePending = false; hasImage = true; UpdateMedia(); };
+            ExceptionRoutedEventHandler bannerFailed = (_, _) => { imagePending = false; hasImage = false; UpdateMedia(); };
+            image.ImageOpened += bannerOpened;
+            image.ImageFailed += bannerFailed;
+            Ui.OnRelease(image, () => { released = true; image.ImageOpened -= bannerOpened; image.ImageFailed -= bannerFailed; });
             async Task Load()
             {
                 try
@@ -336,8 +408,70 @@ public sealed partial class MainWindow
             bool hasMedia = hasImage || hasVideo;
             scrim.Visibility = shadeLayer.Visibility = hasMedia ? Visibility.Visible : Visibility.Collapsed;
             bool showPortrait = !hasMedia && !imagePending;
-            portrait.Visibility = showPortrait ? Visibility.Visible : Visibility.Collapsed;
-            row.ColumnSpacing = !showPortrait ? 0 : layers.ActualWidth < 700 ? 20 : 30;
+            if (banner)
+            {
+                portrait.Visibility = showPortrait ? Visibility.Visible : Visibility.Collapsed;
+                row.ColumnSpacing = !showPortrait ? 0 : layers.ActualWidth < 700 ? 20 : 30;
+                return;
+            }
+            if (showPortrait == portraitShown)
+            {
+                if (portrait.Visibility == Visibility.Visible)
+                    row.ColumnSpacing = layers.ActualWidth < 700 ? 20 : 30;
+                return;
+            }
+            portraitShown = showPortrait;
+            int own = ++portraitGeneration;
+            CancelPortraitBatch();
+            var portraitVisual = ElementCompositionPreview.GetElementVisual(portrait);
+            if (!PageEffects)
+            {
+                portraitVisual.StopAnimation("Opacity");
+                portrait.Opacity = showPortrait ? 1 : 0;
+                portrait.Visibility = showPortrait ? Visibility.Visible : Visibility.Collapsed;
+                row.ColumnSpacing = !showPortrait ? 0 : layers.ActualWidth < 700 ? 20 : 30;
+                return;
+            }
+            var compositor = portraitVisual.Compositor;
+            if (showPortrait)
+            {
+                bool wasCollapsed = portrait.Visibility == Visibility.Collapsed;
+                portrait.Visibility = Visibility.Visible;
+                portrait.Opacity = 1;
+                row.ColumnSpacing = layers.ActualWidth < 700 ? 20 : 30;
+                var anim = compositor.CreateScalarKeyFrameAnimation();
+                if (wasCollapsed) anim.InsertKeyFrame(0f, 0f);
+                anim.InsertKeyFrame(1f, 1f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
+                anim.Duration = TimeSpan.FromMilliseconds(240);
+                var batch = portraitBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                portraitBatchCompleted = (_, _) => {
+                    CancelPortraitBatch();
+                    if (own != portraitGeneration) return;
+                    portraitVisual.StopAnimation("Opacity");
+                    portrait.Opacity = 1;
+                };
+                batch.Completed += portraitBatchCompleted;
+                portraitVisual.StartAnimation("Opacity", anim);
+                batch.End();
+            }
+            else
+            {
+                var anim = compositor.CreateScalarKeyFrameAnimation();
+                anim.InsertKeyFrame(1f, 0f, compositor.CreateCubicBezierEasingFunction(new(0.4f, 0f), new(1f, 1f)));
+                anim.Duration = TimeSpan.FromMilliseconds(240);
+                var batch = portraitBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                portraitBatchCompleted = (_, _) => {
+                    CancelPortraitBatch();
+                    if (own != portraitGeneration) return;
+                    portraitVisual.StopAnimation("Opacity");
+                    portrait.Opacity = 0;
+                    portrait.Visibility = Visibility.Collapsed;
+                    row.ColumnSpacing = 0;
+                };
+                batch.Completed += portraitBatchCompleted;
+                portraitVisual.StartAnimation("Opacity", anim);
+                batch.End();
+            }
         }
         void UpdateScrim()
         {
@@ -384,6 +518,7 @@ public sealed partial class MainWindow
             var info = new Button { Width = 48, Height = 48, CornerRadius = new(24), Padding = new(0),
                 HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
                 Content = new FontIcon { FontFamily = new("Segoe Fluent Icons"), Glyph = "\uE946", FontSize = 20 } };
+            MotionUi.AttachTactile(info, TactileKind.Button);
             ArtistLiquidGlass(info);
             AutomationProperties.SetName(info, $"Acerca de {artistName}");
             ToolTipService.SetToolTip(info, "Acerca de");
@@ -477,6 +612,16 @@ public sealed partial class MainWindow
     // tint of the artist colour with a diagonal specular sheen and a rim that is brighter on the top edge.
     private void ArtistLiquidGlass(Button button)
     {
+        if (button.Content is UIElement content)
+        {
+            var host = new Grid { Width = 48, Height = 48, IsHitTestVisible = false };
+            var specular = new Border { IsHitTestVisible = false };
+            button.Content = null;
+            host.Children.Add(content);
+            host.Children.Add(specular);
+            button.Content = host;
+            MotionSpecular.Attach(button, specular, cornerRadius: 24f, radius: 96f, peakAlpha: 0x3C);
+        }
         static LinearGradientBrush Sheen() => new()
         {
             StartPoint = new(0.2, 0), EndPoint = new(0.8, 1),
@@ -535,7 +680,7 @@ public sealed partial class MainWindow
     }
 
     // Header video: Apple Music's editorial clip of the artist, resolved and cached by the backend (POST /api/motion/resolve).
-    private bool ArtistMotionWanted => model.Settings.MotionArt && model.Settings.Effects && WindowsIntegration.AnimationsEnabled && !MeteredNetwork();
+    private bool ArtistMotionWanted => model.Settings.MotionArt && model.Settings.Effects && WindowsIntegration.AnimationsEnabled && !MeteredNetwork(requireUnrestricted: true);
 
     // Read once and refreshed by NetworkStatusChanged: SyncArtistVideo runs on every scroll.
     private static (bool Metered, bool Strict)? networkCost;

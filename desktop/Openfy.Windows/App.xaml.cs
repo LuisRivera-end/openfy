@@ -29,9 +29,8 @@ public partial class App : Application
     private RegisteredWaitHandle? quitRegistration;
     private EventWaitHandle? activationEvent;
     private RegisteredWaitHandle? activationRegistration;
-    // Started by the "Start with Windows" entry: open straight into the tray until the user asks for a window.
+    // Started by the "Start with Windows" entry (--background); still reveals the splash and main window like Discord.
     private bool background;
-    private bool playersDeferred;
     public App()
     {
         UnhandledException += (_, args) => LogNativeError(args.Exception);
@@ -84,21 +83,17 @@ public partial class App : Application
         quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, quitName);
         quitRegistration = ThreadPool.RegisterWaitForSingleObject(quitEvent, (sender, timedOut) => dispatch.TryEnqueue(() => _ = ShutdownAsync()), null, Timeout.Infinite, false);
         background = LaunchAtLogin.StartedAtLogin(Environment.GetCommandLineArgs()) && !CheckRun;
-        // A failure is never silent: a sign-in launch that cannot open shows the usual retry screen.
-        startup.Changed += () => { if (startup.Phase == StartupPhase.Error && !exiting) { background = false; var failed = Splash(); failed.Fail(startup.Error); failed.Activate(); } };
-        // A sign-in launch creates no splash at all: even never shown, a new WinUI window takes the
-        // foreground (and the keyboard) from whatever the user is doing.
-        if (!background) Splash().Activate();
+        startup.Changed += () => { if (startup.Phase == StartupPhase.Error && !exiting) { var failed = Splash(); failed.Fail(startup.Error); failed.Activate(); } };
+        // Both normal and sign-in launches show the splash: the user should always see that Openfy
+        // is starting, like Discord. The splash takes the foreground briefly; the main window
+        // follows after the backend is ready.
+        Splash().Activate();
         await LaunchMainAsync();
     }
     private async Task AfterFirstShownAsync()
     {
-        // In the tray, the release notes and the mini player/widget wait until the user first opens
-        // the window, so a sign-in launch never shows or focuses anything by itself.
         try { await main!.FirstShownAsync(applicationLifetime.Token); }
         catch (OperationCanceledException) { return; }
-        background = false;
-        if (playersDeferred) { playersDeferred = false; RestorePlayers(); }
         await model!.RunAsync(main.ShowPendingReleaseNotesAsync);
     }
     private void RestorePlayers() { if (model!.Settings.MiniVisible) OpenPlayer("mini"); if (model.Settings.WidgetVisible) OpenPlayer("widget"); }
@@ -130,10 +125,9 @@ public partial class App : Application
         var host = new Window();
         hostAppWindow = host.AppWindow;
         main = new(host, hostAppWindow, model, OpenPlayer) { Title = "Openfy · Preparando" };
-        if (background) main.PrepareHiddenStartup(placement, () => { splash?.Finish(); splash = null; });
-        else await main.RevealStartupAsync(placement, () => { splash?.Finish(); splash = null; }, applicationLifetime.Token);
+        await main.RevealStartupAsync(placement, () => { splash?.Finish(); splash = null; }, applicationLifetime.Token);
         startup.Complete();
-        SessionLog.Write("startup.window", background ? "tray" : "revealed");
+        SessionLog.Write("startup.window", "revealed", background ? "sign-in" : null);
         tray = CreateTray(main.Host);
         media = new(main.Host, model);
         model.InitializeDiscord(CheckRun);
@@ -193,7 +187,7 @@ public partial class App : Application
                 await File.WriteAllTextAsync(arguments[startupCheck + 1], System.Text.Json.JsonSerializer.Serialize(new { passed = visible && model.Host.Connected, windowCreated = visible, startup = startup.Phase.ToString(), splashClosed = splash == null, backend = model.Host.Connected, installedDirectory = AppContext.BaseDirectory }, Contracts.Json));
                 await ShutdownAsync(); return;
             }
-            if (!arguments.Contains("--benchmark-mode")) { if (background) playersDeferred = true; else RestorePlayers(); }
+            if (!arguments.Contains("--benchmark-mode")) RestorePlayers();
             int smoke = Array.IndexOf(arguments, "--smoke-test");
             if (smoke >= 0 && smoke + 1 < arguments.Length) await SmokeAsync(arguments[smoke + 1]);
             int listeningTest = Array.IndexOf(arguments, "--listening-test");
@@ -213,7 +207,6 @@ public partial class App : Application
                 finally { await ShutdownAsync(); }
             }
         });
-        // In the tray the dialog waits until the window is first opened, so it never pops up at sign-in.
         if (!exiting && !CheckRun) _ = AfterFirstShownAsync();
         if (!exiting && !Environment.GetCommandLineArgs().Any(arg => arg is "--workspace" || CheckModes.Contains(arg)) && File.Exists(Path.Combine(AppContext.BaseDirectory, ".openfy-installation"))) {
             model.Updates = new(model, ShutdownAsync);
@@ -226,7 +219,7 @@ public partial class App : Application
             if (!exiting && startup.Phase != StartupPhase.Ready) {
                 if (main != null) { main.ReleaseForClose(); main.Exiting = true; main.Close(); main = null; }
                 hostAppWindow = null;
-                background = false; var failed = Splash(); failed.Fail(error); failed.Activate();
+                var failed = Splash(); failed.Fail(error); failed.Activate();
             }
         }
         finally { launching = false; }
@@ -266,7 +259,6 @@ public partial class App : Application
     private async Task ShowMainAsync()
     {
         if (exiting) return;
-        background = false;
         if (splash != null || main == null) { var shown = Splash(); shown.AppWindow.Show(); shown.Activate(); return; }
         if (themePending) await ApplyThemeAsync(fromPersonalization: false);
         if (exiting || main == null) return;
@@ -289,6 +281,90 @@ public partial class App : Application
         });
     }
 
+    private Microsoft.UI.Xaml.Controls.Image? dissolveImage;
+    private Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap? dissolveBitmap;
+    private Microsoft.UI.Composition.CompositionScopedBatch? dissolveBatch;
+    private global::Windows.Foundation.TypedEventHandler<object, Microsoft.UI.Composition.CompositionBatchCompletedEventArgs>? dissolveCompleted;
+    private int dissolveGeneration;
+
+    private void ClearDissolve()
+    {
+        dissolveGeneration++;
+        if (dissolveBatch != null)
+        {
+            if (dissolveCompleted != null) dissolveBatch.Completed -= dissolveCompleted;
+            dissolveCompleted = null;
+            dissolveBatch.Dispose();
+            dissolveBatch = null;
+        }
+        if (dissolveImage != null)
+        {
+            try
+            {
+                Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(dissolveImage).StopAnimation("Opacity");
+            }
+            catch { }
+            (dissolveImage.Parent as Microsoft.UI.Xaml.Controls.Panel)?.Children.Remove(dissolveImage);
+            dissolveImage.Source = null;
+            dissolveImage = null;
+        }
+        dissolveBitmap = null;
+    }
+
+    private async Task<Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap?> CaptureDissolveAsync(MainWindow old)
+    {
+        ClearDissolve();
+        if (!MotionUi.RichMotion || !old.Visible || old.Content is not FrameworkElement root || root.ActualWidth <= 0 || root.ActualHeight <= 0)
+            return null;
+        try
+        {
+            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+            await bitmap.RenderAsync(root);
+            return bitmap;
+        }
+        catch { return null; }
+    }
+
+    private Microsoft.UI.Xaml.Controls.Image? AttachDissolve(MainWindow next, Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap? bitmap)
+    {
+        if (bitmap == null || next.Content is not Microsoft.UI.Xaml.Controls.Panel nextRoot) return null;
+        var image = new Microsoft.UI.Xaml.Controls.Image
+        {
+            Source = bitmap,
+            Stretch = Microsoft.UI.Xaml.Media.Stretch.Fill,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(image, 999);
+        nextRoot.Children.Add(image);
+        dissolveBitmap = bitmap;
+        dissolveImage = image;
+        return image;
+    }
+
+    private void StartDissolve(Microsoft.UI.Xaml.Controls.Image? image)
+    {
+        if (image == null || exiting) { ClearDissolve(); return; }
+        int own = ++dissolveGeneration;
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(image);
+        var compositor = visual.Compositor;
+        using var ease = MotionTokens.EaseExit(compositor);
+        using var fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0f, 1f);
+        fade.InsertKeyFrame(1f, 0f, ease);
+        fade.Duration = TimeSpan.FromMilliseconds(220);
+        var batch = dissolveBatch = compositor.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+        dissolveCompleted = (_, _) =>
+        {
+            if (own != dissolveGeneration) return;
+            ClearDissolve();
+        };
+        batch.Completed += dissolveCompleted;
+        visual.StartAnimation("Opacity", fade);
+        batch.End();
+    }
+
     internal async Task<bool> ApplyThemeAsync(bool fromPersonalization)
     {
         if (exiting || switchingTheme || model == null || main == null || startup.Phase != StartupPhase.Ready) return true;
@@ -306,21 +382,25 @@ public partial class App : Application
         MainWindow? next = null;
         try
         {
+            var snapshot = await CaptureDissolveAsync(old);
             ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode);
             ThemeResources.Apply(Resources, ThemePalette.Current);
             old.ReleaseForClose(releaseBackdrop: false);
             next = new MainWindow(host, appWindow, model, OpenPlayer, swap: true) { Title = "Openfy" };
             next.Restore(state);
             main = next;
+            var overlay = AttachDissolve(next, snapshot);
             await next.RevealSwapAsync(applicationLifetime.Token);
+            StartDissolve(overlay);
             next.RestoreScroll(state, fromPersonalization);
             if (model.Updates != null) next.AttachUpdates(model.Updates);
             SessionLog.Write("theme.switch", ThemeStartup.Theme + "/" + ThemeStartup.Resolved);
             return true;
         }
-        catch (OperationCanceledException) when (exiting) { return false; }
+        catch (OperationCanceledException) when (exiting) { ClearDissolve(); return false; }
         catch (Exception error)
         {
+            ClearDissolve();
             SessionLog.Write("theme.switch", "failed", error: error);
             ThemeStartup.Select(prevTheme, prevMode);
             ThemeResources.Apply(Resources, prevPalette);
@@ -342,7 +422,6 @@ public partial class App : Application
     {
         if (exiting || switchingTheme || model == null || main == null || startup.Phase != StartupPhase.Ready) return true;
         string prevLanguage = I18n.Preference;
-        I18n.Select(model.Settings.Language);
         switchingTheme = true;
         var old = main;
         var host = old.Host;
@@ -351,19 +430,24 @@ public partial class App : Application
         MainWindow? next = null;
         try
         {
+            var snapshot = await CaptureDissolveAsync(old);
+            I18n.Select(model.Settings.Language);
             old.ReleaseForClose(releaseBackdrop: false);
             next = new MainWindow(host, appWindow, model, OpenPlayer, swap: true) { Title = "Openfy" };
             next.Restore(state);
             main = next;
+            var overlay = AttachDissolve(next, snapshot);
             await next.RevealSwapAsync(applicationLifetime.Token);
+            StartDissolve(overlay);
             next.RestoreScroll(state, fromPersonalization);
             if (model.Updates != null) next.AttachUpdates(model.Updates);
             SessionLog.Write("language.switch", I18n.Preference + "/" + I18n.CurrentLocale);
             return true;
         }
-        catch (OperationCanceledException) when (exiting) { return false; }
+        catch (OperationCanceledException) when (exiting) { ClearDissolve(); return false; }
         catch (Exception error)
         {
+            ClearDissolve();
             SessionLog.Write("language.switch", "failed", error: error);
             I18n.Select(prevLanguage);
             if (next != null) { try { next.ReleaseForClose(releaseBackdrop: false); } catch { } }
@@ -408,7 +492,7 @@ public partial class App : Application
     }
     private async Task ShutdownAsync()
     {
-        if (exiting) return; exiting = true; applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
+        if (exiting) return; exiting = true; ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
         systemColors.ColorValuesChanged -= SystemColorsChanged;
         model?.Updates?.Dispose();
         splash?.Finish(); splash = null;

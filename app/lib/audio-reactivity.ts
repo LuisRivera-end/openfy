@@ -17,16 +17,21 @@ export function connectAudioAnalysis(audio: HTMLAudioElement) {
  * changing a root custom property every frame restyles the whole page. Touch devices sample at 30 FPS, like the
  * WebGL ambient that reads `audioBands()`.
  */
-const fallbacks = () => document.querySelectorAll<HTMLElement>('.ambient.fallback')
+let fallbackElements: HTMLCollectionOf<HTMLElement> | undefined
 export function ambientAnalysis(enabled: boolean) {
   cancelAnimationFrame(animation)
+  if (!fallbackElements) {
+    fallbackElements = document.getElementsByClassName('ambient fallback') as HTMLCollectionOf<HTMLElement>
+  }
   if (!enabled || !analyser || !context || !spectrum) {
     bass = mid = high = 0
-    for (const element of fallbacks()) for (const band of ['bass', 'mid', 'high']) element.style.setProperty('--audio-' + band, '0')
+    if (fallbackElements.length) {
+      for (const element of fallbackElements) for (const band of ['bass', 'mid', 'high']) element.style.setProperty('--audio-' + band, '0')
+    }
     return
   }
   previous = performance.now()
-  const interval = matchMedia('(pointer: coarse)').matches ? 1000 / 30 - 2 : 0
+  const interval = (matchMedia('(pointer: coarse)').matches ? 1000 / 30 : 1000 / 60) - 2
   function tick(now: number) {
     if (!analyser || !context || !spectrum) return
     if (interval && now - previous < interval) { animation = requestAnimationFrame(tick); return }
@@ -39,7 +44,9 @@ export function ambientAnalysis(enabled: boolean) {
     const dt = Math.min(.1, (now - previous) / 1000); previous = now
     const envelope = (value: number, target: number) => value + (target - value) * (1 - Math.exp(-dt / (target > value ? .06 : .26)))
     bass = envelope(bass, bands[0]! / Math.max(1, counts[0]!)); mid = envelope(mid, bands[1]! / Math.max(1, counts[1]!)); high = envelope(high, bands[2]! / Math.max(1, counts[2]!))
-    for (const element of fallbacks()) for (const [band, value] of [['bass', bass], ['mid', mid], ['high', high]] as const) element.style.setProperty('--audio-' + band, value.toFixed(3))
+    if (fallbackElements?.length) {
+      for (const element of fallbackElements) for (const [band, value] of [['bass', bass], ['mid', mid], ['high', high]] as const) element.style.setProperty('--audio-' + band, value.toFixed(3))
+    }
     animation = requestAnimationFrame(tick)
   }
   animation = requestAnimationFrame(tick)

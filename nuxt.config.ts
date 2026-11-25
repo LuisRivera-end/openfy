@@ -36,11 +36,17 @@ export default defineNuxtConfig({
 } catch {}
 try { if (localStorage.getItem('openfy-motion') === 'off') document.documentElement.classList.add('reduce-motion') } catch {}
 try {
+  var motionUi = localStorage.getItem('openfy-motion-ui') !== 'off';
+  var osReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.documentElement.dataset.motionUi = (motionUi && !osReduced) ? 'on' : 'off';
+} catch {}
+try {
   var root = document.documentElement, theme = 'classic', mode = 'system', transparency = 'default';
   try { var t = localStorage.getItem('openfy-theme'), m = localStorage.getItem('openfy-theme-mode'), x = localStorage.getItem('openfy-transparency'); if (t === 'lilac-glass') theme = t; if (m === 'light' || m === 'dark') mode = m; if (x === 'on' || x === 'off') transparency = x } catch {}
   var systemDark = matchMedia('(prefers-color-scheme: dark)').matches, reduced = matchMedia('(prefers-reduced-transparency: reduce)').matches;
   var resolved = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
   if (theme !== 'classic' || resolved !== 'dark') { root.dataset.theme = theme; root.dataset.mode = resolved; }
+  if (theme === 'classic' || theme === 'lilac-glass') root.dataset.surface = 'liquid';
   root.classList.toggle('transparency-off', transparency === 'off' || (transparency === 'default' && reduced));
   var color = theme === 'lilac-glass' ? (resolved === 'light' ? '#f5f2fa' : '#110e18') : (resolved === 'light' ? '#f5f5f7' : '#09090b');
   // The static metas are emitted after this script, so create them here: the first one of each name is the one browsers read.

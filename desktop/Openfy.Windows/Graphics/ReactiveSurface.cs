@@ -34,12 +34,12 @@ public sealed class ReactiveSurface : IDisposable
     private string? previewOwnerId;
     private bool previewPending;
     private Vector4 previewRect;
-    private float previewRadius = 16, previewScrim = -1;
+    private float previewRadius = 16, previewScrim = -1, previewOpacity = 1;
     private int currentArt;
     private volatile bool artworkPending = true;
     private bool artworkLoaded;
     private double fadeStart = double.NegativeInfinity;
-    private float scrim = Openfy.Core.Ambient.ScrimMin, phase, speed;
+    private float previousScrim = Openfy.Core.Ambient.ScrimMin, scrim = Openfy.Core.Ambient.ScrimMin, phase, speed;
     private volatile float lyricsScrim;
     private float scrimFrom;
     private long scrimStart;
@@ -83,15 +83,16 @@ public sealed class ReactiveSurface : IDisposable
     }
     public void SetPreview(byte[] pixels)
     {
-        lock (GraphicsGate) { previewOwnerId ??= model.Current?.Entry.QueueId; previewPixels = pixels; previewPending = true; previewScrim = Openfy.Core.Ambient.Scrim(Openfy.Core.Ambient.MeanLuma(pixels)); dirty = true; }
+        lock (GraphicsGate) { previewOwnerId ??= model.Current?.Entry.QueueId; previewPixels = pixels; previewPending = true; previewScrim = Openfy.Core.Ambient.Scrim(Openfy.Core.Ambient.MeanLuma(pixels)); previewOpacity = 1; dirty = true; }
         wake.Set();
     }
-    public void PositionPreview(double x, double y, double w, double h, double radius = 16)
+    public void PositionPreview(double x, double y, double w, double h, double radius = 16, double opacity = 1)
     {
         var next = new Vector4((float)x, (float)y, (float)w, (float)h);
+        float op = (float)Math.Clamp(opacity, 0, 1);
         lock (GraphicsGate) {
-            if (previewRect == next && previewRadius == (float)radius) return;
-            previewRect = next; previewRadius = (float)radius; dirty = true;
+            if (previewRect == next && previewRadius == (float)radius && previewOpacity == op) return;
+            previewRect = next; previewRadius = (float)radius; previewOpacity = op; dirty = true;
         }
         wake.Set();
     }
@@ -100,7 +101,7 @@ public sealed class ReactiveSurface : IDisposable
         lock (GraphicsGate) {
             if (promote && previewPixels != null) { promotedPixels = previewPixels; artworkPending = true; }
             else if (previewPixels != null) artworkPending = true;
-            previewPixels = null; previewOwnerId = null; previewPending = false; previewScrim = -1; dirty = true;
+            previewPixels = null; previewOwnerId = null; previewPending = false; previewScrim = -1; previewOpacity = 1; dirty = true;
         }
         wake.Set();
     }
@@ -111,6 +112,8 @@ public sealed class ReactiveSurface : IDisposable
         panel.Loaded += OnLoaded;
         panel.SizeChanged += OnSizeChanged;
         model.ArtworkChanged += OnArtwork;
+        model.SettingsChanged += OnSettingsChanged;
+        WindowsIntegration.AnimationsEnabledChanged += OnAnimationsChanged;
         WindowsIntegration.PresentationChanged += OnPresentation;
         WindowsIntegration.WatchPresentation();
         owner.AppWindow.Changed += OnWindowChanged;
@@ -136,6 +139,8 @@ public sealed class ReactiveSurface : IDisposable
     private void OnWindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args) => UpdatePolicy();
     // Keep the previous cover on screen while the next one is being prepared.
     private void OnArtwork() { if (model.ArtworkPending || previewPixels != null && previewOwnerId != model.Current?.Entry.QueueId) return; artworkPending = true; dirty = true; wake.Set(); }
+    private void OnSettingsChanged() { if (!disposed && !suspended) UpdatePolicy(); }
+    private void OnAnimationsChanged() => window.DispatcherQueue.TryEnqueue(() => { if (!disposed && !suspended) UpdatePolicy(); });
     private void OnPresentation() => window.DispatcherQueue.TryEnqueue(() => { if (!disposed) UpdatePolicy(); });
     private unsafe void Initialize()
     {
@@ -253,30 +258,43 @@ public sealed class ReactiveSurface : IDisposable
             var analysis = model.Engine.Analyzer.At(model.Engine.Position);
             float step = Math.Clamp(elapsed, 0, .1f);
             float Envelope(float value, float target) => value + (target - value) * (1 - MathF.Exp(-Math.Clamp(elapsed, .001f, .1f) / (target > value ? .06f : .26f)));
-            bass = Envelope(bass, reactive ? analysis.Bass : 0);
-            mid = Envelope(mid, reactive ? analysis.Mid : 0);
-            high = Envelope(high, reactive ? analysis.High : 0);
-            // Motion is a phase that only advances while reactive, so pausing freezes it instead of snapping back.
-            speed += ((reactive ? 1 : 0) - speed) * (1 - MathF.Exp(-step / .6f));
-            phase += step * speed * Openfy.Core.Ambient.MotionSpeed * (1 + mid * .6f);
+            if (!reactive && (reducedMotion || !model.Settings.Effects)) {
+                bass = mid = high = speed = 0;
+            } else {
+                bass = Envelope(bass, reactive ? analysis.Bass : 0);
+                mid = Envelope(mid, reactive ? analysis.Mid : 0);
+                high = Envelope(high, reactive ? analysis.High : 0);
+                // Motion is a phase that only advances while reactive, so pausing freezes it instead of snapping back.
+                float speedTau = reactive ? .6f : .16f;
+                speed += ((reactive ? 1 : 0) - speed) * (1 - MathF.Exp(-step / speedTau));
+                phase += step * speed * Openfy.Core.Ambient.MotionSpeed * (1 + mid * .6f);
+                if (!reactive) {
+                    if (bass > .005f || mid > .005f || high > .005f || speed > .005f) dirty = true;
+                    else bass = mid = high = speed = 0;
+                }
+            }
             if (previewPending) { previewPending = false; Upload(2, previewPixels!); }
             if (artworkPending)
             {
                 artworkPending = false;
                 var pixels = promotedPixels ?? model.AmbientPixels ?? Openfy.Core.Ambient.PaletteTexture(model.Palette);
                 currentArt ^= 1; Upload(currentArt, pixels);
+                float currentFade = Openfy.Core.Ambient.Fade(time - fadeStart);
+                float activeScrim = previousScrim + (scrim - previousScrim) * currentFade;
                 scrim = Openfy.Core.Ambient.Scrim(Openfy.Core.Ambient.MeanLuma(pixels));
                 bool instant = promotedPixels != null || !artworkLoaded || reducedMotion || !model.Settings.Effects;
+                previousScrim = instant ? scrim : activeScrim;
                 promotedPixels = null;
                 fadeStart = instant ? double.NegativeInfinity : time; artworkLoaded = true;
             }
             float mix = Openfy.Core.Ambient.Fade(time - fadeStart);
             if (mix < 1) dirty = true;
+            float lookScrim = previousScrim + (scrim - previousScrim) * mix;
             float lyricsShade = CurrentLyricsScrim(Stopwatch.GetTimestamp());
             if (scrimStart != 0) dirty = true;
-            var data = new Constants { Values = new(phase, bass, mid, high), Look = new(width / height, mix, scrim, lyricsShade),
+            var data = new Constants { Values = new(phase, bass, mid, high), Look = new(width / height, mix, lookScrim, lyricsShade),
                 Grading = new(Openfy.Core.Ambient.LumaFloor, Openfy.Core.Ambient.LumaCeiling, Openfy.Core.Ambient.Saturation, Openfy.Core.Ambient.TextureSize),
-                PreviewRect = previewRect, PreviewLook = new(width, height, previewRadius, previewScrim) };
+                PreviewRect = previewRect, PreviewLook = new(width, height, previewRadius, previewScrim), PreviewExtra = new(previewOpacity, 0, 0, 0) };
             context.UpdateSubresource(data, constants!);
             Bind(target!, w, h);
             context.Draw(3, 0);
@@ -324,7 +342,7 @@ public sealed class ReactiveSurface : IDisposable
         context!.UpdateSubresource(pixels, artTextures[slot]!, 0, Openfy.Core.Ambient.TextureSize * 4, 0);
         context.GenerateMips(artViews[slot]!);
     }
-    [StructLayout(LayoutKind.Sequential)] private struct Constants { public Vector4 Values, Look, Grading, PreviewRect, PreviewLook; }
+    [StructLayout(LayoutKind.Sequential)] private struct Constants { public Vector4 Values, Look, Grading, PreviewRect, PreviewLook, PreviewExtra; }
     private sealed class NativeWaitHandle : WaitHandle { public NativeWaitHandle(Microsoft.Win32.SafeHandles.SafeWaitHandle handle) { SafeWaitHandle = handle; } }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern Microsoft.Win32.SafeHandles.SafeWaitHandle CreateWaitableTimerEx(nint attributes, string? name, uint flags, uint access);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWaitableTimer(Microsoft.Win32.SafeHandles.SafeWaitHandle timer, ref long due, int period, nint completion, nint argument, bool resume);
@@ -332,6 +350,7 @@ public sealed class ReactiveSurface : IDisposable
     {
         if (disposed) return; disposed = true;
         cancellation.Cancel(); wake.Set(); policyTimer.Stop(); model.ArtworkChanged -= OnArtwork;
+        model.SettingsChanged -= OnSettingsChanged; WindowsIntegration.AnimationsEnabledChanged -= OnAnimationsChanged;
         panel.Loaded -= OnLoaded; panel.SizeChanged -= OnSizeChanged; window.AppWindow.Changed -= OnWindowChanged; policyTimer.Tick -= OnPolicyTick;
         if (!suspended) { WindowsIntegration.PresentationChanged -= OnPresentation; WindowsIntegration.UnwatchPresentation(); }
         rendering?.GetAwaiter().GetResult();
@@ -349,7 +368,7 @@ public sealed class ReactiveSurface : IDisposable
     // (tests/fixtures/ambient-contract.json). v=(phase,bass,mid,high) look=(aspect,mix,scrim,lyricsScrim)
     // grading=(floor,ceiling,saturation,textureSize).
     private const string Shader = """
-    cbuffer Settings : register(b0) { float4 v; float4 look; float4 grading; float4 previewRect; float4 previewLook; };
+    cbuffer Settings : register(b0) { float4 v; float4 look; float4 grading; float4 previewRect; float4 previewLook; float4 previewExtra; };
     Texture2D previousArt : register(t0); Texture2D currentArt : register(t1); Texture2D previewArt : register(t2); SamplerState mirror : register(s0);
     struct Vertex { float4 p : SV_POSITION; float2 uv : TEXCOORD; };
     Vertex VS(uint id : SV_VertexID) { Vertex o; o.uv=float2((id<<1)&2,id&2); o.p=float4(o.uv*float2(2,-2)+float2(-1,1),0,1); return o; }
@@ -374,7 +393,7 @@ public sealed class ReactiveSurface : IDisposable
         float2 d = abs(i.uv * previewLook.xy - previewRect.xy - previewRect.zw * .5) - previewRect.zw * .5 + previewLook.z;
         float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - previewLook.z;
         float3 next = grade(sampleArt(previewArt, a, b)) * (.96 + v.w * .08) * (1 - previewLook.w);
-        c = lerp(c, next, 1 - smoothstep(-1, 1, edge));
+        c = lerp(c, next, (1 - smoothstep(-1, 1, edge)) * saturate(previewExtra.x));
       }
       c += (hash(i.p.xy) + hash(i.p.xy + 19.19) - 1) / 255;
       return float4(saturate(c), 1);

@@ -51,6 +51,14 @@ public sealed class ThemesTests
     [Fact]
     public void Lists_the_shared_themes() => Assert.Equal(["classic", "lilac-glass"], Themes.Ids);
 
+    [Fact]
+    public void Reports_liquid_surface_capability()
+    {
+        Assert.True(Themes.IsLiquid("classic"));
+        Assert.True(Themes.IsLiquid("lilac-glass"));
+        Assert.True(Themes.IsLiquid("unknown"));
+    }
+
     [Theory]
     [InlineData("classic", "dark", "classic", "light", false, true)]
     [InlineData("classic", "dark", "classic", "system", false, true)]

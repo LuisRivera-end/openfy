@@ -86,7 +86,7 @@ async function editPlaylist(mode: 'remove' | 'up' | 'down') {
     <template #lead><AlbumCover class="song-sheet-cover" :src="shown?.artwork" :title="shown?.album" :palette="shown?.palette" /></template>
     <template v-if="shown">
       <div class="menu-actions">
-        <button class="menu-action" :disabled="!library.connected" @click="toggleFavorite"><OIcon name="heart" />{{ favorite ? t('player.unfavorite') : t('player.favorite') }}</button>
+        <button class="menu-action" :disabled="!library.connected" @click="toggleFavorite"><OIcon name="heart" />{{ favorite ? t('player.removeFromFavorites') : t('player.addToFavorites') }}</button>
         <button class="menu-action" @click="enqueue"><OIcon name="queue" />{{ t('player.addToQueue') }}</button>
         <button class="menu-action" :disabled="!downloaded && (!canDownload || !library.connected)" @click="toggleDownload"><OIcon :name="downloaded ? 'trash' : 'download'" />{{ downloaded ? t('downloads.removeFromDevice') : t('downloads.downloadToDevice') }}</button>
         <p v-if="song && library.youtubeSongMap.get(song.videoId)?.localAudio" class="muted small">{{ t('player.availableOnPc') }}</p>

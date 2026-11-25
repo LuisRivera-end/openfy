@@ -91,6 +91,13 @@ public sealed partial class PlayerWindow
                 double? top = row?.TransformToVisual(lyricsPanel).TransformPoint(default).Y;
                 throw new InvalidOperationException($"{error.Message} Verso {activeIndex + 1} a {model.Position:0.00} s, ancla {lyricsAnchorOffset:0.0}, desplazamiento {lyricsScroll.VerticalOffset:0.0}, inicio del verso {top:0.0}, alto {row?.ActualHeight:0.0}, opacidad {row?.Opacity:0.00}, seguimiento {following}.", error);
             }
+            if (MotionUi.RichMotion && PictureMotion && activeIndex >= 0 && lyricsPanel.Children[activeIndex] is Microsoft.UI.Xaml.Controls.Button activeRow) {
+                var activeVisual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(activeRow);
+                Require(activeVisual.CenterPoint.X == 0f, $"El zoom del verso activo desplazó el pivote horizontal a {activeVisual.CenterPoint.X:0.0}.");
+                Require(activeVisual.Scale.X > 1.01f, $"Faltó el zoom del verso activo ({activeVisual.Scale.X:0.000}).");
+                double rightEdge = lyricsPanel.Padding.Left + 4 + activeRow.ActualWidth * activeVisual.Scale.X;
+                Require(rightEdge <= lyricsScroll.ViewportWidth + 0.5, $"El verso activo ampliado se recorta a la derecha ({rightEdge:0.0} > {lyricsScroll.ViewportWidth:0.0}).");
+            }
         }
         Require(previewSong?.Entry.QueueId == model.Queue[1].Entry.QueueId, "Se anunció otra aparición de la cola.");
         Require(nextCard!.Background == null && surface?.Failed == false, "La tarjeta perdió el fondo ambiental compartido.");
@@ -118,7 +125,7 @@ public sealed partial class PlayerWindow
         await Until(() => !pictureIdle && !cardMoving && cardScale == 1, "La tarjeta no volvió sobre el dock con actividad.");
         Require(previewBounds == originalCard, "La tarjeta no recuperó su posición sobre el dock.");
         await model.SeekAsync(5); model.Tick(); UpdatePicture();
-        Require(!cardMoving && nextCard.Visibility == Visibility.Collapsed, "La búsqueda dejó una tarjeta activa fuera del intervalo.");
+        await Until(() => !cardMoving && nextCard.Visibility == Visibility.Collapsed, "La búsqueda dejó una tarjeta activa fuera del intervalo.", 1000);
         lastInteraction = Environment.TickCount64 - Immersive.IdleMilliseconds - 1; PictureTick(pictureTimer!, EventArgs.Empty);
         await RequireEntry(true);
         RequireCorner();

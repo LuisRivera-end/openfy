@@ -3,6 +3,7 @@
   "name": "Clásico",
   "philosophy": "Minimalista",
   "modes": ["dark", "light"],
+  "surface": "liquid",
   "tokens": {
     "dark": {
       "bg": "#09090B", "surface": "#151518", "surfaceAlt": "#18181B", "raised": "#202024", "raisedAlt": "#1C1C1F",

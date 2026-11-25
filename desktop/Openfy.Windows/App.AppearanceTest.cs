@@ -100,6 +100,11 @@ public partial class App
             await SwitchTo("lilac-glass", "light", Themes.Get("lilac-glass", "light").Bg);
         }
         for (int i = 0; i < 2; i++) await Cycle();
+        await SwitchTo(Themes.ClassicId, "light", Themes.Get(Themes.ClassicId, "light").Bg);
+        await main!.VerifyLightModeAppearanceAsync();
+        await SwitchTo("lilac-glass", "light", Themes.Get("lilac-glass", "light").Bg);
+        await main!.VerifyLightModeAppearanceAsync();
+        steps["lightModeContrastAndGlass"] = true;
         await SwitchTo(initialTheme, initialMode, initialBgHex);
         await Task.Delay(500);
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);

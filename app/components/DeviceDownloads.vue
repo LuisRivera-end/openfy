@@ -15,6 +15,9 @@ function state(record: DownloadRecord) {
 }
 /** Removing a finished download asks first: the file only comes back with a connection. Cancelling a transfer does not. */
 const removing = ref<DownloadRecord | null>(null)
+const shownRemoving = ref<DownloadRecord | null>(null)
+// Retain the last confirmation content during the mobile sheet exit animation.
+watch(removing, record => { if (record) shownRemoving.value = record }, { immediate: true })
 function remove(record: DownloadRecord) { if (record.state === 'ready') removing.value = record; else void downloads.remove(record.trackId) }
 function confirmRemove() { if (removing.value) void downloads.remove(removing.value.trackId); removing.value = null }
 function play() { player.playEntries(records.value.filter(record => record.state === 'ready').flatMap(record => entry(record) || [])) }
@@ -39,7 +42,7 @@ function play() { player.playEntries(records.value.filter(record => record.state
     <button v-if="record.state === 'error'" class="icon-button" :disabled="!library.connected" :aria-label="t('downloads.retryDownload', { title: description(record)?.title || '' })" @click="downloads.retry(record.trackId)"><OIcon name="refresh" /></button>
     <button class="icon-button" :aria-label="['preparing', 'queued', 'downloading'].includes(record.state) ? t('downloads.cancelDownload') : t('downloads.removeFromDevice')" @click="remove(record)"><OIcon :name="['preparing', 'queued', 'downloading'].includes(record.state) ? 'close' : 'trash'" :size="19" /></button>
   </div>
-  <AppDialog :open="!!removing" :title="t('downloads.removeDialogTitle')" @close="removing = null"><p class="muted">{{ t('downloads.removeDialogBody', { title: removing && (description(removing)?.title || t('downloads.thisSong')) || '' }) }}</p><div class="dialog-actions"><button class="button subtle" @click="removing = null">{{ t('common.cancel') }}</button><button class="button danger" @click="confirmRemove">{{ t('downloads.removeDialogTitle') }}</button></div></AppDialog>
+  <AppDialog :open="!!removing" :title="t('downloads.removeDialogTitle')" @close="removing = null"><p class="muted">{{ t('downloads.removeDialogBody', { title: shownRemoving && (description(shownRemoving)?.title || t('downloads.thisSong')) || '' }) }}</p><div class="dialog-actions"><button class="button subtle" @click="removing = null">{{ t('common.cancel') }}</button><button class="button danger" @click="confirmRemove">{{ t('downloads.removeDialogTitle') }}</button></div></AppDialog>
 </template>
 
 <style scoped>

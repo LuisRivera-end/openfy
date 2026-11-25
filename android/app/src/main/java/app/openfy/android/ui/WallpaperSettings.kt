@@ -44,6 +44,7 @@ import app.openfy.android.WallpaperScene
 @Composable
 internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
     val context = LocalContext.current
+    val strings = LocalStrings.current
     val typography = MaterialTheme.typography
     val colors = OpenfyTheme.colors
     val player by vm.player.collectAsStateWithLifecycle()
@@ -58,35 +59,35 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
         onPauseOrDispose {}
     }
 
-    SectionTitle("Fondo animado de Openfy")
+    SectionTitle(strings.t("android.wallpaper.title"))
     val rowModifier = if (isLilacGlass(colors)) {
         Modifier.fillMaxWidth().openfyGlass(RoundedCornerShape(Radii.feature), colors, GlassLevel.Surface).padding(16.dp)
     } else Modifier
     Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         WallpaperPreview(song?.artwork, player.playing, effects)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("En el bloqueo, la portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
+            Text(strings.t("android.wallpaper.description"),
                 color = colors.textMuted, style = typography.bodyMedium)
-            Text("Solo se mueve con música sonando. En pausa queda una imagen fija y no descarga nada por su cuenta.",
+            Text(strings.t("android.wallpaper.motionNote"),
                 color = colors.textMuted, style = typography.bodySmall)
-            Text(status.label, color = if (status == LiveWallpaperStatus.INACTIVE) colors.textMuted else colors.accent, style = typography.bodyMedium)
+            Text(strings.t(status.labelKey), color = if (status == LiveWallpaperStatus.INACTIVE) colors.textMuted else colors.accent, style = typography.bodyMedium)
             if (!supported) {
-                Text("Este teléfono no admite fondos animados.", color = colors.textMuted, style = typography.bodySmall)
+                Text(strings.t("android.wallpaper.unsupported"), color = colors.textMuted, style = typography.bodySmall)
             } else {
                 val open = { failed = !openWallpaperPicker(context) }
-                if (status == LiveWallpaperStatus.INACTIVE) Button(onClick = open) { Text("Elegir como fondo") }
-                else OutlinedButton(onClick = open) { Text("Cambiar en el sistema") }
-                if (failed) Text("No se pudo abrir el selector de fondos del sistema.", color = colors.textMuted, style = typography.bodySmall)
+                if (status == LiveWallpaperStatus.INACTIVE) Button(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
+                else OutlinedButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
+                if (failed) Text(strings.t("android.wallpaper.openFailed"), color = colors.textMuted, style = typography.bodySmall)
             }
         }
     }
 }
 
-internal enum class LiveWallpaperStatus(val label: String) {
-    INACTIVE("No está activo"),
-    LOCK("Activo en el bloqueo"),
-    HOME("Activo en el inicio"),
-    BOTH("Activo en el bloqueo y el inicio")
+internal enum class LiveWallpaperStatus(val labelKey: String) {
+    INACTIVE("android.wallpaper.statusInactive"),
+    LOCK("android.wallpaper.statusLock"),
+    HOME("android.wallpaper.statusHome"),
+    BOTH("android.wallpaper.statusBoth")
 }
 
 internal fun liveWallpaperStatus(context: Context): LiveWallpaperStatus {
@@ -130,9 +131,10 @@ internal fun openWallpaperPicker(context: Context): Boolean {
 /** Phone-shaped twin of the wallpaper's lock screen: the same light, veil and cover proportions. */
 @Composable
 private fun WallpaperPreview(artwork: String?, playing: Boolean, effects: Boolean) {
+    val strings = LocalStrings.current
     val shape = RoundedCornerShape(18.dp)
     BoxWithConstraints(Modifier.size(PreviewWidth, PreviewHeight).clip(shape)
-        .semantics { contentDescription = "Vista previa del fondo animado" }) {
+        .semantics { contentDescription = strings.t("android.wallpaper.previewAria") }) {
         AmbientBackground(artwork, playing, Modifier.fillMaxSize(), enabled = effects, playerBands = false)
         // Same geometry as WallpaperScene.coverBounds, scaled from a 412 × 892 dp phone.
         val scale = maxWidth.value / 412f

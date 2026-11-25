@@ -1,0 +1,29 @@
+# Plataforma · Web y PWA (iPhone / Navegador)
+
+> **Categoría:** Índice de plataforma · Web/PWA | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
+
+Aplicación web SPA (`ssr: false` en Nuxt 4) e instalable como PWA en iPhone (vía Tailscale Serve) y navegadores de escritorio. Consume la API HTTP del servidor Node/Nitro, almacena estado por dispositivo en `localStorage` e IndexedDB (Dexie v4 en `app/lib/local.ts`) y gestiona descargas offline verificadas mediante su Service Worker (`app/service-worker/sw.ts`).
+
+> **Nota sobre alcance:** la mayor parte de la interfaz web de escritorio y las reglas compartidas se documentan en `docs/general/` y `docs/system/` (porque Web CSS es la referencia visual de todo Openfy). Esta carpeta agrupa la documentación específica de la **experiencia móvil/iPhone** y su **validación física en iOS**. Para el sitio público informativo (`site/`), consulta [platforms/site/README.md](../site/README.md).
+
+## Elementos principales en el código
+
+| Elemento | Ubicación | Qué contiene |
+|---|---|---|
+| **Páginas y componentes** | `app/pages/`, `app/components/`, `app/composables/` | Catch-all `[[...view]].vue`, `search.vue`, `most-played.vue`, `music/{artist,album}/[id]`, `ImmersivePlayer.vue`, `PlayerBar.vue`, `MobileTabBar.vue`, `ThemePicker.vue`, `useLiquidDroplet.ts`, `useMiniPlayerGesture.ts`, `useGestures.ts` |
+| **Estado local y cachés** | `app/stores/`, `app/lib/local.ts` | Stores Pinia (`library`, `player`, `downloads`, `lyrics`, `telemetry`, `appearance`, `startup`, `updates`, `releaseNotes`, `home`, `search`, `locale`) y base Dexie `openfy` v4 |
+| **Estilos y gráficos WebGL** | `app/assets/`, `app/lib/ambient-gl.ts`, `app/lib/audio-reactivity.ts` | `main.css` (incluye sección «Teléfono»), `motion-ui.css`, `motion-ui-mobile.css`, `page-chrome.css`, `artist-chrome.css`, `themes.css`, `themes/lilac-glass.css`, shader ambiental WebGL2 |
+| **Service Worker y offline** | `app/service-worker/` | `sw.ts` (precaché y rangos sobre descargas verificadas), `update.ts` (actualización coordinada entre pestañas), `artwork.ts` |
+| **Pruebas E2E** | `tests/e2e/` | Suite Playwright para proyectos `chromium` y `mobile-webkit` (`mobile.spec.ts`, `motion-ui.spec.ts`, etc.) contra servidor de prueba en `127.0.0.1:4175` |
+
+## Documentos específicos de Web / PWA / iPhone
+
+| Documento | Tipo | Alcance y contenido |
+|---|---|---|
+| [mobile-ux.md](mobile-ux.md) | Diseño UX y validación | Diseño móvil en `main.css` (`max-width: 760px` y táctil horizontal), Motion UI móvil y gota Liquid Glass (`MobileTabBar.vue`, `useLiquidDroplet.ts`, `useMiniPlayerGesture.ts`), barra de estado iOS 26/27, Safari 27, optimización térmica a 30 FPS y checklist físico |
+| [iphone-validation.md](iphone-validation.md) | Protocolo y validación física | Confirmación inicial (descarga, bloqueo, modo avión) y protocolo pendiente de 45 min, YouTube Music, letras, UX móvil y Motion UI en iPhone real |
+
+## Documentos generales y del sistema que gobiernan Web / PWA
+
+- **Diseño, movimiento y temas web:** [design.md](../../general/design.md), [motion-ui.md](../../general/motion-ui.md), [themes.md](../../general/themes.md), [appearance.md](../../general/appearance.md), [home-design.md](../../general/home-design.md), [search-design.md](../../general/search-design.md), [collection-design.md](../../general/collection-design.md), [big-picture.md](../../general/big-picture.md), [icons.md](../../general/icons.md)
+- **Funcionamiento de servidor y cliente web:** [startup.md](../../system/startup.md), [downloads.md](../../system/downloads.md), [youtube-validation.md](../../system/youtube-validation.md), [lyrics-validation.md](../../system/lyrics-validation.md), [motion-art.md](../../system/motion-art.md), [telemetry.md](../../system/telemetry.md), [release-notes.md](../../general/release-notes.md)

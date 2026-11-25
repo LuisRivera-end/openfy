@@ -14,7 +14,8 @@ public static class Themes
 
     private sealed record Definition(string Id, string Name, string Philosophy, string[] Modes,
         Dictionary<string, Dictionary<string, string>> Tokens,
-        Dictionary<string, Dictionary<string, Dictionary<string, string>>>? Platforms);
+        Dictionary<string, Dictionary<string, Dictionary<string, string>>>? Platforms,
+        string? Surface = null);
 
     private static readonly Lazy<IReadOnlyList<Definition>> definitions = new(Load);
 
@@ -31,6 +32,11 @@ public static class Themes
     public static string Name(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Name ?? id;
     public static string Philosophy(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Philosophy ?? "";
     public static IReadOnlyList<string> Modes(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Modes ?? ["dark"];
+    public static bool IsLiquid(string? id)
+    {
+        string normalized = IsKnown(id) ? id! : ClassicId;
+        return string.Equals(definitions.Value.FirstOrDefault(theme => theme.Id == normalized)?.Surface, "liquid", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>A single-mode theme always uses it; "system" follows the operating system.</summary>
     public static string ResolveMode(string theme, string mode, bool systemDark)

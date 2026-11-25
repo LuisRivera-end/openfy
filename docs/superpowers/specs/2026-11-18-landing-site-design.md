@@ -1,5 +1,7 @@
 # Plan: página principal de Openfy (sitio informativo + descargas)
 
+> **Categoría:** Spec de diseño · Plataforma (Sitio público) | **Plataformas:** Sitio público (`site/`) | **Estado:** Implementado
+
 ## Contexto
 
 Openfy ya tiene app de Windows (instalador `.exe`), APK de Android y la PWA/web servida por el PC del usuario. Falta una **entrada pública**: una página que explique qué es Openfy y dé las descargas directas. Decisiones del usuario:
@@ -61,7 +63,7 @@ Invocación (desde Bash/PowerShell en segundo plano, una por tarea, con el promp
 
 ## Archivos
 
-- Nuevos: `site/` (`package.json`, `vite.config.ts`, `index.html`, `src/main.ts`, `src/sections/*`, `src/lib/{releases,i18n,motion}.ts`, `src/i18n/{es,en}.json`, `public/shots`, `public/icons`), `docs/site.md` (español: cómo construir, previsualizar y publicar), `docs/superpowers/specs/2026-11-18-landing-site-design.md` (este diseño).
+- Nuevos: `site/` (`package.json`, `vite.config.ts`, `index.html`, `src/main.ts`, `src/sections/*`, `src/lib/{releases,i18n,motion}.ts`, `src/i18n/{es,en}.json`, `public/shots`, `public/icons`), `docs/platforms/site/site.md` (español: cómo construir, previsualizar y publicar), `docs/superpowers/specs/2026-11-18-landing-site-design.md` (este diseño).
 - Reutilizados (importados o copiados en el build, sin modificarlos): `shared/release-notes.json`, `app/lib/ambient-gl.ts`, `shared/utils/ambient.ts`, `public/icons/*`.
 - `.gitignore`: `site/dist`, `site/node_modules`.
 - Sin cambio de versión de la app (no se toca `package.json` raíz ni las release notes).

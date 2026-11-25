@@ -1,6 +1,16 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package app.openfy.android.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -30,8 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.Song
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import kotlinx.serialization.json.*
 import java.io.File
 
@@ -98,15 +112,21 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     repeat(7) { index ->
         gutterItem("$keyPrefix:$index") {
             val colors=OpenfyTheme.colors
+            val motion = LocalMotionUiConfig.current
+            val shimmer = Modifier.motionShimmer(
+                active = motion.active,
+                baseColor = colors.raised,
+                highlightColor = colors.overlay.copy(alpha = 0.08f)
+            )
             Row(
                 Modifier.fillMaxWidth().heightIn(min=64.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp),
                 verticalAlignment=Alignment.CenterVertically
             ) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(Radii.row)).background(colors.raised))
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(Radii.row)).background(colors.raised).then(shimmer))
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.width(148.dp).height(14.dp).background(colors.raised,CircleShape))
-                    Box(Modifier.width(88.dp).height(10.dp).background(colors.raised,CircleShape))
+                    Box(Modifier.width(148.dp).height(14.dp).clip(CircleShape).background(colors.raised).then(shimmer))
+                    Box(Modifier.width(88.dp).height(10.dp).clip(CircleShape).background(colors.raised).then(shimmer))
                 }
             }
         }
@@ -121,12 +141,33 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     val url=remember(source,sizePx) { ArtworkUrls.sized(source,sizePx) }
     var fallback by remember(source,url) { mutableStateOf<String?>(null) }
     val request=fallback ?: url
+    var loaded by remember(request) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val reduced = LocalReducedMotion.current
+    val model = remember(context, request, reduced) {
+        request?.let {
+            val data: Any = if (it.startsWith("https:")) it else File(it)
+            ImageRequest.Builder(context)
+                .data(data)
+                .crossfade(if (reduced) 0 else 220)
+                .build()
+        }
+    }
     Box(modifier.background(background),contentAlignment=Alignment.Center) {
-        Icon(Icons.Default.MusicNote,null,Modifier.size(28.dp),tint=OpenfyTheme.colors.textMuted)
-        if(request!=null) AsyncImage(model=if(request.startsWith("https:")) request else File(request),
-            contentDescription=null,modifier=Modifier.matchParentSize(),contentScale=ContentScale.Crop,onError={
-                if(request==url && fallback==null) fallback=ArtworkUrls.fallback(request)?.takeUnless { it==request }
-            })
+        if(!loaded) {
+            Icon(Icons.Default.MusicNote,null,Modifier.size(28.dp),tint=OpenfyTheme.colors.textMuted)
+        }
+        if(model!=null) AsyncImage(
+            model=model,
+            contentDescription=null,
+            modifier=Modifier.matchParentSize(),
+            contentScale=ContentScale.Crop,
+            onSuccess={ loaded = true },
+            onError={
+                loaded = false
+                if(request!=null && request==url && fallback==null) fallback=ArtworkUrls.fallback(request)?.takeUnless { it==request }
+            }
+        )
     }
 }
 
@@ -173,9 +214,12 @@ internal fun formatTrackDuration(durationMs: Long): String {
     menu: (@Composable ()->Unit)? = null,
     artistColors: ArtistPageColors? = null,
     albumTint: AlbumTintColors? = null,
-    albumArtist: String? = null
+    albumArtist: String? = null,
+    isPlaying: Boolean = false
 ) {
     val colors=OpenfyTheme.colors
+    val motion=LocalMotionUiConfig.current
+    val view=LocalView.current
     val isCurrent=current==song.id
     val rowShape = RoundedCornerShape(Radii.row)
     var focused by remember { mutableStateOf(false) }
@@ -225,10 +269,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
         else -> Modifier
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min=56.dp).clip(rowShape).then(rowModifier)
+        Modifier.fillMaxWidth().heightIn(min=56.dp).motionPressScale(MotionPressTier.Row).clip(rowShape).then(rowModifier)
             .combinedClickable(onClickLabel="Reproducir",onLongClickLabel="Abrir opciones",
-                onClick=play,onLongClick=more)
-            .then(if (lilacPlain && isCurrent) Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 4.dp) else Modifier)
+                onClick=play,onLongClick={ MotionHaptics.longPress(view, motion); more() })
+            .then(if (lilacPlain) Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 4.dp) else Modifier)
             .semantics { if(isCurrent) stateDescription="Canción actual" },
         verticalAlignment=Alignment.CenterVertically
     ) {
@@ -242,7 +286,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                if(isCurrent) Box(Modifier.size(5.dp).background(accent,CircleShape))
+                if(isCurrent) {
+                    if (motion.active) MotionEqualizer(playing = isPlaying, color = accent, modifier = Modifier.size(10.dp))
+                    else Box(Modifier.size(5.dp).background(accent,CircleShape))
+                }
                 Text(song.title,color=if(isCurrent) accent else primaryText,style=MaterialTheme.typography.titleSmall,
                     maxLines=1,overflow=TextOverflow.Ellipsis)
             }
@@ -290,13 +337,15 @@ internal fun formatTrackDuration(durationMs: Long): String {
 }
 @Composable internal fun SongCard(song: Song,play: ()->Unit,more: ()->Unit) {
     val colors=OpenfyTheme.colors
+    val motion=LocalMotionUiConfig.current
+    val view=LocalView.current
     val size=144.dp
     if (isLilacGlass(colors)) {
         val cardShape = RoundedCornerShape(Radii.feature)
         val innerSize = size - 16.dp
         Column(
-            Modifier.width(size).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
-                .combinedClickable(onClick=play,onLongClick=more).padding(8.dp),
+            Modifier.width(size).motionPressScale(MotionPressTier.Card).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
+                .combinedClickable(onClick=play,onLongClick={ MotionHaptics.longPress(view, motion); more() }).padding(8.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)
         ) {
             Cover(song.artwork,Modifier.size(innerSize).clip(RoundedCornerShape(Radii.card)),innerSize,background=lilacTileColor(colors))
@@ -305,7 +354,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         }
         return
     }
-    Column(Modifier.width(size).combinedClickable(onClick=play,onLongClick=more),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.width(size).motionPressScale(MotionPressTier.Card).combinedClickable(onClick=play,onLongClick={ MotionHaptics.longPress(view, motion); more() }),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Cover(song.artwork,Modifier.size(size).clip(RoundedCornerShape(Radii.card)),size,background=colors.raised)
         Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
         Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.textMuted,style=MaterialTheme.typography.bodySmall)
@@ -323,7 +372,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                 val cardShape = RoundedCornerShape(Radii.feature)
                 val innerSize = size - 16.dp
                 Column(
-                    Modifier.width(size).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
+                    Modifier.width(size).motionPressScale(MotionPressTier.Card).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
                         .clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) }.padding(8.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)
                 ) {
@@ -331,7 +380,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                     Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,color=colors.text,style=MaterialTheme.typography.titleSmall)
                 }
             } else {
-                Column(Modifier.width(size).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.width(size).motionPressScale(MotionPressTier.Card).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=colors.raised)
                     Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                 }
@@ -401,8 +450,11 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
 }
 
 @Composable internal fun PillChip(label: String,selected: Boolean,greenSelection: Boolean = false,onClick: ()->Unit) {
+    val motion = LocalMotionUiConfig.current
+    val view = LocalView.current
+    val hapticClick = { MotionHaptics.tick(view, motion); onClick() }
     if (OpenfyTheme.material) {
-        MaterialFilterChip(label, selected, onClick)
+        MaterialFilterChip(label, selected, hapticClick)
         return
     }
     val colors=OpenfyTheme.colors
@@ -435,8 +487,8 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         Modifier.heightIn(min=32.dp).background(background,CircleShape).padding(horizontal=12.dp,vertical=7.dp)
     }
     Box(
-        Modifier.heightIn(min=48.dp).widthIn(min=48.dp).openfyFocusRing(CircleShape, offset = 0.dp).clip(CircleShape)
-            .selectable(selected=selected,onClick=onClick,role=Role.Tab),
+        Modifier.heightIn(min=48.dp).widthIn(min=48.dp).motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp).clip(CircleShape)
+            .selectable(selected=selected,onClick=hapticClick,role=Role.Tab),
         contentAlignment=Alignment.Center
     ) {
         Text(label,pillModifier,color=foreground,style=MaterialTheme.typography.labelMedium)
@@ -471,6 +523,8 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         Modifier.shadow(3.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
     } else Modifier
     val pillBg = surfaceColor ?: artistColors?.deep ?: if (lilacPlain) colors.surface else colors.raised
+    val reduced = LocalReducedMotion.current
+    val endPadding by animateDpAsState(if (query.isEmpty()) 14.dp else 0.dp, if (reduced) snap() else tween(150), label = "searchPillEnd")
     BasicTextField(
         value=query,onValueChange=onQuery,
         modifier=modifier.heightIn(min=height).then(shadowMod).clip(CircleShape).background(pillBg).then(borderMod)
@@ -479,7 +533,7 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         keyboardOptions=KeyboardOptions(autoCorrectEnabled=false,imeAction=ImeAction.Search),
         keyboardActions=KeyboardActions(onSearch={ keyboard?.hide() }),
         decorationBox={ input ->
-            Row(Modifier.padding(start=14.dp,end=if(query.isEmpty()) 14.dp else 0.dp),
+            Row(Modifier.padding(start=14.dp,end=endPadding),
                 verticalAlignment=Alignment.CenterVertically) {
                 Icon(Icons.Default.Search,null,Modifier.size(20.dp),tint=secondary)
                 Spacer(Modifier.width(10.dp))
@@ -488,7 +542,13 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
                         overflow=TextOverflow.Ellipsis)
                     input()
                 }
-                if(query.isNotEmpty()) ActionIcon(Icons.Default.Close,clearLabel,tint=secondary) { onQuery("") }
+                AnimatedVisibility(
+                    visible = query.isNotEmpty(),
+                    enter = if (reduced) fadeIn(snap()) else fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.8f),
+                    exit = if (reduced) fadeOut(snap()) else fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f)
+                ) {
+                    ActionIcon(Icons.Default.Close,clearLabel,tint=secondary) { onQuery("") }
+                }
             }
         }
     )
@@ -501,29 +561,44 @@ internal fun LazyListScope.collectionFilterItem(
 ) {
     gutterItem(key) {
         val colors=OpenfyTheme.colors
+        val reduced = LocalReducedMotion.current
         Row(verticalAlignment=Alignment.CenterVertically) {
             SearchPill(query,onQuery,placeholder,Modifier.weight(1f),artistColors=artistColors,surfaceColor=surfaceColor)
             Spacer(Modifier.width(4.dp))
             val lilacFilter = artistColors == null && surfaceColor == null && isLilacGlass(colors)
             IconButton(
                 onClick=onFilters,
-                modifier=Modifier.size(48.dp).then(if (lilacFilter) Modifier.openfyFocusRing(CircleShape, offset = 0.dp) else Modifier)
+                modifier=Modifier.size(48.dp).then(if (lilacFilter) Modifier.openfyFocusRing(CircleShape, offset = (-1).dp) else Modifier)
             ) {
                 Box(
-                    if (lilacFilter) Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, isGlassTranslucent(OpenfyTheme.effects)) else Modifier,
+                    if (lilacFilter) Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, isGlassTranslucent()) else Modifier,
                     contentAlignment = Alignment.Center
                 ) {
                     Box {
                         Icon(Icons.Default.Tune,if(filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
                             tint = if (surfaceColor != null || artistColors != null) Color.White else if (lilacFilter) colors.text else LocalContentColor.current)
-                        if(filtersActive) Box(Modifier.align(Alignment.TopEnd).size(7.dp)
-                            .background(if (artistColors == null && surfaceColor == null) colors.accent else Color.White,CircleShape))
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = filtersActive,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            enter = if (reduced) fadeIn(snap()) else fadeIn(tween(150)) + scaleIn(tween(150)),
+                            exit = if (reduced) fadeOut(snap()) else fadeOut(tween(120)) + scaleOut(tween(120))
+                        ) {
+                            Box(Modifier.size(7.dp)
+                                .background(if (artistColors == null && surfaceColor == null) colors.accent else Color.White,CircleShape))
+                        }
                     }
                 }
             }
         }
-        if(filteredCount!=null) {
-            Text(if(filteredCount==1) "1 coincidencia" else "$filteredCount coincidencias",
+        var lastCount by remember { mutableStateOf(filteredCount) }
+        if (filteredCount != null) lastCount = filteredCount
+        AnimatedVisibility(
+            visible = filteredCount != null,
+            enter = if (reduced) fadeIn(snap()) else fadeIn(tween(180)) + expandVertically(tween(180)),
+            exit = if (reduced) fadeOut(snap()) else fadeOut(tween(150)) + shrinkVertically(tween(150))
+        ) {
+            val count = lastCount ?: 0
+            Text(if(count==1) "1 coincidencia" else "$count coincidencias",
                 Modifier.padding(start=14.dp,top=8.dp,bottom=4.dp),color=if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText,
                 style=MaterialTheme.typography.bodySmall)
         }
@@ -534,23 +609,25 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
     onSongActions: (Song)->Unit,stats: Map<String,List<ListeningRow>> = emptyMap(),
     keyPrefix: String = "songs",trackNumbers: Map<String,Int> = emptyMap(),showFavorite: Boolean = true,
     artworkSize: Dp = 48.dp,artistColors: ArtistPageColors? = null,
-    albumTint: AlbumTintColors? = null,albumArtist: String? = null) {
+    albumTint: AlbumTintColors? = null,albumArtist: String? = null,isPlaying: Boolean = false) {
     val occurrences=mutableMapOf<String,Int>()
     val rows=tracks.map { song ->
         val occurrence=(occurrences[song.id] ?: 0)+1
         occurrences[song.id]=occurrence
         "$keyPrefix:${song.id}:$occurrence" to song
     }
-    gutterItems(rows,key={ it.first }) { (_,song) ->
+    itemsIndexed(rows,key={ _, item -> item.first }) { index, (_,song) ->
         val saved=songMap[song.id]
-        SongRow(
-            song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady),
-            currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
-            trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
-            albumTint=albumTint,albumArtist=albumArtist
-        )
-        if(albumTint != null) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(albumTint.surfaceColor))
+        Column(Modifier.fillMaxWidth().withGutter().motionStaggeredEntrance(index, keyPrefix)) {
+            SongRow(
+                song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady),
+                currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
+                trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
+                albumTint=albumTint,albumArtist=albumArtist,isPlaying=isPlaying
+            )
+            if(albumTint != null) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(albumTint.surfaceColor))
+            }
         }
     }
 }

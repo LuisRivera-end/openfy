@@ -1,6 +1,16 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package app.openfy.android.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,7 +65,7 @@ internal fun LazyListScope.detailItems(
     fullTracks: List<Song>,filtersActive: Boolean,onClearFilters: ()->Unit,onHeroTitleMeasured: (Int)->Unit,
     heroTopPadding: Dp,updateNotice: (@Composable ()->Unit)?,
     albumYear: Int? = null,albumArtist: String? = null,artistColors: ArtistPageColors? = null,
-    albumTint: AlbumTintColors? = null,albumPresentation: AlbumPresentation? = null
+    albumTint: AlbumTintColors? = null,albumPresentation: AlbumPresentation? = null,isPlaying: Boolean = false
 ) {
     val route="detail:${detail.kind}:${detail.id}"
     val isAlbum=detail.kind=="album" || detail.kind=="localalbum"
@@ -103,10 +113,17 @@ internal fun LazyListScope.detailItems(
             val hasWideMedia = isRemoteArtist && (banner != null || videoReady)
             // Wide header art runs under the glass toolbar (as on the web); the copy below keeps its place.
             val mediaUnderBar = hasWideMedia && updateNotice == null
+            val reducedMotion = LocalReducedMotion.current
+            val headerTopPadding by animateDpAsState(
+                if (mediaUnderBar) 0.dp else heroTopPadding,
+                if (reducedMotion) snap() else tween(300),
+                label = "artistHeaderTopPadding"
+            )
+            val sizeMod = if (reducedMotion) Modifier else Modifier.animateContentSize(tween(300))
             Column(Modifier.fillMaxWidth().onGloballyPositioned {
                 measurement.hero = it
                 measurement.bottomPx()?.let(onHeroTitleMeasured)
-            }.padding(top = if (mediaUnderBar) 0.dp else heroTopPadding)) {
+            }.padding(top = headerTopPadding).then(sizeMod)) {
                 if (updateNotice != null) {
                     Box(Modifier.padding(horizontal = Gutter)) { updateNotice() }
                     Spacer(Modifier.height(6.dp))
@@ -118,32 +135,52 @@ internal fun LazyListScope.detailItems(
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val mediaSize = when {
-                        mediaUnderBar -> Modifier.height(maxWidth * 9f / 16f + heroTopPadding)
-                        hasWideMedia -> Modifier.aspectRatio(16f / 9f)
-                        else -> Modifier
+                        val mediaSize = when {
+                            mediaUnderBar -> Modifier.height(maxWidth * 9f / 16f + heroTopPadding)
+                            hasWideMedia -> Modifier.aspectRatio(16f / 9f)
+                            else -> Modifier
+                        }
+                        Box(Modifier.fillMaxWidth().then(mediaSize)) {
+                            MotionArtistArtwork(
+                                artist = title, albums = albumTitles, fallback = banner,
+                                playing = true, modifier = Modifier.matchParentSize(), artistId = detail.id,
+                                onVideoReady = { videoReady = it }
+                            )
+                            AnimatedContent(
+                                targetState = hasWideMedia,
+                                transitionSpec = {
+                                    if (reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                                    else fadeIn(tween(300)) togetherWith fadeOut(tween(220))
+                                },
+                                label = "artistHeaderMedia"
+                            ) { wide ->
+                                if (wide) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.42f to Color.Transparent,
+                                            0.83f to artistColors.base.copy(alpha = 0.82f),
+                                            1f to artistColors.base
+                                        )))
+                                        // A light scrim keeps the status bar and the glass controls legible over bright art.
+                                        if (mediaUnderBar) Box(Modifier.fillMaxWidth().height(heroTopPadding + 24.dp).background(Brush.verticalGradient(
+                                            0f to Color.Black.copy(alpha = 0.42f),
+                                            1f to Color.Transparent
+                                        )))
+                                    }
+                                } else {
+                                    ArtistPortraitHeader(title, "Artista", artwork, artistColors, titleModifier)
+                                }
+                            }
+                        }
                     }
-                    Box(Modifier.fillMaxWidth().then(mediaSize)) {
-                        MotionArtistArtwork(
-                            artist = title, albums = albumTitles, fallback = banner,
-                            playing = true, modifier = Modifier.matchParentSize(), artistId = detail.id,
-                            onVideoReady = { videoReady = it }
-                        )
-                        if (hasWideMedia) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.42f to Color.Transparent,
-                            0.83f to artistColors.base.copy(alpha = 0.82f),
-                            1f to artistColors.base
-                        )))
-                        else ArtistPortraitHeader(title, "Artista", artwork, artistColors, titleModifier)
-                        // A light scrim keeps the status bar and the glass controls legible over bright art.
-                        if (mediaUnderBar) Box(Modifier.fillMaxWidth().height(heroTopPadding + 24.dp).background(Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.42f),
-                            1f to Color.Transparent
-                        )))
+                    AnimatedVisibility(
+                        visible = hasWideMedia,
+                        enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(260)),
+                        exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180))
+                    ) {
+                        ArtistHeading(title, "Artista", titleModifier, Modifier.fillMaxWidth().padding(horizontal = Gutter))
                     }
-                    }
-                    if (hasWideMedia) ArtistHeading(title, "Artista", titleModifier, Modifier.fillMaxWidth().padding(horizontal = Gutter))
                 } else {
                     ArtistPortraitHeader(title, "Artista en tu biblioteca", artwork, artistColors, titleModifier)
                 }
@@ -176,7 +213,7 @@ internal fun LazyListScope.detailItems(
             }
         }
         songItems(tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
-            keyPrefix = "$route:song", showFavorite = true, artistColors = artistColors)
+            keyPrefix = "$route:song", showFavorite = true, artistColors = artistColors, isPlaying = isPlaying)
         if (detail.moreSongs) gutterItem("$route:more-songs") {
             ArtistTextButton("Ver más canciones", enabled = !detail.loading, action = vm::artistSongs)
         }
@@ -260,12 +297,13 @@ internal fun LazyListScope.detailItems(
             trackNumbers = trackNumbers,
             showFavorite = true,
             albumTint = tint,
-            albumArtist = artist
+            albumArtist = artist,
+            isPlaying = isPlaying
         )
     } else {
         item(key="$route:header") {
             val rankingArtwork=if(isTop) fullTracks.take(4).mapNotNull { it.artwork } else emptyList()
-            val tint=if(isFavorites) lilacFavoritesBackdropTint(OpenfyTheme.colors) else artworkTint(if(isTop) rankingArtwork.firstOrNull() else artwork)
+            val tint=if(isFavorites) rememberUpdatedState(lilacFavoritesBackdropTint(OpenfyTheme.colors)) else artworkTintState(if(isTop) rankingArtwork.firstOrNull() else artwork)
             val measurement=remember { HeroTitleMeasurement() }
             val titleModifier=Modifier.onGloballyPositioned {
                 measurement.title=it
@@ -333,7 +371,7 @@ internal fun LazyListScope.detailItems(
         }
         val trackNumbers=if(isAlbum) fullTracks.mapIndexed { index,song -> song.id to (index+1) }.toMap() else emptyMap()
         songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,if(isTop) stats else emptyMap(),
-            keyPrefix="$route:song",trackNumbers=trackNumbers,showFavorite=!isFavorites)
+            keyPrefix="$route:song",trackNumbers=trackNumbers,showFavorite=!isFavorites,isPlaying=isPlaying)
         if(detail.moreSongs) gutterItem("$route:more-songs") {
             TextButton(onClick=vm::artistSongs,enabled=!detail.loading) { Text("Ver más canciones") }
         }
@@ -453,16 +491,19 @@ private class HeroTitleMeasurement {
     }
 }
 
-@Composable private fun artworkTint(artwork: String?): Color {
+@Composable private fun artworkTintState(artwork: String?): State<Color> {
     val context=LocalContext.current
+    val reduced=LocalReducedMotion.current
     var dominant by remember(context,artwork) { mutableStateOf<Int?>(null) }
     LaunchedEffect(context,artwork) {
         dominant=CoverPalette.dominant(context,artwork)
     }
-    return dominant?.let { Color(it) } ?: OpenfyTheme.colors.raised
+    val target = dominant?.let { Color(it) } ?: OpenfyTheme.colors.raised
+    return animateColorAsState(target, if (reduced) snap() else tween(280), label = "collectionTint")
 }
 
-private fun Modifier.collectionBackdrop(tint: Color,heroTopPadding: Dp,bg: Color) = drawWithCache {
+private fun Modifier.collectionBackdrop(tintState: State<Color>,heroTopPadding: Dp,bg: Color) = drawBehind {
+    val tint = tintState.value
     val dark = bg.luminance() < 0.5f
     val startColor=tint.copy(alpha=if(dark) 0.55f else 0.28f).compositeOver(bg)
     val backdrop=Brush.verticalGradient(
@@ -471,14 +512,12 @@ private fun Modifier.collectionBackdrop(tint: Color,heroTopPadding: Dp,bg: Color
         1f to bg,
         endY=(heroTopPadding+360.dp).toPx().coerceAtMost(size.height)
     )
+    drawRect(backdrop)
     val barHeight=heroTopPadding.toPx().coerceAtMost(size.height)
     val whiteContrast=1.05f/(startColor.luminance()+0.05f)
-    val scrim=if(dark && barHeight>0f && whiteContrast<4.5f) {
-        Brush.verticalGradient(listOf(bg.copy(alpha=0.35f),bg.copy(alpha=0f)),endY=barHeight)
-    } else null
-    onDrawBehind {
-        drawRect(backdrop)
-        if(scrim!=null) drawRect(scrim,size=Size(size.width,barHeight))
+    if(dark && barHeight>0f && whiteContrast<4.5f) {
+        val scrim=Brush.verticalGradient(listOf(bg.copy(alpha=0.35f),bg.copy(alpha=0f)),endY=barHeight)
+        drawRect(scrim,size=Size(size.width,barHeight))
     }
 }
 
@@ -537,7 +576,7 @@ private fun ArtistLatestRelease(item: JsonObject, colors: ArtistPageColors, open
     val year = item["year"]?.jsonPrimitive?.intOrNull
     val shape = RoundedCornerShape(Radii.card)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(colors.deep)
+        Modifier.fillMaxWidth().motionPressScale(MotionPressTier.Card).clip(shape).background(colors.deep)
             .clickable { open("album", id, title) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -567,6 +606,7 @@ private fun ArtistGlassButton(
     Box(
         Modifier
             .size(ArtistGlassSize)
+            .motionPressScale(MotionPressTier.Row, enabled = enabled)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(artistColors.deep.copy(alpha = 0.34f))
@@ -626,6 +666,7 @@ private fun ArtistActions(
             enabled = tracks.isNotEmpty(),
             modifier = Modifier
                 .size(56.dp)
+                .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
                 .background(Color.White, CircleShape)
                 .semantics { contentDescription = "Reproducir" }
         ) {
@@ -724,7 +765,7 @@ private fun ArtistBiographySheet(
         }
     }
     val lilac = isLilacGlass(colors)
-    val translucent = isGlassTranslucent(OpenfyTheme.effects)
+    val translucent = isGlassTranslucent()
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(lilac) 8.dp else 0.dp)) {
         if (lilac) {
             CollectionGlassAction(Icons.Default.Shuffle, "Aleatorio", tracks.isNotEmpty(), colors, translucent) {
@@ -765,7 +806,7 @@ private fun ArtistBiographySheet(
         IconButton(
             onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks) } },
             enabled=tracks.isNotEmpty(),
-            modifier=Modifier.size(56.dp).openfyFocusRing(CircleShape).then(playShadow)
+            modifier=Modifier.size(56.dp).motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true).openfyFocusRing(CircleShape).then(playShadow)
                 .background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
             colors=IconButtonDefaults.iconButtonColors(contentColor=colors.onAccent,disabledContentColor=colors.textMuted)
         ) { Icon(Icons.Default.PlayArrow,"Reproducir",Modifier.size(32.dp)) }
@@ -794,7 +835,7 @@ private fun ArtistBiographySheet(
     IconButton(
         onClick = action,
         enabled = enabled,
-        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = 0.dp)
+        modifier = Modifier.size(48.dp).motionPressScale(MotionPressTier.Row, enabled = enabled).openfyFocusRing(CircleShape, offset = (-1).dp)
     ) {
         Box(
             Modifier.size(42.dp).alpha(if (enabled) 1f else 0.45f)
@@ -814,7 +855,7 @@ private fun ArtistBiographySheet(
     var open by remember { mutableStateOf(false) }
     Box {
         if (lilac) {
-            CollectionGlassAction(Icons.Default.MoreHoriz,"Opciones de la colección",true,colors,isGlassTranslucent(OpenfyTheme.effects)) { open=true }
+            CollectionGlassAction(Icons.Default.MoreHoriz,"Opciones de la colección",true,colors,isGlassTranslucent()) { open=true }
         } else {
             ActionIcon(Icons.Default.MoreHoriz,"Opciones de la colección") { open=true }
         }
@@ -836,7 +877,9 @@ private fun ArtistBiographySheet(
 @Composable private fun ExpandableBiography(description: String,collapsedLines: Int,expandLabel: String,artist: Boolean = false) {
     var expanded by rememberSaveable(description) { mutableStateOf(false) }
     var hasOverflow by remember(description) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
+    val reduced = LocalReducedMotion.current
+    val sizeMod = if (reduced) Modifier else Modifier.animateContentSize()
+    Column(Modifier.fillMaxWidth().then(sizeMod)) {
         Text(description,color=if(artist) ArtistSecondaryText else OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium,maxLines=if(expanded) Int.MAX_VALUE else collapsedLines,
             overflow=TextOverflow.Ellipsis,onTextLayout={ if(!expanded) hasOverflow=it.hasVisualOverflow })
         if(expanded || hasOverflow) TextButton(onClick={ expanded=!expanded },modifier=Modifier.heightIn(min=48.dp),
@@ -1090,6 +1133,7 @@ private fun AlbumActions(
             enabled = tracks.isNotEmpty(),
             modifier = Modifier
                 .size(56.dp)
+                .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
                 .background(if (tracks.isEmpty()) TintedPageRaised else TintedPageAccent, CircleShape)
                 .semantics { contentDescription = "Reproducir" }
         ) {
@@ -1104,7 +1148,7 @@ private fun AlbumActions(
         FilledTonalButton(
             onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
             enabled = tracks.isNotEmpty(),
-            modifier = Modifier.height(48.dp),
+            modifier = Modifier.height(48.dp).motionPressScale(MotionPressTier.Row, enabled = tracks.isNotEmpty()),
             colors = ButtonDefaults.filledTonalButtonColors(
                 containerColor = albumTint.surfaceColor,
                 contentColor = TintedPageText

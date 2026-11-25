@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     private string searchCategory = "all", searchOverviewKey = "";
     private int renderedSearchRevision = -1;
     private bool restoringSearchOffset;
+    private MotionSelectionPill? searchSelectionPill;
 
     private void BuildSearchSurface(Grid main)
     {
@@ -31,6 +32,7 @@ public sealed partial class MainWindow
         var categories = new[] { ("all", "Todo"), ("song", "Canciones"), ("artist", "Artistas"), ("album", "Álbumes") };
         foreach (var (key, label) in categories) {
             var button = Ui.Button(label, () => SelectSearchCategory(key)); searchTabs[key] = button;
+            StateBrushes.Register(button, TrackHeadingStateKeys);
             button.Padding = new(14, 8, 14, 8); tabs.Children.Add(button);
             KeyEventHandler tabKeyDown = (_, args) => {
                 int index = Array.FindIndex(categories, item => item.Item1 == key);
@@ -40,7 +42,8 @@ public sealed partial class MainWindow
             button.KeyDown += tabKeyDown;
             Ui.OnRelease(button, () => button.KeyDown -= tabKeyDown);
         }
-        searchSurface.Children.Add(tabs);
+        var tabsHost = MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: 20f);
+        searchSurface.Children.Add(tabsHost);
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         KeepAbovePlayer(searchOverview, searchOverviewScroll);
         searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0) };
@@ -61,6 +64,8 @@ public sealed partial class MainWindow
             searchSongRows.ContainerContentChanging -= prepareSearchSong;
             searchOverviewScroll.ViewChanged -= overviewScrolled;
             searchSurface.SizeChanged -= surfaceSized;
+            searchSelectionPill?.Dispose();
+            searchSelectionPill = null;
         });
         Grid.SetRow(searchSurface, 2); main.Children.Add(searchSurface);
     }
@@ -110,11 +115,16 @@ public sealed partial class MainWindow
     {
         var row = new Grid { ColumnSpacing = 12, Padding = new(8), MinHeight = 64, HorizontalAlignment = HorizontalAlignment.Stretch };
         if (compact) {
-            row.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); row.CornerRadius = new(8);
-            PointerEventHandler entered = (_, _) => row.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
-            PointerEventHandler exited = (_, _) => row.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+            var rowBg = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+            row.Background = rowBg; row.CornerRadius = new(8);
+            PointerEventHandler entered = (_, _) => rowBg.Color = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
+            PointerEventHandler exited = (_, _) => rowBg.Color = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             row.PointerEntered += entered; row.PointerExited += exited;
-            Ui.OnRelease(row, () => { row.PointerEntered -= entered; row.PointerExited -= exited; });
+            row.PointerCanceled += exited; row.PointerCaptureLost += exited;
+            Ui.OnRelease(row, () => {
+                row.PointerEntered -= entered; row.PointerExited -= exited;
+                row.PointerCanceled -= exited; row.PointerCaptureLost -= exited;
+            });
         }
         var widths = compact ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto } : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36) };
         foreach (var width in widths) row.ColumnDefinitions.Add(new() { Width = width });
@@ -127,7 +137,9 @@ public sealed partial class MainWindow
         copy.Children.Add(title); var artist = NewArtistLink(12, Ui.P.TextMuted); artist.Set(song.Artist, ArtistTarget(song)); copy.Children.Add(artist); Grid.SetColumn(copy, compact ? 1 : 2); row.Children.Add(copy);
         if (!compact) {
             var album = NewAlbumLink(12, Ui.P.TextMuted); album.Set(song.Album, AlbumTarget(song)); album.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(album, 3); row.Children.Add(album);
-            row.SizeChanged += (_, args) => { bool small = args.NewSize.Width < 650; album.Visibility = small ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[3].Width = small ? new(0) : new(1, GridUnitType.Star); bool narrow = args.NewSize.Width < 500; row.Children[0].Visibility = narrow ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[0].Width = new(narrow ? 0 : 28); };
+            SizeChangedEventHandler rowSized = (_, args) => { bool small = args.NewSize.Width < 650; album.Visibility = small ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[3].Width = small ? new(0) : new(1, GridUnitType.Star); bool narrow = args.NewSize.Width < 500; row.Children[0].Visibility = narrow ? Visibility.Collapsed : Visibility.Visible; row.ColumnDefinitions[0].Width = new(narrow ? 0 : 28); };
+            row.SizeChanged += rowSized;
+            Ui.OnRelease(row, () => row.SizeChanged -= rowSized);
         }
         var length = Ui.Muted(song.Length, 12); length.VerticalAlignment = VerticalAlignment.Center; length.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(length, compact ? 2 : 4); row.Children.Add(length);
         var options = Ui.IconButton("more", "Opciones de " + song.Title, () => SongMenu(song, new("song")).ShowAt(row)); Grid.SetColumn(options, compact ? 3 : 5); row.Children.Add(options);
@@ -184,7 +196,31 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(searchSongRows.ItemsSource, model.Songs)) searchSongRows.ItemsSource = model.Songs;
         searchArtistCards.ItemsSource = model.Artists; searchAlbumCards.ItemsSource = model.Albums;
         bool empty = model.Query.Trim().Length < 2;
-        foreach (var pair in searchTabs) { pair.Value.Background = Ui.Brush(pair.Key == searchCategory ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x08)); pair.Value.Foreground = Ui.Brush(pair.Key == searchCategory ? Ui.P.OnChipSelected : Ui.P.Text); pair.Value.IsTabStop = pair.Key == searchCategory; AutomationProperties.SetHelpText(pair.Value, pair.Key == searchCategory ? "Seleccionado" : ""); }
+        var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
+        var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
+        var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+        searchSelectionPill?.SetColor(chipBg);
+        Button? selectedTab = null;
+        foreach (var pair in searchTabs) {
+            bool selected = pair.Key == searchCategory;
+            if (selected) selectedTab = pair.Value;
+            bool pillCovers = selected && searchSelectionPill?.IsActive == true;
+            pair.Value.Background = Ui.Brush(selected && !pillCovers ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
+            pair.Value.Foreground = Ui.Brush(selected ? Ui.P.OnChipSelected : Ui.P.Text);
+            if (StateBrushes.Of(pair.Value) is { } tabStates)
+            {
+                if (selected)
+                {
+                    tabStates.Set(pillCovers ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                        .Set(chipFg, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+                }
+                else
+                    tabStates.Reset(TrackHeadingStateKeys);
+            }
+            pair.Value.IsTabStop = selected;
+            AutomationProperties.SetHelpText(pair.Value, selected ? "Seleccionado" : "");
+        }
+        searchSelectionPill?.Select(selectedTab);
         searchOverviewScroll.Visibility = empty || searchCategory == "all" ? Visibility.Visible : Visibility.Collapsed;
         searchSongRows.Visibility = !empty && searchCategory == "song" ? Visibility.Visible : Visibility.Collapsed;
         searchArtistCards.Visibility = !empty && searchCategory == "artist" ? Visibility.Visible : Visibility.Collapsed;
@@ -234,7 +270,9 @@ public sealed partial class MainWindow
         var songStatus = new StackPanel(); BuildSearchStatus(songStatus, "song"); songs.Children.Add(songStatus);
         var top = new Grid { ColumnSpacing = 24, RowSpacing = 24 };
         top.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new() { Width = new(2, GridUnitType.Star) }); top.RowDefinitions.Add(new() { Height = GridLength.Auto }); top.RowDefinitions.Add(new() { Height = GridLength.Auto }); top.Children.Add(featured); top.Children.Add(songs);
-        top.SizeChanged += (_, args) => { bool wide = args.NewSize.Width >= 800; Grid.SetColumn(songs, wide ? 1 : 0); Grid.SetRow(songs, wide ? 0 : 1); Grid.SetColumnSpan(featured, wide ? 1 : 2); Grid.SetColumnSpan(songs, wide ? 1 : 2); };
+        SizeChangedEventHandler topSized = (_, args) => { bool wide = args.NewSize.Width >= 800; Grid.SetColumn(songs, wide ? 1 : 0); Grid.SetRow(songs, wide ? 0 : 1); Grid.SetColumnSpan(featured, wide ? 1 : 2); Grid.SetColumnSpan(songs, wide ? 1 : 2); };
+        top.SizeChanged += topSized;
+        Ui.OnRelease(top, () => top.SizeChanged -= topSized);
         searchOverview.Children.Add(top);
         foreach (var kind in new[] { "artist", "album" }) {
             var cards = kind == "artist" ? model.Artists.Take(6).Select(SearchArtistCard) : model.Albums.Take(6).Select(SearchAlbumCard);

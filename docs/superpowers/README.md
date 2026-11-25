@@ -1,0 +1,30 @@
+# Especificaciones y planes (`superpowers/`)
+
+> **Categoría:** Índice histórico y técnico (`specs/` y `plans/`) | **Estado:** Archivo categorizado
+
+Especificaciones de diseño (`specs/`) y planes de implementación por fases (`plans/`) generados durante el desarrollo de Openfy. Cada archivo conserva la fecha y el detalle de decisiones técnicas o criterios de revisión; para el estado vigente resumido, consulta también las carpetas `docs/platforms/`, `docs/system/` y `docs/general/`.
+
+## Especificaciones de diseño (`specs/`)
+
+| Documento | Categoría | Plataformas | Estado | Resumen |
+|---|---|---|---|---|
+| [2026-11-15-novedades-design.md](specs/2026-11-15-novedades-design.md) | General · Lanzamientos | Windows, Web/PWA | Implementado | Cuadro «Novedades» único tras actualizar desde `shared/release-notes.json` |
+| [2026-11-15-recientes-por-contexto-design.md](specs/2026-11-15-recientes-por-contexto-design.md) | Sistema general · Telemetría | Backend, Windows, Web/PWA | Implementado | Agrupación de «Escuchado recientemente» por origen (`song`, `favorites`, `playlist`, `album`, `artist`) |
+| [2026-11-17-android-ui-redesign-design.md](specs/2026-11-17-android-ui-redesign-design.md) | Plataforma · Android | Android | Implementado | Rediseño completo de interfaz Compose, tokens, portadas 1024 px, iluminación y pantalla de bloqueo |
+| [2026-11-18-landing-site-design.md](specs/2026-11-18-landing-site-design.md) | Plataforma · Sitio público | Sitio público (`site/`) | Implementado | Landing independiente Vite + GSAP + Lenis, bilingüe ES/EN y descargas de GitHub |
+| [2026-11-19-album-pages-design.md](specs/2026-11-19-album-pages-design.md) | General · Diseño UI | Windows, Web/PWA, Android | Implementado | Páginas de álbum teñidas con `albumTint` (OKLab), nota editorial Apple/YTM y vídeo de cabecera |
+| [2026-11-19-artist-identity-design.md](specs/2026-11-19-artist-identity-design.md) | General · Diseño UI | Windows, Web/PWA, Android | Implementado | Identidad visual de artista (`artistTheme`), degradado `base → secondary → deep`, vídeo editorial y «Resultado más relevante» |
+| [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Implementado (Fase 1 Lila) | Arquitectura de temas por dispositivo: Clásico, Lila Glass y Lila Material 3 |
+
+## Planes de implementación (`plans/`)
+
+| Documento | Categoría | Plataformas | Estado | Spec relacionada |
+|---|---|---|---|---|
+| [2026-11-15-recientes-por-contexto.md](plans/2026-11-15-recientes-por-contexto.md) | Sistema general · Telemetría | Backend, Windows, Web/PWA | Implementado | [2026-11-15-recientes-por-contexto-design.md](specs/2026-11-15-recientes-por-contexto-design.md) |
+| [2026-11-15-recientes-por-contexto-resultados.md](plans/2026-11-15-recientes-por-contexto-resultados.md) | Sistema general · Telemetría | Backend, Windows, Web/PWA | Registro (2026-11-15) | [2026-11-15-recientes-por-contexto.md](plans/2026-11-15-recientes-por-contexto.md) |
+| [2026-11-21-colorful-openfy-f0-f1.md](plans/2026-11-21-colorful-openfy-f0-f1.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Completado (F0–F1) | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) |
+| [2026-11-22-colorful-openfy-f2-tokens.md](plans/2026-11-22-colorful-openfy-f2-tokens.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Completado (F2) | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) |
+| [2026-11-22-colorful-openfy-f3-personalization.md](plans/2026-11-22-colorful-openfy-f3-personalization.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Completado (F3) | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) |
+| [2026-11-22-colorful-openfy-f4-lilac-glass.md](plans/2026-11-22-colorful-openfy-f4-lilac-glass.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Completado (F4) | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) |
+| [2026-11-22-colorful-openfy-f5-lilac-material.md](plans/2026-11-22-colorful-openfy-f5-lilac-material.md) | Plataforma · Android (Temas) | Android | Completado (F5) | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) |
+| [2026-11-25-motion-ui.md](plans/2026-11-25-motion-ui.md) | General · Motion UI (0.7.1) | Web/PWA, Windows, Android | Completado (Fases 1–3) | [Animaciones de interfaz (Motion UI)](../general/motion-ui.md) |

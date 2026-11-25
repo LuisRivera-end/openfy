@@ -1,6 +1,7 @@
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Openfy.Core;
 using Openfy.Windows.Services;
 
@@ -30,18 +31,6 @@ public sealed partial class MainWindow
         try { if (!root.IsLoaded) await loaded.Task.WaitAsync(cancellation); }
         finally { root.Loaded -= handler; }
     }
-    /// <summary>
-    /// A sign-in launch prepares the window like any other, but leaves it hidden in the tray: no
-    /// show, no activation and no fade. The content loads the first time the user opens it.
-    /// </summary>
-    public void PrepareHiddenStartup(WindowPlacement? placement, Action handoff)
-    {
-        restoringStartupPlacement = true;
-        try { WindowsIntegration.Restore(this, placement); }
-        finally { restoringStartupPlacement = false; }
-        Title = "Openfy"; root.Opacity = 1; root.IsHitTestVisible = true;
-        handoff(); StartupRevealed = true;
-    }
     public async Task RevealStartupAsync(WindowPlacement? placement, Action handoff, CancellationToken cancellation)
     {
         restoringStartupPlacement = true;
@@ -61,12 +50,24 @@ public sealed partial class MainWindow
             Title = "Openfy"; Activate(); handoff();
             if (model.Settings.Effects && WindowsIntegration.AnimationsEnabled) {
                 var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var storyboard = new Storyboard();
-                var fade = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(240) };
-                Storyboard.SetTarget(fade, root); Storyboard.SetTargetProperty(fade, "Opacity"); storyboard.Children.Add(fade);
-                storyboard.Completed += (_, _) => finished.TrySetResult(); storyboard.Begin();
+                var visual = ElementCompositionPreview.GetElementVisual(root);
+                var compositor = visual.Compositor;
+                var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                var fade = compositor.CreateScalarKeyFrameAnimation();
+                fade.InsertKeyFrame(0f, 0f);
+                fade.InsertKeyFrame(1f, 1f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
+                fade.Duration = TimeSpan.FromMilliseconds(240);
+                global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? completed = null;
+                completed = (_, _) => { batch.Completed -= completed; finished.TrySetResult(); };
+                batch.Completed += completed;
+                visual.StartAnimation("Opacity", fade);
+                batch.End();
                 try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellation); }
-                finally { storyboard.Stop(); }
+                finally {
+                    batch.Completed -= completed;
+                    batch.Dispose();
+                    visual.StopAnimation("Opacity");
+                }
             }
             root.Opacity = 1; root.IsHitTestVisible = true; StartupRevealed = true;
             model.Settings.Windows["main"] = WindowsIntegration.Placement(this);

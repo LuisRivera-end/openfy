@@ -27,6 +27,9 @@ public class CoreTests
         Assert.True(JsonSerializer.Deserialize<DesktopSettings>("{\"effects\":false}", Contracts.Json)!.MotionArt);
         var off = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(new DesktopSettings { MotionArt = false }, Contracts.Json), Contracts.Json)!;
         Assert.False(off.MotionArt);
+        Assert.True(JsonSerializer.Deserialize<DesktopSettings>("{\"effects\":false}", Contracts.Json)!.MotionUi);
+        var motionUiOff = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(new DesktopSettings { MotionUi = false }, Contracts.Json), Contracts.Json)!;
+        Assert.False(motionUiOff.MotionUi);
         var ready = JsonSerializer.Deserialize<MotionArtResult>("{\"status\":\"ready\",\"url\":\"/api/motion/a.mp4\",\"width\":1080,\"height\":1080}", Contracts.Json)!;
         Assert.Equal(("ready", "/api/motion/a.mp4", 1080), (ready.Status, ready.Url, ready.Width));
         Assert.Null(JsonSerializer.Deserialize<MotionArtResult>("{\"status\":\"none\"}", Contracts.Json)!.Url);

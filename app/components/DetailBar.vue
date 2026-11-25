@@ -16,11 +16,37 @@ const names = computed<Record<string, string>>(() => ({
   '/most-played': t('nav.mostPlayed'),
 }))
 const previous = ref<string | null>(null)
+const scrolled = ref(false)
 const route = useRoute()
 function read() { const back = window.history.state?.back; previous.value = typeof back === 'string' ? back : null }
-onMounted(read)
+
+let scrollFrame = 0
+let scrollFallback = false
+function updateScrolled() {
+  if (scrollFrame) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    scrolled.value = window.scrollY > 150
+  })
+}
+onMounted(() => {
+  read()
+  if (props.variant === 'bar' && typeof CSS !== 'undefined' && !CSS.supports('animation-timeline', 'scroll()')) {
+    scrollFallback = true
+    scrolled.value = window.scrollY > 150
+    window.addEventListener('scroll', updateScrolled, { passive: true })
+  }
+})
+onBeforeUnmount(() => {
+  if (scrollFallback) window.removeEventListener('scroll', updateScrolled)
+  cancelAnimationFrame(scrollFrame)
+})
 // The same page component can be reused for the next album or artist; history.state is current once the route is.
-watch(() => route.fullPath, () => { if (import.meta.client) read() })
+watch(() => route.fullPath, () => {
+  if (!import.meta.client) return
+  read()
+  if (scrollFallback) scrolled.value = window.scrollY > 150
+})
 const label = computed(() => {
   const known = { ...names.value, ...props.labels }
   if (!previous.value) return known[props.fallback] || t('common.back')
@@ -34,7 +60,7 @@ function back() {
 
 <template>
   <button v-if="variant === 'icon'" type="button" class="detail-back topbar-back" :aria-label="label && label !== t('common.back') ? t('common.backTo', { label }) : t('common.back')" @click="back"><OIcon name="back" :size="22" /></button>
-  <div v-else class="detail-bar" :class="{ 'detail-bar-phone': phoneOnly }" :style="tint ? { background: tint } : undefined">
+  <div v-else class="detail-bar" :class="{ 'detail-bar-phone': phoneOnly, 'is-scrolled': scrolled }" :style="tint ? { background: tint } : undefined">
     <button class="detail-back" :aria-label="t('common.backTo', { label })" @click="back"><OIcon name="back" :size="24" /><span>{{ label }}</span></button>
     <span v-if="title" class="detail-bar-title" aria-hidden="true">{{ title }}</span>
   </div>

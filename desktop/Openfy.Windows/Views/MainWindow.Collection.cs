@@ -17,8 +17,9 @@ public sealed partial class MainWindow
     private string FavoritesFilterKey() => System.Text.Json.JsonSerializer.Serialize(model.Filters, Openfy.Core.Contracts.Json);
     private static void SetCollectionButtonContent(Button button, string icon, string label)
     {
-        var symbol = Ui.Icon(icon, 18); Ui.Tint(symbol, button.Foreground);
-        var text = Ui.Text(label, 14, true); text.Foreground = button.Foreground;
+        var foreground = button.Foreground ?? Ui.Brush(Ui.P.Text);
+        var symbol = Ui.Icon(icon, 18); Ui.Tint(symbol, foreground);
+        var text = Ui.Text(label, 14, true); text.Foreground = foreground;
         button.Content = Ui.Row(symbol, text);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalContentAlignment = VerticalAlignment.Center;
@@ -76,6 +77,11 @@ public sealed partial class MainWindow
         var count = Ui.Muted("", 12); count.VerticalAlignment = VerticalAlignment.Center;
         bool artist = model.Page == "localartist";
         bool album = model.Page == "localalbum";
+        var downloadedStates = StateBrushes.Register(downloaded,
+            "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundPressed",
+            "ToggleButtonBackgroundChecked", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed",
+            "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed",
+            "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
         if (artist) {
             count.Foreground = Ui.Brush(ArtistSecondaryText);
             if (input is Grid { Children.Count: > 0 } artistWrapper && artistWrapper.Children[0] is TextBox artistSearch)
@@ -85,10 +91,18 @@ public sealed partial class MainWindow
                     Ui.Tint(artistSearchIcon, frameMuted);
                 ArtistFocus(artistSearch);
             }
+            downloadedStates
+                .Set(ArtistThemes.Color("#00000038"), "ToggleButtonBackgroundPointerOver")
+                .Set(ArtistThemes.Color("#0000004D"), "ToggleButtonBackgroundPressed")
+                .Set(ArtistThemes.Color("#00000066"), "ToggleButtonBackgroundChecked")
+                .Set(ArtistThemes.Color("#0000007A"), "ToggleButtonBackgroundCheckedPointerOver")
+                .Set(ArtistThemes.Color("#0000008C"), "ToggleButtonBackgroundCheckedPressed")
+                .Set(ArtistThemes.Color("#FFFFFF40"), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
+                .Set(ArtistThemes.Color("#FFFFFF9C"), "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
             ArtistFocus(downloaded);
             ArtistFocus(input);
         }
-        if (album)
+        else if (album)
         {
             count.Foreground = albumMuted;
             if (input is Grid { Children.Count: > 0 } wrapper && wrapper.Children[0] is TextBox searchBox)
@@ -98,9 +112,28 @@ public sealed partial class MainWindow
                     Ui.Tint(searchIcon, albumMuted);
                 AlbumFocus(searchBox);
             }
-            foreach (var state in new[] { "PointerOver", "Pressed", "Checked", "CheckedPointerOver", "CheckedPressed" })
-                downloaded.Resources["ToggleButtonBackground" + state] = albumTrackSurface;
+            downloadedStates
+                .Follow(frameSurfaceHover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundChecked")
+                .Follow(frameSurfacePressed, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed")
+                .Follow(frameSurfaceHover, "ToggleButtonBorderBrushPointerOver")
+                .Follow(frameSurfacePressed, "ToggleButtonBorderBrushPressed")
+                .Set(ArtistThemes.Color("#1ED760"), "ToggleButtonBorderBrushChecked")
+                .Set(ArtistThemes.Color("#4AE37F"), "ToggleButtonBorderBrushCheckedPointerOver")
+                .Set(ArtistThemes.Color("#19BD54"), "ToggleButtonBorderBrushCheckedPressed");
             AlbumFocus(downloaded);
+        }
+        else
+        {
+            var normalBorder = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A));
+            var checkedBorder = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Accent, 0x66));
+            downloadedStates
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x14)), "ToggleButtonBackgroundPointerOver")
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1C)), "ToggleButtonBackgroundPressed")
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Accent, 0x14)), "ToggleButtonBackgroundChecked")
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Accent, 0x20)), "ToggleButtonBackgroundCheckedPointerOver")
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Accent, 0x2A)), "ToggleButtonBackgroundCheckedPressed")
+                .Set(normalBorder, "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
+                .Set(checkedBorder, "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
         }
         AutomationProperties.SetLiveSetting(count, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var tools = Ui.Wrap(downloaded, count); Grid.SetColumn(tools, 1); toolbar.Children.Add(tools);

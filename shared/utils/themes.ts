@@ -9,6 +9,7 @@ export const DEFAULT_THEME_MODE: ThemeMode = 'system'
 export const isThemeId = (value: unknown): value is ThemeId => THEMES.some(theme => theme.id === value)
 export const isThemeMode = (value: unknown): value is ThemeMode => value === 'system' || value === 'light' || value === 'dark'
 export const themeById = (id: ThemeId): ThemeDefinition => THEMES.find(theme => theme.id === id) ?? THEMES[0]!
+export const isLiquidTheme = (id: ThemeId): boolean => themeById(id).surface === 'liquid'
 
 /** A theme that only has one mode always uses it; otherwise "system" follows the operating system. */
 export function resolveMode(id: ThemeId, mode: ThemeMode, systemDark: boolean): ResolvedMode {

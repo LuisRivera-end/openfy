@@ -8,7 +8,7 @@ namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
-    private const string TransparencyLabel = "Efectos de transparencia";
+    private static string TransparencyLabel => I18n.T("settings.playbackAndAppearance.transparency");
     private static readonly string[] TransparencyModes = ["default", "on", "off"];
 
     private void BuildSettingsCatalog()
@@ -69,11 +69,14 @@ public sealed partial class MainWindow
         })));
         var appearance = SettingsSection(I18n.T("settings.playbackAndAppearance.title"));
         var effects = new ToggleSwitch { IsOn = model.Settings.Effects, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(effects, I18n.T("settings.playbackAndAppearance.ambientMotionAria"));
-        effects.Toggled += (_, _) => { model.Settings.Effects = effects.IsOn; _ = model.RunAsync(model.PersistAsync); };
+        effects.Toggled += (_, _) => { model.Settings.Effects = effects.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.ambientMotion"), I18n.T("desktop.settings.ambientMotionDesc"), effects));
         var motionArt = new ToggleSwitch { IsOn = model.Settings.MotionArt, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(motionArt, I18n.T("settings.playbackAndAppearance.motionArtAria"));
-        motionArt.Toggled += (_, _) => { model.Settings.MotionArt = motionArt.IsOn; _ = model.RunAsync(model.PersistAsync); };
+        motionArt.Toggled += (_, _) => { model.Settings.MotionArt = motionArt.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.motionArt"), I18n.T("desktop.settings.motionArtDesc"), motionArt));
+        var motionUi = new ToggleSwitch { IsOn = model.Settings.MotionUi, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(motionUi, I18n.T("settings.playbackAndAppearance.uiMotionAria"));
+        motionUi.Toggled += (_, _) => { model.Settings.MotionUi = motionUi.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.uiMotion"), I18n.T("settings.playbackAndAppearance.uiMotionDesc"), motionUi));
         var transparency = new ComboBox
         {
             ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.transparencyDefault"), I18n.T("settings.playbackAndAppearance.transparencyOn"), I18n.T("settings.playbackAndAppearance.transparencyOff") },
@@ -84,16 +87,17 @@ public sealed partial class MainWindow
             if (transparency.SelectedIndex < 0) return;
             model.Settings.Transparency = TransparencyModes[transparency.SelectedIndex];
             UpdatePlaybackTransparency();
+            model.NotifySettingsChanged();
             _ = model.RunAsync(model.PersistAsync);
         };
         transparency.SelectionChanged += transparencyChanged;
         Ui.OnRelease(transparency, () => transparency.SelectionChanged -= transparencyChanged);
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.transparency"), I18n.T("settings.playbackAndAppearance.transparencyDesc"), transparency));
         var limit = new ToggleSwitch { IsOn = model.Settings.Force24, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(limit, I18n.T("desktop.settings.limit24FpsAria"));
-        limit.Toggled += (_, _) => { model.Settings.Force24 = limit.IsOn; _ = model.RunAsync(model.PersistAsync); };
+        limit.Toggled += (_, _) => { model.Settings.Force24 = limit.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.limit24Fps"), I18n.T("desktop.settings.limit24FpsDesc"), limit));
         var compactLyrics = new ToggleSwitch { IsOn = model.Settings.CompactLyrics, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(compactLyrics, I18n.T("desktop.settings.compactLyrics"));
-        compactLyrics.Toggled += (_, _) => { model.Settings.CompactLyrics = compactLyrics.IsOn; _ = model.RunAsync(async () => { if (model.WantsLyrics && model.Lyrics == null) await model.LoadLyricsAsync(); else model.RefreshLyricsViews(); await model.PersistAsync(); }); };
+        compactLyrics.Toggled += (_, _) => { model.Settings.CompactLyrics = compactLyrics.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(async () => { if (model.WantsLyrics && model.Lyrics == null) await model.LoadLyricsAsync(); else model.RefreshLyricsViews(); await model.PersistAsync(); }); };
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.compactLyrics"), I18n.T("desktop.settings.compactLyricsDesc"), compactLyrics));
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.miniPlayer"), I18n.T("desktop.settings.miniPlayerDesc"), Ui.Button(I18n.T("desktop.settings.openMini"), () => openPlayer("mini"))));
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.widget"), I18n.T("desktop.settings.widgetDesc"), Ui.Button(I18n.T("desktop.settings.openWidget"), () => openPlayer("widget"))));
@@ -119,21 +123,21 @@ public sealed partial class MainWindow
             else updateStatus.Text = I18n.T("settings.updates.title");
         }))));
         diagnostics.Children.Add(updateStatus);
-        diagnostics.Children.Add(SettingRow("Conexión de la biblioteca", "Reinicia la conexión local si tu biblioteca no está disponible.", Ui.AsyncButton("Reconectar", model, model.RetryBackendAsync)));
-        diagnostics.Children.Add(SettingRow("Diagnóstico", "Guarda un informe local sobre la reproducción y los efectos visuales.", Ui.AsyncButton("Exportar diagnóstico", model, ExportNativeDiagnosticsAsync)));
-        diagnostics.Children.Add(Ui.Muted("Al cerrar la ventana, Openfy permanece en la bandeja. Usa Salir para cerrar la aplicación y el servidor del iPhone.", 12));
+        diagnostics.Children.Add(SettingRow(I18n.T("desktop.settings.libraryConnection"), I18n.T("desktop.settings.libraryConnectionDesc"), Ui.AsyncButton(I18n.T("desktop.settings.reconnect"), model, model.RetryBackendAsync)));
+        diagnostics.Children.Add(SettingRow(I18n.T("desktop.settings.diagnostics"), I18n.T("desktop.settings.diagnosticsDesc"), Ui.AsyncButton(I18n.T("settings.diagnostics.export"), model, ExportNativeDiagnosticsAsync)));
+        diagnostics.Children.Add(Ui.Muted(I18n.T("desktop.settings.trayHint"), 12));
         foreach (string diagnostic in model.RenderDiagnostics()) diagnostics.Children.Add(Ui.Muted(diagnostic, 11));
     }
-    private const string LaunchAtLoginLabel = "Iniciar Openfy con Windows";
     private void LaunchAtLoginSetting(StackPanel section)
     {
+        string launchLabel = I18n.T("desktop.settings.launchAtLogin");
         var toggle = new ToggleSwitch { OffContent = "", OnContent = "", MinWidth = 48 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, LaunchAtLoginLabel);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, launchLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(toggle, "launch-at-login");
         var status = Ui.Muted("", 12);
-        section.Children.Add(SettingRow(LaunchAtLoginLabel, "Se abre en la bandeja al iniciar sesión, para que tu biblioteca y el servidor del iPhone estén listos sin abrir la ventana.", toggle));
+        section.Children.Add(SettingRow(launchLabel, I18n.T("desktop.settings.launchAtLoginDesc"), toggle));
         section.Children.Add(status);
-        if (!Openfy.Windows.Services.StartupEntry.Available) { toggle.IsEnabled = false; status.Text = "Disponible en la aplicación instalada."; return; }
+        if (!Openfy.Windows.Services.StartupEntry.Available) { toggle.IsEnabled = false; status.Text = I18n.T("desktop.settings.launchAtLoginInstalledOnly"); return; }
         var entry = Openfy.Windows.Services.StartupEntry.Create();
         bool updating = false;
         void Show()
@@ -142,10 +146,10 @@ public sealed partial class MainWindow
             try {
                 var state = entry.State;
                 toggle.IsOn = state == Openfy.Core.LaunchAtLoginState.On;
-                status.Text = state == Openfy.Core.LaunchAtLoginState.DisabledBySystem ? "Desactivado desde el Administrador de tareas o la configuración de Windows. Actívalo aquí para volver a permitirlo." : "";
+                status.Text = state == Openfy.Core.LaunchAtLoginState.DisabledBySystem ? I18n.T("desktop.settings.launchAtLoginDisabledBySystem") : "";
                 status.Visibility = status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
-            catch (Exception error) { Openfy.Core.SessionLog.Write("startup.entry", "failed", error: error); toggle.IsEnabled = false; status.Text = "No se pudo leer el inicio automático."; status.Visibility = Visibility.Visible; }
+            catch (Exception error) { Openfy.Core.SessionLog.Write("startup.entry", "failed", error: error); toggle.IsEnabled = false; status.Text = I18n.T("desktop.settings.launchAtLoginError"); status.Visibility = Visibility.Visible; }
             finally { updating = false; }
         }
         RoutedEventHandler toggled = (_, _) => {

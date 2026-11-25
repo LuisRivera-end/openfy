@@ -57,7 +57,8 @@ internal fun isLilacGlass(colors: OpenfyColors): Boolean = colors == LilacGlassD
 
 internal fun isLightGlass(colors: OpenfyColors): Boolean = colors == LilacGlassLight
 
-// API 31+ supports RenderEffect and live translucency; API 29-30 and disabled effects fall back to solid surfaces.
+// API 31+ supports RenderEffect and live translucency; API 29-30 falls back to solid surfaces.
+// App surfaces omit effectsEnabled so turning off Ambient Motion keeps Lila Glass translucent.
 internal fun isGlassTranslucent(
     effectsEnabled: Boolean = true,
     sdkInt: Int = Build.VERSION.SDK_INT

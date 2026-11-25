@@ -1,6 +1,13 @@
 package app.openfy.android.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,18 +54,6 @@ private data class ThemeOption(
     val glassStyle: Boolean
 )
 
-private val themeOptions = listOf(
-    ThemeOption(ThemeClassic, "Clásico", "Minimalista", null, glassStyle = false),
-    ThemeOption(ThemeLilacGlass, "Lila Glass", "Cristal", null, glassStyle = true),
-    ThemeOption(ThemeLilacMaterial, "Lila Material 3", "Material You", null, glassStyle = false)
-)
-
-private val modeOptions = listOf(
-    ModeLight to "Claro",
-    ModeDark to "Oscuro",
-    ModeSystem to "Sistema"
-)
-
 @Composable
 internal fun ThemePicker(
     theme: String,
@@ -69,6 +64,17 @@ internal fun ThemePicker(
     onSelectMode: (String) -> Unit,
     onDynamicChange: (Boolean) -> Unit
 ) {
+    val strings = LocalStrings.current
+    val themeOptions = listOf(
+        ThemeOption(ThemeClassic, strings.t("settings.personalization.themes.classic.name"), strings.t("settings.personalization.themes.classic.philosophy"), null, glassStyle = false),
+        ThemeOption(ThemeLilacGlass, strings.t("settings.personalization.themes.lilac-glass.name"), strings.t("settings.personalization.themes.lilac-glass.philosophy"), null, glassStyle = true),
+        ThemeOption(ThemeLilacMaterial, strings.t("settings.personalization.themes.lilac-material.name"), strings.t("settings.personalization.themes.lilac-material.philosophy"), null, glassStyle = false)
+    )
+    val modeOptions = listOf(
+        ModeLight to strings.t("settings.personalization.modes.light"),
+        ModeDark to strings.t("settings.personalization.modes.dark"),
+        ModeSystem to strings.t("settings.personalization.modes.system")
+    )
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val typography = MaterialTheme.typography
@@ -78,7 +84,7 @@ internal fun ThemePicker(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "Elige el aspecto de Openfy en este dispositivo.",
+            strings.t("android.settings.themePickerSubtitle"),
             color = colors.textMuted,
             style = typography.bodyMedium
         )
@@ -116,11 +122,16 @@ internal fun ThemePicker(
                 UpcomingThemeCard(Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
             }
         }
-        if (material && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MaterialSwitchRow("Colores del sistema", dynamic, onDynamicChange, "Usa los colores de tu fondo de pantalla")
+        val reduced = LocalReducedMotion.current
+        AnimatedVisibility(
+            visible = material && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            enter = if (reduced) fadeIn(snap()) else fadeIn(tween(200)) + expandVertically(tween(200)),
+            exit = if (reduced) fadeOut(snap()) else fadeOut(tween(150)) + shrinkVertically(tween(150))
+        ) {
+            MaterialSwitchRow(strings.t("android.settings.systemColors"), dynamic, onDynamicChange, strings.t("android.settings.systemColorsDesc"))
         }
         Spacer(Modifier.height(4.dp))
-        Text("Modo", Modifier.semantics { heading() }, color = colors.text, style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        Text(strings.t("settings.personalization.modeTitle"), Modifier.semantics { heading() }, color = colors.text, style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         val scheme = MaterialTheme.colorScheme
         val segmentBorder = if (isLilacGlass(colors) || colors == ClassicLight) colors.textMuted.copy(alpha = 0.45f) else colors.line
         val segmentColors = if (material) SegmentedButtonDefaults.colors(
@@ -192,11 +203,13 @@ private fun ThemeOptionCard(
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
     val material = OpenfyTheme.material
+    val strings = LocalStrings.current
     val wrapText = material || option.id == ThemeLilacMaterial
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    // Wrapped Spanish words break at syllables instead of mid-letter (large fonts at 360 dp).
-    fun TextStyle.wrapping() = if (wrapText) copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale("es"))) else this
+    val localeTag = if (strings.locale.startsWith("en")) "en" else "es"
+    // Wrapped words break at syllables instead of mid-letter (large fonts at 360 dp).
+    fun TextStyle.wrapping() = if (wrapText) copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag))) else this
     val shape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
     val borderColor = when {
         selected -> colors.accent
@@ -350,12 +363,14 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
 
 @Composable
 private fun UpcomingThemeCard(icon: ImageVector, modifier: Modifier = Modifier) {
+    val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val typography = MaterialTheme.typography
     val shape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
     val dashColor = if (isLilacGlass(colors)) colors.textMuted.copy(alpha = 0.32f) else colors.line
     val titleStyle = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    val localeTag = if (strings.locale.startsWith("en")) "en" else "es"
 
     Column(
         modifier
@@ -391,14 +406,14 @@ private fun UpcomingThemeCard(icon: ImageVector, modifier: Modifier = Modifier) 
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                "Próximamente",
+                strings.t("settings.personalization.comingSoon"),
                 color = colors.textMuted,
-                style = if (material) titleStyle.copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale("es"))) else titleStyle,
+                style = if (material) titleStyle.copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag))) else titleStyle,
                 maxLines = if (material) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "Nuevo tema",
+                strings.t("android.settings.upcomingThemeSubtitle"),
                 color = if (material) colors.textMuted else colors.textMuted.copy(alpha = 0.85f),
                 style = typography.bodySmall,
                 maxLines = if (material) Int.MAX_VALUE else 1,

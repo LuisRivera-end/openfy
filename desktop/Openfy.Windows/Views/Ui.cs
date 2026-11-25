@@ -58,16 +58,20 @@ public static partial class Ui
     public static Button Button(string label, Action action, string? name = null, ThemePalette? palette = null)
     {
         var p = palette ?? P;
-        var button = new Button { Content = label, CornerRadius = new CornerRadius(24), MinHeight = 44, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Background = Brush(ThemePalette.WithAlpha(p.Overlay, 0x0B)), BorderBrush = Brush(ThemePalette.WithAlpha(p.Overlay, 0x10)), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(20, 8, 20, 8) };
+        byte borderAlpha = p.Overlay != "#FFFFFF" ? (byte)0x1A : (byte)0x10;
+        var button = new Button { Content = label, CornerRadius = new CornerRadius(24), MinHeight = 44, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush(p.Text), Background = Brush(ThemePalette.WithAlpha(p.Overlay, 0x0B)), BorderBrush = Brush(ThemePalette.WithAlpha(p.Overlay, borderAlpha)), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(20, 8, 20, 8) };
         RoutedEventHandler handler = (_, _) => action();
         AutomationProperties.SetName(button, name ?? label); button.Click += handler;
-        OnRelease(button, () => button.Click -= handler); return button;
+        OnRelease(button, () => button.Click -= handler);
+        MotionUi.AttachTactile(button, TactileKind.Button);
+        return button;
     }
     public static Button PrimaryButton(string label, Action action)
     {
         var button = Button(label, action); button.Background = Brush(P.Accent); button.Foreground = Brush(P.OnAccent); button.BorderThickness = new(0);
         button.Resources["ButtonBackgroundPointerOver"] = Brush(P.AccentHover); button.Resources["ButtonForegroundPointerOver"] = Brush(P.OnAccent);
         button.Resources["ButtonBackgroundPressed"] = Brush(P.AccentPressed); button.Resources["ButtonForegroundPressed"] = Brush(P.OnAccent);
+        MotionUi.AttachTactile(button, TactileKind.Primary);
         return button;
     }
     public static FrameworkElement Icon(string name, double size = 20, ThemePalette? palette = null)
@@ -94,22 +98,29 @@ public static partial class Ui
     {
         var p = palette ?? P;
         var button = IconButton("play", "Reproducir", action, size, p); button.Background = Brush(green ? p.Accent : p.Text); button.Foreground = Brush(green ? p.OnAccent : p.OnText);
-        button.Resources["ButtonBackgroundPointerOver"] = Brush(green ? p.AccentHover : p.TextStrong); button.Resources["ButtonForegroundPointerOver"] = Brush(green ? p.OnAccent : p.OnText); SetIcon(button, "play", size > 50 ? 28 : 22); return button;
+        button.Resources["ButtonBackgroundPointerOver"] = Brush(green ? p.AccentHover : p.TextStrong); button.Resources["ButtonForegroundPointerOver"] = Brush(green ? p.OnAccent : p.OnText);
+        button.Resources["ButtonBackgroundPressed"] = Brush(green ? p.AccentPressed : p.TextSoft); button.Resources["ButtonForegroundPressed"] = Brush(green ? p.OnAccent : p.OnText);
+        SetIcon(button, "play", size > 50 ? 28 : 22);
+        MotionUi.AttachTactile(button, TactileKind.Primary);
+        return button;
     }
     private const string Solid = "solid";
     private static readonly HashSet<string> ToggleIcons = ["shuffle", "repeat", "repeatOne"];
     public static void SetIcon(Button button, string name, double size = 20)
     {
-        bool indicated = button.Tag is string previous && ToggleIcons.Contains(previous) && button.Content is Grid { Tag: true };
+        string? previous = button.Tag as string;
+        bool indicated = previous != null && ToggleIcons.Contains(previous) && button.Content is Grid { Tag: true };
         button.Tag = name; FrameworkElement icon = Icon(name, size);
         button.Content = ToggleIcons.Contains(name) ? Indicated(icon, indicated) : icon;
         ColorIcon(button.Content as DependencyObject, button.Foreground);
+        if ((previous == "play" && name == "pause") || (previous == "pause" && name == "play"))
+            MotionUi.MorphSwap(icon);
     }
     // Shuffle and repeat also mark their state with a dot under the glyph, as on the web, so it does not rely on colour alone.
     private static Grid Indicated(FrameworkElement icon, bool active)
     {
-        var dot = new Ellipse { Width = 4, Height = 4, StrokeThickness = 0, Tag = Solid, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = new TranslateTransform { Y = 7 }, Visibility = active ? Visibility.Visible : Visibility.Collapsed };
-        return new Grid { Tag = active, IsHitTestVisible = false, Children = { icon, dot } };
+        var dot = new Ellipse { Width = 4, Height = 4, StrokeThickness = 0, Tag = Solid, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = new TranslateTransform { Y = 5 }, Visibility = active ? Visibility.Visible : Visibility.Collapsed };
+        return new Grid { Tag = active, IsHitTestVisible = false, Padding = new Thickness(0, 6, 0, 6), Children = { icon, dot } };
     }
     public static void Tint(FrameworkElement icon, Microsoft.UI.Xaml.Media.Brush brush) => ColorIcon(icon, brush);
     private static void ColorIcon(DependencyObject? element, Microsoft.UI.Xaml.Media.Brush brush)
@@ -123,8 +134,18 @@ public static partial class Ui
     {
         var p = palette ?? P;
         button.Foreground = Brush(active ? p.Accent : p.TextMuted); ColorIcon(button.Content as DependencyObject, button.Foreground);
-        if (button.Tag is string icon && ToggleIcons.Contains(icon) && button.Content is Grid { Children.Count: 2 } indicated && indicated.Children[1] is Ellipse dot) { indicated.Tag = active; dot.Visibility = active ? Visibility.Visible : Visibility.Collapsed; }
-        if (button.Tag is "heart" && button.Content is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) shape.Fill = active ? button.Foreground : null;
+        if (button.Tag is string icon && ToggleIcons.Contains(icon) && button.Content is Grid { Children.Count: 2 } indicated && indicated.Children[1] is Ellipse dot)
+        {
+            bool becameActive = active && dot.Visibility != Visibility.Visible;
+            indicated.Tag = active; dot.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            if (becameActive && dot.IsLoaded) MotionUi.Pulse(dot, peakScale: 1.35f, damping: 0.52f, periodMs: 48);
+        }
+        if (button.Tag is "heart" && button.Content is Viewbox box && box.Child is Panel shapes)
+        {
+            bool wasFilled = shapes.Children.OfType<Shape>().Any(shape => shape.Fill != null);
+            foreach (var shape in shapes.Children.OfType<Shape>()) shape.Fill = active ? button.Foreground : null;
+            if (active && !wasFilled && box.IsLoaded) MotionUi.Pulse(box, peakScale: 1.26f, damping: 0.52f, periodMs: 48);
+        }
     }
     public static Button AsyncButton(string label, MainViewModel model, Func<Task> action, string? name = null) => Button(label, () => _ = model.RunAsync(action), name);
     public static void KeyboardSeek(Slider slider, Action hold, Action commit)
@@ -184,6 +205,7 @@ public static partial class Ui
         if (element is FrameworkElement control)
         {
             Appearance.Release(control);
+            MotionUi.Release(control);
             if (control.GetValue(ReleasesProperty) is List<Action> callbacks)
             {
                 control.ClearValue(ReleasesProperty);
@@ -203,30 +225,40 @@ public static partial class Ui
             }
         }
     }
-    public static Image Image(double size) => new() { Width = size, Height = size, Stretch = Stretch.UniformToFill };
-    // Keep the fallback visible until decoding, not just the network request, finishes.
-    public static Action BeginArtworkLoad(Image image, FrameworkElement placeholder)
+    /// <summary>Breaks native XAML resource and tree references on a root that is already detached from the window.</summary>
+    public static void ClearDetached(DependencyObject? root)
     {
-        image.Source = null;
-        placeholder.Visibility = Visibility.Visible;
-        FrameworkElement surface = (image.Parent as FrameworkElement)?.Parent as Border ?? placeholder;
-        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(surface);
-        void Stop() { visual.StopAnimation("Opacity"); visual.Opacity = 1; }
-        void Start() { visual.Opacity = 1; }
-        void Finish(bool success) { Stop(); placeholder.Visibility = success ? Visibility.Collapsed : Visibility.Visible; }
-        RoutedEventHandler opened = (_, _) => { SessionLog.Write("artwork.render", "completed", image.Source is BitmapImage bitmap ? bitmap.UriSource?.LocalPath : null); Finish(true); };
-        ExceptionRoutedEventHandler failed = (_, args) => { SessionLog.Write("artwork.render", "failed", image.Source is BitmapImage bitmap ? bitmap.UriSource?.LocalPath : null, error: new IOException(args.ErrorMessage)); Finish(false); };
-        RoutedEventHandler loaded = (_, _) => Start(), unloaded = (_, _) => Stop();
-        image.ImageOpened += opened; image.ImageFailed += failed;
-        surface.Loaded += loaded; surface.Unloaded += unloaded;
-        OnRelease(image, () => {
-            Stop();
-            image.ImageOpened -= opened; image.ImageFailed -= failed;
-            surface.Loaded -= loaded; surface.Unloaded -= unloaded;
-        });
-        if (surface.IsLoaded) Start();
-        return () => Finish(false);
+        if (root == null) return;
+        var visited = new HashSet<DependencyObject>();
+        var stack = new Stack<DependencyObject>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (!visited.Add(current)) continue;
+            switch (current)
+            {
+                case Panel panel:
+                    foreach (var child in panel.Children) stack.Push(child);
+                    panel.Children.Clear();
+                    break;
+                case Border border:
+                    if (border.Child != null) { stack.Push(border.Child); border.Child = null; }
+                    border.Background = null;
+                    border.BorderBrush = null;
+                    break;
+                case ScrollViewer viewer:
+                    if (viewer.Content is DependencyObject content) { stack.Push(content); viewer.Content = null; }
+                    break;
+                case ContentControl control:
+                    if (control.Content is DependencyObject inner) { stack.Push(inner); control.Content = null; }
+                    break;
+            }
+            if (current is FrameworkElement element && element.Resources.Count > 0)
+                element.Resources.Clear();
+        }
     }
+    public static Image Image(double size) => new() { Width = size, Height = size, Stretch = Stretch.UniformToFill };
     private static readonly Dictionary<string, (BitmapImage Bitmap, long Stamp)> bitmaps = [];
     /// <summary>
     /// Decodes at the width UniformToFill actually needs: a box filled by its height needs
@@ -256,8 +288,32 @@ public static partial class Ui
                 }
             }
             bitmaps[key] = (cached.Bitmap, Environment.TickCount64);
+            bool alreadyDecoded = cached.Bitmap.PixelWidth > 0;
+            if (alreadyDecoded || !MotionUi.RichMotion)
+            {
+                if (MotionUi.GetAttachment(image) != null) MotionUi.SetOpacity(image, 1f, durationMs: 0, requireRich: false);
+            }
+            else
+            {
+                var att = MotionUi.GetOrCreate(image);
+                var visual = MotionUi.EnsureVisual(image, att);
+                visual.StopAnimation("Opacity");
+                visual.Opacity = 0f;
+                RoutedEventHandler? opened = null;
+                ExceptionRoutedEventHandler? failed = null;
+                void Cleanup()
+                {
+                    if (opened != null) { image.ImageOpened -= opened; opened = null; }
+                    if (failed != null) { image.ImageFailed -= failed; failed = null; }
+                }
+                opened = (_, _) => { Cleanup(); MotionUi.SetOpacity(image, 1f, durationMs: 160, requireRich: true); };
+                failed = (_, _) => { Cleanup(); MotionUi.SetOpacity(image, 1f, durationMs: 0, requireRich: false); };
+                image.ImageOpened += opened;
+                image.ImageFailed += failed;
+                att.DetachCallbacks.Add(Cleanup);
+            }
             image.Source = cached.Bitmap;
-            if (cached.Bitmap.PixelWidth > 0 && image.Parent is Grid grid)
+            if (alreadyDecoded && image.Parent is Grid grid)
                 foreach (var placeholder in grid.Children.OfType<TextBlock>()) placeholder.Visibility = Visibility.Collapsed;
         } catch (Exception error) { SessionLog.Write("artwork.assign", "failed", path, error: error); }
     }

@@ -3,6 +3,7 @@ package app.openfy.android.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,11 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
@@ -153,9 +154,43 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
 
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val reduced = LocalReducedMotion.current
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { event -> backProgress = event.progress }
+            backProgress = 0f
+            onClose()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
+    ) {
         SystemBarAppearance(dark = OpenfyTheme.isDark, bg = colors.bg)
-        Surface(Modifier.fillMaxSize(), color = colors.bg) {
+        Surface(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = backProgress
+                    if (!reduced && p > 0f) {
+                        translationX = p * 36.dp.toPx()
+                        val s = 1f - p * 0.04f
+                        scaleX = s
+                        scaleY = s
+                    }
+                },
+            color = colors.bg
+        ) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),

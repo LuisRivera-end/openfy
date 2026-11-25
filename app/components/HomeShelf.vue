@@ -9,7 +9,7 @@ function measure() {
 }
 function move(direction: number) {
   const el = rail.value
-  el?.scrollBy({ left: direction * Math.max(200, el.clientWidth * .85), behavior: 'instant' })
+  el?.scrollBy({ left: direction * Math.max(200, el.clientWidth * .85), behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
 }
 function navigate(event: KeyboardEvent) {
   // Modified arrows are app shortcuts (previous/next, seek, Back/Forward).
@@ -20,7 +20,7 @@ function navigate(event: KeyboardEvent) {
   event.preventDefault()
   const index = event.key === 'Home' ? 0 : event.key === 'End' ? cards.length - 1 : Math.max(0, Math.min(cards.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1)))
   cards[index]?.focus({ preventScroll: true })
-  cards[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  cards[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
 }
 onMounted(() => { observer = new ResizeObserver(measure); observer.observe(rail.value!); measure() })
 onUpdated(measure)
@@ -42,7 +42,7 @@ h2 { font-size: 22px; line-height: 1.25; letter-spacing: -.5px; }
 .shelf-tools > button { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; color: #c5c5ca; }
 @media (hover: hover) { .shelf-tools > button:hover:not(:disabled) { background: color-mix(in srgb, var(--overlay) 4.3%, transparent); } }
 .shelf-next { transform: rotate(180deg); }
-.home-rail { display: flex; align-items: flex-start; gap: 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 5px 4px 8px; margin: -5px -4px -8px; }
+.home-rail { display: flex; align-items: flex-start; gap: 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 8px 8px 10px; margin: -8px -8px -10px; }
 .home-rail::-webkit-scrollbar { display: none; }
 .home-rail :deep(> *) { flex: 0 0 180px; min-width: 0; scroll-snap-align: start; }
 .home-shelf-featured .home-rail :deep(> *) { flex-basis: 280px; }

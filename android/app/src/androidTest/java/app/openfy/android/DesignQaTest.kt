@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.preferences.core.edit
+import app.openfy.android.ui.LanguagePref
+import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.ThemeClassic
 import app.openfy.android.ui.ThemeDynamicPref
 import app.openfy.android.ui.ThemeLilacMaterial
@@ -154,6 +156,10 @@ class DesignQaTest {
     @Test fun captureScreens() {
         val round=args.getString("designRound")
         assumeTrue(round!=null)
+        val previousLanguage = runBlocking { app.themePreferences.data.first()[LanguagePref] }
+        runBlocking { app.themePreferences.edit { it[LanguagePref] = LocaleEsMx } }
+        compose.waitForIdle()
+        try {
         val directory=File(compose.activity.getExternalFilesDir(null),"qa/$round").apply { deleteRecursively(); mkdirs() }
         // The emulator's cellular link is metered; let motion covers load as they would on Wi-Fi.
         app.qaUnmetered=args.getString("designMotion")!="off"
@@ -234,5 +240,12 @@ class DesignQaTest {
         }
         val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
         if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic)) captureSettings()
+        } finally {
+            runBlocking {
+                app.themePreferences.edit {
+                    if (previousLanguage == null) it.remove(LanguagePref) else it[LanguagePref] = previousLanguage
+                }
+            }
+        }
     }
 }

@@ -66,14 +66,14 @@ public sealed class LyricWords
         Panel.IsHitTestVisible = false;
     }
 
-    public void Update(int current, double progress)
+    public void Update(int current, double progress, bool animate = true)
     {
         if (current != index)
         {
             index = current;
             for (int i = 0; i < blocks.Length; i++) blocks[i].Foreground = i < current ? on : i == current ? sweep : off;
         }
-        double fill = WindowsIntegration.AnimationsEnabled ? progress : 1.2;
+        double fill = animate && WindowsIntegration.AnimationsEnabled ? progress : 1.2;
         litEdge.Offset = Math.Clamp(fill - .06, 0, 1); dimEdge.Offset = Math.Clamp(fill + .06, 0, 1);
     }
 }

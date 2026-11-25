@@ -1,5 +1,7 @@
 # Colorful Openfy 0.7.0 · F5 Lila Material 3 Implementation Plan
 
+> **Categoría:** Plan de implementación · Plataforma (Android · Temas Material 3) | **Plataformas:** Android | **Estado:** Completado (F5)
+
 > **For agentic workers:** execution is by the agents named in the spec (Orquestador Opus 5.5, GPT 6.2 Sol high, Claude reviewer Opus 5.5). Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add the Android-only theme "Lila Material 3" (light, dark, system) and its "Colores del sistema" option (Material You, Android 12+).

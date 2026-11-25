@@ -24,9 +24,11 @@ const following = ref(true)
 const pictureAnchor = computed(() => props.anchorOffset === undefined ? `${props.anchor * 100}%` : `${props.anchorOffset}px`)
 // The clock follows timeupdate, and every animation frame while a line with word timing plays.
 const clock = ref(player.position)
-let frame = 0
+let frame = 0, lastSweep = 0
+const SWEEP_INTERVAL = 1000 / 60 - 2
 let initialSync = props.snapOnLoad, followGeneration = 0
 let resizeObserver: ResizeObserver | undefined
+let singingEl: HTMLElement | null = null
 // While sweeping, timeupdate only corrects real jumps (seeks) so the word never flickers backwards.
 watch(() => player.position, value => { if (!frame || Math.abs(value - clock.value) > .75) clock.value = value })
 const activeTime = computed(() => activeLyricsTime(lyrics.result?.lines || [], clock.value))
@@ -35,21 +37,30 @@ const activeLine = computed(() => activeIndex.value < 0 ? undefined : lyrics.res
 const nextLineTime = computed(() => lyrics.result?.lines.find(line => activeTime.value !== null && line.time > activeTime.value)?.time ?? null)
 const wordTimed = computed(() => !props.bigPicture && lyrics.result?.status === 'synced' && !!lyrics.result.lines.some(line => line.words?.length))
 const wordIndex = computed(() => activeLyricsWord(activeLine.value, nextLineTime.value, clock.value)?.index ?? -1)
+function refreshSingingEl() {
+  singingEl = viewport.value?.querySelector<HTMLElement>('.lyrics-word.singing') ?? null
+}
 /** Only the sung word's fill variable changes per frame; Vue re-renders when the word or line changes. */
-function sweep() {
+function sweep(now: number) {
   frame = 0
   if (!player.playing || document.hidden || !wordTimed.value) return
+  if (lastSweep && now - lastSweep < SWEEP_INTERVAL) {
+    frame = requestAnimationFrame(sweep)
+    return
+  }
+  lastSweep = now
   clock.value = player.livePosition()
   paint()
   frame = requestAnimationFrame(sweep)
 }
 function paint() {
   const state = activeLyricsWord(activeLine.value, nextLineTime.value, clock.value)
-  viewport.value?.querySelector<HTMLElement>('.lyrics-word.singing')?.style.setProperty('--p', String(state?.progress ?? 0))
+  if (singingEl && !singingEl.isConnected) refreshSingingEl()
+  singingEl?.style.setProperty('--p', String(state?.progress ?? 0))
 }
-function restartSweep() { cancelAnimationFrame(frame); frame = 0; if (player.playing && !document.hidden && wordTimed.value) frame = requestAnimationFrame(sweep); else void nextTick(paint) }
+function restartSweep() { cancelAnimationFrame(frame); frame = 0; lastSweep = 0; if (player.playing && !document.hidden && wordTimed.value) frame = requestAnimationFrame(sweep); else void nextTick(() => { refreshSingingEl(); paint() }) }
 watch([() => player.playing, wordTimed], restartSweep)
-watch(wordIndex, () => void nextTick(paint))
+watch([wordIndex, activeIndex, () => lyrics.result, viewport], () => { refreshSingingEl(); paint() }, { flush: 'post' })
 /** Distance from the active line drives the immersive fall-off; capped so long songs stay cheap to restyle. */
 const distance = (index: number) => activeIndex.value < 0 ? 4 : Math.min(4, Math.abs(index - activeIndex.value))
 const upcomingOpacity = [1, .52, .33, .21, .11, .06] as const
@@ -72,7 +83,7 @@ async function follow() {
   const vertical = turned?.value ? outer.right - rect.right + rect.width / 2 : rect.top - outer.top + rect.height / 2
   const scale = (turned?.value ? outer.width : outer.height) / container.clientHeight || 1
   const anchor = props.anchorOffset ?? container.clientHeight * props.anchor
-  const snap = initialSync || props.changingScene || (props.bigPicture && !appearance.effects) || matchMedia('(prefers-reduced-motion: reduce)').matches
+  const snap = initialSync || props.changingScene || (props.bigPicture && !appearance.effects) || prefersReducedMotion()
   container.scrollTo({ top: container.scrollTop + vertical / scale - anchor, behavior: snap ? 'instant' : 'smooth' })
   initialSync = false
 }

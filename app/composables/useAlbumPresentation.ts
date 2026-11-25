@@ -232,17 +232,18 @@ export function useAlbumPresentation(
 
     // 2. Check offline collection record
     const offlineRec = downloads.collections[cKey]?.presentation
+    const displayedArtwork = localCover.value || ident.artwork || artwork?.()
     if (offlineRec && !cached) {
       description.value = offlineRec.description
       if (offlineRec.colors?.background) {
         tint.value = albumTint(offlineRec.colors.background)
       } else if (offlineRec.dominant) {
         tint.value = albumTint(offlineRec.dominant)
-      } else {
+      } else if (!displayedArtwork) {
         tint.value = albumTint(null)
       }
     } else if (!cached) {
-      tint.value = albumTint(null)
+      if (!displayedArtwork) tint.value = albumTint(null)
       description.value = undefined
     }
     if (!cached) {
@@ -255,7 +256,6 @@ export function useAlbumPresentation(
     let timerElapsed = false
 
     // Offline / saved cover computation (Item 1 & 6)
-    const displayedArtwork = localCover.value || ident.artwork || artwork?.()
     if (displayedArtwork) {
       void extractDominantColor(displayedArtwork).then(dom => {
         if (own !== generation || !dom) return

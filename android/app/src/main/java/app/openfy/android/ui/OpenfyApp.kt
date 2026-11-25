@@ -6,21 +6,35 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,23 +53,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.Preferences
@@ -69,10 +97,14 @@ import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
 import app.openfy.android.preferences
 import app.openfy.android.themePreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable internal fun OpenfyApp(vm: OpenfyViewModel, initialTheme: Preferences = emptyPreferences()) {
     val themePreferences by vm.app.themePreferences.data.collectAsStateWithLifecycle(initialValue=initialTheme)
@@ -99,20 +131,30 @@ import java.time.ZoneId
     }
     val (themeColors, _, dark) = theme
     val effects = preferences[Effects] ?: true
+    val motionUiPref = preferences[MotionUi] ?: true
     val languagePref = themePreferences[LanguagePref] ?: LocaleSystem
     val strings = remember(context, languagePref, configuration) {
         val sysLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) configuration.locales[0] else @Suppress("DEPRECATION") configuration.locale
         LocaleManager.strings(context, languagePref, sysLocale)
     }
-    CompositionLocalProvider(LocalStrings provides strings) {
-    OpenfyTheme(theme, effects) {
+    val rootReducedMotion = rememberReducedMotion()
+    val effectiveMotionUi = motionUiPref && !rootReducedMotion
+    val rootMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, theme.liquid)
+    CompositionLocalProvider(
+        LocalStrings provides strings,
+        LocalReducedMotion provides rootReducedMotion,
+        LocalMotionUiConfig provides rootMotionConfig
+    ) {
+    OpenfyTheme(theme, effects, effectiveMotionUi) {
         val strings = LocalStrings.current
-    val dockLabels = listOf(
-        strings.t("nav.home"),
-        strings.t("nav.search"),
-        strings.t("library.tabs.songs").let { strings.t("nav.library") },
-        strings.t("nav.downloads")
-    )
+    val dockDestinations = remember(strings) {
+        listOf(
+            strings.t("nav.home") to Icons.Default.Home,
+            strings.t("nav.search") to Icons.Default.Search,
+            strings.t("nav.library") to Icons.Default.LibraryMusic,
+            strings.t("nav.downloads") to Icons.Default.Download
+        )
+    }
     val colors = OpenfyTheme.colors
         val activity = LocalActivity.current
         LaunchedEffect(activity, colors.bg) { activity?.window?.decorView?.setBackgroundColor(colors.bg.toArgb()) }
@@ -164,7 +206,17 @@ import java.time.ZoneId
 
         LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value=null } }
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
-        BackHandler(page!=null && !expanded && !settings) { vm.back() }
+        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog
+        var detailBackProgress by remember { mutableFloatStateOf(0f) }
+        PredictiveBackHandler(enabled = page != null && !expanded && !settings && !hasSheetOrDialog) { progress ->
+            try {
+                progress.collect { event -> detailBackProgress = event.progress }
+                detailBackProgress = 0f
+                vm.back()
+            } catch (_: CancellationException) {
+                detailBackProgress = 0f
+            }
+        }
         val threshold=when(period) { "7d" -> LocalDate.now(ZoneId.of("America/Mexico_City")).minusDays(6).toString()
             "30d" -> LocalDate.now(ZoneId.of("America/Mexico_City")).minusDays(29).toString()
             "year" -> "${LocalDate.now().year}-01-01"; else -> "0000-01-01" }
@@ -209,7 +261,7 @@ import java.time.ZoneId
         }
         val artistTheme = artistKey?.let { vm.artistThemes[it] ?: NEUTRAL }
         val artistColors = remember(artistTheme) { artistTheme?.let(::ArtistPageColors) }
-        val reducedArtistMotion = artistColors != null && rememberReducedMotion()
+        val reducedArtistMotion = artistColors != null && LocalReducedMotion.current
         val density = LocalDensity.current
         val toolbarBottom = WindowInsets.statusBars.getTop(density) + with(density) { 56.dp.toPx() }
         val artistToolbar by remember(scroll, artistColors, reducedArtistMotion, toolbarBottom) {
@@ -217,7 +269,10 @@ import java.time.ZoneId
         }
 
         var compact by rememberSaveable(route) { mutableStateOf(false) }
-        LaunchedEffect(route) { compact = false }
+        LaunchedEffect(route) {
+            compact = false
+            if (scrolls.size > 24) scrolls.remove(scrolls.keys.first())
+        }
         val threshold80Px = with(density) { 80.dp.toPx() }
         val delta8Px = with(density) { 8.dp.toPx() }
         var scrollDelta by remember(route) { mutableFloatStateOf(0f) }
@@ -296,7 +351,7 @@ import java.time.ZoneId
             if (years.size == 1) years.first() else albumPage.year
         } else albumPage?.year
         val motion = preferences[Motion] ?: true
-        val reducedMotion = rememberReducedMotion()
+        val reducedMotion = LocalReducedMotion.current
         val unmetered = rememberMotionUnmetered(context.applicationContext as OpenfyApplication)
         val coverVisible by remember(scroll, toolbarBottom) {
             derivedStateOf {
@@ -327,39 +382,43 @@ import java.time.ZoneId
         val isArtistPage = artistPage != null
         val isTintedPage = isAlbumPage || isArtistPage
         // Tinted album/artist pages stay dark in light mode, so system bar icons stay light over them.
-        SystemBarAppearance(dark = dark || isTintedPage)
+        val effectiveDarkBars = when {
+            expanded && current != null -> true
+            settings -> dark
+            else -> dark || isTintedPage
+        }
+        SystemBarAppearance(dark = effectiveDarkBars)
 
         val neutralChrome = PageChrome(
             background = colors.bg,
             surface = colors.surface,
-            muted = colors.textMuted,
-            edge = Color.Transparent
+            muted = colors.textMuted
         )
         val targetChrome = when {
             page == null -> neutralChrome
             isAlbumPage -> PageChrome(
                 background = albumTint?.backgroundColor ?: TintedPageBg,
                 surface = albumTint?.surfaceColor ?: TintedPageSurface,
-                muted = albumTint?.mutedColor ?: TintedPageMuted,
-                edge = albumTint?.edgeColor ?: Color.Transparent
+                muted = albumTint?.mutedColor ?: TintedPageMuted
             )
             isArtistPage -> PageChrome(
                 background = artistColors?.base ?: TintedPageBg,
                 surface = artistColors?.surface ?: TintedPageSurface,
-                muted = ArtistSecondaryText,
-                edge = artistColors?.deep ?: TintedPageBg
+                muted = ArtistSecondaryText
             )
             else -> neutralChrome
         }
 
         val chromeEasing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f)
         val chromeSpec = if (reducedMotion || !effects || (theme.material && !isTintedPage)) snap<Color>() else tween<Color>(240, easing = chromeEasing)
-        val animatedChromeBg by animateColorAsState(targetChrome.background, chromeSpec, label = "chrome bg")
-        val animatedChromeSurface by animateColorAsState(targetChrome.surface, chromeSpec, label = "chrome surface")
-        val animatedChromeMuted by animateColorAsState(targetChrome.muted, chromeSpec, label = "chrome muted")
-        val animatedChromeEdge by animateColorAsState(targetChrome.edge, chromeSpec, label = "chrome edge")
+        val animatedChromeBg = animateColorAsState(targetChrome.background, chromeSpec, label = "chrome bg")
+        val animatedChromeSurface = animateColorAsState(targetChrome.surface, chromeSpec, label = "chrome surface")
+        val animatedChromeMuted = animateColorAsState(targetChrome.muted, chromeSpec, label = "chrome muted")
 
-        val glassBg = mixColors(animatedChromeBg, if (isTintedPage) TintedPageBg else colors.bg, 0.70f)
+        val glassBaseBg = if (isTintedPage) TintedPageBg else colors.bg
+        val glassBgProvider: () -> Color = remember(animatedChromeBg, glassBaseBg) {
+            { mixColors(animatedChromeBg.value, glassBaseBg, 0.70f) }
+        }
 
         val availableRelease=update.release
         var heroTitleBottomBelowBar by remember(route) { mutableIntStateOf(0) }
@@ -371,7 +430,6 @@ import java.time.ZoneId
             }
         }
         LaunchedEffect(search.query,search.kind) { if(tab==1) scroll.scrollToItem(0) }
-        if(scrolls.size>24) scrolls.remove(scrolls.keys.first())
         LaunchedEffect(route,search.cursor,search.loading) {
             if(tab==1 && page==null && search.cursor!=null && !search.loading && search.error==null) snapshotFlow {
                 val layout=scroll.layoutInfo
@@ -379,7 +437,55 @@ import java.time.ZoneId
             }.filter { it }.take(1).collect { vm.moreSearch() }
         }
 
-        Scaffold(containerColor=animatedChromeBg,contentColor=if(isTintedPage) TintedPageText else MaterialTheme.colorScheme.onBackground,snackbarHost={ SnackbarHost(snack) },topBar={
+        val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomOffset = maxOf(10.dp, navBarsBottom - 12.dp)
+        val expandedDockHeight = bottomOffset + 62.dp + if (current != null) (8.dp + 56.dp) else 0.dp
+        val compactTransition = updateTransition(compact, label = "dockCompact")
+        val compactProgressState = compactTransition.animateFloat(
+            transitionSpec = { if (reducedMotion) snap() else tween(320, easing = FastOutSlowInEasing) },
+            label = "compactProgress"
+        ) { isCompact -> if (isCompact) 1f else 0f }
+        var lastMiniSong by remember { mutableStateOf(current) }
+        if (current != null) lastMiniSong = current
+        var lastExpandedSong by remember { mutableStateOf(current) }
+        if (current != null) lastExpandedSong = current
+
+        val detailBackStack = remember { mutableStateListOf<String>() }
+        val detailSnapshots = remember { mutableStateMapOf<String, DetailState>() }
+        val navState = remember(tab, page?.kind, page?.id) {
+            if (page == null) {
+                detailBackStack.clear()
+                NavRouteState(tab = tab, detailKind = null, detailId = null, depth = 0)
+            } else {
+                val key = "detail:${page.kind}:${page.id}"
+                val idx = detailBackStack.indexOf(key)
+                if (idx >= 0) {
+                    while (detailBackStack.size > idx + 1) detailBackStack.removeAt(detailBackStack.lastIndex)
+                } else {
+                    detailBackStack.add(key)
+                }
+                NavRouteState(tab = tab, detailKind = page.kind, detailId = page.id, depth = detailBackStack.size)
+            }
+        }
+        if (page != null) {
+            detailSnapshots["detail:${page.kind}:${page.id}"] = page
+        }
+        LaunchedEffect(navState.key) {
+            detailSnapshots.keys.toList().forEach { key ->
+                if (key !in detailBackStack) detailSnapshots.remove(key)
+            }
+        }
+
+        @OptIn(ExperimentalSharedTransitionApi::class)
+        SharedTransitionLayout {
+        val sharedTransitionScope = this
+        Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.drawBehind { drawRect(animatedChromeBg.value) },
+            containerColor = Color.Transparent,
+            contentColor = if (isTintedPage) TintedPageText else MaterialTheme.colorScheme.onBackground,
+            snackbarHost = { SnackbarHost(snack) },
+            topBar = {
             val title=playlist?.name ?: page?.title ?: when(tab) {
                 0 -> strings.t("home.greeting")
                 1 -> strings.t("nav.search")
@@ -387,78 +493,111 @@ import java.time.ZoneId
                 else -> strings.t("nav.downloads")
             }
             val back: (() -> Unit)?=if(page!=null) ({ vm.back() }) else null
-            key(page?.kind,page?.id) {
-                OpenfyTopBar(title,back,back!=null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage) { settings=true }
-            }
+            OpenfyTopBar(title,back,back!=null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage) { settings=true }
         },bottomBar=bottom@{
             if (theme.material && !isTintedPage) {
                 Column(Modifier.fillMaxWidth()) {
-                    if (current != null) {
-                        MiniPlayer(
-                            current, player, vm::toggle, vm::next,
-                            modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().height(56.dp)
-                        ) { expanded = true }
+                    AnimatedVisibility(
+                        visible = current != null && !expanded,
+                        enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 2 },
+                        exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
+                    ) {
+                        lastMiniSong?.let { song ->
+                            MiniPlayer(
+                                song, player, vm::toggle, vm::next,
+                                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().height(56.dp),
+                                sharedTransition = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
+                            ) { expanded = true }
+                        }
                     }
                     MaterialDock(tab, vm::selectTab, dockDestinations)
                 }
                 return@bottom
             }
-            val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val bottomOffset = maxOf(10.dp, navBarsBottom - 12.dp)
-            val dockHeight = bottomOffset + 62.dp + if (current != null) (8.dp + 56.dp) else 0.dp
-            val animSpec = if (reducedMotion) snap<Dp>() else tween<Dp>(300, easing = FastOutSlowInEasing)
 
-            BoxWithConstraints(
-                Modifier
-                    .fillMaxWidth()
-                    .height(dockHeight)
-            ) {
-                val targetTabBarWidth = if (compact) 62.dp else (maxWidth - 24.dp).coerceAtLeast(62.dp)
-                val tabBarWidth by animateDpAsState(targetTabBarWidth, animSpec, label = "tabBarWidth")
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val expandedBarWidth = (maxWidth - 24.dp).coerceAtLeast(62.dp)
+                val compactMiniWidth = (maxWidth - 94.dp).coerceAtLeast(0.dp)
+                val hasMiniTarget = current != null && !expanded
+                val dockPhase1: () -> Float = remember(compactProgressState, hasMiniTarget) {
+                    {
+                        val p = compactProgressState.value.coerceIn(0f, 1f)
+                        if (hasMiniTarget) (p / 0.45f).coerceIn(0f, 1f) else p
+                    }
+                }
+                val dockPhase2: () -> Float = remember(compactProgressState, hasMiniTarget) {
+                    {
+                        val p = compactProgressState.value.coerceIn(0f, 1f)
+                        if (hasMiniTarget) ((p - 0.45f) / 0.55f).coerceIn(0f, 1f) else 0f
+                    }
+                }
+                Layout(
+                    content = {
+                        OpenfyBottomBar(
+                            tab = tab,
+                            selectTab = vm::selectTab,
+                            glassBg = glassBgProvider,
+                            mutedColor = animatedChromeMuted,
+                            isTintedPage = isTintedPage,
+                            compactProgress = dockPhase1,
+                            expandedWidth = expandedBarWidth,
+                            onExpand = { compact = false },
+                            modifier = Modifier.layoutId("dock")
+                        )
+                        AnimatedVisibility(
+                            visible = current != null && !expanded,
+                            modifier = Modifier.layoutId("mini"),
+                            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 2 },
+                            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
+                        ) {
+                            lastMiniSong?.let { song ->
+                                MiniPlayer(
+                                    song = song,
+                                    state = player,
+                                    toggle = vm::toggle,
+                                    next = vm::next,
+                                    modifier = Modifier.fillMaxSize(),
+                                    cornerFraction = dockPhase2,
+                                    glassColorProvider = if (isTintedPage) glassBgProvider else null,
+                                    sharedTransition = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
+                                ) {
+                                    expanded = true
+                                }
+                            }
+                        }
+                    }
+                ) { measurables, constraints ->
+                    val t1 = dockPhase1()
+                    val t2 = dockPhase2()
+                    val sidePadPx = 12.dp.roundToPx()
+                    val compactBarPx = 62.dp.roundToPx()
+                    val bottomOffsetPx = bottomOffset.roundToPx()
 
-                OpenfyBottomBar(
-                    tab = tab,
-                    selectTab = vm::selectTab,
-                    glassBg = glassBg,
-                    surfaceColor = animatedChromeSurface,
-                    mutedColor = animatedChromeMuted,
-                    isTintedPage = isTintedPage,
-                    compact = compact,
-                    onExpand = { compact = false },
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 12.dp, bottom = bottomOffset)
-                        .width(tabBarWidth)
-                        .height(62.dp)
-                )
+                    val tabBarWidthPx = lerp(expandedBarWidth, 62.dp, t1).roundToPx().coerceAtLeast(compactBarPx)
+                    val dockMeasurable = measurables.first { it.layoutId == "dock" }
+                    val dockPlaceable = dockMeasurable.measure(Constraints.fixed(tabBarWidthPx, compactBarPx))
 
-                if (current != null) {
-                    val miniStart by animateDpAsState(if (compact) 82.dp else 12.dp, animSpec, label = "miniStart")
-                    val miniBottom by animateDpAsState(if (compact) bottomOffset else (bottomOffset + 70.dp), animSpec, label = "miniBottom")
-                    val miniWidth by animateDpAsState(
-                        (if (compact) maxWidth - 94.dp else maxWidth - 24.dp).coerceAtLeast(0.dp),
-                        animSpec,
-                        label = "miniWidth"
-                    )
-                    val miniHeight by animateDpAsState(if (compact) 62.dp else 56.dp, animSpec, label = "miniHeight")
-                    val miniCorner by animateDpAsState(if (compact) 31.dp else 16.dp, animSpec, label = "miniCorner")
-                    val miniStartPad by animateDpAsState(if (compact) 10.dp else 6.dp, animSpec, label = "miniStartPad")
+                    val miniWidthPx = lerp(expandedBarWidth, compactMiniWidth, t1).roundToPx().coerceAtLeast(0)
+                    val miniHeightPx = lerp(56.dp, 62.dp, t2).roundToPx().coerceAtLeast(0)
+                    val miniStartPx = lerp(12.dp, 82.dp, t1).roundToPx()
+                    val miniBottomPx = lerp(bottomOffset + 70.dp, bottomOffset, t2).roundToPx()
 
-                    MiniPlayer(
-                        song = current,
-                        state = player,
-                        toggle = vm::toggle,
-                        next = vm::next,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = miniStart, bottom = miniBottom)
-                            .width(miniWidth)
-                            .height(miniHeight),
-                        shape = RoundedCornerShape(miniCorner),
-                        startPadding = miniStartPad,
-                        glassColor = if (isTintedPage) glassBg else null
-                    ) {
-                        expanded = true
+                    val miniMeasurable = measurables.firstOrNull { it.layoutId == "mini" }
+                    val miniPlaceable = miniMeasurable?.measure(Constraints(maxWidth = miniWidthPx, maxHeight = miniHeightPx))
+
+                    val barTopFromBottom = bottomOffsetPx + compactBarPx
+                    val miniTopFromBottom = if (miniPlaceable != null && miniPlaceable.height > 0) {
+                        miniBottomPx + miniPlaceable.height
+                    } else 0
+                    val layoutHeight = maxOf(barTopFromBottom, miniTopFromBottom)
+
+                    layout(constraints.maxWidth, layoutHeight) {
+                        dockPlaceable.placeRelative(sidePadPx, layoutHeight - barTopFromBottom)
+                        miniPlaceable?.let {
+                            if (it.height > 0) {
+                                it.placeRelative(miniStartPx, layoutHeight - miniBottomPx - it.height)
+                            }
+                        }
                     }
                 }
             }
@@ -475,57 +614,175 @@ import java.time.ZoneId
                 start=padding.calculateStartPadding(layoutDirection),
                 end=padding.calculateEndPadding(layoutDirection)
             )
+            val listBottomPadding = if (theme.material && !isTintedPage) padding.calculateBottomPadding() else expandedDockHeight
             val release=availableRelease
             val updateNotice: (@Composable ()->Unit)?=if(release==null) null else {{ UpdateNotice(release.version) { settings=true } }}
             val artistBackdrop = artistColors?.run { Modifier.backdrop(scroll) } ?: Modifier
-            val albumBackdrop = if (albumPage != null) Modifier.background(animatedChromeBg) else Modifier
+            val albumBackdrop = if (albumPage != null) Modifier.drawBehind { drawRect(animatedChromeBg.value) } else Modifier
             val atmosphereBackdrop = if (!isTintedPage && isLilacGlass(themeColors)) Modifier.lilacAtmosphere(themeColors) else Modifier
+            val detailBackMod = if (page != null) {
+                Modifier.graphicsLayer {
+                    val p = detailBackProgress
+                    if (!reducedMotion && p > 0f) {
+                        val s = 1f - p * 0.04f
+                        scaleX = s
+                        scaleY = s
+                        translationX = p * 24.dp.toPx()
+                        val cornerPx = p * 24.dp.toPx()
+                        if (cornerPx > 0.5f) {
+                            shape = RoundedCornerShape(cornerPx)
+                            clip = true
+                        }
+                    }
+                }
+            } else Modifier
             // Album and artist pages stay dark and tinted in every theme, so everything on them (skeletons, retry,
             // placeholders, buttons) takes the Clásico palette instead of a light theme's colours.
             val pageTheme = if (isTintedPage) classicTheme else theme
-            OpenfyTheme(pageTheme, effects) {
-            LazyColumn(state=scroll,modifier=Modifier.fillMaxSize().then(atmosphereBackdrop).nestedScroll(nestedScrollConnection).padding(listPadding).then(artistBackdrop).then(albumBackdrop),
-                contentPadding=PaddingValues(bottom=padding.calculateBottomPadding() + 24.dp),verticalArrangement=Arrangement.spacedBy(if(page==null && tab==2) 2.dp else 6.dp)) {
-                if(page!=null) {
-                    detailItems(vm,page,playlist,tracks,songMap,current?.id,stats,period,onPeriod={ period=it },
-                        query=query,onQuery={ query=it },onFilters={ filterDialog=true },requestNotifications=::requestNotifications,
-                        onRename={ rename=it; create=true },onDelete={ deletePlaylist=it },onSongActions={ actions=it },
-                        fullTracks=source,filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
-                        onHeroTitleMeasured={ heroTitleBottomBelowBar=it-heroTopPaddingPx },
-                        heroTopPadding=heroTopPadding,updateNotice=updateNotice,albumYear=resolvedAlbumYear,albumArtist=albumArtist,
-                        artistColors=artistColors,albumTint=albumTint,albumPresentation=albumPresentation)
-                } else {
-                    if(updateNotice!=null) gutterItem(content=updateNotice)
-                    when(tab) {
-                        0 -> homeItems(vm,library.listening,library.recents,songMap,current?.id,stats,period,onPeriod={ period=it },
-                            suggestions=suggestions,releases=releases,importFiles=::launchFiles,onSongActions={ actions=it })
-                        1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it })
-                        2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
-                            query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
-                            createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
-                            rankingArtwork=rankingArtwork)
-                        3 -> downloadsItems(vm,library.downloads,songMap,current?.id,::download,onRemove={ removeDownload=it },onSongActions={ actions=it })
+            val pageMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, pageTheme.liquid)
+            val motionUi = LocalMotionUiConfig.current
+            val driftPx = with(density) { 12.dp.roundToPx() }
+            CompositionLocalProvider(LocalMotionUiConfig provides pageMotionConfig) {
+            OpenfyTheme(pageTheme, effects, effectiveMotionUi) {
+                AnimatedContent(
+                    targetState = navState,
+                    contentKey = { it.key },
+                    transitionSpec = {
+                        when {
+                            !motionUi.active -> fadeIn(snap()) togetherWith fadeOut(snap())
+                            targetState.depth > initialState.depth -> {
+                                (slideInHorizontally(motionUi.specs.defaultSpatial()) { (it * 0.14f).toInt() } +
+                                    scaleIn(motionUi.specs.defaultSpatial(), initialScale = 0.96f) +
+                                    fadeIn(motionUi.specs.fastEffects())) togetherWith
+                                    (slideOutHorizontally(motionUi.specs.defaultSpatial()) { -(it * 0.07f).toInt() } +
+                                        scaleOut(motionUi.specs.defaultEffects(), targetScale = 0.98f) +
+                                        fadeOut(motionUi.specs.fastEffects()))
+                            }
+                            targetState.depth < initialState.depth -> {
+                                (slideInHorizontally(motionUi.specs.defaultSpatial()) { -(it * 0.07f).toInt() } +
+                                    scaleIn(motionUi.specs.defaultSpatial(), initialScale = 0.98f) +
+                                    fadeIn(motionUi.specs.fastEffects())) togetherWith
+                                    (slideOutHorizontally(motionUi.specs.defaultSpatial()) { (it * 0.14f).toInt() } +
+                                        scaleOut(motionUi.specs.defaultEffects(), targetScale = 0.96f) +
+                                        fadeOut(motionUi.specs.fastEffects()))
+                            }
+                            targetState.depth == 0 && initialState.depth == 0 && targetState.tab != initialState.tab -> {
+                                val dir = if (targetState.tab > initialState.tab) 1 else -1
+                                (slideInHorizontally(motionUi.specs.defaultSpatial()) { dir * driftPx } +
+                                    fadeIn(motionUi.specs.fastEffects())) togetherWith
+                                    (slideOutHorizontally(motionUi.specs.fastSpatial()) { -dir * driftPx } +
+                                        fadeOut(motionUi.specs.fastEffects()))
+                            }
+                            else -> fadeIn(motionUi.specs.fastEffects()) togetherWith fadeOut(motionUi.specs.fastEffects())
+                        }
+                    },
+                    label = "routeTransition"
+                ) { activeNav ->
+                    val activeDetail = activeNav.detailKind?.let { kind ->
+                        val k = "detail:$kind:${activeNav.detailId}"
+                        if (page != null && page.kind == kind && page.id == activeNav.detailId) page
+                        else detailSnapshots[k]
                     }
-                }
-                if(importing) gutterItem {
-                    Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)); Text("Importando música…") }
+                    val activeRoute = activeDetail?.let { "${it.kind}:${it.id}" } ?: "tab:${activeNav.tab}:$libraryMode"
+                    val activeScroll = if (activeRoute == route) scroll else scrolls.getOrPut(activeRoute) { LazyListState() }
+                    val isCurrentActiveDetail = activeDetail != null && page != null &&
+                        activeDetail.kind == page.kind && activeDetail.id == page.id
+                    LazyColumn(
+                        state = activeScroll,
+                        modifier = Modifier.fillMaxSize()
+                            .then(if (isCurrentActiveDetail) detailBackMod else Modifier)
+                            .then(atmosphereBackdrop)
+                            .nestedScroll(nestedScrollConnection)
+                            .padding(listPadding)
+                            .then(if (isCurrentActiveDetail) artistBackdrop else Modifier)
+                            .then(if (isCurrentActiveDetail && albumPage != null) albumBackdrop else Modifier),
+                        contentPadding = PaddingValues(bottom = listBottomPadding + 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (activeDetail == null && activeNav.tab == 2) 2.dp else 6.dp)
+                    ) {
+                        if (activeDetail != null) {
+                            val activeTracks = if (isCurrentActiveDetail) tracks else activeDetail.songs
+                            val activeFullTracks = if (isCurrentActiveDetail) source else activeDetail.songs
+                            detailItems(
+                                vm = vm,
+                                detail = activeDetail,
+                                playlist = if (isCurrentActiveDetail) playlist else null,
+                                tracks = activeTracks,
+                                songMap = songMap,
+                                currentId = current?.id,
+                                stats = stats,
+                                period = period,
+                                onPeriod = { period = it },
+                                query = query,
+                                onQuery = { query = it },
+                                onFilters = { filterDialog = true },
+                                requestNotifications = ::requestNotifications,
+                                onRename = { rename = it; create = true },
+                                onDelete = { deletePlaylist = it },
+                                onSongActions = { actions = it },
+                                fullTracks = activeFullTracks,
+                                filtersActive = filters.hasActiveFilters,
+                                onClearFilters = ::clearFilters,
+                                onHeroTitleMeasured = { heroTitleBottomBelowBar = it - heroTopPaddingPx },
+                                heroTopPadding = heroTopPadding,
+                                updateNotice = updateNotice,
+                                albumYear = if (isCurrentActiveDetail) resolvedAlbumYear else activeDetail.year,
+                                albumArtist = if (isCurrentActiveDetail) albumArtist else activeDetail.artist,
+                                artistColors = if (isCurrentActiveDetail) artistColors else null,
+                                albumTint = if (isCurrentActiveDetail) albumTint else null,
+                                albumPresentation = if (isCurrentActiveDetail) albumPresentation else null,
+                                isPlaying = player.playing
+                            )
+                        } else {
+                            if (updateNotice != null) gutterItem(content = updateNotice)
+                            when (activeNav.tab) {
+                                0 -> homeItems(vm,library.listening,library.recents,songMap,current?.id,stats,period,onPeriod={ period=it },
+                                    suggestions=suggestions,releases=releases,importFiles=::launchFiles,onSongActions={ actions=it })
+                                1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it })
+                                2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
+                                    query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
+                                    createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
+                                    rankingArtwork=rankingArtwork)
+                                3 -> downloadsItems(vm,library.downloads,songMap,current?.id,::download,onRemove={ removeDownload=it },onSongActions={ actions=it })
+                            }
+                        }
+                        if (importing) gutterItem {
+                            Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)); Text("Importando música…") }
+                        }
+                    }
                 }
             }
             }
         }
 
-        if(settings) {
+        AnimatedVisibility(
+            visible = settings,
+            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 },
+            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+        ) {
             val sync=vm.app.sync
             val status by sync.status.collectAsStateWithLifecycle()
-            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,themeId,themeMode,dark,dynamic,languagePref,{ settings=false },::launchFiles,::launchFolder,notice)
+            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded)
         }
-        if(expanded && current!=null) {
-            val playerContent: @Composable () -> Unit = {
-                FullPlayer(vm,current,player,library,effects,motion,{ expanded=false },{ actions=current },
-                    contextTitle=player.context,upcomingIndices=player.upcoming,
-                    overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null)
+        AnimatedVisibility(
+            visible = expanded && current != null,
+            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 3 },
+            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 3 }
+        ) {
+            lastExpandedSong?.let { song ->
+                val shared = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
+                val playerContent: @Composable () -> Unit = {
+                    FullPlayer(vm,song,player,library,effects,motion,{ expanded=false },{ actions=song },
+                        contextTitle=player.context,upcomingIndices=player.upcoming,
+                        overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null,
+                        sharedTransition=shared)
+                }
+                if (theme.material) {
+                    val classicMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, classicTheme.liquid)
+                    CompositionLocalProvider(LocalMotionUiConfig provides classicMotionConfig) {
+                        OpenfyTheme(classicTheme, effects, effectiveMotionUi, playerContent)
+                    }
+                } else playerContent()
             }
-            if (theme.material) OpenfyTheme(classicTheme, effects, playerContent) else playerContent()
         }
         actions?.let { selected ->
             SongActionsSheet(vm,songMap[selected.id] ?: selected,playlist,dismiss={ actions=null },onDownload=::download,
@@ -534,7 +791,7 @@ import java.time.ZoneId
         }
         playlistPicker?.let { song ->
             PlaylistPickerSheet(library.playlists,dismiss={ playlistPicker=null },onSelect={ row ->
-                vm.run { vm.app.repository.addToPlaylist(row,song) }; playlistPicker=null
+                vm.run { vm.app.repository.addToPlaylist(row,song) }
             },onCreate=::createPlaylist)
         }
         if(create) {
@@ -547,6 +804,8 @@ import java.time.ZoneId
         removeDownload?.let { song -> Confirm("¿Eliminar la descarga?","La canción seguirá en tu biblioteca y playlists.",{ removeDownload=null }) { vm.app.downloads.remove(song.id); removeDownload=null } }
         deletePlaylist?.let { row -> Confirm("¿Eliminar ${row.name}?","Las canciones locales se conservarán en una playlist independiente.",{ deletePlaylist=null }) { vm.run { vm.app.repository.deletePlaylist(row); vm.back() }; deletePlaylist=null } }
         if(filterDialog) FilterDialog(filters,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
+        }
+        }
     }
     }
 }
@@ -564,31 +823,26 @@ import java.time.ZoneId
     back: (() -> Unit)?,
     showCompactTitle: Boolean,
     artistTint: Color?,
-    surfaceColor: Color,
+    surfaceColor: State<Color>,
     isTintedPage: Boolean,
     settings: () -> Unit
 ) {
     val strings = LocalStrings.current
-    val dockLabels = listOf(
-        strings.t("nav.home"),
-        strings.t("nav.search"),
-        strings.t("library.tabs.songs").let { strings.t("nav.library") },
-        strings.t("nav.downloads")
-    )
     val colors = OpenfyTheme.colors
     val lilacBar = !isTintedPage && isLilacGlass(colors)
     val materialBar = !isTintedPage && OpenfyTheme.material
-    val translucent = isGlassTranslucent(OpenfyTheme.effects)
+    val translucent = isGlassTranslucent()
+    val reducedMotion = LocalReducedMotion.current
     val isArtistPage = artistTint != null
     // Artist pages: clear over the header art, then the section colour once the page title has scrolled away.
-    val barFill by animateColorAsState(
+    val barFillState = animateColorAsState(
         if (isArtistPage && showCompactTitle) artistTint!! else (artistTint ?: Color.Transparent).copy(alpha = 0f),
-        tween(180), label = "artistBar"
+        if (reducedMotion) snap() else tween(180), label = "artistBar"
     )
     val detailBar = when {
         materialBar -> Modifier.background(colors.bg)
         back == null -> Modifier
-        else -> Modifier.background(barFill)
+        else -> Modifier.drawBehind { drawRect(barFillState.value) }
     }
     val height = if (back == null) Modifier else Modifier.height(56.dp)
     val glassBg = artistTint?.copy(alpha = 0.28f) ?: Color.White.copy(alpha = 0.12f)
@@ -599,7 +853,7 @@ import java.time.ZoneId
     val backModifier = if (isArtistPage) glassModifier else Modifier
     val avatarModifier = when {
         isArtistPage -> glassModifier
-        isTintedPage -> Modifier.background(surfaceColor, CircleShape)
+        isTintedPage -> Modifier.drawBehind { drawCircle(surfaceColor.value) }
         else -> Modifier
     }
     val lightThemeBar = !isTintedPage && !OpenfyTheme.isDark
@@ -616,17 +870,17 @@ import java.time.ZoneId
             )
         } else {
             if (materialBar) {
-                MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack, "Volver", back)
+                MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), back)
             } else if (lilacBar) {
-                TopBarGlassAction(Icons.Default.ArrowBack, "Volver", colors, translucent, back)
+                TopBarGlassAction(Icons.Default.ArrowBack, strings.t("common.back"), colors, translucent, back)
             } else {
-                ActionIcon(Icons.Default.ArrowBack, "Volver", tint = detailInk, modifier = backModifier, action = back)
+                ActionIcon(Icons.Default.ArrowBack, strings.t("common.back"), tint = detailInk, modifier = backModifier, action = back)
             }
             Box(Modifier.weight(1f).padding(start = if (lilacBar) 4.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showCompactTitle,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(150))
+                    enter = fadeIn(if (reducedMotion) snap() else tween(150)),
+                    exit = fadeOut(if (reducedMotion) snap() else tween(150))
                 ) {
                     Text(
                         title, color = detailInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -636,13 +890,13 @@ import java.time.ZoneId
             }
         }
         if (materialBar) {
-            MaterialIconAction(Icons.Default.Settings, "Ajustes", settings)
+            MaterialIconAction(Icons.Default.Settings, strings.t("nav.settings"), settings)
         } else if (lilacBar) {
-            TopBarGlassAction(Icons.Default.Settings, "Ajustes", colors, translucent, settings)
+            TopBarGlassAction(Icons.Default.Settings, strings.t("nav.settings"), colors, translucent, settings)
         } else {
             ActionIcon(
                 Icons.Default.Settings,
-                "Ajustes",
+                strings.t("nav.settings"),
                 tint = if (back == null && !isArtistPage) colors.text else detailInk,
                 modifier = avatarModifier,
                 action = settings
@@ -660,7 +914,7 @@ import java.time.ZoneId
 ) {
     IconButton(
         onClick = action,
-        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = 0.dp)
+        modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = (-1).dp)
     ) {
         Box(
             Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, translucent),
@@ -671,21 +925,21 @@ import java.time.ZoneId
     }
 }
 
-private val dockDestinations = listOf(
-    "Inicio" to Icons.Default.Home,
-    "Buscar" to Icons.Default.Search,
-    "Biblioteca" to Icons.Default.LibraryMusic,
-    "Descargas" to Icons.Default.Download
+private val dockIcons = listOf(
+    Icons.Default.Home,
+    Icons.Default.Search,
+    Icons.Default.LibraryMusic,
+    Icons.Default.Download
 )
 
 @Composable private fun OpenfyBottomBar(
     tab: Int,
     selectTab: (Int) -> Unit,
-    glassBg: Color,
-    surfaceColor: Color,
-    mutedColor: Color,
+    glassBg: () -> Color,
+    mutedColor: State<Color>,
     isTintedPage: Boolean,
-    compact: Boolean = false,
+    compactProgress: () -> Float,
+    expandedWidth: Dp,
     onExpand: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -693,15 +947,18 @@ private val dockDestinations = listOf(
     val dockLabels = listOf(
         strings.t("nav.home"),
         strings.t("nav.search"),
-        strings.t("library.tabs.songs").let { strings.t("nav.library") },
+        strings.t("nav.library"),
         strings.t("nav.downloads")
     )
     val colors = OpenfyTheme.colors
+    val motion = LocalMotionUiConfig.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val layoutDirection = LocalLayoutDirection.current
     val themedDock = !isTintedPage && isLilacGlass(colors)
     val lightClassic = !isTintedPage && colors == ClassicLight
-    val translucent = isGlassTranslucent(OpenfyTheme.effects)
+    val translucent = isGlassTranslucent()
     val lightGlass = themedDock && isLightGlass(colors)
-    val barBg = dockFillColor(colors, isTintedPage, glassBg, translucent)
     val barBorder = if (lightClassic) colors.line else Color.White.copy(alpha = 0.09f)
     val selectedBg = when {
         themedDock -> colors.accent.copy(alpha = if (lightGlass) 0.12f else 0.18f)
@@ -718,55 +975,181 @@ private val dockDestinations = listOf(
         lightClassic -> colors.text
         else -> Color.White
     }
+    val liquidDroplet = motion.liquidDropletActive
+    val slidingIndicator = motion.active && !liquidDroplet
+    val pillPosition = remember { Animatable(tab.toFloat()) }
+    val dragLift = remember { Animatable(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tab, motion.active, liquidDroplet) {
+        if (isDragging) return@LaunchedEffect
+        if (motion.active) {
+            val spec = if (liquidDroplet) motion.specs.defaultSpatial<Float>() else motion.specs.defaultEffects<Float>()
+            pillPosition.animateTo(tab.toFloat(), spec)
+        } else {
+            pillPosition.snapTo(tab.toFloat())
+        }
+    }
+
+    val containerSheenModifier = if (themedDock && translucent && liquidDroplet) {
+        Modifier
+            .graphicsLayer {
+                // Layer-phase translation keeps dock sheen aligned with pill scrubbing without recomposing.
+                val offsetFraction = (pillPosition.value - 1.5f) / 1.5f
+                translationX = offsetFraction * (size.width * 0.12f)
+            }
+            .drawWithCache {
+                val sheen = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = if (lightGlass) 0.22f else 0.08f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.25f),
+                    radius = maxOf(size.width * 0.45f, 48.dp.toPx())
+                )
+                onDrawBehind { drawRect(sheen) }
+            }
+    } else Modifier
+
     val containerModifier = if (themedDock) {
         modifier.openfyGlass(CircleShape, colors, GlassLevel.Dock, translucent)
     } else {
         val shadowColor = if (lightClassic) colors.scrim.copy(alpha = 0.18f) else Color.Black
         modifier
             .shadow(12.dp, CircleShape, ambientColor = shadowColor, spotColor = shadowColor)
-            .background(barBg, CircleShape)
+            .drawBehind {
+                val fill = dockFillColor(colors, isTintedPage, glassBg(), translucent)
+                drawOutline(CircleShape.createOutline(size, layoutDirection, this), fill)
+            }
             .border(1.dp, barBorder, CircleShape)
             .clip(CircleShape)
     }
-    Box(containerModifier) {
-        if (compact) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .openfyFocusRing(CircleShape, offset = 0.dp)
-                    .clickable(role = Role.Button, onClick = onExpand),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
-                    val currentIcon = dockDestinations[tab.coerceIn(0, dockDestinations.lastIndex)].second
-                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = selectedIconTint)
+    val showTabs by remember(compactProgress) { derivedStateOf { compactProgress() < 0.99f } }
+    val showCompactIcon by remember(compactProgress) { derivedStateOf { compactProgress() > 0.01f } }
+    Box(containerModifier, contentAlignment = Alignment.CenterStart) {
+        if (themedDock && translucent && liquidDroplet) {
+            Box(Modifier.matchParentSize().then(containerSheenModifier))
+        }
+        if (showTabs) {
+            val dragModifier = if (liquidDroplet) {
+                Modifier.pointerInput(layoutDirection, dockIcons.size) {
+                    var lastTickedTab = tab
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                            lastTickedTab = tab
+                            scope.launch { dragLift.animateTo(1f, motion.specs.fastSpatial()) }
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val padPx = 6.dp.toPx()
+                            val usableWidth = (size.width - padPx * 2f).coerceAtLeast(1f)
+                            val relX = (change.position.x - padPx).coerceIn(0f, usableWidth)
+                            val rawFraction = if (layoutDirection == LayoutDirection.Rtl) 1f - (relX / usableWidth) else (relX / usableWidth)
+                            val continuousIndex = (rawFraction * dockIcons.size - 0.5f).coerceIn(0f, dockIcons.lastIndex.toFloat())
+                            scope.launch { pillPosition.snapTo(continuousIndex) }
+                            val hovered = continuousIndex.roundToInt().coerceIn(0, dockIcons.lastIndex)
+                            if (hovered != lastTickedTab) {
+                                lastTickedTab = hovered
+                                MotionHaptics.tick(view, motion)
+                            }
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            val targetTab = pillPosition.value.roundToInt().coerceIn(0, dockIcons.lastIndex)
+                            selectTab(targetTab)
+                            scope.launch { dragLift.animateTo(0f, motion.specs.fastSpatial()) }
+                            scope.launch { pillPosition.animateTo(targetTab.toFloat(), motion.specs.defaultSpatial()) }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            scope.launch { dragLift.animateTo(0f, motion.specs.fastSpatial()) }
+                            scope.launch { pillPosition.animateTo(tab.toFloat(), motion.specs.defaultSpatial()) }
+                        }
+                    )
                 }
-            }
-        } else {
+            } else Modifier
+
+            val pillIndicatorModifier = if (liquidDroplet || slidingIndicator) {
+                Modifier.drawBehind {
+                    val gapPx = 2.dp.toPx()
+                    val count = dockIcons.size
+                    val slotWidth = ((size.width - gapPx * (count - 1)) / count.toFloat()).coerceAtLeast(1f)
+                    val pos = pillPosition.value.coerceIn(0f, (count - 1).toFloat())
+                    val visualPos = if (this.layoutDirection == LayoutDirection.Rtl) (count - 1).toFloat() - pos else pos
+                    val leftX = visualPos * (slotWidth + gapPx)
+                    val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                    if (liquidDroplet) {
+                        val velStretch = if (isDragging) 0f else (abs(pillPosition.velocity) * 0.04f).coerceAtMost(0.16f)
+                        val lift = dragLift.value
+                        val sx = 1f + velStretch + lift * 0.06f
+                        val sy = 1f - velStretch * 0.22f + lift * 0.08f
+                        val pivot = Offset(leftX + slotWidth / 2f, size.height / 2f)
+                        scale(scaleX = sx, scaleY = sy, pivot = pivot) {
+                            drawRoundRect(
+                                color = selectedBg,
+                                topLeft = Offset(leftX, 0f),
+                                size = Size(slotWidth, size.height),
+                                cornerRadius = corner
+                            )
+                            if (themedDock && translucent) {
+                                drawRoundRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.White.copy(alpha = if (lightGlass) 0.28f else 0.14f),
+                                        1f to Color.Transparent,
+                                        startY = 0f,
+                                        endY = size.height
+                                    ),
+                                    topLeft = Offset(leftX, 0f),
+                                    size = Size(slotWidth, size.height),
+                                    cornerRadius = corner
+                                )
+                            }
+                        }
+                    } else {
+                        drawRoundRect(
+                            color = selectedBg,
+                            topLeft = Offset(leftX, 0f),
+                            size = Size(slotWidth, size.height),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+            } else Modifier
+
             Row(
                 Modifier
-                    .fillMaxSize()
+                    .requiredWidth(expandedWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val p = compactProgress()
+                        alpha = (1f - p / 0.45f).coerceIn(0f, 1f)
+                    }
+                    .then(dragModifier)
                     .selectableGroup()
-                    .padding(6.dp),
+                    .padding(6.dp)
+                    .then(pillIndicatorModifier),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                dockDestinations.forEachIndexed { index, (_, icon) ->
+                dockIcons.forEachIndexed { index, icon ->
                     val label = dockLabels[index]
                     val selected = tab == index
-                    val iconTint = if (selected) selectedIconTint else if (isTintedPage) mutedColor else colors.textMuted
-                    val labelTint = if (selected) selectedLabelTint else if (isTintedPage) mutedColor else colors.textMuted
+                    val unselectedTint = if (isTintedPage) mutedColor.value else colors.textMuted
+                    val iconTint = if (selected) selectedIconTint else unselectedTint
+                    val labelTint = if (selected) selectedLabelTint else unselectedTint
+                    val usePerItemBg = !liquidDroplet && !slidingIndicator && selected
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .openfyFocusRing(CircleShape, offset = 0.dp)
+                            .openfyFocusRing(CircleShape, offset = (-1).dp)
                             .clip(CircleShape)
-                            .then(if (selected) Modifier.background(selectedBg, CircleShape) else Modifier)
+                            .then(if (usePerItemBg) Modifier.background(selectedBg, CircleShape) else Modifier)
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,
-                                onClick = { selectTab(index) }
+                                onClick = {
+                                    MotionHaptics.tick(view, motion)
+                                    selectTab(index)
+                                }
                             ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
@@ -784,14 +1167,40 @@ private val dockDestinations = listOf(
                 }
             }
         }
+        if (showCompactIcon) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = compactProgress()
+                        alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
+                    }
+                    .openfyFocusRing(CircleShape, offset = (-1).dp)
+                    .clickable(enabled = showCompactIcon, role = Role.Button, onClick = onExpand),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+                    val currentIcon = dockIcons[tab.coerceIn(0, dockIcons.lastIndex)]
+                    Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = selectedIconTint)
+                }
+            }
+        }
     }
+}
+
+private data class NavRouteState(
+    val tab: Int,
+    val detailKind: String?,
+    val detailId: String?,
+    val depth: Int
+) {
+    val key: String get() = detailKind?.let { "detail:$it:$detailId" } ?: "tab:$tab"
 }
 
 internal data class PageChrome(
     val background: Color,
     val surface: Color,
-    val muted: Color,
-    val edge: Color
+    val muted: Color
 )
 
 private fun mixColors(a: Color, b: Color, fraction: Float): Color = Color(

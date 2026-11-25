@@ -3,6 +3,7 @@
   "name": "Lila Glass",
   "philosophy": "Cristal",
   "modes": ["dark", "light"],
+  "surface": "liquid",
   "seed": "#B5A6D6",
   "tokens": {
     "dark": {

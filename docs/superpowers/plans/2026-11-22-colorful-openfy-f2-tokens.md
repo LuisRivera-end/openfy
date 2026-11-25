@@ -1,5 +1,7 @@
 # Colorful Openfy 0.7.0 · F2 Tokenization Implementation Plan
 
+> **Categoría:** Plan de implementación · General (Temas 0.7.0) | **Plataformas:** Web/PWA, Windows, Android | **Estado:** Completado (F2)
+
 > **For agentic workers:** executed by the agents assigned in the spec: Claude Haiku 5.5 (web), Gemini 4 Neon xhigh (Android), Orquestador Opus 5.5 (Windows), Claude Opus 5.5 reviewer. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** every theme-able color on web, Windows and Android reads from one semantic token set whose "Clásico" values reproduce today's look exactly, so F3 can switch themes by swapping values.

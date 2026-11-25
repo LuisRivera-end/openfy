@@ -153,7 +153,7 @@ internal fun MotionArtwork(
     val repository = app.motion
     val playback = repository.playback
     val priority = LocalMotionPriority.current
-    val reducedMotion = rememberReducedMotion()
+    val reducedMotion = LocalReducedMotion.current
     val preferenceFlow = remember(app) {
         app.preferences.data.map { (it[Effects] ?: true) && (it[Motion] ?: true) }.distinctUntilChanged()
     }
@@ -211,7 +211,7 @@ internal fun MotionArtistArtwork(
     val repository = app.motion
     val playback = repository.playback
     val priority = LocalMotionPriority.current
-    val reducedMotion = rememberReducedMotion()
+    val reducedMotion = LocalReducedMotion.current
     val preferenceFlow = remember(app) {
         app.preferences.data.map { (it[Effects] ?: true) && (it[Motion] ?: true) }.distinctUntilChanged()
     }
@@ -494,8 +494,9 @@ private fun MotionTexture(
         }
     }
 
+    val reducedMotion = LocalReducedMotion.current
     val alpha by animateFloatAsState(if (firstFrame) 1f else 0f,
-        if (playing && firstFrame) tween(280) else snap(), label = "motion first frame")
+        if (playing && firstFrame && !reducedMotion) tween(280) else snap(), label = "motion first frame")
     player?.let { engine ->
         AndroidView(
             factory = { MotionVideoView(it).apply { engine.setVideoTextureView(texture) } },

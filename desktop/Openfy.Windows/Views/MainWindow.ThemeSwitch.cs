@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Openfy.Core;
 using Openfy.Windows.Services;
 
@@ -27,7 +28,7 @@ public sealed partial class MainWindow
 
     internal void RestoreScroll(WindowSnapshot state, bool personalization)
     {
-        if (personalization && personalizationSection != null) personalizationSection.StartBringIntoView();
+        if (personalization && personalizationSection != null) personalizationSection.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = WindowsIntegration.AnimationsEnabled });
         else pageScroll.ChangeView(null, state.PageOffset, null, true);
     }
 }
