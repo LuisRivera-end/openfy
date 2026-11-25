@@ -103,7 +103,7 @@ public sealed partial class MainWindow
 
         var tools = Ui.Row(); tools.Spacing = 2; tools.VerticalAlignment = VerticalAlignment.Center; tools.HorizontalAlignment = HorizontalAlignment.Right;
         void ToggleLyrics() => _ = model.RunAsync(async () => {
-            lyricsVisible = !lyricsVisible; queueVisible = false; model.LyricsVisible = lyricsVisible; BuildSide(); if (lyricsVisible) await model.LoadLyricsAsync();
+            lyricsVisible = !lyricsVisible; queueVisible = false; model.LyricsVisible = lyricsVisible; BuildSide(); if (lyricsVisible && model.NeedsLyricsRefresh) await model.LoadLyricsAsync();
         });
         void ToggleQueue() { queueVisible = !queueVisible; lyricsVisible = false; model.LyricsVisible = false; BuildSide(); }
         toggleLyricsPanel = ToggleLyrics;

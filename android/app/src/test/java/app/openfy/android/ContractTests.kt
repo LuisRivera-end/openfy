@@ -1,7 +1,13 @@
 package app.openfy.android
 
 import app.openfy.android.data.CollectionRules
+import app.openfy.android.lyrics.LYRICS_FORMAT
 import app.openfy.android.lyrics.Lrc
+import app.openfy.android.lyrics.LyricsLine
+import app.openfy.android.lyrics.LyricsWord
+import app.openfy.android.lyrics.Lyricsfile
+import app.openfy.android.lyrics.MAX_LYRICSFILE_LENGTH
+import app.openfy.android.lyrics.activeLyricsWord
 import app.openfy.android.playback.ListeningClock
 import app.openfy.android.ui.ArtworkUrls
 import app.openfy.android.ui.CoverPalette
@@ -11,6 +17,7 @@ import app.openfy.android.ui.ambientMeanLuma
 import app.openfy.android.ui.ambientPaletteTexture
 import app.openfy.android.ui.ambientScrim
 import app.openfy.android.ui.gradeAmbient
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -121,18 +128,107 @@ class ContractTests {
         }
     }
     @Test fun lyricsUseTheExistingCrossPlatformParsingContract() {
-        for(item in fixture("lyrics-contract.json").getValue("parse").jsonArray.map { it.jsonObject }) {
-            val expected=item.getValue("lines").jsonArray
-            val actual=Lrc.parse(item.getValue("lrc").jsonPrimitive.content)
-            assertEquals(item.getValue("name").jsonPrimitive.content,expected.size,actual.size)
-            for(index in actual.indices) {
-                val wanted=expected[index].jsonObject; val got=actual[index]
-                assertEquals(wanted.getValue("time").jsonPrimitive.double,got.time,0.00001)
-                assertEquals(wanted.getValue("text").jsonPrimitive.content,got.text)
-                val words=wanted["words"]?.jsonArray.orEmpty()
-                assertEquals("${item["name"]}: words",words.size,got.words.size)
-                words.forEachIndexed { i,word -> assertEquals(word.jsonObject.getValue("text").jsonPrimitive.content,got.words[i].text); assertEquals(word.jsonObject.getValue("time").jsonPrimitive.double,got.words[i].time,0.00001) }
-                assertEquals(wanted["end"]?.jsonPrimitive?.doubleOrNull,got.end)
+        val contract = fixture("lyrics-contract.json")
+        for (item in contract.getValue("parse").jsonArray.map { it.jsonObject }) {
+            val expected = item.getValue("lines").jsonArray
+            val actual = Lrc.parse(item.getValue("lrc").jsonPrimitive.content)
+            assertEquals(item.getValue("name").jsonPrimitive.content, expected.size, actual.size)
+            for (index in actual.indices) {
+                val wanted = expected[index].jsonObject; val got = actual[index]
+                assertEquals(wanted.getValue("time").jsonPrimitive.double, got.time, 0.00001)
+                assertEquals(wanted.getValue("text").jsonPrimitive.content, got.text)
+                val words = wanted["words"]?.jsonArray.orEmpty()
+                assertEquals("${item["name"]}: words", words.size, got.words.size)
+                words.forEachIndexed { i, word ->
+                    assertEquals(word.jsonObject.getValue("text").jsonPrimitive.content, got.words[i].text)
+                    assertEquals(word.jsonObject.getValue("time").jsonPrimitive.double, got.words[i].time, 0.00001)
+                    val wantedEnd = word.jsonObject["end"]?.jsonPrimitive?.doubleOrNull
+                    assertEquals(wantedEnd, got.words[i].end)
+                }
+                assertEquals(wanted["end"]?.jsonPrimitive?.doubleOrNull, got.end)
+            }
+        }
+        assertFalse(Json.encodeToString(LyricsWord(10.0, "Hola ")).contains("\"end\""))
+        assertTrue(Json.encodeToString(LyricsWord(10.0, "Uno ", 10.5)).contains("\"end\":10.5"))
+    }
+
+    @Test fun lyricsfileUsesTheCrossPlatformContractAndRejectsUnsafeYaml() {
+        assertEquals(3, LYRICS_FORMAT)
+        val contract = fixture("lyrics-contract.json")
+        for (item in contract.getValue("lyricsfile").jsonArray.map { it.jsonObject }) {
+            val name = item.getValue("name").jsonPrimitive.content
+            val parsed = Lyricsfile.parse(item.getValue("yaml").jsonPrimitive.content)
+            val expected = item.getValue("lines")
+            if (expected is JsonNull) {
+                assertNull(name, parsed)
+                continue
+            }
+            assertNotNull(name, parsed)
+            val expectedLines = expected.jsonArray
+            val actualLines = parsed!!.lines
+            assertEquals(name, expectedLines.size, actualLines.size)
+            for (index in actualLines.indices) {
+                val wanted = expectedLines[index].jsonObject
+                val got = actualLines[index]
+                assertEquals("$name [$index] time", wanted.getValue("time").jsonPrimitive.double, got.time, 0.00001)
+                assertEquals("$name [$index] text", wanted.getValue("text").jsonPrimitive.content, got.text)
+                val wantedWords = wanted["words"]?.jsonArray.orEmpty()
+                assertEquals("$name [$index] words", wantedWords.size, got.words.size)
+                if (got.words.isNotEmpty()) {
+                    assertEquals(got.text, got.words.joinToString("") { it.text })
+                }
+                wantedWords.forEachIndexed { i, word ->
+                    val w = word.jsonObject
+                    assertEquals(w.getValue("text").jsonPrimitive.content, got.words[i].text)
+                    assertEquals(w.getValue("time").jsonPrimitive.double, got.words[i].time, 0.00001)
+                    val wantedEnd = w["end"]?.jsonPrimitive?.doubleOrNull
+                    if (wantedEnd == null) assertNull(got.words[i].end)
+                    else assertEquals(wantedEnd, got.words[i].end!!, 0.00001)
+                }
+                val wantedLineEnd = wanted["end"]?.jsonPrimitive?.doubleOrNull
+                if (wantedLineEnd == null) assertNull(got.end)
+                else assertEquals(wantedLineEnd, got.end!!, 0.00001)
+            }
+        }
+
+        // Security and strict schema rejections matching server/PWA unit tests.
+        assertNull(Lyricsfile.parse("version: '1.0'\nmetadata:\n  title: Dup\n  title: Dup2\n  artist: A\nlines:\n- text: Hi\n  start_ms: 0\n"))
+        assertNull(Lyricsfile.parse("version: '1.0'\nmetadata: &m\n  title: A\n  artist: B\nplain: *m\n"))
+        assertNull(Lyricsfile.parse("version: '1.0'\nmetadata:\n  title: &s A\n  artist: *s\nplain: hi\n"))
+        assertNull(Lyricsfile.parse("version: '1.0'\nmetadata:\n  title: !tag A\n  artist: B\nplain: hi\n"))
+        assertNull(Lyricsfile.parse("version: '1.0'\nmetadata:\n  title: A\n  artist: B\n---\nother: 1\n"))
+        assertNull(Lyricsfile.parse("a".repeat(MAX_LYRICSFILE_LENGTH + 1)))
+
+        val instrumental = Lyricsfile.parse("version: '1.0'\nmetadata:\n  title: Inst\n  artist: A\n  instrumental: true\n")
+        assertNotNull(instrumental)
+        assertTrue(instrumental!!.instrumental)
+        assertTrue(instrumental.lines.isEmpty())
+
+        val plainBlock = Lyricsfile.parse("\uFEFFversion: '1.0'\nmetadata:\n  title: Plain\n  artist: A\nplain: |\n  Línea 1\n  Línea 2\n")
+        assertNotNull(plainBlock)
+        assertFalse(plainBlock!!.instrumental)
+        assertTrue(plainBlock.lines.isEmpty())
+        assertEquals("Línea 1\nLínea 2", plainBlock.plainText)
+    }
+
+    @Test fun activeWordUsesTheCrossPlatformContractIncludingWordEnd() {
+        val contract = fixture("lyrics-contract.json")
+        val linesByKey = contract.getValue("lines").jsonObject
+        val contractJson = Json { ignoreUnknownKeys = true }
+        for (example in contract.getValue("active").jsonArray.map { it.jsonObject }) {
+            val lineKey = example.getValue("line").jsonPrimitive.content
+            val line = contractJson.decodeFromJsonElement<LyricsLine>(linesByKey.getValue(lineKey))
+            val next = example["next"]?.jsonPrimitive?.doubleOrNull
+            val position = example.getValue("position").jsonPrimitive.double
+            val actual = activeLyricsWord(line, next, position)
+            val expected = example.getValue("expected")
+            if (expected is JsonNull) {
+                assertNull("$lineKey @ $position", actual)
+            } else {
+                assertNotNull("$lineKey @ $position", actual)
+                val obj = expected.jsonObject
+                assertEquals("$lineKey @ $position index", obj.getValue("index").jsonPrimitive.int, actual!!.first)
+                assertEquals("$lineKey @ $position progress", obj.getValue("progress").jsonPrimitive.float, actual.second, 0.00001f)
             }
         }
     }

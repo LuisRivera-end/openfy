@@ -494,7 +494,7 @@ public sealed partial class PlayerWindow : Window
             if (artworkStale) { artworkStale = false; ArtworkChanged(); }
             if (lyricsStale) { lyricsStale = false; BuildLyrics(); }
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
-        } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.Lyrics == null) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
+        } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
         UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); }
         AnimateWindowReveal();
     }

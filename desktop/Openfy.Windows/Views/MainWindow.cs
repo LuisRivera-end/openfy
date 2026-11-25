@@ -44,6 +44,15 @@ public sealed partial class MainWindow
     private bool? lastSideWasQueue;
     private Microsoft.UI.Composition.CompositionScopedBatch? sidePanelBatch;
     private global::Windows.Foundation.TypedEventHandler<object, Microsoft.UI.Composition.CompositionBatchCompletedEventArgs>? sidePanelBatchCompleted;
+    private LyricWords? activeLyricsWords;
+    private Button? activeLyricsButton;
+    private TextBlock? activeLyricsLabel;
+    private LyricsLine? activeLyricsLine;
+    private double? activeLyricsNext;
+    private int activeLyricsIndex = -1;
+    private bool lyricsSweeping;
+    private global::Windows.UI.Color LyricsLitColor => frameWhite.Color;
+    private void UpdateLyricsWordColors() => activeLyricsWords?.SetColors(LyricsLitColor, panelMuted.Color);
     private DateTime lastCatalogBuild;
     private bool restoringSearch;
     private readonly List<Action> detach = [];
@@ -138,9 +147,27 @@ public sealed partial class MainWindow
         visual.Opacity = 1f;
         sidePanel.Visibility = Visibility.Collapsed;
         sidePanel.IsHitTestVisible = true;
+        ClearSideLyrics();
         foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
         side.Children.Clear();
-        verses = null; activeLyrics = null;
+    }
+
+    private void ClearSideLyrics()
+    {
+        StopLyricsSweep();
+        if (activeLyricsWords != null)
+        {
+            if (activeLyricsButton != null && activeLyricsLabel != null) activeLyricsButton.Content = activeLyricsLabel;
+            Ui.ReleaseTree(activeLyricsWords.Panel);
+        }
+        activeLyricsWords = null;
+        activeLyricsButton = null;
+        activeLyricsLabel = null;
+        activeLyricsLine = null;
+        activeLyricsNext = null;
+        activeLyricsIndex = -1;
+        verses = null;
+        activeLyrics = null;
     }
 
     private void BuildSide()
@@ -153,9 +180,9 @@ public sealed partial class MainWindow
             {
                 sidePanelClosing = false;
                 lastSideWasQueue = null;
+                ClearSideLyrics();
                 foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
                 side.Children.Clear();
-                verses = null; activeLyrics = null;
                 return;
             }
             if (sidePanelClosing) return;
@@ -202,11 +229,11 @@ public sealed partial class MainWindow
         lastSideWasQueue = targetIsQueue;
         sidePanelClosing = false;
         CancelSidePanelBatch();
+        ClearSideLyrics();
         // The queue view is kept and reused (QueueView); release everything else.
         foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
         side.Children.Clear(); sidePanel.Visibility = Visibility.Visible; sidePanel.IsHitTestVisible = true;
         sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(240, root.ActualWidth - 40));
-        verses = null; activeLyrics = null;
         if (wasClosed)
         {
             var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
@@ -295,8 +322,18 @@ public sealed partial class MainWindow
         var lyricsPanel = new Grid { RowSpacing = 12 };
         lyricsPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
         lyricsPanel.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+        var titleBlock = new StackPanel { Spacing = 2 };
         var songTitle = PlayerControls.SingleLine(model.Title, 13); songTitle.Foreground = frameText;
-        lyricsPanel.Children.Add(songTitle);
+        titleBlock.Children.Add(songTitle);
+        if (model.Lyrics is { Status: "synced" or "plain" } currentLyrics)
+        {
+            string modeLabel = currentLyrics.Status != "synced" ? "Letra sin sincronización"
+                : currentLyrics.Lines.Any(line => line.Words is { Length: > 0 }) ? "Letra sincronizada por palabra"
+                : "Letra sincronizada";
+            var mode = Ui.Text(modeLabel, 11); mode.Foreground = panelMuted;
+            titleBlock.Children.Add(mode);
+        }
+        lyricsPanel.Children.Add(titleBlock);
         verses = new StackPanel { Spacing = 14 };
         if (model.Lyrics is not { } lyrics)
         {
@@ -304,11 +341,12 @@ public sealed partial class MainWindow
             emptyLyrics.Foreground = frameText;
             verses.Children.Add(emptyLyrics);
         }
-        else if (lyrics.Status == "synced") foreach (var line in lyrics.Lines)
+        else if (lyrics.Status == "synced") for (int i = 0; i < lyrics.Lines.Length; i++)
         {
+            var line = lyrics.Lines[i];
             string label = line.Text.Length > 0 ? line.Text : "···";
             var button = Ui.AsyncButton(label, model, () => model.SeekAsync(line.Time));
-            button.Tag = line.Time; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0);
+            button.Tag = i; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0);
             button.CornerRadius = new(6); button.Padding = new(0, 9, 0, 9);
             button.HorizontalContentAlignment = HorizontalAlignment.Left; button.FontSize = 22;
             StateBrushes.Register(button, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
@@ -330,8 +368,8 @@ public sealed partial class MainWindow
         Grid.SetRow(scroll, 1); lyricsPanel.Children.Add(scroll);
         Grid.SetRow(lyricsPanel, 1); side.Children.Add(lyricsPanel);
         var footer = new StackPanel { Spacing = 8 };
-        footer.Children.Add(StyleSidePanelButton(Ui.Button("Seguir reproducción", () => following = true)));
-        footer.Children.Add(StyleSidePanelButton(Ui.AsyncButton("Reintentar letras", model, () => model.LoadLyricsAsync(true))));
+        if (model.Lyrics is { Status: "synced" }) footer.Children.Add(StyleSidePanelButton(Ui.Button("Seguir reproducción", () => { following = true; HighlightLyrics(forceScroll: true); })));
+        if (model.Lyrics == null || model.Lyrics.Status == "not_found" || model.LyricsLoadFailed) footer.Children.Add(StyleSidePanelButton(Ui.AsyncButton("Reintentar letras", model, () => model.LoadLyricsAsync(true))));
         if (model.Lyrics?.Attribution != null)
         {
             var attribution = Ui.Text(model.Lyrics.Attribution, 12); attribution.Foreground = panelMuted;
@@ -340,17 +378,69 @@ public sealed partial class MainWindow
         Grid.SetRow(footer, 2); side.Children.Add(footer);
         HighlightLyrics();
     }
-    private void HighlightLyrics()
+    private void HighlightLyrics(bool forceScroll = false)
     {
-        if (verses == null || model.Lyrics == null) return;
-        double? stamp = RenderPolicy.ActiveLyricsTime(model.Lyrics.Lines, model.Position); if (stamp == activeLyrics) return; activeLyrics = stamp;
+        if (verses == null || model.Lyrics is not { Status: "synced" } lyrics) { StopLyricsSweep(); return; }
+        double? stamp = RenderPolicy.ActiveLyricsTime(lyrics.Lines, model.Position);
+        if (stamp == activeLyrics)
+        {
+            if (!lyricsSweeping && activeLyricsWords != null) PaintLyricsWords(model.Position);
+            if (forceScroll && following && activeLyricsIndex >= 0)
+            {
+                var target = verses.Children.OfType<Button>().FirstOrDefault(b => b.Tag is int rowIndex && rowIndex == activeLyricsIndex);
+                target?.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
+            }
+            return;
+        }
+        if (activeLyricsWords != null)
+        {
+            if (activeLyricsButton != null && activeLyricsLabel != null) activeLyricsButton.Content = activeLyricsLabel;
+            Ui.ReleaseTree(activeLyricsWords.Panel);
+            activeLyricsWords = null; activeLyricsButton = null; activeLyricsLabel = null;
+        }
+        activeLyrics = stamp;
+        int index = stamp == null ? -1 : Array.FindIndex(lyrics.Lines, line => line.Time == stamp);
+        activeLyricsIndex = index;
+        activeLyricsLine = index >= 0 ? lyrics.Lines[index] : null;
+        activeLyricsNext = index >= 0 && index + 1 < lyrics.Lines.Length ? lyrics.Lines[index + 1].Time : null;
+        Button? scrollTarget = null;
         foreach (var button in verses.Children.OfType<Button>())
         {
-            bool current = button.Tag is double time && time == stamp;
-            if (button.Content is TextBlock text) text.Foreground = current ? frameWhite : panelMuted;
-            if (current && following) button.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
+            if (button.Tag is not int rowIndex || rowIndex < 0 || rowIndex >= lyrics.Lines.Length) continue;
+            var rowLine = lyrics.Lines[rowIndex];
+            bool current = stamp != null && rowLine.Time == stamp;
+            if (button.Content is TextBlock text)
+            {
+                if (rowIndex == index && rowLine.Words is { Length: > 0 } words && rowLine.Text.Length > 0)
+                {
+                    activeLyricsButton = button; activeLyricsLabel = text;
+                    activeLyricsWords = new LyricWords(words, 22, 22 * 1.3, LyricsLitColor, panelMuted.Color);
+                    button.Content = activeLyricsWords.Panel;
+                    PaintLyricsWords(model.Position);
+                }
+                else text.Foreground = current ? frameWhite : panelMuted;
+            }
+            if (rowIndex == index) scrollTarget = button;
         }
+        if (following && scrollTarget != null)
+            scrollTarget.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
+        UpdateLyricsSweep();
     }
+    private void PaintLyricsWords(double position)
+    {
+        if (activeLyricsWords == null) return;
+        var state = RenderPolicy.ActiveLyricsWord(activeLyricsLine, activeLyricsNext, position);
+        if (state is { } value) activeLyricsWords.Update(value.Index, value.Progress, PageEffects);
+    }
+    private void UpdateLyricsSweep()
+    {
+        bool want = activeLyricsWords != null && lyricsVisible && !queueVisible && model.Playing && !released && Visible && PageEffects;
+        if (want && !lyricsSweeping) { lyricsSweeping = true; CompositionTarget.Rendering += OnLyricsRendering; }
+        else if (!want) StopLyricsSweep();
+        if (!want && activeLyricsWords != null) PaintLyricsWords(model.Position);
+    }
+    private void StopLyricsSweep() { if (!lyricsSweeping) return; lyricsSweeping = false; CompositionTarget.Rendering -= OnLyricsRendering; }
+    private void OnLyricsRendering(object? sender, object args) => PaintLyricsWords(model.Engine.Position);
     private async Task ImportAsync()
     {
         var files = new FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(files, WindowsIntegration.Handle(this));

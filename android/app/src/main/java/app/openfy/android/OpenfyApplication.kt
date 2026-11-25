@@ -33,7 +33,11 @@ val android.content.Context.themePreferences by preferencesDataStore("openfy-the
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OpenfyApplication : Application() {
     val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
-    val database by lazy { Room.databaseBuilder(this,LibraryDatabase::class.java,"openfy.db").addMigrations(LibraryDatabase.MIGRATION_1_2).build() }
+    val database by lazy {
+        Room.databaseBuilder(this, LibraryDatabase::class.java, "openfy.db")
+            .addMigrations(LibraryDatabase.MIGRATION_1_2, LibraryDatabase.MIGRATION_2_3)
+            .build()
+    }
     // Read lazily on the runtime's own thread: the bundle is ~2 MB and first access happens on Main.
     private fun providerSources() = assets.open("provider/polyfills.js").bufferedReader().use { it.readText() } to
         assets.open("provider/openfy-provider.js").bufferedReader().use { it.readText() }

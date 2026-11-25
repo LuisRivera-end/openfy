@@ -159,6 +159,7 @@ public sealed partial class MainWindow
         queueDragSurface.Color = ArtistThemes.Color(sidePalette.DragSurface);
         queueFocus.Color = ArtistThemes.Color(sidePalette.FocusSoft);
         StateBrushes.Refresh();
+        UpdateLyricsWordColors();
 
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);
@@ -228,6 +229,7 @@ public sealed partial class MainWindow
         frameSelection.Color = colors.Selection;
         frameWhite.Color = colors.White;
         frameText.Color = colors.Text;
+        UpdateLyricsWordColors();
         bool tinted = frameTintTarget?.Tinted == true;
         Color overlay = tinted ? Microsoft.UI.Colors.White : ArtistThemes.Color(Ui.P.Overlay);
         frameSurfaceHover.Color = ArtistThemes.Mix(colors.Surface, overlay, .08);

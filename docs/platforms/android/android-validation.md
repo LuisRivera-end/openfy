@@ -106,3 +106,18 @@ Hallazgos:
 - La canción que siembra `WallpaperQaTest` es otro `.m4a` local en los datos debug, y `NativeSmokeTest` tomaba la última canción local con esa extensión, así que falló una vez. Ahora filtra también por el título de su propio fixture.
 
 Pendiente de aceptación en el teléfono físico: el selector del fabricante (si deja elegir solo el bloqueo), el cambio entre bloqueo e inicio con un bloqueo real, la batería con `batterystats` en uso normal y la portada animada con el decodificador por hardware.
+
+## Sincronización por palabra con LRCLIB `lyricsfile` — Fase 2 (25 de noviembre de 2026)
+
+Implementación nativa en Android de *Lyricsfile 1.0* (`snakeyaml-engine` 2.9), campo `LyricsWord.end`, contrato compartido `activeLyricsWord`, migración Room `v2 → v3` (`LyricsRow.format`), recacheo `format = 2 → 3` y recuperación automática de red en `OpenfyViewModel` y `FullPlayer` (`LyricVerse`). Cambios locales en el worktree `feat/lyricsfile-word-sync`.
+
+| Área | Evidencia y resultado |
+|---|---|
+| Contratos y JVM | `:app:testDebugUnitTest` — **60 pruebas** en 14 suites aprobadas (0 fallos, 0 omitidas), incluyendo `ContractTests` (9 pruebas: `parse`, `lyricsfile`, `active` con `word.end`, rechazo de claves duplicadas, alias de colección/escalar, tags custom, multi-documento y tamaño > 1 000 000) y `LyricsRepositoryTest` (4 pruebas: `hasWordSync`, preservación offline y ante fallos/404, actualización `format = 2 → 3`, cooldown 429/503 con `Retry-After` y deduplicación concurrente). |
+| Lint | `:app:lintDebug` — 0 errores; 56 advertencias (solo avisos de versiones disponibles en `libs.versions.toml` para las dependencias añadidas, 0 advertencias nuevas en código Kotlin). |
+| Migración Room `v2 → v3` | Esquema `android/app/schemas/app.openfy.android.data.LibraryDatabase/3.json` generado por KSP. `DatabaseMigrationTest` validado con `MigrationTestHelper` sobre `2.json → 3.json` en API 29 (`Openfy_API29`) y API 37 (`Pixel_7_Pro`), conservando filas previas de `lyrics` con `format = 2`. |
+| Pruebas en emulador (API 29 y API 37) | `DatabaseMigrationTest` + `LyricsPhase2UiTest` (con `-e phase2LiveQa true`): **3/3 aprobadas** tanto en `Openfy_API29` (`emulator-5554`, API 29) como en `Pixel_7_Pro` (`emulator-5558`, API 37). Verificado: barrido horizontal palabra por palabra a `1600 ms` y pausa respetando `word.end` a `2050 ms` sin botón «Reintentar»; corte real de red (`svc wifi disable` / `svc data disable`) mostrando error + «Reintentar» seguido de carga automática de *Blinding Lights* (`The Weeknd`, `hasWordSync: true`) desde `https://lrclib.net/api/get` al reactivar red (`svc wifi enable` / `svc data enable`), desapareciendo «Reintentar»; actualización única `format = 2 → 3` sin reconsultas al reabrir. |
+| Suite `test-android.ps1` (API 29) | `scripts/test-android.ps1 -Serial emulator-5554`: 20/23 pruebas aprobadas (`DatabaseMigrationTest`, `LyricsPhase2UiTest`, `NativeSmokeTest`, `ProviderThreadingTest`, `UiSmokeTest`). 3 fallos preexistentes por idioma del sistema en inglés (`en-US`) en el AVD (`WallpaperSmokeTest` y `ArtistExitQaTest`, que esperan etiquetas en español). Informe: `output/android-tests/emulator-5554-1795616553.txt`. |
+| Capturas revisadas | `output/android-shots/phase2-lyrics-error.png`, `output/android-shots/phase2-lyrics-word-sync.png`, `output/android-shots/phase2-lyrics-word-end-gap.png`, `output/android-shots/phase2-live-offline-error.png`, `output/android-shots/phase2-live-recovered-wordsync.png`, `output/android-shots/api37-phase2-word-sync.png`, `output/android-shots/api37-phase2-live-recovered.png`. |
+
+Pendiente de aceptación en teléfono físico ARM64: validar cambios reales de red celular/Wi-Fi fuera del emulador y reproducción prolongada con letras sincronizadas por palabra.

@@ -135,7 +135,7 @@ public partial class App : Application
             model.Tick();
             model.Engine.Analyzer.Enabled = model.Playing && model.Settings.Effects && WindowsIntegration.AnimationsEnabled && (mini?.Visible == true || widget?.Visible == true || fullscreen?.Visible == true);
             bool compact = mini?.Visible == true || widget?.Visible == true;
-            if (compact != model.CompactLyricsVisible) { model.CompactLyricsVisible = compact; if (model.WantsLyrics && model.Lyrics == null) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
+            if (compact != model.CompactLyricsVisible) { model.CompactLyricsVisible = compact; if (model.WantsLyrics && model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
             // The ordinary transport displays seconds. Only visible synchronized lyrics need a faster UI
             // clock (line changes); Direct3D and the per-word fill read the audible clock every frame.
             timer.Interval = TimeSpan.FromMilliseconds(model.Playing && model.WantsLyrics ? 50 : 1000);

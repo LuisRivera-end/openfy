@@ -7,18 +7,18 @@ import Database from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
 import { LyricsContentType, TimestampFormat } from 'music-metadata'
 import { activeLyricsTime, activeLyricsWord, lyricsSignature, parseLrc, sameLyricsSignature } from '../../shared/utils/lyrics'
-import type { LyricsLine } from '../../shared/types/lyrics'
+import { MAX_LYRICSFILE_LENGTH, parseLyricsfile } from '../../shared/utils/lyricsfile'
+import { LYRICS_FORMAT, type LyricsLine, type LyricsSignature } from '../../shared/types/lyrics'
 import contract from '../fixtures/lyrics-contract.json'
 import { embeddedLyrics } from '../../server/utils/embedded-lyrics'
 import { LrcClient, LyricsProviderError, matchesLyrics, type LrcRecord, type ProviderLyrics } from '../../server/utils/lrclib'
 import { missingYouTubeLyrics, resolveLyrics } from '../../server/utils/lyrics'
 import { Utils } from 'youtubei.js'
 import { closeDatabase, dataPaths, getDatabase } from '../../server/database'
-import { imports, lyrics, tracks } from '../../server/database/schema'
+import { imports, lyrics, tracks, youtubeAudio, youtubeSongs } from '../../server/database/schema'
 import { importFile } from '../../server/utils/importer'
 import { readLibrary } from '../../server/utils/library'
 import { generateAudio } from '../helpers/audio'
-import type { LyricsSignature } from '../../shared/types/lyrics'
 import type { PlaybackEntry } from '../../shared/types/music'
 
 const signature: LyricsSignature = { title: 'Horizonte', artists: ['Openfy'], album: 'Pruebas de audio', duration: 35 }
@@ -67,10 +67,10 @@ describe('lyrics timeline', () => {
   })
   it('reads embedded plain text, LRC and millisecond SYLT, without treating MPEG frames as milliseconds', () => {
     const tag = { contentType: LyricsContentType.lyrics, timeStampFormat: TimestampFormat.notSynchronized, text: 'Letra original', syncText: [] }
-    expect(embeddedLyrics([tag])).toEqual({ plainText: 'Letra original', lines: [], format: 2 })
+    expect(embeddedLyrics([tag])).toEqual({ plainText: 'Letra original', lines: [], format: LYRICS_FORMAT })
     expect(embeddedLyrics([tag, { ...tag, text: '[00:01.00]Sincronizada' }])?.lines).toEqual([{ time: 1, text: 'Sincronizada' }])
     expect(embeddedLyrics([{ ...tag, text: undefined, timeStampFormat: TimestampFormat.milliseconds, syncText: [{ timestamp: 1500, text: 'SYLT' }] }])?.lines[0]?.time).toBe(1.5)
-    expect(embeddedLyrics([{ ...tag, text: undefined, timeStampFormat: TimestampFormat.mpegFrameNumber, syncText: [{ timestamp: 1500, text: 'SYLT' }] }])).toEqual({ plainText: 'SYLT', lines: [], format: 2 })
+    expect(embeddedLyrics([{ ...tag, text: undefined, timeStampFormat: TimestampFormat.mpegFrameNumber, syncText: [{ timestamp: 1500, text: 'SYLT' }] }])).toEqual({ plainText: 'SYLT', lines: [], format: LYRICS_FORMAT })
   })
 })
 
@@ -120,6 +120,31 @@ describe('LRCLIB client', () => {
       .mockResolvedValueOnce(new Response('not json')).mockResolvedValueOnce(Response.json({ id: 1 }))
     const client = new LrcClient(fetcher, Date.now, immediate)
     for (let index = 0; index < 3; index++) await expect(client.get(signature)).rejects.toBeInstanceOf(LyricsProviderError)
+  })
+  it('prefers word-synced lyricsfile YAML and safely falls back to syncedLyrics when needed', async () => {
+    const wordYaml = contract.lyricsfile[0]!.yaml
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ ...record, hasWordSync: true, lyricsfile: wordYaml }))
+      .mockResolvedValueOnce(Response.json({ ...record, hasWordSync: false, syncedLyrics: '[00:10.00]<00:10.00>A <00:11.00>B', lyricsfile: wordYaml }))
+      .mockResolvedValueOnce(Response.json({ ...record, hasWordSync: true, lyricsfile: 'version: "2.0"\nmetadata:\n  title: x\n  artist: y\n' }))
+      .mockResolvedValueOnce(Response.json({ ...record, hasWordSync: true, syncedLyrics: null, plainLyrics: null, lyricsfile: wordYaml }))
+    const client = new LrcClient(fetcher, Date.now, immediate)
+
+    const withWords = await client.get(signature)
+    expect(withWords?.format).toBe(LYRICS_FORMAT)
+    expect(withWords?.lines[0]?.words).toHaveLength(4)
+    expect(withWords?.lines[0]?.words?.[0]?.end).toBe(10.5)
+
+    const skippedYaml = await client.get(signature)
+    expect(skippedYaml?.lines[0]?.words).toEqual([{ time: 10, text: 'A ' }, { time: 11, text: 'B' }])
+
+    const fallbackLrc = await client.get(signature)
+    expect(fallbackLrc?.lines).toHaveLength(2)
+    expect(fallbackLrc?.lines[0]?.words).toBeUndefined()
+
+    const yamlOnly = await client.get(signature)
+    expect(yamlOnly?.lines).toHaveLength(2)
+    expect(yamlOnly?.plainText).toContain("I've been enough")
   })
 })
 
@@ -232,6 +257,22 @@ describe('shared per-word lyrics contract', () => {
   it('parses enhanced LRC word stamps without showing them', () => {
     for (const example of contract.parse) expect(parseLrc(example.lrc).lines, example.name).toEqual(example.lines)
   })
+  it('parses Lyricsfile 1.0 YAML safely and rejects unsafe or unknown documents', () => {
+    for (const example of contract.lyricsfile) {
+      const parsed = parseLyricsfile(example.yaml)
+      expect(parsed ? parsed.lines : null, example.name).toEqual(example.lines)
+      for (const line of parsed?.lines || []) {
+        if (line.words) expect(line.words.map(word => word.text).join('')).toBe(line.text)
+      }
+    }
+    expect(parseLyricsfile("version: '1.0'\nmetadata:\n  title: Dup\n  title: Dup2\n  artist: A\nlines:\n- text: Hi\n  start_ms: 0\n")).toBeNull()
+    expect(parseLyricsfile("version: '1.0'\nmetadata: &m\n  title: A\n  artist: B\nplain: *m\n")).toBeNull()
+    expect(parseLyricsfile("version: '1.0'\nmetadata:\n  title: !tag A\n  artist: B\nplain: hi\n")).toBeNull()
+    expect(parseLyricsfile("version: '1.0'\nmetadata:\n  title: A\n  artist: B\n---\nother: 1\n")).toBeNull()
+    expect(parseLyricsfile('a'.repeat(MAX_LYRICSFILE_LENGTH + 1))).toBeNull()
+    expect(parseLyricsfile("version: '1.0'\nmetadata:\n  title: Inst\n  artist: A\n  instrumental: true\n")).toMatchObject({ instrumental: true, lines: [], plainText: '' })
+    expect(parseLyricsfile("\uFEFFversion: '1.0'\nmetadata:\n  title: Plain\n  artist: A\nplain: |\n  Línea 1\n  Línea 2\n")).toMatchObject({ instrumental: false, lines: [], plainText: 'Línea 1\nLínea 2' })
+  })
   it('finds the word being sung and its progress', () => {
     for (const example of contract.active) {
       const line = contract.lines[example.line as keyof typeof contract.lines] as LyricsLine
@@ -280,5 +321,58 @@ describe('YouTube Music lyrics absence', () => {
     const result = await resolveLyrics({ entry: youtubeEntry, refresh: true }, { lrc: async () => null, youtube: async () => null })
     expect(result.status).toBe('not_found')
     expect(result.expiresAt).toBeGreaterThan(Date.now())
+  })
+})
+
+describe('downloaded lyrics automatic format upgrade', () => {
+  it('auto-upgrades format 2 downloaded lyrics online, preserves on failure/404, and skips network for format 3', async () => {
+    const db = getDatabase()
+    const dlSong = { videoId: 'AutoUpgr001', title: 'Auto Upgrade', artists: ['Openfy'], album: 'Pruebas', artwork: null, duration: 35 }
+    const dlEntry: PlaybackEntry = { source: 'youtube', song: dlSong }
+    const sig = lyricsSignature(dlEntry, undefined, 35)
+    const now = Date.now()
+    db.insert(youtubeSongs).values({ videoId: dlSong.videoId, song: dlSong, addedAt: now }).run()
+    db.insert(youtubeAudio).values({ videoId: dlSong.videoId, assetId: 'asset-upgr-1', duration: 35, palette: [], downloadedAt: now }).run()
+
+    const legacyResult = {
+      key: `youtube:${dlSong.videoId}`, signature: sig, status: 'synced' as const, source: 'lrclib' as const,
+      attribution: 'Letras de LRCLIB', sourceUrl: 'https://lrclib.net/api/get/7',
+      fetchedAt: now - 1000, expiresAt: now + 86400000, format: 2,
+      plainText: 'Viejo verso', lines: [{ time: 1, text: 'Viejo verso' }],
+    }
+    db.insert(lyrics).values({ key: legacyResult.key, result: legacyResult }).run()
+
+    // localOnly stays strictly offline
+    const lrcFail = vi.fn(async () => { throw new LyricsProviderError() })
+    const youtubePlain = vi.fn(async () => ({ ...provider, lines: [], plainText: 'Solo texto', source: 'youtube' as const }))
+    expect(await resolveLyrics({ entry: dlEntry, localOnly: true }, { lrc: lrcFail, youtube: youtubePlain })).toEqual(legacyResult)
+    expect(lrcFail).not.toHaveBeenCalled()
+
+    // Outage keeps legacy format 2 without downgrading synced to YouTube plain text
+    expect(await resolveLyrics({ entry: dlEntry }, { lrc: lrcFail, youtube: youtubePlain })).toEqual(legacyResult)
+    expect(lrcFail).toHaveBeenCalledTimes(1)
+    expect(db.select().from(lyrics).where(eq(lyrics.key, legacyResult.key)).get()?.result.format).toBe(2)
+
+    // 404 online preserves useful downloaded lyrics and bumps format to LYRICS_FORMAT to avoid repeat queries
+    const lrc404 = vi.fn(async () => null)
+    const preserved = await resolveLyrics({ entry: dlEntry }, { lrc: lrc404, youtube: async () => null })
+    expect(preserved.lines).toEqual(legacyResult.lines)
+    expect(preserved.format).toBe(LYRICS_FORMAT)
+    expect(await resolveLyrics({ entry: dlEntry }, { lrc: lrc404 })).toEqual(preserved)
+    expect(lrc404).toHaveBeenCalledTimes(1)
+
+    // Reset to format 2 and simulate online word-synced response: upgrades once and caches format 3
+    db.update(lyrics).set({ result: legacyResult }).where(eq(lyrics.key, legacyResult.key)).run()
+    const wordProvider = vi.fn(async () => ({
+      ...provider,
+      lines: [{ time: 1, text: 'Nuevo verso', words: [{ time: 1, text: 'Nuevo ', end: 1.4 }, { time: 1.5, text: 'verso', end: 2 }] }],
+      plainText: 'Nuevo verso',
+      format: LYRICS_FORMAT,
+    }))
+    const upgraded = await resolveLyrics({ entry: dlEntry }, { lrc: wordProvider })
+    expect(upgraded.format).toBe(LYRICS_FORMAT)
+    expect(upgraded.lines[0]?.words).toHaveLength(2)
+    expect(await resolveLyrics({ entry: dlEntry }, { lrc: wordProvider })).toEqual(upgraded)
+    expect(wordProvider).toHaveBeenCalledTimes(1)
   })
 })

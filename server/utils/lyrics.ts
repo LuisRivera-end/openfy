@@ -82,11 +82,10 @@ export async function resolveLyrics(request: LyricsRequest, dependencies: Partia
     }
     const cached = getDatabase().select().from(lyrics).where(eq(lyrics.key, key)).get()?.result
     const matchingCache = cached && sameLyricsSignature(cached.signature, signature) ? cached : undefined
-    // Keep useful downloaded lyrics offline regardless of age or parser version.
-    // Older downloads may have no lyrics: allow those to be completed online,
-    // and let an explicit retry refresh them without redownloading any audio.
-    if (request.localOnly || (downloaded && !request.refresh && matchingCache && matchingCache.status !== 'not_found')) {
-      if (cached && sameLyricsSignature(cached.signature, signature)) return cached
+    // Keep offline access strictly local, and reuse downloaded lyrics that are already at the current format.
+    // Older downloads (missing or format < LYRICS_FORMAT) refresh automatically when online and re-cache.
+    if (request.localOnly || (downloaded && !request.refresh && matchingCache && matchingCache.status !== 'not_found' && matchingCache.format === LYRICS_FORMAT)) {
+      if (matchingCache) return matchingCache
       const now = deps.now()
       return { key, signature, status: embedded?.lines.length ? 'synced' : embedded?.plainText ? 'plain' : 'not_found',
         source: embedded ? 'embedded' : null, lines: embedded?.lines || [], plainText: embedded?.plainText || '',
@@ -108,19 +107,33 @@ export async function resolveLyrics(request: LyricsRequest, dependencies: Partia
       if (!content && entry.source === 'youtube') {
         try { youtube = await deps.youtube(entry.song.videoId); content = youtube } catch (error) { failure ||= error }
       }
-      // Preserve the difference between a genuine absence and an unavailable provider.
-      if (!content && failure) {
-        if (downloaded && matchingCache && matchingCache.status !== 'not_found') return matchingCache
-        throw failure
+      // Preserve the difference between a genuine absence and an unavailable provider,
+      // and never downgrade useful downloaded lyrics on an outage or missing remote record.
+      const keepDownloaded = !!downloaded && !!matchingCache && matchingCache.status !== 'not_found'
+      if (keepDownloaded && failure && (!content || (!chosen?.instrumental && matchingCache.status === 'synced' && !content.lines.length))) {
+        return matchingCache
       }
-      const source = content === embedded && embedded ? 'embedded' : youtube ? 'youtube' : chosen ? 'lrclib' : null
-      const instrumental = source === 'lrclib' && chosen?.instrumental
-      const status = instrumental ? 'instrumental' : content?.lines.length ? 'synced' : content?.plainText ? 'plain' : 'not_found'
-      const provider = source === 'youtube' ? youtube : source === 'lrclib' ? chosen : null
+      if (!content && failure) throw failure
+      const downgraded = keepDownloaded && !chosen?.instrumental && matchingCache.status === 'synced' && (!content || !content.lines.length)
+      const preserved = keepDownloaded && !content && !failure
       const now = deps.now()
-      const result: LyricsResult = { key, signature, status, source, lines: content?.lines || [], plainText: content?.plainText || '',
-        attribution: source === 'embedded' ? 'Letra incluida en tu archivo' : provider?.attribution || null,
-        sourceUrl: provider?.sourceUrl || null, fetchedAt: now, expiresAt: lyricsExpiry(status, now), format: LYRICS_FORMAT }
+      let result: LyricsResult
+      if (downgraded || preserved) {
+        result = {
+          ...matchingCache,
+          signature,
+          expiresAt: lyricsExpiry(matchingCache.status, now),
+          format: LYRICS_FORMAT,
+        }
+      } else {
+        const source = content === embedded && embedded ? 'embedded' : youtube ? 'youtube' : chosen ? 'lrclib' : null
+        const instrumental = source === 'lrclib' && chosen?.instrumental
+        const status = instrumental ? 'instrumental' : content?.lines.length ? 'synced' : content?.plainText ? 'plain' : 'not_found'
+        const provider = source === 'youtube' ? youtube : source === 'lrclib' ? chosen : null
+        result = { key, signature, status, source, lines: content?.lines || [], plainText: content?.plainText || '',
+          attribution: source === 'embedded' ? 'Letra incluida en tu archivo' : provider?.attribution || null,
+          sourceUrl: provider?.sourceUrl || null, fetchedAt: now, expiresAt: lyricsExpiry(status, now), format: LYRICS_FORMAT }
+      }
       // A useful fallback may be served, but must not hide a transient failure for 30 days.
       if (!failure && latestSignatures.get(key) === intent) getDatabase().insert(lyrics).values({ key, result }).onConflictDoUpdate({ target: lyrics.key, set: { result } }).run()
       else result.expiresAt = now

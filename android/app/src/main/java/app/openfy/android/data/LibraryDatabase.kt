@@ -25,7 +25,8 @@ data class DownloadRow(@PrimaryKey val id: String, val state: String = "queued",
     val total: Long = 0, val hash: String? = null, val error: String? = null)
 @Entity(tableName = "lyrics")
 data class LyricsRow(@PrimaryKey val id: String, val status: String, val plainText: String = "",
-    val lines: String = "[]", val source: String = "", val fetchedAt: Long = System.currentTimeMillis(), val expiresAt: Long = 0)
+    val lines: String = "[]", val source: String = "", val fetchedAt: Long = System.currentTimeMillis(),
+    val expiresAt: Long = 0, @ColumnInfo(defaultValue = "2") val format: Int = 2)
 @Entity(tableName = "listening", indices = [Index("songId")])
 data class ListeningRow(@PrimaryKey val id: String, val songId: String, val day: String,
     val listenedMs: Long = 0, val plays: Int = 0, val lastPlayedAt: Long = 0)
@@ -75,7 +76,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=2, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=3, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -87,6 +88,11 @@ abstract class LibraryDatabase : RoomDatabase() {
                     val ids=org.json.JSONArray(cursor.getString(0))
                     for(i in 0 until ids.length()) db.execSQL("UPDATE songs SET saved=1 WHERE id=?",arrayOf(ids.getString(i)))
                 } }
+            }
+        }
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE lyrics ADD COLUMN format INTEGER NOT NULL DEFAULT 2")
             }
         }
     }

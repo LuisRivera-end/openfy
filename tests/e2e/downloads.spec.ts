@@ -41,7 +41,7 @@ test.describe('downloaded resources', () => {
       await route.fulfill({ json: {
         key: `youtube:${song.videoId}`, signature: { title: song.title, artists: song.artists, album: song.album, duration: body.duration },
         status: retried ? 'synced' : 'not_found', source: retried ? 'lrclib' : null, attribution: null, sourceUrl: null,
-        fetchedAt: Date.now(), expiresAt: Date.now() + 86400000, format: 2,
+        fetchedAt: Date.now(), expiresAt: Date.now() + 86400000, format: 3,
         plainText: retried ? 'Verso recuperado' : '', lines: retried ? [{ time: 0, text: 'Verso recuperado' }] : [],
       } })
     })
@@ -59,10 +59,65 @@ test.describe('downloaded resources', () => {
     await panel.getByRole('button', { name: 'Reintentar letras', exact: true }).click()
     await expect(panel.getByText('Verso recuperado', { exact: true })).toBeVisible()
     expect(retried).toBe(true)
+    await expect(panel.getByRole('button', { name: 'Reintentar letras', exact: true })).toHaveCount(0)
     const beforeReload = requests
     await page.reload()
     await expect((await openPanel()).getByText('Verso recuperado', { exact: true })).toBeVisible()
     expect(requests).toBe(beforeReload)
+  })
+
+  test('automatically upgrades format 2 downloaded lyrics when online and re-caches format 3', async ({ page, request }) => {
+    const song = { ...songs[0]!, videoId: 'UpgradeFmt2', title: 'Descarga formato anterior' }
+    await request.put('/api/music/saved', { data: { song } })
+    const legacy = {
+      key: `youtube:${song.videoId}`,
+      signature: { title: song.title, artists: song.artists, album: song.album, duration: fixture.duration },
+      status: 'synced', source: 'lrclib', attribution: 'Letras de LRCLIB', sourceUrl: null,
+      fetchedAt: 1, expiresAt: Date.now() + 86400000, format: 2,
+      plainText: 'Verso anterior', lines: [{ time: 0, text: 'Verso anterior' }],
+    }
+    await request.post('/__test/youtube-local', { data: { videoId: song.videoId, assetId: fixture.original.id, duration: fixture.duration, lyrics: legacy } })
+    let playlist = await (await request.post('/api/playlists', { data: { name: `Upgrade ${Date.now()}` } })).json()
+    playlist = await (await request.put(`/api/playlists/${playlist.id}`, { data: { ...playlist, trackIds: [`youtube:${song.videoId}`] } })).json()
+
+    let resolveCalls = 0
+    await page.route('**/api/lyrics/resolve', async route => {
+      const body = route.request().postDataJSON()
+      if (body.entry.song?.videoId !== song.videoId) return route.continue()
+      resolveCalls++
+      const now = Date.now()
+      await route.fulfill({
+        json: {
+          key: `youtube:${song.videoId}`,
+          signature: { title: song.title, artists: song.artists, album: song.album, duration: body.duration ?? fixture.duration },
+          status: 'synced', source: 'lrclib', attribution: 'Letras de LRCLIB', sourceUrl: 'https://lrclib.net/api/get/390',
+          fetchedAt: now, expiresAt: now + 86400000, format: 3,
+          plainText: 'Hola mundo',
+          lines: [{ time: 0, text: 'Hola mundo', words: [{ time: 0, text: 'Hola ', end: 2 }, { time: 2, text: 'mundo', end: 4 }], end: 4 }],
+        },
+      })
+    })
+
+    await page.goto(`/playlist/${playlist.id}`)
+    await expect(importButton(page)).toBeEnabled()
+    await page.getByRole('button', { name: 'Reproducir esta colección', exact: true }).click()
+    const lyricsButton = page.getByRole('button', { name: 'Mostrar letras', exact: true })
+    if (await lyricsButton.isVisible()) await lyricsButton.click()
+    else await page.getByRole('button', { name: 'Abrir reproductor ampliado', exact: true }).click()
+
+    const panel = page.getByRole('region', { name: 'Letra de la canción' })
+    await expect(panel.getByText('Letra sincronizada por palabra', { exact: true })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Reintentar letras', exact: true })).toHaveCount(0)
+    expect(resolveCalls).toBe(1)
+
+    await page.reload()
+    await expect(importButton(page)).toBeEnabled()
+    await page.getByRole('button', { name: 'Reproducir esta colección', exact: true }).click()
+    const lyricsButton2 = page.getByRole('button', { name: 'Mostrar letras', exact: true })
+    if (await lyricsButton2.isVisible()) await lyricsButton2.click()
+    else await page.getByRole('button', { name: 'Abrir reproductor ampliado', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Letra de la canción' }).getByText('Letra sincronizada por palabra', { exact: true })).toBeVisible()
+    expect(resolveCalls).toBe(1)
   })
 
   test('switches an active stream to a completed download without losing playback position', async ({ page, request }) => {
@@ -91,7 +146,7 @@ test.describe('downloaded resources', () => {
     const song = { ...songs[0]!, videoId: 'LocalOnly01', artwork: 'https://lh3.googleusercontent.com/local-only-test=w120-h120' }
     const lyrics = { key: `youtube:${song.videoId}`, signature: { title: song.title, artists: song.artists, album: song.album, duration: fixture.duration },
       status: 'synced', source: 'lrclib', attribution: 'Letras guardadas', sourceUrl: null,
-      fetchedAt: 1, expiresAt: 1, format: 1, plainText: 'Verso descargado', lines: [{ time: 0, text: 'Verso descargado' }] }
+      fetchedAt: 1, expiresAt: 1, format: 3, plainText: 'Verso descargado', lines: [{ time: 0, text: 'Verso descargado' }] }
     await request.put('/api/music/saved', { data: { song } })
     await request.post('/__test/youtube-local', { data: { videoId: song.videoId, assetId: fixture.original.id, duration: fixture.duration, lyrics } })
     const stream = `/api/music/youtube/${song.videoId}/stream`

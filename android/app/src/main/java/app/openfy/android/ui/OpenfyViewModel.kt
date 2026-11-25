@@ -2,6 +2,10 @@ package app.openfy.android.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
@@ -14,6 +18,8 @@ import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.*
+import app.openfy.android.lyrics.LyricsRepository
+import app.openfy.android.lyrics.hasInternetConnection
 import app.openfy.android.playback.PlaybackService
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
@@ -230,7 +236,30 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     private var searchJob: Job?=null
     private var detailJob: Job?=null
     private var lyricsJob: Job?=null
+    private var networkRefreshJob: Job? = null
+    private var activeLyricsSongId: String? = null
     private var discoveryJob: Job? = null
+    private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    @Volatile private var networkAvailable = hasInternetConnection(application)
+    private var networkCallbackRegistered = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            networkAvailable = true
+            scheduleNetworkLyricsRefresh()
+        }
+
+        override fun onLost(network: Network) {
+            networkAvailable = false
+            networkRefreshJob?.cancel()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (!networkAvailable && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                networkAvailable = true
+                scheduleNetworkLyricsRefresh()
+            }
+        }
+    }
     private var generation=0L
     private val history=mutableListOf<DetailState>()
     private var controller: MediaController?=null
@@ -274,6 +303,12 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                         player.value = player.value.copy(duration = song.duration)
                     }
                 }
+            }
+        }
+        connectivity?.let { manager ->
+            runCatching {
+                manager.registerDefaultNetworkCallback(networkCallback)
+                networkCallbackRegistered = true
             }
         }
     }
@@ -408,14 +443,46 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun download(song: Song) = run {
         if(song.source=="youtube") { val saved=app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject); app.database.library().save(song.id); app.downloads.add(saved) }
     }
+    fun livePositionMs(): Long = controller?.currentPosition ?: positionClock.value
+
+    private fun scheduleNetworkLyricsRefresh() {
+        networkRefreshJob?.cancel()
+        networkRefreshJob = viewModelScope.launch {
+            delay(1500)
+            val songId = player.value.id ?: return@launch
+            val currentRow = lyrics.value?.takeIf { it.id == songId }
+            val song = dao.song(songId) ?: return@launch
+            if (LyricsRepository.needsRefresh(currentRow, song, System.currentTimeMillis()) &&
+                !(lyricsJob?.isActive == true && activeLyricsSongId == songId)
+            ) {
+                loadLyrics(refresh = false)
+            }
+        }
+    }
+
     fun loadLyrics(refresh: Boolean = false) {
-        lyricsJob?.cancel(); lyrics.value=null
-        val id=player.value.id ?: return
-        lyricsJob=run {
-            val song=app.database.library().song(id) ?: return@run
-            lyrics.value=app.database.library().lyrics(id)
-            val result=app.lyrics.resolve(song,refresh)
-            if(player.value.id==id) lyrics.value=result
+        lyricsJob?.cancel()
+        val id = player.value.id
+        if (id == null) {
+            activeLyricsSongId = null
+            lyrics.value = null
+            return
+        }
+        activeLyricsSongId = id
+        val current = lyrics.value
+        val keepVisible = current != null && current.id == id &&
+            current.status != "error" && (!refresh || current.status != "not_found")
+        if (!keepVisible) {
+            lyrics.value = null
+        }
+        lyricsJob = run {
+            val song = dao.song(id) ?: return@run
+            val cached = dao.lyrics(id)
+            if (player.value.id == id && cached != null && cached.status != "error") {
+                lyrics.value = cached
+            }
+            val result = app.lyrics.resolve(song, refresh)
+            if (player.value.id == id) lyrics.value = result
         }
     }
 
@@ -585,7 +652,20 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
-    override fun onCleared() { MediaController.releaseFuture(controllerFuture); super.onCleared() }
+    override fun onCleared() {
+        networkRefreshJob?.cancel()
+        lyricsJob?.cancel()
+        if (networkCallbackRegistered) {
+            try {
+                connectivity?.unregisterNetworkCallback(networkCallback)
+            } catch (_: Exception) {
+                // Already unregistered or system service unavailable.
+            }
+            networkCallbackRegistered = false
+        }
+        MediaController.releaseFuture(controllerFuture)
+        super.onCleared()
+    }
 
     companion object {
         fun remoteSong(value: JsonObject)=Song(id="youtube:${value.getValue("videoId").jsonPrimitive.content}",title=value.getValue("title").jsonPrimitive.content,
