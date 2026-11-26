@@ -15,6 +15,7 @@ Especificaciones de diseño (`specs/`) y planes de implementación por fases (`p
 | [2026-11-19-album-pages-design.md](specs/2026-11-19-album-pages-design.md) | General · Diseño UI | Windows, Web/PWA, Android | Implementado | Páginas de álbum teñidas con `albumTint` (OKLab), nota editorial Apple/YTM y vídeo de cabecera |
 | [2026-11-19-artist-identity-design.md](specs/2026-11-19-artist-identity-design.md) | General · Diseño UI | Windows, Web/PWA, Android | Implementado | Identidad visual de artista (`artistTheme`), degradado `base → secondary → deep`, vídeo editorial y «Resultado más relevante» |
 | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Implementado (Fase 1 Lila) | Arquitectura de temas por dispositivo: Clásico, Lila Glass y Lila Material 3 |
+| [2026-11-25-lila-clay-design.md](specs/2026-11-25-lila-clay-design.md) | General · Temas (0.7.3) | Web/PWA, Windows, Android | En preparación (F0–F1) | Lote 2 Lila Clay: claymorfismo táctil opaco (`surface: "clay"`) en claro y oscuro |
 
 ## Planes de implementación (`plans/`)
 
@@ -29,3 +30,4 @@ Especificaciones de diseño (`specs/`) y planes de implementación por fases (`p
 | [2026-11-22-colorful-openfy-f5-lilac-material.md](plans/2026-11-22-colorful-openfy-f5-lilac-material.md) | Plataforma · Android (Temas) | Android | Completado (F5) | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) |
 | [2026-11-25-motion-ui.md](plans/2026-11-25-motion-ui.md) | General · Motion UI (0.7.1) | Web/PWA, Windows, Android | Completado (Fases 1–3) | [Animaciones de interfaz (Motion UI)](../general/motion-ui.md) |
 | [2026-11-25-android-lyricsfile-phase2.md](plans/2026-11-25-android-lyricsfile-phase2.md) | Plataforma · Android (Letras) | Android | Completado (Fase 2) | [Verificación del sistema de letras](../system/lyrics-validation.md) |
+| [2026-11-25-colorful-openfy-lote2-lila-clay.md](plans/2026-11-25-colorful-openfy-lote2-lila-clay.md) | General · Temas (0.7.3) | Web/PWA, Windows, Android | En ejecución (F0–F1) | [2026-11-25-lila-clay-design.md](specs/2026-11-25-lila-clay-design.md) |
