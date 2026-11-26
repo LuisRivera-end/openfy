@@ -64,8 +64,32 @@ public static partial class Ui
     public static Button Button(string label, Action action, string? name = null, ThemePalette? palette = null)
     {
         var p = palette ?? P;
+        bool clay = IsClay && palette == null;
         byte borderAlpha = p.Overlay != "#FFFFFF" ? (byte)0x1A : (byte)0x10;
-        var button = new Button { Content = label, CornerRadius = new CornerRadius(24), MinHeight = 44, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Brush(p.Text), Background = Brush(ThemePalette.WithAlpha(p.Overlay, 0x0B)), BorderBrush = Brush(ThemePalette.WithAlpha(p.Overlay, borderAlpha)), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(20, 8, 20, 8) };
+        var button = new Button
+        {
+            Content = label,
+            CornerRadius = new CornerRadius(24),
+            MinHeight = 44,
+            FontSize = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Brush(p.Text),
+            Background = clay ? Brush(p.Raised) : Brush(ThemePalette.WithAlpha(p.Overlay, 0x0B)),
+            BorderBrush = clay ? Brush(p.GlassBorder) : Brush(ThemePalette.WithAlpha(p.Overlay, borderAlpha)),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(20, 8, 20, 8)
+        };
+        if (clay)
+        {
+            button.Resources["ButtonBackgroundPointerOver"] = Brush(ClayVisuals.Tokens.Fill);
+            button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(p.Raised));
+            button.Resources["ButtonBorderBrushPointerOver"] = Brush(p.GlassBorder);
+            button.Resources["ButtonBorderBrushPressed"] = Brush(p.Focus);
+            button.Resources["ButtonForegroundPointerOver"] = Brush(p.TextStrong);
+            button.Resources["ButtonForegroundPressed"] = Brush(p.TextStrong);
+            ClayVisuals.StyleFocus(button);
+        }
         RoutedEventHandler handler = (_, _) => action();
         AutomationProperties.SetName(button, name ?? label); button.Click += handler;
         OnRelease(button, () => button.Click -= handler);
@@ -77,6 +101,7 @@ public static partial class Ui
         var button = Button(label, action); button.Background = Brush(P.Accent); button.Foreground = Brush(P.OnAccent); button.BorderThickness = new(0);
         button.Resources["ButtonBackgroundPointerOver"] = Brush(P.AccentHover); button.Resources["ButtonForegroundPointerOver"] = Brush(P.OnAccent);
         button.Resources["ButtonBackgroundPressed"] = Brush(P.AccentPressed); button.Resources["ButtonForegroundPressed"] = Brush(P.OnAccent);
+        if (IsClay) ClayVisuals.StyleFocus(button, secondaryHalo: true);
         MotionUi.AttachTactile(button, TactileKind.Primary);
         return button;
     }

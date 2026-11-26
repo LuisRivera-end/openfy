@@ -254,6 +254,7 @@ public sealed partial class MainWindow
             if (!arguments.Contains("--visual-catalog-only"))
             {
             AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("home"); await Capture("01-home-empty");
+            VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: false);
             Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == 32,
                 "El reproductor sin canción no es una cápsula compacta.");
             bool systemTransparency = transparencySettings.AdvancedEffectsEnabled;
@@ -280,6 +281,7 @@ public sealed partial class MainWindow
                 Require(model.Songs.All(song => song.Album == first.Album), "El álbum mezcló canciones.");
                 for (int wait = 0; wait < 20 && model.CatalogArtwork != null && albumDominant == null; wait++) await Task.Delay(100);
                 await Capture("07-album");
+                VerifyClayAppearance(tinted: true, checkSidePanel: false, checkSettings: false);
                 Require(albumCover?.ActualWidth == 224 && root.Background == frameBackground &&
                     frameBackground.Color == ArtistThemes.Color(albumTintTarget.Background) &&
                     frameMuted.Color == ArtistThemes.Color(albumTintTarget.Muted), "Falta la portada o el tinte del álbum.");
@@ -338,6 +340,7 @@ public sealed partial class MainWindow
                 await model.NavigateLocalAlbumAsync(glassAlbum.AlbumId);
                 for (int wait = 0; wait < 30 && glassAlbum.Artwork != null && albumTintInput == null; wait++) await Task.Delay(100);
                 await Capture("10-queue-tinted");
+                VerifyClayAppearance(tinted: true, checkSidePanel: true, checkSettings: false);
                 Require(sidePanel.CornerRadius.TopLeft == 20 && playbackFallback.Color == playerGlass.TintColor &&
                     sidePanelGlass.TintColor == playerGlass.TintColor && sidePanelGlass.FallbackColor == sidePanelGlass.TintColor &&
                     (glassAlbum.Artwork == null || albumTintInput != null), "El cristal de la cola perdió el tinte del álbum.");
@@ -366,6 +369,7 @@ public sealed partial class MainWindow
             model.Settings.Transparency = originalTransparency;
             UpdatePlaybackTransparency();
             model.EmptySearch(); await Capture("12-search"); model.ShowLocal("settings"); await Capture("13-settings");
+            VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: true);
             var logoHeading = Elements(catalog).OfType<TextBlock>()
                 .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"));
             if (logoHeading != null)
@@ -502,6 +506,7 @@ public sealed partial class MainWindow
                 Require(sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
                 Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
                 Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
+                VerifyClayAppearance(tinted: AlbumSurfacePage || ArtistSurfacePage, checkSidePanel: true, checkSettings: false);
                 model.Settings.Transparency = "off";
                 UpdatePlaybackTransparency();
                 root.UpdateLayout();
@@ -533,12 +538,85 @@ public sealed partial class MainWindow
             Require(sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
             Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
             Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
+            VerifyClayAppearance(tinted: AlbumSurfacePage || ArtistSurfacePage, checkSidePanel: true, checkSettings: false);
         }
         finally
         {
             queueVisible = originalQueue; lyricsVisible = originalLyrics;
             model.Settings.Transparency = originalTransparency;
             BuildSide(); UpdatePlaybackTransparency();
+        }
+    }
+
+    private void VerifyClayAppearance(bool tinted, bool checkSidePanel, bool checkSettings)
+    {
+        if (!Ui.IsClay) return;
+        static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        static IEnumerable<FrameworkElement> WalkElements(DependencyObject rootNode)
+        {
+            if (rootNode is FrameworkElement fe) yield return fe;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(rootNode); i++)
+                foreach (var child in WalkElements(VisualTreeHelper.GetChild(rootNode, i))) yield return child;
+        }
+        Require(ClayVisuals.ActiveDropShadowCount > 0 && ClayVisuals.ActiveDropShadowCount <= ClayVisuals.MaxTotalShadows,
+            $"El número de sombras clay debe estar acotado (actual={ClayVisuals.ActiveDropShadowCount}).");
+        Require(ClayVisuals.HasDropShadow(playerPill) && ClayVisuals.IsShadowBehindTarget(playerPill),
+            "Falta DropShadow detrás de playerPill o quedó por delante.");
+        if (sidebarShell?.ActualWidth > 0)
+            Require(ClayVisuals.HasDropShadow(sidebarShell) && ClayVisuals.IsShadowBehindTarget(sidebarShell),
+                "Falta DropShadow detrás de sidebarShell o quedó por delante.");
+        var expectedShadow = ClayVisuals.ShadowColor(tinted);
+        Require(ClayVisuals.DropShadowColor(playerPill) == expectedShadow,
+            $"La sombra de playerPill ({ClayVisuals.DropShadowColor(playerPill)}) no coincide con {(tinted ? "scrim" : "clay")} ({expectedShadow}).");
+        if (checkSidePanel && sidePanel.Visibility == Visibility.Visible)
+        {
+            Require(ClayVisuals.HasDropShadow(sidePanel) && ClayVisuals.IsShadowBehindTarget(sidePanel),
+                "Falta DropShadow detrás de sidePanel o quedó por delante.");
+            Require(ClayVisuals.DropShadowColor(sidePanel) == expectedShadow,
+                "La sombra de sidePanel no coincide con el modo/tinte actual.");
+        }
+        Require(!ClayVisuals.HasAnyDropShadowInSubtree(tracks),
+            "Las filas de canciones nunca deben tener DropShadow en Lila Clay.");
+        if (queuePanel != null)
+            Require(!ClayVisuals.HasAnyDropShadowInSubtree(queuePanel),
+                "Las filas de la cola nunca deben tener DropShadow en Lila Clay.");
+
+        var sidePalette = ClayVisuals.EffectivePalette(tinted);
+        var expectedBorder = ArtistThemes.Color(sidePalette.GlassBorder);
+        Require(panelHairline.Color == expectedBorder, $"panelHairline ({panelHairline.Color}) debe usar GlassBorder ({expectedBorder}).");
+        Require(playerHairline.Color == expectedBorder, $"playerHairline ({playerHairline.Color}) debe usar GlassBorder ({expectedBorder}).");
+        Require(sidePanelButtonBorder.Color == expectedBorder, $"sidePanelButtonBorder ({sidePanelButtonBorder.Color}) debe usar GlassBorder ({expectedBorder}).");
+        if (tinted && ThemeStartup.Light)
+            Require(panelMuted.Color == ArtistThemes.Color(sidePalette.PanelMuted), "panelMuted teñido en claro debe usar la familia clay oscura.");
+        Require(playerPill.Background is SolidColorBrush && sidePanel.Background is SolidColorBrush && sidebarShell?.Background is SolidColorBrush,
+            "Las superficies principales de Lila Clay deben usar SolidColorBrush opaco.");
+
+        if (search.BorderBrush is SolidColorBrush searchBorder && !TopBarGlass)
+            Require(searchBorder.Color == expectedBorder, $"El buscador debe usar borde >= 3:1 ({expectedBorder}).");
+        if (WalkElements(playerPill).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().FirstOrDefault(r => r.Name == "HorizontalTrackRect") is { Fill: SolidColorBrush trackFill })
+            Require(trackFill.Color == expectedBorder, $"La pista sin llenar del reproductor debe usar borde >= 3:1 ({expectedBorder}).");
+        var onAccentColor = ArtistThemes.Color(Ui.P.OnAccent);
+        Require(root.Resources.TryGetValue("CheckBoxCheckGlyphForegroundChecked", out var cbGlyphObj) && cbGlyphObj is SolidColorBrush cbGlyph && cbGlyph.Color == onAccentColor,
+            "CheckBoxCheckGlyphForegroundChecked debe usar OnAccent en Lila Clay.");
+        Require(root.Resources.TryGetValue("RadioButtonCheckGlyphFill", out var rbGlyphObj) && rbGlyphObj is SolidColorBrush rbGlyph && rbGlyph.Color == onAccentColor,
+            "RadioButtonCheckGlyphFill debe usar OnAccent en Lila Clay.");
+
+        if (checkSettings)
+        {
+            var themeCards = WalkElements(catalog).OfType<Button>().Where(b => b.Tag is string).ToArray();
+            Require(themeCards.Length == Themes.Ids.Count, "Faltan tarjetas de tema en Personalización.");
+            foreach (var card in themeCards)
+            {
+                Require(ClayVisuals.HasDropShadow(card) && ClayVisuals.IsShadowBehindTarget(card),
+                    $"La tarjeta de tema {card.Tag} requiere DropShadow detrás del botón.");
+                Require(card.CornerRadius.TopLeft >= 20 && card.CornerRadius.TopLeft <= 24,
+                    $"La tarjeta de tema {card.Tag} requiere radio clay 20-24px.");
+                Require(card.BorderBrush is SolidColorBrush cb && (cb.Color == expectedBorder || cb.Color == Ui.Brush(Ui.P.Accent).Color),
+                    $"La tarjeta de tema {card.Tag} requiere borde >= 3:1.");
+            }
+            var comingSoon = WalkElements(catalog).OfType<Border>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "clay-coming-soon");
+            Require(comingSoon != null && !ClayVisuals.HasDropShadow(comingSoon),
+                "La tarjeta no interactiva Próximamente no debe tener DropShadow.");
         }
     }
 }

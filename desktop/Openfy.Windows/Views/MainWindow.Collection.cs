@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         if (AlbumSurfacePage)
         {
             // Tinted album pages stay dark, so light modes take their theme's dark accent family there, as the web does.
-            var dark = ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
+            var dark = ThemeStartup.Light || Ui.IsClay ? Themes.Get(ThemeStartup.Theme, "dark") : null;
             if (dark is not null)
             {
                 play.Background = Ui.Brush(dark.Accent);
@@ -56,6 +56,7 @@ public sealed partial class MainWindow
             play.Resources["ButtonForegroundPressed"] = play.Foreground;
             StyleAlbumButton(mix);
             AlbumFocus(play);
+            if (Ui.IsClay) ClayVisuals.StyleFocus(play, tinted: true, secondaryHalo: true);
         }
         SetCollectionButtonContent(play, "play", "Reproducir");
         SetCollectionButtonContent(mix, "shuffle", "Aleatorio");
@@ -71,12 +72,19 @@ public sealed partial class MainWindow
         toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto }); toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var input = CatalogFilterInput(); input.MaxWidth = 400; input.HorizontalAlignment = HorizontalAlignment.Left;
         toolbar.Children.Add(input);
-        var downloaded = new ToggleButton { IsChecked = model.Filters.Downloaded, MinHeight = 44, Padding = new(14, 0, 14, 0), CornerRadius = new(12), VerticalContentAlignment = VerticalAlignment.Center, Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B)), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)) };
+        bool artist = model.Page == "localartist";
+        bool album = model.Page == "localalbum";
+        var downloaded = new ToggleButton
+        {
+            IsChecked = model.Filters.Downloaded, MinHeight = 44, Padding = new(14, 0, 14, 0),
+            CornerRadius = new(Ui.IsClay ? 22 : 12), VerticalContentAlignment = VerticalAlignment.Center,
+            Background = Ui.Brush(Ui.IsClay ? Ui.P.Surface : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B)),
+            BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10))
+        };
+        if (Ui.IsClay) ClayVisuals.StyleFocus(downloaded, tinted: artist || album);
         var label = Ui.Text("Solo descargadas", 14); var icon = Ui.Icon("download", 18); downloaded.Content = Ui.Row(icon, label);
         AutomationProperties.SetName(downloaded, "Solo descargadas");
         var count = Ui.Muted("", 12); count.VerticalAlignment = VerticalAlignment.Center;
-        bool artist = model.Page == "localartist";
-        bool album = model.Page == "localalbum";
         var downloadedStates = StateBrushes.Register(downloaded,
             "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundPressed",
             "ToggleButtonBackgroundChecked", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed",
@@ -91,14 +99,30 @@ public sealed partial class MainWindow
                     Ui.Tint(artistSearchIcon, frameMuted);
                 ArtistFocus(artistSearch);
             }
-            downloadedStates
-                .Set(ArtistThemes.Color("#00000038"), "ToggleButtonBackgroundPointerOver")
-                .Set(ArtistThemes.Color("#0000004D"), "ToggleButtonBackgroundPressed")
-                .Set(ArtistThemes.Color("#00000066"), "ToggleButtonBackgroundChecked")
-                .Set(ArtistThemes.Color("#0000007A"), "ToggleButtonBackgroundCheckedPointerOver")
-                .Set(ArtistThemes.Color("#0000008C"), "ToggleButtonBackgroundCheckedPressed")
-                .Set(ArtistThemes.Color("#FFFFFF40"), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
-                .Set(ArtistThemes.Color("#FFFFFF9C"), "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
+            if (Ui.IsClay)
+            {
+                var dark = ClayVisuals.DarkPalette;
+                var darkClay = ClayVisuals.DarkTokens;
+                downloadedStates
+                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundPointerOver")
+                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundPressed")
+                    .Set(ArtistThemes.Color(darkClay.Fill), "ToggleButtonBackgroundChecked")
+                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundCheckedPointerOver")
+                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundCheckedPressed")
+                    .Set(ArtistThemes.Color(dark.GlassBorder), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
+                    .Set(ArtistThemes.Color(dark.Accent), "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
+            }
+            else
+            {
+                downloadedStates
+                    .Set(ArtistThemes.Color("#00000038"), "ToggleButtonBackgroundPointerOver")
+                    .Set(ArtistThemes.Color("#0000004D"), "ToggleButtonBackgroundPressed")
+                    .Set(ArtistThemes.Color("#00000066"), "ToggleButtonBackgroundChecked")
+                    .Set(ArtistThemes.Color("#0000007A"), "ToggleButtonBackgroundCheckedPointerOver")
+                    .Set(ArtistThemes.Color("#0000008C"), "ToggleButtonBackgroundCheckedPressed")
+                    .Set(ArtistThemes.Color("#FFFFFF40"), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
+                    .Set(ArtistThemes.Color("#FFFFFF9C"), "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
+            }
             ArtistFocus(downloaded);
             ArtistFocus(input);
         }
@@ -112,15 +136,46 @@ public sealed partial class MainWindow
                     Ui.Tint(searchIcon, albumMuted);
                 AlbumFocus(searchBox);
             }
-            downloadedStates
-                .Follow(frameSurfaceHover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundChecked")
-                .Follow(frameSurfacePressed, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed")
-                .Follow(frameSurfaceHover, "ToggleButtonBorderBrushPointerOver")
-                .Follow(frameSurfacePressed, "ToggleButtonBorderBrushPressed")
-                .Set(ArtistThemes.Color("#1ED760"), "ToggleButtonBorderBrushChecked")
-                .Set(ArtistThemes.Color("#4AE37F"), "ToggleButtonBorderBrushCheckedPointerOver")
-                .Set(ArtistThemes.Color("#19BD54"), "ToggleButtonBorderBrushCheckedPressed");
+            if (Ui.IsClay)
+            {
+                var dark = ClayVisuals.DarkPalette;
+                var darkClay = ClayVisuals.DarkTokens;
+                downloadedStates
+                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundPointerOver")
+                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundPressed")
+                    .Set(ArtistThemes.Color(darkClay.Fill), "ToggleButtonBackgroundChecked")
+                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundCheckedPointerOver")
+                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundCheckedPressed")
+                    .Set(ArtistThemes.Color(dark.GlassBorder), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
+                    .Set(ArtistThemes.Color(dark.Accent), "ToggleButtonBorderBrushChecked")
+                    .Set(ArtistThemes.Color(dark.AccentHover), "ToggleButtonBorderBrushCheckedPointerOver")
+                    .Set(ArtistThemes.Color(dark.AccentPressed), "ToggleButtonBorderBrushCheckedPressed");
+            }
+            else
+            {
+                downloadedStates
+                    .Follow(frameSurfaceHover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundChecked")
+                    .Follow(frameSurfacePressed, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed")
+                    .Follow(frameSurfaceHover, "ToggleButtonBorderBrushPointerOver")
+                    .Follow(frameSurfacePressed, "ToggleButtonBorderBrushPressed")
+                    .Set(ArtistThemes.Color("#1ED760"), "ToggleButtonBorderBrushChecked")
+                    .Set(ArtistThemes.Color("#4AE37F"), "ToggleButtonBorderBrushCheckedPointerOver")
+                    .Set(ArtistThemes.Color("#19BD54"), "ToggleButtonBorderBrushCheckedPressed");
+            }
             AlbumFocus(downloaded);
+        }
+        else if (Ui.IsClay)
+        {
+            var normalBorder = ArtistThemes.Color(Ui.P.GlassBorder);
+            var checkedBorder = ArtistThemes.Color(Ui.P.Accent);
+            downloadedStates
+                .Set(ArtistThemes.Color(Ui.P.Raised), "ToggleButtonBackgroundPointerOver")
+                .Set(ClayVisuals.PressedColor(Ui.P.Surface), "ToggleButtonBackgroundPressed")
+                .Set(ArtistThemes.Color(Ui.P.Raised), "ToggleButtonBackgroundChecked")
+                .Set(ArtistThemes.Color(ClayVisuals.Tokens.Fill), "ToggleButtonBackgroundCheckedPointerOver")
+                .Set(ClayVisuals.PressedColor(Ui.P.Raised), "ToggleButtonBackgroundCheckedPressed")
+                .Set(normalBorder, "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
+                .Set(checkedBorder, "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
         }
         else
         {
@@ -140,6 +195,21 @@ public sealed partial class MainWindow
         refresh = () => {
             bool active = model.Filters.Downloaded;
             downloaded.IsChecked = active;
+            if (Ui.IsClay)
+            {
+                var cp = ClayVisuals.EffectivePalette(artist || album);
+                var fg = artist || album
+                    ? Ui.Brush(active ? cp.Accent : "#D2D0DC")
+                    : Ui.Brush(active ? cp.Accent : cp.TextMuted);
+                label.Foreground = fg; Ui.Tint(icon, fg);
+                downloaded.Background = Ui.Brush(artist || album
+                    ? ClayVisuals.DarkTokens.Fill
+                    : (active ? cp.Raised : cp.Surface));
+                downloaded.BorderBrush = Ui.Brush(active ? cp.Accent : cp.GlassBorder);
+                count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
+                if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
             // Album pages keep the fixed Openfy green on their tint (album-pages spec); only plain pages follow the theme.
             var color = album ? (active ? Ui.Brush("#1ED760") : albumMuted) : Ui.Brush(artist ? ArtistSecondaryText : active ? Ui.P.Accent : Ui.P.TextMuted);
             label.Foreground = color; Ui.Tint(icon, color);

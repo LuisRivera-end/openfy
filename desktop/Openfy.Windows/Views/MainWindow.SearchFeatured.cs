@@ -60,7 +60,19 @@ public sealed partial class MainWindow
             : album != null ? () => _ = model.RunAsync(() => model.AlbumAsync(album.Id))
             : () => _ = model.RunAsync(() => model.PlayAsync(song!, model.Songs.ToArray(), new("song")));
         var card = Ui.Button(title, open, (song != null ? "Reproducir " : "Abrir ") + title);
-        card.Content = content; card.Padding = new(22, 22, 22, 20); card.CornerRadius = new(12); card.BorderThickness = new(0);
+        Border? clayHighlight = null;
+        if (Ui.IsClay)
+        {
+            card.Padding = new(0);
+            card.Content = ClayVisuals.WrapWithHighlight(content, new(ClayVisuals.ContainerRadius), new(22, 22, 22, 20), out clayHighlight, tinted: true);
+            card.CornerRadius = new(ClayVisuals.ContainerRadius);
+            card.BorderThickness = new(1);
+            card.BorderBrush = Ui.Brush(ClayVisuals.DarkPalette.GlassBorder);
+        }
+        else
+        {
+            card.Content = content; card.Padding = new(22, 22, 22, 20); card.CornerRadius = new(12); card.BorderThickness = new(0);
+        }
         card.HorizontalAlignment = HorizontalAlignment.Stretch; card.VerticalAlignment = VerticalAlignment.Stretch; card.HorizontalContentAlignment = HorizontalAlignment.Stretch; card.VerticalContentAlignment = VerticalAlignment.Top;
         card.Background = background;
         card.Resources["ButtonBackgroundPointerOver"] = hoverBackground;
@@ -69,6 +81,11 @@ public sealed partial class MainWindow
         ArtistFocus(card);
         MotionUi.AttachTactile(card, TactileKind.Card);
         host.Children.Add(card);
+        if (Ui.IsClay)
+        {
+            var shadow = ClayVisuals.AttachSiblingShadow(host, card, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 24f, offsetY: 9f);
+            ClayVisuals.AttachPressed(card, clayHighlight, tinted: true, shadow: shadow);
+        }
         var specularOverlay = new Border { IsHitTestVisible = false };
         host.Children.Add(specularOverlay);
         MotionSpecular.Attach(card, specularOverlay, cornerRadius: 12f, radius: 220f, peakAlpha: 0x2E);
@@ -76,11 +93,15 @@ public sealed partial class MainWindow
         Func<Task> playFeatured = song != null ? () => model.PlayAsync(song, model.Songs.ToArray(), new("song"))
             : artist != null ? () => model.PlayFeaturedArtistAsync(artist.Id) : () => model.PlayFeaturedAlbumAsync(album!.Id);
         var play = Ui.PlayButton(() => _ = model.RunAsync(playFeatured), 48);
-        play.Background = Ui.Brush("#FFFFFF"); play.Foreground = ink;
-        play.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#F4F4F5"); play.Resources["ButtonForegroundPointerOver"] = ink;
-        play.Resources["ButtonBackgroundPressed"] = Ui.Brush("#E4E4E7"); play.Resources["ButtonForegroundPressed"] = ink;
-        Ui.SetIcon(play, "play", 22);
-        ArtistFocus(play); play.FocusVisualSecondaryBrush = ink;
+        if (Ui.IsClay) ClayVisuals.StyleTintedPlayDisc(play, 22);
+        else
+        {
+            play.Background = Ui.Brush("#FFFFFF"); play.Foreground = ink;
+            play.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#F4F4F5"); play.Resources["ButtonForegroundPointerOver"] = ink;
+            play.Resources["ButtonBackgroundPressed"] = Ui.Brush("#E4E4E7"); play.Resources["ButtonForegroundPressed"] = ink;
+            Ui.SetIcon(play, "play", 22);
+            ArtistFocus(play); play.FocusVisualSecondaryBrush = ink;
+        }
         AutomationProperties.SetName(play, "Reproducir " + title);
         play.HorizontalAlignment = HorizontalAlignment.Right; play.VerticalAlignment = VerticalAlignment.Bottom; play.Margin = new(0, 0, 20, 20);
         // Revealed on hover or keyboard focus; always shown without a mouse, and without animations it simply appears.

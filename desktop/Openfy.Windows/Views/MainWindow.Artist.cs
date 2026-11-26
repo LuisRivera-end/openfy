@@ -196,7 +196,7 @@ public sealed partial class MainWindow
         var baseColor = ArtistThemes.Color(theme.Base);
         var secondaryColor = ArtistThemes.Color(theme.Secondary);
         var deepColor = ArtistThemes.Color(theme.Deep);
-        var appColor = ArtistThemes.Color(ThemeStartup.Light ? ThemePalette.Classic.Bg : NeutralFrame.Background);
+        var appColor = ArtistThemes.Color(ThemeStartup.Light ? (Ui.IsClay ? ClayVisuals.DarkPalette.Bg : ThemePalette.Classic.Bg) : NeutralFrame.Background);
 
         var stops = artistWashBrush.GradientStops;
         stops[0].Offset = 0; stops[0].Color = ArtistColorAt(offset);
@@ -796,21 +796,46 @@ public sealed partial class MainWindow
         row.Children.Add(chevron);
 
         var button = Ui.Button(album.Title, () => _ = model.RunAsync(() => model.AlbumAsync(album.Id)), "Abrir " + album.Title);
-        button.Content = row;
-        button.Padding = new(12);
-        button.CornerRadius = new(14);
-        button.Background = Ui.Brush("#FFFFFF0A");
-        button.BorderBrush = Ui.Brush("#FFFFFF14");
-        button.BorderThickness = new(1);
-        button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF16");
-        button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1E");
-        button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush("#FFFFFF24");
-        button.Resources["ButtonBorderBrushPressed"] = Ui.Brush("#FFFFFF2C");
-        ArtistFocus(button);
-        MotionUi.AttachTactile(button, TactileKind.Card);
-        section.Children.Add(button);
+        if (Ui.IsClay)
+        {
+            var dark = ClayVisuals.DarkPalette;
+            var darkClay = ClayVisuals.DarkTokens;
+            button.Padding = new(0);
+            button.Content = ClayVisuals.WrapWithHighlight(row, new(ClayVisuals.ContainerRadius), new(12), out var hl, tinted: true);
+            button.CornerRadius = new(ClayVisuals.ContainerRadius);
+            button.Background = Ui.Brush(darkClay.Fill);
+            button.BorderBrush = Ui.Brush(dark.GlassBorder);
+            button.BorderThickness = new(1);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(dark.Raised);
+            button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(darkClay.Fill, tinted: true));
+            button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(dark.GlassBorder);
+            button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(dark.Focus);
+            ArtistFocus(button);
+            MotionUi.AttachTactile(button, TactileKind.Card);
+            var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 20f, offsetY: 7f);
+            ClayVisuals.AttachPressed(button, hl, tinted: true);
+            section.Children.Add(wrapped);
+        }
+        else
+        {
+            button.Content = row;
+            button.Padding = new(12);
+            button.CornerRadius = new(14);
+            button.Background = Ui.Brush("#FFFFFF0A");
+            button.BorderBrush = Ui.Brush("#FFFFFF14");
+            button.BorderThickness = new(1);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF16");
+            button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1E");
+            button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush("#FFFFFF24");
+            button.Resources["ButtonBorderBrushPressed"] = Ui.Brush("#FFFFFF2C");
+            ArtistFocus(button);
+            MotionUi.AttachTactile(button, TactileKind.Card);
+            section.Children.Add(button);
+        }
 
         layoutCard = wide =>
         {
@@ -996,7 +1021,8 @@ public sealed partial class MainWindow
         {
             bool active = model.Library.IsFavorite(song.Entry);
             Ui.SetActive(fav, active);
-            if (fav.Content is FrameworkElement icon) Ui.Tint(icon, active ? Ui.Brush(Ui.P.Accent) : Ui.Brush(ArtistSecondaryText));
+            var activeHex = Ui.IsClay && ThemeStartup.Light ? ClayVisuals.DarkPalette.Accent : Ui.P.Accent;
+            if (fav.Content is FrameworkElement icon) Ui.Tint(icon, active ? Ui.Brush(activeHex) : Ui.Brush(ArtistSecondaryText));
         }
         TintFav();
         if (more.Content is FrameworkElement moreIcon) Ui.Tint(moreIcon, Ui.Brush(ArtistSecondaryText));
@@ -1135,7 +1161,12 @@ public sealed partial class MainWindow
             heading.Children.Add(label);
         }
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Padding = new(4) };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            Padding = Ui.IsClay ? new(12, 8, 12, 18) : new(4)
+        };
         foreach (var card in cards) row.Children.Add(card);
 
         var scroll = new ScrollViewer
@@ -1147,7 +1178,7 @@ public sealed partial class MainWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             ZoomMode = ZoomMode.Disabled,
             IsTabStop = false,
-            Margin = new(-12, -4, -12, 0),
+            Margin = Ui.IsClay ? new(-12, -8, -12, -18) : new(-12, -4, -12, 0),
         };
 
         void Move(double direction) => scroll.ChangeView(Math.Clamp(scroll.HorizontalOffset + direction * Math.Max(220, scroll.ViewportWidth * .82), 0, scroll.ScrollableWidth), null, null, !MotionUi.BaseMotion);
@@ -1158,11 +1189,26 @@ public sealed partial class MainWindow
         foreach (var arrow in new[] { previous, next })
         {
             arrow.CornerRadius = new(17);
-            arrow.Background = Ui.Brush("#FFFFFF12");
-            arrow.BorderBrush = Ui.Brush("#FFFFFF1C");
-            arrow.BorderThickness = new(1);
-            arrow.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF22");
-            arrow.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF2E");
+            if (Ui.IsClay)
+            {
+                var dark = ClayVisuals.DarkPalette;
+                var darkClay = ClayVisuals.DarkTokens;
+                arrow.Background = Ui.Brush(darkClay.Fill);
+                arrow.BorderBrush = Ui.Brush(dark.GlassBorder);
+                arrow.BorderThickness = new(1);
+                arrow.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(dark.Raised);
+                arrow.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(darkClay.Fill, tinted: true));
+                arrow.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(dark.GlassBorder);
+                arrow.Resources["ButtonBorderBrushPressed"] = Ui.Brush(dark.Focus);
+            }
+            else
+            {
+                arrow.Background = Ui.Brush("#FFFFFF12");
+                arrow.BorderBrush = Ui.Brush("#FFFFFF1C");
+                arrow.BorderThickness = new(1);
+                arrow.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF22");
+                arrow.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF2E");
+            }
             if (arrow.Content is FrameworkElement icon) Ui.Tint(icon, Ui.Brush("#FFFFFF"));
             ArtistFocus(arrow);
         }
@@ -1184,7 +1230,7 @@ public sealed partial class MainWindow
         RoutedEventHandler loaded = (_, _) => { scroll.ChangeView(artistShelfOffsets.GetValueOrDefault(title), null, null, true); Measure(); };
         KeyEventHandler keys = (_, args) => {
             if (args.Key is not (global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Home or global::Windows.System.VirtualKey.End)) return;
-            var buttons = row.Children.OfType<Button>().ToArray();
+            var buttons = row.Children.Select(c => c as Button ?? Ui.Find<Button>(c)).Where(b => b != null).Cast<Button>().ToArray();
             var focused = FocusManager.GetFocusedElement(root.XamlRoot) as Button;
             int index = Array.IndexOf(buttons, focused);
             if (index < 0) return;
@@ -1204,8 +1250,9 @@ public sealed partial class MainWindow
     private FrameworkElement ArtistReleaseCard(YouTubeAlbum album, double fixedWidth)
     {
         bool responsive = double.IsNaN(fixedWidth);
-        var artwork = CatalogArtworkView(album.Artwork, responsive ? 160 : fixedWidth - 16);
-        artwork.CornerRadius = new(10);
+        bool clay = Ui.IsClay;
+        var artwork = CatalogArtworkView(album.Artwork, responsive ? 160 : fixedWidth - (clay ? 20 : 16));
+        artwork.CornerRadius = new(clay ? 14 : 10);
         artwork.BorderBrush = Ui.Brush("#FFFFFF14");
         artwork.BorderThickness = new(1);
         if (responsive) { artwork.Width = double.NaN; artwork.HorizontalAlignment = HorizontalAlignment.Stretch; }
@@ -1222,32 +1269,51 @@ public sealed partial class MainWindow
         panel.Children.Add(year);
 
         var button = Ui.Button(album.Title, () => { MotionUi.CaptureFlight(root, artwork, artwork.CornerRadius); _ = model.RunAsync(() => model.AlbumAsync(album.Id)); });
-        button.Content = panel;
-        button.Padding = new(8);
-        button.CornerRadius = new(12);
-        button.Background = Ui.Brush("#00000000");
-        button.BorderThickness = new(0);
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.VerticalAlignment = VerticalAlignment.Top;
         if (!responsive) button.Width = fixedWidth;
         else button.HorizontalAlignment = HorizontalAlignment.Stretch;
-        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF10");
-        button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1A");
         ToolTipService.SetToolTip(button, album.Title);
         ArtistFocus(button);
         MotionUi.AttachTactile(button, TactileKind.Card);
         if (responsive)
         {
-            SizeChangedEventHandler resize = (_, args) => artwork.Height = Math.Max(80, args.NewSize.Width - 16);
+            SizeChangedEventHandler resize = (_, args) => artwork.Height = Math.Max(80, args.NewSize.Width - (clay ? 20 : 16));
             button.SizeChanged += resize;
             Ui.OnRelease(button, () => button.SizeChanged -= resize);
         }
-        return button;
+        if (!clay)
+        {
+            button.Content = panel;
+            button.Padding = new(8);
+            button.CornerRadius = new(12);
+            button.Background = Ui.Brush("#00000000");
+            button.BorderThickness = new(0);
+            button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF10");
+            button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1A");
+            return button;
+        }
+        var dark = ClayVisuals.DarkPalette;
+        var darkClay = ClayVisuals.DarkTokens;
+        button.Padding = new(0);
+        button.CornerRadius = new(ClayVisuals.ContainerRadius);
+        button.Background = Ui.Brush(dark.Surface);
+        button.BorderBrush = Ui.Brush(dark.GlassBorder);
+        button.BorderThickness = new(1);
+        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(darkClay.Fill);
+        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(dark.Surface, tinted: true));
+        button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(dark.GlassBorder);
+        button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(dark.Focus);
+        button.Content = ClayVisuals.WrapWithHighlight(panel, new(ClayVisuals.ContainerRadius), new(10), out var hl, tinted: true);
+        var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 18f, offsetY: 6f);
+        ClayVisuals.AttachPressed(button, hl, tinted: true);
+        return wrapped;
     }
 
     private FrameworkElement ArtistSimilarCard(YouTubeArtist artist)
     {
-        var artwork = CatalogArtworkView(artist.Artwork, 124, round: true);
+        bool clay = Ui.IsClay;
+        var artwork = CatalogArtworkView(artist.Artwork, clay ? 120 : 124, round: true);
         artwork.BorderBrush = Ui.Brush("#FFFFFF16");
         artwork.BorderThickness = new(1);
         artwork.HorizontalAlignment = HorizontalAlignment.Center;
@@ -1263,20 +1329,38 @@ public sealed partial class MainWindow
         panel.Children.Add(name);
 
         var button = Ui.Button(artist.Name, () => { MotionUi.CaptureFlight(root, artwork, new CornerRadius(1000)); _ = model.RunAsync(() => model.ArtistAsync(artist.Id)); });
-        button.Content = panel;
         button.Width = 140;
-        button.Padding = new(8);
-        button.CornerRadius = new(12);
-        button.Background = Ui.Brush("#00000000");
-        button.BorderThickness = new(0);
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         button.VerticalAlignment = VerticalAlignment.Top;
-        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF10");
-        button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1A");
         ToolTipService.SetToolTip(button, artist.Name);
         ArtistFocus(button);
         MotionUi.AttachTactile(button, TactileKind.Card);
-        return button;
+        if (!clay)
+        {
+            button.Content = panel;
+            button.Padding = new(8);
+            button.CornerRadius = new(12);
+            button.Background = Ui.Brush("#00000000");
+            button.BorderThickness = new(0);
+            button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF10");
+            button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1A");
+            return button;
+        }
+        var dark = ClayVisuals.DarkPalette;
+        var darkClay = ClayVisuals.DarkTokens;
+        button.Padding = new(0);
+        button.CornerRadius = new(ClayVisuals.ContainerRadius);
+        button.Background = Ui.Brush(dark.Surface);
+        button.BorderBrush = Ui.Brush(dark.GlassBorder);
+        button.BorderThickness = new(1);
+        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(darkClay.Fill);
+        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(dark.Surface, tinted: true));
+        button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(dark.GlassBorder);
+        button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(dark.Focus);
+        button.Content = ClayVisuals.WrapWithHighlight(panel, new(ClayVisuals.ContainerRadius), new(10), out var hl, tinted: true);
+        var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 18f, offsetY: 6f);
+        ClayVisuals.AttachPressed(button, hl, tinted: true);
+        return wrapped;
     }
 
     private async Task ShowArtistAboutAsync(Button source, string name, string artwork, string description)
@@ -1297,11 +1381,13 @@ public sealed partial class MainWindow
         var content = new StackPanel { Spacing = 14, Children = { portrait, title, heading, biography } };
         var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Clamp(root.ActualHeight - 168, 120, 540), MaxWidth = 512 };
-        var deep = Ui.Brush((artistTheme ?? PendingArtistTheme).Deep);
+        string deepHex = (artistTheme ?? PendingArtistTheme).Deep;
+        var deep = Ui.Brush(deepHex);
         var closeStyle = new Style(typeof(Button));
         closeStyle.Setters.Add(new Setter(Control.ForegroundProperty, frameWhite));
-        closeStyle.Setters.Add(new Setter(Control.BackgroundProperty, Ui.Brush("#FFFFFF18")));
-        closeStyle.Setters.Add(new Setter(Control.BorderBrushProperty, Ui.Brush("#FFFFFF40")));
+        closeStyle.Setters.Add(new Setter(Control.BackgroundProperty, Ui.IsClay ? Ui.Brush(ClayVisuals.DarkTokens.Fill) : Ui.Brush("#FFFFFF18")));
+        closeStyle.Setters.Add(new Setter(Control.BorderBrushProperty, Ui.IsClay ? Ui.Brush(ClayVisuals.DarkPalette.GlassBorder) : Ui.Brush("#FFFFFF40")));
+        if (Ui.IsClay) closeStyle.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(24)));
         var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Content = scroll,
             CloseButtonText = "Cerrar", CloseButtonStyle = closeStyle };
         AutomationProperties.SetName(dialog, $"Acerca de {name}");
@@ -1310,8 +1396,9 @@ public sealed partial class MainWindow
         Appearance.SetStyle(dialog, () => {
             dialog.Background = deep;
             dialog.Foreground = frameWhite;
-            dialog.CornerRadius = new(16);
+            dialog.CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 16);
         });
+        ClayVisuals.StyleDialog(dialog, tinted: true, explicitBackgroundHex: deepHex);
         Appearance.Apply(content);
         try { await dialog.ShowAsync(); }
         finally
@@ -1325,6 +1412,7 @@ public sealed partial class MainWindow
     private Button ArtistPlayButton(Action action, double size = 56)
     {
         var play = Ui.PlayButton(action, size);
+        if (Ui.IsClay) { ClayVisuals.StyleTintedPlayDisc(play, size > 50 ? 28 : 22); return play; }
         var ink = new SolidColorBrush(ArtistThemes.Color(PendingArtistTheme.Deep));
         play.Background = Ui.Brush("#FFFFFF"); play.Foreground = ink;
         play.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#F4F4F5"); play.Resources["ButtonForegroundPointerOver"] = ink;
@@ -1337,7 +1425,7 @@ public sealed partial class MainWindow
 
     private static void ArtistFocus(FrameworkElement control)
     {
-        control.FocusVisualPrimaryBrush = Ui.Brush("#FFFFFF");
+        control.FocusVisualPrimaryBrush = Ui.Brush(Ui.IsClay ? ClayVisuals.DarkPalette.Focus : "#FFFFFF");
         control.FocusVisualSecondaryBrush = Ui.Brush("#101012");
         control.FocusVisualPrimaryThickness = new(2);
         control.FocusVisualSecondaryThickness = new(2);
@@ -1359,6 +1447,37 @@ public sealed partial class MainWindow
     // Liquid glass for the icon-only artist header buttons, matching .artist-glass-button on the web.
     private void ArtistLiquidGlass(Button button, double size = 48)
     {
+        if (Ui.IsClay)
+        {
+            var dark = ClayVisuals.DarkPalette;
+            var darkClay = ClayVisuals.DarkTokens;
+            var inner = button.Content as UIElement;
+            if (inner != null)
+            {
+                var host = new Grid { Width = size, Height = size, IsHitTestVisible = false };
+                var hl = ClayVisuals.CreateInnerHighlight(new(size / 2), tinted: true);
+                button.Content = null;
+                host.Children.Add(inner);
+                host.Children.Add(hl);
+                button.Content = host;
+                ClayVisuals.AttachPressed(button, hl, darkClay.Fill, dark.Raised, tinted: true);
+            }
+            else
+            {
+                button.Background = Ui.Brush(darkClay.Fill);
+                button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(dark.Raised);
+                button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(darkClay.Fill, tinted: true));
+            }
+            button.Foreground = Ui.Brush("#FFFFFF");
+            button.BorderBrush = Ui.Brush(dark.GlassBorder);
+            button.BorderThickness = new(1);
+            button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(dark.GlassBorder);
+            button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(dark.Focus);
+            button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
+            button.Resources["ButtonForegroundPressed"] = button.Foreground;
+            ArtistFocus(button);
+            return;
+        }
         float radius = (float)(size / 2);
         if (button.Content is UIElement content)
         {
@@ -1409,6 +1528,24 @@ public sealed partial class MainWindow
 
     private void ArtistGlass(Button button)
     {
+        if (Ui.IsClay)
+        {
+            var dark = ClayVisuals.DarkPalette;
+            var darkClay = ClayVisuals.DarkTokens;
+            button.CornerRadius = new(24);
+            button.BorderThickness = new(1);
+            button.Background = Ui.Brush(darkClay.Fill);
+            button.Foreground = Ui.Brush("#FFFFFF");
+            button.BorderBrush = Ui.Brush(dark.GlassBorder);
+            button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(dark.Raised);
+            button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(darkClay.Fill, tinted: true));
+            button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(dark.GlassBorder);
+            button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(dark.Focus);
+            button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
+            button.Resources["ButtonForegroundPressed"] = button.Foreground;
+            ArtistFocus(button);
+            return;
+        }
         var fill = new SolidColorBrush();
         var hover = new SolidColorBrush();
         var pressed = new SolidColorBrush();

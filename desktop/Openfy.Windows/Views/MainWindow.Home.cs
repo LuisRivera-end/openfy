@@ -106,13 +106,24 @@ public sealed partial class MainWindow
         heading.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var label = Ui.Text(title, 22, true); label.VerticalAlignment = VerticalAlignment.Center; heading.Children.Add(label);
         // Cards carry an 8 px hover box around the artwork; the negative scroller margin keeps covers on the section edge.
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new(4) };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = Ui.IsClay ? 12 : 4,
+            Padding = Ui.IsClay ? new(16, 12, 16, 20) : new(4)
+        };
         foreach (var card in cards) {
             foreach (var button in HomeButtons(card)) AutomationProperties.SetAutomationId(button, title + ":" + AutomationProperties.GetAutomationId(button));
             row.Children.Add(card);
         }
         MotionUi.StaggerChildren(row, maxItems: 6, stepMs: 22, offsetY: 10f);
-        var scroll = new ScrollViewer { Content = row, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, ZoomMode = ZoomMode.Disabled, IsTabStop = false, Margin = new(-12, -12, -12, -12) };
+        var scroll = new ScrollViewer
+        {
+            Content = row, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            ZoomMode = ZoomMode.Disabled, IsTabStop = false,
+            Margin = Ui.IsClay ? new(-16, -12, -16, -20) : new(-12, -12, -12, -12)
+        };
         Button? previous = null, next = null;
         void Move(double direction) => scroll.ChangeView(Math.Clamp(scroll.HorizontalOffset + direction * Math.Max(200, scroll.ViewportWidth * .85), 0, scroll.ScrollableWidth), null, null, !MotionUi.BaseMotion);
         previous = Ui.IconButton("back", "Anterior en " + title, () => Move(-1), 34);
@@ -153,6 +164,24 @@ public sealed partial class MainWindow
     /// <summary>Card chrome shared by every home card: a quiet box hover with room around the artwork, never a pill.</summary>
     private static void HomeCardChrome(Button button)
     {
+        if (Ui.IsClay)
+        {
+            button.Padding = new(10);
+            button.CornerRadius = new(ClayVisuals.ContainerRadius);
+            button.BorderThickness = new(1);
+            button.Background = Ui.Brush(Ui.P.Surface);
+            button.BorderBrush = Ui.Brush(Ui.P.GlassBorder);
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.VerticalAlignment = VerticalAlignment.Top;
+            button.Tag = "home-card";
+            button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(Ui.P.Raised);
+            button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(Ui.P.Surface));
+            button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(Ui.P.GlassBorder);
+            button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(Ui.P.Focus);
+            ClayVisuals.StyleFocus(button);
+            MotionUi.AttachTactile(button, TactileKind.Card);
+            return;
+        }
         button.Padding = new(8); button.CornerRadius = new(9); button.BorderThickness = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top; button.Tag = "home-card";
         button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)); button.Resources["ButtonBackgroundPressed"] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
@@ -191,7 +220,7 @@ public sealed partial class MainWindow
         {
             // The full square cover sits on top; the lower band continues in the cover's own colour,
             // so nothing is cropped to fit a portrait card.
-            var surface = new Border { Width = width, Height = 350, CornerRadius = new(10), Background = new SolidColorBrush(Tint(null)), Tag = "home-artwork" };
+            var surface = new Border { Width = width, Height = 350, CornerRadius = new(Ui.IsClay ? 14 : 10), Background = new SolidColorBrush(Tint(null)), Tag = "home-artwork" };
             var layers = new Grid(); surface.Child = layers;
             var shade = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
             void Paint(global::Windows.UI.Color tint)
@@ -202,22 +231,39 @@ public sealed partial class MainWindow
                 shade.GradientStops.Add(new() { Color = tint, Offset = .72 });
             }
             Paint(Tint(null));
-            var artwork = CatalogArtworkView(song.Artwork, width, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(10, 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
+            var artwork = CatalogArtworkView(song.Artwork, width, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(Ui.IsClay ? 14 : 10, Ui.IsClay ? 14 : 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
             copy.Padding = new(18, 0, 50, 20); copy.VerticalAlignment = VerticalAlignment.Bottom;
             layers.Children.Add(new Border { Height = 190, Background = shade, VerticalAlignment = VerticalAlignment.Bottom, Child = copy, Tag = "home-artwork" });
             content.Children.Add(surface);
         }
         else
         {
-            var artwork = CatalogArtworkView(song.Artwork, width); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(8);
+            var artwork = CatalogArtworkView(song.Artwork, width); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(Ui.IsClay ? 14 : 8);
             copy.Padding = new(0, 10, 30, 2);
             content.RowDefinitions.Add(new() { Height = GridLength.Auto }); content.RowDefinitions.Add(new() { Height = GridLength.Auto });
             content.Children.Add(artwork); Grid.SetRow(copy, 1); content.Children.Add(copy);
         }
         var play = Ui.Button(song.Title, () => _ = model.RunAsync(() => model.PlayAsync(song, collection, listening)), "Reproducir " + song.Title);
-        play.Content = content; HomeCardChrome(play); card.Children.Add(play); ToolTipService.SetToolTip(play, song.Title + "\n" + song.Artist);
+        HomeCardChrome(play);
+        Border? clayHighlight = null;
+        if (Ui.IsClay)
+        {
+            play.Padding = new(0);
+            play.Content = ClayVisuals.WrapWithHighlight(content, new(ClayVisuals.ContainerRadius), new(10), out clayHighlight);
+        }
+        else
+        {
+            play.Content = content;
+        }
+        card.Children.Add(play);
+        if (Ui.IsClay)
+        {
+            var shadow = ClayVisuals.AttachSiblingShadow(card, play, (float)ClayVisuals.ContainerRadius, isChrome: false, blurRadius: 20f, offsetY: 7f);
+            ClayVisuals.AttachPressed(play, clayHighlight, shadow: shadow);
+        }
+        ToolTipService.SetToolTip(play, song.Title + "\n" + song.Artist);
         AutomationProperties.SetAutomationId(play, song.Key);
-        var menu = Ui.IconButton("more", "Opciones de " + song.Title, () => { }, 32); menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Bottom; menu.Margin = featured ? new(0, 0, 18, 24) : new(0, 0, 4, 12); if (featured) { menu.Background = Ui.Brush("#00000066"); menu.Foreground = Ui.Brush("#FFFFFF"); Ui.Tint((FrameworkElement)menu.Content, menu.Foreground); }
+        var menu = Ui.IconButton("more", "Opciones de " + song.Title, () => { }, 32); menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Bottom; menu.Margin = featured ? new(0, 0, 18, 24) : new(0, 0, Ui.IsClay ? 8 : 4, Ui.IsClay ? 14 : 12); if (featured) { menu.Background = Ui.Brush("#00000066"); menu.Foreground = Ui.Brush("#FFFFFF"); Ui.Tint((FrameworkElement)menu.Content, menu.Foreground); }
         AutomationProperties.SetAutomationId(menu, "options:" + song.Key);
         RoutedEventHandler open = (_, _) => SongMenu(song, listening).ShowAt(menu); menu.Click += open; Ui.OnRelease(menu, () => menu.Click -= open); card.Children.Add(menu);
         return card;
@@ -226,8 +272,17 @@ public sealed partial class MainWindow
     private FrameworkElement HomeCollectionCard(string title, string subtitle, string? artwork, Action action, bool favorite = false, string? key = null)
     {
         var card = new StackPanel { Width = 180, Spacing = 3, Padding = new(0, 0, 0, 2) };
-        var art = CatalogArtworkView(artwork, 180, favorite: favorite); art.CornerRadius = new(8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
+        var art = CatalogArtworkView(artwork, 180, favorite: favorite); art.CornerRadius = new(Ui.IsClay ? 14 : 8); art.Margin = new(0, 0, 0, 7); card.Children.Add(art);
         card.Children.Add(CatalogTruncatedText(title, 14, true)); card.Children.Add(CatalogTruncatedText(subtitle, 12));
-        var button = Ui.Button(title, () => { MotionUi.CaptureFlight(root, art, art.CornerRadius); action(); }); button.Content = card; HomeCardChrome(button); AutomationProperties.SetAutomationId(button, key ?? title); ToolTipService.SetToolTip(button, title); return button;
+        var button = Ui.Button(title, () => { MotionUi.CaptureFlight(root, art, art.CornerRadius); action(); });
+        HomeCardChrome(button);
+        AutomationProperties.SetAutomationId(button, key ?? title);
+        ToolTipService.SetToolTip(button, title);
+        if (!Ui.IsClay) { button.Content = card; return button; }
+        button.Padding = new(0);
+        button.Content = ClayVisuals.WrapWithHighlight(card, new(ClayVisuals.ContainerRadius), new(10), out var clayHighlight);
+        var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, blurRadius: 20f, offsetY: 7f);
+        ClayVisuals.AttachPressed(button, clayHighlight);
+        return wrapped;
     }
 }

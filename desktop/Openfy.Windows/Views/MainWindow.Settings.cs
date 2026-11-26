@@ -23,6 +23,7 @@ public sealed partial class MainWindow
             ItemsSource = new[] { I18n.T("locale.system"), I18n.T("locale.esMX"), I18n.T("locale.enUS") },
             SelectedIndex = Math.Max(0, Array.IndexOf(languageModes, model.Settings.Language)),
         };
+        if (Ui.IsClay) { languageCombo.CornerRadius = new(14); ClayVisuals.StyleFocus(languageCombo); }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(languageCombo, I18n.T("locale.title"));
         SelectionChangedEventHandler languageChanged = (_, _) => {
             if (languageCombo.SelectedIndex < 0) return;
@@ -44,7 +45,9 @@ public sealed partial class MainWindow
             text.Children.Add(new TextBlock { Text = pairing.GetProperty("origin").GetString(), IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
             text.Children.Add(new TextBlock { Text = pairing.GetProperty("code").GetString(), IsTextSelectionEnabled = true, FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             text.Children.Add(Ui.Muted(I18n.T("desktop.settings.linkDialogHint"), 13));
-            await new ContentDialog { Title = I18n.T("desktop.settings.linkDialogTitle"), Content = text, CloseButtonText = I18n.T("common.close"), XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme }.ShowAsync();
+            var linkDialog = new ContentDialog { Title = I18n.T("desktop.settings.linkDialogTitle"), Content = text, CloseButtonText = I18n.T("common.close"), XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
+            ClayVisuals.StyleDialog(linkDialog);
+            await linkDialog.ShowAsync();
         })));
         android.Children.Add(SettingRow(I18n.T("desktop.settings.linkedPhones"), I18n.T("desktop.settings.linkedPhonesDesc"), Ui.AsyncButton(I18n.T("common.manage"), model, async () => {
             var devices = await model.Host.CallAsync<System.Text.Json.JsonElement>("listSyncDevices");
@@ -54,11 +57,13 @@ public sealed partial class MainWindow
                 string id = device.GetProperty("id").GetString()!;
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
                 row.Children.Add(Ui.Text(device.GetProperty("name").GetString() ?? "Android", 14));
-                var revoke = new Button { Content = I18n.T("desktop.settings.revokeAccess") };
+                var revoke = Ui.Button(I18n.T("desktop.settings.revokeAccess"), () => { });
                 revoke.Click += async (_, _) => { await model.RunAsync(async () => { await model.Host.CallAsync<System.Text.Json.JsonElement>("revokeSyncDevice", new { id }); revoke.IsEnabled = false; revoke.Content = I18n.T("desktop.settings.accessRevoked"); }); };
                 row.Children.Add(revoke); content.Children.Add(row);
             }
-            await new ContentDialog { Title = I18n.T("desktop.settings.linkedPhones"), Content = content, CloseButtonText = I18n.T("common.close"), XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme }.ShowAsync();
+            var devicesDialog = new ContentDialog { Title = I18n.T("desktop.settings.linkedPhones"), Content = content, CloseButtonText = I18n.T("common.close"), XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
+            ClayVisuals.StyleDialog(devicesDialog);
+            await devicesDialog.ShowAsync();
         })));
         library.Children.Add(SettingRow(I18n.T("settings.library.addMusic"), I18n.T("settings.library.addMusicDesc"), Ui.AsyncButton(I18n.T("common.import"), model, ShowImportAsync)));
         library.Children.Add(SettingRow(I18n.T("desktop.settings.webSession"), I18n.T("desktop.settings.webSessionDesc"), Ui.AsyncButton(I18n.T("settings.windowsApp.importSession"), model, ImportWebSessionAsync)));
@@ -82,6 +87,7 @@ public sealed partial class MainWindow
             ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.transparencyDefault"), I18n.T("settings.playbackAndAppearance.transparencyOn"), I18n.T("settings.playbackAndAppearance.transparencyOff") },
             SelectedIndex = Array.IndexOf(TransparencyModes, model.Settings.Transparency)
         };
+        if (Ui.IsClay) { transparency.CornerRadius = new(14); ClayVisuals.StyleFocus(transparency); }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(transparency, I18n.T("settings.playbackAndAppearance.transparency"));
         SelectionChangedEventHandler transparencyChanged = (_, _) => {
             if (transparency.SelectedIndex < 0) return;

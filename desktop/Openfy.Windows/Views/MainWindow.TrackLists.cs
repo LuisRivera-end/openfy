@@ -97,12 +97,16 @@ public sealed partial class MainWindow
             }
             if (!album)
             {
-                grid.Background = null;
+                if (!Ui.IsClay)
+                {
+                    grid.Background = null;
+                    if (grid.FindName("TrackActiveBar") is Border bar) bar.Visibility = Visibility.Collapsed;
+                    AutomationProperties.SetItemStatus(item, "");
+                }
                 if (grid.FindName("TrackActiveIcon") is FontIcon icon) icon.Visibility = Visibility.Collapsed;
                 if (grid.FindName("TrackActiveEq") is Border eq) { eq.Visibility = Visibility.Collapsed; MotionUi.UpdateEqualizer(eq, false, false, default); }
                 if (grid.FindName("TrackNumber") is TextBlock number) number.Visibility = Visibility.Visible;
                 if (grid.FindName("TrackSecondaryArtist") is TextBlock secondary) secondary.Visibility = Visibility.Collapsed;
-                AutomationProperties.SetItemStatus(item, "");
             }
         }
         // Recycled containers carry these overrides from page to page (artist → album reuses the same list): they are
@@ -138,6 +142,26 @@ public sealed partial class MainWindow
             else if (wasAlbum) ClearAlbumFocus(button);
         }
         if (album) StyleAlbumTrackState(item, grid);
+        else if (Ui.IsClay) StyleClayTrackState(item, grid, album: false, artist);
+    }
+
+    private void StyleClayTrackState(SelectorItem item, Grid grid, bool album, bool artist)
+    {
+        bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
+        bool tinted = album || artist;
+        string accentHex = tinted && ThemeStartup.Light ? ClayVisuals.DarkPalette.Accent : Ui.P.Accent;
+        if (!album)
+        {
+            grid.Background = current
+                ? (tinted ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(accentHex, 0x1A)))
+                : null;
+            AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
+        }
+        if (grid.FindName("TrackActiveBar") is Border bar)
+        {
+            bar.Background = Ui.Brush(accentHex);
+            bar.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void StyleAlbumTrackState(SelectorItem item, Grid grid)
@@ -146,12 +170,18 @@ public sealed partial class MainWindow
         bool current = model.Current?.Key == song.Key;
         grid.Background = current ? albumTrackSurface : null;
         AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
+        if (Ui.IsClay) StyleClayTrackState(item, grid, album: true, artist: false);
         bool eqActive = current && MotionUi.RichMotion;
-        if (grid.FindName("TrackActiveIcon") is FontIcon icon) icon.Visibility = current && !eqActive ? Visibility.Visible : Visibility.Collapsed;
+        var albumAccentHex = Ui.IsClay && ThemeStartup.Light ? ClayVisuals.DarkPalette.Accent : Ui.P.Accent;
+        if (grid.FindName("TrackActiveIcon") is FontIcon icon)
+        {
+            icon.Visibility = current && !eqActive ? Visibility.Visible : Visibility.Collapsed;
+            if (Ui.IsClay) icon.Foreground = Ui.Brush(albumAccentHex);
+        }
         if (grid.FindName("TrackActiveEq") is Border eq)
         {
             eq.Visibility = eqActive ? Visibility.Visible : Visibility.Collapsed;
-            MotionUi.UpdateEqualizer(eq, eqActive, model.Playing, ArtistThemes.Color(Ui.P.Accent));
+            MotionUi.UpdateEqualizer(eq, eqActive, model.Playing, ArtistThemes.Color(albumAccentHex));
         }
         if (grid.FindName("TrackNumber") is TextBlock number) number.Visibility = current ? Visibility.Collapsed : Visibility.Visible;
         if (grid.FindName("TrackDuration") is TextBlock duration)
@@ -210,6 +240,7 @@ public sealed partial class MainWindow
         """);
         rows.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><Grid Height="67" Padding="12,8" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="38"/><ColumnDefinition Width="100"/><ColumnDefinition Width="64"/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions>
+        <Border x:Name="TrackActiveBar" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="3" Height="32" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-10,0,0,0" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
         <TextBlock x:Name="TrackNumber" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontSize="11" Foreground="{{Ui.Xaml(Ui.P.TextFaint)}}" VerticalAlignment="Center"/>
         <FontIcon x:Name="TrackActiveIcon" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Glyph="&#xE768;" FontSize="12" Foreground="{{Ui.Xaml(Ui.P.Accent)}}" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
         <Border x:Name="TrackActiveEq" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>

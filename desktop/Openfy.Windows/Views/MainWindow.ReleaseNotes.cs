@@ -38,6 +38,7 @@ public sealed partial class MainWindow
         };
         // "Entendido" is the green primary action, as in the PWA (scoped to this dialog's own button).
         foreach (var (key, color) in new[] { ("AccentButtonBackground", Ui.P.Accent), ("AccentButtonBackgroundPointerOver", Ui.P.AccentHover), ("AccentButtonBackgroundPressed", Ui.P.AccentPressed), ("AccentButtonForeground", Ui.P.OnAccent), ("AccentButtonForegroundPointerOver", Ui.P.OnAccent), ("AccentButtonForegroundPressed", Ui.P.OnAccent) }) dialog.Resources[key] = Ui.Brush(color);
+        ClayVisuals.StyleDialog(dialog);
         try { await dialog.ShowAsync(); return true; }
         catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException) { SessionLog.Write("release-notes", "skipped", error: error); return false; }
     }

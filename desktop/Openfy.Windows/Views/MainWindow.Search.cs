@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
 using Openfy.Windows.ViewModels;
 
@@ -42,7 +43,7 @@ public sealed partial class MainWindow
             button.KeyDown += tabKeyDown;
             Ui.OnRelease(button, () => button.KeyDown -= tabKeyDown);
         }
-        var tabsHost = MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: 20f);
+        var tabsHost = MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: Ui.IsClay ? 22f : 20f);
         searchSurface.Children.Add(tabsHost);
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         KeepAbovePlayer(searchOverview, searchOverviewScroll);
@@ -205,14 +206,31 @@ public sealed partial class MainWindow
             bool selected = pair.Key == searchCategory;
             if (selected) selectedTab = pair.Value;
             bool pillCovers = selected && searchSelectionPill?.IsActive == true;
-            pair.Value.Background = Ui.Brush(selected && !pillCovers ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
-            pair.Value.Foreground = Ui.Brush(selected ? Ui.P.OnChipSelected : Ui.P.Text);
+            if (Ui.IsClay)
+            {
+                pair.Value.Background = new SolidColorBrush(selected ? (pillCovers ? transparentColor : chipBg) : ArtistThemes.Color(Ui.P.Surface));
+                pair.Value.BorderBrush = Ui.Brush(selected ? Ui.P.ChipSelected : Ui.P.GlassBorder);
+                pair.Value.Foreground = Ui.Brush(selected ? Ui.P.OnChipSelected : Ui.P.Text);
+                pair.Value.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                ClayVisuals.StyleFocus(pair.Value);
+            }
+            else
+            {
+                pair.Value.Background = Ui.Brush(selected && !pillCovers ? Ui.P.ChipSelected : ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
+                pair.Value.Foreground = Ui.Brush(selected ? Ui.P.OnChipSelected : Ui.P.Text);
+            }
             if (StateBrushes.Of(pair.Value) is { } tabStates)
             {
                 if (selected)
                 {
                     tabStates.Set(pillCovers ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
                         .Set(chipFg, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+                }
+                else if (Ui.IsClay)
+                {
+                    tabStates.Set(ArtistThemes.Color(Ui.P.Raised), "ButtonBackgroundPointerOver")
+                        .Set(ClayVisuals.PressedColor(Ui.P.Surface), "ButtonBackgroundPressed")
+                        .Set(ArtistThemes.Color(Ui.P.TextStrong), "ButtonForegroundPointerOver", "ButtonForegroundPressed");
                 }
                 else
                     tabStates.Reset(TrackHeadingStateKeys);

@@ -33,12 +33,14 @@ public sealed partial class MainWindow
         restart.ActionButton = restartButton;
         bool updating = false, switching = false;
 
+        static Button? CardButton(UIElement element) => element as Button ?? Ui.Find<Button>(element);
+
         void SetControlsEnabled(bool enabled)
         {
             bool single = Themes.Modes(model.Settings.Theme).Count == 1;
             mode.IsEnabled = enabled && !single;
             for (int i = 0; i < cards.Children.Count; i++)
-                if (cards.Children[i] is Button card) card.IsEnabled = enabled;
+                if (CardButton(cards.Children[i]) is { } card) card.IsEnabled = enabled;
         }
 
         void Refresh()
@@ -48,7 +50,7 @@ public sealed partial class MainWindow
             // A single-mode theme shows the mode it really uses, not the stored preference.
             updating = true; mode.SelectedIndex = single ? Array.IndexOf(ThemeModes, Themes.Modes(model.Settings.Theme)[0]) : Array.IndexOf(ThemeModes, model.Settings.ThemeMode); updating = false;
             modeNote.Text = single ? I18n.T("settings.personalization.modeLockedNote") : I18n.T("settings.personalization.modeNote");
-            for (int i = 0; i < cards.Children.Count; i++) if (cards.Children[i] is Button card && card.Tag is string id) PaintThemeCard(card, id == model.Settings.Theme);
+            for (int i = 0; i < cards.Children.Count; i++) if (CardButton(cards.Children[i]) is { Tag: string id } card) PaintThemeCard(card, id == model.Settings.Theme);
         }
 
         async Task ApplyChoiceAsync()
@@ -67,8 +69,10 @@ public sealed partial class MainWindow
 
         void Choose(string id) { if (switching) return; model.Settings.Theme = id; _ = model.RunAsync(ApplyChoiceAsync); }
 
-        var items = Themes.Ids.Select(id => (FrameworkElement)ThemeCard(id, () => Choose(id))).Append(ComingSoonCard()).ToArray();
+        var items = Themes.Ids.Select(ThemeCardItem).Append(ComingSoonCard()).ToArray();
+        FrameworkElement ThemeCardItem(string id) => ThemeCard(id, () => Choose(id));
         for (int i = 0; i < items.Length; i++) cards.Children.Add(items[i]);
+        if (Ui.IsClay) ClayVisuals.StyleFocus(mode);
         void Layout(double width)
         {
             int columns = width < 560 ? 2 : 4;
@@ -76,6 +80,7 @@ public sealed partial class MainWindow
             for (int c = 0; c < columns; c++) cards.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             for (int r = 0; r < (items.Length + columns - 1) / columns; r++) cards.RowDefinitions.Add(new() { Height = GridLength.Auto });
             for (int i = 0; i < items.Length; i++) { Grid.SetColumn(items[i], i % columns); Grid.SetRow(items[i], i / columns); }
+            if (Ui.IsClay) mode.MaxColumns = width < 460 ? 1 : 3;
         }
         Layout(900);
         SizeChangedEventHandler resized = (_, args) => Layout(args.NewSize.Width);
@@ -143,12 +148,12 @@ public sealed partial class MainWindow
             foreach (var item in entries)
             {
                 bool selected = model.Settings.Logo == item.Id;
-                var box = new Border { Height = 72, CornerRadius = new(10), Background = Ui.Brush(Ui.P.Raised), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)), BorderThickness = new(1) };
+                var box = new Border { Height = 72, CornerRadius = new(Ui.IsClay ? 14 : 10), Background = Ui.Brush(Ui.P.Raised), BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)), BorderThickness = new(1), Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null };
                 if (item.PngPath != null)
                 {
                     var img = Ui.Image(44);
                     Branding.SetLogoImage(img, item.PngPath);
-                    box.Child = new Border { Width = 44, Height = 44, CornerRadius = new(item.IsCustom ? 22 : 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = img };
+                    box.Child = new Border { Width = 44, Height = 44, CornerRadius = new(item.IsCustom ? 22 : 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = img, Tag = "home-artwork" };
                 }
                 else
                 {
@@ -158,22 +163,24 @@ public sealed partial class MainWindow
                     box.Child = icon;
                 }
 
-                var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = selected ? Visibility.Visible : Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right };
+                var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = selected ? Visibility.Visible : Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = ClayVisuals.KeepGeometryTag };
                 Ui.Tint((FrameworkElement)check.Child, Ui.Brush(Ui.P.OnAccent));
                 var heading = new Grid(); heading.Children.Add(Ui.Text(item.Title, 14, true)); heading.Children.Add(check);
                 var text = new StackPanel { Spacing = 4 }; text.Children.Add(heading); text.Children.Add(Ui.Muted(item.Desc, 12));
                 var content = new StackPanel { Spacing = 10 }; content.Children.Add(box); content.Children.Add(text);
+                Border? clayHighlight = null;
                 var card = new Button
                 {
-                    Content = content,
-                    Padding = new(10),
-                    CornerRadius = new(14),
+                    Content = Ui.IsClay ? ClayVisuals.WrapWithHighlight(content, new(ClayVisuals.ContainerRadius), new(12), out clayHighlight) : content,
+                    Padding = Ui.IsClay ? new(0) : new(10),
+                    CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 14),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Background = Ui.Brush(Ui.P.Surface),
-                    BorderBrush = Ui.Brush(selected ? Ui.P.Accent : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)),
+                    BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12))),
                     BorderThickness = new(2),
                 };
+                if (Ui.IsClay) ClayVisuals.StyleFocus(card);
                 string aria = selected
                     ? I18n.T("settings.personalization.logo.cardSelectedAria", ("name", item.Title))
                     : I18n.T("settings.personalization.logo.cardAria", ("name", item.Title));
@@ -193,7 +200,16 @@ public sealed partial class MainWindow
                 };
                 card.Click += clicked;
                 Ui.OnRelease(card, () => card.Click -= clicked);
-                logoCards.Children.Add(card);
+                if (Ui.IsClay)
+                {
+                    var wrapped = ClayVisuals.WrapCardWithShadow(card, (float)ClayVisuals.ContainerRadius, isChrome: true, blurRadius: 18f, offsetY: 6f);
+                    ClayVisuals.AttachPressed(card, clayHighlight, Ui.P.Surface, Ui.P.Raised);
+                    logoCards.Children.Add(wrapped);
+                }
+                else
+                {
+                    logoCards.Children.Add(card);
+                }
             }
             LayoutLogos(logoCards.ActualWidth > 0 ? logoCards.ActualWidth : 900);
         }
@@ -287,6 +303,7 @@ public sealed partial class MainWindow
         var otherFamilies = installed.Where(f => !curatedWinFamilies.Contains(f)).ToArray();
 
         var otherCombo = new ComboBox { PlaceholderText = I18n.T("settings.personalization.font.otherPlaceholder"), MinWidth = 220, ItemsSource = otherFamilies };
+        if (Ui.IsClay) { otherCombo.CornerRadius = new(14); ClayVisuals.StyleFocus(otherCombo); }
         AutomationProperties.SetName(otherCombo, I18n.T("settings.personalization.font.otherInstalled"));
         bool updatingCombo = false;
 
@@ -325,9 +342,9 @@ public sealed partial class MainWindow
                 var row = new Grid
                 {
                     ColumnSpacing = 8,
-                    CornerRadius = new(12),
+                    CornerRadius = new(Ui.IsClay ? 16 : 12),
                     Background = Ui.Brush(Ui.P.Surface),
-                    BorderBrush = Ui.Brush(selected ? Ui.P.Accent : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)),
+                    BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12))),
                     BorderThickness = new(selected ? 2 : 1),
                 };
                 row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
@@ -341,7 +358,16 @@ public sealed partial class MainWindow
                 nameRow.Spacing = 8;
                 if (item.CustomId != null)
                 {
-                    nameRow.Children.Add(new Border { CornerRadius = new(10), Padding = new(8, 2, 8, 2), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)), Child = Ui.Muted(I18n.T("settings.personalization.font.importedGroup"), 11) });
+                    nameRow.Children.Add(new Border
+                    {
+                        CornerRadius = new(10),
+                        Padding = new(8, 2, 8, 2),
+                        Background = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)),
+                        BorderBrush = Ui.IsClay ? Ui.Brush(Ui.P.GlassBorder) : null,
+                        BorderThickness = new(Ui.IsClay ? 1 : 0),
+                        Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null,
+                        Child = Ui.Muted(I18n.T("settings.personalization.font.importedGroup"), 11)
+                    });
                 }
                 copy.Children.Add(nameRow);
 
@@ -454,12 +480,12 @@ public sealed partial class MainWindow
         RefreshFontList();
     }
 
-    private Button ThemeCard(string id, Action choose)
+    private FrameworkElement ThemeCard(string id, Action choose)
     {
         string resolved = Themes.Modes(id).Contains(ThemeStartup.Resolved) ? ThemeStartup.Resolved : Themes.Modes(id)[0];
         var palette = Themes.Get(id, resolved);
         // A miniature of the app drawn with that theme's own colours, whatever theme is active.
-        var preview = new Grid { Height = 92, CornerRadius = new(10), Background = Ui.Brush(palette.Bg), Padding = new(10) };
+        var preview = new Grid { Height = 92, CornerRadius = new(Ui.IsClay ? 14 : 10), Background = Ui.Brush(palette.Bg), Padding = new(10) };
         preview.ColumnDefinitions.Add(new() { Width = new(34) }); preview.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         var rail = new StackPanel { Spacing = 6 };
         rail.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new(5), Background = Ui.Brush(palette.Accent), HorizontalAlignment = HorizontalAlignment.Left });
@@ -493,26 +519,60 @@ public sealed partial class MainWindow
         preview.Children.Add(body);
 
         var name = Ui.Text(Themes.Name(id), 14, true);
-        var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right };
+        var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = "theme-check" };
         Ui.Tint((FrameworkElement)check.Child, Ui.Brush(Ui.P.OnAccent));
         var heading = new Grid(); heading.Children.Add(name); heading.Children.Add(check);
         var text = new StackPanel { Spacing = 4 }; text.Children.Add(heading);
         var philosophy = Ui.Row(Ui.Muted(Themes.Philosophy(id), 12));
-        if (Themes.Modes(id).Count == 1) philosophy.Children.Add(new Border { CornerRadius = new(10), Padding = new(8, 2, 8, 2), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)), Child = Ui.Muted("Solo oscuro", 11) });
+        if (Themes.Modes(id).Count == 1) philosophy.Children.Add(new Border
+        {
+            CornerRadius = new(10), Padding = new(8, 2, 8, 2),
+            Background = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)),
+            BorderBrush = Ui.IsClay ? Ui.Brush(Ui.P.GlassBorder) : null,
+            BorderThickness = new(Ui.IsClay ? 1 : 0),
+            Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null,
+            Child = Ui.Muted("Solo oscuro", 11)
+        });
         text.Children.Add(philosophy);
         var content = new StackPanel { Spacing = 12 }; content.Children.Add(preview); content.Children.Add(text);
-        var card = new Button { Tag = id, Content = content, Padding = new(10), CornerRadius = new(14), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = Ui.Brush(Ui.P.Surface), BorderThickness = new(2) };
+        Border? clayHighlight = null;
+        var card = new Button
+        {
+            Tag = id,
+            Content = Ui.IsClay ? ClayVisuals.WrapWithHighlight(content, new(ClayVisuals.ContainerRadius), new(12), out clayHighlight) : content,
+            Padding = Ui.IsClay ? new(0) : new(10),
+            CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 14),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = Ui.Brush(Ui.P.Surface),
+            BorderThickness = new(2)
+        };
         AutomationProperties.SetName(card, $"Tema {Themes.Name(id)}, {Themes.Philosophy(id)}");
         RoutedEventHandler clicked = (_, _) => choose();
         card.Click += clicked; Ui.OnRelease(card, () => card.Click -= clicked);
-        return card;
+        if (!Ui.IsClay) return card;
+
+        ClayVisuals.StyleFocus(card);
+        card.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(Ui.P.GlassBorder);
+        card.Resources["ButtonBorderBrushPressed"] = Ui.Brush(Ui.P.Focus);
+        var wrapped = ClayVisuals.WrapCardWithShadow(card, (float)ClayVisuals.ContainerRadius, isChrome: true, blurRadius: 20f, offsetY: 7f);
+        ClayVisuals.AttachPressed(card, clayHighlight, Ui.P.Surface, Ui.P.Raised);
+        return wrapped;
     }
 
     private static void PaintThemeCard(Button card, bool selected)
     {
-        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12));
-        if (card.Content is StackPanel { Children: [_, StackPanel { Children: [Grid heading, ..] }] } && heading.Children.OfType<Border>().FirstOrDefault() is { } check)
-            check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)));
+        if (Ui.IsClay)
+        {
+            var borderBrush = card.BorderBrush;
+            card.Resources["ButtonBorderBrushPointerOver"] = borderBrush;
+            card.Resources["ButtonBorderBrushPressed"] = Ui.Brush(selected ? Ui.P.AccentPressed : Ui.P.Focus);
+        }
+        Border? check = card.Content is StackPanel { Children: [_, StackPanel { Children: [Grid heading, ..] }] }
+            ? heading.Children.OfType<Border>().FirstOrDefault()
+            : Ui.Find<StackPanel>(card)?.Children.OfType<StackPanel>().FirstOrDefault()?.Children.OfType<Grid>().FirstOrDefault()?.Children.OfType<Border>().FirstOrDefault(b => Equals(b.Tag, "theme-check"));
+        if (check != null) check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetItemStatus(card, selected ? "Seleccionado" : "");
         // Narrator does not reliably read ItemStatus on a button, so the name carries the state too.
         if (card.Tag is string id) AutomationProperties.SetName(card, $"Tema {Themes.Name(id)}, {Themes.Philosophy(id)}{(selected ? ", seleccionado" : "")}");
@@ -520,11 +580,29 @@ public sealed partial class MainWindow
 
     private static FrameworkElement ComingSoonCard()
     {
-        var placeholder = new Border { Height = 92, CornerRadius = new(10), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A)), BorderThickness = new(1), Child = Ui.Icon("clock", 20) };
+        var placeholder = new Border
+        {
+            Height = 92,
+            CornerRadius = new(Ui.IsClay ? 14 : 10),
+            BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A)),
+            BorderThickness = new(1),
+            Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null,
+            Child = Ui.Icon("clock", 20)
+        };
         ((FrameworkElement)placeholder.Child).HorizontalAlignment = HorizontalAlignment.Center; ((FrameworkElement)placeholder.Child).VerticalAlignment = VerticalAlignment.Center;
         var text = new StackPanel { Spacing = 4 }; text.Children.Add(Ui.Muted("Próximamente", 14)); text.Children.Add(Ui.Muted("Nuevo tema en preparación", 12));
         var content = new StackPanel { Spacing = 12 }; content.Children.Add(placeholder); content.Children.Add(text);
-        var card = new Border { Padding = new(10), CornerRadius = new(14), Background = Ui.Brush(Ui.P.Surface), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(2), Child = content };
+        var card = new Border
+        {
+            Padding = new(10),
+            CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 14),
+            Background = Ui.Brush(Ui.IsClay ? Ui.P.Bg : Ui.P.Surface),
+            BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)),
+            BorderThickness = new(Ui.IsClay ? 1 : 2),
+            Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null,
+            Child = content
+        };
+        if (Ui.IsClay) AutomationProperties.SetAutomationId(card, "clay-coming-soon");
         AutomationProperties.SetItemStatus(card, "No disponible");
         AutomationProperties.SetName(card, "Próximamente, nuevo tema en preparación, no disponible");
         return card;
