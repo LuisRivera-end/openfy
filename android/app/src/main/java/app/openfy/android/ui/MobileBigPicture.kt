@@ -289,7 +289,7 @@ internal fun MobileBigPicture(
                 }
             }
             val dockHeight by animateDpAsState(
-                if (!idle) 91.dp else if (card == null) 24.dp else 58.dp,
+                if (!idle) (if (OpenfyTheme.style == OpenfyThemeStyle.Clay) 114.dp else 91.dp) else if (card == null) 24.dp else 58.dp,
                 if (animate) tween(CompactMillis) else snap(),
                 label = "Big Picture controls"
             )

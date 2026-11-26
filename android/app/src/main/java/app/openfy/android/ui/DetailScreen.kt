@@ -431,22 +431,28 @@ private class HeroTitleMeasurement {
         horizontalAlignment=Alignment.CenterHorizontally
     ) {
         val size=if(isArtist) 152.dp else 176.dp
-        val shape=if(isArtist) CircleShape else RoundedCornerShape(Radii.feature)
+        val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+        val shape=if(isArtist) CircleShape else RoundedCornerShape(if (isClay) ClaySurfaceRadius else Radii.feature)
         val lilac = isLilacGlass(colors)
-        val artworkModifier=if (lilac) {
-            val shadowTint = glassShadowColor(colors)
-            Modifier.size(size).shadow(12.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
-                .clip(shape).border(1.dp, lilacCardBorderColor(colors), shape)
-        } else if (OpenfyTheme.material) {
-            Modifier.size(size).clip(shape)
-        } else {
-            Modifier.size(size).shadow(12.dp,shape)
+        val artworkModifier=when {
+            isClay -> {
+                val clay = OpenfyTheme.clay
+                Modifier.size(size).shadow(12.dp, shape, ambientColor = clay.drop, spotColor = clay.drop)
+                    .clip(shape).border(1.dp, colors.line, shape)
+            }
+            lilac -> {
+                val shadowTint = glassShadowColor(colors)
+                Modifier.size(size).shadow(12.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
+                    .clip(shape).border(1.dp, lilacCardBorderColor(colors), shape)
+            }
+            OpenfyTheme.material -> Modifier.size(size).clip(shape)
+            else -> Modifier.size(size).shadow(12.dp,shape)
         }
         when {
             isFavorites -> FavoritesCover(artworkModifier,size)
             isAlbum -> MotionArtwork(artist=albumArtist,album=title,fallback=artwork,playing=true,
                 modifier=artworkModifier,shape=shape)
-            else -> Cover(artwork,artworkModifier,1024,background=if(lilac) lilacTileColor(colors) else colors.surface)
+            else -> Cover(artwork,artworkModifier,1024,background=if (isClay) OpenfyTheme.clay.fill else if(lilac) lilacTileColor(colors) else colors.surface)
         }
         Text(
             title,Modifier.padding(top=16.dp).then(titleModifier),color=colors.text,textAlign=TextAlign.Center,maxLines=2,
@@ -471,6 +477,7 @@ private class HeroTitleMeasurement {
 ) {
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     Column(Modifier.fillMaxWidth().padding(horizontal=Gutter).padding(top=12.dp,bottom=8.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -478,18 +485,29 @@ private class HeroTitleMeasurement {
             Text(title,Modifier.weight(1f).then(titleModifier),color=titleColor,style=collectionTitleStyle(),
                 maxLines=2,overflow=TextOverflow.Ellipsis)
             if(artwork.isNotEmpty()) {
-                val mosaicShape = RoundedCornerShape(Radii.card)
-                val mosaicMod = if (lilac) {
-                    Modifier.size(64.dp).clip(mosaicShape).border(1.dp, lilacCardBorderColor(colors), mosaicShape)
-                } else {
-                    Modifier.size(64.dp).clip(mosaicShape)
+                val mosaicShape = RoundedCornerShape(if (isClay) ClayInnerArtRadius else Radii.card)
+                val mosaicMod = when {
+                    isClay -> Modifier.size(64.dp).clay(mosaicShape, colors, OpenfyTheme.clay, backgroundColor = OpenfyTheme.clay.fill, borderColor = colors.line, elevation = 4.dp)
+                    lilac -> Modifier.size(64.dp).clip(mosaicShape).border(1.dp, lilacCardBorderColor(colors), mosaicShape)
+                    else -> Modifier.size(64.dp).clip(mosaicShape)
                 }
                 ArtworkMosaic(artwork,mosaicMod,64.dp)
             }
         }
         Spacer(Modifier.height(6.dp))
         Periods(period,onPeriod)
-        if (lilac) {
+        if (isClay) {
+            val clay = OpenfyTheme.clay
+            val statShape = RoundedCornerShape(ClaySurfaceRadius)
+            Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).clay(statShape, colors, clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp).padding(12.dp)) {
+                    Stat("${listenedMs/60_000}","minutos escuchados")
+                }
+                Box(Modifier.weight(1f).clay(statShape, colors, clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp).padding(12.dp)) {
+                    Stat("$plays","reproducciones")
+                }
+            }
+        } else if (lilac) {
             val statShape = RoundedCornerShape(Radii.card)
             Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f).openfyGlass(statShape, colors, GlassLevel.Surface).padding(12.dp)) {
@@ -545,11 +563,22 @@ private fun Modifier.collectionBackdrop(tintState: State<Color>,heroTopPadding: 
 
 @Composable
 private fun ArtistPortraitHeader(title: String, label: String?, artwork: String?, colors: ArtistPageColors, titleModifier: Modifier) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val appColors = OpenfyTheme.colors
+    val shadowTint = if (isClay) appColors.scrim.copy(alpha = 0.55f) else Color.Black
     // Stacked and centred, like Apple Music's mobile artist page: portrait, then name, then the actions below.
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 16.dp)) {
         val coverSize = if (maxWidth < 340.dp) 136.dp else 168.dp
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Cover(artwork, Modifier.size(coverSize).shadow(12.dp, CircleShape).clip(CircleShape), coverSize, colors.surface)
+            Cover(
+                artwork,
+                Modifier.size(coverSize)
+                    .shadow(12.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
+                    .clip(CircleShape)
+                    .then(if (isClay) Modifier.border(1.dp, clayBorderColor(appColors), CircleShape) else Modifier),
+                coverSize,
+                colors.surface
+            )
             ArtistHeading(title, label, titleModifier, Modifier.fillMaxWidth())
         }
     }
@@ -570,8 +599,17 @@ private fun ArtistHeading(title: String, label: String?, titleModifier: Modifier
 
 @Composable
 private fun ArtistSectionHeading(title: String, onClick: (() -> Unit)? = null) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val rowMod = Modifier.fillMaxWidth().padding(top = SectionGap, bottom = 12.dp).let { base ->
-        if (onClick != null) base.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick) else base
+        if (onClick != null) {
+            base
+                .heightIn(min = 48.dp)
+                .then(if (isClay) Modifier.openfyFocusRing(RoundedCornerShape(12.dp), offset = (-2).dp) else Modifier)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+        } else {
+            base
+        }
     }
     Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
@@ -583,7 +621,10 @@ private fun ArtistSectionHeading(title: String, onClick: (() -> Unit)? = null) {
 
 @Composable
 private fun ArtistTextButton(label: String, enabled: Boolean = true, action: () -> Unit) {
-    TextButton(onClick = action, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val contentColor = if (isClay) OpenfyTheme.colors.accent else Color.White
+    val focusMod = if (isClay) Modifier.openfyFocusRing(CircleShape) else Modifier
+    TextButton(onClick = action, enabled = enabled, modifier = focusMod.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = contentColor)) {
         Text(label)
     }
 }
@@ -611,25 +652,35 @@ private fun LazyListScope.artistReleaseShelf(
 
 @Composable
 private fun ArtistLatestRelease(item: JsonObject, kindLabel: String, colors: ArtistPageColors, open: (String, String, String) -> Unit) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val appColors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return
     val title = (item["title"] ?: item["name"])?.jsonPrimitive?.contentOrNull ?: return
     val artwork = item["artwork"]?.jsonPrimitive?.contentOrNull
     val year = item["year"]?.jsonPrimitive?.intOrNull
-    val shape = RoundedCornerShape(14.dp)
-    Row(
+    val shape = RoundedCornerShape(if (isClay) ClaySurfaceRadius else 14.dp)
+    val rowMod = if (isClay) {
+        Modifier.fillMaxWidth()
+            .openfyFocusRing(shape)
+            .clay(shape, appColors, clay, backgroundColor = appColors.surface, borderColor = clayBorderColor(appColors), elevation = 8.dp, tinted = true)
+            .clayPressFeedback(clay, shape)
+    } else {
         Modifier.fillMaxWidth().motionPressScale(MotionPressTier.Card).clip(shape)
             .background(Color.White.copy(alpha = 0.06f))
             .border(1.dp, ArtistHairline, shape)
-            .clickable { open("album", id, title) }.padding(12.dp),
+    }
+    Row(
+        rowMod.clickable { open("album", id, title) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Cover(artwork, Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)), 72.dp, colors.surface)
+        Cover(artwork, Modifier.size(72.dp).clip(RoundedCornerShape(if (isClay) ClayInnerArtRadius else 8.dp)), 72.dp, colors.surface)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (year != null) Text(year.toString(), color = ArtistSecondaryText, style = MaterialTheme.typography.labelSmall)
-            Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, color = if (isClay) TintedPageText else Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(kindLabel, color = ArtistSecondaryText, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.55f))
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = if (isClay) appColors.accent else Color.White.copy(alpha = 0.55f))
     }
 }
 
@@ -647,6 +698,34 @@ private fun ArtistGlassButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    if (isClay) {
+        val colors = OpenfyTheme.colors
+        val clay = OpenfyTheme.clay
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = (-1).dp)
+        ) {
+            Box(
+                Modifier
+                    .size(ArtistGlassSize)
+                    .alpha(if (enabled) 1f else 0.45f)
+                    .clay(
+                        shape = CircleShape,
+                        colors = colors,
+                        clay = clay,
+                        backgroundColor = if (enabled) clay.fill else colors.raised,
+                        borderColor = clayBorderColor(colors),
+                        elevation = if (enabled) 6.dp else 0.dp,
+                        tinted = true
+                    )
+                    .clayPressFeedback(clay, CircleShape, enabled = enabled, scaleTarget = 0.94f),
+                contentAlignment = Alignment.Center
+            ) { content() }
+        }
+        return
+    }
     Box(
         Modifier
             .size(ArtistGlassSize)
@@ -685,6 +764,9 @@ private fun ArtistActions(
     onPlay: () -> Unit,
     onShuffle: () -> Unit
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     var showBioSheet by remember { mutableStateOf(false) }
 
     // Apple Music's mobile order: info on the left, play in the middle, shuffle on the right. The info slot keeps
@@ -700,21 +782,34 @@ private fun ArtistActions(
                 label = "Acerca de $name",
                 artistColors = artistColors
             ) {
-                Icon(Icons.Outlined.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(Icons.Outlined.Info, contentDescription = null, tint = if (isClay) TintedPageText else Color.White, modifier = Modifier.size(22.dp))
             }
         } else {
             Spacer(Modifier.size(ArtistGlassSize))
         }
+        val playBg = if (isClay) (if (tracks.isEmpty()) colors.raised else colors.accent) else Color.White
+        val playInk = if (isClay) (if (tracks.isEmpty()) colors.textMuted else colors.onAccent) else artistColors.deep
+        val playMod = if (isClay) {
+            val drop = clayShadowColor(colors, clay, tinted = true)
+            Modifier
+                .size(56.dp)
+                .openfyFocusRing(CircleShape)
+                .then(if (tracks.isNotEmpty()) Modifier.shadow(10.dp, CircleShape, ambientColor = drop, spotColor = drop) else Modifier)
+                .clayHighlightOverlay(CircleShape, clay)
+                .clayPressFeedback(clay, CircleShape, enabled = tracks.isNotEmpty(), scaleTarget = 0.94f)
+                .background(playBg, CircleShape)
+        } else {
+            Modifier
+                .size(56.dp)
+                .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
+                .background(playBg, CircleShape)
+        }
         IconButton(
             onClick = onPlay,
             enabled = tracks.isNotEmpty(),
-            modifier = Modifier
-                .size(56.dp)
-                .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
-                .background(Color.White, CircleShape)
-                .semantics { contentDescription = "Reproducir" }
+            modifier = playMod.semantics { contentDescription = "Reproducir" }
         ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = artistColors.deep, modifier = Modifier.size(32.dp))
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = playInk, modifier = Modifier.size(32.dp))
         }
         ArtistGlassButton(
             onClick = onShuffle,
@@ -722,7 +817,7 @@ private fun ArtistActions(
             label = "Reproducir en aleatorio",
             artistColors = artistColors
         ) {
-            Icon(Icons.Default.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(Icons.Default.Shuffle, contentDescription = null, tint = if (isClay) TintedPageText else Color.White, modifier = Modifier.size(22.dp))
         }
     }
 
@@ -745,9 +840,14 @@ private fun ArtistBiographySheet(
     artistColors: ArtistPageColors,
     onDismiss: () -> Unit
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = artistColors.deep,
+        shape = if (isClay) claySheetShape() else BottomSheetDefaults.ExpandedShape,
+        containerColor = if (isClay) colors.surface else artistColors.deep,
+        contentColor = TintedPageText,
+        dragHandle = if (isClay) ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) }) else ({ BottomSheetDefaults.DragHandle() }),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
@@ -808,10 +908,20 @@ private fun ArtistBiographySheet(
             remaining.forEach { vm.download(it) }
         }
     }
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val clay = OpenfyTheme.clay
     val lilac = isLilacGlass(colors)
     val translucent = isGlassTranslucent()
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(lilac) 8.dp else 0.dp)) {
-        if (lilac) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(lilac || isClay) 8.dp else 0.dp)) {
+        if (isClay) {
+            ClayIconPillButton(Icons.Default.Shuffle, "Aleatorio", enabled = tracks.isNotEmpty(), onClick = {
+                tracks.firstOrNull()?.let { vm.play(it, tracks, true) }
+            })
+            ClayIconPillButton(Icons.Default.Download, "Descargar", enabled = downloadable.isNotEmpty(), onClick = {
+                if (downloadable.size > 10) pendingDownload = downloadable
+                else downloadSongs(downloadable)
+            })
+        } else if (lilac) {
             CollectionGlassAction(Icons.Default.Shuffle, "Aleatorio", tracks.isNotEmpty(), colors, translucent) {
                 tracks.firstOrNull()?.let { vm.play(it, tracks, true) }
             }
@@ -843,22 +953,39 @@ private fun ArtistBiographySheet(
             }
         }
         Spacer(Modifier.weight(1f))
-        val playShadow = if (lilac && isLightGlass(colors) && tracks.isNotEmpty()) {
-            val shadowTint = glassShadowColor(colors)
-            Modifier.shadow(8.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
-        } else Modifier
+        val playShadow = when {
+            isClay && tracks.isNotEmpty() -> Modifier.shadow(8.dp, CircleShape, ambientColor = clay.drop, spotColor = clay.drop)
+            lilac && isLightGlass(colors) && tracks.isNotEmpty() -> {
+                val shadowTint = glassShadowColor(colors)
+                Modifier.shadow(8.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
+            }
+            else -> Modifier
+        }
+        val playModifier = if (isClay) {
+            Modifier.size(56.dp).openfyFocusRing(CircleShape).then(playShadow)
+                .clayHighlightOverlay(CircleShape, clay)
+                .clayPressFeedback(clay, CircleShape, enabled = tracks.isNotEmpty(), scaleTarget = 0.94f)
+        } else {
+            Modifier.size(56.dp).motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
+                .openfyFocusRing(CircleShape).then(playShadow)
+        }
         IconButton(
             onClick={ tracks.firstOrNull()?.let { vm.play(it,tracks) } },
             enabled=tracks.isNotEmpty(),
-            modifier=Modifier.size(56.dp).motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true).openfyFocusRing(CircleShape).then(playShadow)
-                .background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
+            modifier=playModifier.background(if(tracks.isEmpty()) colors.raised else colors.accent,CircleShape),
             colors=IconButtonDefaults.iconButtonColors(contentColor=colors.onAccent,disabledContentColor=colors.textMuted)
         ) { Icon(Icons.Default.PlayArrow,"Reproducir",Modifier.size(32.dp)) }
     }
     pendingDownload?.let { songs ->
         AlertDialog(
             onDismissRequest={ pendingDownload=null },
-            containerColor=if(lilac) colors.glassSolid else AlertDialogDefaults.containerColor,
+            shape = if (isClay) clayDialogShape() else AlertDialogDefaults.shape,
+            containerColor=when {
+                isClay -> colors.surface
+                lilac -> colors.glassSolid
+                else -> AlertDialogDefaults.containerColor
+            },
+            titleContentColor = if (isClay) colors.text else AlertDialogDefaults.titleContentColor,
             title={ Text("Descargar ${songCount(songs.size)}") },
             confirmButton={
                 TextButton(onClick={ pendingDownload=null; downloadSongs(songs) }) { Text("Descargar") }
@@ -896,14 +1023,17 @@ private fun ArtistBiographySheet(
 ) {
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     var open by remember { mutableStateOf(false) }
     Box {
-        if (lilac) {
+        if (isClay) {
+            ClayIconPillButton(Icons.Default.MoreHoriz,"Opciones de la colección",onClick={ open=true })
+        } else if (lilac) {
             CollectionGlassAction(Icons.Default.MoreHoriz,"Opciones de la colección",true,colors,isGlassTranslucent()) { open=true }
         } else {
             ActionIcon(Icons.Default.MoreHoriz,"Opciones de la colección") { open=true }
         }
-        DropdownMenu(expanded=open,onDismissRequest={ open=false },containerColor=if(lilac) colors.glassSolid else MenuDefaults.containerColor) {
+        DropdownMenu(expanded=open,onDismissRequest={ open=false },containerColor=if(lilac || isClay) colors.glassSolid else MenuDefaults.containerColor) {
             DropdownMenuItem(text={ Text("Cambiar nombre") },onClick={ open=false; onRename() })
             DropdownMenuItem(text={ Text("Eliminar") },onClick={ open=false; onDelete() })
             DropdownMenuItem(
@@ -926,8 +1056,15 @@ private fun ArtistBiographySheet(
     Column(Modifier.fillMaxWidth().then(sizeMod)) {
         Text(description,color=if(artist) ArtistSecondaryText else OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium,maxLines=if(expanded) Int.MAX_VALUE else collapsedLines,
             overflow=TextOverflow.Ellipsis,onTextLayout={ if(!expanded) hasOverflow=it.hasVisualOverflow })
-        if(expanded || hasOverflow) TextButton(onClick={ expanded=!expanded },modifier=Modifier.heightIn(min=48.dp),
-            colors=ButtonDefaults.textButtonColors(contentColor=if(artist) Color.White else MaterialTheme.colorScheme.primary)) {
+        val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+        val focusMod = if (isClay) Modifier.openfyFocusRing(CircleShape) else Modifier
+        val textBtnColor = when {
+            artist && isClay -> OpenfyTheme.colors.accent
+            artist -> Color.White
+            else -> MaterialTheme.colorScheme.primary
+        }
+        if(expanded || hasOverflow) TextButton(onClick={ expanded=!expanded },modifier=focusMod.heightIn(min=48.dp),
+            colors=ButtonDefaults.textButtonColors(contentColor=textBtnColor)) {
             Text(if(expanded) "Leer menos" else expandLabel)
         }
     }
@@ -938,9 +1075,10 @@ internal fun LazyListScope.noCollectionMatches(key: String,clear: ()->Unit) {
 }
 
 @Composable private fun EmptyCollection(title: String,actionLabel: String? = null,onAction: ()->Unit = {}) {
+    val clayFocus = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) Modifier.openfyFocusRing(CircleShape) else Modifier
     Column(Modifier.padding(vertical=SectionGap),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text(title,style=MaterialTheme.typography.titleLarge)
-        if(actionLabel!=null) TextButton(onClick=onAction,modifier=Modifier.heightIn(min=48.dp)) { Text(actionLabel) }
+        if(actionLabel!=null) TextButton(onClick=onAction,modifier=clayFocus.heightIn(min=48.dp)) { Text(actionLabel) }
     }
 }
 
@@ -975,6 +1113,9 @@ private fun AlbumHeader(
     vm: OpenfyViewModel,
     requestNotifications: () -> Unit
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     var dialogOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth().padding(top = heroTopPadding)) {
@@ -989,8 +1130,12 @@ private fun AlbumHeader(
         ) {
             val panelWidth = maxWidth
             val coverSize = minOf(216.dp, panelWidth * 0.56f, (panelWidth - 40.dp).coerceAtLeast(0.dp))
-            val shape = RoundedCornerShape(12.dp)
-            val artworkModifier = Modifier.size(coverSize).shadow(12.dp, shape)
+            val shape = RoundedCornerShape(if (isClay) ClaySurfaceRadius else 12.dp)
+            val shadowTint = if (isClay) colors.scrim.copy(alpha = 0.55f) else Color.Black
+            val artworkModifier = Modifier.size(coverSize)
+                .shadow(12.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
+                .clip(shape)
+                .then(if (isClay) Modifier.border(1.dp, clayBorderColor(colors), shape) else Modifier)
 
             MotionArtwork(
                 artist = artist,
@@ -1085,6 +1230,7 @@ private fun AlbumHeader(
         val attribution = if (descriptionSource == "apple") "Texto de Apple Music" else "Texto de YouTube Music"
         AlertDialog(
             onDismissRequest = { dialogOpen = false },
+            shape = if (isClay) clayDialogShape() else AlertDialogDefaults.shape,
             title = {
                 Text(
                     title,
@@ -1111,10 +1257,10 @@ private fun AlbumHeader(
             },
             confirmButton = {
                 TextButton(onClick = { dialogOpen = false }) {
-                    Text("Cerrar", color = TintedPageAccent)
+                    Text("Cerrar", color = if (isClay) colors.accent else TintedPageAccent)
                 }
             },
-            containerColor = TintedPageSurface
+            containerColor = if (isClay) colors.surface else TintedPageSurface
         )
     }
 }
@@ -1125,6 +1271,8 @@ private fun AlbumDescriptionBlock(
     albumTint: AlbumTintColors,
     onOpenDialog: () -> Unit
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val accentColor = if (isClay) OpenfyTheme.colors.accent else Color.White
     var hasOverflow by remember(description) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().widthIn(max = 650.dp)) {
         Text(
@@ -1136,10 +1284,11 @@ private fun AlbumDescriptionBlock(
             onTextLayout = { hasOverflow = it.hasVisualOverflow }
         )
         if (hasOverflow) {
+            val focusMod = if (isClay) Modifier.openfyFocusRing(CircleShape) else Modifier
             TextButton(
                 onClick = onOpenDialog,
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                modifier = focusMod.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = accentColor)
             ) {
                 Text("Más")
             }
@@ -1156,6 +1305,9 @@ private fun AlbumActions(
     requestNotifications: () -> Unit,
     albumTint: AlbumTintColors
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     fun isDownloadable(song: Song) = song.source == "youtube" && !(songMap[song.id]?.offlineReady ?: song.offlineReady)
     val downloadable = remember(tracks, songMap) { tracks.distinctBy { it.id }.filter(::isDownloadable) }
     var pendingDownload by remember { mutableStateOf<List<Song>?>(null) }
@@ -1172,46 +1324,84 @@ private fun AlbumActions(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        val playBg = if (isClay) (if (tracks.isEmpty()) colors.raised else colors.accent) else if (tracks.isEmpty()) TintedPageRaised else TintedPageAccent
+        val playInk = if (isClay) (if (tracks.isEmpty()) colors.textMuted else colors.onAccent) else Color.Black
+        val playMod = if (isClay) {
+            val drop = clayShadowColor(colors, clay, tinted = true)
+            Modifier
+                .size(56.dp)
+                .openfyFocusRing(CircleShape)
+                .then(if (tracks.isNotEmpty()) Modifier.shadow(10.dp, CircleShape, ambientColor = drop, spotColor = drop) else Modifier)
+                .clayHighlightOverlay(CircleShape, clay)
+                .clayPressFeedback(clay, CircleShape, enabled = tracks.isNotEmpty(), scaleTarget = 0.94f)
+                .background(playBg, CircleShape)
+        } else {
+            Modifier
+                .size(56.dp)
+                .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
+                .background(playBg, CircleShape)
+        }
         IconButton(
             onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks) } },
             enabled = tracks.isNotEmpty(),
-            modifier = Modifier
-                .size(56.dp)
-                .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
-                .background(if (tracks.isEmpty()) TintedPageRaised else TintedPageAccent, CircleShape)
-                .semantics { contentDescription = "Reproducir" }
+            modifier = playMod.semantics { contentDescription = "Reproducir" }
         ) {
             Icon(
                 Icons.Default.PlayArrow,
                 contentDescription = null,
-                tint = Color.Black,
+                tint = playInk,
                 modifier = Modifier.size(32.dp)
             )
         }
 
-        FilledTonalButton(
-            onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
-            enabled = tracks.isNotEmpty(),
-            modifier = Modifier.height(48.dp).motionPressScale(MotionPressTier.Row, enabled = tracks.isNotEmpty()),
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = albumTint.surfaceColor,
-                contentColor = TintedPageText
-            )
-        ) {
-            Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Aleatorio")
+        if (isClay) {
+            ClaySecondaryButton(
+                onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
+                enabled = tracks.isNotEmpty(),
+                tinted = true
+            ) {
+                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Aleatorio")
+            }
+        } else {
+            FilledTonalButton(
+                onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
+                enabled = tracks.isNotEmpty(),
+                modifier = Modifier.height(48.dp).motionPressScale(MotionPressTier.Row, enabled = tracks.isNotEmpty()),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = albumTint.surfaceColor,
+                    contentColor = TintedPageText
+                )
+            ) {
+                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Aleatorio")
+            }
         }
 
         if (downloadable.isNotEmpty()) {
-            IconButton(
-                onClick = {
-                    if (downloadable.size > 10) pendingDownload = downloadable
-                    else downloadSongs(downloadable)
-                },
-                modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
-            ) {
-                Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
+            if (isClay) {
+                ClayIconPillButton(
+                    icon = Icons.Default.Download,
+                    label = "Descargar",
+                    tinted = true,
+                    pillSize = 44.dp,
+                    onClick = {
+                        if (downloadable.size > 10) pendingDownload = downloadable
+                        else downloadSongs(downloadable)
+                    }
+                )
+            } else {
+                IconButton(
+                    onClick = {
+                        if (downloadable.size > 10) pendingDownload = downloadable
+                        else downloadSongs(downloadable)
+                    },
+                    modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
+                ) {
+                    Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
+                }
             }
         }
     }
@@ -1219,6 +1409,9 @@ private fun AlbumActions(
     pendingDownload?.let { songs ->
         AlertDialog(
             onDismissRequest = { pendingDownload = null },
+            shape = if (isClay) clayDialogShape() else AlertDialogDefaults.shape,
+            containerColor = if (isClay) colors.surface else AlertDialogDefaults.containerColor,
+            titleContentColor = if (isClay) TintedPageText else AlertDialogDefaults.titleContentColor,
             title = { Text("Descargar ${songCount(songs.size)}") },
             confirmButton = {
                 TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text("Descargar") }

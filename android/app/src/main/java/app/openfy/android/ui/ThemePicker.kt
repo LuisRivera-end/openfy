@@ -126,7 +126,7 @@ internal fun ThemePicker(
         val scheme = MaterialTheme.colorScheme
         val segmentBorder = when {
             isLilacGlass(colors) || colors == ClassicLight -> colors.textMuted.copy(alpha = 0.45f)
-            clay -> if (light) Color(0x992a2140) else Color(0x6effffff)
+            clay -> clayControlBorderColor(!light)
             else -> colors.line
         }
         val segmentColors = if (material) SegmentedButtonDefaults.colors(
@@ -216,26 +216,39 @@ private fun ThemeOptionCard(
     val borderColor = when {
         selected -> colors.accent
         lilac -> lilacCardBorderColor(colors)
-        clay -> if (lightSurface) Color(0x992a2140) else Color(0x6effffff)
+        clay -> clayControlBorderColor(!lightSurface)
         else -> colors.line
     }
-    val border = if (selected) BorderStroke(2.dp, borderColor) else BorderStroke(1.dp, borderColor)
-    val shadowModifier = when {
-        clay -> Modifier.shadow(if (lightSurface) 6.dp else 8.dp, shape, ambientColor = clayTokens.drop, spotColor = clayTokens.drop)
-        lightSurface && !material -> {
-            val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
-            Modifier.shadow(4.dp, shape, ambientColor = tint, spotColor = tint)
+    val border = if (selected) BorderStroke(2.dp, borderColor) else BorderStroke(if (clay) 1.5.dp else 1.dp, borderColor)
+    val cardModifier = when {
+        clay -> modifier
+            .openfyFocusRing(shape)
+            .clay(
+                shape = shape,
+                colors = colors,
+                clay = clayTokens,
+                backgroundColor = if (selected) colors.raised else colors.surface,
+                borderColor = borderColor,
+                borderWidth = if (selected) 2.dp else 1.5.dp,
+                elevation = if (lightSurface) 6.dp else 8.dp
+            )
+            .clayPressFeedback(clayTokens, shape)
+        else -> {
+            val shadowModifier = if (lightSurface && !material) {
+                val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
+                Modifier.shadow(4.dp, shape, ambientColor = tint, spotColor = tint)
+            } else Modifier
+            modifier
+                .openfyFocusRing(shape)
+                .then(shadowModifier)
+                .clip(shape)
+                .background(if (material && selected) scheme.secondaryContainer else colors.surface)
+                .border(border, shape)
         }
-        else -> Modifier
     }
 
     Column(
-        modifier
-            .openfyFocusRing(shape)
-            .then(shadowModifier)
-            .clip(shape)
-            .background(if (material && selected) scheme.secondaryContainer else colors.surface)
-            .border(border, shape)
+        cardModifier
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .padding(10.dp),
@@ -308,7 +321,7 @@ private fun ThemeMiniPreview(
         Modifier.background(palette.bg)
     }
     val outerBorder = if (isClay) {
-        if (isLightClay) Color(0x4d2a2140) else clayTokens.highlight
+        clayPreviewBorderColor(isLightClay, clayTokens)
     } else {
         palette.line
     }
@@ -349,7 +362,7 @@ private fun ThemeMiniPreview(
             val pillFill = if (isGlass) palette.glass else palette.surface
             val pillBorder = when {
                 isGlass -> glassBorderColor(palette)
-                isClay -> if (isLightClay) Color(0x992a2140) else Color(0x6effffff)
+                isClay -> clayControlBorderColor(!isLightClay)
                 else -> palette.line
             }
             val pillShadow = if (isClay) {

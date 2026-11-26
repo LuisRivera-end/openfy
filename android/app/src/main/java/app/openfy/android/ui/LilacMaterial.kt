@@ -122,6 +122,9 @@ internal fun MaterialSwitchRow(title: String, checked: Boolean, onCheckedChange:
 
 @Composable
 internal fun SettingsSecondaryButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    if (OpenfyTheme.material) FilledTonalButton(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled, content = content)
-    else OutlinedButton(onClick, enabled = enabled, content = content)
+    when {
+        OpenfyTheme.material -> FilledTonalButton(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled, content = content)
+        OpenfyTheme.style == OpenfyThemeStyle.Clay -> ClaySecondaryButton(onClick, enabled = enabled, content = content)
+        else -> OutlinedButton(onClick, enabled = enabled, content = content)
+    }
 }

@@ -22,7 +22,11 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
             Column(Modifier.padding(top=SectionGap),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("Aún no tienes descargas",style=MaterialTheme.typography.titleLarge)
                 Text("Descarga canciones para escucharlas sin conexión.",color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
-                Button(onClick={ vm.selectTab(2) },modifier=Modifier.heightIn(min=48.dp)) { Text("Ir a biblioteca") }
+                if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                    ClayPrimaryButton(onClick={ vm.selectTab(2) }) { Text("Ir a biblioteca") }
+                } else {
+                    Button(onClick={ vm.selectTab(2) },modifier=Modifier.heightIn(min=48.dp)) { Text("Ir a biblioteca") }
+                }
             }
         }
         return
@@ -47,7 +51,8 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
                 }
             },
             menu={
-                DropdownMenu(expanded=menuOpen,onDismissRequest={ menuOpen=false }) {
+                val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+                DropdownMenu(expanded=menuOpen,onDismissRequest={ menuOpen=false },containerColor=if(isClay) OpenfyTheme.colors.glassSolid else MenuDefaults.containerColor) {
                     DropdownMenuItem(text={ Text(if(row.state=="ready") "Eliminar descarga" else "Cancelar descarga") },
                         onClick={ menuOpen=false; onRemove(song) })
                     DropdownMenuItem(text={ Text("Opciones de la canción") },

@@ -40,7 +40,11 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
                 }
             }
             Spacer(Modifier.width(4.dp))
-            ActionIcon(Icons.Default.Add,"Añadir",modifier=Modifier.openfyFocusRing(CircleShape, offset = 0.dp)) { showAdd=true }
+            if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                ClayIconPillButton(Icons.Default.Add, "Añadir", onClick = { showAdd = true })
+            } else {
+                ActionIcon(Icons.Default.Add,"Añadir",modifier=Modifier.openfyFocusRing(CircleShape, offset = 0.dp)) { showAdd=true }
+            }
         }
         if(showAdd) {
             LibraryAddSheet(dismiss={ showAdd=false },importFiles=importFiles,importFolder=importFolder,
@@ -72,7 +76,7 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
             }) {
                 Cover(entries.firstNotNullOfOrNull { songMap[it]?.artwork },
                     Modifier.size(44.dp).clip(RoundedCornerShape(Radii.row)),44.dp,
-                    background=if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
+                    background=if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.clay.fill else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
             }
         }
     }
@@ -100,7 +104,7 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
                 vm.openLocal(kind,id,name,songs,artwork,artist=albumArtist)
             }) {
                 Cover(artwork,Modifier.size(44.dp).clip(shape),44.dp,
-                    background=if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
+                    background=if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.clay.fill else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
             }
         }
     }
@@ -115,6 +119,29 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
 
 @Composable private fun LibraryCollectionRow(title: String,subtitle: String,onClick: ()->Unit,artwork: @Composable ()->Unit) {
     val colors = OpenfyTheme.colors
+    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+        val clay = OpenfyTheme.clay
+        val shape = RoundedCornerShape(ClaySurfaceRadius)
+        Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                    .openfyFocusRing(shape)
+                    .clay(shape, colors, clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
+                    .clayPressFeedback(clay, shape)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                artwork()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, color = colors.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        return
+    }
     if (isLilacGlass(colors)) {
         val shape = RoundedCornerShape(Radii.card)
         Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {

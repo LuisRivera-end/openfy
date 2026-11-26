@@ -1,6 +1,7 @@
 package app.openfy.android
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import app.openfy.android.ui.AmbientVeil
@@ -12,7 +13,11 @@ import app.openfy.android.ui.FavoriteArtworkColor
 import app.openfy.android.ui.LilacClayClayDark
 import app.openfy.android.ui.LilacClayClayLight
 import app.openfy.android.ui.LilacClayDark
+import app.openfy.android.ui.LilacClayDarkBorder
+import app.openfy.android.ui.LilacClayDarkFaintText
 import app.openfy.android.ui.LilacClayLight
+import app.openfy.android.ui.LilacClayLightBorder
+import app.openfy.android.ui.LilacClayLightFaintText
 import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
 import app.openfy.android.ui.LilacMaterialDark
@@ -32,12 +37,24 @@ import app.openfy.android.ui.TintedPageSurface
 import app.openfy.android.ui.TintedPageText
 import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacMaterial
+import app.openfy.android.ui.clayBorderColor
+import app.openfy.android.ui.clayControlBorderColor
+import app.openfy.android.ui.clayDockFillColor
+import app.openfy.android.ui.clayFaintTextColor
+import app.openfy.android.ui.clayPlayerSurfaceColor
+import app.openfy.android.ui.clayPreviewBorderColor
+import app.openfy.android.ui.claySelectedChipBackground
+import app.openfy.android.ui.claySelectedChipContent
+import app.openfy.android.ui.clayShadowColor
+import app.openfy.android.ui.claySwitchOffTrackColor
 import app.openfy.android.ui.dockFillColor
 import app.openfy.android.ui.glassBorderColor
 import app.openfy.android.ui.glassFillColor
 import app.openfy.android.ui.glassShadowColor
 import app.openfy.android.ui.isGlassTranslucent
+import app.openfy.android.ui.isLilacClayColors
 import app.openfy.android.ui.isLilacGlass
+import app.openfy.android.ui.lilacClayDarkTheme
 import app.openfy.android.ui.lilacFavoritesBackdropTint
 import app.openfy.android.ui.materialOpenfyColors
 import app.openfy.android.ui.normalizeTheme
@@ -121,6 +138,16 @@ class ThemesTest {
                 assertTrue("$mode text on $surfaceName", contrastRatio(palette.text, surface) >= 4.5)
                 assertTrue("$mode textMuted on $surfaceName", contrastRatio(palette.textMuted, surface) >= 4.5)
             }
+            for ((surfaceName, surface) in listOf(
+                "bg" to palette.bg,
+                "surface" to palette.surface,
+                "raised" to palette.raised,
+                "glassSolid" to palette.glassSolid
+            )) {
+                assertTrue("$mode faintText on $surfaceName", contrastRatio(clayFaintTextColor(palette), surface) >= 4.5)
+            }
+            assertEquals(LilacClayLightFaintText, clayFaintTextColor(LilacClayLight))
+            assertEquals(LilacClayDarkFaintText, clayFaintTextColor(LilacClayDark))
             for ((surfaceName, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "clayFill" to clay.fill)) {
                 assertTrue("$mode accent on $surfaceName", contrastRatio(palette.accent, surface) >= 3.0)
                 assertTrue("$mode focus on $surfaceName", contrastRatio(palette.focus, surface) >= 3.0)
@@ -337,5 +364,64 @@ class ThemesTest {
     @Test
     fun motionUiPreferenceKeyMatchesContract() {
         assertEquals("motionUi", MotionUi.name)
+    }
+
+    @Test
+    fun lilacClayTokensDockBoundariesAndIsolationMeetRequirements() {
+        assertTrue(isLilacClayColors(LilacClayDark))
+        assertTrue(isLilacClayColors(LilacClayLight))
+        assertFalse(isLilacClayColors(ClassicColors))
+        assertFalse(isLilacClayColors(LilacGlassDark))
+
+        assertEquals(LilacClayDarkBorder, clayControlBorderColor(dark = true))
+        assertEquals(LilacClayLightBorder, clayControlBorderColor(dark = false))
+        assertEquals(LilacClayDarkBorder, clayBorderColor(LilacClayDark))
+        assertEquals(LilacClayLightBorder, clayBorderColor(LilacClayLight))
+        assertEquals(LilacClayClayDark.highlight, clayPreviewBorderColor(isLightClay = false, clayTokens = LilacClayClayDark))
+
+        assertEquals(LilacClayDark, lilacClayDarkTheme.colors)
+        assertEquals(LilacClayClayDark, lilacClayDarkTheme.clay)
+        assertEquals(OpenfyThemeStyle.Clay, lilacClayDarkTheme.style)
+        assertFalse(lilacClayDarkTheme.liquid)
+        assertFalse(lilacClayDarkTheme.material)
+        assertTrue(lilacClayDarkTheme.dark)
+
+        assertEquals(LilacClayClayLight.drop, clayShadowColor(LilacClayLight, LilacClayClayLight, tinted = false))
+        assertEquals(LilacClayLight.scrim.copy(alpha = 0.55f), clayShadowColor(LilacClayLight, LilacClayClayLight, tinted = true))
+
+        fun contrastRatio(foreground: Color, background: Color): Double {
+            val blended = if (foreground.alpha < 1f) foreground.compositeOver(background) else foreground
+            val a = blended.luminance().toDouble()
+            val b = background.luminance().toDouble()
+            return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+        }
+
+        for ((mode, palette, clay) in listOf(
+            Triple("dark", LilacClayDark, LilacClayClayDark),
+            Triple("light", LilacClayLight, LilacClayClayLight)
+        )) {
+            val dock = clayDockFillColor(palette)
+            val playerSurface = clayPlayerSurfaceColor(palette)
+            val border = clayBorderColor(palette)
+            val offTrack = claySwitchOffTrackColor(palette)
+            assertEquals(1f, dock.alpha, 0.001f)
+            assertEquals(1f, playerSurface.alpha, 0.001f)
+
+            assertTrue("$mode dock textMuted >= 4.5", contrastRatio(palette.textMuted, dock) >= 4.5)
+            assertTrue("$mode dock text >= 4.5", contrastRatio(palette.text, dock) >= 4.5)
+            assertTrue("$mode dock accent >= 3.0", contrastRatio(palette.accent, dock) >= 3.0)
+            assertTrue("$mode selected chip label >= 4.5", contrastRatio(claySelectedChipContent(palette), claySelectedChipBackground(palette)) >= 4.5)
+
+            for ((surfaceName, surface) in listOf(
+                "surface" to palette.surface,
+                "clayFill" to clay.fill,
+                "playerSurface" to playerSurface,
+                "switchOffTrack" to offTrack
+            )) {
+                assertTrue("$mode 3:1 control border on $surfaceName", contrastRatio(border, surface) >= 3.0)
+            }
+            assertTrue("$mode switch off thumb >= 3.0", contrastRatio(palette.textMuted, offTrack) >= 3.0)
+        }
+        assertTrue("dark clay faint lyrics >= 4.5", contrastRatio(LilacClayDarkFaintText, LilacClayDark.bg) >= 4.5)
     }
 }

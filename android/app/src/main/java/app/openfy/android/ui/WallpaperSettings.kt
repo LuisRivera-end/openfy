@@ -60,9 +60,14 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
     }
 
     SectionTitle(strings.t("android.wallpaper.title"))
-    val rowModifier = if (isLilacGlass(colors)) {
-        Modifier.fillMaxWidth().openfyGlass(RoundedCornerShape(Radii.feature), colors, GlassLevel.Surface).padding(16.dp)
-    } else Modifier
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val rowModifier = when {
+        isClay -> Modifier.fillMaxWidth()
+            .clay(RoundedCornerShape(ClaySurfaceRadius), colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
+            .padding(16.dp)
+        isLilacGlass(colors) -> Modifier.fillMaxWidth().openfyGlass(RoundedCornerShape(Radii.feature), colors, GlassLevel.Surface).padding(16.dp)
+        else -> Modifier
+    }
     Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         WallpaperPreview(song?.artwork, player.playing, effects)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -75,8 +80,13 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
                 Text(strings.t("android.wallpaper.unsupported"), color = colors.textMuted, style = typography.bodySmall)
             } else {
                 val open = { failed = !openWallpaperPicker(context) }
-                if (status == LiveWallpaperStatus.INACTIVE) Button(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
-                else OutlinedButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
+                if (status == LiveWallpaperStatus.INACTIVE) {
+                    if (isClay) ClayPrimaryButton(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
+                    else Button(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
+                } else {
+                    if (isClay) ClaySecondaryButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
+                    else OutlinedButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
+                }
                 if (failed) Text(strings.t("android.wallpaper.openFailed"), color = colors.textMuted, style = typography.bodySmall)
             }
         }
@@ -132,8 +142,13 @@ internal fun openWallpaperPicker(context: Context): Boolean {
 @Composable
 private fun WallpaperPreview(artwork: String?, playing: Boolean, effects: Boolean) {
     val strings = LocalStrings.current
-    val shape = RoundedCornerShape(18.dp)
-    BoxWithConstraints(Modifier.size(PreviewWidth, PreviewHeight).clip(shape)
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val shape = RoundedCornerShape(if (isClay) ClaySurfaceRadius else 18.dp)
+    val previewMod = if (isClay) {
+        Modifier.size(PreviewWidth, PreviewHeight)
+            .clay(shape, OpenfyTheme.colors, OpenfyTheme.clay, backgroundColor = OpenfyTheme.colors.surface, borderColor = OpenfyTheme.colors.line, elevation = 6.dp)
+    } else Modifier.size(PreviewWidth, PreviewHeight).clip(shape)
+    BoxWithConstraints(previewMod
         .semantics { contentDescription = strings.t("android.wallpaper.previewAria") }) {
         AmbientBackground(artwork, playing, Modifier.fillMaxSize(), enabled = effects, playerBands = false)
         // Same geometry as WallpaperScene.coverBounds, scaled from a 412 × 892 dp phone.

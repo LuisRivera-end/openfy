@@ -25,8 +25,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -95,7 +97,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
@@ -185,6 +190,9 @@ internal fun FullPlayer(
             )
         }
     } else Modifier
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val playerBg = if (isClay) colors.bg else AmbientVeil
     Box(
         Modifier
             .fillMaxSize()
@@ -203,7 +211,7 @@ internal fun FullPlayer(
                 }
             }
     ) {
-        SystemBarAppearance(dark = true, bg = AmbientVeil, transparentDialogBars = true)
+        SystemBarAppearance(dark = if (isClay) OpenfyTheme.isDark else true, bg = playerBg, transparentDialogBars = !isClay)
         ExpandedMotionArtworkScope {
             if (picture.active) {
                 MobilePictureWindow(state.playing)
@@ -215,9 +223,9 @@ internal fun FullPlayer(
                     },
                     label = "bigPictureQueue"
                 ) { showQueue ->
-                    if (showQueue) Box(Modifier.fillMaxSize().background(AmbientVeil)) {
+                    if (showQueue) Box(Modifier.fillMaxSize().background(playerBg)) {
                         // The queue keeps the cover's tint, as in the portrait player, instead of a flat panel.
-                        AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
+                        if (!isClay) AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
                             PlayerHeader("Cola de reproducción", ::back, actions)
                             PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys,
@@ -249,9 +257,9 @@ internal fun FullPlayer(
                             if (!reduced && p > 0f) alpha = 1f - p * 0.18f
                         }
                     }
-                    .background(AmbientVeil)
+                    .background(playerBg)
             ) {
-                AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
+                if (!isClay) AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
                     PlayerHeader(contextTitle, dismiss, actions, openPicture = picture.enter.takeIf { picture.available }, swipeOffset = swipeOffset)
                     ModeSelector(mode, onSelect = { mode = it }, reduced = reduced, Modifier.align(Alignment.CenterHorizontally))
@@ -340,25 +348,37 @@ private fun PlayerHeader(
     openPicture: (() -> Unit)? = null,
     swipeOffset: Animatable<Float, AnimationVector1D>? = null
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val primaryTint = if (isClay) colors.text else PlayerText
+    val secondaryTint = if (isClay) colors.textMuted else PlayerSecondaryText
     Row(
         Modifier.fillMaxWidth().playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ActionIcon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", tint = PlayerText, action = dismiss)
+        if (isClay) ClayIconPillButton(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", onClick = dismiss)
+        else ActionIcon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", tint = PlayerText, action = dismiss)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Sonando ahora", color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+            Text("Sonando ahora", color = secondaryTint, fontSize = 11.sp, lineHeight = 14.sp)
             if (!context.isNullOrBlank()) {
-                Text(context, color = PlayerText, fontSize = 13.sp, lineHeight = 17.sp,
+                Text(context, color = primaryTint, fontSize = 13.sp, lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (openPicture != null) ActionIcon(Icons.Default.Fullscreen, "Abrir Big Picture", tint = PlayerText, action = openPicture)
-        ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
+        if (openPicture != null) {
+            if (isClay) ClayIconPillButton(Icons.Default.Fullscreen, "Abrir Big Picture", onClick = openPicture)
+            else ActionIcon(Icons.Default.Fullscreen, "Abrir Big Picture", tint = PlayerText, action = openPicture)
+        }
+        if (isClay) ClayIconPillButton(Icons.Default.MoreVert, "Opciones de la canción", onClick = actions)
+        else ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
     }
 }
 
 @Composable
 private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Boolean, modifier: Modifier = Modifier) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     val selectedOverlay = (SelectedModeAlpha - ModePillAlpha) / (1f - ModePillAlpha)
     val motionUi = LocalMotionUiConfig.current
     val view = LocalView.current
@@ -371,17 +391,40 @@ private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Bool
             indicatorPos.snapTo(selectedIndex.toFloat())
         }
     }
-    Row(
+    val containerMod = if (isClay) {
         modifier
-            .selectableGroup()
+            .openfyFocusRing(CircleShape)
+            .clay(
+                shape = CircleShape,
+                colors = colors,
+                clay = clay,
+                backgroundColor = colors.raised,
+                borderColor = clayBorderColor(colors),
+                borderWidth = 1.dp,
+                elevation = 4.dp
+            )
+    } else {
+        modifier
             .clip(CircleShape)
             .background(Color.White.copy(alpha = ModePillAlpha))
+    }
+    val indicatorColor = if (isClay) colors.accent else Color.White.copy(alpha = selectedOverlay)
+    val largeModeLabels = isClay && LocalDensity.current.fontScale >= 1.2f
+    val rowWidthMod = if (isClay) {
+        if (largeModeLabels) Modifier.fillMaxWidth().widthIn(max = 324.dp) else Modifier.widthIn(max = 258.dp)
+    } else {
+        Modifier
+    }
+    Row(
+        containerMod
+            .then(rowWidthMod)
+            .selectableGroup()
             .padding(3.dp)
             .drawBehind {
                 val slotWidth = size.width / playerModes.size.toFloat()
                 val x = indicatorPos.value.coerceIn(0f, (playerModes.size - 1).toFloat()) * slotWidth
                 drawRoundRect(
-                    color = Color.White.copy(alpha = selectedOverlay),
+                    color = indicatorColor,
                     topLeft = Offset(x, 0f),
                     size = Size(slotWidth, size.height),
                     cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
@@ -391,13 +434,27 @@ private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Bool
     ) {
         for (label in playerModes) {
             val selected = mode == label
+            val targetText = when {
+                isClay && selected -> colors.onAccent
+                isClay -> colors.text
+                selected -> PlayerText
+                else -> PlayerSecondaryText
+            }
             val textColor by animateColorAsState(
-                if (selected) PlayerText else PlayerSecondaryText,
+                targetText,
                 if (reduced) snap() else tween(180),
                 label = "modePillText"
             )
+            val tabWidthMod = if (isClay) {
+                Modifier.weight(1f).widthIn(min = if (largeModeLabels) 72.dp else 78.dp)
+            } else {
+                Modifier.width(78.dp)
+            }
             Box(
-                Modifier.width(78.dp).heightIn(min = 48.dp).clip(CircleShape)
+                tabWidthMod.heightIn(min = 48.dp)
+                    .then(if (isClay) Modifier.openfyFocusRing(CircleShape, offset = (-1).dp) else Modifier)
+                    .clip(CircleShape)
+                    .then(if (isClay) Modifier.clayPressFeedback(clay, CircleShape) else Modifier)
                     .selectable(selected = selected, role = Role.Tab, onClick = {
                         MotionHaptics.tick(view, motionUi)
                         onSelect(label)
@@ -405,7 +462,22 @@ private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Bool
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (isClay) {
+                    Text(
+                        label,
+                        color = textColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        style = LocalTextStyle.current.copy(
+                            hyphens = Hyphens.Auto,
+                            localeList = LocaleList("es")
+                        )
+                    )
+                } else {
+                    Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
     }
@@ -434,8 +506,11 @@ internal fun PlayerArtwork(
     val dragX = remember { Animatable(0f) }
     val scale by animateFloatAsState(if (playing || reduced) 1f else 0.92f,
         if (reduced) snap() else tween(300), label = "player artwork scale")
-    val shape = RoundedCornerShape(Radii.player)
-    val shadow = Color.Black.copy(alpha = 0.5f)
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
+    val shape = RoundedCornerShape(if (isClay) ClayLargeRadius else Radii.player)
+    val shadow = if (isClay) clay.drop else Color.Black.copy(alpha = 0.5f)
     val mainArtist = remember(song.metadata, song.artist) { song.motionArtist() }
     val sharedCoverMod = if (sharedTransition != null && motionUi.active) {
         with(sharedTransition.scope) {
@@ -563,20 +638,24 @@ internal fun PlayerArtwork(
             label = "artworkTrackSlide"
         ) { targetSong ->
             val targetArtist = remember(targetSong.metadata, targetSong.artist) { targetSong.motionArtist() }
-            if (motion && !reduced) MotionArtwork(targetArtist, targetSong.album, targetSong.artwork, playing, artwork, shape)
-            else Cover(targetSong.artwork, artwork.clip(shape), sizePx = 1024, background = PlayerSurface)
+            val artMod = if (isClay) artwork.clayHighlightOverlay(shape, clay, borderColor = clayBorderColor(colors)) else artwork
+            if (motion && !reduced) MotionArtwork(targetArtist, targetSong.album, targetSong.artwork, playing, artMod, shape)
+            else Cover(targetSong.artwork, artMod.clip(shape), sizePx = 1024, background = if (isClay) colors.raised else PlayerSurface)
         }
     }
 }
 
 @Composable
 internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, compact: Boolean = false) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val marquee = if (reduced) Modifier else Modifier.basicMarquee()
-            Text(song.title, Modifier.fillMaxWidth().then(marquee), color = PlayerText, fontSize = if (compact) 18.sp else 22.sp,
+            Text(song.title, Modifier.fillMaxWidth().then(marquee), color = if (isClay) colors.text else PlayerText, fontSize = if (compact) 18.sp else 22.sp,
                 lineHeight = if (compact) 21.sp else 27.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist, color = PlayerSecondaryText, fontSize = if (compact) 13.sp else 15.sp, lineHeight = if (compact) 16.sp else 21.sp,
+            Text(song.artist, color = if (isClay) colors.textMuted else PlayerSecondaryText, fontSize = if (compact) 13.sp else 15.sp, lineHeight = if (compact) 16.sp else 21.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val favLabel = if (song.favorite) "Quitar de favoritas" else "Añadir a favoritas"
@@ -584,15 +663,39 @@ internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, c
             onClick = { vm.favorite(song) },
             modifier = Modifier
                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .motionPressScale(MotionPressTier.Row)
+                .then(if (isClay) Modifier.openfyFocusRing(CircleShape, offset = (-1).dp) else Modifier.motionPressScale(MotionPressTier.Row))
                 .semantics { contentDescription = favLabel }
         ) {
-            MotionFavoriteIcon(
-                favorite = song.favorite,
-                activeTint = PlayerAccent,
-                inactiveTint = PlayerText,
-                modifier = Modifier.size(24.dp)
-            )
+            if (isClay) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clay(
+                            shape = CircleShape,
+                            colors = colors,
+                            clay = clay,
+                            backgroundColor = if (song.favorite) colors.raised else clay.fill,
+                            borderColor = if (song.favorite) colors.accent else clayBorderColor(colors),
+                            elevation = 4.dp
+                        )
+                        .clayPressFeedback(clay, CircleShape, scaleTarget = 0.94f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MotionFavoriteIcon(
+                        favorite = song.favorite,
+                        activeTint = colors.accent,
+                        inactiveTint = colors.text,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            } else {
+                MotionFavoriteIcon(
+                    favorite = song.favorite,
+                    activeTint = PlayerAccent,
+                    inactiveTint = PlayerText,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
     }
 }
@@ -606,6 +709,9 @@ internal fun PlayerTransport(
     onPreviousClick: () -> Unit = vm::previous,
     onNextClick: () -> Unit = vm::next
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
     Column(Modifier.fillMaxWidth()) {
         PlayerProgress(vm, song.id, state.duration, state.playing, compact)
@@ -613,16 +719,27 @@ internal fun PlayerTransport(
             verticalAlignment = Alignment.CenterVertically) {
             TransportMode(Icons.Default.Shuffle, "Aleatorio", state.shuffle, vm::shuffle)
             TransportSkip(Icons.Default.SkipPrevious, "Anterior", onPreviousClick)
-            FilledIconButton(
-                onClick = vm::toggle,
-                modifier = Modifier
+            val ctaContainer = playerPrimaryContainer()
+            val ctaContent = playerPrimaryContent()
+            val ctaModifier = if (isClay) {
+                Modifier
+                    .size(if (compact) 48.dp else 72.dp)
+                    .openfyFocusRing(CircleShape)
+                    .shadow(8.dp, CircleShape, ambientColor = clay.drop, spotColor = clay.drop)
+                    .clayHighlightOverlay(CircleShape, clay)
+                    .clayPressFeedback(clay, CircleShape, scaleTarget = 0.95f)
+            } else {
+                Modifier
                     .size(if (compact) 48.dp else 72.dp)
                     .motionPressScale(MotionPressTier.PrimaryFab, squircleInMaterial = true)
-                    .semantics { contentDescription = playPauseLabel },
+            }
+            FilledIconButton(
+                onClick = vm::toggle,
+                modifier = ctaModifier.semantics { contentDescription = playPauseLabel },
                 shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black)
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = ctaContainer, contentColor = ctaContent)
             ) {
-                MotionPlayPauseIcon(state.playing, Color.Black, Modifier.size(if (compact) 27.dp else 38.dp))
+                MotionPlayPauseIcon(state.playing, ctaContent, Modifier.size(if (compact) 27.dp else 38.dp))
             }
             TransportSkip(Icons.Default.SkipNext, "Siguiente", onNextClick)
             TransportMode(if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
@@ -633,28 +750,51 @@ internal fun PlayerTransport(
 
 @Composable
 private fun TransportSkip(icon: ImageVector, label: String, action: () -> Unit) {
-    IconButton(onClick = action, modifier = Modifier.size(48.dp).motionPressScale(MotionPressTier.Row)) {
-        Icon(icon, label, Modifier.size(40.dp), tint = Color.White)
+    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+        ClayIconPillButton(icon, label, onClick = action, pillSize = 46.dp, iconSize = 28.dp)
+    } else {
+        IconButton(onClick = action, modifier = Modifier.size(48.dp).motionPressScale(MotionPressTier.Row)) {
+            Icon(icon, label, Modifier.size(40.dp), tint = Color.White)
+        }
     }
 }
 
 @Composable
 private fun TransportMode(icon: ImageVector, label: String, active: Boolean, action: () -> Unit) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     val reduced = LocalReducedMotion.current
     val motionUi = LocalMotionUiConfig.current
     val view = LocalView.current
     val specFloat = if (reduced) snap<Float>() else tween<Float>(200)
     val specColor = if (reduced) snap<Color>() else tween<Color>(200)
-    val tint by animateColorAsState(if (active) PlayerAccent else Color.White, specColor, label = "transportModeTint")
+    val activeColor = playerAccent()
+    val inactiveColor = if (isClay) colors.text else Color.White
+    val tint by animateColorAsState(if (active) activeColor else inactiveColor, specColor, label = "transportModeTint")
     val dotProgress = animateFloatAsState(if (active) 1f else 0f, specFloat, label = "transportModeDot")
     IconButton(
         onClick = { MotionHaptics.tick(view, motionUi); action() },
-        modifier = Modifier.size(48.dp).motionPressScale(MotionPressTier.Row).semantics {
-            stateDescription = if (active) "Activado" else "Desactivado"
-        }
+        modifier = Modifier
+            .size(48.dp)
+            .then(if (isClay) Modifier.openfyFocusRing(CircleShape, offset = (-1).dp) else Modifier.motionPressScale(MotionPressTier.Row))
+            .semantics { stateDescription = if (active) "Activado" else "Desactivado" }
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(24.dp), tint = tint)
+        val pillMod = if (isClay) {
+            Modifier
+                .size(42.dp)
+                .clay(
+                    shape = CircleShape,
+                    colors = colors,
+                    clay = clay,
+                    backgroundColor = if (active) colors.raised else colors.surface,
+                    borderColor = if (active) colors.accent else clayBorderColor(colors),
+                    elevation = 4.dp
+                )
+                .clayPressFeedback(clay, CircleShape, scaleTarget = 0.94f)
+        } else Modifier.fillMaxSize()
+        Box(pillMod, contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(if (isClay) 21.dp else 24.dp), tint = tint)
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -666,7 +806,7 @@ private fun TransportMode(icon: ImageVector, label: String, active: Boolean, act
                         scaleY = p
                         alpha = p
                     }
-                    .background(PlayerAccent, CircleShape)
+                    .background(activeColor, CircleShape)
             )
         }
     }
@@ -700,6 +840,12 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
     var trackWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val progressFraction = (shown / end).coerceIn(0f, 1f)
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
+    val trackFillColor = if (isClay) colors.accent else Color.White
+    val trackBgColor = if (isClay) colors.raised else PlayerProgressTrack
+    val trackBorderColor = if (isClay) clayBorderColor(colors) else Color.Transparent
 
     Column {
         Box(Modifier.fillMaxWidth().onSizeChanged { trackWidthPx = it.width }) {
@@ -713,19 +859,26 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
                 valueRange = 0f..end,
                 enabled = duration > 0,
                 interactionSource = interaction,
-                modifier = Modifier.fillMaxWidth().height(if (compact) 28.dp else 48.dp).onFocusChanged { focused = it.isFocused }
+                modifier = Modifier.fillMaxWidth().height(if (compact && !isClay) 28.dp else 48.dp)
+                    .then(if (isClay) Modifier.openfyFocusRing(RoundedCornerShape(12.dp)) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
                     .semantics { contentDescription = "Posición de reproducción" },
                 thumb = {
                     Box(
                         Modifier
-                            .size(12.dp)
+                            .size(if (isClay) 16.dp else 12.dp)
                             .graphicsLayer {
                                 val p = engageProgress.value
                                 scaleX = p
                                 scaleY = p
                                 alpha = p
                             }
-                            .background(Color.White, CircleShape)
+                            .then(
+                                if (isClay) Modifier.shadow(4.dp, CircleShape, ambientColor = clay.drop, spotColor = clay.drop)
+                                    .background(colors.surface, CircleShape)
+                                    .border(2.5.dp, colors.accent, CircleShape)
+                                else Modifier.background(Color.White, CircleShape)
+                            )
                     )
                 },
                 track = {
@@ -738,7 +891,10 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
                                     fraction = progressFraction,
                                     waveActive = waveActive,
                                     waveAmplitude = waveAmplitude,
-                                    dragProgress = dragProgress
+                                    dragProgress = dragProgress,
+                                    trackColor = trackBgColor,
+                                    fillColor = trackFillColor,
+                                    borderColor = trackBorderColor
                                 )
                             )
                     )
@@ -761,12 +917,12 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
                 Box(
                     Modifier
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(if (isClay) colors.accent else Color.White)
                         .padding(horizontal = 10.dp, vertical = 3.dp)
                 ) {
                     Text(
                         playerTime(shown.roundToLong()),
-                        color = Color.Black,
+                        color = if (isClay) colors.onAccent else Color.Black,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
@@ -774,9 +930,10 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
                 }
             }
         }
+        val timeColor = if (isClay) colors.textMuted else PlayerSecondaryText
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-            Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+            Text(playerTime(shown.roundToLong()), color = timeColor, fontSize = 11.sp, lineHeight = 14.sp)
+            Text(playerTime(duration), color = timeColor, fontSize = 11.sp, lineHeight = 14.sp)
         }
     }
 }
@@ -790,13 +947,16 @@ private data class MotionWavyTrackElement(
     private val fraction: Float,
     private val waveActive: Boolean,
     private val waveAmplitude: State<Float>,
-    private val dragProgress: State<Float>
+    private val dragProgress: State<Float>,
+    private val trackColor: Color,
+    private val fillColor: Color,
+    private val borderColor: Color
 ) : ModifierNodeElement<MotionWavyTrackNode>() {
     override fun create(): MotionWavyTrackNode =
-        MotionWavyTrackNode(fraction, waveActive, waveAmplitude, dragProgress)
+        MotionWavyTrackNode(fraction, waveActive, waveAmplitude, dragProgress, trackColor, fillColor, borderColor)
 
     override fun update(node: MotionWavyTrackNode) {
-        node.updateParams(fraction, waveActive, waveAmplitude, dragProgress)
+        node.updateParams(fraction, waveActive, waveAmplitude, dragProgress, trackColor, fillColor, borderColor)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -810,7 +970,10 @@ private class MotionWavyTrackNode(
     private var fraction: Float,
     private var waveActive: Boolean,
     private var waveAmplitude: State<Float>,
-    private var dragProgress: State<Float>
+    private var dragProgress: State<Float>,
+    private var trackColor: Color,
+    private var fillColor: Color,
+    private var borderColor: Color
 ) : Modifier.Node(),
     CompositionLocalConsumerModifierNode,
     DrawModifierNode {
@@ -834,12 +997,18 @@ private class MotionWavyTrackNode(
         fraction: Float,
         waveActive: Boolean,
         waveAmplitude: State<Float>,
-        dragProgress: State<Float>
+        dragProgress: State<Float>,
+        trackColor: Color,
+        fillColor: Color,
+        borderColor: Color
     ) {
         this.fraction = fraction
         this.waveActive = waveActive
         this.waveAmplitude = waveAmplitude
         this.dragProgress = dragProgress
+        this.trackColor = trackColor
+        this.fillColor = fillColor
+        this.borderColor = borderColor
         ticker.setActive(waveActive)
         invalidateDraw()
     }
@@ -847,14 +1016,18 @@ private class MotionWavyTrackNode(
     override fun ContentDrawScope.draw() {
         ticker.syncLifecycle(currentValueOf(LocalLifecycleOwner).lifecycle, waveActive)
         drawContent()
-        val thickness = lerp(3.dp, 8.dp, dragProgress.value.coerceIn(0f, 1.15f)).toPx()
+        val baseThickness = if (borderColor.alpha > 0f) 5.dp else 3.dp
+        val thickness = lerp(baseThickness, 8.dp, dragProgress.value.coerceIn(0f, 1.15f)).toPx()
         val centerY = size.height / 2f
         val top = centerY - thickness / 2f
         val corner = CornerRadius(thickness / 2f)
         val marker = size.width * fraction.coerceIn(0f, 1f)
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val from = if (isRtl) size.width - marker else 0f
-        drawRoundRect(PlayerProgressTrack, Offset(0f, top), Size(size.width, thickness), corner)
+        drawRoundRect(trackColor, Offset(0f, top), Size(size.width, thickness), corner)
+        if (borderColor.alpha > 0f) {
+            drawRoundRect(borderColor, Offset(0f, top), Size(size.width, thickness), corner, style = Stroke(width = 1.dp.toPx()))
+        }
         if (marker > 0f) {
             val amp = waveAmplitude.value
             if (amp > 0.02f && marker > 6.dp.toPx()) {
@@ -875,11 +1048,11 @@ private class MotionWavyTrackNode(
                 }
                 drawPath(
                     path = wavePath,
-                    color = Color.White,
+                    color = fillColor,
                     style = Stroke(width = thickness, cap = StrokeCap.Round)
                 )
             } else {
-                drawRoundRect(Color.White, Offset(from, top), Size(marker, thickness), corner)
+                drawRoundRect(fillColor, Offset(from, top), Size(marker, thickness), corner)
             }
         }
     }
@@ -887,11 +1060,13 @@ private class MotionWavyTrackNode(
 
 @Composable
 private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, modifier: Modifier, reduced: Boolean) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
     val row by vm.lyrics.collectAsStateWithLifecycle()
     Box(modifier, contentAlignment = Alignment.Center) {
         val lyrics = row
         if (lyrics == null) {
-            CircularProgressIndicator(color = PlayerAccent)
+            CircularProgressIndicator(color = playerAccent())
         } else {
             val lines = remember(lyrics.lines) { decodePlayerLyrics(lyrics.lines) }
             if (lines.isNotEmpty()) {
@@ -905,11 +1080,14 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, 
                         "not_found" -> "No encontramos letras para esta canción."
                         else -> lyrics.plainText
                     }
-                    Text(text, color = PlayerText, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(text, color = if (isClay) colors.text else PlayerText, fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                     if (lyrics.status == "error" || lyrics.status == "not_found") {
-                        TextButton(onClick = { vm.loadLyrics(true) }) { Text("Reintentar", color = PlayerSecondaryText) }
+                        TextButton(
+                            onClick = { vm.loadLyrics(true) },
+                            modifier = Modifier.heightIn(min = 48.dp).then(if (isClay) Modifier.openfyFocusRing(CircleShape) else Modifier)
+                        ) { Text("Reintentar", color = if (isClay) colors.accent else PlayerSecondaryText) }
                     }
-                    if (lyrics.source.isNotEmpty()) Text("Fuente: ${lyrics.source}", color = PlayerSecondaryText, fontSize = 12.sp)
+                    if (lyrics.source.isNotEmpty()) Text("Fuente: ${lyrics.source}", color = if (isClay) colors.textMuted else PlayerSecondaryText, fontSize = 12.sp)
                 }
             }
         }
@@ -940,8 +1118,11 @@ internal fun TimedLyrics(
             aligned = true
         }
     }
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
+    val clay = OpenfyTheme.clay
     val motionUi = LocalMotionUiConfig.current
-    val blurEnabled = follow && !dragged && OpenfyTheme.effects && motionUi.active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val blurEnabled = !isClay && follow && !dragged && OpenfyTheme.effects && motionUi.active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val anchor = if (bigPicture) maxHeight * .28f else if (active >= 0) (maxHeight / 3f).coerceAtLeast(24.dp) else 24.dp
         LazyColumn(
@@ -1038,7 +1219,12 @@ internal fun TimedLyrics(
         ) {
             FilledTonalButton(
                 onClick = { follow = true },
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = FavoriteArtworkColor, contentColor = PlayerAccent)
+                shape = CircleShape,
+                border = if (isClay) BorderStroke(1.dp, clayBorderColor(colors)) else null,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (isClay) clay.fill else FavoriteArtworkColor,
+                    contentColor = if (isClay) colors.accent else PlayerAccent
+                )
             ) {
                 Text("Seguir reproducción")
             }
@@ -1060,6 +1246,8 @@ private fun LyricVerse(
     bigPicture: Boolean = false,
     textModifier: Modifier = Modifier
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val appColors = OpenfyTheme.colors
     val animateWords = motionUi.active && !reduced
     val modifier = if (bigPicture) {
         textModifier
@@ -1139,8 +1327,13 @@ private fun LyricVerse(
             }
         }
         var layoutSnapshot by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
-        val inactiveWordColor = if (bigPicture) BigPictureInactiveWordColor else InactiveLyricsColor
-        val showGlow = !reduced
+        val activeWordText = if (isClay) appColors.text else PlayerText
+        val inactiveWordColor = when {
+            bigPicture -> BigPictureInactiveWordColor
+            isClay -> clayFaintTextColor(appColors)
+            else -> InactiveLyricsColor
+        }
+        val showGlow = !reduced && !isClay
         val activeWordGroup = if (wordState != null && wordState.first in wordGroups.indices) {
             wordGroups[wordState.first]
         } else -1
@@ -1150,7 +1343,7 @@ private fun LyricVerse(
             val envelope = minOf(gp / 0.22f, (1f - gp) / 0.22f, 1f).coerceIn(0f, 1f)
             if (envelope > 0.01f) BaselineShift(0.055f * envelope) else null
         } else null
-        val text = remember(line, wordState, animateWords, layoutSnapshot, bigPicture, showGlow, activeWordGroup, activeShift) {
+        val text = remember(line, wordState, animateWords, layoutSnapshot, bigPicture, showGlow, activeWordGroup, activeShift, activeWordText, inactiveWordColor) {
             buildAnnotatedString {
                 val currentIndex = wordState?.first ?: -1
                 val progress = wordState?.second ?: 0f
@@ -1166,13 +1359,13 @@ private fun LyricVerse(
                     val wordSungShadow = if (inActiveGroup) activeSungShadow else sungShadow
                     when {
                         index < currentIndex -> withStyle(
-                            SpanStyle(color = PlayerText, shadow = wordSungShadow, baselineShift = wordShift)
+                            SpanStyle(color = activeWordText, shadow = wordSungShadow, baselineShift = wordShift)
                         ) { append(word.text) }
                         index > currentIndex -> withStyle(
                             SpanStyle(color = inactiveWordColor, baselineShift = wordShift)
                         ) { append(word.text) }
                         !animateWords || progress >= 0.999f -> withStyle(
-                            SpanStyle(color = PlayerText, shadow = activeSungShadow ?: sungShadow, baselineShift = wordShift)
+                            SpanStyle(color = activeWordText, shadow = activeSungShadow ?: sungShadow, baselineShift = wordShift)
                         ) { append(word.text) }
                         progress <= 0.001f -> withStyle(
                             SpanStyle(color = inactiveWordColor, baselineShift = wordShift)
@@ -1196,7 +1389,7 @@ private fun LyricVerse(
                                     val dimStop = (center + 0.12f).coerceIn(0f, 1f)
                                     Brush.horizontalGradient(
                                         colorStops = arrayOf(
-                                            litStop to PlayerText,
+                                            litStop to activeWordText,
                                             crestStop to Color.White.copy(alpha = if (bigPicture) 0.96f else 0.92f),
                                             midStop to Color.White.copy(alpha = if (bigPicture) 0.58f else 0.44f),
                                             dimStop to inactiveWordColor
@@ -1218,7 +1411,7 @@ private fun LyricVerse(
                                 SpanStyle(brush = sweepBrush, shadow = singingShadow, baselineShift = wordShift)
                             } else {
                                 SpanStyle(
-                                    color = androidx.compose.ui.graphics.lerp(inactiveWordColor, PlayerText, progress),
+                                    color = androidx.compose.ui.graphics.lerp(inactiveWordColor, activeWordText, progress),
                                     shadow = singingShadow,
                                     baselineShift = wordShift
                                 )
@@ -1242,8 +1435,14 @@ private fun LyricVerse(
         )
     } else {
         val displayText = if (bigPicture) line.text.ifBlank { "···" } else line.text
-        val color = if (bigPicture || active) PlayerText else InactiveLyricsColor
-        val lineStyle = if (!reduced && active && line.text.isNotBlank()) {
+        val color = when {
+            bigPicture -> PlayerText
+            isClay && active -> appColors.text
+            isClay -> clayFaintTextColor(appColors)
+            active -> PlayerText
+            else -> InactiveLyricsColor
+        }
+        val lineStyle = if (!reduced && !isClay && active && line.text.isNotBlank()) {
             style.copy(
                 shadow = Shadow(
                     Color.White.copy(alpha = if (bigPicture) 0.28f else 0.22f),
@@ -1316,8 +1515,9 @@ private fun PlayerQueue(
 
 @Composable
 private fun QueueHeading(text: String) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     Text(text, Modifier.padding(top = 12.dp, bottom = 4.dp),
-        color = PlayerSecondaryText, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+        color = if (isClay) OpenfyTheme.colors.textMuted else PlayerSecondaryText, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -1330,31 +1530,45 @@ private fun QueueRow(
     playing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val colors = OpenfyTheme.colors
     var menu by remember { mutableStateOf(false) }
     val motionUi = LocalMotionUiConfig.current
     val at = displayed.indexOf(row)
     val previous = displayed.getOrNull(at - 1)
     val next = displayed.getOrNull(at + 1)
     val status = if (active) Modifier.semantics { stateDescription = "Sonando" } else Modifier
+    val rowShape = RoundedCornerShape(Radii.row)
+    // Queue song rows stay flat (no per-row shadows or clay relief) with the 3 dp active accent bar.
+    val flatActiveMod = if (isClay) {
+        Modifier
+            .clip(rowShape)
+            .background(if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+            .activeTrackAccentBar(colors.accent, active)
+            .openfyFocusRing(rowShape, offset = (-2).dp)
+            .padding(start = 8.dp)
+    } else Modifier
+    val accentColor = playerAccent()
     Row(
-        modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row).then(status).clickable { vm.jump(row.index) },
+        modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row).then(status)
+            .then(flatActiveMod).clickable { vm.jump(row.index) },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = PlayerSurface)
+        Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = if (isClay) colors.raised else PlayerSurface)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (active) {
-                    if (motionUi.active) MotionEqualizer(playing, PlayerAccent, Modifier.padding(end = 6.dp).size(10.dp))
-                    else Box(Modifier.padding(end = 6.dp).size(6.dp).background(PlayerAccent, CircleShape))
+                    if (motionUi.active) MotionEqualizer(playing, accentColor, Modifier.padding(end = 6.dp).size(10.dp))
+                    else Box(Modifier.padding(end = 6.dp).size(6.dp).background(accentColor, CircleShape))
                 }
-                Text(song?.title ?: "Canción", color = PlayerText, fontSize = 14.sp,
+                Text(song?.title ?: "Canción", color = if (isClay && active) colors.accent else if (isClay) colors.text else PlayerText, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(song?.artist.orEmpty(), color = PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song?.artist.orEmpty(), color = if (isClay) colors.textMuted else PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box {
-            ActionIcon(Icons.Default.MoreVert, "Opciones de la pista", tint = PlayerText) { menu = true }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            ActionIcon(Icons.Default.MoreVert, "Opciones de la pista", tint = if (isClay) colors.text else PlayerText) { menu = true }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = if (isClay) colors.glassSolid else MenuDefaults.containerColor) {
                 DropdownMenuItem(text = { Text("Subir") }, enabled = previous != null, onClick = {
                     menu = false
                     previous?.let { vm.moveQueue(row.index, it.index) }

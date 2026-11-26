@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -194,9 +195,14 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (OpenfyTheme.style == OpenfyThemeStyle.Clay) 8.dp else 0.dp)
                 ) {
-                    ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", action = onClose)
+                    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                        TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, "Volver", onClick = onClose)
+                    } else {
+                        ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", action = onClose)
+                    }
                     Text("Importar desde Spotify", style = MaterialTheme.typography.headlineMedium)
                 }
                 LazyColumn(
@@ -269,15 +275,25 @@ private fun ImportInstructions(enabled: Boolean, onPrivacy: () -> Unit, onPick: 
 @Composable
 private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: () -> Unit) {
     val colors = OpenfyTheme.colors
-    val shape = RoundedCornerShape(Radii.card)
-    val cardMod = if (isLilacGlass(colors)) Modifier.openfyGlass(shape, colors, GlassLevel.Surface) else Modifier
-    Surface(modifier = cardMod, color = if (isLilacGlass(colors)) colors.surface else colors.raised, shape = shape) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val shape = RoundedCornerShape(if (isClay) ClaySurfaceRadius else Radii.card)
+    val cardMod = when {
+        isClay -> Modifier.clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
+        isLilacGlass(colors) -> Modifier.openfyGlass(shape, colors, GlassLevel.Surface)
+        else -> Modifier
+    }
+    Surface(modifier = cardMod, color = when {
+        isClay -> Color.Transparent
+        isLilacGlass(colors) -> colors.surface
+        else -> colors.raised
+    }, shape = shape) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(library.summary(), style = MaterialTheme.typography.titleSmall)
             if (library.tracks.isEmpty() && library.playlists.isEmpty()) {
                 Text("El archivo no contiene canciones ni playlists para importar.", color = colors.textMuted)
             } else {
-                Button(onClick = onImport, enabled = enabled) { Text("Importar") }
+                if (isClay) ClayPrimaryButton(onClick = onImport, enabled = enabled) { Text("Importar") }
+                else Button(onClick = onImport, enabled = enabled) { Text("Importar") }
             }
         }
     }
@@ -309,9 +325,12 @@ private class ImportGroups(results: Map<Int, SpotifyTrackResult>) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportResultTabs(groups: ImportGroups, selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Importadas", "Por revisar", "No encontradas").forEachIndexed { index, label ->
-            FilterChip(selected == index, onClick = { onSelect(index) }, label = { Text("$label · ${groups.sections[index].size}") })
+            val text = "$label · ${groups.sections[index].size}"
+            if (isClay) PillChip(text, selected == index) { onSelect(index) }
+            else FilterChip(selected == index, onClick = { onSelect(index) }, label = { Text(text) })
         }
     }
 }
@@ -325,9 +344,18 @@ private fun ImportResultRow(
     onSearch: () -> Unit
 ) {
     val colors = OpenfyTheme.colors
-    val shape = RoundedCornerShape(Radii.row)
-    val cardMod = if (isLilacGlass(colors)) Modifier.openfyGlass(shape, colors, GlassLevel.Surface) else Modifier
-    Surface(modifier = cardMod, color = if (isLilacGlass(colors)) colors.surface else colors.raised, shape = shape) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val shape = RoundedCornerShape(if (isClay) ClaySurfaceRadius else Radii.row)
+    val cardMod = when {
+        isClay -> Modifier.clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
+        isLilacGlass(colors) -> Modifier.openfyGlass(shape, colors, GlassLevel.Surface)
+        else -> Modifier
+    }
+    Surface(modifier = cardMod, color = when {
+        isClay -> Color.Transparent
+        isLilacGlass(colors) -> colors.surface
+        else -> colors.raised
+    }, shape = shape) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(listOf(track.title, track.artists.joinToString(", ")).filter(String::isNotBlank).joinToString(" – "),
                 style = MaterialTheme.typography.titleSmall)

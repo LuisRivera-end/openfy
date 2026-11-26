@@ -159,16 +159,32 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
 @Composable
 private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
     val colors=OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val clay = OpenfyTheme.clay
     val lilac=isLilacGlass(colors)
-    val shape=if(kind=="artist") CircleShape else RoundedCornerShape(Radii.card)
+    val shape=if(kind=="artist") CircleShape else RoundedCornerShape(if (isClay) ClayInnerArtRadius else Radii.card)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap=if(lilac) 12.dp else 16.dp
+        val gap=if(lilac || isClay) 12.dp else 16.dp
         val size=((maxWidth-gap)/2).coerceAtLeast(1.dp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)) {
             cards.forEach { card ->
                 val id=card.getValue("id").jsonPrimitive.content
                 val name=(card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
-                if (lilac) {
+                if (isClay) {
+                    val cardShape = RoundedCornerShape(ClaySurfaceRadius)
+                    Column(
+                        Modifier.weight(1f).padding(bottom=12.dp)
+                            .openfyFocusRing(cardShape)
+                            .clay(cardShape, colors, clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
+                            .clayPressFeedback(clay, cardShape)
+                            .clickable { open(kind,id,name) }.padding(8.dp),
+                        verticalArrangement=Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=clay.fill)
+                        Text(name,color=colors.text,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                    }
+                } else if (lilac) {
                     val cardShape = RoundedCornerShape(Radii.feature)
                     Column(
                         Modifier.weight(1f).padding(bottom=12.dp).openfyFocusRing(cardShape)
@@ -213,15 +229,24 @@ private fun FeaturedCard(
     }
     val colors = remember(theme) { ArtistPageColors(theme) }
     val appColors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val clay = OpenfyTheme.clay
     val reduced = LocalReducedMotion.current
     val tintSpec = if (reduced) snap<Color>() else tween<Color>(280)
     val animatedBase = animateColorAsState(colors.base, tintSpec, label = "featuredBase")
     val animatedDeep = animateColorAsState(colors.deep, tintSpec, label = "featuredDeep")
-    val shape = RoundedCornerShape(Radii.feature)
-    val shadowMod = if (isLilacGlass(appColors) && isLightGlass(appColors)) {
-        val shadowTint = glassShadowColor(appColors)
-        Modifier.shadow(6.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
-    } else Modifier
+    val shape = RoundedCornerShape(if (isClay) ClayLargeRadius else Radii.feature)
+    val shadowMod = when {
+        isClay -> {
+            val drop = clayShadowColor(LilacClayDark, LilacClayClayDark, tinted = true)
+            Modifier.shadow(10.dp, shape, ambientColor = drop, spotColor = drop)
+        }
+        isLilacGlass(appColors) && isLightGlass(appColors) -> {
+            val shadowTint = glassShadowColor(appColors)
+            Modifier.shadow(6.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
+        }
+        else -> Modifier
+    }
 
     Box(
         Modifier
@@ -230,6 +255,8 @@ private fun FeaturedCard(
             .then(shadowMod)
             .clip(shape)
             .drawBehind { drawRect(Brush.verticalGradient(listOf(animatedBase.value, animatedDeep.value))) }
+            .then(if (isClay) Modifier.clayHighlightOverlay(shape, LilacClayClayDark, borderColor = clayBorderColor(LilacClayDark)) else Modifier)
+            .then(if (isClay) Modifier.clayPressFeedback(clay, shape) else Modifier)
             .clickable(onClickLabel = "Abrir ${featured.title}", role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${featured.subtitle}: ${featured.title}"
@@ -237,7 +264,7 @@ private fun FeaturedCard(
             .padding(20.dp)
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            val imageShape = if (featured.isArtist) CircleShape else RoundedCornerShape(Radii.card)
+            val imageShape = if (featured.isArtist) CircleShape else RoundedCornerShape(if (isClay) ClayInnerArtRadius else Radii.card)
             Cover(featured.artwork, Modifier.size(120.dp).clip(imageShape), 120.dp, background = colors.surface)
 
             Row(
@@ -248,7 +275,7 @@ private fun FeaturedCard(
                 Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         featured.title,
-                        color = Color.White,
+                        color = if (isClay) TintedPageText else Color.White,
                         style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -260,17 +287,20 @@ private fun FeaturedCard(
                     )
                 }
 
+                val playBg = if (isClay) LilacClayDark.accent else Color.White
+                val playInk = if (isClay) LilacClayDark.onAccent else colors.deep
                 IconButton(
                     onClick = onPlay,
                     modifier = Modifier
                         .size(56.dp)
-                        .background(Color.White, CircleShape)
+                        .then(if (isClay) Modifier.openfyFocusRing(CircleShape).shadow(8.dp, CircleShape, ambientColor = LilacClayDark.scrim, spotColor = LilacClayDark.scrim) else Modifier)
+                        .background(playBg, CircleShape)
                         .semantics { contentDescription = "Reproducir ${featured.title}" }
                 ) {
                     Icon(
                         Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = colors.deep,
+                        tint = playInk,
                         modifier = Modifier.size(32.dp)
                     )
                 }

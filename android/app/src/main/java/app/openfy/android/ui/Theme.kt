@@ -192,7 +192,7 @@ private val classicColorScheme=darkColorScheme(primary=ClassicColors.accent,onPr
 
 internal val classicTheme = ResolvedTheme(ClassicColors, classicColorScheme, dark = true, material = false)
 
-private fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme = when {
+internal fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme = when {
     colors == ClassicColors && dark -> classicColorScheme
     dark -> darkColorScheme(
         primary = colors.accent, onPrimary = colors.onAccent,

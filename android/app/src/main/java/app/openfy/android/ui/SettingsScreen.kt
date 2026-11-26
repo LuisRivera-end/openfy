@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +38,7 @@ internal val Effects=booleanPreferencesKey("effects")
 internal val Motion=booleanPreferencesKey("motionArt")
 internal val MotionUi=booleanPreferencesKey("motionUi")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
     effects: Boolean,motion: Boolean,motionUi: Boolean = true,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
     logo: String = LogoAuto,font: String = FontOpenfy,language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?,backEnabled: Boolean = true) {
@@ -49,6 +52,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     val typography=MaterialTheme.typography
     val colors=OpenfyTheme.colors
     val material=OpenfyTheme.material
+    val clay=OpenfyTheme.style == OpenfyThemeStyle.Clay
     val lilac=isLilacGlass(colors)
     val translucent=isGlassTranslucent()
     val reduced=LocalReducedMotion.current
@@ -89,8 +93,9 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
             color=colors.bg
         ) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac) 8.dp else 0.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac || clay) 8.dp else 0.dp)) {
                     if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),dismiss)
+                    else if (clay) TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),onClick=dismiss)
                     else if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,strings.t("common.back"),colors,translucent,dismiss)
                     else ActionIcon(Icons.Default.ArrowBack,strings.t("common.back"),action=dismiss)
                     Text(strings.t("settings.title"),style=typography.headlineMedium)
@@ -102,8 +107,10 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                     update.progress?.let { LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth()); Text("$it %",color=colors.textMuted,style=typography.bodySmall) }
                     SettingsSecondaryButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text(strings.t("settings.updates.check")) }
                     if(update.release!=null) {
-                        if(update.ready) Button(onClick={ vm.run { vm.app.updates.install(context) } },enabled=!update.busy) { Text(strings.t("settings.updates.installUpdate")) }
-                        else Button(onClick={ vm.run { vm.app.updates.download() } },enabled=!update.busy) { Text(strings.t("settings.updates.downloadApk")) }
+                        val actionLabel = strings.t(if(update.ready) "settings.updates.installUpdate" else "settings.updates.downloadApk")
+                        val actionClick: () -> Unit = { vm.run { if(update.ready) vm.app.updates.install(context) else vm.app.updates.download() } }
+                        if (clay) ClayPrimaryButton(onClick=actionClick,enabled=!update.busy) { Text(actionLabel) }
+                        else Button(onClick=actionClick,enabled=!update.busy) { Text(actionLabel) }
                         Text(strings.t("settings.updates.androidConfirmHint"),color=colors.textMuted,style=typography.bodySmall)
                     }
                 }
@@ -142,14 +149,24 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         LocaleEsMx to strings.t("locale.esMX"),
                         LocaleEnUs to strings.t("locale.enUS")
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        localeChoices.forEach { (code, label) ->
-                            FilterChip(
-                                selected = language == code,
-                                onClick = { vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } } },
-                                label = { Text(label, maxLines = 1) },
-                                modifier = Modifier.weight(1f)
-                            )
+                    if (clay) {
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            localeChoices.forEach { (code, label) ->
+                                PillChip(label, language == code) {
+                                    vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            localeChoices.forEach { (code, label) ->
+                                FilterChip(
+                                    selected = language == code,
+                                    onClick = { vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } } },
+                                    label = { Text(label, maxLines = 1) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -184,12 +201,20 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                     Text(status,color=colors.accent,style=typography.bodyMedium)
                     if(linked) {
                         Text(origin,color=colors.textMuted,style=typography.bodyMedium)
-                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } },enabled=!busy) { Text(strings.t("common.refresh")) }
-                        TextButton(onClick={ vm.app.sync.unlink() }) { Text(strings.t("android.settings.syncUnlink")) }
+                        val refreshClick: () -> Unit = { vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } }
+                        if (clay) ClayPrimaryButton(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
+                        else Button(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
+                        TextButton(onClick={ vm.app.sync.unlink() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(strings.t("android.settings.syncUnlink")) }
                     } else {
-                        OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncAddress")) },singleLine=true)
-                        OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncCode")) },singleLine=true)
-                        Button(onClick={ vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } },enabled=!busy && address.isNotBlank() && code.isNotBlank()) { Text(if(busy) strings.t("common.loading") else strings.t("android.settings.syncConnect")) }
+                        val fieldShape = if (clay) RoundedCornerShape(18.dp) else OutlinedTextFieldDefaults.shape
+                        val fieldColors = if (clay) clayTextFieldColors(colors) else OutlinedTextFieldDefaults.colors()
+                        OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncAddress")) },singleLine=true,shape=fieldShape,colors=fieldColors)
+                        OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncCode")) },singleLine=true,shape=fieldShape,colors=fieldColors)
+                        val pairClick: () -> Unit = { vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } }
+                        val pairEnabled = !busy && address.isNotBlank() && code.isNotBlank()
+                        val pairLabel = if(busy) strings.t("common.loading") else strings.t("android.settings.syncConnect")
+                        if (clay) ClayPrimaryButton(onClick=pairClick,enabled=pairEnabled) { Text(pairLabel) }
+                        else Button(onClick=pairClick,enabled=pairEnabled) { Text(pairLabel) }
                     }
                 }
                 notice?.let { Text(it,color=colors.textMuted,style=typography.bodyMedium) }
@@ -213,7 +238,14 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     }
     if(licenses) AlertDialog(
         onDismissRequest={ licenses=false },
-        containerColor=if(lilac) colors.glassSolid else AlertDialogDefaults.containerColor,
+        shape = if (clay) clayDialogShape() else AlertDialogDefaults.shape,
+        containerColor=when {
+            clay -> colors.surface
+            lilac -> colors.glassSolid
+            else -> AlertDialogDefaults.containerColor
+        },
+        titleContentColor = if (clay) colors.text else AlertDialogDefaults.titleContentColor,
+        textContentColor = if (clay) colors.textMuted else AlertDialogDefaults.textContentColor,
         title={ Text(strings.t("android.settings.licensesTitle")) },
         text={
             val text=remember { vm.app.assets.open("provider/NOTICE.txt").bufferedReader().use { it.readText() } }
@@ -230,6 +262,17 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
         }
         return
     }
+    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+        val shape = RoundedCornerShape(ClaySurfaceRadius)
+        Column(
+            Modifier.fillMaxWidth()
+                .clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
+        return
+    }
     if (!isLilacGlass(colors)) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
         return
@@ -244,6 +287,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
 
 @Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
     if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange, subtitle)
+    else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) ClaySwitchRow(title, checked, onCheckedChange, subtitle)
     else Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Text(title, style=MaterialTheme.typography.bodyMedium)

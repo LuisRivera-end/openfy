@@ -83,14 +83,16 @@ internal fun MiniPlayer(
     glassColor: Color? = null,
     cornerFraction: (() -> Float)? = null,
     glassColorProvider: (() -> Color)? = null,
+    tintedClay: Boolean = false,
     sharedTransition: PlayerSharedTransition? = null,
     expand: () -> Unit
 ) {
     val colors = OpenfyTheme.colors
     val motion = LocalMotionUiConfig.current
     val lilacGlass = glassColor == null && glassColorProvider == null && isLilacGlass(colors)
+    val clay = glassColor == null && glassColorProvider == null && OpenfyTheme.style == OpenfyThemeStyle.Clay
     val material = glassColor == null && glassColorProvider == null && OpenfyTheme.material
-    val artTint = !lilacGlass && !material
+    val artTint = !lilacGlass && !material && !clay
     val translucent = isGlassTranslucent()
     val context = LocalContext.current
     val reduced = LocalReducedMotion.current
@@ -100,8 +102,13 @@ internal fun MiniPlayer(
     val surfaceState = animateColorAsState(Color(CoverPalette.surface(dominant)),
         if (reduced) snap() else tween(300), label = "miniplayer cover tint")
     val size = 44.dp
-    val activeShape = remember(shape, cornerFraction) {
-        if (cornerFraction != null) InterpolatedRoundedShape(16.dp, 31.dp, cornerFraction) else shape
+    val activeShape = remember(shape, cornerFraction, clay) {
+        val baseRadius = if (clay) ClaySurfaceRadius else 16.dp
+        when {
+            cornerFraction != null -> InterpolatedRoundedShape(baseRadius, 31.dp, cornerFraction)
+            clay -> RoundedCornerShape(ClaySurfaceRadius)
+            else -> shape
+        }
     }
     val swipeOffset = remember { Animatable(0f) }
     val swipeShiftModifier = Modifier.graphicsLayer {
@@ -139,6 +146,22 @@ internal fun MiniPlayer(
             .then(swipeShiftModifier)
             .openfyFocusRing(activeShape)
             .openfyGlass(activeShape, colors, GlassLevel.MiniPlayer, translucent)
+    } else if (clay) {
+        modifier
+            .then(sharedBoundsModifier)
+            .then(swipeShiftModifier)
+            .openfyFocusRing(activeShape)
+            .clay(
+                shape = activeShape,
+                colors = colors,
+                clay = OpenfyTheme.clay,
+                backgroundColor = clayPlayerSurfaceColor(colors),
+                borderColor = if (tintedClay) clayBorderColor(colors) else colors.line,
+                borderWidth = 1.dp,
+                elevation = 10.dp,
+                tinted = tintedClay
+            )
+            .clayPressFeedback(OpenfyTheme.clay, activeShape, scaleTarget = 0.99f)
     } else if (material) {
         Modifier.fillMaxSize().openfyFocusRing(activeShape, offset = (-2).dp) // inside the Card clip
     } else {
@@ -150,10 +173,11 @@ internal fun MiniPlayer(
             // Glass edge, matching the web and Windows pill: a hairline over the cover or page tint.
             .border(0.5.dp, Color.White.copy(alpha = 0.16f), activeShape)
     }
-    val titleColor = if (lilacGlass || material) colors.text else Color.White
-    val artistColor = if (lilacGlass || material) colors.textMuted else Color.White.copy(alpha = 0.7f)
+    val titleColor = if (lilacGlass || material || clay) colors.text else Color.White
+    val artistColor = if (lilacGlass || material || clay) colors.textMuted else Color.White.copy(alpha = 0.7f)
     val coverBg = when {
         lilacGlass -> lilacTileColor(colors)
+        clay -> OpenfyTheme.clay.fill
         material -> colors.surface
         else -> PlayerSurface
     }
@@ -197,7 +221,7 @@ internal fun MiniPlayer(
                     Box(Modifier.matchParentSize().background(glassFillColor(colors, true)))
                     Box(Modifier.matchParentSize().background(glassSpecularSheen(lightGlass)))
                 }
-            } else if (!material) {
+            } else if (!material && !clay) {
                 Box(Modifier.matchParentSize().drawBehind {
                     drawRect(glassColorProvider?.invoke() ?: glassColor ?: surfaceState.value)
                 })
@@ -205,7 +229,7 @@ internal fun MiniPlayer(
             Row(Modifier.fillMaxWidth().then(startPadModifier).padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Cover(
                     song.artwork,
-                    Modifier.size(size).then(sharedCoverModifier).clip(RoundedCornerShape(if (lilacGlass) 10.dp else Radii.tile)),
+                    Modifier.size(size).then(sharedCoverModifier).clip(RoundedCornerShape(if (clay) ClayInnerArtRadius else if (lilacGlass) 10.dp else Radii.tile)),
                     size,
                     background = coverBg
                 )
@@ -243,6 +267,36 @@ internal fun MiniPlayer(
                         Icons.Default.SkipNext, "Siguiente", tint = colors.text,
                         modifier = Modifier.motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp), action = next
                     )
+                } else if (clay) {
+                    val clayTokens = OpenfyTheme.clay
+                    IconButton(
+                        onClick = toggle,
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = playPauseLabel }
+                            .openfyFocusRing(CircleShape, offset = (-1).dp)
+                    ) {
+                        Box(
+                            Modifier.size(36.dp)
+                                .clay(
+                                    shape = CircleShape,
+                                    colors = colors,
+                                    clay = clayTokens,
+                                    backgroundColor = colors.accent,
+                                    borderColor = Color.Transparent,
+                                    elevation = 4.dp,
+                                    tinted = tintedClay
+                                )
+                                .clayPressFeedback(clayTokens, CircleShape, scaleTarget = 0.94f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MotionPlayPauseIcon(state.playing, colors.onAccent, Modifier.size(20.dp))
+                        }
+                    }
+                    ActionIcon(
+                        Icons.Default.SkipNext, "Siguiente", tint = colors.text,
+                        modifier = Modifier.clayPressFeedback(clayTokens, CircleShape, scaleTarget = 0.94f),
+                        action = next
+                    )
                 } else {
                     IconButton(
                         onClick = toggle,
@@ -258,10 +312,11 @@ internal fun MiniPlayer(
             }
             val progressTrack = when {
                 material -> MaterialTheme.colorScheme.surfaceContainerHighest
+                clay -> clayBorderColor(colors)
                 lilacGlass -> colors.overlay.copy(alpha = 0.14f)
                 else -> Color.White.copy(alpha = 0.2f)
             }
-            val progressFill = if (lilacGlass || material) colors.accent else Color.White
+            val progressFill = if (lilacGlass || material || clay) colors.accent else Color.White
             MiniProgress(
                 state.duration,
                 progressTrack,
