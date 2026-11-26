@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Clock, Monitor, Moon, Sun } from '@lucide/vue'
 import type { ResolvedMode, ThemeId, ThemeMode } from '../../shared/types/theme'
-import { THEMES, resolveMode, themeTokens } from '../../shared/utils/themes'
+import { THEMES, resolveMode, themeById, themeTokens } from '../../shared/utils/themes'
 import { vSpecular } from '../composables/useMotionUi'
 
 const { t } = useI18n()
@@ -11,19 +11,30 @@ const modes = computed<{ value: ThemeMode; label: string; icon: typeof Sun }[]>(
   { value: 'dark', label: t('settings.personalization.modes.dark'), icon: Moon },
   { value: 'system', label: t('settings.personalization.modes.system'), icon: Monitor },
 ])
-/** Two future themes shown as disabled cards. */
-const placeholders = [0, 1]
+/** One future theme shown as a disabled card. */
+const placeholders = [0]
 const modeLocked = computed(() => (THEMES.find(theme => theme.id === appearance.theme)?.modes.length ?? 2) < 2)
 /** A single-mode theme shows the mode it really uses (Clásico: Oscuro), not the stored preference. */
 const checkedMode = computed<ThemeMode>(() => modeLocked.value ? 'dark' : appearance.themeMode)
 
 /** Each card previews its own theme, in the mode that theme would use now, whatever the active theme is. */
-function previewStyle(id: ThemeId) {
+function previewStyle(id: ThemeId): Record<string, string> {
+  const theme = themeById(id)
   const mode: ResolvedMode = resolveMode(id, appearance.themeMode, appearance.systemDark)
   const tokens = themeTokens(id, mode, 'web')
+  const clay = theme.clay?.[mode]
   return {
-    '--pv-bg': tokens.bg, '--pv-sidebar': tokens.sidebarGlass, '--pv-tile': tokens.tile, '--pv-player': tokens.playerGlass,
-    '--pv-accent': tokens.accent, '--pv-muted': tokens.textMuted,
+    '--pv-bg': tokens.bg,
+    '--pv-sidebar': tokens.sidebarGlass,
+    '--pv-tile': tokens.tile,
+    '--pv-player': tokens.playerGlass,
+    '--pv-accent': tokens.accent,
+    '--pv-muted': tokens.textMuted,
+    ...(clay ? {
+      '--pv-clay-drop': clay.drop,
+      '--pv-clay-highlight': clay.highlight,
+      '--pv-clay-border': tokens.line,
+    } : {}),
   }
 }
 
@@ -52,7 +63,7 @@ function onModeKey(event: KeyboardEvent, index: number) {
   <div class="theme-picker">
     <div class="theme-grid">
       <button v-for="theme in THEMES" :key="theme.id" v-specular type="button" class="theme-card" :aria-pressed="appearance.theme === theme.id" @click="appearance.theme = theme.id">
-        <span class="theme-preview" :style="previewStyle(theme.id)" aria-hidden="true">
+        <span class="theme-preview" :class="{ 'is-clay': theme.surface === 'clay' }" :style="previewStyle(theme.id)" aria-hidden="true">
           <span class="theme-preview-rail"><i class="pv-dot"></i><i></i><i></i><i></i></span>
           <span class="theme-preview-main">
             <span class="theme-preview-tiles"><i></i><i></i><i></i></span>
@@ -87,3 +98,33 @@ function onModeKey(event: KeyboardEvent, index: number) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.theme-card.is-soon {
+  opacity: 1;
+}
+
+.theme-preview.is-clay {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px var(--pv-clay-border);
+}
+
+.theme-preview.is-clay .theme-preview-rail {
+  border-right: 1px solid var(--pv-clay-border);
+}
+
+.theme-preview.is-clay .theme-preview-rail i {
+  border-radius: 999px;
+}
+
+.theme-preview.is-clay .theme-preview-tiles i {
+  border-radius: 6px;
+  box-shadow: 0 2px 4px var(--pv-clay-drop), inset 0 1px 0 var(--pv-clay-highlight);
+}
+
+.theme-preview.is-clay .theme-preview-player {
+  border-radius: 999px;
+  box-shadow: 0 2px 5px var(--pv-clay-drop), inset 0 1px 0 var(--pv-clay-highlight);
+}
+</style>

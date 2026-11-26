@@ -9,6 +9,9 @@ function paints(info: TestInfo) {
     classicLight: 'rgb(245, 245, 247)',
     dark: 'rgb(17, 14, 24)',
     light: 'rgb(245, 242, 250)',
+    // F2 placeholder keeps lilac-clay.css empty so phone widths use main.css --surface; F3 overrides body to --bg.
+    clayDark: info.project.name === 'mobile-webkit' ? 'rgb(36, 30, 51)' : 'rgb(26, 21, 38)',
+    clayLight: info.project.name === 'mobile-webkit' ? 'rgb(247, 243, 252)' : 'rgb(239, 234, 247)',
   }
 }
 
@@ -20,6 +23,7 @@ const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(docu
 // The boot script creates these metas before the static ones; browsers read the first of each name.
 const meta = async (page: Page, name: string) => (await page.locator(`meta[name="${name}"]`).first().getAttribute('content'))?.toLowerCase()
 const lila = (page: Page) => page.getByRole('button', { name: /^Lila Glass/ })
+const clay = (page: Page) => page.getByRole('button', { name: /^Lila Clay/ })
 const classic = (page: Page) => page.getByRole('button', { name: /^Clásico/ })
 const mode = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Modo' }).getByRole('radio', { name })
 
@@ -139,8 +143,78 @@ test('Clásico supports Claro, Oscuro and Sistema with the same mode logic as Li
   await expect.poll(() => bodyBackground(page)).toBe(c.classicDark)
 
   const soon = page.getByRole('group', { name: 'Tema en preparación' })
-  await expect(soon).toHaveCount(2)
-  for (const card of await soon.all()) await expect(card).toHaveAttribute('aria-disabled', 'true')
+  await expect(soon).toHaveCount(1)
+  for (const card of await soon.all()) {
+    await expect(card).toHaveAttribute('aria-disabled', 'true')
+    await expect(card).toHaveCSS('opacity', '1')
+  }
+})
+
+test('Lila Clay paints the page in each mode, omits data-surface, and keeps browser colours in step', async ({ page }, info) => {
+  const c = paints(info)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await openSettings(page)
+  const clayButton = clay(page)
+  await expect(clayButton).toContainText('Arcilla opaca con relieve táctil')
+  const previewBackdrop = await clayButton.locator('.theme-preview').evaluate(el => {
+    const s = getComputedStyle(el)
+    return s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none'
+  })
+  expect(previewBackdrop).toBe('none')
+
+  await clayButton.click()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(html).not.toHaveAttribute('data-surface')
+
+  await mode(page, 'Oscuro').click()
+  await expect(html).toHaveAttribute('data-mode', 'dark')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect.poll(() => bodyBackground(page)).toBe(c.clayDark)
+  expect(await meta(page, 'theme-color')).toBe('#1a1526')
+  expect(await meta(page, 'color-scheme')).toBe('dark')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('black-translucent')
+
+  await mode(page, 'Claro').click()
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect.poll(() => bodyBackground(page)).toBe(c.clayLight)
+  expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
+  await expect(clayButton).toHaveAttribute('aria-pressed', 'true')
+
+  // Switching back to a liquid theme restores data-surface="liquid".
+  await lila(page).click()
+  await expect(html).toHaveAttribute('data-surface', 'liquid')
+  await clayButton.click()
+  await expect(html).not.toHaveAttribute('data-surface')
+})
+
+test('the boot script alone restores Lila Clay without data-surface in dark and light modes', async ({ page }) => {
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'lilac-clay'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
+  })
+  await page.route('**/_nuxt/**', route => route.abort())
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(html).toHaveAttribute('data-mode', 'dark')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect(html).toHaveAttribute('data-motion-ui', 'on')
+  expect(await meta(page, 'theme-color')).toBe('#1a1526')
+  expect(await meta(page, 'color-scheme')).toBe('dark')
+
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'lilac-clay'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+  })
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  await expect(html).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect(html).toHaveAttribute('data-motion-ui', 'on')
+  expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'color-scheme')).toBe('light')
 })
 
 test('the boot script restores Clásico Claro and Clásico Sistema before the app scripts run', async ({ page }) => {
