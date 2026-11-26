@@ -19,6 +19,13 @@ function css() {
     if (theme.id === 'classic' && mode === 'dark') continue
     const values = tokens(theme, mode, 'web')
     const lines = Object.entries(values).map(([k, v]) => `  --${kebab(k)}: ${v.toLowerCase()};`)
+    const clay = theme.clay?.[mode]
+    if (clay) {
+      for (const [k, v] of Object.entries(clay)) {
+        const formatted = typeof v === 'number' ? `${v}px` : String(v).toLowerCase()
+        lines.push(`  --clay-${kebab(k)}: ${formatted};`)
+      }
+    }
     blocks.push(`:root[data-theme="${theme.id}"][data-mode="${mode}"] {\n  color-scheme: ${mode};\n${lines.join('\n')}\n}`)
   }
   return `/* ${header} */\n${blocks.join('\n')}\n`
@@ -37,15 +44,37 @@ function material(seed, dark) {
   return M3_ROLES.map(role => { const hex = (MaterialDynamicColors[role].getArgb(scheme) >>> 0).toString(16).padStart(8, '0'); return `${role} = Color(0x${hex})` })
 }
 function kotlin() {
-  const out = [`// ${header}`, 'package app.openfy.android.ui', '', 'import androidx.compose.material3.darkColorScheme', 'import androidx.compose.material3.lightColorScheme', 'import androidx.compose.ui.graphics.Color', '']
+  const hasClay = themes.some(theme => theme.clay && Object.keys(theme.clay).length > 0)
+  const imports = [
+    'import androidx.compose.material3.darkColorScheme',
+    'import androidx.compose.material3.lightColorScheme',
+    ...(hasClay ? ['import androidx.compose.runtime.Immutable'] : []),
+    'import androidx.compose.ui.graphics.Color',
+    ...(hasClay ? ['import androidx.compose.ui.unit.Dp', 'import androidx.compose.ui.unit.dp'] : []),
+  ]
+  const out = [`// ${header}`, 'package app.openfy.android.ui', '', ...imports, '']
+  if (hasClay) {
+    out.push('@Immutable internal data class OpenfyClayTokens(val drop: Color, val highlight: Color, val radius: Dp, val pressed: Color, val fill: Color)')
+  }
   for (const theme of themes) {
     for (const mode of theme.modes) {
       if (theme.id === 'classic' && mode === 'dark') continue
       const values = tokens(theme, mode, 'android')
       out.push(`internal val ${pascal(theme.id)}${pascal(mode)} = OpenfyColors(${ANDROID_FIELDS.map(f => `${f} = ${kotlinColor(values[f])}`).join(', ')})`)
+      const clay = theme.clay?.[mode]
+      if (clay) {
+        out.push(`internal val ${pascal(theme.id)}Clay${pascal(mode)} = OpenfyClayTokens(drop = ${kotlinColor(clay.drop)}, highlight = ${kotlinColor(clay.highlight)}, radius = ${clay.radius}.dp, pressed = ${kotlinColor(clay.pressed)}, fill = ${kotlinColor(clay.fill)})`)
+      }
     }
-    if (theme.seed) for (const mode of ['dark', 'light']) {
-      const name = `${pascal(theme.id.split('-')[0])}Material${pascal(mode)}`
+  }
+  const seenMaterial = new Set()
+  for (const theme of themes) {
+    if (!theme.seed) continue
+    const prefix = pascal(theme.id.split('-')[0])
+    if (seenMaterial.has(prefix)) continue
+    seenMaterial.add(prefix)
+    for (const mode of ['dark', 'light']) {
+      const name = `${prefix}Material${pascal(mode)}`
       out.push(`internal val ${name} = ${mode}ColorScheme(\n    ${material(theme.seed, mode === 'dark').join(',\n    ')})`)
     }
   }

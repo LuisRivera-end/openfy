@@ -59,6 +59,8 @@ describe('branding contract', () => {
     expect(resolveWebLogo('auto', 'classic', 'dark').logoUrl).toBe('/icons/openfy.svg')
     expect(resolveWebLogo('auto', 'lilac-glass', 'dark').logoUrl).toBe('/icons/lilac/openfy.svg')
     expect(resolveWebLogo('auto', 'lilac-glass', 'light').logoUrl).toBe('/icons/lilac-light/openfy.svg')
+    expect(resolveWebLogo('auto', 'lilac-clay', 'dark').logoUrl).toBe('/icons/lilac/openfy.svg')
+    expect(resolveWebLogo('auto', 'lilac-clay', 'light').logoUrl).toBe('/icons/lilac-light/openfy.svg')
     expect(resolveWebLogo('classic', 'lilac-glass', 'dark').logoUrl).toBe('/icons/openfy.svg')
     expect(resolveWebLogo('lilac', 'classic', 'dark').manifestLogo).toBe('lilac')
     expect(resolveWebLogo('custom', 'classic', 'dark', null).logoUrl).toBe('/icons/openfy.svg')

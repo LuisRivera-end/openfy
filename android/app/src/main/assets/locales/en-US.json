@@ -484,9 +484,70 @@
           "name": "Lilac Glass",
           "philosophy": "Frosted glass, translucent layers, and soft light"
         },
+        "lilac-clay": {
+          "name": "Lilac Clay",
+          "philosophy": "Opaque clay with tactile relief"
+        },
         "lilac-material": {
           "name": "Lilac Material 3",
           "philosophy": "Material You"
+        }
+      },
+      "logo": {
+        "title": "Logo",
+        "subtitle": "Change Openfy's icon inside and outside the app.",
+        "auto": "Automatic",
+        "autoDesc": "Matches the active theme",
+        "classic": "Classic",
+        "classicDesc": "Original green",
+        "lilac": "Lilac",
+        "lilacDesc": "Lilac accent",
+        "custom": "Custom",
+        "customDesc": "Your own image",
+        "importImage": "Import image",
+        "changeImage": "Change image",
+        "removeImage": "Remove",
+        "androidPendingHint": "The home screen icon will update when you leave Openfy and may rearrange shortcuts.",
+        "androidPinShortcut": "Add shortcut with this logo",
+        "androidPinned": "Requested to add the shortcut.",
+        "androidPinUnsupported": "Your launcher does not support pinned shortcuts.",
+        "pwaNote": "The browser tab and loading screen update right away; an installed app icon is updated by the browser.",
+        "disclaimer": "Files imported into Openfy are the user's responsibility.",
+        "invalidFile": "The image file is invalid or exceeds 5 MB.",
+        "cardAria": "Logo {name}",
+        "cardSelectedAria": "Logo {name}, selected"
+      },
+      "font": {
+        "title": "Font",
+        "subtitle": "Choose the typeface for the interface or import your own.",
+        "sample": "Aa Your music, with you",
+        "importFont": "Import font",
+        "otherInstalled": "Other installed fonts",
+        "otherPlaceholder": "Choose another font from this PC…",
+        "importedGroup": "Imported",
+        "systemGroup": "System",
+        "unavailable": "Not available on this device",
+        "remove": "Remove",
+        "disclaimer": "Files imported into Openfy are the user's responsibility.",
+        "invalidFile": "Could not load font. Use TTF, OTF, WOFF, or WOFF2 (max 20 MB).",
+        "invalidNativeFile": "Could not load font. Use a valid TTF or OTF file (max 20 MB).",
+        "limitReached": "Maximum 10 imported fonts. Remove one before adding another.",
+        "loadFailed": "An imported font could not be loaded; restored the default font.",
+        "presets": {
+          "openfy": "Openfy (default)",
+          "system": "System",
+          "neutral": "Arial (neutral sans)",
+          "humanist": "Calibri (humanist sans)",
+          "legible": "Verdana (legible sans)",
+          "condensed": "Condensed",
+          "serif": "Classic serif",
+          "reading": "Sitka Text (reading)",
+          "elegant": "Palatino (elegant serif)",
+          "mono": "Monospace",
+          "typewriter": "Typewriter",
+          "casual": "Casual",
+          "script": "Script",
+          "smallcaps": "Small caps"
         }
       }
     },

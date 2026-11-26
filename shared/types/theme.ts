@@ -1,4 +1,4 @@
-export type ThemeId = 'classic' | 'lilac-glass'
+export type ThemeId = 'classic' | 'lilac-glass' | 'lilac-clay'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ResolvedMode = 'light' | 'dark'
 
@@ -17,13 +17,23 @@ export type ThemeTokens = Record<ThemeToken, string>
 export type ThemePlatform = 'web' | 'windows' | 'android'
 export type ThemeSurface = 'liquid' | 'material' | 'brutalist' | 'clay' | 'minimal'
 
+export interface ClayTokens {
+  drop: string
+  highlight: string
+  radius: number
+  pressed: string
+  fill: string
+}
+
 export interface ThemeDefinition {
   id: ThemeId
   name: string
   philosophy: string
   modes: ResolvedMode[]
   surface?: ThemeSurface
+  style?: string
   seed?: string
+  clay?: Partial<Record<ResolvedMode, ClayTokens>>
   tokens: Partial<Record<ResolvedMode, ThemeTokens>>
   platforms?: Partial<Record<ThemePlatform, Partial<Record<ResolvedMode, Partial<ThemeTokens>>>>>
 }

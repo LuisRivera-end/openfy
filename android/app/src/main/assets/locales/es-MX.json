@@ -484,9 +484,70 @@
           "name": "Lila Glass",
           "philosophy": "Cristal esmerilado, capas translúcidas y luz suave"
         },
+        "lilac-clay": {
+          "name": "Lila Clay",
+          "philosophy": "Arcilla opaca con relieve táctil"
+        },
         "lilac-material": {
           "name": "Lila Material 3",
           "philosophy": "Material You"
+        }
+      },
+      "logo": {
+        "title": "Logotipo",
+        "subtitle": "Cambia el icono dentro y fuera de Openfy.",
+        "auto": "Automático",
+        "autoDesc": "Sigue el tema activo",
+        "classic": "Clásico",
+        "classicDesc": "Verde original",
+        "lilac": "Lila",
+        "lilacDesc": "Acento lila",
+        "custom": "Personalizado",
+        "customDesc": "Tu propia imagen",
+        "importImage": "Importar imagen",
+        "changeImage": "Cambiar imagen",
+        "removeImage": "Quitar",
+        "androidPendingHint": "El icono de la pantalla de inicio se actualizará al salir de Openfy y puede recolocar accesos directos.",
+        "androidPinShortcut": "Añadir acceso directo con este logo",
+        "androidPinned": "Se solicitó añadir el acceso directo.",
+        "androidPinUnsupported": "Tu launcher no admite accesos directos fijados.",
+        "pwaNote": "La pestaña y la carga cambian al momento; el icono de una app ya instalada lo decide el navegador.",
+        "disclaimer": "Los archivos importados en Openfy son responsabilidad del usuario.",
+        "invalidFile": "El archivo de imagen no es válido o supera los 5 MB.",
+        "cardAria": "Logotipo {name}",
+        "cardSelectedAria": "Logotipo {name}, seleccionado"
+      },
+      "font": {
+        "title": "Fuente",
+        "subtitle": "Elige la tipografía de toda la interfaz o importa una tuya.",
+        "sample": "Aa Tu música, contigo",
+        "importFont": "Importar fuente",
+        "otherInstalled": "Otras fuentes instaladas",
+        "otherPlaceholder": "Elegir otra fuente del equipo…",
+        "importedGroup": "Importadas",
+        "systemGroup": "Del sistema",
+        "unavailable": "No disponible en este dispositivo",
+        "remove": "Eliminar",
+        "disclaimer": "Los archivos importados en Openfy son responsabilidad del usuario.",
+        "invalidFile": "No se pudo cargar la fuente. Usa TTF, OTF, WOFF o WOFF2 (máx. 20 MB).",
+        "invalidNativeFile": "No se pudo cargar la fuente. Usa un archivo TTF o OTF válido (máx. 20 MB).",
+        "limitReached": "Máximo 10 fuentes importadas. Elimina una antes de añadir otra.",
+        "loadFailed": "Una fuente importada no se pudo cargar; se restauró la fuente predeterminada.",
+        "presets": {
+          "openfy": "Openfy (predeterminada)",
+          "system": "Sistema",
+          "neutral": "Arial (sans neutra)",
+          "humanist": "Calibri (sans humanista)",
+          "legible": "Verdana (sans legible)",
+          "condensed": "Condensada",
+          "serif": "Serif clásica",
+          "reading": "Sitka Text (lectura)",
+          "elegant": "Palatino (serif elegante)",
+          "mono": "Monoespaciada",
+          "typewriter": "Máquina de escribir",
+          "casual": "Informal",
+          "script": "Manuscrita",
+          "smallcaps": "Versalitas"
         }
       }
     },

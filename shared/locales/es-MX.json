@@ -484,6 +484,10 @@
           "name": "Lila Glass",
           "philosophy": "Cristal esmerilado, capas translúcidas y luz suave"
         },
+        "lilac-clay": {
+          "name": "Lila Clay",
+          "philosophy": "Arcilla opaca con relieve táctil"
+        },
         "lilac-material": {
           "name": "Lila Material 3",
           "philosophy": "Material You"

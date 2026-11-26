@@ -3,9 +3,17 @@ package app.openfy.android.ui
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
+@Immutable internal data class OpenfyClayTokens(val drop: Color, val highlight: Color, val radius: Dp, val pressed: Color, val fill: Color)
 internal val ClassicLight = OpenfyColors(bg = Color(0xfff5f5f7), surface = Color(0xffffffff), raised = Color(0xffeaeaef), line = Color(0x1a18181b), text = Color(0xff18181b), textMuted = Color(0xff52525b), accent = Color(0xff117a37), onAccent = Color(0xffffffff), focus = Color(0xff117a37), overlay = Color(0xff18181b), scrim = Color(0xff09090b), glass = Color(0xd9ffffff), glassSolid = Color(0xffefeff3))
+internal val LilacClayDark = OpenfyColors(bg = Color(0xff1a1526), surface = Color(0xff241e33), raised = Color(0xff2e2740), line = Color(0x14ffffff), text = Color(0xfff1ecfa), textMuted = Color(0xffb8aecb), accent = Color(0xffc9bce8), onAccent = Color(0xff1e1730), focus = Color(0xffe0d6f8), overlay = Color(0xffffffff), scrim = Color(0xff000000), glass = Color(0xff282138), glassSolid = Color(0xff282138))
+internal val LilacClayClayDark = OpenfyClayTokens(drop = Color(0x73000000), highlight = Color(0x14ffffff), radius = 22.dp, pressed = Color(0x8c000000), fill = Color(0xff3a3150))
+internal val LilacClayLight = OpenfyColors(bg = Color(0xffefeaf7), surface = Color(0xfff7f3fc), raised = Color(0xffe6dff2), line = Color(0x1f2a2140), text = Color(0xff2a2140), textMuted = Color(0xff544a69), accent = Color(0xff6e54b5), onAccent = Color(0xffffffff), focus = Color(0xff6e54b5), overlay = Color(0xff2a2140), scrim = Color(0xff23193a), glass = Color(0xfff7f3fc), glassSolid = Color(0xfff7f3fc))
+internal val LilacClayClayLight = OpenfyClayTokens(drop = Color(0x336e54b5), highlight = Color(0xb3ffffff), radius = 22.dp, pressed = Color(0x476e54b5), fill = Color(0xffc9bce8))
 internal val LilacGlassDark = OpenfyColors(bg = Color(0xff110e18), surface = Color(0xff1a1624), raised = Color(0xff252033), line = Color(0x14ffffff), text = Color(0xfff4f0fb), textMuted = Color(0xffb8aecb), accent = Color(0xffc3b2ee), onAccent = Color(0xff1b1430), focus = Color(0xffdccfff), overlay = Color(0xffffffff), scrim = Color(0xff000000), glass = Color(0xdb2a2240), glassSolid = Color(0xff221c30))
 internal val LilacGlassLight = OpenfyColors(bg = Color(0xfff5f2fa), surface = Color(0xffffffff), raised = Color(0xffede7f6), line = Color(0x1a1f1830), text = Color(0xff1c1628), textMuted = Color(0xff5b5170), accent = Color(0xff6e54b5), onAccent = Color(0xffffffff), focus = Color(0xff6e54b5), overlay = Color(0xff1c1628), scrim = Color(0xff2a1f45), glass = Color(0xccffffff), glassSolid = Color(0xfff1ecf8))
 internal val LilacMaterialDark = darkColorScheme(

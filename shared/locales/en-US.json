@@ -484,6 +484,10 @@
           "name": "Lilac Glass",
           "philosophy": "Frosted glass, translucent layers, and soft light"
         },
+        "lilac-clay": {
+          "name": "Lilac Clay",
+          "philosophy": "Opaque clay with tactile relief"
+        },
         "lilac-material": {
           "name": "Lilac Material 3",
           "philosophy": "Material You"

@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace Openfy.Core;
 
+public sealed record ClayTokens(string Drop, string Highlight, int Radius, string Pressed, string Fill);
+
 /// <summary>
 /// Native twin of shared/utils/themes.ts: reads the embedded shared/themes/*.json, applies the Windows
 /// overrides and builds <see cref="ThemePalette"/> values. Unknown themes or modes fall back to Clásico.
@@ -15,7 +17,9 @@ public static class Themes
     private sealed record Definition(string Id, string Name, string Philosophy, string[] Modes,
         Dictionary<string, Dictionary<string, string>> Tokens,
         Dictionary<string, Dictionary<string, Dictionary<string, string>>>? Platforms,
-        string? Surface = null);
+        string? Surface = null,
+        string? Style = null,
+        Dictionary<string, ClayTokens>? Clay = null);
 
     private static readonly Lazy<IReadOnlyList<Definition>> definitions = new(Load);
 
@@ -27,15 +31,28 @@ public static class Themes
             .ToArray();
     }
 
+    private static Definition? FindNormalized(string? id)
+    {
+        string normalized = IsKnown(id) ? id! : ClassicId;
+        return definitions.Value.FirstOrDefault(theme => theme.Id == normalized);
+    }
+
     public static IReadOnlyList<string> Ids => definitions.Value.Select(theme => theme.Id).ToArray();
     public static bool IsKnown(string? id) => definitions.Value.Any(theme => theme.Id == id);
     public static string Name(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Name ?? id;
     public static string Philosophy(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Philosophy ?? "";
     public static IReadOnlyList<string> Modes(string id) => definitions.Value.FirstOrDefault(theme => theme.Id == id)?.Modes ?? ["dark"];
-    public static bool IsLiquid(string? id)
+    public static string? Surface(string? id) => FindNormalized(id)?.Surface;
+    public static string? Style(string? id) => FindNormalized(id)?.Style;
+    public static bool IsLiquid(string? id) => string.Equals(Surface(id), "liquid", StringComparison.OrdinalIgnoreCase);
+    public static bool IsClay(string? id) => string.Equals(Surface(id), "clay", StringComparison.OrdinalIgnoreCase);
+
+    public static ClayTokens? Clay(string? id, string resolvedMode)
     {
-        string normalized = IsKnown(id) ? id! : ClassicId;
-        return string.Equals(definitions.Value.FirstOrDefault(theme => theme.Id == normalized)?.Surface, "liquid", StringComparison.OrdinalIgnoreCase);
+        var theme = FindNormalized(id);
+        if (theme?.Clay is null || theme.Clay.Count == 0) return null;
+        string mode = theme.Clay.ContainsKey(resolvedMode) ? resolvedMode : theme.Modes[0];
+        return theme.Clay.GetValueOrDefault(mode);
     }
 
     /// <summary>A single-mode theme always uses it; "system" follows the operating system.</summary>

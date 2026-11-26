@@ -55,6 +55,16 @@ public sealed class BrandingTests
         Assert.Equal("Openfy-lilac.ico", ico);
         Assert.Equal("lilac-light", variant);
 
+        var (clayLightPng, clayLightIco, clayLightVariant) = BrandingCatalog.ResolveWindowsAssets("auto", "lilac-clay", "light", false);
+        Assert.Equal("Openfy-lilac-light.png", clayLightPng);
+        Assert.Equal("Openfy-lilac.ico", clayLightIco);
+        Assert.Equal("lilac-light", clayLightVariant);
+
+        var (clayDarkPng, clayDarkIco, clayDarkVariant) = BrandingCatalog.ResolveWindowsAssets("auto", "lilac-clay", "dark", false);
+        Assert.Equal("Openfy-lilac.png", clayDarkPng);
+        Assert.Equal("Openfy-lilac.ico", clayDarkIco);
+        Assert.Equal("lilac", clayDarkVariant);
+
         var (cPng, cIco, _) = BrandingCatalog.ResolveWindowsAssets("custom", "classic", "dark", true);
         Assert.Equal("custom.png", cPng);
         Assert.Equal("custom.ico", cIco);
