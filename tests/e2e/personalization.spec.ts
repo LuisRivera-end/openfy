@@ -1,17 +1,16 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import session from '../fixtures/appearance-session.json' with { type: 'json' }
 
-// Clásico dark phone stylesheet paints html and body with --surface (main.css); Clásico light and Lila Glass
-// paint --bg on every width, matching theme-color so the iPhone status bar blends with the page.
+// Clásico dark phone stylesheet paints html and body with --surface (main.css); Clásico light, Lila Glass,
+// and Lila Clay paint --bg on every width, matching theme-color so the iPhone status bar blends with the page.
 function paints(info: TestInfo) {
   return {
     classicDark: info.project.name === 'mobile-webkit' ? 'rgb(21, 21, 24)' : 'rgb(9, 9, 11)',
     classicLight: 'rgb(245, 245, 247)',
     dark: 'rgb(17, 14, 24)',
     light: 'rgb(245, 242, 250)',
-    // F2 placeholder keeps lilac-clay.css empty so phone widths use main.css --surface; F3 overrides body to --bg.
-    clayDark: info.project.name === 'mobile-webkit' ? 'rgb(36, 30, 51)' : 'rgb(26, 21, 38)',
-    clayLight: info.project.name === 'mobile-webkit' ? 'rgb(247, 243, 252)' : 'rgb(239, 234, 247)',
+    clayDark: 'rgb(26, 21, 38)',
+    clayLight: 'rgb(239, 234, 247)',
   }
 }
 
@@ -183,6 +182,30 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   expect(await meta(page, 'color-scheme')).toBe('light')
   expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
   await expect(clayButton).toHaveAttribute('aria-pressed', 'true')
+
+  // F3: opaque clay, no backdrop blur on the shell, settings panel or navigation, even with transparency on.
+  for (const selector of ['.app-shell', '.settings-panel', '.sidebar, .mobile-nav']) {
+    const style = await page.locator(selector).first().evaluate(el => {
+      const s = getComputedStyle(el)
+      return { backdrop: s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none' }
+    })
+    expect(style.backdrop, selector).toBe('none')
+  }
+
+  // F3: checked clay switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
+  const firstSwitch = page.locator('.switch').first()
+  const checkedSwitchTrack = page.locator('.switch input:checked + span').last()
+  await expect(page.locator('.switch input').last()).toBeChecked()
+  await firstSwitch.click()
+  await expect(html).toHaveClass(/reduce-motion/)
+  const thumbXReduceClass = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
+  expect(thumbXReduceClass).toBeGreaterThanOrEqual(20)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const thumbXReduceMedia = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
+  expect(thumbXReduceMedia).toBeGreaterThanOrEqual(20)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await firstSwitch.click()
+  await expect(html).not.toHaveClass(/reduce-motion/)
 
   // Switching back to a liquid theme restores data-surface="liquid".
   await lila(page).click()
