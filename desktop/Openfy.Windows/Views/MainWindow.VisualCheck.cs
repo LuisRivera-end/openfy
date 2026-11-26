@@ -30,10 +30,13 @@ public sealed partial class MainWindow
         void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
         void CheckPlaybackBrushes(bool glass)
         {
-            Require(glass
+            bool expectGlass = glass && Ui.IsLiquid;
+            Require(expectGlass
                 ? playerPill.Background is GlassBrush && sidePanel.Background is GlassBrush
                 : playerPill.Background is SolidColorBrush && sidePanel.Background is SolidColorBrush,
                 "El fondo del reproductor o del panel no coincide con la opción de transparencia.");
+            if (!Ui.IsLiquid)
+                Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
         }
         void SetTransparency(string mode, bool glass)
         {
@@ -351,7 +354,7 @@ public sealed partial class MainWindow
                 await CaptureComposedWindow("10-queue-glass");
                 SetTransparency("off", false);
                 await CaptureComposedWindow("10-queue-solid");
-                steps["transparency-forced"] = new { on = nameof(GlassBrush), off = nameof(SolidColorBrush) };
+                steps["transparency-forced"] = new { on = Ui.IsLiquid ? nameof(GlassBrush) : nameof(SolidColorBrush), off = nameof(SolidColorBrush) };
 
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940));
                 SetTransparency("on", true);
@@ -486,12 +489,24 @@ public sealed partial class MainWindow
             queueVisible = true; lyricsVisible = false;
             BuildSide(); UpdatePlaybackTransparency();
             root.UpdateLayout();
-            Require(sidePanel.Background is GlassBrush, "La cola en modo claro no usa GlassBrush cuando la transparencia está activada.");
-
-            model.Settings.Transparency = "off";
-            UpdatePlaybackTransparency();
-            root.UpdateLayout();
-            Require(sidePanel.Background is SolidColorBrush, "La cola no volvió a SolidColorBrush al desactivar la transparencia.");
+            if (Ui.IsLiquid)
+            {
+                Require(sidePanel.Background is GlassBrush, "La cola en modo claro no usa GlassBrush cuando la transparencia está activada.");
+                model.Settings.Transparency = "off";
+                UpdatePlaybackTransparency();
+                root.UpdateLayout();
+                Require(sidePanel.Background is SolidColorBrush, "La cola no volvió a SolidColorBrush al desactivar la transparencia.");
+            }
+            else
+            {
+                Require(sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
+                Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
+                Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
+                model.Settings.Transparency = "off";
+                UpdatePlaybackTransparency();
+                root.UpdateLayout();
+                Require(sidePanel.Background is SolidColorBrush, "La cola no mantuvo SolidColorBrush al desactivar la transparencia.");
+            }
         }
         finally
         {
@@ -501,6 +516,29 @@ public sealed partial class MainWindow
             BuildSide(); UpdatePlaybackTransparency();
             if (originalPage is "home" or "library" or "favorites" or "downloads" or "settings" or "playlist")
                 model.ShowLocal(originalPage, originalPlaylist);
+        }
+    }
+
+    internal void VerifyOpaqueAppearance()
+    {
+        static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        string originalTransparency = model.Settings.Transparency;
+        bool originalQueue = queueVisible, originalLyrics = lyricsVisible;
+        try
+        {
+            model.Settings.Transparency = "on";
+            queueVisible = true; lyricsVisible = false;
+            BuildSide(); UpdatePlaybackTransparency();
+            root.UpdateLayout();
+            Require(sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
+            Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
+            Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
+        }
+        finally
+        {
+            queueVisible = originalQueue; lyricsVisible = originalLyrics;
+            model.Settings.Transparency = originalTransparency;
+            BuildSide(); UpdatePlaybackTransparency();
         }
     }
 }

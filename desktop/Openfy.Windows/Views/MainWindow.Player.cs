@@ -605,10 +605,13 @@ public sealed partial class MainWindow
 
 internal static class PlayerControls
 {
-    public static Brush Glass() => new AcrylicBrush {
-        TintColor = Ui.Brush(Ui.P.PlayerGlass).Color, TintOpacity = .86,
-        FallbackColor = Ui.Brush(Ui.P.PlayerGlass).Color
-    };
+    public static Brush Glass() => Ui.IsLiquid
+        ? new AcrylicBrush
+        {
+            TintColor = Ui.Brush(Ui.P.PlayerGlass).Color, TintOpacity = .86,
+            FallbackColor = Ui.Brush(Ui.P.PlayerGlass).Color
+        }
+        : Ui.Brush(Ui.P.PlayerGlass);
 
     public static TextBlock SingleLine(string text, double size, bool bold = false, ThemePalette? palette = null)
     {

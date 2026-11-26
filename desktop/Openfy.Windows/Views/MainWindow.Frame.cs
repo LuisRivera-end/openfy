@@ -52,8 +52,8 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush topbarFocusBorder = Ui.Brush(Ui.P.Focus);
     private readonly SolidColorBrush frameSelection = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C));
     private readonly SolidColorBrush panelMuted = Ui.Brush(PanelMutedColor);
-    private readonly SolidColorBrush panelHairline = Ui.Brush(Ui.CustomPalette ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
-    private readonly SolidColorBrush playerHairline = Ui.Brush(Ui.CustomPalette ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
+    private readonly SolidColorBrush panelHairline = Ui.Brush(Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
+    private readonly SolidColorBrush playerHairline = Ui.Brush(Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
     private readonly SolidColorBrush sidePanelButtonBg = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B));
     private readonly SolidColorBrush sidePanelButtonHover = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x16));
     private readonly SolidColorBrush sidePanelButtonPressed = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x20));
@@ -67,7 +67,8 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush queueDragSurface = Ui.Brush(Ui.P.DragSurface);
     private readonly SolidColorBrush queueFocus = Ui.Brush(Ui.P.FocusSoft);
     private Action<bool>? updateEmptyPlayerBrushes;
-    private readonly AcrylicBrush sidebarGlass = Ui.Glass(Ui.P.SidebarGlass, .60);
+    private readonly AcrylicBrush? sidebarGlass = Ui.IsLiquid ? Ui.Glass(Ui.P.SidebarGlass, .60) : null;
+    private readonly SolidColorBrush sidebarSolid = new(NeutralSidebarGlass);
     private readonly GlassBrush sidebarArtistGlass;
     private readonly GlassBrush topbarScrollGlass;
     private readonly GlassBrush playerGlass;
@@ -82,7 +83,7 @@ public sealed partial class MainWindow
     private readonly record struct FrameColors(Color Background, Color Surface, Color Muted, Color Edge,
         Color Selection, Color Sidebar, Color Player, Color White, Color Text);
 
-    private bool PlaybackGlassEnabled => model.Settings.Transparency switch
+    private bool PlaybackGlassEnabled => Ui.IsLiquid && model.Settings.Transparency switch
     {
         "on" => true,
         "off" => false,
@@ -108,10 +109,10 @@ public sealed partial class MainWindow
             artistSidebarBleed.Visibility = ArtistSurfacePage && PlaybackGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         if (sidebarShell == null) return;
         // On artist pages, use Win2D GaussianBlur GlassBrush so the hero banner softly diffuses through the sidebar like Apple Music;
-        // when transparency is disabled, paint solid frameBackground so no unblurred image peeks through.
+        // when transparency is disabled (or on opaque clay themes), paint solid backgrounds so no unblurred image or acrylic peeks through.
         sidebarShell.Background = ArtistSurfacePage
             ? (PlaybackGlassEnabled ? sidebarArtistGlass : frameBackground)
-            : sidebarGlass;
+            : (sidebarGlass ?? (Brush)sidebarSolid);
     }
 
     private void UpdatePlaybackTransparency()
@@ -163,8 +164,8 @@ public sealed partial class MainWindow
         var sideDark = tinted && ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
         var sidePalette = sideDark ?? Ui.P;
         panelMuted.Color = ArtistThemes.Color(sideDark != null ? ThemePalette.Classic.PanelMuted : PanelMutedColor);
-        panelHairline.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF1F" : Ui.CustomPalette ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
-        playerHairline.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF2E" : Ui.CustomPalette ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
+        panelHairline.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF1F" : Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
+        playerHairline.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF2E" : Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
         sidePanelButtonBg.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF12" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B));
         sidePanelButtonHover.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF20" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x16));
         sidePanelButtonPressed.Color = ArtistThemes.Color(sideDark != null ? "#FFFFFF2B" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x20));
@@ -189,7 +190,7 @@ public sealed partial class MainWindow
             tinted ? ArtistThemes.Mix(darkPlayerBase, background, .70) : NeutralPlayerGlass,
             white, text);
         frameTintStart = new(frameBackground.Color, frameSurface.Color, frameMuted.Color, frameEdge.Color,
-            frameSelection.Color, sidebarGlass.TintColor, playerGlass.TintColor,
+            frameSelection.Color, sidebarGlass?.TintColor ?? sidebarSolid.Color, playerGlass.TintColor,
             frameWhite.Color, frameText.Color);
         frameTintStarted = Stopwatch.GetTimestamp();
         if (!PageEffects || frameTintStart == frameTintEnd)
@@ -255,7 +256,8 @@ public sealed partial class MainWindow
         frameSurfacePressed.Color = ArtistThemes.Mix(colors.Surface, overlay, .14);
         frameEdgeHover.Color = ArtistThemes.Mix(colors.Edge, overlay, .18);
         topbarFocusBorder.Color = tinted ? colors.White : ArtistThemes.Color(Ui.P.Focus);
-        sidebarGlass.TintColor = sidebarGlass.FallbackColor = colors.Sidebar;
+        if (sidebarGlass != null) sidebarGlass.TintColor = sidebarGlass.FallbackColor = colors.Sidebar;
+        sidebarSolid.Color = colors.Sidebar;
         sidebarArtistGlass.TintColor = sidebarArtistGlass.FallbackColor = colors.Sidebar;
         playbackFallback.Color = colors.Player;
         playerGlass.TintColor = playerGlass.FallbackColor = colors.Player;

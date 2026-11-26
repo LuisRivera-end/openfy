@@ -51,7 +51,7 @@ public static class Appearance
         }
         if (node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder")) {
             border.CornerRadius = new(16);
-            border.Background = border.Background is AcrylicBrush ? Ui.Glass(Ui.P.GlassSolid, .8) : Ui.Brush(Ui.P.Surface);
+            border.Background = border.Background is AcrylicBrush && Ui.IsLiquid ? Ui.Glass(Ui.P.GlassSolid, .8) : Ui.Brush(Ui.P.Surface);
         }
         if (node is Button button && button.CornerRadius.TopLeft > 0 && (button.Width != button.Height || double.IsNaN(button.Width)))
             button.CornerRadius = new(12);

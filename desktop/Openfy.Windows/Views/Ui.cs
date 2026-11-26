@@ -16,9 +16,15 @@ public static partial class Ui
 {
     /// <summary>The active theme palette; every theme colour in the views reads from here.</summary>
     public static ThemePalette P => ThemePalette.Current;
-    /// <summary>A theme other than Clásico is active: its own layer (glass borders, atmosphere, accent timeline) applies.</summary>
+    /// <summary>A theme other than Clásico is active: its atmosphere and accent timeline apply.</summary>
     public static bool Themed => ThemeStartup.Theme != Themes.ClassicId;
-    /// <summary>Active palette differs from App.xaml's compiled Clásico Dark baseline (Clásico Light, Lila Dark/Light).</summary>
+    /// <summary>The active theme uses a liquid glass surface (Clásico or Lila Glass): glass/acrylic brushes and glass borders apply.</summary>
+    public static bool IsLiquid => Themes.IsLiquid(ThemeStartup.Theme);
+    /// <summary>Lila Glass is active.</summary>
+    public static bool IsGlass => ThemeStartup.Theme == "lilac-glass";
+    /// <summary>Lila Clay (opaque claymorphic surface) is active.</summary>
+    public static bool IsClay => Themes.IsClay(ThemeStartup.Theme);
+    /// <summary>Active palette differs from App.xaml's compiled Clásico Dark baseline (Clásico Light, Lila Glass Dark/Light, Lila Clay Dark/Light).</summary>
     public static bool CustomPalette => P != ThemePalette.Classic;
     public static SolidColorBrush Brush(byte r, byte g, byte b) => new(global::Windows.UI.Color.FromArgb(255, r, g, b));
     public static SolidColorBrush Brush(string hex)

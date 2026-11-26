@@ -491,7 +491,7 @@ public sealed partial class MainWindow
         var shell = sidebarShell = new Border { Child = sidebar };
         void ApplySidebar()
         {
-            sidebarGlass.Opacity = .88;
+            if (sidebarGlass != null) sidebarGlass.Opacity = .88;
             ApplySidebarBackground();
             shell.BorderBrush = frameEdge;
             shell.BorderThickness = new(0, 0, 1 / (root.XamlRoot?.RasterizationScale ?? 1), 0);

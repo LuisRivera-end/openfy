@@ -67,7 +67,7 @@ public sealed partial class MainWindow
 
         void Choose(string id) { if (switching) return; model.Settings.Theme = id; _ = model.RunAsync(ApplyChoiceAsync); }
 
-        var items = Themes.Ids.Select(id => (FrameworkElement)ThemeCard(id, () => Choose(id))).Concat([ComingSoonCard(), ComingSoonCard()]).ToArray();
+        var items = Themes.Ids.Select(id => (FrameworkElement)ThemeCard(id, () => Choose(id))).Append(ComingSoonCard()).ToArray();
         for (int i = 0; i < items.Length; i++) cards.Children.Add(items[i]);
         void Layout(double width)
         {
@@ -468,9 +468,26 @@ public sealed partial class MainWindow
         var body = new Grid { RowSpacing = 6 }; Grid.SetColumn(body, 1);
         body.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); body.RowDefinitions.Add(new() { Height = new(18) });
         var tiles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-        for (int i = 0; i < 3; i++) tiles.Children.Add(new Border { Width = 26, Height = 30, CornerRadius = new(5), Background = Ui.Brush(palette.Raised) });
+        bool isClay = Themes.IsClay(id);
+        var clay = isClay ? Themes.Clay(id, resolved) : null;
+        string clayStroke = resolved == "light" ? clay?.Drop ?? palette.FrameEdge : clay?.Highlight ?? palette.FrameEdge;
+        for (int i = 0; i < 3; i++) tiles.Children.Add(new Border
+        {
+            Width = 26, Height = 30, CornerRadius = new(isClay ? 7 : 5),
+            Background = Ui.Brush(isClay ? (resolved == "dark" ? palette.Raised : palette.Surface) : palette.Raised),
+            BorderBrush = isClay ? Ui.Brush(clayStroke) : null,
+            BorderThickness = new(isClay ? 1 : 0)
+        });
         body.Children.Add(tiles);
-        var player = new Border { CornerRadius = new(9), Background = Ui.Brush(palette.Glass), BorderBrush = Ui.Brush(palette.GlassBorder), BorderThickness = new(1) };
+        var player = isClay
+            ? new Border
+            {
+                CornerRadius = new(9),
+                Background = Ui.Brush(palette.PlayerGlass),
+                BorderBrush = Ui.Brush(clayStroke),
+                BorderThickness = new(1)
+            }
+            : new Border { CornerRadius = new(9), Background = Ui.Brush(palette.Glass), BorderBrush = Ui.Brush(palette.GlassBorder), BorderThickness = new(1) };
         player.Child = new Border { Width = 34, Height = 3, CornerRadius = new(2), Background = Ui.Brush(palette.Accent), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         Grid.SetRow(player, 1); body.Children.Add(player);
         preview.Children.Add(body);
@@ -506,9 +523,10 @@ public sealed partial class MainWindow
         var placeholder = new Border { Height = 92, CornerRadius = new(10), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A)), BorderThickness = new(1), Child = Ui.Icon("clock", 20) };
         ((FrameworkElement)placeholder.Child).HorizontalAlignment = HorizontalAlignment.Center; ((FrameworkElement)placeholder.Child).VerticalAlignment = VerticalAlignment.Center;
         var text = new StackPanel { Spacing = 4 }; text.Children.Add(Ui.Muted("Próximamente", 14)); text.Children.Add(Ui.Muted("Nuevo tema en preparación", 12));
-        var content = new StackPanel { Spacing = 12, Opacity = .6 }; content.Children.Add(placeholder); content.Children.Add(text);
+        var content = new StackPanel { Spacing = 12 }; content.Children.Add(placeholder); content.Children.Add(text);
         var card = new Border { Padding = new(10), CornerRadius = new(14), Background = Ui.Brush(Ui.P.Surface), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(2), Child = content };
-        AutomationProperties.SetName(card, "Próximamente, nuevo tema en preparación");
+        AutomationProperties.SetItemStatus(card, "No disponible");
+        AutomationProperties.SetName(card, "Próximamente, nuevo tema en preparación, no disponible");
         return card;
     }
 }
