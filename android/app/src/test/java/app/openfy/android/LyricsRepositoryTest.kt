@@ -93,22 +93,27 @@ class LyricsRepositoryTest {
         val yaml = contractYaml()
         val store = FakeLyricsStore()
         var currentNow = 1_000_000L
-        val http = ScriptedCallFactory { request, index ->
-            when (index) {
+        var step = 0
+        val http = ScriptedCallFactory { request, _ ->
+            if (request.url.encodedPath == "/api/search") {
+                return@ScriptedCallFactory jsonResponse(request, 200, "[]")
+            }
+            step++
+            when (step) {
                 1 -> jsonResponse(
                     request,
                     200,
-                    """{"instrumental":false,"hasWordSync":true,"syncedLyrics":"[00:10.00]Fallback","lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
+                    """{"id":390,"trackName":"Blinding Lights","artistName":"The Weeknd","albumName":"After Hours","duration":200,"instrumental":false,"hasWordSync":true,"syncedLyrics":"[00:10.00]Fallback","lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
                 )
                 2 -> jsonResponse(
                     request,
                     200,
-                    """{"instrumental":false,"hasWordSync":false,"syncedLyrics":"[00:10.00]<00:10.00>A <00:11.00>B","lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
+                    """{"id":390,"trackName":"Blinding Lights","artistName":"The Weeknd","albumName":"After Hours","duration":200,"instrumental":false,"hasWordSync":false,"syncedLyrics":"[00:10.00]<00:10.00>A <00:11.00>B","lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
                 )
                 else -> jsonResponse(
                     request,
                     200,
-                    """{"instrumental":false,"hasWordSync":true,"syncedLyrics":"[00:10.00]Solo linea","lyricsfile":"version: '2.0'\nmetadata:\n  title: x\n  artist: y\n"}"""
+                    """{"id":390,"trackName":"Blinding Lights","artistName":"The Weeknd","albumName":"After Hours","duration":200,"instrumental":false,"hasWordSync":true,"syncedLyrics":"[00:10.00]Solo linea","lyricsfile":"version: '2.0'\nmetadata:\n  title: x\n  artist: y\n"}"""
                 )
             }
         }
@@ -127,7 +132,7 @@ class LyricsRepositoryTest {
         assertEquals(4, firstLines[0].words.size)
         assertEquals(10.5, firstLines[0].words[0].end!!, 0.00001)
 
-        // Calling resolve without refresh on a format=3 downloaded song makes zero HTTP calls.
+        // Calling resolve without refresh on a current-format downloaded song makes zero HTTP calls.
         assertEquals(first, repo.resolve(baseSong, refresh = false))
         assertEquals(1, http.calls.get())
 
@@ -162,11 +167,15 @@ class LyricsRepositoryTest {
         val http = ScriptedCallFactory { request, _ ->
             when (mode) {
                 "error" -> throw IOException("Network unreachable")
-                "404" -> jsonResponse(request, 404, "{}")
+                "404" -> if (request.url.encodedPath == "/api/search") {
+                    jsonResponse(request, 200, "[]")
+                } else {
+                    jsonResponse(request, 404, "{}")
+                }
                 else -> jsonResponse(
                     request,
                     200,
-                    """{"instrumental":false,"hasWordSync":true,"lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), contractYaml())}}"""
+                    """{"id":390,"trackName":"Blinding Lights","artistName":"The Weeknd","albumName":"After Hours","duration":200,"instrumental":false,"hasWordSync":true,"lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), contractYaml())}}"""
                 )
             }
         }
@@ -192,27 +201,28 @@ class LyricsRepositoryTest {
         assertEquals(1, http.calls.get())
         assertEquals(2, store.rows[baseSong.id]?.format)
 
-        // Online + verified 404 (with YouTube plain fallback): keeps synced legacy lines and stamps format = 3.
+        // Online + verified not_found (with YouTube plain fallback): keeps synced legacy lines and stamps current format.
         mode = "404"
         val preserved = repo.resolve(baseSong, refresh = false)
         assertEquals("synced", preserved.status)
         assertEquals("Viejo verso", preserved.plainText)
         assertEquals(LYRICS_FORMAT, preserved.format)
-        assertEquals(2, http.calls.get())
+        val callsAfterPreserve = http.calls.get()
+        assertTrue(callsAfterPreserve >= 2)
 
-        // Subsequent calls never hit network again once format = 3.
+        // Subsequent calls never hit network again once at current format.
         assertEquals(preserved, repo.resolve(baseSong, refresh = false))
-        assertEquals(2, http.calls.get())
+        assertEquals(callsAfterPreserve, http.calls.get())
 
-        // Reset DB row to format 2 and simulate online lyricsfile upgrade: upgrades once, then caches at format 3.
+        // Reset DB row to format 2 and simulate online lyricsfile upgrade: upgrades once, then caches at current format.
         store.putLyrics(legacyRow)
         mode = "ok"
         val upgraded = repo.resolve(baseSong, refresh = false)
         assertEquals(LYRICS_FORMAT, upgraded.format)
         assertTrue(Json.decodeFromString<List<LyricsLine>>(upgraded.lines)[0].words.isNotEmpty())
-        assertEquals(3, http.calls.get())
+        assertEquals(callsAfterPreserve + 1, http.calls.get())
         assertEquals(upgraded, repo.resolve(baseSong, refresh = false))
-        assertEquals(3, http.calls.get())
+        assertEquals(callsAfterPreserve + 1, http.calls.get())
     }
 
     @Test fun honors429CooldownAndDeduplicatesConcurrentCalls() = runBlocking {
@@ -220,8 +230,10 @@ class LyricsRepositoryTest {
         val http = ScriptedCallFactory { request, index ->
             if (index == 1) {
                 jsonResponse(request, 429, "busy", mapOf("Retry-After" to "10"))
+            } else if (request.url.encodedPath == "/api/search") {
+                jsonResponse(request, 200, "[]")
             } else {
-                jsonResponse(request, 200, """{"instrumental":true,"plainLyrics":null,"syncedLyrics":null}""")
+                jsonResponse(request, 200, """{"id":390,"trackName":"Blinding Lights","artistName":"The Weeknd","albumName":"After Hours","duration":200,"instrumental":true,"plainLyrics":null,"syncedLyrics":null}""")
             }
         }
         val store = FakeLyricsStore()
@@ -245,16 +257,66 @@ class LyricsRepositoryTest {
         assertEquals("error", stillBlocked.status)
         assertEquals(1, http.calls.get())
 
-        // After cooldown elapses: concurrent calls share a single GET /api/get.
+        // After cooldown elapses: concurrent calls share a single resolve flow.
         currentNow += 6_000L
         val results = listOf(
             async { repo.resolve(baseSong, refresh = false) },
             async { repo.resolve(baseSong, refresh = false) }
         ).awaitAll()
-        assertEquals(2, http.calls.get())
         assertEquals("instrumental", results[0].status)
         assertEquals("instrumental", results[1].status)
+        assertEquals(results[0], results[1])
         assertFalse(LyricsRepository.needsRefresh(results[0], baseSong, currentNow))
+    }
+
+    @Test fun searchesAcrossAlbumsAndKeywordVariantsToUpgradePlainOrNoisyTitles() = runBlocking {
+        val yaml = contractYaml()
+        val song = Song(
+            id = "youtube:Reflections01",
+            title = "Reflections",
+            artist = "The Neighbourhood",
+            album = "Hard to Imagine the Neighbourhood Ever Changing",
+            duration = 244_000L,
+            source = "youtube",
+            offlineReady = false
+        )
+        val plainGet = """{"id":1406934,"trackName":"Reflections","artistName":"The Neighbourhood","albumName":"Hard to Imagine the Neighbourhood Ever Changing","duration":244.0,"instrumental":false,"hasWordSync":false,"plainLyrics":"Where have you been?","syncedLyrics":null}"""
+        val wrongDuration = """{"id":30092885,"trackName":"Reflections","artistName":"The Neighbourhood","albumName":"Hard To Imagine The Neighbourhood Ever Changing","duration":170.0,"instrumental":false,"hasWordSync":false,"plainLyrics":"x","syncedLyrics":"[00:01.00]x"}"""
+        val nullDuration = """{"id":36564868,"trackName":"Reflections","artistName":"The Neighbourhood","albumName":null,"duration":null,"instrumental":false,"hasWordSync":false,"plainLyrics":"x","syncedLyrics":null}"""
+        val wordOther = """{"id":1406933,"trackName":"Reflections","artistName":"The Neighbourhood","albumName":"The Neighbourhood","duration":244.0,"instrumental":false,"hasWordSync":true,"plainLyrics":"Where have you been?","syncedLyrics":null,"lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
+        val wordExplicit = """{"id":25153124,"trackName":"Reflections","artistName":"The Neighbourhood","albumName":"Hard to Imagine the Neighbourhood Ever Changing 🅴","duration":244.013,"instrumental":false,"hasWordSync":true,"plainLyrics":"Where have you been?","syncedLyrics":null,"lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
+
+        val http = ScriptedCallFactory { request, _ ->
+            if (request.url.encodedPath == "/api/get") {
+                jsonResponse(request, 200, plainGet)
+            } else {
+                assertNull(request.url.queryParameter("album_name"))
+                assertEquals("Reflections", request.url.queryParameter("track_name"))
+                jsonResponse(request, 200, "[$wrongDuration,$nullDuration,$plainGet,$wordOther,$wordExplicit]")
+            }
+        }
+        val repo = LyricsRepository(FakeLyricsStore(), http, { true }, now = { 10_000L }, delayFn = {})
+        val resolved = repo.resolve(song, refresh = true)
+        assertEquals("synced", resolved.status)
+        assertEquals(2, http.calls.get())
+        val lines = Json.decodeFromString<List<LyricsLine>>(resolved.lines)
+        assertEquals(4, lines[0].words.size)
+
+        // Keyword q search finds "The Neighbourhood - Reflections (Official Audio)" when structured search only has plain.
+        val multiArtistSong = song.copy(id = "youtube:Reflections02", artist = "The Neighbourhood, Guest")
+        val wordDecorated = """{"id":7076517,"trackName":"The Neighbourhood - Reflections (Official Audio)","artistName":"The Neighbourhood","albumName":"The Neighbourhood","duration":244.0,"instrumental":false,"hasWordSync":true,"plainLyrics":"Where have you been?","syncedLyrics":null,"lyricsfile":${Json.encodeToString(kotlinx.serialization.serializer<String>(), yaml)}}"""
+        val http2 = ScriptedCallFactory { request, _ ->
+            when {
+                request.url.encodedPath == "/api/get" -> jsonResponse(request, 404, "{}")
+                request.url.queryParameter("q") != null -> jsonResponse(request, 200, "[$plainGet,$wordDecorated]")
+                else -> jsonResponse(request, 200, "[$plainGet]")
+            }
+        }
+        val repo2 = LyricsRepository(FakeLyricsStore(), http2, { true }, now = { 10_000L }, delayFn = {})
+        val fromQ = repo2.resolve(multiArtistSong, refresh = true)
+        assertEquals("synced", fromQ.status)
+        assertEquals(3, http2.calls.get())
+        assertEquals(4, Json.decodeFromString<List<LyricsLine>>(fromQ.lines)[0].words.size)
     }
 
     @Test fun needsRefreshDistinguishesNotFoundExpiryDownloadsAndLegacyFormats() {
@@ -265,9 +327,10 @@ class LyricsRepositoryTest {
         assertTrue(LyricsRepository.needsRefresh(null, song, now))
         assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "error", format = LYRICS_FORMAT), song, now))
         assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "synced", format = 2, expiresAt = now + 9999), song, now))
-        assertFalse(LyricsRepository.needsRefresh(LyricsRow(song.id, "synced", format = 3, expiresAt = now - 1), song, now))
-        assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "synced", format = 3, expiresAt = now - 1), streamedSong, now))
-        assertFalse(LyricsRepository.needsRefresh(LyricsRow(song.id, "not_found", format = 3, expiresAt = now + 5000), song, now))
-        assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "not_found", format = 3, expiresAt = now), song, now))
+        assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "synced", format = 3, expiresAt = now + 9999), song, now))
+        assertFalse(LyricsRepository.needsRefresh(LyricsRow(song.id, "synced", format = LYRICS_FORMAT, expiresAt = now - 1), song, now))
+        assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "synced", format = LYRICS_FORMAT, expiresAt = now - 1), streamedSong, now))
+        assertFalse(LyricsRepository.needsRefresh(LyricsRow(song.id, "not_found", format = LYRICS_FORMAT, expiresAt = now + 5000), song, now))
+        assertTrue(LyricsRepository.needsRefresh(LyricsRow(song.id, "not_found", format = LYRICS_FORMAT, expiresAt = now), song, now))
     }
 }

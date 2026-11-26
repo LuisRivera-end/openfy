@@ -35,8 +35,20 @@ const activeTime = computed(() => activeLyricsTime(lyrics.result?.lines || [], c
 const activeIndex = computed(() => activeTime.value === null ? -1 : (lyrics.result?.lines || []).findIndex(line => line.time === activeTime.value))
 const activeLine = computed(() => activeIndex.value < 0 ? undefined : lyrics.result?.lines[activeIndex.value])
 const nextLineTime = computed(() => lyrics.result?.lines.find(line => activeTime.value !== null && line.time > activeTime.value)?.time ?? null)
-const wordTimed = computed(() => !props.bigPicture && lyrics.result?.status === 'synced' && !!lyrics.result.lines.some(line => line.words?.length))
+const wordTimed = computed(() => lyrics.result?.status === 'synced' && !!lyrics.result.lines.some(line => line.words?.length))
 const wordIndex = computed(() => activeLyricsWord(activeLine.value, nextLineTime.value, clock.value)?.index ?? -1)
+const wordGroups = computed(() => {
+  const words = activeLine.value?.words
+  if (!words?.length) return [] as number[]
+  const groups: number[] = []
+  let group = 0
+  for (let i = 0; i < words.length; i++) {
+    groups.push(group)
+    if (/\s$/.test(words[i]!.text)) group++
+  }
+  return groups
+})
+const activeWordGroup = computed(() => wordIndex.value >= 0 ? (wordGroups.value[wordIndex.value] ?? -1) : -1)
 function refreshSingingEl() {
   singingEl = viewport.value?.querySelector<HTMLElement>('.lyrics-word.singing') ?? null
 }
@@ -66,7 +78,15 @@ const distance = (index: number) => activeIndex.value < 0 ? 4 : Math.min(4, Math
 const upcomingOpacity = [1, .52, .33, .21, .11, .06] as const
 function lineStyle(index: number) {
   const delta = index - activeIndex.value
-  if (props.bigPicture) return { '--lyric-strength': delta < 0 ? .08 : upcomingOpacity[Math.min(delta, upcomingOpacity.length - 1)] }
+  if (props.bigPicture) {
+    const blur = following.value && appearance.effects && appearance.effectiveMotionUi && Math.abs(delta) >= 2
+      ? `${Math.min(3.2, (Math.abs(delta) - 1) * 1.1).toFixed(2)}px`
+      : '0px'
+    return {
+      '--lyric-strength': delta < 0 ? .08 : upcomingOpacity[Math.min(delta, upcomingOpacity.length - 1)],
+      '--lyric-blur': blur,
+    }
+  }
   return { '--d': distance(index) }
 }
 const manualKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
@@ -128,7 +148,7 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); cancelAnimationFrame(frame
               :class="{ current: line.time === activeTime, past: activeTime !== null && line.time < activeTime }"
               :style="lineStyle(index)" :aria-current="line.time === activeTime ? 'true' : undefined"
               :aria-label="`${line.text} · ${formatTime(line.time)}`" @click="seek(line.time)">
-              <template v-if="wordTimed && line.words && line.time === activeTime"><span v-for="(word, w) in line.words" :key="w" class="lyrics-word" :class="{ sung: w < wordIndex, singing: w === wordIndex }">{{ word.text }}</span></template>
+              <template v-if="wordTimed && line.words && line.time === activeTime"><span v-for="(word, w) in line.words" :key="w" class="lyrics-word" :class="{ sung: w < wordIndex, singing: w === wordIndex, 'word-active': activeWordGroup >= 0 && wordGroups[w] === activeWordGroup }">{{ word.text }}</span></template>
               <template v-else>{{ line.text }}</template>
             </button>
             <div v-else class="lyrics-gap" :style="props.bigPicture ? lineStyle(index) : undefined" :aria-current="line.time === activeTime ? 'true' : undefined" aria-hidden="true">···</div>

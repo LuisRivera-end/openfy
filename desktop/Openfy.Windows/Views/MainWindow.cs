@@ -46,13 +46,35 @@ public sealed partial class MainWindow
     private global::Windows.Foundation.TypedEventHandler<object, Microsoft.UI.Composition.CompositionBatchCompletedEventArgs>? sidePanelBatchCompleted;
     private LyricWords? activeLyricsWords;
     private Button? activeLyricsButton;
-    private TextBlock? activeLyricsLabel;
+    private LyricSlot? activeLyricsLabel;
     private LyricsLine? activeLyricsLine;
     private double? activeLyricsNext;
     private int activeLyricsIndex = -1;
     private bool lyricsSweeping;
     private global::Windows.UI.Color LyricsLitColor => frameWhite.Color;
-    private void UpdateLyricsWordColors() => activeLyricsWords?.SetColors(LyricsLitColor, panelMuted.Color);
+    private bool LightSideLyrics => !Ui.P.Overlay.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase);
+    private global::Windows.UI.Color LyricsGlowColor => LightSideLyrics
+        ? ArtistThemes.Color(Ui.P.Accent)
+        : Ui.Themed ? ArtistThemes.Mix(global::Windows.UI.Color.FromArgb(255, 255, 255, 255), ArtistThemes.Color(Ui.P.AccentSoft), .35)
+        : LyricsLitColor;
+    private void UpdateLyricsWordColors() => activeLyricsWords?.SetColors(LyricsLitColor, panelMuted.Color, LyricsGlowColor, PageEffects);
+    private void RefreshSideLyricsEffects()
+    {
+        if (!lyricsVisible) return;
+        UpdateLyricsWordColors();
+        if (verses != null)
+        {
+            foreach (var button in verses.Children.OfType<Button>())
+            {
+                if (button.Tag is not int rowIndex || button.Content is not LyricSlot slot) continue;
+                bool current = rowIndex == activeLyricsIndex;
+                slot.Glow.Configure(LyricsGlowColor, PageEffects);
+                slot.Glow.SetLevel(current && PageEffects ? LyricGlowLevel.Soft : LyricGlowLevel.None, PageEffects);
+            }
+        }
+        UpdateLyricsSweep();
+        if (activeLyricsWords != null) PaintLyricsWords(model.Position);
+    }
     private DateTime lastCatalogBuild;
     private bool restoringSearch;
     private readonly List<Action> detach = [];
@@ -353,7 +375,7 @@ public sealed partial class MainWindow
                 .Follow(queueHover, "ButtonBackgroundPointerOver")
                 .Follow(queuePressed, "ButtonBackgroundPressed");
             var text = Ui.Text(label, 22, true); text.Foreground = panelMuted;
-            button.Content = text; verses.Children.Add(button);
+            button.Content = new LyricSlot(text, LyricsGlowColor, lightBackground: LightSideLyrics); verses.Children.Add(button);
         }
         else
         {
@@ -409,16 +431,22 @@ public sealed partial class MainWindow
             if (button.Tag is not int rowIndex || rowIndex < 0 || rowIndex >= lyrics.Lines.Length) continue;
             var rowLine = lyrics.Lines[rowIndex];
             bool current = stamp != null && rowLine.Time == stamp;
-            if (button.Content is TextBlock text)
+            if (button.Content is LyricSlot slot)
             {
                 if (rowIndex == index && rowLine.Words is { Length: > 0 } words && rowLine.Text.Length > 0)
                 {
-                    activeLyricsButton = button; activeLyricsLabel = text;
-                    activeLyricsWords = new LyricWords(words, 22, 22 * 1.3, LyricsLitColor, panelMuted.Color);
+                    slot.Glow.SetLevel(LyricGlowLevel.None, false);
+                    activeLyricsButton = button; activeLyricsLabel = slot;
+                    activeLyricsWords = new LyricWords(words, 22, 22 * 1.3, LyricsLitColor, panelMuted.Color, glowColor: LyricsGlowColor, lightBackground: LightSideLyrics, glowEnabled: PageEffects);
                     button.Content = activeLyricsWords.Panel;
                     PaintLyricsWords(model.Position);
                 }
-                else text.Foreground = current ? frameWhite : panelMuted;
+                else
+                {
+                    slot.Text.Foreground = current ? frameWhite : panelMuted;
+                    slot.Glow.Configure(LyricsGlowColor, PageEffects);
+                    slot.Glow.SetLevel(current && PageEffects ? LyricGlowLevel.Soft : LyricGlowLevel.None, PageEffects);
+                }
             }
             if (rowIndex == index) scrollTarget = button;
         }
@@ -430,7 +458,7 @@ public sealed partial class MainWindow
     {
         if (activeLyricsWords == null) return;
         var state = RenderPolicy.ActiveLyricsWord(activeLyricsLine, activeLyricsNext, position);
-        if (state is { } value) activeLyricsWords.Update(value.Index, value.Progress, PageEffects);
+        if (state is { } value) activeLyricsWords.Update(value.Index, value.Progress, PageEffects, PageEffects);
     }
     private void UpdateLyricsSweep()
     {

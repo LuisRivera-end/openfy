@@ -68,6 +68,35 @@ public partial class App
         // Leave the normal audio/rendering smoke with an empty queue and its own settings.
         await File.WriteAllTextAsync(sessionPath, JsonSerializer.Serialize(PlaybackSnapshot.Empty, Contracts.Json));
         await model.ImportSessionAsync(sessionPath);
+
+        // Branding smoke: logo variant + custom TTF font import/apply/delete.
+        string prevLogo = model.Settings.Logo, prevFont = model.Settings.Font;
+        model.Settings.Logo = "lilac";
+        ApplyLogo();
+        Require(ThemeStartup.Logo.IcoPath.EndsWith("Openfy-lilac.ico", StringComparison.OrdinalIgnoreCase), "ApplyLogo no seleccionó Openfy-lilac.ico.");
+        model.Settings.Logo = prevLogo;
+        ApplyLogo();
+
+        string? sampleFont = new[] {
+            Path.Combine(AppContext.BaseDirectory, "fonts", "inter_regular.ttf"),
+            Path.Combine(Environment.CurrentDirectory, "android", "app", "src", "main", "res", "font", "inter_regular.ttf"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "android", "app", "src", "main", "res", "font", "inter_regular.ttf")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "android", "app", "src", "main", "res", "font", "inter_regular.ttf")),
+        }.FirstOrDefault(File.Exists);
+        if (sampleFont == null && arguments.Contains("--workspace"))
+            throw new InvalidOperationException("No se encontró inter_regular.ttf para validar la fuente importada.");
+        if (sampleFont != null)
+        {
+            var imported = Openfy.Windows.Services.Branding.ImportFont(sampleFont, model.Store.Root);
+            model.Settings.Font = BrandingCatalog.CustomFontPrefix + imported.Id;
+            Require(await ApplyFontAsync(true), "ApplyFontAsync falló con una fuente TTF importada.");
+            Require(ThemeStartup.CustomFont?.Source.StartsWith("ms-appx:///UserFonts/", StringComparison.OrdinalIgnoreCase) == true, "ThemeStartup.CustomFont no apunta a UserFonts.");
+            Openfy.Windows.Services.Branding.DeleteCustomFont(imported.Id, model.Store.Root);
+            model.Settings.Font = prevFont;
+            Require(await ApplyFontAsync(true), "No se pudo restaurar la fuente original.");
+            steps["brandingFontSwitch"] = true;
+        }
+        steps["brandingLogoSwitch"] = true;
     }
 
     private async Task ThemeSwitchSmokeAsync(Dictionary<string, object> steps)

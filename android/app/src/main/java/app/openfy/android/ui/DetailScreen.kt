@@ -158,18 +158,20 @@ internal fun LazyListScope.detailItems(
                                     Box(Modifier.fillMaxSize()) {
                                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                                             0f to Color.Transparent,
-                                            0.42f to Color.Transparent,
-                                            0.83f to artistColors.base.copy(alpha = 0.82f),
+                                            0.36f to Color.Transparent,
+                                            0.64f to artistColors.base.copy(alpha = 0.42f),
+                                            0.84f to artistColors.base.copy(alpha = 0.88f),
                                             1f to artistColors.base
                                         )))
-                                        // A light scrim keeps the status bar and the glass controls legible over bright art.
-                                        if (mediaUnderBar) Box(Modifier.fillMaxWidth().height(heroTopPadding + 24.dp).background(Brush.verticalGradient(
-                                            0f to Color.Black.copy(alpha = 0.42f),
+                                        // A dark top scrim keeps the status bar and glass controls crisp over bright art.
+                                        if (mediaUnderBar) Box(Modifier.fillMaxWidth().height(heroTopPadding + 32.dp).background(Brush.verticalGradient(
+                                            0f to Color.Black.copy(alpha = 0.58f),
+                                            0.55f to Color.Black.copy(alpha = 0.24f),
                                             1f to Color.Transparent
                                         )))
                                     }
                                 } else {
-                                    ArtistPortraitHeader(title, "Artista", artwork, artistColors, titleModifier)
+                                    ArtistPortraitHeader(title, null, artwork, artistColors, titleModifier)
                                 }
                             }
                         }
@@ -179,7 +181,7 @@ internal fun LazyListScope.detailItems(
                         enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(260)),
                         exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180))
                     ) {
-                        ArtistHeading(title, "Artista", titleModifier, Modifier.fillMaxWidth().padding(horizontal = Gutter))
+                        ArtistHeading(title, null, titleModifier, Modifier.fillMaxWidth().padding(horizontal = Gutter))
                     }
                 } else {
                     ArtistPortraitHeader(title, "Artista en tu biblioteca", artwork, artistColors, titleModifier)
@@ -203,8 +205,19 @@ internal fun LazyListScope.detailItems(
             Text(error, color = ArtistSecondaryText, style = MaterialTheme.typography.bodyMedium)
             ArtistTextButton("Reintentar") { vm.back(); vm.openRemote(detail.kind, detail.id, detail.title) }
         }
+        val latest = if (hasReleases) {
+            val allReleases = detail.albums.map { it to "Álbum" } + detail.singles.map { it to "Single / EP" }
+            allReleases.maxByOrNull { (item, _) -> item["year"]?.jsonPrimitive?.intOrNull ?: 0 }
+        } else null
+        if (latest != null) gutterItem("$route:latest") {
+            ArtistSectionHeading("Último lanzamiento")
+            ArtistLatestRelease(latest.first, latest.second, artistColors, vm::openRemote)
+        }
         if (isRemoteArtist && fullTracks.isNotEmpty()) gutterItem("$route:popular") {
-            SectionTitle("Canciones populares")
+            ArtistSectionHeading(
+                title = "Canciones populares",
+                onClick = if (detail.moreSongs && !detail.loading) vm::artistSongs else null
+            )
         }
         when {
             detail.loading && fullTracks.isEmpty() -> skeletons("$route:loading")
@@ -212,27 +225,32 @@ internal fun LazyListScope.detailItems(
                 EmptyCollection("Aún no hay canciones")
             }
         }
-        songItems(tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
-            keyPrefix = "$route:song", showFavorite = true, artistColors = artistColors, isPlaying = isPlaying)
+        songItems(
+            tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
+            keyPrefix = "$route:song", showFavorite = true, artistColors = artistColors,
+            subtitleOverride = if (isRemoteArtist) { song ->
+                song.album.takeIf(String::isNotBlank)
+                    ?: song.artist.takeIf { !it.equals(title, ignoreCase = true) }
+                    ?: song.artist
+            } else null,
+            isPlaying = isPlaying
+        )
         if (detail.moreSongs) gutterItem("$route:more-songs") {
             ArtistTextButton("Ver más canciones", enabled = !detail.loading, action = vm::artistSongs)
         }
 
         if (hasReleases) {
-            item(key = "$route:fade-discography") { Spacer(Modifier.height(48.dp)) }
-            val latest = (detail.albums + detail.singles).maxByOrNull { it["year"]?.jsonPrimitive?.intOrNull ?: 0 }
-            if (latest != null) gutterItem("$releaseStart:latest") {
-                SectionTitle("Último lanzamiento")
-                ArtistLatestRelease(latest, artistColors, vm::openRemote)
-            }
-            artistReleaseShelf(releaseStart, "albums", "Álbumes", detail.albums, detail.moreAlbums, vm)
-            artistReleaseShelf(releaseStart, "singles", "Singles y EPs", detail.singles, detail.moreSingles, vm)
+            item(key = "$route:fade-discography") { Spacer(Modifier.height(28.dp)) }
+            artistReleaseShelf(releaseStart, "albums", "Álbumes", detail.albums, detail.moreAlbums, artistColors, vm)
+            artistReleaseShelf(releaseStart, "singles", "Singles y EPs", detail.singles, detail.moreSingles, artistColors, vm)
         }
         if (hasDetails) {
             val transition = if (hasReleases) releaseStart else route
-            item(key = "$transition:fade-details") { Spacer(Modifier.height(48.dp)) }
-            gutterItem("$detailsStart:related-heading") { SectionTitle("Fans también escuchan") }
-            item(key = "$detailsStart:related") { Cards(detail.artists, "artist", vm::openRemote) }
+            item(key = "$transition:fade-details") { Spacer(Modifier.height(32.dp)) }
+            gutterItem("$detailsStart:related-heading") { ArtistSectionHeading("Fans también escuchan") }
+            item(key = "$detailsStart:related") {
+                Cards(detail.artists, "artist", vm::openRemote, centerArtistLabel = true, artistSurface = artistColors.surface)
+            }
         }
         val last = when {
             hasDetails -> detailsStart
@@ -526,7 +544,7 @@ private fun Modifier.collectionBackdrop(tintState: State<Color>,heroTopPadding: 
 )
 
 @Composable
-private fun ArtistPortraitHeader(title: String, label: String, artwork: String?, colors: ArtistPageColors, titleModifier: Modifier) {
+private fun ArtistPortraitHeader(title: String, label: String?, artwork: String?, colors: ArtistPageColors, titleModifier: Modifier) {
     // Stacked and centred, like Apple Music's mobile artist page: portrait, then name, then the actions below.
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 16.dp)) {
         val coverSize = if (maxWidth < 340.dp) 136.dp else 168.dp
@@ -538,13 +556,28 @@ private fun ArtistPortraitHeader(title: String, label: String, artwork: String?,
 }
 
 @Composable
-private fun ArtistHeading(title: String, label: String, titleModifier: Modifier, modifier: Modifier = Modifier) {
+private fun ArtistHeading(title: String, label: String?, titleModifier: Modifier, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = ArtistSecondaryText, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+        if (!label.isNullOrBlank()) {
+            Text(label, color = ArtistSecondaryText, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+        }
         Text(
             title, titleModifier, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 36.sp)
+            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold)
         )
+    }
+}
+
+@Composable
+private fun ArtistSectionHeading(title: String, onClick: (() -> Unit)? = null) {
+    val rowMod = Modifier.fillMaxWidth().padding(top = SectionGap, bottom = 12.dp).let { base ->
+        if (onClick != null) base.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick) else base
+    }
+    Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        if (onClick != null) {
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -556,11 +589,19 @@ private fun ArtistTextButton(label: String, enabled: Boolean = true, action: () 
 }
 
 private fun LazyListScope.artistReleaseShelf(
-    sectionKey: String, kind: String, title: String, cards: List<JsonObject>, more: Boolean, vm: OpenfyViewModel
+    sectionKey: String, kind: String, title: String, cards: List<JsonObject>, more: Boolean,
+    artistColors: ArtistPageColors, vm: OpenfyViewModel
 ) {
     if (cards.isNotEmpty()) {
-        gutterItem("$sectionKey:$kind-heading") { SectionTitle(title) }
-        item(key = "$sectionKey:$kind-cards") { Cards(cards, "album", vm::openRemote) }
+        gutterItem("$sectionKey:$kind-heading") {
+            ArtistSectionHeading(
+                title = title,
+                onClick = if (more) ({ vm.artistReleases(kind) }) else null
+            )
+        }
+        item(key = "$sectionKey:$kind-cards") {
+            Cards(cards, "album", vm::openRemote, showYear = true, artistSurface = artistColors.surface)
+        }
     }
     if (more) gutterItem("$sectionKey:$kind-more") {
         val label = if (kind == "albums") "Ver más álbumes" else "Ver más singles y EPs"
@@ -569,23 +610,26 @@ private fun LazyListScope.artistReleaseShelf(
 }
 
 @Composable
-private fun ArtistLatestRelease(item: JsonObject, colors: ArtistPageColors, open: (String, String, String) -> Unit) {
+private fun ArtistLatestRelease(item: JsonObject, kindLabel: String, colors: ArtistPageColors, open: (String, String, String) -> Unit) {
     val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return
     val title = (item["title"] ?: item["name"])?.jsonPrimitive?.contentOrNull ?: return
     val artwork = item["artwork"]?.jsonPrimitive?.contentOrNull
     val year = item["year"]?.jsonPrimitive?.intOrNull
-    val shape = RoundedCornerShape(Radii.card)
+    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().motionPressScale(MotionPressTier.Card).clip(shape).background(colors.deep)
+        Modifier.fillMaxWidth().motionPressScale(MotionPressTier.Card).clip(shape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, ArtistHairline, shape)
             .clickable { open("album", id, title) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Cover(artwork, Modifier.size(64.dp).clip(RoundedCornerShape(Radii.tile)), 64.dp, colors.surface)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (year != null) Text(year.toString(), color = ArtistSecondaryText, style = MaterialTheme.typography.bodySmall)
+        Cover(artwork, Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)), 72.dp, colors.surface)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (year != null) Text(year.toString(), color = ArtistSecondaryText, style = MaterialTheme.typography.labelSmall)
+            Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(kindLabel, color = ArtistSecondaryText, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = ArtistSecondaryText)
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.55f))
     }
 }
 

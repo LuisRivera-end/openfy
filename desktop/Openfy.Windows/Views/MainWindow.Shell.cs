@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         Host = host;
         AppWindow = appWindow;
         model = state; MotionUi.Attach(model); TrackArtwork.Service = model.Artwork; openPlayer = player; Title = "Openfy";
-        if (!swap) AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
+        if (!swap) AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
         AppWindow.TitleBar.BackgroundColor = Ui.Brush(Ui.P.Bg).Color;
         AppWindow.TitleBar.ForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
@@ -90,6 +90,8 @@ public sealed partial class MainWindow
         root = new Grid { RequestedTheme = ThemeStartup.ElementTheme, Background = frameBackground };
         ThemeResources.Scope(root.Resources, ThemePalette.Current);
         var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
+        sidebarArtistGlass = new(compositor, 48, .56f) { TintColor = NeutralSidebarGlass, FallbackColor = NeutralSidebarGlass };
+        topbarScrollGlass = new(compositor, 28, .72f) { TintColor = ArtistThemes.Color("#1C1E21"), FallbackColor = ArtistThemes.Color("#1C1E21") };
         playerGlass = new(compositor, 30, .64f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         sidePanelGlass = new(compositor, 40, .58f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         if (Ui.Themed) root.Children.Add(atmosphere = Atmosphere());
@@ -101,6 +103,8 @@ public sealed partial class MainWindow
         Grid.SetColumn(main, 1); body.Children.Add(main);
         var topbar = new Grid { Padding = new(36, 0, 36, 0), ColumnSpacing = 16 };
         topbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); topbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        topbarScrollBackdrop = new Border { IsHitTestVisible = false, Opacity = 0, Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill, BorderBrush = Ui.Brush("#FFFFFF16"), BorderThickness = new(0, 0, 0, 1) };
+        main.Children.Add(topbarScrollBackdrop);
         var shortcut = new Grid { Width = 275, HorizontalAlignment = HorizontalAlignment.Left };
         search.PlaceholderText = "¿Qué quieres escuchar?"; search.MaxLength = 200; search.Height = 44; search.Padding = new(34, 0, 38, 0); search.VerticalContentAlignment = VerticalAlignment.Center; search.CornerRadius = new(12); search.Background = Ui.Brush(Ui.P.Raised); search.FontSize = 14;
         AutomationProperties.SetName(search, "Buscar canciones, artistas o álbumes"); shortcut.Children.Add(search);
@@ -115,7 +119,24 @@ public sealed partial class MainWindow
         topbarBack.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(topbarBack, I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
         ToolTipService.SetToolTip(topbarBack, I18n.T("common.back"));
-        var searchGroup = Ui.Row(topbarBack, shortcut);
+        topbarArtistPlay = Ui.PlayButton(() => { if (model.Songs.Count > 0) _ = model.RunAsync(() => model.PlayAsync(model.Songs[0], model.Songs.ToArray(), model.PageContext)); }, 32);
+        topbarArtistPlay.Background = Ui.Brush("#FFFFFF");
+        topbarArtistPlay.Foreground = topbarArtistPlayInk;
+        topbarArtistPlay.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#F4F4F5");
+        topbarArtistPlay.Resources["ButtonForegroundPointerOver"] = topbarArtistPlayInk;
+        topbarArtistPlay.Resources["ButtonBackgroundPressed"] = Ui.Brush("#E4E4E7");
+        topbarArtistPlay.Resources["ButtonForegroundPressed"] = topbarArtistPlayInk;
+        Ui.SetIcon(topbarArtistPlay, "play", 15);
+        ArtistFocus(topbarArtistPlay);
+        topbarArtistName = Ui.Text("", 15, true);
+        topbarArtistName.Foreground = Ui.Brush("#FFFFFF");
+        topbarArtistName.TextWrapping = TextWrapping.NoWrap;
+        topbarArtistName.TextTrimming = TextTrimming.CharacterEllipsis;
+        topbarArtistName.MaxWidth = 220;
+        topbarArtistMini = Ui.Row(topbarArtistPlay, topbarArtistName);
+        topbarArtistMini.Spacing = 10;
+        topbarArtistMini.Visibility = Visibility.Collapsed;
+        var searchGroup = Ui.Row(topbarBack, topbarArtistMini, shortcut);
         searchGroup.Spacing = 10;
         searchGroup.VerticalAlignment = VerticalAlignment.Center;
         searchGroup.HorizontalAlignment = HorizontalAlignment.Left;
@@ -172,7 +193,7 @@ public sealed partial class MainWindow
         page.Children.Add(trackLayout); page.Children.Add(catalogTail);
         pageScroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         KeepAbovePlayer(page, pageScroll);
-        Grid.SetRow(pageScroll, 2); main.Children.Add(pageScroll); AttachPageWash(body, page);
+        Grid.SetRow(pageScroll, 2); main.Children.Add(pageScroll); AttachPageWash(body, main, page);
         BuildSearchSurface(main);
         ObserveSearchScroll(searchSongRows, "song");
         sidePanel = new Border { Child = side, BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Right, Width = 340, Margin = new(0, 0, 0, PlayerInset), Visibility = Visibility.Collapsed };
@@ -252,11 +273,14 @@ public sealed partial class MainWindow
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
             if (args.PropertyName is nameof(model.Current) or nameof(model.Playing) && AlbumSurfacePage) ApplyPageTrackStyle();
         };
+        Action lyricsEffectsChanged = () => DispatcherQueue.TryEnqueue(() => { if (!released) RefreshSideLyricsEffects(); });
         Subscribe(() => model.ContentChanged += applyContentAppearance, () => model.ContentChanged -= applyContentAppearance);
         Subscribe(() => model.SearchLeaving += searchLeaving, () => model.SearchLeaving -= searchLeaving);
         Subscribe(() => model.ContentChanged += BuildCatalog, () => model.ContentChanged -= BuildCatalog);
         Subscribe(() => model.ArtworkChanged += artworkChanged, () => model.ArtworkChanged -= artworkChanged);
         Subscribe(() => model.LyricsChanged += BuildSide, () => model.LyricsChanged -= BuildSide);
+        Subscribe(() => model.SettingsChanged += lyricsEffectsChanged, () => model.SettingsChanged -= lyricsEffectsChanged);
+        Subscribe(() => WindowsIntegration.AnimationsEnabledChanged += lyricsEffectsChanged, () => WindowsIntegration.AnimationsEnabledChanged -= lyricsEffectsChanged);
         Subscribe(() => model.PropertyChanged += shellPropertyChanged, () => model.PropertyChanged -= shellPropertyChanged);
         global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowClosingEventArgs> onClosing = (_, args) => { if (!Exiting) { args.Cancel = true; StopLyricsSweep(); AppWindow.Hide(); } };
         global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowChangedEventArgs> onAppWindowChanged = (_, _) => { if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) model.Settings.Windows["main"] = WindowsIntegration.Placement(this); };
@@ -303,6 +327,8 @@ public sealed partial class MainWindow
         searchAlbumCards.ItemsSource = null;
         Ui.ReleaseTree(root, permanent: true);
         StateBrushes.Refresh();
+        sidebarArtistGlass.Dispose();
+        topbarScrollGlass.Dispose();
         playerGlass.Dispose();
         sidePanelGlass.Dispose();
         playerPill.Background = null;
@@ -313,6 +339,8 @@ public sealed partial class MainWindow
         if (sidebarShell != null) { sidebarShell.Background = null; sidebarShell.BorderBrush = null; sidebarShell.Child = null; sidebarShell = null; }
         if (atmosphere != null) { atmosphere.OpacityTransition = null; foreach (var glow in atmosphere.Children.OfType<Border>()) glow.Background = null; atmosphere.Children.Clear(); atmosphere = null; }
         if (pageWash != null) { pageWash.OpacityTransition = null; pageWash.Background = null; pageWash = null; }
+        if (topbarScrollBackdrop != null) { topbarScrollBackdrop.OpacityTransition = null; topbarScrollBackdrop.Background = null; topbarScrollBackdrop = null; }
+        topbarArtistMini = null; topbarArtistPlay = null; topbarArtistName = null;
         artistMediaLayer.Clip = null;
         artistMediaLayer.Children.Clear();
         if (releaseBackdrop) SystemBackdrop = null;
@@ -424,10 +452,16 @@ public sealed partial class MainWindow
         }
     }
 
+    private Image? brandLogoImage;
+    internal void UpdateBrandLogo()
+    {
+        if (brandLogoImage != null) Branding.SetLogoImage(brandLogoImage, ThemeStartup.Logo.PngPath);
+    }
+
     private Border Navigation()
     {
         var grid = new Grid(); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        var logo = Ui.Image(34); Ui.Cover(logo, Path.Combine(AppContext.BaseDirectory, "Assets", !Ui.Themed ? "Openfy.png" : ThemeStartup.Resolved == "light" ? "Openfy-lilac-light.png" : "Openfy-lilac.png"));
+        var logo = brandLogoImage = Ui.Image(34); Branding.SetLogoImage(logo, ThemeStartup.Logo.PngPath);
         var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[1]).Foreground = frameText; ((TextBlock)brand.Children[2]).Foreground = Ui.Brush(Ui.P.Accent); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
         var nav = new StackPanel { Spacing = 3, Padding = new(12, 0, 12, 22) };
         void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; navPrimaryButtons.Add(button); }
@@ -458,7 +492,7 @@ public sealed partial class MainWindow
         void ApplySidebar()
         {
             sidebarGlass.Opacity = .88;
-            shell.Background = sidebarGlass;
+            ApplySidebarBackground();
             shell.BorderBrush = frameEdge;
             shell.BorderThickness = new(0, 0, 1 / (root.XamlRoot?.RasterizationScale ?? 1), 0);
         }

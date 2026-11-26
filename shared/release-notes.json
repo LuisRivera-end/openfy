@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.7.2",
+      "date": "2026-11-25",
+      "summary": "Fuentes y logotipo personalizables, Motion UI en toda la interfaz y letras palabra por palabra también en Big Picture.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización ahora permite elegir la tipografía de toda la interfaz entre fuentes del sistema o importar archivos propios (.ttf y .otf; también .woff/.woff2 en la web) en cada dispositivo." },
+        { "type": "new", "text": "Nuevo selector de Logotipo (Automático, Clásico, Lila o Personalizado con tu propia imagen): se refleja dentro de Openfy, en la pestaña/carga y manifiesto web, en las ventanas, bandeja y accesos directos de Windows, y en el icono y pantalla de inicio de Android (con acceso directo fijado opcional para logos personalizados)." },
+        { "type": "new", "text": "Motion UI en Web/PWA, Windows y Android: transiciones con física de resortes, píldoras deslizantes, respuesta táctil y háptica, reflejos especulares y la gota Liquid Glass en la barra móvil; configurable en Ajustes → Reproducción y apariencia → Animaciones de interfaz (respetando el movimiento reducido del sistema)." },
+        { "type": "new", "text": "Letras individuales sincronizadas palabra por palabra en Web/PWA, Windows (panel lateral, minirreproductor y widget) y Android cuando la fuente incluye tiempos por palabra o sílaba (LRCLIB, LRC mejorado o SYLT), con barrido en vivo, resplandor sobre el verso activo intensificado en la palabra que suena y recuperación automática al volver la conexión." },
+        { "type": "improved", "text": "Big Picture ahora utiliza la sincronización palabra por palabra en Web/PWA, Windows y Android, con barrido luminoso reforzado, resplandor focalizado en la palabra cantada, elevación sutil y profundidad progresiva para mayor inmersión." },
+        { "type": "improved", "text": "Al elegir Lila en la web ya se usa el vector lila dedicado en lugar del filtro CSS, manteniendo el resto de variantes oficiales listas para futuros colores." }
+      ]
+    },
+    {
       "version": "0.7.1",
       "date": "2026-11-22",
       "summary": "Modo claro para Clásico, cambio de tema en vivo en Windows y soporte multidioma.",

@@ -18,14 +18,14 @@ public sealed class StartupWindow : Window
     public StartupWindow(Action retry, Action exit)
     {
         Title = "Openfy";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
+        AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
         AppWindow.TitleBar.BackgroundColor = AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
         AppWindow.TitleBar.ForegroundColor = AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) { presenter.IsResizable = false; presenter.IsMaximizable = false; presenter.IsMinimizable = false; }
         WindowsIntegration.ResizeDefault(this, 420, 300);
         var work = WindowsIntegration.Display(WindowsIntegration.Handle(this)).Work;
         AppWindow.Move(new(work.Left + (work.Width - AppWindow.Size.Width) / 2, work.Top + (work.Height - AppWindow.Size.Height) / 2));
-        Ui.Cover(logo, Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.png"));
+        Branding.SetLogoImage(logo, ThemeStartup.Logo.PngPath);
         message.TextAlignment = TextAlignment.Center; message.MaxWidth = 340;
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         retryButton = Ui.PrimaryButton(I18n.T("common.retry"), retry);

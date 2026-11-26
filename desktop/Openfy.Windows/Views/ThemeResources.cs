@@ -52,6 +52,9 @@ public static class ThemeResources
                 classicSnapshot[key] = brush.Color;
     }
 
+    public static void ApplyFont(ResourceDictionary resources, FontFamily? customFont) =>
+        resources["ContentControlThemeFontFamily"] = customFont ?? new FontFamily("Segoe UI Variable Text");
+
     public static void Apply(ResourceDictionary resources, ThemePalette palette)
     {
         if (palette == ThemePalette.Classic && classicSnapshot != null)

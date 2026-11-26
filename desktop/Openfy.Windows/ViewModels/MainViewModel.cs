@@ -26,7 +26,7 @@ public record SongRow(PlaybackEntry Entry, string Title, string Artist, string A
 public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 {
     private const int RepeatShuffleRecoveryMatches = 5;
-    private const int CurrentLyricsFormat = 3;
+    private const int CurrentLyricsFormat = 4;
     public BackendClient Api { get; private set; } = new();
     public BackendHost Host { get; }
     private ArtworkService? artworkService;

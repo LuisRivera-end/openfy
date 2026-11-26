@@ -43,8 +43,12 @@ public static class Appearance
 
     private static void ApplyDefaults(DependencyObject node)
     {
-        if (node is TextBlock text && !Equals(text.Tag, "display"))
-            text.FontSize = text.FontSize switch { >= 48 => 48, >= 30 => 32, >= 18 => 22, >= 13 => 14, >= 11 => 12, _ => text.FontSize };
+        if (node is TextBlock text)
+        {
+            if (ThemeStartup.CustomFont is { } customFont) text.FontFamily = customFont;
+            if (!Equals(text.Tag, "display"))
+                text.FontSize = text.FontSize switch { >= 48 => 48, >= 30 => 32, >= 18 => 22, >= 13 => 14, >= 11 => 12, _ => text.FontSize };
+        }
         if (node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder")) {
             border.CornerRadius = new(16);
             border.Background = border.Background is AcrylicBrush ? Ui.Glass(Ui.P.GlassSolid, .8) : Ui.Brush(Ui.P.Surface);

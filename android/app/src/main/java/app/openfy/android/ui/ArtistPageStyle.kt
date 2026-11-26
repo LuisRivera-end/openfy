@@ -14,7 +14,8 @@ internal val TintedPageRaised = Color(0xff202024)
 internal val TintedPageText = Color(0xfff4f4f5)
 internal val TintedPageMuted = Color(0xffa1a1aa)
 internal val TintedPageAccent = Color(0xff1ed760)
-internal val ArtistSecondaryText = Color(0xffededf0)
+internal val ArtistSecondaryText = Color(0xffd4d4dc)
+internal val ArtistHairline = Color.White.copy(alpha = 0.10f)
 
 internal data class ArtistPageColors(val base: Color, val secondary: Color, val deep: Color, val surface: Color) {
     constructor(theme: ArtistThemeColors) : this(

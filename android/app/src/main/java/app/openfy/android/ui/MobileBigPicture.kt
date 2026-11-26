@@ -284,7 +284,7 @@ internal fun MobileBigPicture(
                 }
                 if (split) Box(Modifier.weight(1.2f).fillMaxHeight().padding(bottom = if (card != null && !idle) 76.dp else 0.dp)) {
                     if (synced != null && lyricsSong == displayedOccurrence.id) key(displayedOccurrence) {
-                        TimedLyrics(vm, synced, reduced = !animate, bigPicture = true)
+                        TimedLyrics(vm, synced, reduced = !animate, bigPicture = true, playing = state.playing)
                     }
                 }
             }

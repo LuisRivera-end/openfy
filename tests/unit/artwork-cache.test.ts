@@ -108,3 +108,19 @@ it('upgrades a v2 video crop while keeping non-video v2 artwork available offlin
   const offline = new ArtworkCache(root, root, () => new Set(), async () => { throw Error('offline') })
   expect(await offline.prepare(url(0), 128)).toEqual(cover)
 })
+
+it('does not collide wide artist banners with square thumbnails of the same Google image', async () => {
+  const squareUrl = 'https://lh3.googleusercontent.com/artist-photo=w120-h120-p-l90-rj'
+  const bannerUrl = 'https://lh3.googleusercontent.com/artist-photo=w2880-h1200-p-l90-rj'
+  expect(artworkKey(bannerUrl)).not.toBe(artworkKey(squareUrl))
+  const squareBytes = await image(600)
+  const wideBytes = new Uint8Array(await sharp({ create: { width: 1200, height: 500, channels: 3, background: '#20242a' } }).png().toBuffer())
+  const request = vi.fn(async (target: string | URL | Request) =>
+    String(target).includes('=w2048-h853') ? new Response(wideBytes) : new Response(squareBytes))
+  const cache = new ArtworkCache(root, root, () => new Set(), request as typeof fetch)
+  const thumb = await cache.prepare(squareUrl, 128)
+  const banner = await cache.prepare(bannerUrl, 2048)
+  expect(thumb.width).toBe(thumb.height)
+  expect(banner.width).toBeGreaterThan(banner.height * 2)
+  expect(request).toHaveBeenCalledTimes(2)
+})

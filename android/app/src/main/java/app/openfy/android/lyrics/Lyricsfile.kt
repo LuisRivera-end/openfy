@@ -11,7 +11,7 @@ import org.snakeyaml.engine.v2.nodes.Tag
 import java.util.IdentityHashMap
 import java.util.Optional
 
-const val LYRICS_FORMAT = 3
+const val LYRICS_FORMAT = 4
 const val MAX_LYRICSFILE_LENGTH = 1_000_000
 
 @Serializable

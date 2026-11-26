@@ -166,10 +166,8 @@
    ========================================================================== */
 
 @media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar,
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .sidebar,
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell.artist-chrome > .sidebar,
-  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar {
     color: var(--text);
     background: var(--cl-sidebar-bg);
     border: 0;
@@ -179,63 +177,76 @@
     backdrop-filter: blur(20px) saturate(1.25);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span),
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span),
-  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span),
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span) {
     color: var(--text-muted);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .collection-link,
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .track-copy strong {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .collection-link,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .track-copy strong {
     color: var(--text);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current),
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current),
-  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar :is(nav a.current, footer a.current, .collection-link.current) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current),
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current) {
     color: var(--text-strong);
     background: var(--cl-nav-current);
     font-weight: 600;
   }
 
   @media (hover: hover) {
-    :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar :is(nav a, footer a, .collection-link):hover,
-    :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .sidebar :is(nav a, footer a, .collection-link):hover,
-    :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar :is(nav a, footer a, .collection-link):hover {
+    :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .collection-link):hover,
+    :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .collection-link):hover {
       color: var(--text-strong);
       background: var(--cl-hover);
     }
 
-    :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover,
-    :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover,
-    :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover {
+    :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover,
+    :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover {
       background: var(--cl-nav-current-hover);
     }
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .sidebar-empty p {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .sidebar-empty p {
     color: var(--text);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .sidebar-empty span {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .sidebar-empty span {
     color: var(--text-muted);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .sidebar-empty button {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .sidebar-empty button {
     background: var(--raised);
     color: var(--text);
     border: 1px solid var(--glass-border);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .icon-button {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .icon-button {
     color: var(--text-muted);
   }
 
   @media (hover: hover) {
-    :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar .icon-button:hover:not(:disabled) {
+    :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .icon-button:hover:not(:disabled) {
       color: var(--text-strong);
       background: var(--cl-hover);
     }
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .brand,
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .sidebar-empty p {
+    color: #fff;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .sidebar-empty button {
+    background: #ffffff12;
+    color: #fff;
+    border: 1px solid #ffffff22;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .download-cover {
+    color: #fff;
+    background: color-mix(in srgb, var(--chrome-surface, #2c2e31) 72%, #ffffff10);
+    border-color: #ffffff1a;
   }
 
   :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar :focus-visible,
@@ -244,7 +255,7 @@
     outline-offset: 2px;
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell .topbar,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar,
   :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar {
     position: relative;
     z-index: 5;
@@ -355,10 +366,9 @@
    3. Floating player capsule & phone dock / mini player
    ========================================================================== */
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar,
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar.glass,
-:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .player-bar.glass,
-:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar.glass {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar,
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar.glass,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar.glass {
   color: var(--text);
   background: var(--glass);
   border: 1px solid var(--glass-border);
@@ -367,43 +377,46 @@
   backdrop-filter: blur(24px) saturate(1.3);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .play-button,
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .now-playing-open > strong {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .play-button,
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .now-playing-open > strong {
   color: var(--text-strong);
   background: transparent;
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar :is(.now-playing-artist, .player-tools, .seek-row),
-:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .player-bar :is(.now-playing-artist, .player-tools, .seek-row),
-:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar :is(.now-playing-artist, .player-tools, .seek-row) {
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar .play-button,
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar .now-playing-open > strong {
+  color: #fff;
+  background: transparent;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar :is(.now-playing-artist, .player-tools, .seek-row),
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar :is(.now-playing-artist, .player-tools, .seek-row) {
   color: var(--text-muted);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .icon-button,
-:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .player-bar .icon-button,
-:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar .icon-button {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .icon-button,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar .icon-button {
   color: var(--text-muted);
 }
 
 @media (hover: hover) {
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar :is(.transport .icon-button, .play-button, .player-tools .icon-button):hover:not(:disabled):not(.active) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar :is(.transport .icon-button, .play-button, .player-tools .icon-button):hover:not(:disabled):not(.active) {
     color: var(--text-strong);
     background: var(--cl-hover);
   }
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .icon-button.active,
-:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .player-bar .icon-button.active,
-:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar .icon-button.active {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .icon-button.active,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar .icon-button.active {
   color: var(--accent);
   background: var(--cl-active-tint);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-track {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .seek-track {
   background: var(--cl-rail-track);
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-fill {
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .seek-fill {
   background: color-mix(in srgb, var(--text) 82%, transparent);
 }
 
@@ -614,6 +627,10 @@
 :root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-view.lyrics-panel {
   --lyric-on: var(--text-strong);
   --lyric-off: var(--panel-muted);
+  --lyric-glow-soft: color-mix(in srgb, var(--accent) 26%, transparent);
+  --lyric-glow-word: color-mix(in srgb, var(--accent) 34%, transparent);
+  --lyric-glow-peak: color-mix(in srgb, var(--accent) 62%, transparent);
+  --lyric-glow-bloom: color-mix(in srgb, var(--accent) 36%, transparent);
   background: none;
   border: 0;
   box-shadow: none;
@@ -961,10 +978,8 @@
    6. Solid fallbacks (.transparency-off and no backdrop-filter)
    ========================================================================== */
 
-:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell > .sidebar,
-:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell > .sidebar,
-:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell.artist-chrome > .sidebar,
-:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell.artist-chrome > .sidebar {
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) > .sidebar,
+:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome) > .sidebar {
   background: var(--sidebar-glass);
   border-right: 1px solid var(--line);
   -webkit-backdrop-filter: none;
@@ -981,10 +996,9 @@
   backdrop-filter: none;
 }
 
-:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell > .player-bar,
-:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell > .player-bar.glass,
-:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell > .player-bar.glass,
-:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell.artist-chrome > .player-bar.glass {
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) > .player-bar,
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) > .player-bar.glass,
+:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome) > .player-bar.glass {
   background: var(--player-glass);
   border-color: var(--glass-border);
   -webkit-backdrop-filter: none;
@@ -1008,10 +1022,8 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar,
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .sidebar,
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell.artist-chrome > .sidebar,
-  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar {
     background: var(--sidebar-glass);
   }
 
@@ -1023,10 +1035,9 @@
     background: var(--bg);
   }
 
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar,
-  :root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar.glass,
-  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell > .player-bar.glass,
-  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar.glass {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar.glass,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar.glass {
     background: var(--player-glass);
   }
 

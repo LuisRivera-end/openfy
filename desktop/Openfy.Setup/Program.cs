@@ -97,8 +97,10 @@ internal static partial class Program
     private static void CreateShortcut(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string shortcutIcon = Path.Combine(ReadProfile().StateRoot, "branding", "shortcut.ico");
+        string iconLocation = File.Exists(shortcutIcon) ? shortcutIcon + ",0" : Path.Combine(Destination, "Openfy.exe");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        try { dynamic link = shell.CreateShortcut(path); link.TargetPath = Maintenance; link.Arguments = "--launch"; link.IconLocation = Path.Combine(Destination, "Openfy.exe"); link.WorkingDirectory = Destination; link.Description = "Openfy · Tu música, contigo"; link.Save(); Marshal.FinalReleaseComObject(link); }
+        try { dynamic link = shell.CreateShortcut(path); link.TargetPath = Maintenance; link.Arguments = "--launch"; link.IconLocation = iconLocation; link.WorkingDirectory = Destination; link.Description = "Openfy · Tu música, contigo"; link.Save(); Marshal.FinalReleaseComObject(link); }
         finally { Marshal.FinalReleaseComObject(shell); }
     }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBox(nint hwnd, string text, string caption, uint type);

@@ -52,6 +52,8 @@ class OpenfyApplication : Application() {
     internal val nowPlaying = MutableStateFlow(NowPlaying())
     /** Set only by debug design QA (DesignQaTest); release builds ignore it. */
     @Volatile internal var qaUnmetered = false
+    /** Target launcher icon alias variant (`classic`, `lilac`, ...), applied in MainActivity.onStop. */
+    @Volatile internal var desiredLauncherVariant: String? = null
     internal val isDebuggable get() = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     internal val motionVideoCache by lazy {
         SimpleCache(File(cacheDir, "motion-video"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), StandaloneDatabaseProvider(this))

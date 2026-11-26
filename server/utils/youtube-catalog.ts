@@ -136,20 +136,31 @@ export async function getYouTubeArtist(id: string): Promise<YouTubeArtistProfile
   let topSongs = normalizeSongs((songSection?.contents || []) as SongItems)
   // Artist shelves omit lengths (and sometimes the album). Their linked songs
   // playlist includes them and shares the same cache as “Ver todas las canciones”.
-  // Match IDs, never titles.
+  // Match IDs, never titles. When the playlist is already fetched, top up to 9
+  // unique songs so the desktop 3×3 popular grid opens full without extra calls.
   if (topSongs.some(song => song.duration === null || !song.album) && sectionEndpoint(songSection)?.payload.browseId) {
     try {
-      const complete = new Map((await artistSongs.page(id)).items.map(song => [song.videoId, song]))
+      const playlistItems = (await artistSongs.page(id)).items
+      const complete = new Map(playlistItems.map(song => [song.videoId, song]))
       topSongs = topSongs.map(song => {
         const full = complete.get(song.videoId)
         const albumId = song.albumId || (song.album ? undefined : full?.albumId)
         return { ...song, duration: song.duration ?? full?.duration ?? null, album: song.album || full?.album || null, ...(albumId ? { albumId } : {}) }
       })
+      if (topSongs.length < 9) {
+        const seen = new Set(topSongs.map(song => song.videoId))
+        for (const extra of playlistItems) {
+          if (seen.has(extra.videoId)) continue
+          seen.add(extra.videoId)
+          topSongs.push(extra)
+          if (topSongs.length >= 9) break
+        }
+      }
     } catch (error) { logMusicFailure('artist-durations', id, error) }
   }
   return { ...artist, description: description || null, topSongs,
-    albums: initialAlbums.slice(0, 6), singles: initialSingles.slice(0, 6), similar: similarArtists(page, id).slice(0, 12),
-    expandable: { songs: !!sectionEndpoint(songSection), albums: initialAlbums.length > 6 || !!sectionEndpoint(albumSection), singles: initialSingles.length > 6 || !!sectionEndpoint(singleSection) } }
+    albums: initialAlbums.slice(0, 12), singles: initialSingles.slice(0, 12), similar: similarArtists(page, id).slice(0, 12),
+    expandable: { songs: !!sectionEndpoint(songSection), albums: initialAlbums.length > 12 || !!sectionEndpoint(albumSection), singles: initialSingles.length > 12 || !!sectionEndpoint(singleSection) } }
 }
 function playlistBatch(page: YTMusic.Playlist, album?: YouTubeAlbum): PageBatch<YouTubeSong> {
   return { items: normalizeSongs(page.items.filterType(YTNodes.MusicResponsiveListItem), album),

@@ -235,7 +235,7 @@ private fun Typography.withFontFamily(family:FontFamily)=Typography(
     labelSmall=labelSmall.copy(fontFamily=family)
 )
 
-private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
+internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typography().withFontFamily(fontFamily).run {
     copy(
         headlineMedium=headlineMedium.copy(fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp),
         titleLarge=titleLarge.copy(fontSize=22.sp,fontWeight=FontWeight.SemiBold),
@@ -252,18 +252,21 @@ private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
     dark: Boolean = true,
     effects: Boolean = true,
     motionUi: Boolean = true,
+    fontFamily: FontFamily = InterFontFamily,
     content: @Composable ()->Unit
 ) {
     val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
-    OpenfyTheme(ResolvedTheme(colors, scheme, dark, material = false, liquid = true), effects, motionUi, content)
+    OpenfyTheme(ResolvedTheme(colors, scheme, dark, material = false, liquid = true), effects, motionUi, fontFamily, content)
 }
 
 @Composable internal fun OpenfyTheme(
     theme: ResolvedTheme,
     effects: Boolean,
     motionUi: Boolean = true,
+    fontFamily: FontFamily = InterFontFamily,
     content: @Composable () -> Unit
 ) {
+    val typography = remember(fontFamily) { openfyTypography(fontFamily) }
     CompositionLocalProvider(
         LocalOpenfyColors provides theme.colors,
         LocalOpenfyDark provides theme.dark,
@@ -272,6 +275,6 @@ private val openfyTypography=Typography().withFontFamily(InterFontFamily).run {
         LocalOpenfyLiquid provides theme.liquid,
         LocalOpenfyMotionUi provides motionUi
     ) {
-        MaterialTheme(colorScheme=theme.scheme,typography=openfyTypography,content=content)
+        MaterialTheme(colorScheme=theme.scheme,typography=typography,content=content)
     }
 }

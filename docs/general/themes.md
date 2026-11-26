@@ -1,8 +1,8 @@
 # Temas (Colorful Openfy)
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.1) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.2) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
 
-Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy. Cada tema combina un color con una filosofía visual. El primer lote es el lila:
+Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual. El primer lote es el lila:
 
 | Tema | Filosofía | Modos | Plataformas |
 |---|---|---|---|

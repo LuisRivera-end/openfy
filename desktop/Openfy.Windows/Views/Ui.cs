@@ -44,7 +44,7 @@ public static partial class Ui
     private static readonly FontFamily SmallFont = new("Segoe UI Variable Small");
     private static readonly FontFamily TextFont = new("Segoe UI Variable Text");
     private static readonly FontFamily DisplayFont = new("Segoe UI Variable Display");
-    public static FontFamily FontForSize(double size) => size >= 20 ? DisplayFont : size < 12 ? SmallFont : TextFont;
+    public static FontFamily FontForSize(double size) => ThemeStartup.CustomFont ?? (size >= 20 ? DisplayFont : size < 12 ? SmallFont : TextFont);
     // Helpers take an optional palette: the player windows pass a fixed one, because they draw over artwork in every theme.
     public static TextBlock Text(string text, double size = 14, bool bold = false, ThemePalette? palette = null) => new()
     {
@@ -265,9 +265,9 @@ public static partial class Ui
     /// height × aspect pixels of width. Callers that know the box and the prepared source
     /// size pass them; a layout pass that has not happened yet must not decide resolution.
     /// </summary>
-    public static void Cover(Image image, string path, double boxWidth = 0, double boxHeight = 0, int sourceWidth = 0, int sourceHeight = 0)
+    public static bool Cover(Image image, string path, double boxWidth = 0, double boxHeight = 0, int sourceWidth = 0, int sourceHeight = 0)
     {
-        if (string.IsNullOrEmpty(path)) { image.Source = null; return; }
+        if (string.IsNullOrEmpty(path)) { image.Source = null; return false; }
         try {
             if (boxWidth <= 0) boxWidth = double.IsFinite(image.Width) ? image.Width : image.ActualWidth;
             if (boxHeight <= 0) boxHeight = double.IsFinite(image.Height) ? image.Height : image.ActualHeight;
@@ -315,7 +315,8 @@ public static partial class Ui
             image.Source = cached.Bitmap;
             if (alreadyDecoded && image.Parent is Grid grid)
                 foreach (var placeholder in grid.Children.OfType<TextBlock>()) placeholder.Visibility = Visibility.Collapsed;
-        } catch (Exception error) { SessionLog.Write("artwork.assign", "failed", path, error: error); }
+            return alreadyDecoded;
+        } catch (Exception error) { SessionLog.Write("artwork.assign", "failed", path, error: error); return false; }
     }
     /// <summary>Horizontal icon/text/control row. Every child shares the row's centre line, so a 20 px icon and 14 px text align optically.</summary>
     public static StackPanel Row(params UIElement[] items)

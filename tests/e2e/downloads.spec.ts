@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateAudio } from '../helpers/audio'
 import type { Library, Track, YouTubeSong } from '../../shared/types/music'
+import { LYRICS_FORMAT } from '../../shared/types/lyrics'
 import { importButton } from '../helpers/ui'
 
 let root: string, fixture: Track
@@ -41,7 +42,7 @@ test.describe('downloaded resources', () => {
       await route.fulfill({ json: {
         key: `youtube:${song.videoId}`, signature: { title: song.title, artists: song.artists, album: song.album, duration: body.duration },
         status: retried ? 'synced' : 'not_found', source: retried ? 'lrclib' : null, attribution: null, sourceUrl: null,
-        fetchedAt: Date.now(), expiresAt: Date.now() + 86400000, format: 3,
+        fetchedAt: Date.now(), expiresAt: Date.now() + 86400000, format: LYRICS_FORMAT,
         plainText: retried ? 'Verso recuperado' : '', lines: retried ? [{ time: 0, text: 'Verso recuperado' }] : [],
       } })
     })
@@ -91,7 +92,7 @@ test.describe('downloaded resources', () => {
           key: `youtube:${song.videoId}`,
           signature: { title: song.title, artists: song.artists, album: song.album, duration: body.duration ?? fixture.duration },
           status: 'synced', source: 'lrclib', attribution: 'Letras de LRCLIB', sourceUrl: 'https://lrclib.net/api/get/390',
-          fetchedAt: now, expiresAt: now + 86400000, format: 3,
+          fetchedAt: now, expiresAt: now + 86400000, format: LYRICS_FORMAT,
           plainText: 'Hola mundo',
           lines: [{ time: 0, text: 'Hola mundo', words: [{ time: 0, text: 'Hola ', end: 2 }, { time: 2, text: 'mundo', end: 4 }], end: 4 }],
         },
@@ -146,7 +147,7 @@ test.describe('downloaded resources', () => {
     const song = { ...songs[0]!, videoId: 'LocalOnly01', artwork: 'https://lh3.googleusercontent.com/local-only-test=w120-h120' }
     const lyrics = { key: `youtube:${song.videoId}`, signature: { title: song.title, artists: song.artists, album: song.album, duration: fixture.duration },
       status: 'synced', source: 'lrclib', attribution: 'Letras guardadas', sourceUrl: null,
-      fetchedAt: 1, expiresAt: 1, format: 3, plainText: 'Verso descargado', lines: [{ time: 0, text: 'Verso descargado' }] }
+      fetchedAt: 1, expiresAt: 1, format: LYRICS_FORMAT, plainText: 'Verso descargado', lines: [{ time: 0, text: 'Verso descargado' }] }
     await request.put('/api/music/saved', { data: { song } })
     await request.post('/__test/youtube-local', { data: { videoId: song.videoId, assetId: fixture.original.id, duration: fixture.duration, lyrics } })
     const stream = `/api/music/youtube/${song.videoId}/stream`

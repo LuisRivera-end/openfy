@@ -18,7 +18,7 @@ namespace Openfy.Windows.Views;
 
 public sealed partial class PlayerWindow : Window
 {
-    private static readonly global::Windows.UI.Color Lit = global::Windows.UI.Color.FromArgb(255, 255, 255, 255), Dim = global::Windows.UI.Color.FromArgb(92, 255, 255, 255);
+    private static readonly global::Windows.UI.Color Lit = global::Windows.UI.Color.FromArgb(255, 255, 255, 255), Dim = global::Windows.UI.Color.FromArgb(92, 255, 255, 255), BigPictureDim = global::Windows.UI.Color.FromArgb(154, 255, 255, 255);
     private readonly MainViewModel model;
     private readonly string kind;
     private ReactiveSurface? surface;
@@ -45,6 +45,9 @@ public sealed partial class PlayerWindow : Window
     private double? active;
     private int activeIndex = -1;
     private LyricWords? activeWords;
+    private Button? activeWordButton;
+    private LyricSlot? activeWordFallback;
+    private double lyricLineSize;
     private LyricsLine? activeLine;
     private double? activeNext;
     private bool sweeping;
@@ -64,12 +67,13 @@ public sealed partial class PlayerWindow : Window
     public double TargetFps => surface?.Target ?? 0;
     public double ActualFps => surface?.ActualFps ?? 0;
     public string Layout => layout;
+    internal void UpdateLogoIcon() => AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
 
     public PlayerWindow(MainViewModel state, string role, WindowPlacement? placement, Action closed)
     {
         model = state; MotionUi.Attach(model); kind = role; notifyClosed = closed; Title = role == "fullscreen" ? "Openfy · Pantalla completa" : role == "mini" ? "Openfy · Mini" : "Openfy · Widget";
         bool full = role == "fullscreen", mini = role == "mini";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
+        AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
         var root = rootElement = new Grid { RequestedTheme = ElementTheme.Dark, Background = Ui.Brush("#101314") }; ThemeResources.Override(root.Resources, Fixed);
         var background = new SwapChainPanel(); root.Children.Add(background);
         var presenter = (OverlappedPresenter)AppWindow.Presenter; presenter.SetBorderAndTitleBar(false, false); presenter.IsAlwaysOnTop = mini;
@@ -215,12 +219,16 @@ public sealed partial class PlayerWindow : Window
                 artwork.Width = artwork.Height = side;
             }
             if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); }
+            else if (model.Lyrics is { Status: "synced" } compactSynced) UpdateCompact(compactSynced);
             UpdateSweep();
+            if (activeWords != null) { activeWords.SetColors(Lit, Full ? BigPictureDim : Dim, Lit, PictureMotion); PaintWords(model.Position); }
         };
         Action animationsChanged = () => DispatcherQueue.TryEnqueue(() => {
             if (released) return;
             if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); }
+            else if (model.Lyrics is { Status: "synced" } compactSynced) UpdateCompact(compactSynced);
             UpdateSweep();
+            if (activeWords != null) { activeWords.SetColors(Lit, Full ? BigPictureDim : Dim, Lit, PictureMotion); PaintWords(model.Position); }
         });
         model.SettingsChanged += settingsChanged;
         WindowsIntegration.AnimationsEnabledChanged += animationsChanged;
@@ -545,6 +553,13 @@ public sealed partial class PlayerWindow : Window
 
     private void ClearLyricsPanel()
     {
+        StopSweep();
+        if (activeWords != null)
+        {
+            if (activeWordButton != null && activeWordFallback != null) activeWordButton.Content = activeWordFallback;
+            Ui.ReleaseTree(activeWords.Panel);
+        }
+        activeWordButton = null; activeWordFallback = null;
         foreach (var child in lyricsPanel.Children) Ui.ReleaseTree(child);
         lyricsPanel.Children.Clear(); following = true; active = null; activeIndex = -1; activeWords = null; activeLine = null; UpdateLyricsFollowing();
     }
@@ -594,6 +609,7 @@ public sealed partial class PlayerWindow : Window
         else
         {
             double size = LineSize;
+            lyricLineSize = size;
             for (int i = 0; i < lyrics.Lines.Length; i++)
             {
                 var line = lyrics.Lines[i];
@@ -606,7 +622,7 @@ public sealed partial class PlayerWindow : Window
                     FollowFullscreenLyrics();
                 });
                 var text = Ui.Text(label, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
-                button.Content = text; button.Tag = i;
+                button.Content = new LyricSlot(text, Lit, enhanced: true); button.Tag = i;
                 lyricsPanel.Children.Add(button);
             }
         }
@@ -622,16 +638,47 @@ public sealed partial class PlayerWindow : Window
         if (HoldingBigPicture) { StopSweep(); return; }
         if (hidden) return;
         if (args.PropertyName != nameof(model.Position) || model.Lyrics is not { Status: "synced" } lyrics || !LyricsOn) return;
-        double? time = RenderPolicy.ActiveLyricsTime(lyrics.Lines, model.Position); if (time == active) return; active = time;
+        double? time = RenderPolicy.ActiveLyricsTime(lyrics.Lines, model.Position);
+        if (time == active)
+        {
+            if (!sweeping && activeWords != null) PaintWords(model.Position);
+            return;
+        }
+        active = time;
         int index = time == null ? -1 : Array.FindIndex(lyrics.Lines, line => line.Time == time);
         bool jump = Math.Abs(index - activeIndex) > 2;
         activeIndex = index; activeLine = index >= 0 ? lyrics.Lines[index] : null;
         activeNext = index >= 0 && index + 1 < lyrics.Lines.Length ? lyrics.Lines[index + 1].Time : null;
-        activeWords = null;
-        if (Full) {
-            UpdateLyricsEmphasis(lyricsNeedSnap || jump);
+        bool snap = lyricsNeedSnap || jump;
+        if (activeWords != null)
+        {
+            if (Full && activeWordButton != null && activeWordFallback != null)
+            {
+                activeWordFallback.OpacityTransition = null;
+                activeWordFallback.Opacity = activeWords.Panel.Opacity;
+                activeWordButton.Content = activeWordFallback;
+            }
+            Ui.ReleaseTree(activeWords.Panel);
+        }
+        activeWords = null; activeWordButton = null; activeWordFallback = null;
+        if (Full)
+        {
+            if (index >= 0 && index < lyricsPanel.Children.Count && lyricsPanel.Children[index] is Button row
+                && row.Content is LyricSlot fallback && activeLine is { Words.Length: > 0 } wordLine && wordLine.Text.Length > 0)
+            {
+                double size = lyricLineSize > 0 ? lyricLineSize : LineSize;
+                fallback.Glow.SetLevel(LyricGlowLevel.None, false);
+                activeWordButton = row;
+                activeWordFallback = fallback;
+                activeWords = new LyricWords(wordLine.Words, size, size * 1.3, Lit, BigPictureDim, enhanced: true, glowColor: Lit, glowEnabled: PictureMotion);
+                if (!snap && PictureMotion) activeWords.Panel.Opacity = fallback.Opacity;
+                row.Content = activeWords.Panel;
+                PaintWords(model.Position);
+            }
+            UpdateLyricsEmphasis(snap);
             FollowFullscreenLyrics(snap: jump);
-        } else UpdateCompact(lyrics);
+        }
+        else UpdateCompact(lyrics);
         UpdateSweep();
     }
 
@@ -642,14 +689,19 @@ public sealed partial class PlayerWindow : Window
         bool animate = !snap && PictureMotion;
         foreach (var button in lyricsPanel.Children.OfType<Button>())
         {
-            if (button.Tag is not int index || button.Content is not TextBlock text) continue;
+            if (button.Tag is not int index || button.Content is not FrameworkElement content) continue;
             int distance = index - activeIndex;
             double opacity = distance == 0 ? 1 : !following ? .72 : distance < 0 ? .08 : UpcomingLyricsOpacity[Math.Min(distance, UpcomingLyricsOpacity.Length - 1)];
-            if (text.Opacity != opacity)
+            if (content.Opacity != opacity)
             {
-                if (animate) text.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
-                else text.OpacityTransition = null;
-                text.Opacity = opacity;
+                if (animate) content.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
+                else content.OpacityTransition = null;
+                content.Opacity = opacity;
+            }
+            if (button.Content is LyricSlot slot)
+            {
+                slot.Glow.Configure(Lit, PictureMotion);
+                slot.Glow.SetLevel(distance == 0 && PictureMotion ? LyricGlowLevel.Soft : LyricGlowLevel.None, animate);
             }
             MotionUi.SetLyricEmphasis(button, distance == 0 && MotionUi.RichMotion && PictureMotion, animate);
         }
@@ -666,14 +718,22 @@ public sealed partial class PlayerWindow : Window
     private void UpdateCompact(LyricsResult lyrics)
     {
         if (compactLyrics == null) return;
+        foreach (var existing in compactLyrics.Children) Ui.ReleaseTree(existing);
         compactLyrics.Children.Clear();
         bool mini = kind == "mini";
         if (activeLine is { } line && line.Text.Length > 0)
         {
             double size = mini ? 12 : 16;
             FrameworkElement current;
-            if (line.Words is { Length: > 0 } words) { activeWords = new LyricWords(words, size, size * 1.3, Lit, Dim); current = activeWords.Panel; PaintWords(model.Position); }
-            else { var text = Ui.Text(line.Text, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap; current = text; }
+            if (line.Words is { Length: > 0 } words) { activeWords = new LyricWords(words, size, size * 1.3, Lit, Dim, glowColor: Lit, glowEnabled: PictureMotion, compact: true); current = activeWords.Panel; PaintWords(model.Position); }
+            else
+            {
+                var text = Ui.Text(line.Text, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
+                var slot = new LyricSlot(text, Lit, compact: true);
+                slot.Glow.Configure(Lit, PictureMotion);
+                slot.Glow.SetLevel(PictureMotion ? LyricGlowLevel.Soft : LyricGlowLevel.None, false);
+                current = slot;
+            }
             // Keep the compact windows to one (mini) or two (widget) lines of the sung verse.
             compactLyrics.Children.Add(new Border { Child = current, MaxHeight = size * 1.3 * (mini ? 1 : 2) + 1 });
             if (!mini && activeIndex + 1 < lyrics.Lines.Length && lyrics.Lines[activeIndex + 1].Text is { Length: > 0 } upcoming)
@@ -690,7 +750,7 @@ public sealed partial class PlayerWindow : Window
     {
         if (activeWords == null) return;
         var state = RenderPolicy.ActiveLyricsWord(activeLine, activeNext, position);
-        if (state is { } value) activeWords.Update(value.Index, value.Progress, PictureMotion);
+        if (state is { } value) activeWords.Update(value.Index, value.Progress, PictureMotion, PictureMotion);
     }
 
     // Per-frame word fill, only while a timed line is sung in a visible window.

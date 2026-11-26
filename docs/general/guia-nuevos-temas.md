@@ -154,7 +154,7 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
 - Capturas automáticas de álbum, artista y reproductor ampliado en Android: `DesignQaTest` no las genera.
 - Deuda técnica:
   - Generar `glassBorder`, `glassShadow`, `tile`, `accentSoft` y un token `accentOnTint` en lugar de los literales de `LilacGlass.kt` y del bloque CSS de páginas teñidas.
-  - Un recurso de marca lila para la web, en lugar del filtro `hue-rotate`.
+  - ~~Un recurso de marca lila para la web, en lugar del filtro `hue-rotate`.~~ **Resuelto en 0.7.2** con `shared/branding/logos.json` y `npm run icons` (ver [branding.md](branding.md)): al añadir un nuevo color oficial en el futuro, regístralo en `shared/branding/logos.json`, ejecuta `npm run icons` y añade su `<activity-alias>` en `AndroidManifest.xml`; no coloques variantes oficiales dentro de «Personalizado».
 
 ## 9. Material de referencia
 

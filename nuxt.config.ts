@@ -1,5 +1,14 @@
 import metadata from './package.json'
+import logosData from './shared/branding/logos.json'
+import fontsData from './shared/fonts/catalog.json'
 import tailwindcss from '@tailwindcss/vite'
+
+const webFontStacks = Object.fromEntries(
+  fontsData.fonts.filter(f => typeof f.web === 'string' && f.web).map(f => [f.id, f.web!]),
+)
+const officialLogos = Object.fromEntries(
+  logosData.logos.map(l => [l.id, { hasLight: Boolean(l.lightBg && l.lightAccent), themeIds: l.themeIds }]),
+)
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-11',
@@ -53,8 +62,50 @@ try {
   var meta = function (name, value) { var tag = document.querySelector('meta[name="' + name + '"]'); if (!tag) { tag = document.createElement('meta'); tag.setAttribute('name', name); document.head.appendChild(tag) } tag.setAttribute('content', value) };
   meta('theme-color', color); meta('color-scheme', resolved);
   meta('apple-mobile-web-app-status-bar-style', resolved === 'light' ? 'default' : 'black-translucent');
-  // Once parsed, drop the static copies so a single meta of each name remains.
-  document.addEventListener('DOMContentLoaded', function () { ['theme-color', 'color-scheme', 'apple-mobile-web-app-status-bar-style'].forEach(function (name) { var tags = document.querySelectorAll('meta[name="' + name + '"]'); for (var i = 1; i < tags.length; i++) tags[i].remove() }) });
+
+  var fontStacks = ${JSON.stringify(webFontStacks)};
+  var savedFont = null;
+  try { savedFont = localStorage.getItem('openfy-font') } catch {}
+  if (savedFont && fontStacks[savedFont]) { root.style.setProperty('--font-sans', fontStacks[savedFont]) }
+
+  var officialLogos = ${JSON.stringify(officialLogos)};
+  var savedLogo = 'auto', customLogo = null;
+  try { savedLogo = localStorage.getItem('openfy-logo') || 'auto'; customLogo = localStorage.getItem('openfy-logo-custom') } catch {}
+  var isCustomLogo = savedLogo === 'custom' && customLogo && customLogo.indexOf('data:image/') === 0;
+  var officialId = 'classic';
+  if (!isCustomLogo) {
+    if (savedLogo !== 'auto' && savedLogo !== 'custom' && officialLogos[savedLogo]) { officialId = savedLogo }
+    else {
+      for (var oid in officialLogos) { if (officialLogos[oid].themeIds.indexOf(theme) !== -1) { officialId = oid; break } }
+    }
+  }
+  var useLight = !isCustomLogo && resolved === 'light' && officialLogos[officialId] && officialLogos[officialId].hasLight;
+  var faviconHref = isCustomLogo ? customLogo : (officialId === 'classic' ? '/icons/openfy.svg' : '/icons/' + (useLight ? officialId + '-light' : officialId) + '/openfy.svg');
+  window.__openfyBootLogo = faviconHref;
+  window.__openfyBootLogoCustom = !!isCustomLogo;
+  var iconTag = document.querySelector('link[rel="icon"]');
+  if (!iconTag) { iconTag = document.createElement('link'); iconTag.setAttribute('rel', 'icon'); document.head.appendChild(iconTag) }
+  iconTag.setAttribute('type', isCustomLogo ? 'image/png' : 'image/svg+xml');
+  if (!isCustomLogo) iconTag.setAttribute('sizes', 'any');
+  iconTag.setAttribute('href', faviconHref);
+  try {
+    var sec = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = 'openfy-logo=' + encodeURIComponent(isCustomLogo ? 'classic' : officialId) + '; Path=/; Max-Age=315360000; SameSite=Lax' + sec;
+  } catch {}
+
+  // Once parsed, drop the static copies so a single meta/icon of each name remains.
+  document.addEventListener('DOMContentLoaded', function () {
+    ['theme-color', 'color-scheme', 'apple-mobile-web-app-status-bar-style'].forEach(function (name) { var tags = document.querySelectorAll('meta[name="' + name + '"]'); for (var i = 1; i < tags.length; i++) tags[i].remove() });
+    var icons = document.querySelectorAll('link[rel="icon"]');
+    for (var i = 1; i < icons.length; i++) icons[i].remove();
+    var baseApple = (isCustomLogo || officialId === 'classic') ? '/icons' : '/icons/' + officialId;
+    var appleLinks = document.querySelectorAll('link[rel="apple-touch-icon"]');
+    for (var a = 0; a < appleLinks.length; a++) {
+      if (isCustomLogo) { appleLinks[a].setAttribute('href', customLogo); continue }
+      var sz = appleLinks[a].getAttribute('sizes') || '';
+      appleLinks[a].setAttribute('href', sz && sz !== '1024x1024' ? baseApple + '/apple-touch-icon-' + sz.split('x')[0] + '.png' : baseApple + '/apple-touch-icon.png');
+    }
+  });
 } catch {}` }],
       meta: [
         { name: 'theme-color', content: '#09090b' },
@@ -66,6 +117,7 @@ try {
         { name: 'description', content: 'Tu biblioteca musical personal, dentro y fuera de casa.' },
       ],
       link: [
+        { rel: 'manifest', href: '/manifest.webmanifest', crossorigin: 'use-credentials' },
         { rel: 'icon', type: 'image/svg+xml', sizes: 'any', href: '/icons/openfy.svg' },
         { rel: 'apple-touch-icon', sizes: '1024x1024', href: '/icons/apple-touch-icon.png' },
         ...[120, 152, 167, 180].map(size => ({
@@ -89,21 +141,10 @@ try {
     filename: 'sw.ts',
     registerType: 'prompt',
     client: { installPrompt: false },
-    manifest: {
-      name: 'Openfy', short_name: 'Openfy', lang: 'es',
-      description: 'Tu música, contigo.',
-      theme_color: '#09090b', background_color: '#09090b',
-      display: 'standalone', start_url: '/', scope: '/',
-      icons: [
-        { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-        { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-        { src: '/icons/icon-1024.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' },
-        { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-      ],
-    },
+    manifest: false,
     injectManifest: {
       buildPlugins: { vite: [{ name: 'openfy-sw-release', config: () => ({ define: { __OPENFY_RELEASE__: JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)) } }) }] },
-      globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}'],
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
     },
     devOptions: { enabled: false },

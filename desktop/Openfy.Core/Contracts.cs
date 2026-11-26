@@ -109,6 +109,22 @@ public sealed class DesktopSettings
         get => language;
         set => language = Locales.IsKnownPreference(value) ? value : Locales.SystemPreference;
     }
+    private string logo = BrandingCatalog.AutoLogo;
+    /// <summary>Personalización logo id ("auto", "custom", or shared/branding/logos.json id).</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Logo
+    {
+        get => logo;
+        set => logo = BrandingCatalog.NormalizeLogoChoice(value);
+    }
+    private string font = BrandingCatalog.DefaultFont;
+    /// <summary>Personalización font id (shared/fonts/catalog.json id, "system:...", or "custom:...").</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Font
+    {
+        get => font;
+        set => font = BrandingCatalog.NormalizeWindowsFontChoice(value);
+    }
     public Dictionary<string, WindowPlacement> Windows { get; set; } = [];
     public Dictionary<string, LibraryFilters> LibraryFilters { get; set; } = [];
 

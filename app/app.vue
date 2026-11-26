@@ -33,6 +33,8 @@ watch(() => library.connected, (connected) => {
 const route = useRoute()
 const artistPalette = useArtistShellPalette()
 const artistChrome = computed(() => artistPalette.value?.path === route.path ? artistPalette.value.theme : undefined)
+const artistHeaderState = useArtistHeaderState()
+const artistHeader = computed(() => artistHeaderState.value?.path === route.path ? artistHeaderState.value : undefined)
 const artistChromeStyle = computed(() => artistChrome.value && {
   '--artist-base': artistChrome.value.base,
   '--artist-secondary': artistChrome.value.secondary,
@@ -186,14 +188,13 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
 </script>
 
 <template>
-  <NuxtPwaManifest />
   <StartupScreen @retry="open" @revealed="revealed" />
   <MotionToast />
   <div class="app-shell" :style="artistChromeStyle" :inert="startup.blocked" :aria-hidden="startup.blocked ? true : undefined" :class="{ 'artist-chrome': artistChrome, 'motion-paused': hidden, 'has-queue': player.queueOpen, 'has-mini': !!player.current, 'dock-compact': phone && compactDock && !!player.current, 'startup-pending': !startup.coreReady }">
     <a href="#main" class="skip-link">{{ t('common.skipToContent') }}</a>
     <div class="status-backdrop" aria-hidden="true" />
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
-      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img src="/icons/openfy.svg" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
+      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="appearance.logoUrl" :class="{ 'is-custom': appearance.resolvedLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
       <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
         <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
@@ -206,7 +207,27 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     </aside>
 
     <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
-      <header class="topbar"><div class="topbar-left"><DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" /><NuxtLink v-else to="/" class="mobile-brand" :aria-label="t('nav.brandHome')" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink></div><GlobalSearchField /><div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div></header>
+      <header class="topbar" :class="{ 'topbar-scrolled': artistHeader?.scrolled }">
+        <div class="topbar-left">
+          <DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" />
+          <NuxtLink v-else to="/" class="mobile-brand" :aria-label="t('nav.brandHome')" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink>
+          <div v-if="artistHeader" class="topbar-artist-mini" :class="{ visible: artistHeader.scrolled }" :aria-hidden="!artistHeader.scrolled">
+            <button
+              type="button"
+              class="topbar-artist-play"
+              :disabled="!artistHeader.canPlay || !artistHeader.scrolled"
+              :tabindex="artistHeader.scrolled ? 0 : -1"
+              :aria-label="`Reproducir ${artistHeader.name}`"
+              @click="artistHeader.play()"
+            >
+              <OIcon name="play" :size="15" />
+            </button>
+            <span class="topbar-artist-name">{{ artistHeader.name }}</span>
+          </div>
+        </div>
+        <GlobalSearchField />
+        <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
+      </header>
       <main id="main" ref="mainRef" tabindex="-1" @click="onMainClick">
         <Transition name="notice"><div v-if="library.error || downloads.storageError || player.error" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.error }}</span><button class="icon-button" :aria-label="t('connection.closeNotice')" @click="library.error = ''; downloads.storageError = ''; player.error = ''"><OIcon name="close" :size="17" /></button></div></Transition>
         <Transition name="notice"><div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div></Transition>

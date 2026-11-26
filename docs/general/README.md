@@ -31,7 +31,8 @@ Documentación de elementos transversales que aplican a varias plataformas de Op
 
 | Documento | Plataformas | Tipo | Alcance |
 |---|---|---|---|
-| [icons.md](icons.md) | Web/PWA, iOS, Windows | Referencia de activos | Vector fuente `public/icons/openfy.svg` y generación (`npm run icons`) de PNGs Web/iOS/maskable e ICO/PNG de Windows |
+| [branding.md](branding.md) | Web/PWA, Windows, Android | Arquitectura y referencia | Selector de logotipo oficial/personalizado (`logos.json`, `<activity-alias>`, `.lnk`/bandeja, `/manifest.webmanifest`) y fuente global con importación privada `ttf`/`otf` (0.7.2) |
+| [icons.md](icons.md) | Web/PWA, iOS, Windows, Android | Referencia de activos | Vector fuente `public/icons/openfy.svg`, variantes `shared/branding/logos.json` y generación (`npm run icons`) de PNG/SVG Web/iOS/maskable, ICO/PNG Windows y vectores Android |
 | [release-notes.md](release-notes.md) | Windows, Web/PWA, Sitio público | Guía de contrato y formato | Formato de `shared/release-notes.json`, regla `releasesSince`, diálogo «Novedades» y validaciones al empaquetar |
 
 ### 4. Auditorías multiplataforma e historial

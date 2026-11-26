@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
@@ -67,6 +68,8 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush queueFocus = Ui.Brush(Ui.P.FocusSoft);
     private Action<bool>? updateEmptyPlayerBrushes;
     private readonly AcrylicBrush sidebarGlass = Ui.Glass(Ui.P.SidebarGlass, .60);
+    private readonly GlassBrush sidebarArtistGlass;
+    private readonly GlassBrush topbarScrollGlass;
     private readonly GlassBrush playerGlass;
     private readonly GlassBrush sidePanelGlass;
     private readonly SolidColorBrush playbackFallback = new(NeutralPlayerGlass);
@@ -99,10 +102,25 @@ public sealed partial class MainWindow
         UpdatePlaybackTransparency();
     }
 
+    private void ApplySidebarBackground()
+    {
+        if (artistSidebarBleed != null)
+            artistSidebarBleed.Visibility = ArtistSurfacePage && PlaybackGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (sidebarShell == null) return;
+        // On artist pages, use Win2D GaussianBlur GlassBrush so the hero banner softly diffuses through the sidebar like Apple Music;
+        // when transparency is disabled, paint solid frameBackground so no unblurred image peeks through.
+        sidebarShell.Background = ArtistSurfacePage
+            ? (PlaybackGlassEnabled ? sidebarArtistGlass : frameBackground)
+            : sidebarGlass;
+    }
+
     private void UpdatePlaybackTransparency()
     {
         playerPill.Background = PlaybackBackground(playerGlass);
         sidePanel.Background = SidePanelBackground();
+        ApplySidebarBackground();
+        if (topbarScrollBackdrop != null)
+            topbarScrollBackdrop.Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill;
         ApplyTopBarStyle();
     }
 
@@ -131,6 +149,7 @@ public sealed partial class MainWindow
         if (!Equals(trackSection.Tag, surfaceTag)) { trackSection.Tag = surfaceTag; TrackArtwork.RefreshIn(trackSection); }
         if (sidePanel != null && !Equals(sidePanel.Tag, surfaceTag)) { sidePanel.Tag = surfaceTag; TrackArtwork.RefreshIn(sidePanel); }
         updateEmptyPlayerBrushes?.Invoke(tinted);
+        ApplySidebarBackground();
         if (frameTintTarget == (tint, tinted))
         {
             if (!PageEffects && frameTintAnimating) EndFrameTint();
@@ -237,6 +256,7 @@ public sealed partial class MainWindow
         frameEdgeHover.Color = ArtistThemes.Mix(colors.Edge, overlay, .18);
         topbarFocusBorder.Color = tinted ? colors.White : ArtistThemes.Color(Ui.P.Focus);
         sidebarGlass.TintColor = sidebarGlass.FallbackColor = colors.Sidebar;
+        sidebarArtistGlass.TintColor = sidebarArtistGlass.FallbackColor = colors.Sidebar;
         playbackFallback.Color = colors.Player;
         playerGlass.TintColor = playerGlass.FallbackColor = colors.Player;
         sidePanelGlass.TintColor = sidePanelGlass.FallbackColor = colors.Player;
@@ -247,29 +267,63 @@ public sealed partial class MainWindow
     private Button topbarImport = null!;
     private Button topbarAvatar = null!;
     private Grid topbarShortcut = null!;
+    private Border? topbarScrollBackdrop;
+    private StackPanel? topbarArtistMini;
+    private Button? topbarArtistPlay;
+    private TextBlock? topbarArtistName;
+    private readonly SolidColorBrush topbarScrollFill = new(ArtistThemes.Color("#EC1C1E21"));
+    private readonly SolidColorBrush topbarArtistPlayInk = new(ArtistThemes.Color("#101012"));
     private readonly SolidColorBrush topbarGlassFill = new();
     private readonly SolidColorBrush topbarGlassHover = new();
     private readonly SolidColorBrush topbarGlassPressed = new();
-    private readonly SolidColorBrush topbarGlassBorder = Ui.Brush("#FFFFFF38");
-    private readonly SolidColorBrush topbarGlassPlaceholder = Ui.Brush("#FFFFFF99");
+    private readonly SolidColorBrush topbarGlassBorder = Ui.Brush("#FFFFFF3D");
+    private readonly SolidColorBrush topbarGlassPlaceholder = Ui.Brush("#FFFFFFD6");
+    private bool topbarArtistScrolled;
 
     private void UpdateTopBarGlassColors(ArtistThemeColors? theme = null)
     {
         theme ??= artistTheme;
-        if (theme != null && theme != PendingArtistTheme)
-        {
-            var deep = ArtistThemes.Color(theme.Deep);
-            topbarGlassFill.Color = Color.FromArgb(0x48, deep.R, deep.G, deep.B);
-            topbarGlassHover.Color = Color.FromArgb(0x5C, deep.R, deep.G, deep.B);
-            topbarGlassPressed.Color = Color.FromArgb(0x40, deep.R, deep.G, deep.B);
-        }
-        else
-        {
-            topbarGlassFill.Color = Color.FromArgb(0x20, 255, 255, 255);
-            topbarGlassHover.Color = Color.FromArgb(0x32, 255, 255, 255);
-            topbarGlassPressed.Color = Color.FromArgb(0x18, 255, 255, 255);
-        }
+        var deep = ArtistThemes.Color((theme ?? PendingArtistTheme).Deep);
+        var baseColor = ArtistThemes.Color((theme ?? PendingArtistTheme).Base);
+        var ink = ArtistThemes.Mix(deep, ArtistThemes.Color("#0C0D10"), .55);
+        // Dark frosted glass guarantees >= 4.5:1 contrast even over bright white regions of artist photography.
+        topbarGlassFill.Color = Color.FromArgb(0x96, ink.R, ink.G, ink.B);
+        topbarGlassHover.Color = Color.FromArgb(0xB8, ink.R, ink.G, ink.B);
+        topbarGlassPressed.Color = Color.FromArgb(0xC8, ink.R, ink.G, ink.B);
+        topbarScrollGlass.TintColor = topbarScrollGlass.FallbackColor = baseColor;
+        topbarScrollFill.Color = Color.FromArgb(0xFF, baseColor.R, baseColor.G, baseColor.B);
+        topbarArtistPlayInk.Color = deep;
         StateBrushes.Refresh();
+    }
+
+    private void UpdateTopBarScrollState(bool scrolled)
+    {
+        bool show = ArtistSurfacePage && model.Page == "artist" && scrolled && !string.IsNullOrWhiteSpace(model.Heading);
+        if (topbarArtistName != null && show)
+        {
+            topbarArtistName.Text = model.Heading;
+            if (topbarArtistPlay != null)
+            {
+                topbarArtistPlay.IsEnabled = model.Songs.Count > 0;
+                AutomationProperties.SetName(topbarArtistPlay, "Reproducir " + model.Heading);
+            }
+        }
+        if (topbarScrollBackdrop != null)
+        {
+            if (!PageEffects) topbarScrollBackdrop.OpacityTransition = null;
+            else topbarScrollBackdrop.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
+            topbarScrollBackdrop.Opacity = show ? 1 : 0;
+        }
+        if (topbarArtistScrolled == show) return;
+        topbarArtistScrolled = show;
+        if (topbarArtistMini != null)
+        {
+            if (MotionUi.RichMotion)
+                MotionUi.SetVisible(topbarArtistMini, show, durationMs: show ? 180 : 130, scaleFrom: 0.94f);
+            else
+                topbarArtistMini.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+        LayoutTopBarShortcut();
     }
 
     private void LayoutTopBarShortcut()
@@ -278,7 +332,8 @@ public sealed partial class MainWindow
         bool compact = root.ActualWidth < 1100;
         double inset = compact ? 24 : root.ActualWidth >= 1400 ? 48 : 36;
         int backOffset = topbarBack?.Visibility == Visibility.Visible ? 54 : 0;
-        topbarShortcut.Width = Math.Clamp(root.ActualWidth - (compact ? 210 : 244) - 2 * inset - (root.ActualWidth < 900 ? 180 : 245) - backOffset, 150, 275);
+        int miniOffset = topbarArtistScrolled && topbarArtistMini?.Visibility == Visibility.Visible ? 240 : 0;
+        topbarShortcut.Width = Math.Clamp(root.ActualWidth - (compact ? 210 : 244) - 2 * inset - (root.ActualWidth < 900 ? 180 : 245) - backOffset - miniOffset, 140, 275);
     }
 
     // Local album filter: a new box on every build, so its overrides are fixed before it is shown and keep

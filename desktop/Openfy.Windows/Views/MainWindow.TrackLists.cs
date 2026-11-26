@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     private readonly SolidColorBrush defaultTrackHeading = Ui.Brush(Ui.P.TextMuted);
     private static readonly string[] ArtistTrackBackgroundKeys = ["ListViewItemBackgroundPointerOver", "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundPressed", "ListViewItemBackgroundSelectedPressed"];
     private static readonly string[] TrackHeadingStateKeys = ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonForegroundPointerOver", "ButtonForegroundPressed"];
-    private static readonly int[] HiddenArtistTrackColumns = [5, 7, 8];
+    private static readonly int[] HiddenArtistTrackColumns = [3, 5, 7, 8];
     private static readonly int[] HiddenAlbumTrackColumns = [4, 5];
     private static readonly int[] HiddenCompactAlbumTrackColumns = [3, 4, 5, 6, 7, 8];
 

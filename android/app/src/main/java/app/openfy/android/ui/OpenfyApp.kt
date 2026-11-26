@@ -113,6 +113,17 @@ import kotlin.math.roundToInt
     val themeId = normalizeTheme(themePreferences[ThemePref])
     val themeMode = normalizeThemeMode(themePreferences[ThemeModePref])
     val dynamic = themePreferences[ThemeDynamicPref] == true
+    val brandingContext = LocalContext.current
+    val logoChoice = BrandingCatalog.normalizeLogo(themePreferences[LogoPref], BrandingCatalog.logos(brandingContext))
+    val fontChoice = BrandingCatalog.normalizeFont(themePreferences[FontPref], BrandingCatalog.androidFonts(brandingContext))
+    val fontRevision by FontStore.revision.collectAsStateWithLifecycle()
+    val fontFamily = remember(fontChoice, fontRevision) { FontStore.resolveFontFamily(brandingContext, fontChoice) }
+    val resolvedLauncherVariant = remember(logoChoice, themeId) {
+        BrandingCatalog.launcherVariant(logoChoice, themeId, BrandingCatalog.logos(brandingContext))
+    }
+    LaunchedEffect(resolvedLauncherVariant) {
+        (brandingContext.applicationContext as OpenfyApplication).desiredLauncherVariant = resolvedLauncherVariant
+    }
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val dynamicActive = themeId == ThemeLilacMaterial && dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -145,7 +156,7 @@ import kotlin.math.roundToInt
         LocalReducedMotion provides rootReducedMotion,
         LocalMotionUiConfig provides rootMotionConfig
     ) {
-    OpenfyTheme(theme, effects, effectiveMotionUi) {
+    OpenfyTheme(theme, effects, effectiveMotionUi, fontFamily = fontFamily) {
         val strings = LocalStrings.current
     val dockDestinations = remember(strings) {
         listOf(
@@ -493,7 +504,10 @@ import kotlin.math.roundToInt
                 else -> strings.t("nav.downloads")
             }
             val back: (() -> Unit)?=if(page!=null) ({ vm.back() }) else null
-            OpenfyTopBar(title,back,back!=null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage) { settings=true }
+            val compactArtistPlay: (() -> Unit)? = if (isArtistPage && tracks.isNotEmpty()) {
+                { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
+            } else null
+            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep) { settings=true }
         },bottomBar=bottom@{
             if (theme.material && !isTintedPage) {
                 Column(Modifier.fillMaxWidth()) {
@@ -643,7 +657,7 @@ import kotlin.math.roundToInt
             val motionUi = LocalMotionUiConfig.current
             val driftPx = with(density) { 12.dp.roundToPx() }
             CompositionLocalProvider(LocalMotionUiConfig provides pageMotionConfig) {
-            OpenfyTheme(pageTheme, effects, effectiveMotionUi) {
+            OpenfyTheme(pageTheme, effects, effectiveMotionUi, fontFamily = fontFamily) {
                 AnimatedContent(
                     targetState = navState,
                     contentKey = { it.key },
@@ -761,7 +775,7 @@ import kotlin.math.roundToInt
         ) {
             val sync=vm.app.sync
             val status by sync.status.collectAsStateWithLifecycle()
-            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded)
+            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded)
         }
         AnimatedVisibility(
             visible = expanded && current != null,
@@ -779,7 +793,7 @@ import kotlin.math.roundToInt
                 if (theme.material) {
                     val classicMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, classicTheme.liquid)
                     CompositionLocalProvider(LocalMotionUiConfig provides classicMotionConfig) {
-                        OpenfyTheme(classicTheme, effects, effectiveMotionUi, playerContent)
+                        OpenfyTheme(classicTheme, effects, effectiveMotionUi, fontFamily = fontFamily, content = playerContent)
                     }
                 } else playerContent()
             }
@@ -825,6 +839,8 @@ import kotlin.math.roundToInt
     artistTint: Color?,
     surfaceColor: State<Color>,
     isTintedPage: Boolean,
+    compactPlay: (() -> Unit)? = null,
+    compactPlayInk: Color? = null,
     settings: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -845,11 +861,11 @@ import kotlin.math.roundToInt
         else -> Modifier.drawBehind { drawRect(barFillState.value) }
     }
     val height = if (back == null) Modifier else Modifier.height(56.dp)
-    val glassBg = artistTint?.copy(alpha = 0.28f) ?: Color.White.copy(alpha = 0.12f)
+    val glassBg = if (isArtistPage) Color(0xFF0E0F13).copy(alpha = 0.52f) else Color.White.copy(alpha = 0.12f)
     val glassModifier = Modifier
         .size(44.dp)
         .background(glassBg, CircleShape)
-        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
     val backModifier = if (isArtistPage) glassModifier else Modifier
     val avatarModifier = when {
         isArtistPage -> glassModifier
@@ -876,16 +892,31 @@ import kotlin.math.roundToInt
             } else {
                 ActionIcon(Icons.Default.ArrowBack, strings.t("common.back"), tint = detailInk, modifier = backModifier, action = back)
             }
-            Box(Modifier.weight(1f).padding(start = if (lilacBar) 4.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.weight(1f).padding(start = if (lilacBar) 4.dp else 8.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showCompactTitle,
                     enter = fadeIn(if (reducedMotion) snap() else tween(150)),
                     exit = fadeOut(if (reducedMotion) snap() else tween(150))
                 ) {
-                    Text(
-                        title, color = detailInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (compactPlay != null && isArtistPage) {
+                            IconButton(
+                                onClick = compactPlay,
+                                modifier = Modifier.size(34.dp).background(Color.White, CircleShape)
+                            ) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = "Reproducir $title",
+                                    tint = compactPlayInk ?: TintedPageBg,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            title, color = detailInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        )
+                    }
                 }
             }
         }

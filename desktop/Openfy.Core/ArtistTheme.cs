@@ -1,4 +1,4 @@
-﻿namespace Openfy.Core;
+namespace Openfy.Core;
 
 /// <summary>Page colours of an artist (shared/utils/artist-theme.ts ArtistTheme).</summary>
 public sealed record ArtistThemeColors(string Base, string Secondary, string Deep, string Surface, bool Neutral);
@@ -11,13 +11,15 @@ public static class ArtistTheme
     public const int Sample = 16;
     private const int PixelCount = Sample * Sample;
     private const int BucketCount = 12;
-    private const double MaxLuminance = 0.14;
+    private const double MaxLuminance = 0.040;
+    private const double SecondaryMaxLuminance = 0.032;
+    private const double SurfaceMaxLuminance = 0.068;
 
     private readonly record struct Rgb(double R, double G, double B);
     private readonly record struct Hsl(double H, double S, double L);
     private struct Bucket { public double Weight, R, G, B; }
 
-    public static readonly ArtistThemeColors NeutralTheme = Theme(new(215, 0.18, 0.30), new(230, 0.14, 0.26), true);
+    public static readonly ArtistThemeColors NeutralTheme = Theme(new(220, 0.08, 0.12), new(225, 0.06, 0.10), true);
 
     /// <summary>Page colours from a 16×16 sample; <paramref name="channels"/> is 3 (RGB), or 4 for BGRA when <paramref name="bgra"/> is set, RGBA otherwise.</summary>
     public static ArtistThemeColors From(ReadOnlySpan<byte> pixels, int channels = 4, bool bgra = true)
@@ -93,14 +95,14 @@ public static class ArtistTheme
         return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
     }
 
-    private static Hsl FitContrast(Hsl color)
+    private static Hsl FitContrast(Hsl color, double maxLuminance = MaxLuminance)
     {
-        if (Luminance(ToRgb(color)) <= MaxLuminance) return color;
+        if (Luminance(ToRgb(color)) <= maxLuminance) return color;
         double low = 0, high = color.L;
         for (var i = 0; i < 24; i++)
         {
             var mid = (low + high) / 2;
-            if (Luminance(ToRgb(color with { L = mid })) <= MaxLuminance) low = mid;
+            if (Luminance(ToRgb(color with { L = mid })) <= maxLuminance) low = mid;
             else high = mid;
         }
         return color with { L = low };
@@ -109,7 +111,7 @@ public static class ArtistTheme
     private static Hsl BucketColor(Bucket bucket)
     {
         var (h, s, l) = ToHsl(bucket.R / bucket.Weight, bucket.G / bucket.Weight, bucket.B / bucket.Weight);
-        return new(h, Math.Clamp(s, 0.45, 0.85), Math.Clamp(l, 0.22, 0.60));
+        return new(h, Math.Clamp(s, 0.28, 0.58), Math.Clamp(l, 0.12, 0.20));
     }
 
     private static string Hex(Rgb color)
@@ -120,11 +122,18 @@ public static class ArtistTheme
 
     private static ArtistThemeColors Theme(Hsl baseColor, Hsl secondary, bool neutral)
     {
-        var fitted = FitContrast(baseColor);
+        var fitted = FitContrast(baseColor, MaxLuminance);
         var rgb = ToRgb(fitted);
-        // Lighter for hover/selection while white text keeps AA; otherwise a darker step of base.
-        var lighter = new Rgb(rgb.R + (1 - rgb.R) * 0.10, rgb.G + (1 - rgb.G) * 0.10, rgb.B + (1 - rgb.B) * 0.10);
-        var surface = Luminance(lighter) <= MaxLuminance ? lighter : new Rgb(rgb.R * 0.82, rgb.G * 0.82, rgb.B * 0.82);
-        return new(Hex(rgb), Hex(ToRgb(FitContrast(secondary))), Hex(ToRgb(fitted with { L = fitted.L * 0.45 })), Hex(surface), neutral);
+        // Subtle elevated surface for hover, active rows and cards while preserving deep editorial contrast.
+        var lighter = new Rgb(rgb.R + (1 - rgb.R) * 0.07, rgb.G + (1 - rgb.G) * 0.07, rgb.B + (1 - rgb.B) * 0.07);
+        var surface = Luminance(lighter) <= SurfaceMaxLuminance
+            ? lighter
+            : new Rgb(Math.Min(1, rgb.R * 1.18), Math.Min(1, rgb.G * 1.18), Math.Min(1, rgb.B * 1.18));
+        return new(
+            Hex(rgb),
+            Hex(ToRgb(FitContrast(secondary, SecondaryMaxLuminance))),
+            Hex(ToRgb(fitted with { S = fitted.S * 0.85, L = fitted.L * 0.55 })),
+            Hex(surface),
+            neutral);
     }
 }

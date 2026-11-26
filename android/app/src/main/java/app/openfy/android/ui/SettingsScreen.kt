@@ -38,7 +38,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
 
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
     effects: Boolean,motion: Boolean,motionUi: Boolean = true,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
-    language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?,backEnabled: Boolean = true) {
+    logo: String = LogoAuto,font: String = FontOpenfy,language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?,backEnabled: Boolean = true) {
     val context=LocalContext.current
     val strings=LocalStrings.current
     var address by rememberSaveable { mutableStateOf(origin) }
@@ -123,6 +123,16 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                     onSelectTheme={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref]=chosen } } },
                     onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } },
                     onDynamicChange={ checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref]=checked } } }
+                )
+                BrandLogoPicker(
+                    logoChoice = logo,
+                    themeId = theme,
+                    dark = dark,
+                    onSelectLogo = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[LogoPref] = chosen } } }
+                )
+                BrandFontPicker(
+                    fontChoice = font,
+                    onSelectFont = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[FontPref] = chosen } } }
                 )
                 SettingsSectionCard(colors) {
                     Text(strings.t("locale.title"), style=typography.titleSmall)
@@ -213,7 +223,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     )
 }
 
-@Composable private fun SettingsSectionCard(colors: OpenfyColors, content: @Composable ColumnScope.() -> Unit) {
+@Composable internal fun SettingsSectionCard(colors: OpenfyColors, content: @Composable ColumnScope.() -> Unit) {
     if (OpenfyTheme.material) {
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)

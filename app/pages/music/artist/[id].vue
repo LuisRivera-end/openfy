@@ -2,7 +2,7 @@
 import type { ListeningContext } from '../../../../shared/types/telemetry'
 import { Info } from '@lucide/vue'
 import type { YouTubeAlbum, YouTubeArtistProfile, YouTubeSong } from '../../../../shared/types/music'
-import { useArtistTheme } from '../../../composables/useArtistTheme'
+import { useArtistHeaderState, useArtistTheme } from '../../../composables/useArtistTheme'
 import { useArtistMotion } from '../../../composables/useArtistMotion'
 
 const { t } = useI18n()
@@ -12,18 +12,32 @@ const { disconnected } = useMusicConnection()
 const library = useLibraryStore()
 const player = usePlayerStore()
 const biographyOpen = ref(false)
-watch(id, () => { biographyOpen.value = false })
+const songsExpanded = ref(false)
+const expandedShelves = reactive<Record<'albums' | 'singles', boolean>>({ albums: false, singles: false })
+watch(id, () => {
+  biographyOpen.value = false
+  songsExpanded.value = false
+  expandedShelves.albums = false
+  expandedShelves.singles = false
+})
+
 const { data: artist, status, error, refresh } = await useFetch<YouTubeArtistProfile>(() => `/api/music/artists/${encodeURIComponent(id.value)}`, { lazy: true, timeout: 20000, retry: 0 })
 const loadError = computed(() => (error.value?.data as { message?: string } | undefined)?.message || t('catalog.artistLoadError'))
 useStartupContent(() => disconnected.value || status.value === 'success' || status.value === 'error')
 const songs = useMusicCollection<YouTubeSong>(() => `/api/music/artists/${encodeURIComponent(id.value)}/songs`, 'songs')
 const albums = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'albums' })
 const singles = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'singles' })
+
 const visibleSongs = computed(() => songs.started ? songs.items : artist.value?.topSongs || [])
 const releases = computed(() => [
   { kind: 'albums' as const, title: t('search.albums'), collection: albums, preview: artist.value?.albums || [] },
   { kind: 'singles' as const, title: t('catalog.singlesAndEps'), collection: singles, preview: artist.value?.singles || [] },
 ])
+const visibleReleases = computed(() => releases.value.filter(release => {
+  const items = release.collection.started ? release.collection.items : release.preview
+  return items.length > 0 || artist.value?.expandable[release.kind]
+}))
+
 /** Newest release across both shelves; provider order breaks ties. */
 const latest = computed(() => {
   const all = [...(artist.value?.albums || []).map(album => ({ album, kind: t('common.album') })), ...(artist.value?.singles || []).map(album => ({ album, kind: t('catalog.singleEp') }))]
@@ -31,12 +45,31 @@ const latest = computed(() => {
 })
 const similar = computed(() => artist.value?.similar || [])
 const listeningContext = computed<ListeningContext | undefined>(() => artist.value ? { kind: 'artist', id: 'youtube:' + id.value, title: artist.value.name, subtitle: t('common.artist'), artwork: artist.value.artwork } : undefined)
+
+function playTopSongs() {
+  const list = visibleSongs.value
+  if (!list.length) return
+  player.playYouTube(list, 0, listeningContext.value)
+}
+
 function shuffle() {
   const list = visibleSongs.value
   if (!list.length) return
   player.playYouTube(list, Math.floor(Math.random() * list.length), listeningContext.value)
   player.toggleShuffle()
 }
+
+function expandSongs() {
+  songsExpanded.value = true
+  if (!songs.started && artist.value?.expandable.songs) void songs.load()
+}
+
+function expandShelf(kind: 'albums' | 'singles') {
+  expandedShelves[kind] = true
+  const collection = kind === 'albums' ? albums : singles
+  if (!collection.started && artist.value?.expandable[kind]) void collection.load()
+}
+
 watch(disconnected, value => { if (!value && (!artist.value || error.value)) void refresh() })
 useHead({ title: () => artist.value ? `${artist.value.name} · Openfy` : `${t('common.artist')} · Openfy` })
 
@@ -46,7 +79,6 @@ const hasBanner = computed(() => !!artist.value?.banner && loadedBanner.value ==
 const themeSource = computed(() => hasBanner.value ? artist.value?.banner : artist.value?.artwork)
 const theme = useArtistTheme(() => themeSource.value, () => 'youtube:' + id.value)
 useArtistShellTheme(() => route.path.startsWith('/music/artist/') ? theme.value : undefined)
-// useArtistTheme remembers only sampled themes under this key, so the search result can reuse them.
 
 const motionAlbumTitles = computed(() => {
   const list = [...(artist.value?.albums || []), ...(artist.value?.singles || [])]
@@ -70,6 +102,7 @@ function onVideoError() {
 
 /** One condition for the header video: page visible and header on screen. */
 const heroVisible = ref(true)
+const titleScrolled = ref(false)
 function syncVideo() {
   const video = videoRef.value
   if (!video) return
@@ -80,17 +113,36 @@ function onVisibilityChange() { syncVideo() }
 watch(videoRef, () => syncVideo(), { flush: 'post' })
 watch(biographyOpen, syncVideo)
 
+/* Compact sticky topbar header when hero title scrolls out of view */
+const headerState = useArtistHeaderState()
+function syncHeaderState() {
+  if (!import.meta.client) return
+  if (!artist.value || !route.path.startsWith('/music/artist/')) {
+    if (headerState.value?.path === route.path) headerState.value = null
+    return
+  }
+  headerState.value = {
+    path: route.path,
+    name: artist.value.name,
+    scrolled: titleScrolled.value,
+    canPlay: visibleSongs.value.length > 0,
+    play: playTopSongs,
+  }
+}
+watch([() => artist.value?.name, titleScrolled, () => visibleSongs.value.length, () => route.path], syncHeaderState, { immediate: true })
+
 /* Dynamic gradient stop anchoring */
 const heroRef = ref<HTMLElement>()
 const stageRef = ref<HTMLElement>()
+const titleRef = ref<HTMLElement>()
 const overviewRef = ref<HTMLElement>()
 const releasesWrapRef = ref<HTMLElement>()
 const similarRef = ref<HTMLElement>()
 
-const stopPopular = ref('450px')
-const stopReleases = ref('900px')
-const stopAbout = ref('1400px')
-const stopEnd = ref('1800px')
+const stopPopular = ref('520px')
+const stopReleases = ref('980px')
+const stopAbout = ref('1480px')
+const stopEnd = ref('1860px')
 
 const heroBackdropOffset = ref('0px')
 
@@ -126,28 +178,36 @@ function updateStops() {
   const finalSection = similarRef.value || releasesWrapRef.value || overviewRef.value
   if (finalSection) {
     stopAbout.value = bottom(finalSection)
-    stopEnd.value = `${Math.round(finalSection.getBoundingClientRect().bottom - origin + 160)}px`
+    stopEnd.value = `${Math.round(finalSection.getBoundingClientRect().bottom - origin + 180)}px`
   }
   paintColumn()
 }
 
 let heroObserver: IntersectionObserver | undefined
+let titleObserver: IntersectionObserver | undefined
 let resizeObserver: ResizeObserver | undefined
 
 /** The sections render only once the profile has loaded, so observers follow the elements instead of the mount. */
-watch(() => [heroRef.value, overviewRef.value, releasesWrapRef.value, similarRef.value] as const, elements => {
+watch(() => [heroRef.value, titleRef.value, overviewRef.value, releasesWrapRef.value, similarRef.value] as const, elements => {
   if (!import.meta.client) return
-  heroObserver?.disconnect(); resizeObserver?.disconnect()
-  const [hero] = elements
+  heroObserver?.disconnect(); titleObserver?.disconnect(); resizeObserver?.disconnect()
+  const [hero, titleEl] = elements
   if (hero) {
-    heroObserver ??= new IntersectionObserver(([entry]) => {
-      // Remembered even before the video exists, so a late video never autoplays off screen.
+    heroObserver = new IntersectionObserver(([entry]) => {
       heroVisible.value = !!entry?.isIntersecting
       syncVideo()
     })
     heroObserver.observe(hero)
   }
-  resizeObserver ??= new ResizeObserver(() => { updateStops() })
+  if (titleEl) {
+    titleObserver = new IntersectionObserver(([entry]) => {
+      titleScrolled.value = window.scrollY > 80 && !entry?.isIntersecting && entry!.boundingClientRect.bottom < 84
+    }, { rootMargin: '-72px 0px 0px 0px', threshold: 0 })
+    titleObserver.observe(titleEl)
+  } else {
+    titleScrolled.value = false
+  }
+  resizeObserver = new ResizeObserver(() => { updateStops() })
   for (const element of elements) if (element) resizeObserver.observe(element)
   const topbar = column?.querySelector('.topbar')
   if (topbar) resizeObserver.observe(topbar)
@@ -160,8 +220,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (headerState.value?.path === route.path) headerState.value = null
   releaseColumn()
   heroObserver?.disconnect()
+  titleObserver?.disconnect()
   resizeObserver?.disconnect()
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
@@ -192,6 +254,9 @@ onBeforeUnmount(() => {
         :class="{ 'has-media': hasBanner || videoPlaying, 'has-portrait': !hasBanner && !videoPlaying }"
       >
         <div ref="stageRef" class="artist-stage">
+          <div v-if="artist.banner || motionUrl" class="artist-sidebar-bleed" aria-hidden="true" :class="{ 'has-artwork': hasBanner }">
+            <AlbumCover v-if="artist.banner" :key="`bleed:${artist.banner}`" :src="artist.banner" :size="2048" />
+          </div>
           <div v-if="artist.banner || motionUrl" class="artist-backdrop" aria-hidden="true" :class="{ 'has-artwork': hasBanner }">
             <AlbumCover v-if="artist.banner" :key="artist.banner" :src="artist.banner" :size="2048" @load="loadedBanner = artist.banner" />
             <video
@@ -210,50 +275,104 @@ onBeforeUnmount(() => {
           </div>
           <AlbumCover v-if="!hasBanner" class="artist-portrait" :src="artist.artwork" :title="artist.name" :size="512" />
           <div class="artist-stage-content">
-            <div class="catalog-artist-copy">
-              <p class="artist-kind">Artista</p>
+            <div ref="titleRef" class="catalog-artist-copy">
               <h1>{{ artist.name }}</h1>
             </div>
             <div class="artist-actions">
-              <button class="artist-play" :disabled="!visibleSongs.length" @click="player.playYouTube(visibleSongs, 0, listeningContext)"><OIcon name="play" :size="22" /><span>Reproducir</span></button>
-              <button class="artist-glass-button" aria-label="Reproducir en aleatorio" title="Aleatorio" :disabled="visibleSongs.length < 2" @click="shuffle"><OIcon name="shuffle" :size="20" /></button>
-              <button v-if="artist.description" class="artist-glass-button artist-info-button" title="Acerca de" :aria-label="`Acerca de ${artist.name}`" aria-haspopup="dialog" @click="biographyOpen = true"><Info :size="20" aria-hidden="true" /></button>
+              <button
+                v-if="artist.description"
+                type="button"
+                class="artist-glass-button artist-info-button"
+                title="Acerca de"
+                :aria-label="`Acerca de ${artist.name}`"
+                aria-haspopup="dialog"
+                @click="biographyOpen = true"
+              >
+                <Info :size="20" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="artist-play"
+                :disabled="!visibleSongs.length"
+                @click="playTopSongs"
+              >
+                <OIcon name="play" :size="22" />
+                <span>Reproducir</span>
+              </button>
+              <button
+                type="button"
+                class="artist-glass-button artist-shuffle-button"
+                aria-label="Reproducir en aleatorio"
+                title="Aleatorio"
+                :disabled="visibleSongs.length < 2"
+                @click="shuffle"
+              >
+                <OIcon name="shuffle" :size="20" />
+              </button>
             </div>
           </div>
         </div>
       </header>
 
       <div ref="overviewRef" class="artist-overview" :class="{ 'with-latest': latest }">
-        <section class="catalog-section artist-popular" aria-labelledby="artist-songs-title">
-          <div class="section-heading"><h2 id="artist-songs-title">{{ songs.started ? 'Canciones' : 'Canciones populares' }}</h2><button v-if="!songs.started && artist.expandable.songs" class="catalog-text-button" :disabled="songs.busy" @click="songs.load()">Ver todas las canciones</button></div>
-          <YouTubeTrackList v-if="visibleSongs.length" :songs="visibleSongs" :label="`Canciones de ${artist.name}`" />
-          <p v-else class="muted catalog-empty">Este artista todavía no tiene canciones disponibles.</p>
-          <div v-if="songs.busy || songs.error || (songs.started && songs.cursor)" class="catalog-more"><p v-if="songs.error" role="status">{{ songs.error }}</p><p v-if="songs.busy" role="status">Cargando canciones…</p><button v-else class="button subtle" @click="songs.load(songs.expired)">{{ songs.error ? songs.expired ? 'Actualizar canciones' : 'Reintentar canciones' : 'Cargar más canciones' }}</button></div>
-        </section>
         <aside v-if="latest" class="catalog-section artist-latest" aria-labelledby="artist-latest-title">
-          <div class="section-heading"><h2 id="artist-latest-title">Último lanzamiento</h2></div>
+          <div class="artist-latest-heading"><h2 id="artist-latest-title">Último lanzamiento</h2></div>
           <NuxtLink :to="`/music/album/${latest.album.id}`" class="artist-latest-card">
-            <AlbumCover :src="latest.album.artwork" :title="latest.album.title" :size="1024" />
-            <strong :title="latest.album.title">{{ latest.album.title }}</strong>
-            <span>{{ [latest.album.year, latest.kind].filter(Boolean).join(' · ') }}</span>
+            <AlbumCover :src="latest.album.artwork" :title="latest.album.title" :size="512" />
+            <div class="artist-latest-copy">
+              <span v-if="latest.album.year" class="artist-latest-year">{{ latest.album.year }}</span>
+              <strong :title="latest.album.title">{{ latest.album.title }}</strong>
+              <span class="artist-latest-kind">{{ latest.kind }}</span>
+            </div>
+            <OIcon class="artist-latest-chevron" name="forward" :size="18" />
           </NuxtLink>
         </aside>
+
+        <ArtistTopSongs
+          :songs="visibleSongs"
+          :artist-name="artist.name"
+          :context="listeningContext"
+          :expanded="songsExpanded"
+          :expandable="artist.expandable.songs"
+          :busy="songs.busy"
+          :error="songs.error"
+          :has-more="!!songs.cursor"
+          :expired="songs.expired"
+          @expand="expandSongs"
+          @collapse="songsExpanded = false"
+          @more="songs.load(songs.expired)"
+        />
       </div>
 
       <div ref="releasesWrapRef" class="artist-releases">
-        <section v-for="release in releases" :key="release.kind" class="catalog-section" :aria-labelledby="`artist-${release.kind}-title`">
-          <div class="section-heading"><h2 :id="`artist-${release.kind}-title`">{{ release.title }}</h2></div>
-          <MusicReleaseGrid :albums="release.collection.started ? release.collection.items : release.preview" />
-          <p v-if="!(release.collection.started ? release.collection.items : release.preview).length" class="muted catalog-empty">No hay {{ release.title.toLocaleLowerCase('es') }} disponibles.</p>
-          <div v-if="release.collection.busy || release.collection.error || (release.collection.started ? release.collection.cursor : artist.expandable[release.kind])" class="catalog-more"><p v-if="release.collection.error" role="status">{{ release.collection.error }}</p><p v-if="release.collection.busy" role="status">Cargando {{ release.title.toLocaleLowerCase('es') }}…</p><button v-else class="button subtle" @click="release.collection.load(release.collection.expired)">{{ release.collection.error ? release.collection.expired ? `Actualizar ${release.title.toLocaleLowerCase('es')}` : `Reintentar ${release.title.toLocaleLowerCase('es')}` : `Ver más ${release.title.toLocaleLowerCase('es')}` }}</button></div>
-        </section>
+        <ArtistShelf
+          v-for="release in visibleReleases"
+          :key="release.kind"
+          kind="release"
+          :heading-id="`artist-${release.kind}-title`"
+          :title="release.title"
+          :albums="release.collection.started ? release.collection.items : release.preview"
+          :expandable="artist.expandable[release.kind]"
+          :expanded="expandedShelves[release.kind]"
+          :has-more="release.collection.started ? !!release.collection.cursor : artist.expandable[release.kind]"
+          :busy="release.collection.busy"
+          :error="release.collection.error"
+          :expired="release.collection.expired"
+          @expand="expandShelf(release.kind)"
+          @collapse="expandedShelves[release.kind] = false"
+          @more="release.collection.load(release.collection.expired)"
+        />
       </div>
 
+      <div v-if="similar.length" ref="similarRef">
+        <ArtistShelf
+          kind="artist"
+          heading-id="artist-similar-title"
+          title="Fans también escuchan"
+          :artists="similar"
+        />
+      </div>
 
-      <section v-if="similar.length" ref="similarRef" class="catalog-section" aria-labelledby="artist-similar-title">
-        <div class="section-heading"><h2 id="artist-similar-title">Fans también escuchan</h2></div>
-        <div class="album-grid artist-similar-grid"><NuxtLink v-for="item in similar" :key="item.id" :to="`/music/artist/${item.id}`" class="album-card artist-card"><AlbumCover :src="item.artwork" :title="item.name" /><strong :title="item.name">{{ item.name }}</strong><span>Artista</span></NuxtLink></div>
-      </section>
       <ArtistBiography v-if="artist.description" :open="biographyOpen" :name="artist.name" :description="artist.description" :artwork="artist.artwork || artist.banner" :theme="theme" @close="biographyOpen = false" />
     </template>
   </div>

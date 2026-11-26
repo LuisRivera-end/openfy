@@ -68,6 +68,8 @@ public partial class App : Application
         SessionLog.Begin(Path.Combine(MainViewModel.StateDirectory(), "session-logs"));
         if (Views.ThemeStartup.LoadError is { } themeError) SessionLog.Write("theme.load", "failed", error: themeError);
         Views.ThemeResources.Snapshot(Resources);
+        if (Views.ThemeStartup.CustomFont is { } startupFont)
+            Views.ThemeResources.ApplyFont(Resources, startupFont);
         // Clásico Dark is exactly App.xaml; Clásico Light and other themes recolour the shared brushes before the first window.
         if (Openfy.Core.ThemePalette.Current != Openfy.Core.ThemePalette.Classic) {
             try { Views.ThemeResources.Apply(Resources, Openfy.Core.ThemePalette.Current); SessionLog.Write("theme.apply", Views.ThemeStartup.Theme + "/" + Views.ThemeStartup.Resolved); }
@@ -254,7 +256,28 @@ public partial class App : Application
         else if (command == 2) OpenPlayer("mini");
         else if (command == 3) OpenPlayer("widget");
         else if (command == 4) _ = ShutdownAsync();
-    });
+    }, ThemeStartup.Logo.IcoPath);
+
+    private static bool CanTouchShellIcons() =>
+        !Environment.GetCommandLineArgs().Contains("--workspace")
+        && !CheckRun
+        && Environment.GetEnvironmentVariable("OPENFY_INSTALL_TEST_ROOT") == null;
+
+    internal void ApplyLogo()
+    {
+        if (exiting || model == null) return;
+        ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
+        main?.UpdateBrandLogo();
+        hostAppWindow?.SetIcon(ThemeStartup.Logo.IcoPath);
+        mini?.UpdateLogoIcon();
+        widget?.UpdateLogoIcon();
+        fullscreen?.UpdateLogoIcon();
+        tray?.SetIcon(ThemeStartup.Logo.IcoPath);
+        var resolved = ThemeStartup.Logo;
+        string stateDir = model.Store.Root;
+        bool allowed = CanTouchShellIcons();
+        _ = Task.Run(() => Branding.ApplyShellIcons(resolved, stateDir, allowed));
+    }
 
     private async Task ShowMainAsync()
     {
@@ -384,6 +407,7 @@ public partial class App : Application
         {
             var snapshot = await CaptureDissolveAsync(old);
             ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode);
+            ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, ThemePalette.Current);
             old.ReleaseForClose(releaseBackdrop: false);
             next = new MainWindow(host, appWindow, model, OpenPlayer, swap: true) { Title = "Openfy" };
@@ -394,6 +418,16 @@ public partial class App : Application
             StartDissolve(overlay);
             next.RestoreScroll(state, fromPersonalization);
             if (model.Updates != null) next.AttachUpdates(model.Updates);
+            hostAppWindow?.SetIcon(ThemeStartup.Logo.IcoPath);
+            tray?.SetIcon(ThemeStartup.Logo.IcoPath);
+            mini?.UpdateLogoIcon(); widget?.UpdateLogoIcon(); fullscreen?.UpdateLogoIcon();
+            if (ThemeStartup.LogoChoice == BrandingCatalog.AutoLogo)
+            {
+                var resolved = ThemeStartup.Logo;
+                string stateDir = model.Store.Root;
+                bool allowed = CanTouchShellIcons();
+                _ = Task.Run(() => Branding.ApplyShellIcons(resolved, stateDir, allowed));
+            }
             SessionLog.Write("theme.switch", ThemeStartup.Theme + "/" + ThemeStartup.Resolved);
             return true;
         }
@@ -403,7 +437,61 @@ public partial class App : Application
             ClearDissolve();
             SessionLog.Write("theme.switch", "failed", error: error);
             ThemeStartup.Select(prevTheme, prevMode);
+            ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, prevPalette);
+            if (next != null) { try { next.ReleaseForClose(releaseBackdrop: false); } catch { } }
+            try
+            {
+                var fallback = new MainWindow(host, appWindow, model, OpenPlayer, swap: true) { Title = "Openfy" };
+                fallback.Restore(state);
+                main = fallback;
+                if (model.Updates != null) fallback.AttachUpdates(model.Updates);
+            }
+            catch { main = old; }
+            return false;
+        }
+        finally { switchingTheme = false; }
+    }
+
+    internal async Task<bool> ApplyFontAsync(bool fromPersonalization)
+    {
+        if (exiting || switchingTheme || model == null || main == null || startup.Phase != StartupPhase.Ready) return true;
+        if (!ThemeStartup.FontChanges(model.Settings.Font, model.Store.Root)) return true;
+        string prevFontChoice = ThemeStartup.FontChoice;
+        var prevCustomFont = ThemeStartup.CustomFont;
+        switchingTheme = true;
+        var old = main;
+        var host = old.Host;
+        var appWindow = hostAppWindow ??= host.AppWindow;
+        var state = old.Snapshot();
+        MainWindow? next = null;
+        try
+        {
+            var snapshot = await CaptureDissolveAsync(old);
+            ThemeStartup.SelectFont(model.Settings.Font, model.Store.Root);
+            ThemeResources.ApplyFont(Resources, ThemeStartup.CustomFont);
+            if (mini is { Visible: false }) { mini.Destroy(); mini = null; }
+            if (widget is { Visible: false }) { widget.Destroy(); widget = null; }
+            if (fullscreen is { Visible: false }) { fullscreen.Destroy(); fullscreen = null; }
+            old.ReleaseForClose(releaseBackdrop: false);
+            next = new MainWindow(host, appWindow, model, OpenPlayer, swap: true) { Title = "Openfy" };
+            next.Restore(state);
+            main = next;
+            var overlay = AttachDissolve(next, snapshot);
+            await next.RevealSwapAsync(applicationLifetime.Token);
+            StartDissolve(overlay);
+            next.RestoreScroll(state, fromPersonalization);
+            if (model.Updates != null) next.AttachUpdates(model.Updates);
+            SessionLog.Write("font.switch", ThemeStartup.FontChoice);
+            return true;
+        }
+        catch (OperationCanceledException) when (exiting) { ClearDissolve(); return false; }
+        catch (Exception error)
+        {
+            ClearDissolve();
+            SessionLog.Write("font.switch", "failed", error: error);
+            ThemeStartup.SelectFont(prevFontChoice, model.Store.Root);
+            ThemeResources.ApplyFont(Resources, prevCustomFont);
             if (next != null) { try { next.ReleaseForClose(releaseBackdrop: false); } catch { } }
             try
             {

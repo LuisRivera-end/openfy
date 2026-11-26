@@ -3,11 +3,16 @@ package app.openfy.android
 import app.openfy.android.data.CollectionRules
 import app.openfy.android.lyrics.LYRICS_FORMAT
 import app.openfy.android.lyrics.Lrc
+import app.openfy.android.lyrics.LrcRecord
 import app.openfy.android.lyrics.LyricsLine
+import app.openfy.android.lyrics.LyricsSignatureInfo
 import app.openfy.android.lyrics.LyricsWord
 import app.openfy.android.lyrics.Lyricsfile
 import app.openfy.android.lyrics.MAX_LYRICSFILE_LENGTH
 import app.openfy.android.lyrics.activeLyricsWord
+import app.openfy.android.lyrics.matchesLyrics
+import app.openfy.android.lyrics.parseTitleMetadata
+import app.openfy.android.lyrics.scoreLyricsCandidate
 import app.openfy.android.playback.ListeningClock
 import app.openfy.android.ui.ArtworkUrls
 import app.openfy.android.ui.CoverPalette
@@ -153,7 +158,7 @@ class ContractTests {
     }
 
     @Test fun lyricsfileUsesTheCrossPlatformContractAndRejectsUnsafeYaml() {
-        assertEquals(3, LYRICS_FORMAT)
+        assertEquals(4, LYRICS_FORMAT)
         val contract = fixture("lyrics-contract.json")
         for (item in contract.getValue("lyricsfile").jsonArray.map { it.jsonObject }) {
             val name = item.getValue("name").jsonPrimitive.content
@@ -230,6 +235,64 @@ class ContractTests {
                 assertEquals("$lineKey @ $position index", obj.getValue("index").jsonPrimitive.int, actual!!.first)
                 assertEquals("$lineKey @ $position progress", obj.getValue("progress").jsonPrimitive.float, actual.second, 0.00001f)
             }
+        }
+    }
+
+    @Test fun lyricsMatchingAndRankingUsesTheCrossPlatformContract() {
+        val matching = fixture("lyrics-contract.json").getValue("matching").jsonObject
+        fun toSig(obj: JsonObject) = LyricsSignatureInfo(
+            title = obj.getValue("title").jsonPrimitive.content,
+            artists = obj.getValue("artists").jsonArray.map { it.jsonPrimitive.content },
+            album = obj["album"]?.jsonPrimitive?.contentOrNull,
+            duration = obj["duration"]?.jsonPrimitive?.doubleOrNull
+        )
+        fun toRecord(obj: JsonObject, instrumental: Boolean = false) = LrcRecord(
+            id = obj.getValue("id").jsonPrimitive.long,
+            trackName = obj.getValue("trackName").jsonPrimitive.content,
+            artistName = obj.getValue("artistName").jsonPrimitive.content,
+            albumName = obj["albumName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            duration = obj["duration"]?.jsonPrimitive?.doubleOrNull,
+            instrumental = instrumental,
+            hasWordSync = null,
+            plainLyrics = null,
+            syncedLyrics = null,
+            lyricsfile = null
+        )
+
+        for (item in matching.getValue("titleParsing").jsonArray.map { it.jsonObject }) {
+            val title = item.getValue("title").jsonPrimitive.content
+            val artists = item.getValue("artists").jsonArray.map { it.jsonPrimitive.content }
+            val expected = item.getValue("expected").jsonObject
+            val parsed = parseTitleMetadata(title, artists)
+            assertEquals(title, expected.getValue("base").jsonPrimitive.content, parsed.base)
+            assertEquals(title, expected.getValue("searchTitle").jsonPrimitive.content, parsed.searchTitle)
+            assertEquals(title, expected.getValue("versions").jsonArray.map { it.jsonPrimitive.content }, parsed.versions)
+            assertEquals(title, expected.getValue("feats").jsonArray.map { it.jsonPrimitive.content }, parsed.feats)
+        }
+
+        for (item in matching.getValue("candidateMatching").jsonArray.map { it.jsonObject }) {
+            val name = item.getValue("name").jsonPrimitive.content
+            val sig = toSig(item.getValue("signature").jsonObject)
+            val rec = toRecord(item.getValue("record").jsonObject)
+            assertEquals(name, item.getValue("expected").jsonPrimitive.boolean, matchesLyrics(rec, sig))
+        }
+
+        for (item in matching.getValue("candidateRanking").jsonArray.map { it.jsonObject }) {
+            val name = item.getValue("name").jsonPrimitive.content
+            val sig = toSig(item.getValue("signature").jsonObject)
+            var bestId = -1L
+            var bestScore = -1
+            for (recEl in item.getValue("records").jsonArray.map { it.jsonObject }) {
+                val tier = recEl.getValue("tier").jsonPrimitive.int
+                val rec = toRecord(recEl, instrumental = tier == 1)
+                if (!matchesLyrics(rec, sig)) continue
+                val score = scoreLyricsCandidate(rec, sig, tier)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = rec.id
+                }
+            }
+            assertEquals(name, item.getValue("expectedId").jsonPrimitive.long, bestId)
         }
     }
 }

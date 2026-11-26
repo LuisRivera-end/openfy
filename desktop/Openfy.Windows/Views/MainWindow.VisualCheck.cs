@@ -149,17 +149,16 @@ public sealed partial class MainWindow
                 await Task.Delay(250);
                 Require(ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), info), "El diálogo no devolvió el foco al botón de información.");
             }
-            if (artistLatestRelease.Children.Count > 0)
+            if (Elements(catalog).FirstOrDefault(view => AutomationProperties.GetAutomationId(view) == "ArtistLatestReleaseCover") is { } cover)
             {
-                var list = tracks;
-                var cover = Elements(artistLatestRelease).First(view => AutomationProperties.GetAutomationId(view) == "ArtistLatestReleaseCover");
-                Require(Grid.GetColumn(artistLatestRelease) == 1 && trackScroll.ActualWidth >= 480 && cover.ActualWidth == 160,
-                    "El lanzamiento no está al lado de las canciones en la vista ancha.");
+                var overview = Elements(catalog).OfType<Grid>().FirstOrDefault(g => AutomationProperties.GetAutomationId(g) == "ArtistOverviewGrid");
+                Require(overview != null && cover.ActualWidth == 112 && trackSection.Visibility == Visibility.Collapsed,
+                    $"El bloque editorial de artista no está bien distribuido en vista ancha (portada={cover.ActualWidth}).");
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 860, 850));
                 await Task.Delay(450);
-                Require(Grid.GetRow(artistLatestRelease) == 1 && cover.ActualWidth == 76 && ReferenceEquals(list, tracks),
-                    $"El lanzamiento estrecho no es una fila compacta o se recreó la lista (fila={Grid.GetRow(artistLatestRelease)}, portada={cover.ActualWidth}, ancho de página={pageScroll.ActualWidth}).");
-                double offset = artistLatestRelease.TransformToVisual(pagePanel).TransformPoint(new(0, 0)).Y;
+                Require(cover.ActualWidth == 72,
+                    $"El último lanzamiento compacto no mide 72 px (portada={cover.ActualWidth}, ancho de página={pageScroll.ActualWidth}).");
+                double offset = cover.TransformToVisual(pagePanel).TransformPoint(new(0, 0)).Y;
                 pageScroll.ChangeView(null, Math.Max(0, offset - 200), null, true);
                 await Capture(slug + "-compact-release");
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940));
@@ -199,7 +198,9 @@ public sealed partial class MainWindow
                     Require(found != null, "La búsqueda de " + name + " no devolvió artistas.");
                     await model.ArtistAsync(found!.Id); Require(model.Page == "artist", "No se abrió el artista " + name + ".");
                     for (int wait = 0; wait < 80 && CurrentArtistTheme == null; wait++) await Task.Delay(100);
-                    await Task.Delay(2500); await Capture(slug + "-hero");
+                    await Task.Delay(2500);
+                    if (arguments.Contains("--visual-composed")) await CaptureComposedWindow(slug + "-hero");
+                    else await Capture(slug + "-hero");
                     await CheckArtistLayout(slug);
                     pageScroll.ChangeView(null, pageScroll.ScrollableHeight * .5, null, true); await Task.Delay(700); await Capture(slug + "-middle");
                     pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(700); await Capture(slug + "-end");
@@ -362,6 +363,24 @@ public sealed partial class MainWindow
             model.Settings.Transparency = originalTransparency;
             UpdatePlaybackTransparency();
             model.EmptySearch(); await Capture("12-search"); model.ShowLocal("settings"); await Capture("13-settings");
+            var logoHeading = Elements(catalog).OfType<TextBlock>()
+                .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"));
+            if (logoHeading != null)
+            {
+                logoHeading.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.04 });
+                await Capture("13-settings-branding");
+                string savedLogo = model.Settings.Logo;
+                model.Settings.Logo = "lilac";
+                ((App)Application.Current).ApplyLogo();
+                model.ShowLocal("settings");
+                Elements(catalog).OfType<TextBlock>()
+                    .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"))
+                    ?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.04 });
+                await Capture("13-settings-branding-lilac");
+                model.Settings.Logo = savedLogo;
+                ((App)Application.Current).ApplyLogo();
+                model.ShowLocal("settings");
+            }
             var transparencySelector = Elements(catalog).OfType<ComboBox>()
                 .Single(combo => AutomationProperties.GetName(combo) == TransparencyLabel);
             Require(transparencySelector.SelectedIndex == Array.IndexOf(TransparencyModes, originalTransparency),

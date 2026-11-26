@@ -1,0 +1,242 @@
+{
+  "fonts": [
+    {
+      "id": "openfy",
+      "labelKey": "settings.personalization.font.presets.openfy",
+      "name": "Openfy",
+      "category": "sans",
+      "web": "\"Segoe UI Variable\", \"Segoe UI\", -apple-system, BlinkMacSystemFont, sans-serif",
+      "windows": "openfy",
+      "android": "inter"
+    },
+    {
+      "id": "system",
+      "labelKey": "settings.personalization.font.presets.system",
+      "name": "Sistema",
+      "category": "sans",
+      "web": "system-ui, sans-serif",
+      "windows": "Segoe UI",
+      "android": "sans-serif"
+    },
+    {
+      "id": "segoe-ui-variable",
+      "name": "Segoe UI Variable",
+      "category": "sans",
+      "web": null,
+      "windows": "Segoe UI Variable Text",
+      "android": null
+    },
+    {
+      "id": "neutral",
+      "labelKey": "settings.personalization.font.presets.neutral",
+      "name": "Arial",
+      "category": "sans",
+      "web": "Arial, Roboto, \"Helvetica Neue\", sans-serif",
+      "windows": "Arial",
+      "android": null
+    },
+    {
+      "id": "humanist",
+      "labelKey": "settings.personalization.font.presets.humanist",
+      "name": "Calibri",
+      "category": "sans",
+      "web": "Calibri, Candara, \"Segoe UI\", Roboto, sans-serif",
+      "windows": "Calibri",
+      "android": null
+    },
+    {
+      "id": "candara",
+      "name": "Candara",
+      "category": "sans",
+      "web": null,
+      "windows": "Candara",
+      "android": null
+    },
+    {
+      "id": "corbel",
+      "name": "Corbel",
+      "category": "sans",
+      "web": null,
+      "windows": "Corbel",
+      "android": null
+    },
+    {
+      "id": "legible",
+      "labelKey": "settings.personalization.font.presets.legible",
+      "name": "Verdana",
+      "category": "sans",
+      "web": "Verdana, Tahoma, \"Segoe UI\", sans-serif",
+      "windows": "Verdana",
+      "android": null
+    },
+    {
+      "id": "tahoma",
+      "name": "Tahoma",
+      "category": "sans",
+      "web": null,
+      "windows": "Tahoma",
+      "android": null
+    },
+    {
+      "id": "trebuchet",
+      "name": "Trebuchet MS",
+      "category": "sans",
+      "web": null,
+      "windows": "Trebuchet MS",
+      "android": null
+    },
+    {
+      "id": "franklin",
+      "name": "Franklin Gothic Medium",
+      "category": "sans",
+      "web": null,
+      "windows": "Franklin Gothic Medium",
+      "android": null
+    },
+    {
+      "id": "condensed",
+      "labelKey": "settings.personalization.font.presets.condensed",
+      "name": "Condensada",
+      "category": "sans",
+      "web": "Bahnschrift, \"sans-serif-condensed\", \"Arial Narrow\", sans-serif",
+      "windows": "Bahnschrift",
+      "android": "sans-serif-condensed"
+    },
+    {
+      "id": "serif",
+      "labelKey": "settings.personalization.font.presets.serif",
+      "name": "Serif clásica",
+      "category": "serif",
+      "web": "Georgia, \"Times New Roman\", \"Noto Serif\", serif",
+      "windows": "Georgia",
+      "android": "serif"
+    },
+    {
+      "id": "reading",
+      "labelKey": "settings.personalization.font.presets.reading",
+      "name": "Sitka Text",
+      "category": "serif",
+      "web": "\"Sitka Text\", Cambria, Constantia, \"Noto Serif\", serif",
+      "windows": "Sitka Text",
+      "android": null
+    },
+    {
+      "id": "cambria",
+      "name": "Cambria",
+      "category": "serif",
+      "web": null,
+      "windows": "Cambria",
+      "android": null
+    },
+    {
+      "id": "constantia",
+      "name": "Constantia",
+      "category": "serif",
+      "web": null,
+      "windows": "Constantia",
+      "android": null
+    },
+    {
+      "id": "times",
+      "name": "Times New Roman",
+      "category": "serif",
+      "web": null,
+      "windows": "Times New Roman",
+      "android": null
+    },
+    {
+      "id": "elegant",
+      "labelKey": "settings.personalization.font.presets.elegant",
+      "name": "Palatino Linotype",
+      "category": "serif",
+      "web": "\"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif",
+      "windows": "Palatino Linotype",
+      "android": null
+    },
+    {
+      "id": "mono",
+      "labelKey": "settings.personalization.font.presets.mono",
+      "name": "Monoespaciada",
+      "category": "mono",
+      "web": "\"Cascadia Mono\", Consolas, \"Droid Sans Mono\", \"Courier New\", monospace",
+      "windows": "Consolas",
+      "android": "monospace"
+    },
+    {
+      "id": "cascadia-mono",
+      "name": "Cascadia Mono",
+      "category": "mono",
+      "web": null,
+      "windows": "Cascadia Mono",
+      "android": null
+    },
+    {
+      "id": "lucida-console",
+      "name": "Lucida Console",
+      "category": "mono",
+      "web": null,
+      "windows": "Lucida Console",
+      "android": null
+    },
+    {
+      "id": "typewriter",
+      "labelKey": "settings.personalization.font.presets.typewriter",
+      "name": "Máquina de escribir",
+      "category": "mono",
+      "web": "\"Courier New\", \"serif-monospace\", \"Cutive Mono\", monospace",
+      "windows": "Courier New",
+      "android": "serif-monospace"
+    },
+    {
+      "id": "casual",
+      "labelKey": "settings.personalization.font.presets.casual",
+      "name": "Informal",
+      "category": "display",
+      "web": "\"Ink Free\", \"Comic Sans MS\", casual, \"Coming Soon\", cursive",
+      "windows": "Comic Sans MS",
+      "android": "casual"
+    },
+    {
+      "id": "ink-free",
+      "name": "Ink Free",
+      "category": "display",
+      "web": null,
+      "windows": "Ink Free",
+      "android": null
+    },
+    {
+      "id": "script",
+      "labelKey": "settings.personalization.font.presets.script",
+      "name": "Manuscrita",
+      "category": "display",
+      "web": "\"Segoe Script\", \"Segoe Print\", \"Dancing Script\", cursive",
+      "windows": "Segoe Script",
+      "android": "cursive"
+    },
+    {
+      "id": "segoe-print",
+      "name": "Segoe Print",
+      "category": "display",
+      "web": null,
+      "windows": "Segoe Print",
+      "android": null
+    },
+    {
+      "id": "gabriola",
+      "name": "Gabriola",
+      "category": "display",
+      "web": null,
+      "windows": "Gabriola",
+      "android": null
+    },
+    {
+      "id": "smallcaps",
+      "labelKey": "settings.personalization.font.presets.smallcaps",
+      "name": "Versalitas",
+      "category": "display",
+      "web": null,
+      "windows": null,
+      "android": "sans-serif-smallcaps"
+    }
+  ]
+}

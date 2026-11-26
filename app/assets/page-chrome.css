@@ -46,12 +46,11 @@
     background: color-mix(in srgb, var(--chrome-background) 55%, color-mix(in srgb, var(--raised-alt) 60%, transparent));
     border-right-color: var(--chrome-edge);
   }
-  /* The header art runs under the glass sidebar, as in Apple Music. */
-  :root .artist-page .artist-backdrop { inset-inline-start: calc(-1 * var(--sidebar-w)); }
+  /* Frosted Apple Music Liquid Glass sidebar over the seamless artist hero continuation (focal point stays centred in the content column). */
   :root.page-chrome .app-shell.artist-chrome > .sidebar {
-    background: color-mix(in srgb, var(--chrome-background) 45%, color-mix(in srgb, #1c1c1f 20%, transparent));
-    -webkit-backdrop-filter: blur(28px) saturate(1.8);
-    backdrop-filter: blur(28px) saturate(1.8);
+    background: color-mix(in srgb, var(--chrome-background) 38%, color-mix(in srgb, #0e0f12 24%, transparent));
+    -webkit-backdrop-filter: blur(36px) saturate(1.85);
+    backdrop-filter: blur(36px) saturate(1.85);
   }
   :root .app-shell > .sidebar .brand { padding-block: 22px 20px; }
   :root .app-shell > .sidebar nav { padding-bottom: 14px; gap: 2px; border-bottom-color: var(--line); }

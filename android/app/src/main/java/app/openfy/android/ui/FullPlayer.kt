@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
@@ -123,6 +125,7 @@ import kotlin.math.sin
 private val playerModes = listOf("Portada", "Letras", "Cola")
 private val playerListFade = 32.dp
 private val upcomingLyricsOpacity = floatArrayOf(1f, .52f, .33f, .21f, .11f, .06f)
+private val BigPictureInactiveWordColor = Color.White.copy(alpha = 0.60f)
 private const val ModePillAlpha = 0.12f
 private const val SelectedModeAlpha = 0.20f
 private val lyricsJson = Json { ignoreUnknownKeys = true }
@@ -951,6 +954,9 @@ internal fun TimedLyrics(
             verticalArrangement = Arrangement.spacedBy(if (bigPicture) 4.dp else 14.dp)
         ) {
             itemsIndexed(lines) { index, line ->
+                val nextLineTime = remember(lines, index) {
+                    lines.drop(index + 1).firstOrNull { it.time > line.time }?.time
+                }
                 if (bigPicture) {
                     val distance = index - active
                     val strength = when {
@@ -973,11 +979,26 @@ internal fun TimedLyrics(
                         if (motionUi.active) motionUi.specs.fastEffects() else snap(),
                         label = "Lyric blur"
                     )
-                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = index == active }
-                        .clickable { vm.seek((line.time * 1000).toLong()); follow = true }, contentAlignment = Alignment.CenterStart) {
-                        Text(
-                            line.text.ifBlank { "···" },
-                            modifier = Modifier.graphicsLayer {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .semantics { selected = index == active }
+                            .clickable { vm.seek((line.time * 1000).toLong()); follow = true },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        LyricVerse(
+                            line = line,
+                            nextLineTime = nextLineTime,
+                            active = index == active,
+                            playing = playing,
+                            motionUi = motionUi,
+                            reduced = reduced,
+                            position = position,
+                            livePositionMs = vm::livePositionMs,
+                            seek = vm::seek,
+                            bigPicture = true,
+                            textModifier = Modifier.graphicsLayer {
                                 alpha = opacityState.value
                                 val s = scaleState.value
                                 scaleX = s
@@ -991,17 +1012,10 @@ internal fun TimedLyrics(
                                             .asComposeRenderEffect()
                                     } else null
                                 }
-                            },
-                            color = PlayerText,
-                            fontSize = 21.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.Bold
+                            }
                         )
                     }
                 } else {
-                    val nextLineTime = remember(lines, index) {
-                        lines.drop(index + 1).firstOrNull { it.time > line.time }?.time
-                    }
                     LyricVerse(
                         line = line,
                         nextLineTime = nextLineTime,
@@ -1042,26 +1056,36 @@ private fun LyricVerse(
     reduced: Boolean,
     position: State<Long>,
     livePositionMs: () -> Long,
-    seek: (Long) -> Unit
+    seek: (Long) -> Unit,
+    bigPicture: Boolean = false,
+    textModifier: Modifier = Modifier
 ) {
     val animateWords = motionUi.active && !reduced
-    val scaleState = animateFloatAsState(
-        targetValue = if (active || !motionUi.active) 1f else 0.95f,
-        animationSpec = if (motionUi.active) motionUi.specs.defaultSpatial() else snap(),
-        label = "lyricVerseScale"
-    )
-    val modifier = Modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .semantics { selected = active }
-        .graphicsLayer {
-            val s = scaleState.value
-            scaleX = s
-            scaleY = s
-            transformOrigin = TransformOrigin(0f, 0.5f)
-        }
-        .clickable { seek((line.time * 1000).toLong()) }
-    val style = LocalTextStyle.current.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+    val modifier = if (bigPicture) {
+        textModifier
+    } else {
+        val scaleState = animateFloatAsState(
+            targetValue = if (active || !motionUi.active) 1f else 0.95f,
+            animationSpec = if (motionUi.active) motionUi.specs.defaultSpatial() else snap(),
+            label = "lyricVerseScale"
+        )
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { selected = active }
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0f, 0.5f)
+            }
+            .clickable { seek((line.time * 1000).toLong()) }
+    }
+    val style = if (bigPicture) {
+        LocalTextStyle.current.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+    } else {
+        LocalTextStyle.current.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+    }
     if (active && line.words.isNotEmpty()) {
         val baseAt = position.value
         var liveAt by remember(line) { mutableLongStateOf(baseAt) }
@@ -1093,17 +1117,66 @@ private fun LyricVerse(
                 start to visibleEnd
             }
         }
+        val wordGroups = remember(line) {
+            var group = 0
+            IntArray(line.words.size) { index ->
+                val current = group
+                if (line.words[index].text.lastOrNull()?.isWhitespace() == true) group++
+                current
+            }
+        }
+        val groupRanges = remember(line, nextLineTime, wordGroups) {
+            val count = (wordGroups.maxOrNull() ?: -1) + 1
+            Array(count) { g ->
+                val firstIndex = wordGroups.indexOfFirst { it == g }
+                val lastIndex = wordGroups.indexOfLast { it == g }
+                val start = line.words[firstIndex].time
+                val lastWord = line.words[lastIndex]
+                val nextStart = line.words.getOrNull(lastIndex + 1)?.time
+                val end = lastWord.end?.let { if (nextStart != null) minOf(it, nextStart) else it }
+                    ?: nextStart ?: line.end ?: nextLineTime ?: (start + 1.0)
+                start to end
+            }
+        }
         var layoutSnapshot by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
-        val text = remember(line, wordState, animateWords, layoutSnapshot) {
+        val inactiveWordColor = if (bigPicture) BigPictureInactiveWordColor else InactiveLyricsColor
+        val showGlow = !reduced
+        val activeWordGroup = if (wordState != null && wordState.first in wordGroups.indices) {
+            wordGroups[wordState.first]
+        } else -1
+        val activeShift = if (bigPicture && animateWords && activeWordGroup in groupRanges.indices) {
+            val (gStart, gEnd) = groupRanges[activeWordGroup]
+            val gp = if (gEnd <= gStart) 1f else ((at / 1000.0 - gStart) / (gEnd - gStart)).toFloat().coerceIn(0f, 1f)
+            val envelope = minOf(gp / 0.22f, (1f - gp) / 0.22f, 1f).coerceIn(0f, 1f)
+            if (envelope > 0.01f) BaselineShift(0.055f * envelope) else null
+        } else null
+        val text = remember(line, wordState, animateWords, layoutSnapshot, bigPicture, showGlow, activeWordGroup, activeShift) {
             buildAnnotatedString {
                 val currentIndex = wordState?.first ?: -1
                 val progress = wordState?.second ?: 0f
+                val sungShadow = if (showGlow) {
+                    Shadow(Color.White.copy(alpha = if (bigPicture) 0.30f else 0.24f), Offset.Zero, blurRadius = if (bigPicture) 16f else 13f)
+                } else null
+                val activeSungShadow = if (showGlow) {
+                    Shadow(Color.White.copy(alpha = if (bigPicture) 0.72f else 0.64f), Offset.Zero, blurRadius = if (bigPicture) 22f else 18f)
+                } else null
                 line.words.forEachIndexed { index, word ->
+                    val inActiveGroup = activeWordGroup >= 0 && wordGroups[index] == activeWordGroup
+                    val wordShift = if (bigPicture && animateWords && inActiveGroup) activeShift else null
+                    val wordSungShadow = if (inActiveGroup) activeSungShadow else sungShadow
                     when {
-                        index < currentIndex -> withStyle(SpanStyle(color = PlayerText)) { append(word.text) }
-                        index > currentIndex -> withStyle(SpanStyle(color = InactiveLyricsColor)) { append(word.text) }
-                        !animateWords || progress >= 0.999f -> withStyle(SpanStyle(color = PlayerText)) { append(word.text) }
-                        progress <= 0.001f -> withStyle(SpanStyle(color = InactiveLyricsColor)) { append(word.text) }
+                        index < currentIndex -> withStyle(
+                            SpanStyle(color = PlayerText, shadow = wordSungShadow, baselineShift = wordShift)
+                        ) { append(word.text) }
+                        index > currentIndex -> withStyle(
+                            SpanStyle(color = inactiveWordColor, baselineShift = wordShift)
+                        ) { append(word.text) }
+                        !animateWords || progress >= 0.999f -> withStyle(
+                            SpanStyle(color = PlayerText, shadow = activeSungShadow ?: sungShadow, baselineShift = wordShift)
+                        ) { append(word.text) }
+                        progress <= 0.001f -> withStyle(
+                            SpanStyle(color = inactiveWordColor, baselineShift = wordShift)
+                        ) { append(word.text) }
                         else -> {
                             val (charStart, charEnd) = wordRanges[index]
                             val layout = layoutSnapshot
@@ -1116,19 +1189,39 @@ private fun LyricVerse(
                                 val x0 = layout.getHorizontalPosition(charStart, usePrimaryDirection = true)
                                 val x1 = layout.getHorizontalPosition(charEnd, usePrimaryDirection = true)
                                 if (abs(x1 - x0) > 1f) {
-                                    val litStop = (progress - 0.06f).coerceIn(0f, 1f)
-                                    val dimStop = (progress + 0.06f).coerceIn(0f, 1f)
+                                    val center = -0.12f + progress * 1.24f
+                                    val litStop = (center - 0.12f).coerceIn(0f, 1f)
+                                    val crestStop = (center - 0.02f).coerceIn(0f, 1f)
+                                    val midStop = (center + 0.06f).coerceIn(0f, 1f)
+                                    val dimStop = (center + 0.12f).coerceIn(0f, 1f)
                                     Brush.horizontalGradient(
-                                        colorStops = arrayOf(litStop to PlayerText, dimStop to InactiveLyricsColor),
+                                        colorStops = arrayOf(
+                                            litStop to PlayerText,
+                                            crestStop to Color.White.copy(alpha = if (bigPicture) 0.96f else 0.92f),
+                                            midStop to Color.White.copy(alpha = if (bigPicture) 0.58f else 0.44f),
+                                            dimStop to inactiveWordColor
+                                        ),
                                         startX = x0,
                                         endX = x1
                                     )
                                 } else null
                             } else null
+                            val singingShadow = if (showGlow) {
+                                val intensity = 0.45f + 0.55f * progress.coerceIn(0f, 1f)
+                                Shadow(
+                                    Color.White.copy(alpha = (if (bigPicture) 0.80f else 0.72f) * intensity),
+                                    Offset.Zero,
+                                    blurRadius = if (bigPicture) 24f else 20f
+                                )
+                            } else null
                             val styleSpan = if (sweepBrush != null) {
-                                SpanStyle(brush = sweepBrush)
+                                SpanStyle(brush = sweepBrush, shadow = singingShadow, baselineShift = wordShift)
                             } else {
-                                SpanStyle(color = androidx.compose.ui.graphics.lerp(InactiveLyricsColor, PlayerText, progress))
+                                SpanStyle(
+                                    color = androidx.compose.ui.graphics.lerp(inactiveWordColor, PlayerText, progress),
+                                    shadow = singingShadow,
+                                    baselineShift = wordShift
+                                )
                             }
                             withStyle(styleSpan) { append(word.text) }
                         }
@@ -1148,7 +1241,18 @@ private fun LyricVerse(
             }
         )
     } else {
-        Text(line.text, modifier, color = if (active) PlayerText else InactiveLyricsColor, style = style)
+        val displayText = if (bigPicture) line.text.ifBlank { "···" } else line.text
+        val color = if (bigPicture || active) PlayerText else InactiveLyricsColor
+        val lineStyle = if (!reduced && active && line.text.isNotBlank()) {
+            style.copy(
+                shadow = Shadow(
+                    Color.White.copy(alpha = if (bigPicture) 0.28f else 0.22f),
+                    Offset.Zero,
+                    blurRadius = if (bigPicture) 14f else 12f
+                )
+            )
+        } else style
+        Text(displayText, modifier, color = color, style = lineStyle)
     }
 }
 

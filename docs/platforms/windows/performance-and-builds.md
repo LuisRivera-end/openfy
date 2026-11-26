@@ -1,6 +1,6 @@
 # Rendimiento y mantenimiento de compilaciones
 
-> **Categoría:** Plataforma · Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente (actualizado 2026-11-21) | **Código:** `desktop/`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
+> **Categoría:** Plataforma · Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente (actualizado 2026-11-25) | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
 
 Validación del 15 de noviembre de 2026, zona America/Mexico_City.
 
@@ -74,3 +74,24 @@ Ahora `Views/StateBrushes.cs` registra cada clave de estado una sola vez, con un
 Una instalación aislada (`OPENFY_INSTALL_TEST_ROOT` con el marcador `.openfy-qa` y un `NITRO_PORT` libre, porque el 3000 puede estar ocupado) con el build 0.6.0+1795235639 repitió los recorridos reales con «Rauw»: cabecera animada, salida a Inicio y limpieza con la X, álbum abierto desde la ficha con reproducción, Descargas y Más reproducidas. Los registros de sesión no contienen `0x800F0902` ni `COMException` y Windows no registró errores de la aplicación. La actualización quedó instalada como **0.6.0+1795241588**, confirmada por `/api/status`. Los registros de la sesión anterior se conservaron en `output/artist-exit-before-update`.
 
 La web no se ve afectada: `tests/e2e/artist-exit.spec.ts` recorre los mismos casos y pasa en `chromium` y `mobile-webkit`. En Android, `ArtistExitQaTest` pasó en el emulador (API 37) sin cierres ni ANR. Con fallos inducidos aparecieron dos problemas propios de Android: el álbum se queda con esqueletos si vence el timeout de 60 s del proveedor, y al volver a una ficha cuya paginación se canceló, «Ver más canciones» sigue deshabilitado. La evidencia está en `output/android-artist-exit`.
+
+## Fuga de memoria por resplandor de letras en Windows (0.7.2, 2026-11-25)
+
+Tras incorporar la sincronización por palabra en Big Picture y el resplandor (*glow*) en dos niveles detrás de cada verso y palabra (`0.7.2+1795646160`), el uso prolongado en reproducción provocó un crecimiento continuo de memoria RAM privada (desde ~280 MB al abrir hasta superar `3,4–3,8 GB` durante la escucha y alcanzar `13,974.1 MB` tras ~3m51s en una sesión con dos canciones) seguido de cierres abruptos de la aplicación.
+
+- **Evidencia en logs y volcados del fallo original:**
+  - Los logs de sesión (`native.jsonl` y `backend.jsonl`) registraron solo dos inicios de reproducción con `api/lyrics/resolve`, sin errores no controlados de JS, C# ni HTTP; `node.exe` permaneció estable en `138,7 MB`.
+  - Los minivolcados `%LOCALAPPDATA%\CrashDumps\Openfy.exe.20772.dmp` (`16:56:31`) y `Openfy.exe.14588.dmp` (`17:00:53`) registraron la excepción *stowed* **`0xc000027b`** en **`Microsoft.UI.Xaml.dll+0x3d1699`** por agotamiento de memoria confirmada (`commit`).
+- **Aislamiento de la causa raíz (`--benchmark-mode animated` a `239,76 Hz`):**
+  - Pista palabra por palabra con la versión inicial de `Views/LyricGlow.cs` (`DropShadow` alimentado por `TextBlock.GetAlphaMask()`): la memoria privada creció de `254,2 MB` (`t=0s`) a **`2,166.2 MB` en `14 s`** (**`+137 MB/s`**), con `Handles` estables (`2105 -> 2110`).
+  - Pista solo por línea (`LyricSlot` con `SolidColorBrush` estático + `GetAlphaMask()`): `166,3 → 170,1 MB` en `9 s` (plana).
+  - Misma pista palabra por palabra omitiendo `LyricGlow` (conservando la animación de `LinearGradientBrush` a 240 FPS en `LyricWords.cs`): `160,7 → 167,3 MB` en `9 s` (plana).
+  - **Conclusión técnica:** en WinUI 3, adjuntar `TextBlock.GetAlphaMask()` a un `TextBlock` cuyo `Foreground` es un `LinearGradientBrush` que muta sus `GradientStop.Offset` en cada fotograma (`CompositionTarget.Rendering`) provoca que `Microsoft.UI.Xaml.dll` regenere y retenga una superficie interna de máscara alfa en cada actualización (~570 KiB/frame a 240 Hz).
+- **Por qué se eligió `CanvasComposition` sobre `CanvasImageSource`:**
+  - Una primera alternativa usando `CanvasImageSource` (`SurfaceImageSource` de Win2D) dentro de controles `Image` eliminó el leak de gradiente, pero provocó un cierre por corrupción de heap **`0xc0000374`** (`STATUS_HEAP_CORRUPTION` / doble liberación en `Microsoft_Graphics_Canvas!CanvasImageSource::scalar deleting destructor`) al desconectar el `Image` durante `Microsoft_UI_Xaml!DirectUI::UIAffinityReleaseQueue::DoCleanup` (volcado `Openfy.exe.25616.dmp`).
+  - La solución definitiva en `desktop/Openfy.Windows/Views/LyricGlow.cs` pre-hornea las dos capas (`soft` y `peak`) de forma perezosa con Win2D **`CanvasComposition`**: crea un único `CompositionGraphicsDevice` por `Compositor` (`ConditionalWeakTable`), rasteriza el texto una sola vez en `CanvasCommandList` con la tipografía, tracking (`CharacterSpacing`), interlineado y rutas `ms-appx:///UserFonts/` del `TextBlock`, aplica `GaussianBlurEffect` (`BorderMode = Soft`) hacia `CompositionDrawingSurface` con margen exterior completo (`3 * sigma`) y los presenta mediante `SpriteVisual` detrás del texto ClearType. Al animar `Opacity` (140 ms en DWM) no existe vínculo con `LinearGradientBrush` ni objetos XAML `SurfaceImageSource`. Las superficies se liberan explícitamente al completar la salida a `None` (`CompositionScopedBatch.Completed`), en `Unloaded` y en `Dispose()`.
+- **Verificación posterior al cambio final y empaquetado (`0.7.2+1795648951`):**
+  - `Openfy.Tests` (`-c Release`): **195/195** superadas (`0` errores, `0` omitidas); `Openfy.Windows` (`-c Release`): compilación con `0` advertencias y `0` errores.
+  - Benchmark de estabilidad (`--benchmark-mode animated`, 20 s continuos a `239,76 Hz` con letra por palabra y vistas abiertas): `t=0s 155,5 MB` → `t=4s 196,3 MB` → `t=12s 190,6 MB` → `t=20s 196,8 MB` (`Handles` estables en `2180 -> 2193`, cero errores en `native.jsonl`).
+  - `--big-picture-check --big-picture-followup`: `"passed":true` (`layout: "split"`), comprobando visualmente en capturas reales (`windows-full.png`, `windows-next-playing.png`, `lyrics-reset-skip.png`) el halo centrado sobre cada palabra activa sin recortes.
+  - Instalación local actualizada mediante `scripts/package-desktop.ps1` a **`0.7.2+1795648951`** (tras retirar `.openfy-library.lock` huérfano del cierre abrupto previo para desbloquear `Openfy.Setup.CheckClosed`), validada por `output/desktop/reports/release-1795648951.json`, `startup-1795648951.json` y `cleanup-1795648951.json`.

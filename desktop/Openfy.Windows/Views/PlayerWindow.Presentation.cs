@@ -121,6 +121,7 @@ public sealed partial class PlayerWindow
             lyricsHost.Width = viewportWidth; lyricsHost.Height = viewport;
             Move(pictureLyricsView, left, top, viewportWidth, viewport, duration == Immersive.CompactMilliseconds);
             presentationLyricsBounds = new(left, top, lyricWidth, lyricHeight);
+            pictureLyricsView.UpdateLayout();
             FollowFullscreenLyrics(snap: true);
             UpdateLyricsDepth();
         }
@@ -137,7 +138,7 @@ public sealed partial class PlayerWindow
         int index = Math.Max(0, activeIndex);
         if (released || hidden || !following || layout == Immersive.Cover || index >= lyricsPanel.Children.Count || lyricsPanel.Children[index] is not Button current) return;
         snap |= lyricsNeedSnap;
-        if (snap) lyricsScroll.UpdateLayout();
+        if (snap) (pictureLyricsView ?? (FrameworkElement)lyricsScroll).UpdateLayout();
         if (lyricsScroll.ViewportHeight <= 0 || current.ActualHeight <= 0) return;
         double lineY = current.TransformToVisual(lyricsPanel).TransformPoint(default).Y;
         double offset = Math.Clamp(lineY + current.ActualHeight / 2 - lyricsAnchorOffset, 0, lyricsScroll.ScrollableHeight);
@@ -153,7 +154,7 @@ public sealed partial class PlayerWindow
     private void QueueLyricsCorrection()
     {
         if (lyricsCorrectionQueued) return;
-        lyricsCorrectionQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => {
+        lyricsCorrectionQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () => {
             lyricsCorrectionQueued = false;
             FollowFullscreenLyrics(snap: true, settle: false);
         });

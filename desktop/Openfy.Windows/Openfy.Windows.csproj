@@ -18,7 +18,10 @@
     <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <ProjectReference Include="..\Openfy.Core\Openfy.Core.csproj" />
   </ItemGroup>
-  <ItemGroup><Content Include="Assets\Openfy.ico" CopyToOutputDirectory="PreserveNewest"/><Content Include="Assets\Openfy.png" CopyToOutputDirectory="PreserveNewest"/><Content Include="Assets\Openfy-lilac.png" CopyToOutputDirectory="PreserveNewest"/><Content Include="Assets\Openfy-lilac-light.png" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\Openfy*.ico" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Assets\Openfy*.png" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
   <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <Error Condition="!Exists('$(TargetDir)App.xbf')" Text="Falta el XAML compilado App.xbf. Compila Openfy antes de publicar." />
     <Error Condition="!Exists('$(TargetDir)$(AssemblyName).pri')" Text="Falta el índice de recursos de Openfy. Compila Openfy antes de publicar." />

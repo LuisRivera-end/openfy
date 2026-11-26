@@ -10,7 +10,7 @@ Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3
 |---|---|---|
 | **Solución .NET** | `desktop/Openfy.slnx` | Punto de entrada de la solución desktop (`Directory.Build.props` lee `package.json`) |
 | **Núcleo compartido** | `desktop/Openfy.Core/` | Contratos HTTP/pipe (`Contracts.cs`), cliente HTTP (`BackendClient.cs`), `FragmentedMp4Stream`, reglas compartidas (`Listening`, `LyricsMatching`, `Ambient`, `AlbumTint`, `ArtistTheme`, `Immersive`, `ReleaseNotes`, `ThemePalette`, `Themes`, `Shortcuts`), `DiscordPresence`, `SessionLog` |
-| **Interfaz y servicios** | `desktop/Openfy.Windows/` | Vistas en código C# (`Views/MainWindow.*.cs`, `Views/PlayerWindow.*.cs`, `Views/Motion/*`, `Views/StateBrushes.cs`, `Views/PlayerDetailsBlur.cs`, `Views/ThemePicker.cs`), audio (`Audio/`), Direct3D (`Graphics/`), `Services/` (`BackendHost`, `TrayIcon`, `MediaControls`, `DesktopUpdates`, `StartupEntry`, `DiscordRpcTransport`) |
+| **Interfaz y servicios** | `desktop/Openfy.Windows/` | Vistas en código C# (`Views/MainWindow.*.cs`, `Views/PlayerWindow.*.cs`, `Views/Motion/*`, `Views/LyricGlow.cs`, `Views/LyricWords.cs`, `Views/StateBrushes.cs`, `Views/PlayerDetailsBlur.cs`, `Views/ThemePicker.cs`), audio (`Audio/`), Direct3D (`Graphics/`), `Services/` (`BackendHost`, `TrayIcon`, `MediaControls`, `DesktopUpdates`, `StartupEntry`, `DiscordRpcTransport`) |
 | **Instalador / actualizador** | `desktop/Openfy.Setup/` | Ejecutable de instalación transaccional (`Transaction.cs`, `Program.cs`) con respaldo de SQLite y estado |
 | **Pruebas automatizadas** | `desktop/Openfy.Tests/`, `desktop/Openfy.Audio.Tests/` | Pruebas xUnit de contratos/lógica y pruebas WASAPI/host con salida de audio real |
 | **Scripts Windows** | `scripts/setup-desktop.ps1`, `start-desktop.ps1`, `package-desktop.ps1`, `cleanup-builds.ps1`, `measure-desktop.ps1` | Preparación de SDK privado, ejecución `--workspace`, empaquetado/instalación local y benchmarks |
@@ -22,7 +22,7 @@ Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3
 | Documento | Tipo | Alcance y contenido |
 |---|---|---|
 | [windows-native.md](windows-native.md) | Arquitectura y guía | Instalación, uso (mini/widget/fullscreen), rutas `%LOCALAPPDATA%\Openfy`, pipe, WASAPI/Direct3D, Motion UI y reglas WinUI 3, empaquetado y verificación reproducible |
-| [performance-and-builds.md](performance-and-builds.md) | Rendimiento y empaquetado | Optimizaciones WinUI/Descargas/Inicio/Biblioteca, mantenimiento de disco/paquetes, revisión de navegación 0.4.2 y corrección `0x800F0902` en salida de artista (0.6.0) |
+| [performance-and-builds.md](performance-and-builds.md) | Rendimiento y empaquetado | Optimizaciones WinUI/Descargas/Inicio/Biblioteca, mantenimiento de disco/paquetes, navegación (0.4.2), corrección `0x800F0902` en artista (0.6.0) y corrección de fuga de memoria en `LyricGlow` con `CanvasComposition` (0.7.2) |
 | [native-design-parity.md](native-design-parity.md) | Fidelidad visual y QA | Referencia visual frente a `app/assets/main.css`, `--visual-check`, Motion UI y paridad de interacción, corrección de arranque publicado (`App.xbf`/`Openfy.pri`), artista, álbum y temas en WinUI |
 | [autostart.md](autostart.md) | Funcionalidad y ciclo de vida | Registro `HKCU\...\Run`, parámetro `--background` al iniciar sesión y diagnóstico |
 | [discord-rich-presence-plan.md](discord-rich-presence-plan.md) | Arquitectura y validación | Integración IPC con Discord de escritorio, política de portadas/timings y script `check-discord-presence.ps1` |

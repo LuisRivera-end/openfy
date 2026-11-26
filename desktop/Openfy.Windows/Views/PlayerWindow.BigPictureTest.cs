@@ -32,10 +32,10 @@ public sealed partial class PlayerWindow
         bool split = model.Lyrics is { Status: "synced" };
         Require(layout == (split ? Immersive.Split : Immersive.Cover), $"Big Picture eligió {layout} para una letra {model.Lyrics?.Status ?? "ausente"}.");
         bool LyricsAligned() {
-            if (activeIndex < 0 || lyricsPanel.Children[activeIndex] is not Microsoft.UI.Xaml.Controls.Button row || row.Content is not Microsoft.UI.Xaml.Controls.TextBlock text) return false;
+            if (activeIndex < 0 || lyricsPanel.Children[activeIndex] is not Microsoft.UI.Xaml.Controls.Button row || row.Content is not FrameworkElement content) return false;
             double center = row.TransformToVisual(lyricsPanel).TransformPoint(default).Y + row.ActualHeight / 2 - lyricsScroll.VerticalOffset;
             // Allow a small difference in viewport positioning while the lyric column resizes for the card.
-            return Math.Abs(center - lyricsAnchorOffset) <= 12 && text.Opacity == 1 && row.Opacity > .9;
+            return Math.Abs(center - lyricsAnchorOffset) <= 12 && content.Opacity == 1 && row.Opacity > .9;
         }
         void RequireCentred(string state) {
             Require(Math.Abs(presentationArtBounds.X + presentationArtBounds.Width / 2 - pictureRoot!.ActualWidth / 2) < 2, $"La portada {state} sin letra sincronizada no está centrada.");

@@ -1,11 +1,25 @@
 import { defineStore } from 'pinia'
 import type { ResolvedMode, ThemeId, ThemeMode } from '../../shared/types/theme'
+import type { FontChoice, LogoChoice } from '../../shared/types/branding'
 import { DEFAULT_THEME, DEFAULT_THEME_MODE, isLiquidTheme, isThemeId, isThemeMode, resolveMode, themeColor } from '../../shared/utils/themes'
+import {
+  DEFAULT_FONT,
+  DEFAULT_LOGO,
+  normalizeLogoChoice,
+  normalizeWebFontChoice,
+  resolveWebLogo,
+  webFontStack,
+} from '../../shared/utils/branding'
+import { CUSTOM_LOGO_STORAGE_KEY, type CustomFontMeta } from '../lib/branding-db'
+
 /** Glass surfaces: `default` follows the system's reduced-transparency preference; `on` and `off` override it. */
 export type TransparencyMode = 'default' | 'on' | 'off'
 const transparencyModes: readonly TransparencyMode[] = ['default', 'on', 'off']
+const APPLE_ICON_SIZES = [120, 152, 167, 180] as const
+
 export const useAppearanceStore = defineStore('appearance', () => {
   const effects = ref(true)
+  /** Screen transitions, control motion, and micro-interactions (respects prefers-reduced-motion). */
   const motionUi = ref(true)
   /** Narrow expanded player: artwork first; the lyrics view is a remembered choice per device. */
   const immersiveLyrics = ref(false)
@@ -15,10 +29,17 @@ export const useAppearanceStore = defineStore('appearance', () => {
   /** Visual theme and colour mode, per device. Clásico Oscuro keeps the :root values of main.css (no attributes). */
   const theme = ref<ThemeId>(DEFAULT_THEME)
   const themeMode = ref<ThemeMode>(DEFAULT_THEME_MODE)
+  /** Per-device logo and font preferences. */
+  const logo = ref<LogoChoice>(DEFAULT_LOGO)
+  const customLogoDataUrl = ref<string | null>(null)
+  const font = ref<FontChoice>(DEFAULT_FONT)
+  const customFonts = ref<CustomFontMeta[]>([])
+  const brandingNotice = ref('')
   const systemDarkQuery = import.meta.client ? matchMedia('(prefers-color-scheme: dark)') : undefined
   const systemDark = ref(systemDarkQuery?.matches ?? true)
   const systemReducedMotionQuery = import.meta.client ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
   const systemReducedMotion = ref(systemReducedMotionQuery?.matches ?? false)
+
   if (import.meta.client) {
     try { const saved = localStorage.getItem('openfy-transparency') as TransparencyMode | null; if (saved && transparencyModes.includes(saved)) transparency.value = saved } catch {}
     try { motionArt.value = localStorage.getItem('openfy-motion-art') !== 'off' } catch {}
@@ -28,16 +49,27 @@ export const useAppearanceStore = defineStore('appearance', () => {
     try { immersiveLyrics.value = localStorage.getItem('openfy-immersive-lyrics') === 'on' } catch {}
     try { const saved = localStorage.getItem('openfy-theme'); if (isThemeId(saved)) theme.value = saved } catch {}
     try { const saved = localStorage.getItem('openfy-theme-mode'); if (isThemeMode(saved)) themeMode.value = saved } catch {}
+    try { logo.value = normalizeLogoChoice(localStorage.getItem('openfy-logo')) } catch {}
+    try {
+      const savedPreview = localStorage.getItem(CUSTOM_LOGO_STORAGE_KEY)
+      if (savedPreview && savedPreview.startsWith('data:image/')) customLogoDataUrl.value = savedPreview
+    } catch {}
+    try { font.value = normalizeWebFontChoice(localStorage.getItem('openfy-font')) } catch {}
   }
+
   const effectiveMotionUi = computed(() => motionUi.value && !systemReducedMotion.value)
   const isLiquid = computed(() => isLiquidTheme(theme.value))
   const resolvedMode = computed<ResolvedMode>(() => resolveMode(theme.value, themeMode.value, systemDark.value))
+  const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value))
+  const logoUrl = computed(() => resolvedLogo.value.logoUrl)
+
   function apply() {
     if (!import.meta.client) return
     document.documentElement.classList.toggle('reduce-motion', !effects.value)
     try { localStorage.setItem('openfy-motion', effects.value ? 'on' : 'off') } catch {}
   }
   watch(effects, apply, { immediate: true, flush: 'sync' })
+
   systemReducedMotionQuery?.addEventListener('change', event => { systemReducedMotion.value = event.matches })
   function applyMotionUi() {
     if (!import.meta.client) return
@@ -45,6 +77,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   }
   watch(effectiveMotionUi, applyMotionUi, { immediate: true, flush: 'sync' })
   watch(motionUi, value => { try { localStorage.setItem('openfy-motion-ui', value ? 'on' : 'off') } catch {} })
+
   // Windows without activation cannot turn transparency on, so the setting can force the glass regardless.
   const systemReduced = import.meta.client ? matchMedia('(prefers-reduced-transparency: reduce)') : undefined
   function applyTransparency() {
@@ -57,6 +90,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     applyTransparency()
     try { if (value === 'default') localStorage.removeItem('openfy-transparency'); else localStorage.setItem('openfy-transparency', value) } catch {}
   }, { immediate: true, flush: 'sync' })
+
   // "Sistema" follows the operating system while the app is open.
   systemDarkQuery?.addEventListener('change', event => { systemDark.value = event.matches })
   function applyTheme() {
@@ -76,5 +110,66 @@ export const useAppearanceStore = defineStore('appearance', () => {
   watch(themeMode, value => { try { localStorage.setItem('openfy-theme-mode', value) } catch {} })
   watch(immersiveLyrics, value => { try { localStorage.setItem('openfy-immersive-lyrics', value ? 'on' : 'off') } catch {} })
   watch(motionArt, value => { try { localStorage.setItem('openfy-motion-art', value ? 'on' : 'off') } catch {} })
-  return { effects, motionUi, effectiveMotionUi, immersiveLyrics, motionArt, transparency, theme, themeMode, systemDark, resolvedMode, isLiquid }
+
+  function applyLogo() {
+    if (!import.meta.client) return
+    const current = resolvedLogo.value
+    const iconTag = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (iconTag) {
+      iconTag.href = current.faviconUrl
+      iconTag.type = current.isCustom ? 'image/png' : 'image/svg+xml'
+    }
+    const appleTags = document.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]')
+    const baseDir = current.officialId === 'classic' ? '/icons' : `/icons/${current.officialId}`
+    for (const tag of appleTags) {
+      const sizes = tag.getAttribute('sizes') || ''
+      if (current.isCustom && customLogoDataUrl.value) {
+        tag.href = customLogoDataUrl.value
+        continue
+      }
+      const matched = APPLE_ICON_SIZES.find(size => sizes === `${size}x${size}`)
+      tag.href = matched ? `${baseDir}/apple-touch-icon-${matched}.png` : `${baseDir}/apple-touch-icon.png`
+    }
+    const secure = location.protocol === 'https:' ? '; Secure' : ''
+    try { document.cookie = `openfy-logo=${encodeURIComponent(current.manifestLogo)}; Path=/; Max-Age=315360000; SameSite=Lax${secure}` } catch {}
+  }
+  watch(resolvedLogo, applyLogo, { immediate: true, flush: 'sync' })
+  watch(logo, value => {
+    const normalized = normalizeLogoChoice(value)
+    if (normalized !== value) { logo.value = normalized; return }
+    try { localStorage.setItem('openfy-logo', normalized) } catch {}
+  })
+
+  function applyFont() {
+    if (!import.meta.client) return
+    const stack = webFontStack(font.value)
+    document.documentElement.style.setProperty('--font-sans', stack)
+  }
+  watch(font, value => {
+    const normalized = normalizeWebFontChoice(value)
+    if (normalized !== value) { font.value = normalized; return }
+    applyFont()
+    try { localStorage.setItem('openfy-font', normalized) } catch {}
+  }, { immediate: true, flush: 'sync' })
+
+  return {
+    effects,
+    motionUi,
+    effectiveMotionUi,
+    immersiveLyrics,
+    motionArt,
+    transparency,
+    theme,
+    themeMode,
+    systemDark,
+    resolvedMode,
+    isLiquid,
+    logo,
+    customLogoDataUrl,
+    resolvedLogo,
+    logoUrl,
+    font,
+    customFonts,
+    brandingNotice,
+  }
 })

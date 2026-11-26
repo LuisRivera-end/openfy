@@ -243,6 +243,9 @@ test.describe('lyrics player', () => {
     })
     await expect(panel.locator('.lyrics-word.sung')).toHaveCount(1)
     await expect(panel.locator('.lyrics-word.singing')).toHaveText('dos ')
+    await expect(panel.locator('.lyrics-word.singing')).toHaveClass(/word-active/)
+    await expect(panel.locator('.lyrics-word.singing')).toHaveCSS('filter', /drop-shadow/)
+    await expect(panel.locator('.lyrics-word.sung')).toHaveCSS('text-shadow', /0px 0px/)
   })
 
   for (const status of ['plain', 'instrumental', 'not_found'] as const) {

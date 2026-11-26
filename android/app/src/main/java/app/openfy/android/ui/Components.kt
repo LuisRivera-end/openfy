@@ -215,6 +215,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
     artistColors: ArtistPageColors? = null,
     albumTint: AlbumTintColors? = null,
     albumArtist: String? = null,
+    subtitleOverride: String? = null,
     isPlaying: Boolean = false
 ) {
     val colors=OpenfyTheme.colors
@@ -298,9 +299,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
                     Icon(Icons.Default.Download,"Disponible sin conexión",Modifier.size(12.dp),tint=accent)
                     Spacer(Modifier.width(4.dp))
                 }
-                val showArtist = song.artist.isNotBlank() && (albumArtist.isNullOrBlank() || !song.artist.equals(albumArtist, ignoreCase = true))
-                if(showArtist) {
-                    Text(song.artist,color=secondary,style=MaterialTheme.typography.bodySmall,maxLines=1,
+                val subtitleText = subtitleOverride?.takeIf(String::isNotBlank)
+                    ?: song.artist.takeIf { it.isNotBlank() && (albumArtist.isNullOrBlank() || !it.equals(albumArtist, ignoreCase = true)) }
+                if(subtitleText != null) {
+                    Text(subtitleText,color=secondary,style=MaterialTheme.typography.bodySmall,maxLines=1,
                         overflow=TextOverflow.Ellipsis)
                 }
             }
@@ -360,14 +362,24 @@ internal fun formatTrackDuration(durationMs: Long): String {
         Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.textMuted,style=MaterialTheme.typography.bodySmall)
     }
 }
-@Composable internal fun Cards(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
+@Composable internal fun Cards(
+    cards: List<JsonObject>,
+    kind: String,
+    open: (String,String,String)->Unit,
+    showYear: Boolean = false,
+    centerArtistLabel: Boolean = false,
+    artistSurface: Color? = null
+) {
     val colors=OpenfyTheme.colors
-    val lilac=isLilacGlass(colors)
-    val size=144.dp
+    val lilac=artistSurface == null && isLilacGlass(colors)
+    val size=if (kind == "artist" && centerArtistLabel) 124.dp else 144.dp
     val shape=if(kind=="artist") CircleShape else RoundedCornerShape(Radii.card)
+    val coverBg = artistSurface ?: colors.raised
     CardRow {
         items(cards,key={ it.getValue("id").jsonPrimitive.content }) { card ->
             val name=(card["title"] ?: card["name"])?.jsonPrimitive?.content.orEmpty()
+            val year=if (showYear) card["year"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }?.toString() else null
+            val centered = kind == "artist" && centerArtistLabel
             if (lilac) {
                 val cardShape = RoundedCornerShape(Radii.feature)
                 val innerSize = size - 16.dp
@@ -380,9 +392,23 @@ internal fun formatTrackDuration(durationMs: Long): String {
                     Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,color=colors.text,style=MaterialTheme.typography.titleSmall)
                 }
             } else {
-                Column(Modifier.width(size).motionPressScale(MotionPressTier.Card).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=colors.raised)
-                    Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                Column(
+                    Modifier.width(size).motionPressScale(MotionPressTier.Card).clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) },
+                    horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(if (centered) 8.dp else 6.dp)
+                ) {
+                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(size).clip(shape),size,background=coverBg)
+                    Text(
+                        name,
+                        maxLines=2,
+                        overflow=TextOverflow.Ellipsis,
+                        color=if (artistSurface != null) Color.White else LocalContentColor.current,
+                        textAlign=if (centered) TextAlign.Center else TextAlign.Start,
+                        style=MaterialTheme.typography.titleSmall
+                    )
+                    if (year != null) {
+                        Text(year, maxLines=1, overflow=TextOverflow.Ellipsis, color=ArtistSecondaryText, style=MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -609,7 +635,8 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
     onSongActions: (Song)->Unit,stats: Map<String,List<ListeningRow>> = emptyMap(),
     keyPrefix: String = "songs",trackNumbers: Map<String,Int> = emptyMap(),showFavorite: Boolean = true,
     artworkSize: Dp = 48.dp,artistColors: ArtistPageColors? = null,
-    albumTint: AlbumTintColors? = null,albumArtist: String? = null,isPlaying: Boolean = false) {
+    albumTint: AlbumTintColors? = null,albumArtist: String? = null,
+    subtitleOverride: ((Song)->String?)? = null,isPlaying: Boolean = false) {
     val occurrences=mutableMapOf<String,Int>()
     val rows=tracks.map { song ->
         val occurrence=(occurrences[song.id] ?: 0)+1
@@ -623,10 +650,12 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
                 song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady),
                 currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
                 trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
-                albumTint=albumTint,albumArtist=albumArtist,isPlaying=isPlaying
+                albumTint=albumTint,albumArtist=albumArtist,subtitleOverride=subtitleOverride?.invoke(song),isPlaying=isPlaying
             )
             if(albumTint != null) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(albumTint.surfaceColor))
+            } else if(artistColors != null && index < rows.lastIndex) {
+                Box(Modifier.fillMaxWidth().padding(start = artworkSize + 12.dp).height(1.dp).background(ArtistHairline))
             }
         }
     }

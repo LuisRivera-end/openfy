@@ -86,7 +86,13 @@ val buildLocales by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/generate-locales.mjs", layout.buildDirectory.dir("generated/locale-assets/locales").get().asFile.absolutePath)
     inputs.files(fileTree("../../shared/locales"), file("../../scripts/generate-locales.mjs"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales) }
+val buildBranding by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/branding-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/generate-branding-assets.mjs", layout.buildDirectory.dir("generated/branding-assets/branding").get().asFile.absolutePath)
+    inputs.files(file("../../shared/branding/logos.json"), file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -96,5 +102,6 @@ val testFixtures by tasks.registering(AndroidAssetsTask::class) {
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildProvider) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }
