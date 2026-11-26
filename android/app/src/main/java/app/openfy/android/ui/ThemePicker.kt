@@ -18,25 +18,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.Locale
@@ -51,7 +44,7 @@ private data class ThemeOption(
     val name: String,
     val philosophy: String,
     val badge: String?,
-    val glassStyle: Boolean
+    val style: OpenfyThemeStyle
 )
 
 @Composable
@@ -66,9 +59,10 @@ internal fun ThemePicker(
 ) {
     val strings = LocalStrings.current
     val themeOptions = listOf(
-        ThemeOption(ThemeClassic, strings.t("settings.personalization.themes.classic.name"), strings.t("settings.personalization.themes.classic.philosophy"), null, glassStyle = false),
-        ThemeOption(ThemeLilacGlass, strings.t("settings.personalization.themes.lilac-glass.name"), strings.t("settings.personalization.themes.lilac-glass.philosophy"), null, glassStyle = true),
-        ThemeOption(ThemeLilacMaterial, strings.t("settings.personalization.themes.lilac-material.name"), strings.t("settings.personalization.themes.lilac-material.philosophy"), null, glassStyle = false)
+        ThemeOption(ThemeClassic, strings.t("settings.personalization.themes.classic.name"), strings.t("settings.personalization.themes.classic.philosophy"), null, style = OpenfyThemeStyle.Plain),
+        ThemeOption(ThemeLilacGlass, strings.t("settings.personalization.themes.lilac-glass.name"), strings.t("settings.personalization.themes.lilac-glass.philosophy"), null, style = OpenfyThemeStyle.Glass),
+        ThemeOption(ThemeLilacMaterial, strings.t("settings.personalization.themes.lilac-material.name"), strings.t("settings.personalization.themes.lilac-material.philosophy"), null, style = OpenfyThemeStyle.Material),
+        ThemeOption(ThemeLilacClay, strings.t("settings.personalization.themes.lilac-clay.name"), strings.t("settings.personalization.themes.lilac-clay.philosophy"), null, style = OpenfyThemeStyle.Clay)
     )
     val modeOptions = listOf(
         ModeLight to strings.t("settings.personalization.modes.light"),
@@ -77,10 +71,12 @@ internal fun ThemePicker(
     )
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
+    val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val typography = MaterialTheme.typography
     val light = !OpenfyTheme.isDark
     val modeEnabled = true
     val activeMode = mode
+    val clayPreviewTokens = if (dark) LilacClayClayDark else LilacClayClayLight
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -92,34 +88,29 @@ internal fun ThemePicker(
             Modifier.fillMaxWidth().selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                for (option in themeOptions.take(2)) {
-                    val preview = when (option.id) {
-                        ThemeLilacGlass -> if (!dark) LilacGlassLight else LilacGlassDark
-                        else -> if (!dark) ClassicLight else ClassicColors
+            for (rowOptions in themeOptions.chunked(2)) {
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    for (option in rowOptions) {
+                        val preview = when (option.id) {
+                            ThemeLilacGlass -> if (!dark) LilacGlassLight else LilacGlassDark
+                            ThemeLilacClay -> if (!dark) LilacClayLight else LilacClayDark
+                            ThemeLilacMaterial -> materialOpenfyColors(if (dark) LilacMaterialDark else LilacMaterialLight, dark)
+                            else -> if (!dark) ClassicLight else ClassicColors
+                        }
+                        ThemeOptionCard(
+                            option = option,
+                            preview = preview,
+                            clayPreview = clayPreviewTokens,
+                            selected = theme == option.id,
+                            lightSurface = light,
+                            onClick = { onSelectTheme(option.id) },
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
                     }
-                    ThemeOptionCard(
-                        option = option,
-                        preview = preview,
-                        selected = theme == option.id,
-                        lightSurface = light,
-                        onClick = { onSelectTheme(option.id) },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val option = themeOptions.last()
-                val preview = materialOpenfyColors(if (dark) LilacMaterialDark else LilacMaterialLight, dark)
-                ThemeOptionCard(option, preview, theme == option.id, light, { onSelectTheme(option.id) },
-                    Modifier.weight(1f).fillMaxHeight())
-                UpcomingThemeCard(Icons.Default.Schedule, Modifier.weight(1f).fillMaxHeight())
             }
         }
         val reduced = LocalReducedMotion.current
@@ -133,7 +124,11 @@ internal fun ThemePicker(
         Spacer(Modifier.height(4.dp))
         Text(strings.t("settings.personalization.modeTitle"), Modifier.semantics { heading() }, color = colors.text, style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         val scheme = MaterialTheme.colorScheme
-        val segmentBorder = if (isLilacGlass(colors) || colors == ClassicLight) colors.textMuted.copy(alpha = 0.45f) else colors.line
+        val segmentBorder = when {
+            isLilacGlass(colors) || colors == ClassicLight -> colors.textMuted.copy(alpha = 0.45f)
+            clay -> if (light) Color(0x992a2140) else Color(0x6effffff)
+            else -> colors.line
+        }
         val segmentColors = if (material) SegmentedButtonDefaults.colors(
             activeContainerColor = scheme.secondaryContainer,
             activeContentColor = scheme.onSecondaryContainer,
@@ -155,9 +150,9 @@ internal fun ThemePicker(
             disabledInactiveContentColor = colors.textMuted.copy(alpha = 0.65f),
             disabledInactiveBorderColor = segmentBorder
         )
-        val largeLabels = material && LocalDensity.current.fontScale >= 1.5f
+        val largeLabels = (material || clay) && LocalDensity.current.fontScale >= 1.5f
         val rowModifier = if (material) Modifier.height(IntrinsicSize.Min) else Modifier
-        // At large font sizes three segments cannot hold "Sistema" in 360 dp, so Material stacks them as radio rows.
+        // At large font sizes three segments cannot hold "Sistema" in 360 dp, so Material and Clay stack them as radio rows.
         if (largeLabels) Column(Modifier.fillMaxWidth().selectableGroup()) {
             modeOptions.forEach { (id, label) ->
                 Row(
@@ -195,6 +190,7 @@ internal fun ThemePicker(
 private fun ThemeOptionCard(
     option: ThemeOption,
     preview: OpenfyColors,
+    clayPreview: OpenfyClayTokens,
     selected: Boolean,
     lightSurface: Boolean,
     onClick: () -> Unit,
@@ -203,24 +199,35 @@ private fun ThemeOptionCard(
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
     val material = OpenfyTheme.material
+    val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val clayTokens = OpenfyTheme.clay
     val strings = LocalStrings.current
-    val wrapText = material || option.id == ThemeLilacMaterial
+    val wrapText = material || clay || option.id == ThemeLilacMaterial || option.id == ThemeLilacClay
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val localeTag = if (strings.locale.startsWith("en")) "en" else "es"
     // Wrapped words break at syllables instead of mid-letter (large fonts at 360 dp).
     fun TextStyle.wrapping() = if (wrapText) copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag))) else this
-    val shape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
+    val shape = when {
+        material -> MaterialTheme.shapes.large
+        clay -> RoundedCornerShape(clayTokens.radius)
+        else -> RoundedCornerShape(Radii.feature)
+    }
     val borderColor = when {
         selected -> colors.accent
         lilac -> lilacCardBorderColor(colors)
+        clay -> if (lightSurface) Color(0x992a2140) else Color(0x6effffff)
         else -> colors.line
     }
     val border = if (selected) BorderStroke(2.dp, borderColor) else BorderStroke(1.dp, borderColor)
-    val shadowModifier = if (lightSurface && !material) {
-        val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
-        Modifier.shadow(4.dp, shape, ambientColor = tint, spotColor = tint)
-    } else Modifier
+    val shadowModifier = when {
+        clay -> Modifier.shadow(if (lightSurface) 6.dp else 8.dp, shape, ambientColor = clayTokens.drop, spotColor = clayTokens.drop)
+        lightSurface && !material -> {
+            val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
+            Modifier.shadow(4.dp, shape, ambientColor = tint, spotColor = tint)
+        }
+        else -> Modifier
+    }
 
     Column(
         modifier
@@ -234,7 +241,7 @@ private fun ThemeOptionCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ThemeMiniPreview(preview, option.glassStyle, selected)
+        ThemeMiniPreview(preview, option.style, clayPreview, selected)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 option.name,
@@ -274,10 +281,18 @@ private fun ThemeOptionCard(
 }
 
 @Composable
-private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selected: Boolean) {
+private fun ThemeMiniPreview(
+    palette: OpenfyColors,
+    style: OpenfyThemeStyle,
+    clayTokens: OpenfyClayTokens,
+    selected: Boolean
+) {
     val activeColors = OpenfyTheme.colors
     val shape = RoundedCornerShape(10.dp)
-    val backdrop = if (glassStyle) {
+    val isGlass = style == OpenfyThemeStyle.Glass
+    val isClay = style == OpenfyThemeStyle.Clay
+    val isLightClay = isClay && palette == LilacClayLight
+    val backdrop = if (isGlass) {
         Modifier
             .background(palette.bg)
             .background(
@@ -292,6 +307,11 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
     } else {
         Modifier.background(palette.bg)
     }
+    val outerBorder = if (isClay) {
+        if (isLightClay) Color(0x4d2a2140) else clayTokens.highlight
+    } else {
+        palette.line
+    }
 
     Box(
         Modifier
@@ -299,7 +319,7 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
             .height(74.dp)
             .clip(shape)
             .then(backdrop)
-            .border(1.dp, palette.line, shape)
+            .border(1.dp, outerBorder, shape)
             .padding(8.dp)
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -308,14 +328,17 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val tileShape = RoundedCornerShape(5.dp)
-                val tileModifier = if (glassStyle) {
-                    Modifier.background(
+                val tileShape = RoundedCornerShape(if (isClay) 7.dp else 5.dp)
+                val tileModifier = when {
+                    isGlass -> Modifier.background(
                         Brush.linearGradient(listOf(palette.accent, palette.focus)),
                         tileShape
                     )
-                } else {
-                    Modifier.background(palette.raised, tileShape).border(1.dp, palette.line, tileShape)
+                    isClay -> Modifier
+                        .shadow(3.dp, tileShape, ambientColor = clayTokens.drop, spotColor = clayTokens.drop)
+                        .background(clayTokens.fill, tileShape)
+                        .border(1.dp, clayTokens.highlight, tileShape)
+                    else -> Modifier.background(palette.raised, tileShape).border(1.dp, palette.line, tileShape)
                 }
                 Box(Modifier.size(20.dp).then(tileModifier))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -323,12 +346,20 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
                     Box(Modifier.fillMaxWidth(0.50f).height(3.dp).background(palette.textMuted.copy(alpha = 0.65f), CircleShape))
                 }
             }
-            val pillFill = if (glassStyle) palette.glass else palette.surface
-            val pillBorder = if (glassStyle) glassBorderColor(palette) else palette.line
+            val pillFill = if (isGlass) palette.glass else palette.surface
+            val pillBorder = when {
+                isGlass -> glassBorderColor(palette)
+                isClay -> if (isLightClay) Color(0x992a2140) else Color(0x6effffff)
+                else -> palette.line
+            }
+            val pillShadow = if (isClay) {
+                Modifier.shadow(3.dp, CircleShape, ambientColor = clayTokens.drop, spotColor = clayTokens.drop)
+            } else Modifier
             Row(
                 Modifier
                     .fillMaxWidth()
                     .height(20.dp)
+                    .then(pillShadow)
                     .clip(CircleShape)
                     .background(pillFill)
                     .border(1.dp, pillBorder, CircleShape)
@@ -357,68 +388,6 @@ private fun ThemeMiniPreview(palette: OpenfyColors, glassStyle: Boolean, selecte
                     modifier = Modifier.size(14.dp)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun UpcomingThemeCard(icon: ImageVector, modifier: Modifier = Modifier) {
-    val strings = LocalStrings.current
-    val colors = OpenfyTheme.colors
-    val material = OpenfyTheme.material
-    val typography = MaterialTheme.typography
-    val shape = if (material) MaterialTheme.shapes.large else RoundedCornerShape(Radii.feature)
-    val dashColor = if (isLilacGlass(colors)) colors.textMuted.copy(alpha = 0.32f) else colors.line
-    val titleStyle = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-    val localeTag = if (strings.locale.startsWith("en")) "en" else "es"
-
-    Column(
-        modifier
-            .clip(shape)
-            .background(if (material) colors.surface else colors.surface.copy(alpha = 0.65f))
-            .border(1.dp, colors.line, shape)
-            .semantics(mergeDescendants = true) { disabled() }
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(74.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (material) colors.raised else colors.raised.copy(alpha = 0.45f))
-                .drawBehind {
-                    val stroke = Stroke(
-                        width = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-                    )
-                    val r = 10.dp.toPx()
-                    drawRoundRect(dashColor, cornerRadius = CornerRadius(r, r), style = stroke)
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = colors.textMuted.copy(alpha = 0.72f),
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                strings.t("settings.personalization.comingSoon"),
-                color = colors.textMuted,
-                style = if (material) titleStyle.copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag))) else titleStyle,
-                maxLines = if (material) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                strings.t("android.settings.upcomingThemeSubtitle"),
-                color = if (material) colors.textMuted else colors.textMuted.copy(alpha = 0.85f),
-                style = typography.bodySmall,
-                maxLines = if (material) Int.MAX_VALUE else 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

@@ -652,7 +652,7 @@ import kotlin.math.roundToInt
             } else Modifier
             // Album and artist pages stay dark and tinted in every theme, so everything on them (skeletons, retry,
             // placeholders, buttons) takes the Clásico palette instead of a light theme's colours.
-            val pageTheme = if (isTintedPage) classicTheme else theme
+            val pageTheme = if (isTintedPage) classicTheme.copy(liquid = theme.liquid) else theme
             val pageMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, pageTheme.liquid)
             val motionUi = LocalMotionUiConfig.current
             val driftPx = with(density) { 12.dp.roundToPx() }

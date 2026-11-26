@@ -114,7 +114,7 @@ internal object BrandingCatalog {
         LogoVariant(
             id = "lilac",
             labelKey = "settings.personalization.logo.lilac",
-            themeIds = listOf("lilac-glass", "lilac-material"),
+            themeIds = listOf("lilac-glass", "lilac-material", "lilac-clay"),
             bg = "#09090b",
             accent = "#c3b2ee",
             lightBg = "#e9e1f7",

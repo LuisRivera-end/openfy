@@ -68,6 +68,7 @@ class BrandingTest {
         assertEquals("classic", BrandingCatalog.launcherVariant("auto", "classic"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-glass"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-material"))
+        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-clay"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("lilac", "classic"))
         assertEquals("classic", BrandingCatalog.launcherVariant("classic", "lilac-glass"))
         assertEquals("classic", BrandingCatalog.launcherVariant("custom", "lilac-glass"))

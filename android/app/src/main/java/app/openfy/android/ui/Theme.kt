@@ -36,17 +36,20 @@ import app.openfy.android.R
 
 internal const val ThemeClassic = "classic"
 internal const val ThemeLilacGlass = "lilac-glass"
+internal const val ThemeLilacClay = "lilac-clay"
 internal const val ThemeLilacMaterial = "lilac-material"
 internal const val ModeSystem = "system"
 internal const val ModeLight = "light"
 internal const val ModeDark = "dark"
+
+internal enum class OpenfyThemeStyle { Plain, Glass, Clay, Material }
 
 internal val ThemePref = stringPreferencesKey("theme")
 internal val ThemeModePref = stringPreferencesKey("themeMode")
 internal val ThemeDynamicPref = booleanPreferencesKey("themeDynamic")
 
 internal fun normalizeTheme(theme: String?): String = when (theme) {
-    ThemeClassic, ThemeLilacGlass, ThemeLilacMaterial -> theme
+    ThemeClassic, ThemeLilacGlass, ThemeLilacClay, ThemeLilacMaterial -> theme
     else -> ThemeClassic
 }
 
@@ -69,7 +72,9 @@ internal data class ResolvedTheme(
     val scheme: ColorScheme,
     val dark: Boolean,
     val material: Boolean,
-    val liquid: Boolean = true
+    val liquid: Boolean = true,
+    val style: OpenfyThemeStyle = if (material) OpenfyThemeStyle.Material else OpenfyThemeStyle.Plain,
+    val clay: OpenfyClayTokens = if (dark) LilacClayClayDark else LilacClayClayLight
 )
 
 internal fun resolveTheme(
@@ -77,16 +82,40 @@ internal fun resolveTheme(
     dynamicScheme: (dark: Boolean) -> ColorScheme?
 ): ResolvedTheme {
     val dark = resolveMode(theme, mode, systemDark) == ModeDark
-    if (normalizeTheme(theme) == ThemeLilacMaterial) {
+    val normalized = normalizeTheme(theme)
+    if (normalized == ThemeLilacMaterial) {
         val system = if (dynamic && sdkInt >= Build.VERSION_CODES.S) dynamicScheme(dark) else null
         val scheme = system ?: if (dark) LilacMaterialDark else LilacMaterialLight
-        return ResolvedTheme(materialOpenfyColors(scheme, dark), scheme, dark, material = true, liquid = false)
+        return ResolvedTheme(
+            colors = materialOpenfyColors(scheme, dark),
+            scheme = scheme,
+            dark = dark,
+            material = true,
+            liquid = false,
+            style = OpenfyThemeStyle.Material
+        )
     }
-    val colors = when (normalizeTheme(theme)) {
-        ThemeLilacGlass -> if (dark) LilacGlassDark else LilacGlassLight
-        else -> if (dark) ClassicColors else ClassicLight
+    if (normalized == ThemeLilacClay) {
+        val colors = if (dark) LilacClayDark else LilacClayLight
+        val clay = if (dark) LilacClayClayDark else LilacClayClayLight
+        return ResolvedTheme(
+            colors = colors,
+            scheme = openfyColorScheme(colors, dark),
+            dark = dark,
+            material = false,
+            liquid = false,
+            style = OpenfyThemeStyle.Clay,
+            clay = clay
+        )
     }
-    return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false, liquid = true)
+    val isGlass = normalized == ThemeLilacGlass
+    val colors = if (isGlass) {
+        if (dark) LilacGlassDark else LilacGlassLight
+    } else {
+        if (dark) ClassicColors else ClassicLight
+    }
+    val style = if (isGlass) OpenfyThemeStyle.Glass else OpenfyThemeStyle.Plain
+    return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false, liquid = true, style = style)
 }
 
 internal fun systemColorScheme(context: Context, dark: Boolean): ColorScheme? = when {
@@ -121,8 +150,10 @@ internal val ClassicColors = OpenfyColors(
 internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
 internal val LocalOpenfyDark = staticCompositionLocalOf { true }
 internal val LocalOpenfyEffects = staticCompositionLocalOf { true }
-private val LocalOpenfyMaterial = staticCompositionLocalOf { false }
+internal val LocalOpenfyMaterial = staticCompositionLocalOf { false }
 internal val LocalOpenfyLiquid = staticCompositionLocalOf { true }
+internal val LocalOpenfyStyle = staticCompositionLocalOf { OpenfyThemeStyle.Plain }
+internal val LocalOpenfyClay = staticCompositionLocalOf { LilacClayClayDark }
 internal val LocalOpenfyMotionUi = staticCompositionLocalOf { true }
 
 internal object OpenfyTheme {
@@ -136,6 +167,10 @@ internal object OpenfyTheme {
         @Composable @ReadOnlyComposable get() = LocalOpenfyMaterial.current
     val isLiquid: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyLiquid.current
+    val style: OpenfyThemeStyle
+        @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current
+    val clay: OpenfyClayTokens
+        @Composable @ReadOnlyComposable get() = LocalOpenfyClay.current
     val motionUi: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyMotionUi.current
 }
@@ -256,7 +291,27 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
     content: @Composable ()->Unit
 ) {
     val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
-    OpenfyTheme(ResolvedTheme(colors, scheme, dark, material = false, liquid = true), effects, motionUi, fontFamily, content)
+    val style = when {
+        isLilacGlass(colors) -> OpenfyThemeStyle.Glass
+        colors == LilacClayDark || colors == LilacClayLight -> OpenfyThemeStyle.Clay
+        else -> OpenfyThemeStyle.Plain
+    }
+    val clay = if (dark) LilacClayClayDark else LilacClayClayLight
+    OpenfyTheme(
+        ResolvedTheme(
+            colors = colors,
+            scheme = scheme,
+            dark = dark,
+            material = false,
+            liquid = style != OpenfyThemeStyle.Clay,
+            style = style,
+            clay = clay
+        ),
+        effects,
+        motionUi,
+        fontFamily,
+        content
+    )
 }
 
 @Composable internal fun OpenfyTheme(
@@ -273,6 +328,8 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
         LocalOpenfyEffects provides effects,
         LocalOpenfyMaterial provides theme.material,
         LocalOpenfyLiquid provides theme.liquid,
+        LocalOpenfyStyle provides theme.style,
+        LocalOpenfyClay provides theme.clay,
         LocalOpenfyMotionUi provides motionUi
     ) {
         MaterialTheme(colorScheme=theme.scheme,typography=typography,content=content)

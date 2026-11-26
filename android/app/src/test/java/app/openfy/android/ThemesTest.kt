@@ -2,17 +2,24 @@ package app.openfy.android
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.ClassicColors
 import app.openfy.android.ui.ClassicDockBackground
 import app.openfy.android.ui.ClassicLight
 import app.openfy.android.ui.ClassicLightDockBackground
 import app.openfy.android.ui.FavoriteArtworkColor
+import app.openfy.android.ui.LilacClayClayDark
+import app.openfy.android.ui.LilacClayClayLight
+import app.openfy.android.ui.LilacClayDark
+import app.openfy.android.ui.LilacClayLight
 import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
 import app.openfy.android.ui.LilacMaterialDark
 import app.openfy.android.ui.LilacMaterialLight
 import app.openfy.android.ui.MotionUi
+import app.openfy.android.ui.OpenfyClayTokens
+import app.openfy.android.ui.OpenfyThemeStyle
 import app.openfy.android.ui.PlayerAccent
 import app.openfy.android.ui.PlayerMuted
 import app.openfy.android.ui.PlayerSurface
@@ -23,6 +30,7 @@ import app.openfy.android.ui.TintedPageMuted
 import app.openfy.android.ui.TintedPageRaised
 import app.openfy.android.ui.TintedPageSurface
 import app.openfy.android.ui.TintedPageText
+import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacMaterial
 import app.openfy.android.ui.dockFillColor
 import app.openfy.android.ui.glassBorderColor
@@ -48,7 +56,7 @@ class ThemesTest {
 
     @Test
     fun normalizesThemeAndMode() {
-        for (id in listOf("classic", "lilac-glass", "lilac-material")) assertEquals(id, normalizeTheme(id))
+        for (id in listOf("classic", "lilac-glass", "lilac-clay", "lilac-material")) assertEquals(id, normalizeTheme(id))
         for (id in listOf(null, "", "unknown")) assertEquals("classic", normalizeTheme(id))
         for (mode in listOf("light", "dark", "system")) assertEquals(mode, normalizeThemeMode(mode))
         for (mode in listOf(null, "", "unknown")) assertEquals("system", normalizeThemeMode(mode))
@@ -60,6 +68,65 @@ class ThemesTest {
         assertEquals(Color(0xffc3b2ee), LilacGlassDark.accent)
         assertEquals(Color(0xfff5f2fa), LilacGlassLight.bg)
         assertEquals(Color(0xff6e54b5), LilacGlassLight.accent)
+    }
+
+    @Test
+    fun generatedLilacClayPalettesAndClayTokensMatchContractAndMeetContrast() {
+        assertEquals(Color(0xff1a1526), LilacClayDark.bg)
+        assertEquals(Color(0xffc9bce8), LilacClayDark.accent)
+        assertEquals(Color(0xff282138), LilacClayDark.glass)
+        assertEquals(Color(0xff282138), LilacClayDark.glassSolid)
+        assertEquals(Color(0xffefeaf7), LilacClayLight.bg)
+        assertEquals(Color(0xff6e54b5), LilacClayLight.accent)
+        assertEquals(Color(0xfff7f3fc), LilacClayLight.glass)
+        assertEquals(Color(0xfff7f3fc), LilacClayLight.glassSolid)
+
+        assertEquals(
+            OpenfyClayTokens(
+                drop = Color(0x73000000),
+                highlight = Color(0x14ffffff),
+                radius = 22.dp,
+                pressed = Color(0x8c000000),
+                fill = Color(0xff3a3150)
+            ),
+            LilacClayClayDark
+        )
+        assertEquals(
+            OpenfyClayTokens(
+                drop = Color(0x336e54b5),
+                highlight = Color(0xb3ffffff),
+                radius = 22.dp,
+                pressed = Color(0x476e54b5),
+                fill = Color(0xffc9bce8)
+            ),
+            LilacClayClayLight
+        )
+
+        fun contrastRatio(foreground: Color, background: Color): Double {
+            val a = foreground.luminance().toDouble()
+            val b = background.luminance().toDouble()
+            return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+        }
+        for ((mode, palette, clay) in listOf(
+            Triple("dark", LilacClayDark, LilacClayClayDark),
+            Triple("light", LilacClayLight, LilacClayClayLight)
+        )) {
+            for ((surfaceName, surface) in listOf(
+                "bg" to palette.bg,
+                "surface" to palette.surface,
+                "raised" to palette.raised,
+                "glassSolid" to palette.glassSolid,
+                "clayFill" to clay.fill
+            )) {
+                assertTrue("$mode text on $surfaceName", contrastRatio(palette.text, surface) >= 4.5)
+                assertTrue("$mode textMuted on $surfaceName", contrastRatio(palette.textMuted, surface) >= 4.5)
+            }
+            for ((surfaceName, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "clayFill" to clay.fill)) {
+                assertTrue("$mode accent on $surfaceName", contrastRatio(palette.accent, surface) >= 3.0)
+                assertTrue("$mode focus on $surfaceName", contrastRatio(palette.focus, surface) >= 3.0)
+            }
+            assertTrue("$mode onAccent on accent", contrastRatio(palette.onAccent, palette.accent) >= 4.5)
+        }
     }
 
     @Test
@@ -92,6 +159,10 @@ class ThemesTest {
         assertEquals("light", resolveMode("lilac-glass", "system", false))
         assertEquals("light", resolveMode("lilac-glass", "light", true))
         assertEquals("dark", resolveMode("lilac-glass", "dark", false))
+        assertEquals("dark", resolveMode(ThemeLilacClay, "system", true))
+        assertEquals("light", resolveMode(ThemeLilacClay, "system", false))
+        assertEquals("light", resolveMode(ThemeLilacClay, "light", true))
+        assertEquals("dark", resolveMode(ThemeLilacClay, "dark", false))
         assertEquals("light", resolveMode("unknown", "light", false))
         assertEquals("dark", resolveMode("lilac-glass", "unknown", true))
         assertEquals("light", resolveMode("lilac-glass", "unknown", false))
@@ -114,13 +185,36 @@ class ThemesTest {
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "light", true))
         assertEquals(LilacGlassDark, resolveThemeColors("lilac-glass", "system", true))
         assertEquals(LilacGlassLight, resolveThemeColors("lilac-glass", "system", false))
+        assertEquals(LilacClayDark, resolveThemeColors(ThemeLilacClay, "dark", false))
+        assertEquals(LilacClayLight, resolveThemeColors(ThemeLilacClay, "light", true))
+        assertEquals(LilacClayDark, resolveThemeColors(ThemeLilacClay, "system", true))
+        assertEquals(LilacClayLight, resolveThemeColors(ThemeLilacClay, "system", false))
     }
 
     @Test
     fun resolvedThemeExposesLiquidSurfaceCapability() {
-        assertTrue(resolveTheme("classic", "dark", true, dynamic = false, sdkInt = 31) { null }.liquid)
-        assertTrue(resolveTheme("lilac-glass", "light", false, dynamic = false, sdkInt = 31) { null }.liquid)
-        assertFalse(resolveTheme(ThemeLilacMaterial, "dark", true, dynamic = false, sdkInt = 31) { null }.liquid)
+        val classic = resolveTheme("classic", "dark", true, dynamic = false, sdkInt = 31) { null }
+        val glass = resolveTheme("lilac-glass", "light", false, dynamic = false, sdkInt = 31) { null }
+        val clayDark = resolveTheme(ThemeLilacClay, "dark", false, dynamic = false, sdkInt = 31) { null }
+        val clayLight = resolveTheme(ThemeLilacClay, "light", true, dynamic = false, sdkInt = 31) { null }
+        val material = resolveTheme(ThemeLilacMaterial, "dark", true, dynamic = false, sdkInt = 31) { null }
+
+        assertTrue(classic.liquid)
+        assertEquals(OpenfyThemeStyle.Plain, classic.style)
+        assertTrue(glass.liquid)
+        assertEquals(OpenfyThemeStyle.Glass, glass.style)
+        assertFalse(clayDark.liquid)
+        assertFalse(clayDark.material)
+        assertEquals(OpenfyThemeStyle.Clay, clayDark.style)
+        assertEquals(LilacClayClayDark, clayDark.clay)
+        assertFalse(isLilacGlass(clayDark.colors))
+        assertFalse(clayLight.liquid)
+        assertFalse(clayLight.material)
+        assertEquals(OpenfyThemeStyle.Clay, clayLight.style)
+        assertEquals(LilacClayClayLight, clayLight.clay)
+        assertFalse(isLilacGlass(clayLight.colors))
+        assertFalse(material.liquid)
+        assertEquals(OpenfyThemeStyle.Material, material.style)
     }
 
     @Test
@@ -134,10 +228,17 @@ class ThemesTest {
                 assertEquals(dark, resolved.dark)
             }
         }
-        for (id in listOf("classic", "lilac-glass")) {
+        for (id in listOf("classic", "lilac-glass", ThemeLilacClay)) {
             val resolved = resolveTheme(id, "light", false, dynamic = true, sdkInt = 31) { error("Material only") }
             assertFalse(resolved.material)
-            assertEquals(if (id == "classic") ClassicLight else LilacGlassLight, resolved.colors)
+            assertEquals(
+                when (id) {
+                    "classic" -> ClassicLight
+                    ThemeLilacClay -> LilacClayLight
+                    else -> LilacGlassLight
+                },
+                resolved.colors
+            )
         }
         val systemLight = LilacMaterialLight.copy(primary = Color(0xff185a3d))
         val resolved = resolveTheme(ThemeLilacMaterial, "light", true, dynamic = true, sdkInt = 31) { dark ->
@@ -157,6 +258,8 @@ class ThemesTest {
         assertTrue(isLilacGlass(LilacGlassLight))
         assertFalse(isLilacGlass(ClassicColors))
         assertFalse(isLilacGlass(ClassicLight))
+        assertFalse(isLilacGlass(LilacClayDark))
+        assertFalse(isLilacGlass(LilacClayLight))
         assertFalse(isLilacGlass(materialOpenfyColors(LilacMaterialDark, dark = true)))
         assertFalse(isLilacGlass(materialOpenfyColors(LilacMaterialLight, dark = false)))
     }

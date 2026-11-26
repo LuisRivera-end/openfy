@@ -220,7 +220,7 @@ private class MotionPressScaleNode(
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
-        val applySquircle = squircleInMaterial && !currentValueOf(LocalOpenfyLiquid)
+        val applySquircle = squircleInMaterial && currentValueOf(LocalOpenfyMaterial)
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
                 val p = pressProgress.value

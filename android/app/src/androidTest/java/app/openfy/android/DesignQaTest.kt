@@ -8,6 +8,7 @@ import app.openfy.android.ui.LanguagePref
 import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.ThemeClassic
 import app.openfy.android.ui.ThemeDynamicPref
+import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacMaterial
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
@@ -175,13 +176,14 @@ class DesignQaTest {
             val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
             compose.onNodeWithContentDescription("Ajustes").performClick()
             compose.onNodeWithText("Material You", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Lila Clay", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             capture("16-settings-themes")
             if (activeTheme == ThemeLilacMaterial && android.os.Build.VERSION.SDK_INT >= 31) {
                 compose.onNodeWithText("Usa los colores de tu fondo de pantalla", useUnmergedTree = true)
                     .performScrollTo().assertIsDisplayed()
             }
-            compose.onNodeWithText("Reproducción y apariencia").performScrollTo()
-            compose.onNodeWithText("Claro", useUnmergedTree = true).assertIsDisplayed()
+            compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().performScrollTo()
+            compose.onNodeWithText("Claro", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Oscuro", useUnmergedTree = true).assertIsDisplayed()
             compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().assertIsDisplayed()
             capture("17-settings-mode")
@@ -239,7 +241,7 @@ class DesignQaTest {
             main { model.toggle() }
         }
         val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
-        if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic)) captureSettings()
+        if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic || activeTheme == ThemeLilacClay)) captureSettings()
         } finally {
             runBlocking {
                 app.themePreferences.edit {
