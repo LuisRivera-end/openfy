@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.7.3",
+      "date": "2026-11-26",
+      "summary": "Lila Clay: un tema de arcilla lila, claro y oscuro, en Web/PWA, Windows y Android.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización añade Lila Clay en modos Claro, Oscuro y Sistema para Web/PWA, Windows y Android, reutilizando automáticamente el logotipo lila oficial." },
+        { "type": "new", "text": "Superficies táctiles de arcilla opaca (sin cristal ni desenfoque) con relieve suave, realce interior, respuesta al pulsar y botones e interruptores redondeados." },
+        { "type": "improved", "text": "Las páginas de álbum y artista teñidas y el reproductor ampliado conservan una familia de arcilla oscura en ambos modos, mientras las listas de canciones se mantienen planas con una barra lateral de acento en la pista activa." },
+        { "type": "improved", "text": "Mejoras de accesibilidad y contraste: bordes nítidos en campos, casillas e interruptores, anillos de foco visibles sin recorte y distribución adaptada en pantallas estrechas con letra grande." }
+      ]
+    },
+    {
       "version": "0.7.2",
       "date": "2026-11-25",
       "summary": "Fuentes y logotipo personalizables, Motion UI en toda la interfaz y letras palabra por palabra también en Big Picture.",

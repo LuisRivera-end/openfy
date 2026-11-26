@@ -19,6 +19,7 @@ import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.Song
 import app.openfy.android.ui.OpenfyViewModel
+import app.openfy.android.ui.albumArtist
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
@@ -175,19 +176,31 @@ class DesignQaTest {
         fun captureSettings() {
             val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
             compose.onNodeWithContentDescription("Ajustes").performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("Personalización", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            settle(400)
             compose.onNodeWithText("Material You", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Lila Clay", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Arcilla opaca con relieve táctil", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+            settle(800)
             capture("16-settings-themes")
             if (activeTheme == ThemeLilacMaterial && android.os.Build.VERSION.SDK_INT >= 31) {
                 compose.onNodeWithText("Usa los colores de tu fondo de pantalla", useUnmergedTree = true)
                     .performScrollTo().assertIsDisplayed()
             }
-            compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().performScrollTo()
+            // Scroll past Modo to the Logotipo subtitle right below it so the Mode pills and Clay spacing are unclipped.
+            compose.onNodeWithText("Cambia el icono dentro y fuera de Openfy.", useUnmergedTree = true)
+                .performScrollTo()
+            compose.onNodeWithText("Modo", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Claro", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Oscuro", useUnmergedTree = true).assertIsDisplayed()
-            compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().assertIsDisplayed()
+            compose.onNodeWithText("Oscuro", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().performScrollTo().assertIsDisplayed()
+            settle(800)
             capture("17-settings-mode")
             compose.onNodeWithContentDescription("Volver").performClick()
+            settle(400)
         }
         val only = args.getString("designOnly")
         if (only == "settings") {
@@ -195,7 +208,11 @@ class DesignQaTest {
             return
         }
         val songs=runBlocking { app.database.library().songs() }
+        val playlists=runBlocking { app.database.library().playlists() }
+        val savedIds=playlists.flatMap { CollectionRules.entries(it.entries) }.toSet()
+        val librarySongs=songs.filter { it.saved || it.source=="local" || it.favorite || it.offlineReady || it.id in savedIds }
         val favorites=songs.filter { it.favorite && it.source=="youtube" }
+        val motionSong=favorites.firstOrNull { it.album.equals("Un Verano Sin Ti",ignoreCase=true) } ?: favorites.firstOrNull()
 
         val playerOnly=only=="player"
         if(!playerOnly) {
@@ -211,23 +228,66 @@ class DesignQaTest {
 
         main { model.selectTab(2) }; settle(2000); capture("05-library")
         main { model.openLocal("favorites","favorites","Tus favoritas",favorites) }; settle(2500); capture("06-favorites")
-        runBlocking { app.database.library().playlists() }.firstOrNull()?.let { playlist ->
+        playlists.firstOrNull()?.let { playlist ->
             main { model.openLocal("playlist",playlist.id,playlist.name,emptyList()) }; settle(2500); capture("07-playlist")
         }
-        val motionSong=favorites.firstOrNull { it.album.equals("Un Verano Sin Ti",ignoreCase=true) } ?: favorites.firstOrNull()
+        var capturedAlbum = false
         favorites.firstOrNull { it.albumId!=null && it.album==motionSong?.album }?.let { song ->
-            main { model.openRemote("album",song.albumId!!,song.album) }; waitDetail(); capture("08-album")
+            main { model.openRemote("album",song.albumId!!,song.album) }; waitDetail()
+            if (model.detail.value?.error == null) { capture("08-album"); capturedAlbum = true }
         }
+        if (!capturedAlbum) {
+            val albumGroup = librarySongs
+                .filter { it.album.isNotBlank() }
+                .groupBy { song ->
+                    val albumArtist = song.albumArtist()
+                    if (albumArtist.isNotBlank()) "$albumArtist\u0000${song.album}" else song.album
+                }
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, List<Song>>> { entry ->
+                        entry.value.any { !it.artwork.isNullOrBlank() }
+                    }.thenByDescending { it.value.size }
+                )
+                .firstOrNull()
+            albumGroup?.let { (id, groupSongs) ->
+                val title = groupSongs.first().album
+                val artwork = groupSongs.firstNotNullOfOrNull { it.artwork?.takeIf(String::isNotBlank) }
+                val artist = groupSongs.map { it.albumArtist() }.filter(String::isNotBlank).distinct().singleOrNull()
+                main { model.openLocal("localalbum", id, title, groupSongs, artwork, artist = artist) }
+                settle(2500)
+                capture("08-album")
+            }
+        }
+        var capturedArtist = false
         favorites.firstOrNull { it.artistId!=null }?.let { song ->
-            main { model.openRemote("artist",song.artistId!!,song.artist) }; waitDetail(); capture("09-artist")
+            main { model.openRemote("artist",song.artistId!!,song.artist) }; waitDetail()
+            if (model.detail.value?.error == null) { capture("09-artist"); capturedArtist = true }
+        }
+        if (!capturedArtist) {
+            val artistGroup = librarySongs
+                .filter { it.artist.isNotBlank() }
+                .groupBy { it.artist }
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, List<Song>>> { entry ->
+                        entry.value.any { !it.artwork.isNullOrBlank() }
+                    }.thenByDescending { it.value.size }
+                )
+                .firstOrNull()
+            artistGroup?.let { (artistName, groupSongs) ->
+                val artwork = groupSongs.firstNotNullOfOrNull { it.artwork?.takeIf(String::isNotBlank) }
+                main { model.openLocal("localartist", artistName, artistName, groupSongs, artwork) }
+                settle(2500)
+                capture("09-artist")
+            }
         }
         main { model.openLocal("top","top","Más reproducidas",emptyList()) }; settle(2500); capture("10-top")
         main { model.selectTab(3) }; settle(2000); capture("11-downloads")
         }
-        val motionSong=favorites.firstOrNull { it.album.equals("Un Verano Sin Ti",ignoreCase=true) } ?: favorites.firstOrNull()
-        motionSong?.let { song ->
+        if (motionSong != null) {
             main { model.selectTab(0) }
-            play(song,favorites.filter { it.album==song.album }.ifEmpty { listOf(song) })
+            play(motionSong,favorites.filter { it.album==motionSong.album }.ifEmpty { listOf(motionSong) })
             compose.waitUntil(20000) { compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty() }
             // The first YouTube resolution after a cold start can take ~20 s on the emulator; capture it playing.
             runCatching { compose.waitUntil(60000) { model.player.value.playing } }
@@ -239,6 +299,43 @@ class DesignQaTest {
             compose.onNodeWithText("Portada").performClick()
             compose.onNodeWithContentDescription("Cerrar reproductor").performClick(); settle(1000)
             main { model.toggle() }
+        } else {
+            main { model.selectTab(0) }
+            settle(1000)
+            var startedPlayback = false
+            if (compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isEmpty()) {
+                val localQueue = librarySongs.filter { it.source == "local" && it.path != null }
+                    .ifEmpty { librarySongs.filter { it.offlineReady } }
+                localQueue.firstOrNull()?.let { first ->
+                    play(first, localQueue)
+                    startedPlayback = true
+                    runCatching {
+                        compose.waitUntil(10000) {
+                            compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()
+                        }
+                    }
+                    settle(1500)
+                    if (!File(directory, "12-home-miniplayer.png").exists()) {
+                        capture("12-home-miniplayer")
+                    }
+                }
+            } else if (!File(directory, "12-home-miniplayer.png").exists()) {
+                capture("12-home-miniplayer")
+            }
+            if (compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithContentDescription("Abrir reproductor").performClick()
+                compose.waitUntil(10000) {
+                    compose.onAllNodesWithContentDescription("Cerrar reproductor").fetchSemanticsNodes().isNotEmpty()
+                }
+                settle(1500)
+                capture("13-player-expanded")
+                compose.onNodeWithContentDescription("Cerrar reproductor").performClick()
+                settle(1000)
+                if (startedPlayback && model.player.value.playing) {
+                    main { model.toggle() }
+                    settle(500)
+                }
+            }
         }
         val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
         if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic || activeTheme == ThemeLilacClay)) captureSettings()

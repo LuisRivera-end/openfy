@@ -1,81 +1,86 @@
 # Temas (Colorful Openfy)
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.2) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.3) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
 
-Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual. El primer lote es el lila:
+Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You y arcilla opaca (`0.7.3`):
 
 | Tema | Filosofía | Modos | Plataformas |
 |---|---|---|---|
 | **Clásico** (predeterminado) | Minimalista: zinc y verde (`#1ED760` en oscuro, `#117A37` en claro) | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Glass** | Cristal lila | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
+| **Lila Clay** | Arcilla opaca con relieve táctil (`Clay`) | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Material 3** | Material You con semilla `#B5A6D6` | Claro, Oscuro, Sistema | Solo Android |
 
 En Android, **Colores del sistema** (Android 12 o posterior) es un interruptor de Lila Material 3 que usa el esquema de tu fondo de pantalla. En Android 10 y 11 el interruptor no aparece.
 
-Para crear otro tema o diseño, sigue la [Guía para nuevos temas y diseños](guia-nuevos-temas.md): incluye la lista de puntos a tocar, el proceso por fases y las lecciones de este lote.
+Para crear otro tema o diseño, sigue la [Guía para nuevos temas y diseños](guia-nuevos-temas.md): incluye la lista de puntos a tocar, el proceso por fases y las lecciones de los lotes lila.
 
 El tema y el modo se guardan **en cada dispositivo**: no se sincronizan ni se guardan en el servidor. Quien no cambia nada sigue viendo Clásico, idéntico al de la 0.6.x.
 
 ## Fuente única
 
-- `shared/themes/*.json`: los tokens semánticos de cada tema y modo (`bg`, `surface`, `raised`, `text`, `textMuted`, `accent`, `onAccent`, `focus`, `line`, `glass`, `glassSolid`, `glassBorder`, `frame*`, `sidebarGlass`, `playerGlass`…), la capacidad opcional `surface` y la semilla de Material.
+- `shared/themes/*.json`: los tokens semánticos de cada tema y modo (`bg`, `surface`, `raised`, `text`, `textMuted`, `accent`, `onAccent`, `focus`, `line`, `glass`, `glassSolid`, `glassBorder`, `frame*`, `sidebarGlass`, `playerGlass`…), las capacidades opcionales `surface` y `style`, la semilla de Material (`seed`) y el bloque opcional `clay` por modo (`drop`, `highlight`, `radius`, `pressed`, `fill`).
 - `npm run themes` (`scripts/generate-themes.mjs`) genera estos archivos, que no se editan a mano:
-  - `app/assets/themes.css`: un bloque `:root[data-theme][data-mode]` por modo;
-  - `android/.../ui/ThemesGenerated.kt`: las paletas `LilacGlass*` y los esquemas M3 `LilacMaterial*`, calculados con `@material/material-color-utilities`.
+  - `app/assets/themes.css`: un bloque `:root[data-theme][data-mode]` por modo; cuando el tema define `clay`, emite también `--clay-drop`, `--clay-highlight`, `--clay-radius`, `--clay-pressed` y `--clay-fill` (sin alterar los bloques de Clásico ni Lila Glass);
+  - `android/.../ui/ThemesGenerated.kt`: las paletas `LilacGlass*` y `LilacClay*`, el tipo `@Immutable OpenfyClayTokens` con `LilacClayClayDark`/`LilacClayClayLight`, y los esquemas M3 `LilacMaterial*` calculados con `@material/material-color-utilities` (deduplicando el prefijo cuando varios temas comparten `seed`).
 
   Con `--check`, el script falla si los generados están desactualizados.
-- `Openfy.Core` incrusta los JSON (`Themes.cs`, registro `ThemePalette`).
-- Los tests de las tres plataformas comprueban paridad y contraste WCAG AA: 4,5:1 en texto y 3:1 en iconos y bordes de componentes.
+- `Openfy.Core` incrusta los JSON (`Themes.cs`, registros `ThemePalette` y `ClayTokens`, junto con `Themes.Surface`, `Themes.Style`, `Themes.IsLiquid`, `Themes.IsClay` y `Themes.Clay`).
+- Los tests de las tres plataformas comprueban paridad y contraste WCAG AA: 4,5:1 en texto y 3:1 en iconos y bordes de componentes (incluidos rellenos `clay.fill` y bordes `glassBorder` sobre superficies opacas).
 
-## Capacidad de superficie (`surface`)
+## Capacidad de superficie (`surface`), `style` y tokens `clay`
 
-Además del color y modo, desde la 0.7.1 cada tema declara su familia de superficie en `ThemeSurface = 'liquid' | 'material' | 'brutalist' | 'clay' | 'minimal'` (`shared/types/theme.ts`):
+Además del color y modo, desde la 0.7.1 cada tema declara su familia de superficie en `ThemeSurface = 'liquid' | 'material' | 'brutalist' | 'clay' | 'minimal'` (`shared/types/theme.ts`), complementada en la 0.7.3 con `style` y el bloque `clay`:
 
 - `shared/themes/classic.json` y `shared/themes/lilac-glass.json` fijan `"surface": "liquid"`.
-- **Web/PWA:** `isLiquidTheme()` en `shared/utils/themes.ts` y `<html data-surface="liquid">` gestionado por `app/stores/appearance.ts` (y restaurado antes de pintar en `nuxt.config.ts`); se retira el atributo cuando el tema no es líquido.
-- **Windows:** `Themes.IsLiquid()` en `desktop/Openfy.Core/Themes.cs` (con respaldo a `classic` para identificadores desconocidos), consultado por `MotionUi.IsLiquid`.
-- **Android:** `ResolvedTheme.liquid` y `OpenfyTheme.isLiquid` (`LocalOpenfyLiquid`) en `android/.../ui/Theme.kt`: `true` para `classic` y `lilac-glass`; `false` para `lilac-material`.
+- `shared/themes/lilac-clay.json` fija `"surface": "clay"`, `"style": "clay"` y `"clay"` por modo (`drop`, `highlight`, `radius`, `pressed`, `fill`).
+- **Web/PWA:** `isLiquidTheme()` en `shared/utils/themes.ts` y `<html data-surface="liquid">` gestionado por `app/stores/appearance.ts` (y restaurado antes de pintar en `nuxt.config.ts`); se retira el atributo cuando `surface !== 'liquid'` (como en `lilac-clay`).
+- **Windows:** `Themes.IsLiquid()` en `desktop/Openfy.Core/Themes.cs` (consultado por `MotionUi.IsLiquid` y `Ui.IsLiquid`) devuelve `false` en `lilac-clay`, mientras `Themes.IsClay()` / `Ui.IsClay` habilitan el estilo clay y `Ui.IsGlass` distingue a Lila Glass.
+- **Android:** `ResolvedTheme` y `OpenfyTheme` (`android/.../ui/Theme.kt`) exponen `isLiquid` (`LocalOpenfyLiquid`), `style: OpenfyThemeStyle` (`Plain`, `Glass`, `Clay`, `Material` vía `LocalOpenfyStyle`) y `clay: OpenfyClayTokens` (`LocalOpenfyClay`). Para `lilac-clay`, `liquid = false`, `material = false` y `style = OpenfyThemeStyle.Clay`. Asimismo, `applySquircle` en `MotionModifiers.kt` queda acotado a `LocalOpenfyMaterial`.
 
-Esta capacidad reserva la gota arrastrable Liquid Glass y los reflejos especulares líquidos descritos en [Animaciones de interfaz (Motion UI)](motion-ui.md) exclusivamente a los temas `"liquid"`, de modo que los temas futuros (`brutalist`, `clay`, `minimal`) no hereden cristal líquido por accidente.
+Esta separación reserva la gota arrastrable Liquid Glass y los reflejos especulares líquidos descritos en [Animaciones de interfaz (Motion UI)](motion-ui.md) exclusivamente a los temas `"liquid"`, y los *squircles* a Material 3, de modo que los temas `clay` (`brutalist`, `minimal`) no hereden cristal líquido ni deformaciones ajenas por accidente.
 
 ## Qué conserva sus colores
 
-Las páginas de álbum y artista teñidas, el reproductor ampliado, Big Picture, las ventanas de reproductor de Windows (mini, widget, pantalla completa) y los fondos ambientales mantienen sus colores en todos los temas. Solo el marco que las rodea sigue al tema. En Lila claro y Clásico claro esas páginas siguen oscuras.
+Las páginas de álbum y artista teñidas, el reproductor ampliado, Big Picture, las ventanas de reproductor de Windows (mini, widget, pantalla completa) y los fondos ambientales mantienen sus colores oscuros en todos los temas. Solo el marco y los controles del tema que las rodean se adaptan: en Clásico claro y Lila claro esas páginas siguen oscuras; en **Lila Clay** claro utilizan la familia de **arcilla oscura** (`Themes.Get("lilac-clay", "dark")` / `lilacClayDarkTheme`, texto `#F4F4F5` y sombras tipo *scrim* en lugar de sombra ciruela clara).
 
 ## Por plataforma
 
 **Web/PWA**
-- `data-theme`, `data-mode` y `data-surface="liquid"` en `<html>`; Clásico Oscuro no lleva `data-theme` ni `data-mode`.
+- `data-theme`, `data-mode` y `data-surface="liquid"` (solo temas `"liquid"`) en `<html>`; Clásico Oscuro no lleva `data-theme` ni `data-mode`.
 - Se guarda en las claves de `localStorage` `openfy-theme` y `openfy-theme-mode`.
-- El script de arranque de `nuxt.config.ts` restaura tema, modo, transparencia, `data-surface="liquid"` y `data-motion-ui` antes de pintar. `theme-color`, `color-scheme` y la barra de estado del iPhone siguen al tema.
-- La capa de cristal está en `app/assets/themes/lilac-glass.css` (y la de Clásico claro en `app/assets/themes/classic-light.css`), cargadas después de `main.css`. Con «Efectos de transparencia» desactivado (`.transparency-off`), o sin `backdrop-filter`, usa superficies sólidas con el mismo borde.
+- El script de arranque de `nuxt.config.ts` lee `shared/themes/*.json` en compilación e inyecta el registro de temas, `liquidThemes` y `themeColors` para restaurar tema, modo, transparencia, `data-surface="liquid"` y `data-motion-ui` antes de pintar. `theme-color`, `color-scheme` y la barra de estado del iPhone siguen al tema.
+- Las capas de tema se cargan tras `main.css`: `classic-light.css`, `lilac-glass.css` (cristal con respaldo sólido bajo `.transparency-off` o sin `backdrop-filter`) y `lilac-clay.css`.
+- **Lila Clay (`app/assets/themes/lilac-clay.css`):** estrictamente acotado bajo `:root[data-theme="lilac-clay"]`; superficies mate y 100 % opacas (`backdrop-filter: none`, inalterado con `.transparency-off`), radios de `20–24 px` en paneles/cápsula/tarjetas y píldoras en botones/chips, borde `>= 3:1` con `--glass-border` en controles e interruptores, anillo `:focus-visible` de `2 px` con separación exterior, filas de canciones planas con barra activa de `3 px`, `.album-page`/`.artist-page` en arcilla oscura sobre el tinte y selector `Modo` apilado en `360 px` con guiones (`hyphens: auto`).
 
 **Windows**
 - El tema se guarda en `settings.json` (`theme`, `themeMode`) y se aplica al momento reconstruyendo la ventana principal dentro del mismo proceso (sin cortar la música, la cola ni Node); el modo «Sistema» sigue los cambios de claro u oscuro de Windows con la app abierta. Si el cambio en caliente falla, Personalización ofrece «Reiniciar ahora» como alternativa.
 - Al reconstruir se conservan la página actual (Ajustes vuelve a Personalización), el desplazamiento, los paneles de Cola y Letras, el texto de búsqueda y el historial Atrás/Adelante.
-- `ThemeResources` recolorea en su sitio los pinceles de `App.xaml` (restaurando una instantánea inicial al volver a Clásico) y aplica las claves por ventana (`ToggleSwitch*`, `SystemAccentColor`) en `root.Resources`; `Ui.Themed` protege cada rama que no es Clásico.
-- Con un tema, el logotipo y la atmósfera siguen al acento, la cápsula y el panel lateral llevan `glassBorder`, y la línea de tiempo, los deslizadores y los interruptores usan el acento.
-- En los temas claros, el panel de cola y letras es sólido.
-- Diferencia conocida: en Lila claro, una página de álbum o artista tiñe todo el marco, porque en Windows el tinte es el propio marco.
+- `ThemeResources` recolorea en su sitio los pinceles de `App.xaml` (restaurando una instantánea inicial al volver a Clásico) y aplica las claves por ventana (`ToggleSwitch*`, `SystemAccentColor` y, en Clay, controles `CheckBox*`, `RadioButton*`, `TextControl*` y `ComboBox*`) en `root.Resources`; `Ui.Themed` protege la atmósfera/acento general mientras `Ui.IsLiquid`, `Ui.IsGlass` y `Ui.IsClay` aíslan cada filosofía.
+- En temas de cristal, el logotipo y la atmósfera siguen al acento, la cápsula y el panel lateral llevan `glassBorder` y en claro el panel de cola y letras es sólido.
+- **Lila Clay (`desktop/Openfy.Windows/Views/ClayVisuals.cs`):** aplica `DropShadow` de Windows Composition mediante un `Border` hermano colocado detrás del elemento (`AttachSiblingShadow`, acotado a `MaxTotalShadows = 64` y `ReservedChromeSlots = 12`, y prohibido en filas virtualizadas de canciones/cola) para mantener visible el `FocusVisual` de `2 px`, junto con realce interior `LinearGradientBrush` y respuesta pulsada hundida sin aplastamiento bajo movimiento reducido. Todas las superficies principales usan `SolidColorBrush` opaco (`PlaybackGlassEnabled` y `PlayerDetailsBlur` desactivados en Clay), bordes `>= 3:1` con `GlassBorder`, glifos marcados con `OnAccent`, barra activa de `3 px` en filas de lista y familia oscura (`sideDark`) con sombra *scrim* sobre páginas teñidas en modo claro.
+- Diferencia conocida: en modos claros (Glass y Clay), una página de álbum o artista tiñe todo el marco, porque en Windows el tinte es el propio marco.
 
 **Android**
 - Se guarda en su propio DataStore (`themePreferences`: `theme`, `themeMode`, `themeDynamic`).
-- `resolveTheme` decide colores, esquema, modo y si es Material. Lo usan tanto `MainActivity` (primer fotograma y barras del sistema) como `OpenfyApp`.
-- Lila Glass (`ui/LilacGlass.kt`): dock y minirreproductor de cristal, tarjetas con borde y la barra de 3 dp en la fila activa. El desenfoque real es de API 31+; en API 29–30 las superficies son translúcidas sólidas.
-- Lila Material 3 (`ui/LilacMaterial.kt`): `NavigationBar`, minirreproductor como tarjeta tonal, y los interruptores, chips y botones estándar de Material 3. Su paleta sale del `ColorScheme` (`materialOpenfyColors`). `isLilacGlass` solo es verdadero para las dos paletas de cristal.
+- `resolveTheme` decide colores, esquema, modo, `style` (`OpenfyThemeStyle`), `liquid`, `clay` y si es Material. Lo usan tanto `MainActivity` (primer fotograma y barras del sistema) como `OpenfyApp`.
+- **Lila Glass (`ui/LilacGlass.kt`):** dock y minirreproductor de cristal, tarjetas con borde y la barra de 3 dp en la fila activa. El desenfoque real es de API 31+; en API 29–30 las superficies son translúcidas sólidas.
+- **Lila Clay (`ui/LilacClay.kt` + `OpenfyThemeStyle.Clay`):** superficies de arcilla opaca (`22–24 dp`, portadas internas `14 dp`, sombra RenderNode y realce interior cacheado en `drawWithCache`, retroalimentación táctil `clayPressFeedback`, cero `RenderEffect`/desenfoque en minirreproductor y `FullPlayer`), filas planas en `LazyColumn` con barra de `3 dp` (`activeTrackAccentBar`), bordes `>= 3:1` (`clayControlBorderColor`), páginas teñidas y reproductor ampliado en arcilla oscura (`lilacClayDarkTheme` + sombra *scrim*), barras del sistema acordes a `OpenfyTheme.isDark` en `FullPlayer` y selector `Modo` en lista vertical con `Hyphens.Auto` cuando `fontScale >= 1.5`.
+- **Lila Material 3 (`ui/LilacMaterial.kt`):** `NavigationBar`, minirreproductor como tarjeta tonal, y los interruptores, chips y botones estándar de Material 3. Su paleta sale del `ColorScheme` (`materialOpenfyColors`). `isLilacGlass` solo es verdadero para las dos paletas de cristal.
 
 ## Accesibilidad
 
-- Todo elemento interactivo tiene un anillo de foco de 2 px con el token `focus`.
-- La fila activa se marca con algo más que el color: barra de acento y peso.
+- Todo elemento interactivo tiene un anillo de foco de 2 px con el token `focus` (externo o con compensación interior en Compose donde hay recorte, y por encima de la capa `DropShadow` en Windows).
+- Todos los controles y bordes interactivos (campos, interruptores, casillas, deslizadores, tarjetas y chips) cumplen `>= 3:1` sin depender únicamente de sombras.
+- La fila activa se marca con algo más que el color: barra de acento (3 px / 3 dp) y peso.
 - La pestaña seleccionada lleva píldora y etiqueta.
-- Con letra grande y 360 dp, el selector de modo de Material pasa a una lista de opciones.
+- Con letra grande y 360 dp (o ancho estrecho en Windows), el selector de modo de Material y Lila Clay pasa a una lista vertical con guiones automáticos en español.
 
 ## Verificación
 
-Los registros por fase están en `docs/superpowers/plans/2026-11-22-colorful-openfy-f3…f5-*.md` (notas de ejecución), y las capturas finales en `output/colorful-qa/f6/`.
+Los registros por fase del Lote 1 están en `docs/superpowers/plans/2026-11-22-colorful-openfy-f3…f5-*.md` (y las capturas en `output/colorful-qa/f6/`). Los del Lote 2 (`0.7.3`, Lila Clay) están en [2026-11-25-lila-clay-design.md](../superpowers/specs/2026-11-25-lila-clay-design.md) y [2026-11-25-colorful-openfy-lote2-lila-clay.md](../superpowers/plans/2026-11-25-colorful-openfy-lote2-lila-clay.md).
 
-Pendiente:
+Pendiente de verificación física:
 - revisión en un iPhone físico (barra de estado y cristal), que WebKit emulado no sustituye;
-- cambio de fondo de pantalla con la app abierta;
+- cambio de fondo de pantalla con la app abierta (Colores del sistema);
 - dispositivos Android 10–11 reales.

@@ -1,6 +1,6 @@
 # Colorful Openfy 0.7.3 · Plan de implementación del Lote 2 (Lila Clay)
 
-> **Categoría:** Plan de implementación · General (Temas 0.7.3) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Plan de ejecución por fases | **Estado:** En ejecución (F0–F1) | **Spec relacionada:** [2026-11-25-lila-clay-design.md](../specs/2026-11-25-lila-clay-design.md)
+> **Categoría:** Plan de implementación · General (Temas 0.7.3) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Plan de ejecución por fases | **Estado:** F0–F4 completadas (QA final F6 pendiente) | **Spec relacionada:** [2026-11-25-lila-clay-design.md](../specs/2026-11-25-lila-clay-design.md)
 
 **Objetivo:** Incorporar el segundo lote visual de Colorful Openfy —**Lila Clay** (`lilac-clay`), claymorfismo táctil opaco en modos claro y oscuro— en Web/PWA, Windows (WinUI 3) y Android (Compose) bajo la versión **0.7.3**, manteniendo **Clásico** y **Lila Glass** intactos y aprovechando las capacidades construidas en `0.7.1` (`surface: "clay"`) y `0.7.2` (`shared/branding/logos.json`, `shared/fonts/catalog.json` y Motion UI).
 
@@ -105,3 +105,28 @@
   - `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` y `DesignQaTest` en emulador (`Pixel_7_Pro`, API 37), **devolviendo el emulador a Clásico al finalizar**.
 - Capturar `classic` y `lilac-glass` sobre `0.7.3` y comparar píxel a píxel (`output/colorful-qa/toolkit/review/diff.mjs`) contra las líneas base `0.7.2` en `output/colorful-qa/batch2/baselines/`.
 - Capturar `lilac-clay` (claro/oscuro) en Web, Windows y Android bajo `output/colorful-qa/batch2/captures/`, ejecutar QA visual y contraste, corregir hallazgos y presentar artifact final al dueño del proyecto.
+
+
+---
+
+## Notas de ejecución (F0–F4)
+
+- **F0 · Preparación y líneas base `0.7.2`:**
+  - Spec [2026-11-25-lila-clay-design.md](../specs/2026-11-25-lila-clay-design.md), plan e índice en [docs/superpowers/README.md](../README.md) junto con `output/colorful-qa/batch2/{mockups,critique,baselines,captures}`.
+  - Auditoría de `0.7.2` (detectando `app/components/ThemePicker.vue`, `App.AppearanceTest.cs`, orden alfabético en `Themes.cs`, `nuxt.config.ts` acoplado a `lilac-glass`, `MainWindow.VisualCheck.cs` y `applySquircle` en `MotionModifiers.kt`).
+  - Líneas base `0.7.2` capturadas en Web (`b2-base-web-*`, 20 PNGs por variante con `capture-errors.json: []` tras configurar `openfy-locale` y `openfy-release-seen` en `capture-web-theme.mjs`), Windows x64 Release (`b2-base-win-*`, 32 PNGs por variante, `passed: true`) y Android (`b2-base-*` en `Medium_Phone_API_37.0`, 10–11 PNGs por variante; en `0.7.2`, `DesignQaTest.kt` fallaba en `17-settings-mode.png` al desplazar `"Claro"` fuera de pantalla tras añadir los selectores de marca/fuente).
+- **F1 · Tokens validados y mockups → Puerta 1:**
+  - `output/colorful-qa/batch2/lilac-clay.draft.json` y `output/colorful-qa/batch2/contrast-report.md`: 472/472 comprobaciones WCAG AA aprobadas tras ajustar `light.textMuted` (`#544A69`), `light.glassBorder` (`#2A214099`), `light.accentSoft` (`#775CBD`), `dark.glassBorder` (`#FFFFFF6E`) y `dark.accentPressed` (`#B9ABE0`).
+  - 35 mockups HTML + capturas PNG (`dark-desktop`, `light-desktop`, `dark-phone`, `light-phone`, `phone-360-large`) y crítica en `output/colorful-qa/batch2/critique/critique.md` (corrigiendo `opacity: 1` en «Próximamente», `--text-faint` en letras pasadas, jerarquía de `Repetir` frente a Play y escalado `rem` / objetivos de `46 px`).
+- **F2 · Contrato, generadores y registro por plataforma (`2a92fab`, `1f0fc0f`, `4adae2a`, `8967bdb`):**
+  - Contrato compartido: `shared/themes/lilac-clay.json`, `shared/types/theme.ts` (`ClayTokens`, `style`), `shared/utils/themes.ts`, `scripts/generate-themes.mjs` (`--clay-*` en `app/assets/themes.css`, `OpenfyClayTokens` / `LilacClay*` y deduplicación de `LilacMaterial*` en `ThemesGenerated.kt`), `shared/branding/logos.json`, `shared/locales/{es-MX,en-US}.json` + `android/app/src/main/assets/locales/` y `desktop/Openfy.Core/Themes.cs` (`ClayTokens`, `Surface`, `Style`, `IsClay`, `Clay`).
+  - Registro: mapa dinámico desde `shared/themes/*.json` en `nuxt.config.ts`, `app/spa-loading-template.html`, `app/components/ThemePicker.vue` (`placeholders = [0]`), `Ui.IsLiquid` / `Ui.IsGlass` / `Ui.IsClay` y `ThemePicker.cs` (con `ComingSoonCard()` en `Opacity = 1` y semántica no disponible tras la revisión F2) en Windows, y `Theme.kt` (`OpenfyThemeStyle`, `LocalOpenfyStyle`, `LocalOpenfyClay`), `MotionModifiers.kt` (`applySquircle` acotado a `LocalOpenfyMaterial`), `Branding.kt` y `ThemePicker.kt` (`2×2`) en Android.
+  - Verificación de paridad con `diff.mjs` sin regresiones en Clásico ni Lila Glass / Material 3.
+- **F3 · Capa visual Lila Clay por plataforma (`bc9ac94`, `d271bd3`, `eb2bd87`):**
+  - **Web:** `app/assets/themes/lilac-clay.css` (2617 líneas bajo `:root[data-theme="lilac-clay"]`) y cobertura ampliada en `tests/e2e/personalization.spec.ts`.
+  - **Windows:** `desktop/Openfy.Windows/Views/ClayVisuals.cs` (`AttachSiblingShadow` detrás del elemento, límite `MaxTotalShadows = 64` / `ReservedChromeSlots = 12`, realce interior y estado pulsado) y vistas/pruebas (`ThemeResources.cs`, `MainWindow.*.cs`, `ThemePicker.cs`, `Appearance.cs`, `MainWindow.VisualCheck.cs` con `VerifyClayAppearance`).
+  - **Android:** `android/app/src/main/java/app/openfy/android/ui/LilacClay.kt` (`Modifier.clay`, `clayPressFeedback`, `activeTrackAccentBar`, `TopBarClayAction`, `ClayIconPillButton`, `ClayPrimaryButton`, `ClaySecondaryButton`, `ClaySwitchRow`, `clayTextFieldColors`, `lilacClayDarkTheme`) y aplicación acotada a `OpenfyThemeStyle.Clay` en las pantallas de UI + `ThemesTest.kt`.
+  - Verificación de capturas y `diff.mjs` en Web, Windows y Android (`emulator-5556`).
+- **F4 · Revisión en frío, correcciones, versión `0.7.3` y documentación:**
+  - Corrección de 2 bloqueantes, 6 hallazgos mayores y 6 menores tras la revisión en frío de F3 (`.switch` bajo movimiento reducido, `.immersive` opaco en escritorio, foco en `.library-shortcuts`, checkboxes y `filter`/`box-shadow` residuales en Web; `CheckBoxCheckGlyphForegroundChecked*` / `RadioButtonCheckGlyphFill*` con `OnAccent`, `MaxColumns = 1` estrecho, `StyleTintedPlayDisc`, barra activa de `3 px`, `ComingSoonCard` plana y desactivación de `PlayerDetailsBlur` en Windows; `clayFaintTextColor`, `SystemBarAppearance` acorde a `isDark`, `ModeSelector` flexible en `360 dp`/`1.5x` y objetivos de `48 dp` + `.openfyFocusRing` en Android).
+  - Subida de versión en `package.json` (`0.7.2` → `0.7.3`), entrada `"0.7.3"` en `shared/release-notes.json` y actualización de [docs/general/themes.md](../../general/themes.md) y [docs/general/guia-nuevos-temas.md](../../general/guia-nuevos-temas.md); se confirmó además que `output/colorful-qa/toolkit/review/capture-web-theme.mjs` ya lee dinámicamente `package.json` para `openfy-release-seen`.
