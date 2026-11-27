@@ -322,3 +322,45 @@ Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
 
 **Artefacto de la Aprobación 1**
 - Publicado en https://claude.ai/artifact/EA5vS1z1Lk53AkrDKtc2BE (privado), con fuentes en `batch2-iter2/approval1/`.
+
+### I2 (2026-11-27, commit `bf7c6b2`)
+
+**Contrato**
+- Haiku se encargó del contrato: JSON v2, generador, `Themes.cs` y tests en TS, C# y Kotlin.
+- Remapeó también las constantes fijas de `LilacClay.kt`, el preview de `ThemePicker.vue` y el tipo `ClayTokens`.
+- Siguen emitiéndose las variables heredadas `--clay-radius`/`drop`/`fill` hasta I3. `fill` apunta a `raised` para que en oscuro los controles no parezcan huecos.
+
+**Fuente**
+- Rubik se descargó con permiso del dueño desde `google/fonts`. Copia canónica en `shared/fonts/rubik/` (`Rubik[wght].ttf`, el subconjunto latino `rubik-latin-wght.ttf` de unos 90 KB y `OFL.txt`).
+- En el subconjunto se conservaron los registros de licencia (name IDs 13/14) después de la revisión. Se publica además `public/fonts/Rubik-OFL.txt`.
+- Hay un test de igualdad byte a byte entre las copias.
+- Es `displayFont` del tema, no un preset del selector de fuentes.
+
+**Web (Hydrogen)**
+- `@font-face "Openfy Rubik"` y `--clay-font-display` solo bajo `lilac-clay` con el preset `openfy`.
+- `data-font-preset` se fija desde el script de arranque y desde el store.
+- Excepción aceptada: la fuente se precachea para la PWA sin red. Todo usuario la descarga una vez al instalar (90 KB), aunque solo se usa bajo Clay.
+- El test e2e confirma que con Clásico no se pide en la carga.
+
+**Revisión en frío (Opus)**
+- Dos hallazgos obligatorios: la licencia OFL en la fuente web y la decisión sobre el precache. Están resueltos.
+- Otros dos se corrigieron en la misma ronda:
+  - acento claro a `#6247BA`, para ganar margen sobre el hueco (4,67:1);
+  - `hasOwnProperty` en el script de arranque.
+- Quedan para I3:
+  - las constantes de color antiguas que quedan en `LilacClay.kt` y el bloque fijo de `lilac-clay.css` (~:1660);
+  - en Windows, `ClayTokens.Fill` aún apunta a `Well`; no se usa hoy.
+
+**Verificación (Haiku)**
+
+| Comprobación | Resultado |
+|---|---|
+| `npm test` | 380/380 |
+| `typecheck` | correcto |
+| `themes --check` | correcto |
+| `dotnet test`, filtro Themes | 36/36 |
+| Android `ThemesTest` | 14/14, más `assembleDebug` |
+| Windows Release x64 | compila |
+| `npm run build` | correcto |
+| `personalization.spec.ts` | 29 aprobados, 1 omitido (preexistente) |
+| `branding.spec.ts` | 6/6 |
