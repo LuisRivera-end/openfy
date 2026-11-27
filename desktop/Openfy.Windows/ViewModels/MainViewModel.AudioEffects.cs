@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.ViewModels;
 
@@ -30,7 +31,7 @@ public sealed partial class MainViewModel
         Equalizer.Presets.Select(preset => new EqualizerPresetItem(preset.Id, preset.Name, false))
             .Concat(Settings.AudioEffects.CustomPresets.Select(preset => new EqualizerPresetItem(preset.Id, preset.Name, true))).ToArray();
     /// <summary>Name of the selected preset; "Manual" for hand-edited bands.</summary>
-    public string EqualizerPresetName => EqualizerPresets.FirstOrDefault(preset => preset.Id == Settings.AudioEffects.Equalizer.PresetId)?.Name ?? "Manual";
+    public string EqualizerPresetName => EqualizerPresets.FirstOrDefault(preset => preset.Id == Settings.AudioEffects.Equalizer.PresetId)?.Name ?? I18n.T("settings.equalizer.manual");
     public bool EqualizerEnabled => Settings.AudioEffects.Equalizer.Enabled;
     public bool NormalizeVolume => Settings.AudioEffects.Normalize;
 
@@ -40,19 +41,19 @@ public sealed partial class MainViewModel
     public void SelectEqualizerPreset(string id) => Edit(effects =>
     {
         if (Equalizer.PresetSettings(id, effects.CustomPresets) is not { } preset) return;
-        effects.Equalizer.Bands = preset.Bands; effects.Equalizer.Preamp = preset.Preamp; effects.Equalizer.PresetId = id;
+        effects.Equalizer.Bands = preset.Bands; effects.Equalizer.Preamp = preset.Preamp; effects.Equalizer.PresetId = id; effects.Equalizer.Enabled = true;
     });
 
     /// <summary>Sets one band (0..9, 32 Hz to 16 kHz) to <paramref name="db"/> (clamped to ±12, 0.1 steps); the preset becomes "manual".</summary>
     public void SetEqualizerBand(int index, double db)
     {
         if (index < 0 || index >= Equalizer.BandCount) return;
-        Edit(effects => { effects.Equalizer.Bands[index] = Equalizer.SanitizeGain(db); effects.Equalizer.PresetId = Equalizer.ManualPresetId; }, persistDelayed: true);
+        Edit(effects => { effects.Equalizer.Bands[index] = Equalizer.SanitizeGain(db); effects.Equalizer.PresetId = Equalizer.ManualPresetId; effects.Equalizer.Enabled = true; }, persistDelayed: true);
     }
 
     /// <summary>Sets the preamp (±12 dB); the preset becomes "manual".</summary>
     public void SetEqualizerPreamp(double db)
-        => Edit(effects => { effects.Equalizer.Preamp = Equalizer.SanitizeGain(db, Equalizer.MaxPreampDb); effects.Equalizer.PresetId = Equalizer.ManualPresetId; }, persistDelayed: true);
+        => Edit(effects => { effects.Equalizer.Preamp = Equalizer.SanitizeGain(db, Equalizer.MaxPreampDb); effects.Equalizer.PresetId = Equalizer.ManualPresetId; effects.Equalizer.Enabled = true; }, persistDelayed: true);
 
     /// <summary>Flat bands, 0 dB preamp, preset "Plano". The on/off switch is not touched.</summary>
     public void ResetEqualizer() => Edit(effects =>
@@ -60,31 +61,31 @@ public sealed partial class MainViewModel
         effects.Equalizer.Bands = new double[Equalizer.BandCount]; effects.Equalizer.Preamp = 0; effects.Equalizer.PresetId = Equalizer.FlatPresetId;
     });
 
-    /// <summary>Saves the current bands and preamp as a custom preset and selects it. Error is a Spanish message, or null on success.</summary>
+    /// <summary>Saves the current bands and preamp as a custom preset and selects it. Error is a localized message, or null on success.</summary>
     public (string? Id, string? Error) SaveEqualizerPreset(string name)
     {
         var effects = Settings.AudioEffects;
         string clean = CleanPresetName(name);
-        if (clean.Length == 0) return (null, "Escribe un nombre para el preset.");
-        if (effects.CustomPresets.Count >= Equalizer.MaxCustomPresets) return (null, $"Puedes guardar hasta {Equalizer.MaxCustomPresets} presets propios.");
-        if (NameInUse(effects, clean, null)) return (null, "Ya existe un preset con ese nombre.");
+        if (clean.Length == 0) return (null, I18n.T("settings.equalizer.errors.nameRequired"));
+        if (effects.CustomPresets.Count >= Equalizer.MaxCustomPresets) return (null, I18n.T("settings.equalizer.errors.full", ("max", Equalizer.MaxCustomPresets)));
+        if (NameInUse(effects, clean, null)) return (null, I18n.T("settings.equalizer.errors.duplicate"));
         string id = "custom-" + Guid.NewGuid().ToString("N")[..12];
         Edit(next =>
         {
             next.CustomPresets.Add(new() { Id = id, Name = clean, Bands = (double[])next.Equalizer.Bands.Clone(), Preamp = next.Equalizer.Preamp });
-            next.Equalizer.PresetId = id;
+            next.Equalizer.PresetId = id; next.Equalizer.Enabled = true;
         });
         return (id, null);
     }
 
-    /// <summary>Renames a custom preset. Returns a Spanish error message, or null on success.</summary>
+    /// <summary>Renames a custom preset. Returns a localized error message, or null on success.</summary>
     public string? RenameEqualizerPreset(string id, string name)
     {
         var effects = Settings.AudioEffects;
-        if (effects.CustomPresets.All(preset => preset.Id != id)) return "Ese preset ya no existe.";
+        if (effects.CustomPresets.All(preset => preset.Id != id)) return I18n.T("settings.equalizer.errors.missing");
         string clean = CleanPresetName(name);
-        if (clean.Length == 0) return "Escribe un nombre para el preset.";
-        if (NameInUse(effects, clean, id)) return "Ya existe un preset con ese nombre.";
+        if (clean.Length == 0) return I18n.T("settings.equalizer.errors.nameRequired");
+        if (NameInUse(effects, clean, id)) return I18n.T("settings.equalizer.errors.duplicate");
         Edit(next => next.CustomPresets.First(preset => preset.Id == id).Name = clean);
         return null;
     }
@@ -103,14 +104,11 @@ public sealed partial class MainViewModel
     }
 
     private static string CleanPresetName(string? name)
-    {
-        string clean = (name ?? "").Trim();
-        if (clean.Length > Equalizer.MaxPresetName) clean = clean[..Equalizer.MaxPresetName].Trim();
-        return clean;
-    }
+        => Equalizer.SanitizePresetName(name ?? "");
 
     private static bool NameInUse(AudioEffectsSettings effects, string name, string? exceptId)
-        => Equalizer.Presets.Any(preset => string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase))
+        => Equalizer.Presets.Any(preset => string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase)
+               || string.Equals(I18n.T("settings.equalizer.presets." + preset.Id), name, StringComparison.CurrentCultureIgnoreCase))
            || effects.CustomPresets.Any(preset => preset.Id != exceptId && string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase));
 
     private void Edit(Action<AudioEffectsSettings> change, bool persistDelayed = false)
