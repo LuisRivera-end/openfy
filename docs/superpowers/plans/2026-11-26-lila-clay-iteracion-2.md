@@ -288,3 +288,21 @@ Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
   - El Inicio de Windows sale en estado vacío, porque `--visual-check` usa su propio directorio de datos y no se sembró.
   - Android usa el *design host* (`output/colorful-qa/design-host.mjs`), con mosaicos «Prueba Android».
   - Estas capturas sirven como referencia «debe quedar idéntico» para Clásico, Glass y M3. Para juzgar el diseño de Clay, los mockups de I1 usarán carátulas propias.
+
+### I1 (en curso, 2026-11-27)
+
+**Hecho**
+- **Tokens.** Haiku generó `output/colorful-qa/batch2-iter2/tokens/lilac-clay.v2.adjusted.json`. Pasan AA todos los pares salvo foco sobre acento en oscuro (1,85:1). No aplica, porque el anillo va desplazado 3 px fuera de la forma, sobre el anfitrión.
+  - Acentos ajustados: claro `#6549BE`, oscuro `#BBA8F0`.
+  - Boundary ajustado: claro `#8072A1`, oscuro `#8578A1`.
+  - Escalera tonal en claro de 1,12 y 1,07. En claro la separación la llevan las sombras.
+- **Mockups.** Neon dejó 39 renders en `batch2-iter2/mockups/`: claro/oscuro × escritorio/teléfono, 360 px grande y `type-compare`.
+  - Auditoría limpia: 0 errores de página, 0 desbordamientos, 0 mojibake y 0 `backdrop-filter`.
+
+**Pendiente**
+- **Crítica.** Terra hará la crítica y las imágenes de concepto; el prompt está en `batch2-iter2/prompts/i1-terra-critique.md`.
+- **Ronda de correcciones para Neon:**
+  - el play del reproductor es blanco neutro en claro y lila en oscuro, y debe ser coherente;
+  - aclarar la regla de un solo guijarro por vista (Reproducir frente al play del reproductor);
+  - confirmar que los títulos usan Rubik.
+- **Aprobación 1.** Falta publicar el artefacto.
