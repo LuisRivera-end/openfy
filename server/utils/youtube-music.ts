@@ -11,7 +11,7 @@ type SearchSong = {
 }
 
 export interface AudioFormat {
-  mime_type: string; has_audio: boolean; has_video: boolean; bitrate: number; content_length?: number
+  mime_type: string; has_audio: boolean; has_video: boolean; bitrate: number; content_length?: number; loudness_db?: number
   decipher: (player?: Innertube['session']['player']) => Promise<string>
 }
 export function chooseAudioFormat(formats: AudioFormat[]): AudioFormat {
@@ -64,7 +64,12 @@ export async function searchYouTubeMusic(query: string, cursor?: string) {
   }
 }
 
-export interface ResolvedAudio { url: string; mime: string; bytes: number | null; expires: number }
+export interface ResolvedAudio { url: string; mime: string; bytes: number | null; expires: number; loudnessDb?: number }
+/** YouTube's own normalisation value: the chosen format's `loudness_db`, else `player_config.audio_config.loudness_db`. Optional so older consumers keep working. */
+export function loudnessField(...candidates: unknown[]): { loudnessDb?: number } {
+  for (const value of candidates) if (typeof value === 'number' && Number.isFinite(value)) return { loudnessDb: value }
+  return {}
+}
 const streams = new Map<string, ResolvedAudio>()
 const resolving = new Map<string, Promise<ResolvedAudio>>()
 export async function resolveYouTubeAudio(videoId: string, renew = false): Promise<ResolvedAudio> {
@@ -85,7 +90,8 @@ export async function resolveYouTubeAudio(videoId: string, renew = false): Promi
       const url = validateAudioUrl(await format.decipher(client.session.player))
       const expiry = Number(url.searchParams.get('expire')) * 1000
       const resolved = { url: url.href, mime: format.mime_type, bytes: format.content_length || Number(url.searchParams.get('clen')) || null,
-        expires: Math.min(Number.isFinite(expiry) && expiry > Date.now() ? expiry - 60000 : Date.now() + 60000, Date.now() + 5 * 60000) }
+        expires: Math.min(Number.isFinite(expiry) && expiry > Date.now() ? expiry - 60000 : Date.now() + 60000, Date.now() + 5 * 60000),
+        ...loudnessField(format.loudness_db, info.player_config?.audio_config?.loudness_db) }
       if (streams.size >= 100) streams.delete(streams.keys().next().value!)
       streams.set(videoId, resolved)
       return resolved

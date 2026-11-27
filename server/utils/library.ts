@@ -6,6 +6,11 @@ import { assets, imports, playlists, tracks, youtubeSongs, youtubeAudio } from '
 import type { Asset, ImportJob, Library, Track, StoredYouTubeAudio } from '../../shared/types/music'
 import { readStoredAudioAsync } from './stored-audio'
 
+/** Only a successful measurement (scanned = 1) is exposed; unmeasurable tracks stay without `loudness`. */
+export function trackLoudness(row: { loudnessLufs: number | null; truePeakDb: number | null; loudnessScanned: number }): Pick<Track, 'loudness'> {
+  return row.loudnessScanned === 1 && row.loudnessLufs !== null ? { loudness: { integrated: row.loudnessLufs, truePeak: row.truePeakDb } } : {}
+}
+
 export async function readLibraryAsync(): Promise<Library> { return readLibrary(await readStoredAudioAsync()) }
 
 export function readLibrary(verifiedAudio?: Map<string, StoredYouTubeAudio> | 'on-demand'): Library {
@@ -39,6 +44,7 @@ export function readLibrary(verifiedAudio?: Map<string, StoredYouTubeAudio> | 'o
       conversion: row.conversion,
       conversionError: row.conversionError,
       conversionProgress: row.conversionProgress,
+      ...trackLoudness(row),
     })).sort((a, b) => b.addedAt - a.addedAt),
     playlists: db.select().from(playlists).orderBy(desc(playlists.updatedAt)).all(),
     youtubeSongs: db.select({ song: youtubeSongs.song, favorite: youtubeSongs.favorite, addedAt: youtubeSongs.addedAt })
@@ -75,6 +81,6 @@ export function readTracks(ids: string[]): Track[] {
     const { filename: _originalPath, ...originalAsset } = original
     const mobileAsset = mobile ? (({ filename: _filename, ...asset }) => asset)(mobile) : null
     return [{ ...row.metadata, original: originalAsset, mobile: mobileAsset, favorite: row.favorite,
-      conversion: row.conversion, conversionError: row.conversionError, conversionProgress: row.conversionProgress }]
+      conversion: row.conversion, conversionError: row.conversionError, conversionProgress: row.conversionProgress, ...trackLoudness(row) }]
   })
 }

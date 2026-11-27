@@ -107,6 +107,16 @@ export function getDatabase() {
       `)
     })()
   }
+  if (Number(connection.pragma('user_version', { simple: true })) < 7) {
+    connection.transaction(() => {
+      // loudness_scanned: 0 pending, 1 measured, 2 unmeasurable (silence or unreadable file).
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('loudness_lufs')) connection!.exec('ALTER TABLE tracks ADD COLUMN loudness_lufs REAL')
+      if (!columns.has('true_peak_db')) connection!.exec('ALTER TABLE tracks ADD COLUMN true_peak_db REAL')
+      if (!columns.has('loudness_scanned')) connection!.exec('ALTER TABLE tracks ADD COLUMN loudness_scanned INTEGER NOT NULL DEFAULT 0')
+      connection!.exec('PRAGMA user_version = 7')
+    })()
+  }
   database = drizzle(connection, { schema })
   return database
 }

@@ -181,7 +181,7 @@ internal static partial class Program
             if (existing) {
                 InspectLibrary(tx, tx.Stage, "snapshot");
                 int schema = Read<JsonElement>(Path.Combine(tx.Backup, "collection.json")).GetProperty("schema").GetInt32();
-                if (schema < (request?.Manifest.MinLibrarySchema ?? 1) || schema > (request?.Manifest.MaxLibrarySchema ?? 6)) throw new IOException("La versión de la biblioteca no es compatible.");
+                if (schema < (request?.Manifest.MinLibrarySchema ?? 1) || schema > (request?.Manifest.MaxLibrarySchema ?? 7)) throw new IOException("La versión de la biblioteca no es compatible.");
             }
             CopyState(profile.StateRoot, Path.Combine(tx.Backup, "desktop"));
             if (File.Exists(Config)) File.Copy(Config, Path.Combine(tx.Backup, "configuration.env"));

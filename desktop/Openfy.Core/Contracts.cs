@@ -8,10 +8,11 @@ public static class Contracts
     public const int Protocol = 1;
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
 }
+public record TrackLoudness(double Integrated, double? TruePeak);
 public record Asset(string Id, string Mime, long Bytes, string Hash, string Variant);
 public record TrackInfo(string Id, string Title, string Artist, string AlbumArtist, string Album, string AlbumId,
     double Duration, int TrackNumber, int Disc, int? Year, string Format, string? Artwork, string[] Palette,
-    Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null);
+    Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null);
 public record Playlist(string Id, string Name, List<string> TrackIds, int Revision, long UpdatedAt);
 public record StoredYouTubeAudio(Asset Asset, double Duration, string? Artwork, string[] Palette, long DownloadedAt);
 public record SavedYouTubeSong(YouTubeSong Song, bool Favorite, long AddedAt, StoredYouTubeAudio? LocalAudio = null);

@@ -9,12 +9,13 @@ import { assets, imports, tracks } from '../database/schema'
 import { fileHash, importFile } from './importer'
 import { notifyDesktop } from './desktop-events'
 import { scanTrackGenres } from './genres'
+import { flushMeasured, interruptLoudnessScan, loudnessScanBusy, nextUnscannedLoudness, scanTrackLoudness } from './loudness-scan'
 import { completeNextYouTubeSong, youtubeMetadataDelay } from './youtube-metadata'
 import { hasQueuedDownloads, processNextDownload, resetAudioDownloads, stopAudioDownloads, downloadBusy } from './audio-downloads'
 import { completeNextMotionArt, motionArtChanged, motionArtDelay } from './motion-art'
 
 let busy = false
-export const workerBusy = () => busy || !!conversionProcess || downloadBusy()
+export const workerBusy = () => busy || !!conversionProcess || loudnessScanBusy() || downloadBusy()
 let stopped = true
 let scheduled = false
 let running: Promise<void> | undefined
@@ -41,6 +42,7 @@ export function setPlaybackActivity(clientId: string, playing: boolean, now = Da
   if (playing) playingClients.set(clientId, now)
   else playingClients.delete(clientId)
   if (playing && conversionProcess) conversionProcess.kill()
+  if (playing) interruptLoudnessScan()
   if (!playing) wakeWorkers()
 }
 
@@ -123,7 +125,9 @@ export async function runWorker() {
       if (track) await convertTrack(track.id)
       else {
         const unscanned = db.select().from(tracks).where(eq(tracks.genresScanned, false)).get()
+        const unmeasured = unscanned ? undefined : nextUnscannedLoudness()
         if (unscanned) await scanTrackGenres(unscanned.id)
+        else if (unmeasured) await scanTrackLoudness(unmeasured.id)
         else await runLookups()
       }
     }
@@ -160,7 +164,7 @@ export function wakeWorkers() {
         const db = getDatabase()
         const pending = db.select().from(imports).where(eq(imports.state, 'processing')).get()
           || hasQueuedDownloads()
-          || (!conversionPaused() && (db.select().from(tracks).where(eq(tracks.conversion, 'pending')).get() || db.select().from(tracks).where(eq(tracks.genresScanned, false)).get()))
+          || (!conversionPaused() && (db.select().from(tracks).where(eq(tracks.conversion, 'pending')).get() || db.select().from(tracks).where(eq(tracks.genresScanned, false)).get() || nextUnscannedLoudness()))
           || metadataDue() || motionDue()
         if (!pending || stopped) break
         await runWorker()
@@ -201,5 +205,7 @@ export async function stopWorkers() {
   clearTimeout(motionTimer); motionTimer = undefined; motionTimerAt = 0
   stopAudioDownloads()
   conversionProcess?.kill()
+  interruptLoudnessScan()
   await running
+  flushMeasured()
 }
