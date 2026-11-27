@@ -129,6 +129,7 @@ public sealed partial class PlayerWindow
             root.Loaded -= loaded; root.SizeChanged -= resize; Activated -= activated;
         });
         lastInteraction = Environment.TickCount64;
+        InitializeScenes(root);
     }
     private void PictureChanged(object? sender, PropertyChangedEventArgs args) { if (Full && pictureRoot != null && Visible) UpdatePicture(); }
     private void PictureQueueChanged() { if (Full && pictureRoot != null && Visible) UpdatePicture(); }

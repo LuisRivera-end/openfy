@@ -218,7 +218,7 @@ public sealed partial class PlayerWindow : Window
                 double side = Math.Clamp(Math.Min(rootElement.ActualWidth - 56, rootElement.ActualHeight * (model.Settings.CompactLyrics ? .3 : .36)), 110, 250);
                 artwork.Width = artwork.Height = side;
             }
-            if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); }
+            if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); RefreshScenes(); }
             else if (model.Lyrics is { Status: "synced" } compactSynced) UpdateCompact(compactSynced);
             UpdateSweep();
             if (activeWords != null) { activeWords.SetColors(Lit, Full ? BigPictureDim : Dim, Lit, PictureMotion); PaintWords(model.Position); }
@@ -281,7 +281,9 @@ public sealed partial class PlayerWindow : Window
     {
         if (stage == null || header == null || info == null || seekBlock == null || transportRow == null || footerRow == null || lyricsHost == null) return false;
         layoutWidth = width; layoutHeight = height;
-        string next = Immersive.Layout(width, height, lyricsPane);
+        // «Escenas» with synced lyrics keeps the docked cover rows, with the kinetic stack in place of the song.
+        bool scenesLyrics = ScenesLyrics;
+        string next = Immersive.Layout(width, height, lyricsPane && !scenesLyrics);
         bool changed = next != layout; layout = next;
         bool slide = layoutSlide && PictureMotion;
         FrameworkElement artPlace = pictureArtworkSlot ?? (FrameworkElement)artworkFrame, infoPlace = pictureInfoSlot ?? info, lyricsPlace = pictureLyricsSlot ?? (FrameworkElement)lyricsHost;
@@ -349,8 +351,12 @@ public sealed partial class PlayerWindow : Window
             seekBlock.Margin = new Thickness(0);
             transportRow.Width = double.NaN; transportRow.HorizontalAlignment = HorizontalAlignment.Stretch; transportRow.Margin = new Thickness(0, 12, 0, 17);
         }
+        // The presentation layer keeps measuring the slots; only the presented cover, title and mini timeline give way.
+        foreach (var view in new FrameworkElement?[] { pictureArtView, pictureInfoView, pictureMiniView })
+            if (view != null) view.Visibility = scenesLyrics ? Visibility.Collapsed : Visibility.Visible;
         if (changed) { ShowLyricsPane(!cover, slide); if (!cover) BuildLyrics(); RefreshMotion(); }
         else layoutSlide = false;
+        if (scenesLyrics) LayoutScenesStack();
         QueuePresentation();
         return changed;
     }

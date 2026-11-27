@@ -1,0 +1,247 @@
+using System.Numerics;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+using Openfy.Core;
+using Openfy.Windows.Graphics;
+using Openfy.Windows.Services;
+
+namespace Openfy.Windows.Views;
+
+/// <summary>
+/// «Escenas» Big Picture (docs/superpowers/specs/2026-11-27-big-picture-escenas-design.md; web twin BigPictureScenes.vue).
+/// The surface draws the generative scene; with synced lyrics the cover, title and lyrics column give way to the
+/// kinetic stack (Openfy.Core.Kinetic) over the docked controls.
+/// </summary>
+public sealed partial class PlayerWindow
+{
+    private static readonly FontFamily ScenesFont = new("ms-appx:///Assets/Fonts/Nunito-Black.ttf#Nunito Black");
+    private Button? scenesToggle;
+    private Grid? scenesHost;
+    private StackPanel? scenesStack;
+    private readonly TextBlock scenesPrev = new(), scenesNext = new();
+    private readonly TextBlock scenesCurrent = new();
+    private readonly Border scenesBox = new();
+    private List<KineticWord> scenesWords = [];
+    private List<SceneSection> scenesSections = [new(0, 0, "aurora")];
+    private string? scenesTrack, scenesShownScene;
+    private (int Line, int Word)? scenesShownWord;
+    private bool scenesRendering;
+    private ScenesPalette.Colors scenesColors = ScenesPalette.Resolve("aurora", null);
+
+    private static global::Windows.UI.Color SceneColor(Vector3 c) => global::Windows.UI.Color.FromArgb(255, (byte)Math.Round(Math.Clamp(c.X, 0, 1) * 255), (byte)Math.Round(Math.Clamp(c.Y, 0, 1) * 255), (byte)Math.Round(Math.Clamp(c.Z, 0, 1) * 255));
+    private bool ScenesOn => Full && model.Settings.BigPictureStyle == "scenes";
+    /// <summary>Scenes with synced lyrics: the kinetic stack replaces the cover, title and lyrics column.</summary>
+    private bool ScenesLyrics => ScenesOn && lyricsPane && model.Lyrics is { Status: "synced" };
+    public string ScenesState => $"{(ScenesOn ? "scenes" : "classic")}:{scenesShownScene}:{scenesShownWord?.Line}:{scenesShownWord?.Word}";
+
+    private void InitializeScenes(Grid root)
+    {
+        if (header is Grid top)
+        {
+            scenesToggle = Ui.IconButton("scenes", I18n.T("player.toggleBigPictureStyle"), () => {
+                model.Settings.BigPictureStyle = ScenesOn ? "classic" : "scenes";
+                model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync);
+            }, 44, Fixed);
+            Grid.SetColumn(scenesToggle, 2); top.Children.Add(scenesToggle);
+        }
+        foreach (var text in new[] { scenesPrev, scenesCurrent, scenesNext })
+        {
+            text.FontFamily = ScenesFont; text.FontWeight = FontWeights.Black; text.TextWrapping = TextWrapping.NoWrap;
+            text.TextLineBounds = TextLineBounds.Tight; text.Foreground = Ui.Brush("#F7F7FA");
+        }
+        scenesPrev.Opacity = scenesNext.Opacity = .55;
+        scenesBox.Child = scenesCurrent; scenesBox.HorizontalAlignment = HorizontalAlignment.Left;
+        scenesStack = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+        scenesStack.Children.Add(scenesPrev); scenesStack.Children.Add(scenesBox); scenesStack.Children.Add(scenesNext);
+        ElementCompositionPreview.SetIsTranslationEnabled(scenesBox, true);
+        scenesHost = new Grid { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        scenesHost.Children.Add(scenesStack);
+        AutomationProperties.SetAccessibilityView(scenesStack, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        AutomationProperties.SetLiveSetting(scenesHost, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Off);
+        // Behind the page (its dock stays clickable) and above the swap chain.
+        pictureCapture?.Children.Insert(0, scenesHost);
+        model.LyricsChanged += RefreshScenes; model.ArtworkChanged += RefreshScenes; model.PropertyChanged += ScenesPropertyChanged;
+        Ui.OnRelease(root, () => {
+            model.LyricsChanged -= RefreshScenes; model.ArtworkChanged -= RefreshScenes; model.PropertyChanged -= ScenesPropertyChanged;
+            StopScenesRendering();
+        });
+        RefreshScenes();
+    }
+
+    private void ScenesPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(model.Playing)) { UpdateScenesRendering(); UpdateScenesFrame(); }
+        else if (args.PropertyName is nameof(model.Position) && !scenesRendering) UpdateScenesFrame();
+    }
+
+    /// <summary>Settings, lyrics or artwork changed: rebuild the words, sections and surface mode, then the layout.</summary>
+    private void RefreshScenes()
+    {
+        if (!Full || released || scenesHost == null) return;
+        bool on = ScenesOn;
+        if (scenesToggle != null) { Ui.SetActive(scenesToggle, on, Fixed); AutomationProperties.SetName(scenesToggle, I18n.T("player.toggleBigPictureStyle")); }
+        surface?.SetSceneMode(on);
+        string track = model.Current?.Key ?? "";
+        scenesWords = ScenesLyrics ? Kinetic.Words(model.Lyrics!.Lines, track) : [];
+        scenesSections = Kinetic.Sections(scenesWords, track);
+        var cover = ScenesPalette.Sample(model.AmbientPixels) ?? ScenesPalette.Fallback(model.Palette);
+        if (track != scenesTrack) { scenesTrack = track; scenesShownScene = null; scenesShownWord = null; }
+        scenesHost.Visibility = ScenesLyrics ? Visibility.Visible : Visibility.Collapsed;
+        coverForScenes = cover;
+        if (layoutWidth > 0) ApplyLayout(layoutWidth, layoutHeight);
+        UpdateScenesRendering(); UpdateScenesFrame(force: true);
+    }
+    private Vector3? coverForScenes;
+
+    private void UpdateScenesRendering()
+    {
+        bool want = ScenesLyrics && model.Playing && !hidden && !released;
+        if (want == scenesRendering) return;
+        scenesRendering = want;
+        if (want) CompositionTarget.Rendering += OnScenesRendering; else CompositionTarget.Rendering -= OnScenesRendering;
+    }
+    private void StopScenesRendering() { if (scenesRendering) { scenesRendering = false; CompositionTarget.Rendering -= OnScenesRendering; } }
+    private void OnScenesRendering(object? sender, object args) => UpdateScenesFrame();
+
+    /// <summary>Applies the scene for the playing section and the three words on screen at the audible position.</summary>
+    private void UpdateScenesFrame(bool force = false)
+    {
+        if (!Full || released || scenesHost == null || !ScenesOn) return;
+        double position = model.Playing ? model.Engine.Position : model.Position;
+        var section = Kinetic.SceneAt(scenesSections, position);
+        if (force || section.Scene != scenesShownScene)
+        {
+            bool instant = scenesShownScene == null || !PictureMotion;
+            scenesShownScene = section.Scene;
+            scenesColors = ScenesPalette.Resolve(section.Scene, coverForScenes);
+            surface?.SetScene(section.Scene, instant);
+            PaintScenesColors();
+        }
+        if (!ScenesLyrics) { surface?.SetSceneLook(scenesColors.Vignette, Vector3.Zero); return; }
+        var stack = Kinetic.Stack(scenesWords, position);
+        var shown = stack.Current is { } c ? (c.Line, c.Word) : ((int, int)?)null;
+        if (!force && shown == scenesShownWord && SameNeighbours(stack)) return;
+        bool entered = shown != scenesShownWord && stack.Current != null;
+        scenesShownWord = shown;
+        PaintScenesStack(stack, entered);
+    }
+    private (int, int)? scenesPrevShown, scenesNextShown;
+    private bool SameNeighbours(KineticStack stack)
+        => (stack.Prev is { } p ? (p.Line, p.Word) : ((int, int)?)null) == scenesPrevShown && (stack.Next is { } n ? (n.Line, n.Word) : ((int, int)?)null) == scenesNextShown;
+
+    private void PaintScenesColors()
+    {
+        var accent = SceneColor(scenesColors.Accent);
+        scenesBox.Tag = accent;
+    }
+
+    private void PaintScenesStack(KineticStack stack, bool entered)
+    {
+        scenesPrevShown = stack.Prev is { } p ? (p.Line, p.Word) : null;
+        scenesNextShown = stack.Next is { } n ? (n.Line, n.Word) : null;
+        scenesPrev.Text = stack.Prev?.Text ?? ""; scenesNext.Text = stack.Next?.Text ?? "";
+        var accent = scenesBox.Tag is global::Windows.UI.Color color ? color : SceneColor(scenesColors.Accent);
+        scenesCurrent.Inlines.Clear(); scenesBox.Background = null; scenesBox.Padding = new Thickness(0); scenesCurrent.Foreground = Ui.Brush("#F7F7FA");
+        if (stack.Current is { } word)
+        {
+            switch (word.Style)
+            {
+                case "accent": scenesCurrent.Foreground = new SolidColorBrush(accent); break;
+                case "star": scenesCurrent.Inlines.Add(new Run { Text = "★ ", Foreground = new SolidColorBrush(accent) }); break;
+                case "box": scenesBox.Background = new SolidColorBrush(accent); scenesCurrent.Foreground = Ui.Brush(ScenesPalette.BoxInk); break;
+            }
+            scenesCurrent.Inlines.Add(new Run { Text = word.Text });
+            AutomationProperties.SetName(scenesHost!, model.Lyrics?.Lines[word.Line].Text ?? word.Text);
+        }
+        scenesBox.Visibility = stack.Current == null ? Visibility.Collapsed : Visibility.Visible;
+        LayoutScenesStack();
+        if (entered) AnimateScenesEntrance();
+    }
+
+    /// <summary>Current word ≈ 26.5 % of the height as font size (≈ 20 % visible ink, like the web), shrunk to fit the left half.</summary>
+    private void LayoutScenesStack()
+    {
+        if (scenesStack == null || layoutWidth <= 0) return;
+        double width = layoutWidth, height = layoutHeight;
+        double left = Math.Clamp(width * .082, 24, 156), available = width * .5 - left;
+        scenesStack.Margin = new Thickness(left, height * .14, 0, height * .18);
+        double size = height * .265;
+        scenesCurrent.FontSize = size;
+        bool box = scenesBox.Background != null;
+        scenesBox.Padding = box ? new Thickness(size * .16, size * .06, size * .16, size * .1) : new Thickness(0);
+        scenesBox.CornerRadius = new CornerRadius(box ? size * .12 : 0);
+        scenesBox.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (scenesBox.DesiredSize.Width > available && scenesBox.DesiredSize.Width > 0)
+        {
+            size *= available / scenesBox.DesiredSize.Width;
+            scenesCurrent.FontSize = size;
+            if (box) { scenesBox.Padding = new Thickness(size * .16, size * .06, size * .16, size * .1); scenesBox.CornerRadius = new CornerRadius(size * .12); }
+        }
+        scenesPrev.FontSize = scenesNext.FontSize = Math.Max(14, size * .28);
+        // Local darkening behind the stack keeps the words ≥ 4.5:1 (vertical centre, right edge, highlight ceiling).
+        double right = (left + Math.Min(available, scenesBox.DesiredSize.Width)) / width + .025;
+        surface?.SetSceneLook(scenesColors.Vignette, new Vector3(.5f, (float)right, PictureMotion ? .36f : .32f));
+    }
+
+    private void AnimateScenesEntrance()
+    {
+        if (!PictureMotion)
+        {
+            scenesBox.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) };
+            scenesBox.Opacity = 0; scenesBox.Opacity = 1;
+            return;
+        }
+        var visual = ElementCompositionPreview.GetElementVisual(scenesBox);
+        var compositor = visual.Compositor;
+        visual.CenterPoint = new Vector3(0, (float)(scenesBox.ActualHeight / 2), 0);
+        var duration = TimeSpan.FromMilliseconds(Kinetic.WordInMs);
+        var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(.2f, .9f), new Vector2(.2f, 1));
+        var rise = compositor.CreateVector3KeyFrameAnimation(); rise.Target = "Translation"; rise.Duration = duration;
+        rise.InsertKeyFrame(0, new Vector3(0, 12, 0)); rise.InsertKeyFrame(1, Vector3.Zero, ease);
+        var scale = compositor.CreateVector3KeyFrameAnimation(); scale.Duration = duration;
+        scale.InsertKeyFrame(0, new Vector3(.92f, .92f, 1)); scale.InsertKeyFrame(1, Vector3.One, ease);
+        visual.StartAnimation("Translation", rise); visual.StartAnimation("Scale", scale);
+    }
+
+    /// <summary>--scenes-check: «Escenas» with synced lyrics, a section change and the switch back to classic.</summary>
+    internal async Task<object> VerifyScenesAsync(string directory)
+    {
+        void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        async Task Until(Func<bool> condition, string message, int milliseconds = 10000) {
+            long start = Environment.TickCount64;
+            while (!condition() && Environment.TickCount64 - start < milliseconds) { model.Tick(); await Task.Delay(40); }
+            Require(condition(), message);
+        }
+        var steps = new Dictionary<string, object?>();
+        Require(Full, "La comprobación de Escenas necesita la pantalla completa.");
+        await Until(() => ReactiveSurface.ScenesAvailable || ReactiveSurface.ScenesFailure != null, "La superficie Direct3D no se inicializó.");
+        Require(ReactiveSurface.ScenesAvailable, "El shader de escenas no compiló: " + ReactiveSurface.ScenesFailure);
+        var song = model.Library.Tracks.OrderBy(track => track.Title).First();
+        await model.PlayAsync(model.Describe(new("local", song.Id)));
+        model.Settings.BigPictureStyle = "scenes"; model.NotifySettingsChanged();
+        await Until(() => !model.LyricsPending, "La letra de la prueba no terminó de cargarse.");
+        Require(model.Lyrics is { Status: "synced" }, "La canción de prueba no tiene letra sincronizada.");
+        await model.SeekAsync(2.05); await Task.Delay(Immersive.LayoutMilliseconds + 400); model.Tick();
+        await Until(() => scenesShownWord is { Line: 2 }, "La pila no mostró el verso 3 a los 2 s: " + ScenesState);
+        Require(surface?.SceneMode == true, "La superficie no pasó al modo escena.");
+        Require(scenesHost?.Visibility == Visibility.Visible && layout == Immersive.Cover, "Escenas no ocultó la portada y la columna de letra.");
+        Require(scenesCurrent.FontSize >= layoutHeight * .15, $"La palabra actual es demasiado pequeña ({scenesCurrent.FontSize:0} px).");
+        string first = scenesShownScene!;
+        steps["first"] = new { state = ScenesState, fontSize = scenesCurrent.FontSize, capture = await CaptureAsync(Path.Combine(directory, "scenes-first.png")) };
+        await model.SeekAsync(9.5); model.Tick();
+        await Until(() => scenesShownScene != first, "La escena no cambió en la sección siguiente: " + ScenesState);
+        await Task.Delay(Kinetic.SceneFadeMs + 200);
+        steps["section"] = new { state = ScenesState, capture = await CaptureAsync(Path.Combine(directory, "scenes-section.png")) };
+        model.Settings.BigPictureStyle = "classic"; model.NotifySettingsChanged();
+        await Until(() => layout == Immersive.Split && surface?.SceneMode == false, "Volver a Clásico no restauró el diseño dividido.");
+        await Task.Delay(Immersive.LayoutMilliseconds + 200);
+        steps["classic"] = new { state = ScenesState, capture = await CaptureAsync(Path.Combine(directory, "scenes-classic.png")) };
+        return steps;
+    }
+}
