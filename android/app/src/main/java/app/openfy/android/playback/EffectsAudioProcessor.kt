@@ -68,14 +68,14 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
         val start = inputBuffer.position()
         try {
             val samples = frames * current.channels
-            if (scratchIn.size < samples) { scratchIn = DoubleArray(samples); scratchOut = DoubleArray(samples) }
+            if (scratchIn.size < samples || scratchOut.size < samples) { scratchIn = DoubleArray(samples); scratchOut = DoubleArray(samples) }
             decode(inputBuffer, samples)
             val eq = equalizer
             if (eq !== appliedEqualizer) { current.setEqualizer(eq); appliedEqualizer = eq }
             val gain = trackGainDb
             if (gain != appliedGain) { current.setNormalizationDb(gain); appliedGain = gain }
             val produced = current.process(scratchIn, frames, scratchOut)
-            if (produced > 0) encode(replaceOutputBuffer(produced * frameSize), produced * current.channels).flip()
+            if (produced > 0) encode(replaceOutputBuffer(produced * frameSize), scratchOut, produced * current.channels).flip()
         } catch (error: Throwable) {
             // The audio must keep playing: stop processing and copy from here on. Nothing about the track is logged.
             Log.e("OpenfyEffects", "Effects chain failed, passing audio through", error)
@@ -93,8 +93,7 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
             val produced = current.drain(tail)
             if (produced > 0) {
                 val out = replaceOutputBuffer(produced * frameSize)
-                scratchOut = tail
-                encode(out, produced * current.channels).flip()
+                encode(out, tail, produced * current.channels).flip()
             }
         } catch (error: Throwable) {
             Log.e("OpenfyEffects", "Effects chain failed while draining", error)
@@ -118,9 +117,9 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
         input.position(position)
     }
 
-    private fun encode(out: ByteBuffer, samples: Int): ByteBuffer {
-        if (isFloat) for (i in 0 until samples) out.putFloat(scratchOut[i].toFloat())
-        else for (i in 0 until samples) out.putShort(Math.round(scratchOut[i] * 32768.0).coerceIn(-32768L, 32767L).toShort())
+    private fun encode(out: ByteBuffer, source: DoubleArray, samples: Int): ByteBuffer {
+        if (isFloat) for (i in 0 until samples) out.putFloat(source[i].toFloat())
+        else for (i in 0 until samples) out.putShort(Math.round(source[i] * 32768.0).coerceIn(-32768L, 32767L).toShort())
         return out
     }
 }

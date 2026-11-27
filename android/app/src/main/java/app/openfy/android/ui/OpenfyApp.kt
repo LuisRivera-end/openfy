@@ -793,8 +793,7 @@ import kotlin.math.roundToInt
                     FullPlayer(vm,song,player,library,effects,motion,{ expanded=false },{ actions=song },
                         contextTitle=player.context,upcomingIndices=player.upcoming,
                         overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null || playerEqualizer,
-                        sharedTransition=shared,
-                        onOpenEqualizer={ playerEqualizer=true })
+                        sharedTransition=shared)
                 }
                 if (theme.material || theme.style == OpenfyThemeStyle.Clay) {
                     // Clay keeps its own dark family (opaque canvas, no blur); Material falls back to Clasico.
@@ -816,7 +815,9 @@ import kotlin.math.roundToInt
         actions?.let { selected ->
             SongActionsSheet(vm,songMap[selected.id] ?: selected,playlist,dismiss={ actions=null },onDownload=::download,
                 onRemoveDownload={ removeDownload=it },onOpenRemote={ kind,id,title -> expanded=false; vm.openRemote(kind,id,title) },
-                onPlaylistPicker={ playlistPicker=it })
+                onPlaylistPicker={ playlistPicker=it },
+                // Only the full player (and its Big Picture) offers the equalizer entry.
+                onOpenEqualizer=if(expanded) ({ playerEqualizer=true }) else null)
         }
         playlistPicker?.let { song ->
             PlaylistPickerSheet(library.playlists,dismiss={ playlistPicker=null },onSelect={ row ->

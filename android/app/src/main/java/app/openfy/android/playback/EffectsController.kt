@@ -39,38 +39,46 @@ import java.util.concurrent.ConcurrentHashMap
 class EffectsController {
     val processor = EffectsAudioProcessor()
     private val loudness = ConcurrentHashMap<String, LoudnessInfo>()
-    @Volatile private var periodSongs: Map<Any, String> = emptyMap()
-    @Volatile private var streamPeriod: Any? = null
-    @Volatile private var fallbackSongId: String? = null
-    @Volatile private var hooksSeen = false
-    @Volatile private var settings = AudioEffectsSettings.DEFAULT
+    // Everything below is read and written under [lock]: the renderer hook runs on the playback thread while settings,
+    // timelines, loudness and transitions arrive on main or IO, and the gain must always come from one consistent state.
+    private val lock = Any()
+    private var periodSongs: Map<Any, String> = emptyMap()
+    private var streamPeriod: Any? = null
+    private var fallbackSongId: String? = null
+    private var hooksSeen = false
+    private var settings = AudioEffectsSettings.DEFAULT
 
     fun applySettings(value: AudioEffectsSettings) {
-        settings = value
-        processor.setEqualizer(EqParams.from(value))
-        refresh()
+        synchronized(lock) {
+            settings = value
+            processor.setEqualizer(EqParams.from(value))
+            refresh()
+        }
     }
 
-    fun setLoudness(songId: String, info: LoudnessInfo) { loudness[songId] = info; refresh() }
+    fun setLoudness(songId: String, info: LoudnessInfo) = synchronized(lock) { loudness[songId] = info; refresh() }
+    /** Records a placeholder only when nothing is known yet, so it can never erase a real measurement. */
+    fun setLoudnessIfAbsent(songId: String, info: LoudnessInfo) = synchronized(lock) { if (loudness.putIfAbsent(songId, info) == null) refresh() }
     fun loudnessOf(songId: String): LoudnessInfo? = loudness[songId]
     fun missing(ids: Collection<String>): List<String> = ids.filter { !loudness.containsKey(it) }
 
     /** Period uid to media id of every item in the current timeline (main thread). */
-    fun onTimeline(map: Map<Any, String>) { periodSongs = map; refresh() }
+    fun onTimeline(map: Map<Any, String>) = synchronized(lock) { periodSongs = map; refresh() }
 
     /** Renderer hook (playback thread): the PCM now entering the sink belongs to this period. */
-    fun onStreamStart(periodUid: Any?) { hooksSeen = true; streamPeriod = periodUid; refresh() }
+    fun onStreamStart(periodUid: Any?) = synchronized(lock) { hooksSeen = true; streamPeriod = periodUid; refresh() }
 
     /** Player callback (main thread), also used when the renderer hook is unavailable. */
-    fun onItemTransition(songId: String?) { fallbackSongId = songId; refresh() }
+    fun onItemTransition(songId: String?) = synchronized(lock) { fallbackSongId = songId; refresh() }
 
     /** Gain in dB the current settings give to a song; 0 when "Ajustar volumen" is off or nothing is known. */
-    fun gainFor(songId: String?): Double =
+    fun gainFor(songId: String?): Double = synchronized(lock) { gainLocked(songId) }
+    private fun gainLocked(songId: String?): Double =
         if (!settings.normalize || songId == null) 0.0 else normalizationGain(loudness[songId])
 
     private fun refresh() {
         val id = if (hooksSeen && streamPeriod != null) periodSongs[streamPeriod!!] ?: fallbackSongId else fallbackSongId
-        processor.setTrackGainDb(gainFor(id))
+        processor.setTrackGainDb(gainLocked(id))
     }
 }
 

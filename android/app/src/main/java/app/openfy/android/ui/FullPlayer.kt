@@ -152,8 +152,7 @@ internal fun FullPlayer(
     upcomingIndices: List<Int>? = null,
     queueOccurrenceKeys: List<String>? = null,
     overlayOpen: Boolean = false,
-    sharedTransition: PlayerSharedTransition? = null,
-    onOpenEqualizer: (() -> Unit)? = null
+    sharedTransition: PlayerSharedTransition? = null
 ) {
     var mode by rememberSaveable { mutableStateOf("Portada") }
     val picture = rememberMobilePicture()
@@ -228,7 +227,7 @@ internal fun FullPlayer(
                         // The queue keeps the cover's tint, as in the portrait player, instead of a flat panel.
                         if (!isClay) AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                            PlayerHeader("Cola de reproducción", ::back, actions, songTitle = song.title, onOpenEqualizer = onOpenEqualizer)
+                            PlayerHeader("Cola de reproducción", ::back, actions)
                             PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys,
                                 Modifier.weight(1f).fillMaxWidth())
                         }
@@ -262,7 +261,7 @@ internal fun FullPlayer(
             ) {
                 if (!isClay) AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                    PlayerHeader(contextTitle, dismiss, actions, openPicture = picture.enter.takeIf { picture.available }, swipeOffset = swipeOffset, songTitle = song.title, onOpenEqualizer = onOpenEqualizer)
+                    PlayerHeader(contextTitle, dismiss, actions, openPicture = picture.enter.takeIf { picture.available }, swipeOffset = swipeOffset)
                     ModeSelector(mode, onSelect = { mode = it }, reduced = reduced, Modifier.align(Alignment.CenterHorizontally))
                     Spacer(Modifier.height(12.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -347,16 +346,13 @@ private fun PlayerHeader(
     dismiss: () -> Unit,
     actions: () -> Unit,
     openPicture: (() -> Unit)? = null,
-    swipeOffset: Animatable<Float, AnimationVector1D>? = null,
-    songTitle: String? = null,
-    onOpenEqualizer: (() -> Unit)? = null
+    swipeOffset: Animatable<Float, AnimationVector1D>? = null
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val colors = OpenfyTheme.colors
     val strings = LocalStrings.current
     val primaryTint = if (isClay) colors.text else PlayerText
     val secondaryTint = if (isClay) colors.textMuted else PlayerSecondaryText
-    var overflowMenu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset),
         verticalAlignment = Alignment.CenterVertically
@@ -374,43 +370,8 @@ private fun PlayerHeader(
             if (isClay) ClayIconPillButton(Icons.Default.Fullscreen, "Abrir Big Picture", onClick = openPicture)
             else ActionIcon(Icons.Default.Fullscreen, "Abrir Big Picture", tint = PlayerText, action = openPicture)
         }
-        if (onOpenEqualizer != null) {
-            Box {
-                val overflowLabel = strings.t("player.moreOptions")
-                if (isClay) ClayIconPillButton(Icons.Default.MoreVert, overflowLabel, onClick = { overflowMenu = true })
-                else ActionIcon(Icons.Default.MoreVert, overflowLabel, tint = PlayerText, action = { overflowMenu = true })
-                DropdownMenu(
-                    expanded = overflowMenu,
-                    onDismissRequest = { overflowMenu = false },
-                    containerColor = if (isClay) colors.glassSolid else MenuDefaults.containerColor
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(strings.t("settings.equalizer.open")) },
-                        onClick = {
-                            overflowMenu = false
-                            onOpenEqualizer()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            val songLabel = if (!songTitle.isNullOrBlank()) {
-                                strings.t("player.itemOptions", "title" to songTitle)
-                            } else {
-                                strings.t("player.moreOptions")
-                            }
-                            Text(songLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        onClick = {
-                            overflowMenu = false
-                            actions()
-                        }
-                    )
-                }
-            }
-        } else {
-            if (isClay) ClayIconPillButton(Icons.Default.MoreVert, "Opciones de la canción", onClick = actions)
-            else ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
-        }
+        if (isClay) ClayIconPillButton(Icons.Default.MoreVert, "Opciones de la canción", onClick = actions)
+        else ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
     }
 }
 

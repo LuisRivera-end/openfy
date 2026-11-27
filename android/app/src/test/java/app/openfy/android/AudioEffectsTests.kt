@@ -268,4 +268,65 @@ class AudioEffectsTests {
         val rg = ReplayGainTags.fromPairs(ReplayGainTags.mp4Freeform(moov))!!
         assertEquals(-2.0, rg.trackGainDb!!, 1e-9); assertEquals(0.8, rg.trackPeak!!, 1e-9)
     }
+
+    @Test fun processorStillAppliesEffectsAfterEndOfStreamAndFlush() {
+        val processor = EffectsAudioProcessor()
+        val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(44100, 2, androidx.media3.common.C.ENCODING_PCM_16BIT)
+        processor.configure(format)
+        processor.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+        processor.setEqualizer(EqParams(true, 0.0, DoubleArray(10).also { it[5] = 12.0 }))
+        fun buffer(frames: Int) = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.nativeOrder()).also { b ->
+            for (i in 0 until frames) { val v = (6000 * sin(2 * PI * 1000.0 * i / 44100)).toInt().toShort(); b.putShort(v); b.putShort(v) }
+            b.flip()
+        }
+        fun drainOutput(): List<Short> { val o = processor.output; val r = ArrayList<Short>(); while (o.remaining() >= 2) r += o.short; return r }
+        processor.queueInput(buffer(512)); drainOutput()
+        processor.queueEndOfStream(); drainOutput()
+        processor.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+        processor.queueInput(buffer(4096))
+        val out = drainOutput() + run { processor.queueEndOfStream(); drainOutput() }
+        assertEquals(4096 * 2, out.size)
+        // +12 dB at 1 kHz: far above the 6000 input peak, so the chain is clearly still running (not the failed copy).
+        val peak = out.takeLast(2000).maxOf { abs(it.toInt()) }
+        assertTrue("peak $peak", peak > 12000)
+    }
+
+    @Test fun bandEditsAlwaysLeaveThePreset() {
+        val rock = EqualizerEdits.selectPreset(AudioEffectsSettings.DEFAULT, "rock")
+        val same = EqualizerEdits.setBand(rock, 0, rock.equalizer.bands[0])
+        assertEquals(Eq.MANUAL_PRESET_ID, same.equalizer.presetId)
+        assertEquals(Eq.MANUAL_PRESET_ID, EqualizerEdits.setPreamp(rock, 0.0).equalizer.presetId)
+    }
+
+    @Test fun presetErrorsAreCodesAndDuplicatesIncludeLocalizedBuiltIns() {
+        fun code(r: Result<*>) = (r.exceptionOrNull() as EqualizerException).error
+        val s = AudioEffectsSettings.DEFAULT
+        assertEquals(EqualizerError.NameRequired, code(EqualizerEdits.save(s, " ")))
+        assertEquals(EqualizerError.Duplicate, code(EqualizerEdits.save(s, "Rock")))
+        assertEquals(EqualizerError.Duplicate, code(EqualizerEdits.save(s, "Bass Booster", listOf("Bass booster"))))
+        var full = s
+        repeat(Eq.MAX_CUSTOM_PRESETS) { full = EqualizerEdits.save(full, "P$it").getOrThrow() }
+        assertEquals(EqualizerError.Full, code(EqualizerEdits.save(full, "Otro")))
+        assertEquals(EqualizerError.Missing, code(EqualizerEdits.rename(s, "nope", "X")))
+    }
+
+    @Test fun engineKeepsFiltersContinuousWhenABandIsEditedLive() {
+        val rate = 48000
+        val engine = EffectsEngine(rate, 1)
+        val gains = DoubleArray(10).also { it[4] = 6.0 }
+        engine.setEqualizer(EqParams(true, 0.0, gains))
+        val input = sine(rate, 1, 500.0, 0.2, rate)
+        val out = DoubleArray(input.size)
+        var produced = engine.process(input, rate / 2, out)
+        // Take the band to 0 dB and back: no band is dropped from the chain, so no state is stale and nothing jumps.
+        gains[4] = 0.0; engine.setEqualizer(EqParams(true, 0.0, gains.copyOf()))
+        produced += engine.process(input.copyOfRange(rate / 2, rate / 2 + 4800), 4800, out.also { })
+        gains[4] = 6.0; engine.setEqualizer(EqParams(true, 0.0, gains.copyOf()))
+        val more = DoubleArray(9600)
+        val n = engine.process(sine(9600, 1, 500.0, 0.2, rate), 9600, more)
+        var maxStep = 0.0
+        for (i in 1 until n) maxStep = maxOf(maxStep, abs(more[i] - more[i - 1]))
+        assertTrue("step $maxStep", maxStep < 0.1)
+        assertTrue(produced > 0)
+    }
 }

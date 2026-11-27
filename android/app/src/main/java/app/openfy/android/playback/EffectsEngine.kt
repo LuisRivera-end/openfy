@@ -3,7 +3,7 @@ package app.openfy.android.playback
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.roundToInt
+import kotlin.math.floor
 
 /** Equalizer settings as the DSP consumes them: immutable, so one volatile reference swap is an atomic snapshot. */
 class EqParams(val active: Boolean, val preampDb: Double, val gainsDb: DoubleArray) {
@@ -47,8 +47,8 @@ private class Ramp(var current: Double, var target: Double) {
  * an effect never shifts the audio, and with everything off the output is bit-exact.
  */
 class EffectsEngine(val sampleRate: Int, val channels: Int) {
-    private val rampFrames = max(1, (Loudness.GAIN_RAMP_MS / 1000 * sampleRate).roundToInt())
-    private val lookahead = max(1, (Loudness.LIMITER_ATTACK_MS / 1000 * sampleRate).roundToInt())
+    private val rampFrames = max(1, floor(Loudness.GAIN_RAMP_MS / 1000 * sampleRate + 0.5).toInt())
+    private val lookahead = max(1, floor(Loudness.LIMITER_ATTACK_MS / 1000 * sampleRate + 0.5).toInt())
     private val window = lookahead + 1
     private val releaseCoefficient = 1 - exp(-1.0 / (Loudness.LIMITER_RELEASE_MS / 1000 * sampleRate))
     private val ceiling = dbToGain(Loudness.LIMITER_THRESHOLD_DB)
@@ -57,8 +57,11 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
     private val bandCount = Eq.BAND_COUNT
     private val z1 = DoubleArray(bandCount * channels)
     private val z2 = DoubleArray(bandCount * channels)
-    private val coefficients = Array(bandCount) { BiquadCoefficients.IDENTITY }
-    private var runningBands = IntArray(0)
+    // Coefficients as flat b0,b1,b2,a1,a2 per band: current values (used per frame), targets and per-frame steps.
+    private val coefCurrent = DoubleArray(bandCount * 5)
+    private val coefTarget = DoubleArray(bandCount * 5)
+    private val coefStep = DoubleArray(bandCount * 5)
+    private var coefRemaining = 0
     private val preamp = Ramp(1.0, 1.0)
     /** 0 = dry (exact input), 1 = fully equalized. Fades over the gain ramp so switching never clicks. */
     private val eqMix = Ramp(0.0, 0.0)
@@ -91,15 +94,21 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
     fun setEqualizer(params: EqParams) {
         eq = params
         if (params.active) {
-            val running = ArrayList<Int>(bandCount)
             for (band in 0 until bandCount) {
-                val gain = params.gainsDb.getOrElse(band) { 0.0 }
-                coefficients[band] = bandCoefficients(band, gain, sampleRate.toDouble())
-                if (gain != 0.0) running += band
+                val gain = if (band < params.gainsDb.size) params.gainsDb[band] else 0.0
+                biquadInto(coefTarget, band * 5, bandType(band), Eq.BANDS[band], gain, Eq.Q, sampleRate.toDouble())
             }
-            runningBands = running.toIntArray()
+            val fresh = !eqRunning && eqMix.target == 0.0
+            if (fresh || framesSinceReset == 0L) {
+                // Nothing audible depends on the old curve: take the new one at once.
+                System.arraycopy(coefTarget, 0, coefCurrent, 0, coefTarget.size); coefRemaining = 0
+            } else {
+                // Live edit: glide every coefficient to the new curve over the gain ramp so slider drags do not zipper.
+                for (i in coefTarget.indices) coefStep[i] = (coefTarget[i] - coefCurrent[i]) / rampFrames
+                coefRemaining = rampFrames
+            }
             preamp.set(dbToGain(params.preampDb), rampFrames)
-            if (!eqRunning && eqMix.target == 0.0) {
+            if (fresh) {
                 // Starting from silence of history: clean filter memory and fade in.
                 z1.fill(0.0); z2.fill(0.0); preamp.snap(); eqRunning = true
             }
@@ -135,18 +144,24 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
             val slot = delayHead * ch
             // The delay slot is overwritten after reading its oldest content below, so keep the new frame aside first.
             val running = eqRunning
+            if (running && coefRemaining > 0) {
+                // One step per frame, shared by every channel.
+                coefRemaining--
+                if (coefRemaining == 0) System.arraycopy(coefTarget, 0, coefCurrent, 0, coefTarget.size)
+                else for (i in coefCurrent.indices) coefCurrent[i] += coefStep[i]
+            }
             for (c in 0 until ch) {
                 val dry = input[base + c]
                 var value = dry
                 if (running) {
                     var x = dry * pre
                     val zi = c
-                    for (band in runningBands) {
-                        val k = coefficients[band]
+                    for (band in 0 until bandCount) {
+                        val o = band * 5
                         val s = band * ch + zi
-                        val y = k.b0 * x + z1[s]
-                        z1[s] = k.b1 * x - k.a1 * y + z2[s]
-                        z2[s] = k.b2 * x - k.a2 * y
+                        val y = coefCurrent[o] * x + z1[s]
+                        z1[s] = coefCurrent[o + 1] * x - coefCurrent[o + 3] * y + z2[s]
+                        z2[s] = coefCurrent[o + 2] * x - coefCurrent[o + 4] * y
                         x = y
                     }
                     value = dry * (1 - mix) + x * mix

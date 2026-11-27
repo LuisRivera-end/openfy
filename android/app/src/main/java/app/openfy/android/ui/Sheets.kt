@@ -29,7 +29,8 @@ import kotlinx.serialization.json.*
 import java.util.Collections
 
 @Composable internal fun SongActionsSheet(vm: OpenfyViewModel,song: Song,playlist: PlaylistRow?,dismiss: ()->Unit,
-    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit) {
+    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit,onOpenEqualizer: (()->Unit)? = null) {
+    val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val sheetBg = when {
@@ -63,6 +64,7 @@ import java.util.Collections
         song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { dismissSheet { onOpenRemote("album",id,song.album) } } }
         song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { dismissSheet { onOpenRemote("artist",id,song.artist) } } }
         SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { dismissSheet { onPlaylistPicker(song) } }
+        onOpenEqualizer?.let { open -> SheetAction(Icons.Default.GraphicEq,strings.t("settings.equalizer.open")) { dismissSheet { open() } } }
         playlist?.let { row ->
             val ids=CollectionRules.entries(row.entries)
             val index=ids.indexOf(song.id)

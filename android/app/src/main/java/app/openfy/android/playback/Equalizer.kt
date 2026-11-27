@@ -43,6 +43,13 @@ fun bandType(index: Int): BiquadType = when (index) {
  * alpha = sin(w0) / 2 * sqrt(2).
  */
 fun biquadCoefficients(type: BiquadType, frequency: Double, gainDb: Double, q: Double, sampleRate: Double): BiquadCoefficients {
+    val out = DoubleArray(5)
+    biquadInto(out, 0, type, frequency, gainDb, q, sampleRate)
+    return BiquadCoefficients(out[0], out[1], out[2], out[3], out[4])
+}
+
+/** Allocation-free form of [biquadCoefficients]: writes b0, b1, b2, a1, a2 at [offset]. */
+fun biquadInto(out: DoubleArray, offset: Int, type: BiquadType, frequency: Double, gainDb: Double, q: Double, sampleRate: Double) {
     val nyquist = sampleRate / 2
     val f = (if (frequency.isFinite()) frequency else 1000.0).coerceIn(1e-3, nyquist * 0.999)
     val gain = if (gainDb.isFinite()) gainDb else 0.0
@@ -66,7 +73,7 @@ fun biquadCoefficients(type: BiquadType, frequency: Double, gainDb: Double, q: D
             a0 = (a + 1) - (a - 1) * cos + k; a1 = 2 * ((a - 1) - (a + 1) * cos); a2 = (a + 1) - (a - 1) * cos - k
         }
     }
-    return BiquadCoefficients(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    out[offset] = b0 / a0; out[offset + 1] = b1 / a0; out[offset + 2] = b2 / a0; out[offset + 3] = a1 / a0; out[offset + 4] = a2 / a0
 }
 
 /** Coefficients of band [index] for a given gain. */
@@ -242,6 +249,22 @@ fun sanitizeAudioEffects(text: String?): AudioEffectsSettings =
  * Pure edit operations behind the ViewModel API. Each returns the new settings; operations that can be refused return a
  * [Result] whose failure message is Spanish and ready to show.
  */
+/** Why a preset operation was refused; the UI maps each code to `settings.equalizer.errors.*`. */
+enum class EqualizerError(val key: String) {
+    NameRequired("nameRequired"), Full("full"), Duplicate("duplicate"), Missing("missing");
+}
+
+/** Failure carried by the [Result] of save and rename. [message] is a Spanish fallback; localize with [error]. */
+class EqualizerException(val error: EqualizerError) : IllegalArgumentException(when (error) {
+    EqualizerError.NameRequired -> "Escribe un nombre."
+    EqualizerError.Full -> "Puedes guardar hasta ${Eq.MAX_CUSTOM_PRESETS} preajustes."
+    EqualizerError.Duplicate -> "Ya tienes un preajuste con ese nombre."
+    EqualizerError.Missing -> "Ese preajuste ya no existe."
+}) {
+    /** Value for the `{max}` placeholder of `full`. */
+    val max: Int get() = Eq.MAX_CUSTOM_PRESETS
+}
+
 object EqualizerEdits {
     fun setEnabled(s: AudioEffectsSettings, enabled: Boolean) = s.copy(equalizer = s.equalizer.copy(enabled = enabled))
 
@@ -254,14 +277,12 @@ object EqualizerEdits {
     fun setBand(s: AudioEffectsSettings, index: Int, db: Double): AudioEffectsSettings {
         if (index !in 0 until Eq.BAND_COUNT) return s
         val gain = sanitizeGain(db)
-        if (s.equalizer.bands[index] == gain) return s.copy(equalizer = s.equalizer.copy(enabled = true))
         val bands = s.equalizer.bands.toMutableList().also { it[index] = gain }
         return s.copy(equalizer = s.equalizer.copy(enabled = true, presetId = Eq.MANUAL_PRESET_ID, bands = bands))
     }
 
     fun setPreamp(s: AudioEffectsSettings, db: Double): AudioEffectsSettings {
         val gain = sanitizeGain(db, Eq.MAX_PREAMP_DB)
-        if (s.equalizer.preamp == gain) return s.copy(equalizer = s.equalizer.copy(enabled = true))
         return s.copy(equalizer = s.equalizer.copy(enabled = true, presetId = Eq.MANUAL_PRESET_ID, preamp = gain))
     }
 
@@ -270,28 +291,30 @@ object EqualizerEdits {
 
     fun setNormalize(s: AudioEffectsSettings, on: Boolean) = s.copy(normalize = on)
 
-    private fun validateName(s: AudioEffectsSettings, raw: String, ignoreId: String? = null): Result<String> {
+    private fun validateName(s: AudioEffectsSettings, raw: String, builtInNames: Collection<String>, ignoreId: String? = null): Result<String> {
         val name = sanitizeName(raw)
-        if (name.isEmpty()) return Result.failure(IllegalArgumentException("Escribe un nombre para el preset."))
-        val taken = EQ_PRESETS.any { it.name.equals(name, ignoreCase = true) } ||
+        if (name.isEmpty()) return Result.failure(EqualizerException(EqualizerError.NameRequired))
+        // Built-in names are compared in the UI language (as given) and in the stored Spanish, so neither can be shadowed.
+        val taken = EQ_PRESETS.any { it.name.equals(name, ignoreCase = true) } || builtInNames.any { it.trim().equals(name, ignoreCase = true) } ||
             s.customPresets.any { it.id != ignoreId && it.name.equals(name, ignoreCase = true) }
-        if (taken) return Result.failure(IllegalArgumentException("Ya existe un preset llamado «$name»."))
+        if (taken) return Result.failure(EqualizerException(EqualizerError.Duplicate))
         return Result.success(name)
     }
 
     /** Saves the current bands and preamp as a custom preset and selects it. */
-    fun save(s: AudioEffectsSettings, rawName: String, newId: () -> String = { "custom-" + UUID.randomUUID().toString().take(8) }): Result<AudioEffectsSettings> {
-        if (s.customPresets.size >= Eq.MAX_CUSTOM_PRESETS) return Result.failure(IllegalStateException("Puedes guardar hasta ${Eq.MAX_CUSTOM_PRESETS} presets propios."))
-        val name = validateName(s, rawName).getOrElse { return Result.failure(it) }
+    fun save(s: AudioEffectsSettings, rawName: String, builtInNames: Collection<String> = emptyList(),
+             newId: () -> String = { "custom-" + UUID.randomUUID().toString().take(8) }): Result<AudioEffectsSettings> {
+        if (s.customPresets.size >= Eq.MAX_CUSTOM_PRESETS) return Result.failure(EqualizerException(EqualizerError.Full))
+        val name = validateName(s, rawName, builtInNames).getOrElse { return Result.failure(it) }
         var id = newId()
         while (s.customPresets.any { it.id == id } || isBuiltIn(id) || id == Eq.MANUAL_PRESET_ID) id = newId()
         val preset = CustomPreset(id, name, s.equalizer.bands, s.equalizer.preamp)
         return Result.success(s.copy(customPresets = s.customPresets + preset, equalizer = s.equalizer.copy(enabled = true, presetId = id)))
     }
 
-    fun rename(s: AudioEffectsSettings, id: String, rawName: String): Result<AudioEffectsSettings> {
-        if (s.customPresets.none { it.id == id }) return Result.failure(IllegalArgumentException("El preset ya no existe."))
-        val name = validateName(s, rawName, ignoreId = id).getOrElse { return Result.failure(it) }
+    fun rename(s: AudioEffectsSettings, id: String, rawName: String, builtInNames: Collection<String> = emptyList()): Result<AudioEffectsSettings> {
+        if (s.customPresets.none { it.id == id }) return Result.failure(EqualizerException(EqualizerError.Missing))
+        val name = validateName(s, rawName, builtInNames, ignoreId = id).getOrElse { return Result.failure(it) }
         return Result.success(s.copy(customPresets = s.customPresets.map { if (it.id == id) it.copy(name = name) else it }))
     }
 

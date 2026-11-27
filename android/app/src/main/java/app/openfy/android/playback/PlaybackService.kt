@@ -206,7 +206,7 @@ class PlaybackService : MediaSessionService() {
                 unknown.chunked(500).forEach { chunk ->
                     val found = app.database.library().loudnessOf(chunk).associateBy { it.id }
                     // Songs without a measurement are remembered as unknown so the queue is not queried again.
-                    chunk.forEach { id -> app.effects.setLoudness(id, found[id]?.let { LoudnessInfo(it.loudnessLufs, it.truePeakDb) } ?: LoudnessInfo(null, null)) }
+                    chunk.forEach { id -> found[id]?.let { app.effects.setLoudness(id, LoudnessInfo(it.loudnessLufs, it.truePeakDb)) } ?: app.effects.setLoudnessIfAbsent(id, LoudnessInfo(null, null)) }
                 }
             }
         }

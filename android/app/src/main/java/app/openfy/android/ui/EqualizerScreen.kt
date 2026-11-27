@@ -131,6 +131,8 @@ import app.openfy.android.playback.AudioEffectsSettings
 import app.openfy.android.playback.CustomPreset
 import app.openfy.android.playback.EQ_PRESETS
 import app.openfy.android.playback.Eq
+import app.openfy.android.playback.EqualizerError
+import app.openfy.android.playback.EqualizerException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -459,25 +461,25 @@ internal fun EqualizerScreen(
 
                         // 3. Band editor (dimmed ~50% when EQ off, still interactive)
                         SettingsSectionCard(colors) {
-                            Box(Modifier.graphicsLayer { alpha = editorAlpha }) {
-                                EqualizerBandEditor(
-                                    bands = eq.bands,
-                                    preamp = eq.preamp,
-                                    enabled = eq.enabled,
-                                    animateCurve = animateUi,
-                                    onBandChange = vm::setEqualizerBand
-                                )
-                            }
+                            // Only the curve and fills dim when the equalizer is off; labels keep full contrast.
+                            EqualizerBandEditor(
+                                bands = eq.bands,
+                                preamp = eq.preamp,
+                                enabled = eq.enabled,
+                                dimAlpha = editorAlpha,
+                                animateCurve = animateUi,
+                                onBandChange = vm::setEqualizerBand
+                            )
                         }
 
                         // 4. Preamp slider (dimmed ~50% when EQ off, still interactive)
                         SettingsSectionCard(colors) {
-                            Box(Modifier.graphicsLayer { alpha = editorAlpha }) {
-                                PreampControl(
-                                    preamp = eq.preamp,
-                                    onPreampChange = vm::setEqualizerPreamp
-                                )
-                            }
+                            PreampControl(
+                                preamp = eq.preamp,
+                                enabled = eq.enabled,
+                                dimAlpha = editorAlpha,
+                                onPreampChange = vm::setEqualizerPreamp
+                            )
                         }
 
                         // 5. Actions: Reset, Save as preset (+ Rename & Delete when custom preset is active)
@@ -526,13 +528,15 @@ internal fun EqualizerScreen(
     }
 
     dialogMode?.let { mode ->
+        // Built-in names in the UI language, so a custom preset cannot shadow them (the stored Spanish names are checked too).
+        val builtInNames = EQ_PRESETS.map { strings.t("settings.equalizer.presets." + it.id) }
         PresetNameDialog(
             mode = mode,
             onDismiss = { dialogMode = null },
             onSubmit = { name ->
                 when (mode) {
-                    PresetDialogMode.Save -> vm.saveEqualizerPreset(name).map {}
-                    is PresetDialogMode.Rename -> vm.renameEqualizerPreset(mode.preset.id, name)
+                    PresetDialogMode.Save -> vm.saveEqualizerPreset(name, builtInNames).map {}
+                    is PresetDialogMode.Rename -> vm.renameEqualizerPreset(mode.preset.id, name, builtInNames)
                 }
             },
             onSuccess = {
@@ -943,6 +947,7 @@ private fun EqualizerBandEditor(
     bands: List<Double>,
     preamp: Double,
     enabled: Boolean,
+    dimAlpha: Float,
     animateCurve: Boolean,
     onBandChange: (Int, Double) -> Unit
 ) {
@@ -1192,7 +1197,7 @@ private fun EqualizerBandEditor(
                     }
 
                     // Precision acoustic curve & handles Canvas
-                    Canvas(Modifier.fillMaxSize()) {
+                    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = dimAlpha }) {
                         val currentBands = List(Eq.BAND_COUNT) { animatedBands[it].value.toDouble() }
                         val currentPreamp = animatedPreamp.value.toDouble()
                         curveCache.update(
@@ -1357,6 +1362,7 @@ private fun EqualizerBandEditor(
                             "value" to EqualizerCurveMath.formatGainValue(bandDb)
                         )
                         val resetLabel = strings.t("settings.equalizer.reset")
+                        val bandState = if (enabled) gainLabel else gainLabel + ", " + strings.t("settings.equalizer.off")
 
                         Box(
                             Modifier
@@ -1382,7 +1388,8 @@ private fun EqualizerBandEditor(
                                             MotionHaptics.tick(view, motionUi)
                                             true
                                         }
-                                        Key.Zero, Key.NumPad0, Key.Enter, Key.Spacebar -> {
+                                        // Reset is deliberate: 0 or Delete here, double tap by touch. Enter and Space do nothing.
+                                        Key.Zero, Key.NumPad0, Key.Delete -> {
                                             onBandChange(index, 0.0)
                                             MotionHaptics.confirm(view, motionUi)
                                             true
@@ -1392,7 +1399,7 @@ private fun EqualizerBandEditor(
                                 }
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = bandLabel
-                                    stateDescription = gainLabel
+                                    stateDescription = bandState
                                     progressBarRangeInfo = ProgressBarRangeInfo(
                                         current = bandDb.toFloat(),
                                         range = EqualizerCurveMath.MIN_GAIN_DB.toFloat()..EqualizerCurveMath.MAX_GAIN_DB.toFloat(),
@@ -1538,6 +1545,8 @@ private fun BandFrequencyLabelsRow(
 @Composable
 private fun PreampControl(
     preamp: Double,
+    enabled: Boolean,
+    dimAlpha: Float,
     onPreampChange: (Double) -> Unit
 ) {
     val strings = LocalStrings.current
@@ -1646,10 +1655,11 @@ private fun PreampControl(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                    .graphicsLayer { alpha = dimAlpha }
                     .openfyFocusRing(RoundedCornerShape(12.dp))
                     .semantics {
                         contentDescription = title
-                        stateDescription = formattedValue
+                        stateDescription = if (enabled) formattedValue else formattedValue + ", " + strings.t("settings.equalizer.off")
                         customActions = listOf(
                             CustomAccessibilityAction(resetLabel) {
                                 onPreampChange(0.0)
@@ -1798,7 +1808,10 @@ private fun PresetNameDialog(
                         errorMessage = null
                         onSuccess()
                     }.onFailure { err ->
-                        errorMessage = err.message
+                        errorMessage = (err as? EqualizerException)?.let { e ->
+                            if (e.error == EqualizerError.Full) strings.t("settings.equalizer.errors.full", "max" to e.max)
+                            else strings.t("settings.equalizer.errors." + e.error.key)
+                        } ?: err.message
                     }
                 },
                 modifier = Modifier.heightIn(min = 48.dp)

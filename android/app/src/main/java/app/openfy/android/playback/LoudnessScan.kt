@@ -21,6 +21,9 @@ sealed interface LoudnessScanResult {
     data class Measured(val lufs: Double, val truePeakDb: Double) : LoudnessScanResult
     /** Decoded fine but nothing above the -70 LUFS gate. */
     data object Silent : LoudnessScanResult
+    /** Permanently unmeasurable: no audio track or a PCM layout the meter does not read. Stored as scanned = 2. */
+    data object Unsupported : LoudnessScanResult
+    /** Transient failure (decoder or I/O exception). Nothing is stored, so a later pass tries again. */
     data object Failed : LoudnessScanResult
     /** Stopped on request (playback started or the worker was cancelled); nothing is stored. */
     data object Aborted : LoudnessScanResult
@@ -34,7 +37,7 @@ object LoudnessScanner {
         try {
             extractor.setDataSource(path)
             val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
-                ?: return LoudnessScanResult.Failed
+                ?: return LoudnessScanResult.Unsupported
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
@@ -67,7 +70,7 @@ object LoudnessScanner {
                         channels = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         val rate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         encoding = if (outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
-                        if (encoding != AudioFormat.ENCODING_PCM_16BIT && encoding != AudioFormat.ENCODING_PCM_FLOAT) return LoudnessScanResult.Failed
+                        if (encoding != AudioFormat.ENCODING_PCM_16BIT && encoding != AudioFormat.ENCODING_PCM_FLOAT) return LoudnessScanResult.Unsupported
                         if (meter == null || meter.sampleRate != rate || meter.channels != channels) {
                             // A mid-stream change of layout is not expected; measuring the first layout only is enough.
                             if (meter == null) meter = Bs1770Meter(rate, channels)
@@ -94,7 +97,7 @@ object LoudnessScanner {
                     }
                 }
             }
-            val result = meter ?: return LoudnessScanResult.Failed
+            val result = meter ?: return LoudnessScanResult.Unsupported
             val lufs = result.integratedLufs() ?: return LoudnessScanResult.Silent
             return LoudnessScanResult.Measured(lufs, result.truePeakDb)
         } catch (_: Exception) {
@@ -117,8 +120,12 @@ class LoudnessScanWorker(context: Context, params: WorkerParameters) : Coroutine
         val app = applicationContext as OpenfyApplication
         val dao = app.database.library()
         var waited = 0L
+        val attempts = HashMap<String, Int>()
+        var transientFailure = false
         while (currentCoroutineContext().isActive) {
-            val target = dao.unscanned().firstOrNull() ?: return Result.success()
+            val target = dao.unscanned().firstOrNull { (attempts[it.id] ?: 0) < MAX_ATTEMPTS }
+                ?: return if (transientFailure && runAttemptCount < 5) Result.retry() else Result.success()
+            if (!java.io.File(target.path).exists()) { dao.setLoudness(target.id, null, null, 2); continue }
             if (app.nowPlaying.value.playing) {
                 if (waited >= MAX_WAIT_MS) return Result.retry()
                 delay(POLL_MS); waited += POLL_MS
@@ -135,7 +142,9 @@ class LoudnessScanWorker(context: Context, params: WorkerParameters) : Coroutine
                     dao.setLoudness(target.id, outcome.lufs, outcome.truePeakDb, 1)
                     app.effects.setLoudness(target.id, LoudnessInfo(outcome.lufs, outcome.truePeakDb))
                 }
-                LoudnessScanResult.Silent, LoudnessScanResult.Failed -> dao.setLoudness(target.id, null, null, 2)
+                LoudnessScanResult.Silent, LoudnessScanResult.Unsupported -> dao.setLoudness(target.id, null, null, 2)
+                // Leave the song unscanned (0): a later worker run tries again, up to MAX_ATTEMPTS times per run.
+                LoudnessScanResult.Failed -> { attempts[target.id] = (attempts[target.id] ?: 0) + 1; transientFailure = true }
                 LoudnessScanResult.Aborted -> if (isStopped) return Result.retry()
             }
         }
@@ -143,6 +152,7 @@ class LoudnessScanWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 
     companion object {
+        private const val MAX_ATTEMPTS = 2
         private const val POLL_MS = 15_000L
         private const val MAX_WAIT_MS = 8 * 60_000L
 
