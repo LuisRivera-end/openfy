@@ -1,0 +1,163 @@
+# Tipos de Big Picture · Fase 1 «Escenas» · Plan de orquestación
+
+> **Categoría:** Plan de implementación · General (Big Picture) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Plan de ejecución por fases | **Estado:** Aprobado (B0 en curso) | **Spec relacionada:** [2026-11-27-big-picture-escenas-design.md](../specs/2026-11-27-big-picture-escenas-design.md)
+
+## Contexto
+
+Big Picture tiene hoy un único diseño: portada y letra sincronizada en `cover`/`split`/`stacked`, con fondo ambiental reactivo (Windows `PlayerWindow.BigPicture.cs` + `Graphics/ReactiveSurface.cs`; web `ImmersivePlayer.vue` + `app/lib/ambient-gl.ts`; Android `ui/MobileBigPicture.kt` + `AmbientArtwork.kt`). No existe el concepto de «tipo» o estilo. El dueño quiere varios tipos de Big Picture. El primer entregable es el diseño del monitor del video de referencia (`SaveInta…mp4`, 12 s), que llamaremos **«Escenas»**:
+
+- **Escena generativa a pantalla completa que cambia por sección de la canción.** El video muestra tres:
+  1. **Aurora:** cielo de aurora verde y violeta sobre un mar de curvas topográficas.
+  2. **Relieve:** terreno 3D de puntos y líneas, con viñeta magenta.
+  3. **Contornos:** líneas paralelas en escala de grises que fluyen y se deforman.
+- **Tipografía cinética palabra a palabra,** en una pila vertical: la palabra anterior pequeña y atenuada arriba, la palabra cantada enorme y en negrita pesada, y la siguiente pequeña abajo. Cada palabra recibe una variante de estilo: relleno de color, caja de resaltado, estrella como prefijo o acento de color. Las palabras entran con un movimiento corto.
+
+**Decisiones del dueño (2026-11-27):**
+- F1 = el diseño del monitor (escenas + pila).
+- **Tres plataformas** desde F1: Web/PWA, Windows y Android.
+- Las letras con tiempo solo por verso **interpolan palabras.**
+- El tipo se elige con un **ajuste «Estilo de Big Picture» en Personalización** (por dispositivo), más un botón para alternar dentro del reproductor.
+
+**Fases futuras** (fuera de F1, que solo deja la infraestructura de tipos lista para ellas): «Palabra», la variante del portátil (fondo desenfocado de portada con una sola palabra en 3D), y otros tipos.
+
+## Arquitectura
+
+### Contrato compartido nuevo
+
+Una sola regla en tres gemelos, fijada por `tests/fixtures/kinetic-lyrics-contract.json`, que cargan Vitest, xUnit y JUnit de Android:
+
+- **Gemelos:**
+  - `shared/utils/kinetic.ts`
+  - `desktop/Openfy.Core/Kinetic.cs`
+  - `android/.../lyrics/Kinetic.kt` (junto a `Lyricsfile.kt`, que ya replica `activeLyricsWord`)
+- **`bigPictureStyle`:** `'classic' | 'scenes'`. Si el valor es desconocido, se usa `classic` (compatibilidad con estados antiguos).
+- **`interpolateWords(line, nextLineTime)`:** si el verso no trae `words`, reparte la duración del verso (`end` o el siguiente verso, con tope) entre sus tokens según el peso por caracteres, con un mínimo de 120 ms por palabra. Si trae `words` reales, los respeta. Se reutilizan `checkWordTiming` y `activeLyricsWord` de `shared/utils/lyrics.ts`.
+- **`kineticStack(lines, t)`:** devuelve `{ prev, current, next, progress, lineIndex, wordIndex }`. La pila cruza el límite entre versos. Si el hueco hasta el siguiente verso supera 3,5 s, la pila queda vacía.
+- **`wordStyle(trackId, lineIndex, wordIndex)`:** asigna la variante de forma determinista con un hash estable (FNV-1a, sin `Math.random`). Las variantes son `plain`, `box`, `star` y `accent`. `box` no se repite en dos palabras seguidas.
+- **`sceneAt(lines, t, trackId)`:** devuelve `{ scene, section }`.
+  - Una sección empieza al inicio del tema, tras un hueco de 3,5 s o más entre versos, o cada 8 versos.
+  - La escena es `aurora`, `relief` o `contours`, rotando a partir de un desplazamiento derivado del `trackId`.
+  - Sin letra sincronizada se usa la escena 0 fija.
+- **Tiempos de transición:** entrada de palabra en 180 ms, fundido de escena en 1200 ms. Viven en `BIG_PICTURE_SCENES` / `Immersive.Scenes`, junto a `BIG_PICTURE`.
+
+### Render por plataforma
+
+- **Shaders:**
+  - Las tres escenas son shaders de pantalla completa, sin geometría 3D real: un ray-march y un height-field en un único pase.
+  - Hay tres gemelos: GLSL web en `app/lib/scenes-gl.ts`, HLSL Windows en `Graphics/SceneSurface.cs`, que reutiliza el device y la swap chain de `ReactiveSurface`, y AGSL Android.
+  - Uniforms comunes: tiempo, `bass`/`mid`/`high`, tinte derivado de la portada (con la gradación de `shared/utils/ambient.ts` ↔ `Ambient.cs`), `sceneFrom`/`sceneTo`/`mix`.
+- **Reactividad al audio:**
+  - Web: `app/lib/audio-reactivity.ts`.
+  - Windows: `Audio/AudioAnalyzer.cs`.
+  - Android no tiene analizador y `Visualizer` exige el permiso RECORD_AUDIO, así que **el pulso se deriva de los inicios de palabra** del contrato. No se pide ningún permiso.
+- **Android API 29–32:** sin AGSL. Usa el degradado de respaldo que ya existe en `AmbientArtwork.kt`, con la pila tipográfica completa encima.
+- **Tipografía:**
+  - Una fuente OFL pesada y redondeada, empaquetada. Se elige en la Puerta 1; si encaja, se reutiliza la de Lila Clay.
+  - Web: DOM y CSS sobre el canvas.
+  - Windows: Composition con `CanvasComposition`, con el mismo patrón sin fugas de `LyricGlow`.
+  - Android: Compose `Text`.
+- **Sin letra sincronizada:** la escena va de fondo y encima se coloca el diseño portada actual (`bigPictureLyrics`), con el dock intacto.
+- **Movimiento reducido o efectos desactivados:** la escena queda en un fotograma fijo y las palabras cambian con un fundido simple.
+- **Lo que no cambia:** dock, reposo, «A continuación» y expansión siguen igual en ambos tipos. En «Escenas», la región de la tarjeta se compone sobre el shader de escena.
+
+### Ajuste
+
+| Plataforma | Dónde se guarda | Dónde se elige |
+|---|---|---|
+| Web | `app/stores/appearance.ts`: `bigPictureStyle`, localStorage `openfy-big-picture-style` | Personalización |
+| Windows | Sesión de apariencia nativa, compatible con archivos de sesión antiguos | Personalización |
+| Android | DataStore existente de apariencia | Personalización |
+
+En las tres plataformas, el botón de alternar va en la barra superior de Big Picture.
+
+## Fases y reparto (skill `orquestacion-agentes`)
+
+El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef185`). Se fusiona `dev` antes de B2, B3 y B4. Los prompts y logs van en `output/colorful-qa/big-picture-scenes/prompts/`. Un escritor por archivo y fase. Los commits los hace solo el Orquestador.
+
+| Fase | Trabajo | Agente |
+|---|---|---|
+| **B0 · Spec y contrato** | Escribir `docs/superpowers/specs/2026-11-27-big-picture-escenas-design.md` (diseño anterior y fotogramas de referencia) y la fixture `kinetic-lyrics-contract.json` con casos: palabras reales, interpolación, hueco, cruce de verso, secciones y estilos | Orquestador (Opus); Haiku extrae datos (fuentes OFL disponibles, DataStore Android, sesión de apariencia nativa) |
+| **B1 · Mockups (Puerta 1)** | Prototipo HTML+WebGL autónomo con las 3 escenas y la pila a 1920×1080, 1280×800 y teléfono horizontal; 3 candidatas de fuente | Gemini 4 Neon xhigh |
+| | Fotogramas de concepto y comparativa con el video, crítica visual | GPT terra (high) |
+| | Validación de contraste AA de la pila sobre cada escena | Haiku |
+| **Puerta 1** | El dueño elige fuente, paletas de escena y variantes de estilo (`AskUserQuestion`, con recomendación primero) | Dueño |
+| **B2 · Contrato + Web** | `kinetic.ts` con Vitest, ajuste en store y Personalización, `scenes-gl.ts`, componente `BigPictureScenes.vue` montado en `ImmersivePlayer.vue` según el estilo, spec e2e `big-picture-scenes.spec.ts` (chromium + mobile-webkit) | Orquestador: contrato e integración. Gemini Neon: GLSL y CSS de la pila. Haiku: ajuste, store y textos |
+| **B3 · Windows** | `Kinetic.cs` con xUnit sobre la fixture, `SceneSurface.cs` (gemelo HLSL), capa tipográfica, ajuste, ampliación de `--big-picture-check` con `--big-picture-style scenes` | Orquestador (Opus); de respaldo, GPT sol si se complica |
+| **B4 · Android** | `Kinetic.kt` con JUnit sobre la fixture, escena AGSL con respaldo en API 29–32, pila Compose en `MobileBigPicture.kt`, ajuste | Gemini Neon xhigh (Compose/AGSL); GPT sol si se complica |
+| **B5 · QA y revisión** | Capturas reales en las 3 plataformas, QA visual | GPT terra |
+| | Revisor en frío con `code-review` y `design:accessibility-review`, en paralelo | Opus |
+| | Una sola ronda de correcciones al agente original | Agente original |
+| **Puerta 2** | Artifact con capturas reales de web, Windows y Android | Dueño |
+| **B6 · Cierre** | Documentación: sección «Tipos» en `docs/general/big-picture.md`, `windows-native.md`, `native-design-parity.md`. Subida de versión (propuesta 0.8.0, se confirma en la Puerta 2) con entrada en `shared/release-notes.json`. Commits por plataforma | Orquestador; Haiku para la documentación |
+
+**Reglas que se aplican en todas las fases:**
+- Después de cada entrega de Gemini se busca mojibake: `grep -rn "Ã\|Â\|â€"`.
+- Cada prompt externo incluye el Paso 0 de skills, el alcance de escritura exacto, rutas absolutas y el Node privado de `.openfy-runtime.json`.
+- Respaldo según la skill: dos fallos seguidos pasan la tarea a Sonnet, luego a terra y luego a Neon, y se anota en las notas de ejecución del plan.
+
+## Archivos críticos
+
+- **Nuevos:**
+  - `shared/utils/kinetic.ts`
+  - `desktop/Openfy.Core/Kinetic.cs`
+  - `android/.../lyrics/Kinetic.kt`
+  - `tests/fixtures/kinetic-lyrics-contract.json`
+  - `app/lib/scenes-gl.ts`
+  - `app/components/BigPictureScenes.vue`
+  - `desktop/Openfy.Windows/Graphics/SceneSurface.cs`
+  - `tests/e2e/big-picture-scenes.spec.ts`
+- **Se modifican:**
+  - `shared/utils/immersive.ts` y `Immersive.cs` (constantes)
+  - `app/components/ImmersivePlayer.vue`
+  - `app/stores/appearance.ts`
+  - la página de Personalización
+  - `PlayerWindow.BigPicture.cs`
+  - `ReactiveSurface.cs` (compartir device y swap chain)
+  - `App.xaml.cs` (flag de check)
+  - `MobileBigPicture.kt`
+  - `AmbientArtwork.kt`
+- **Se reutiliza:**
+  - `activeLyricsWord` / `checkWordTiming` (`shared/utils/lyrics.ts`)
+  - `RenderPolicy.ActiveLyricsWord`
+  - `audioBands()`
+  - `AudioAnalyzer.At()`
+  - gradación de `ambient.ts`
+  - patrón `CanvasComposition` de `LyricGlow`
+  - `bigPictureLyrics` para el caso sin letra
+
+## Verificación
+
+- **Contrato:**
+  - `npx vitest run tests/unit/kinetic.test.ts`
+  - `dotnet test desktop/Openfy.Tests --filter "FullyQualifiedName~Kinetic"`
+  - JUnit de Android sobre la misma fixture.
+- **Web:** `npm run typecheck`, `npm test`, `npm run build` y luego `npx playwright test tests/e2e/big-picture-scenes.spec.ts big-picture.spec.ts immersive.spec.ts`. Se usa el Node privado.
+- **Lo que debe cubrir el e2e:**
+  - el ajuste persiste
+  - pila prev/actual/siguiente con palabras reales e interpoladas
+  - cambio de escena por sección
+  - sin letra: portada sobre escena
+  - movimiento reducido
+  - el clásico no cambia
+- **Windows aislado:**
+  ```powershell
+  Openfy.exe --workspace <worktree> --state-dir <tmp> --data-dir <tmp> --port <libre> --visual-players <dir> --visual-fixtures <dir> --big-picture-check --big-picture-style scenes
+  ```
+  Además, el benchmark `--benchmark-mode animated` de 20 s, con memoria estable.
+- **Android:** emulador según `docs/platforms/android/android-emulators.md`, en `Pixel_7_Pro` (AGSL) y `Openfy_API29` (respaldo). Al terminar, el emulador queda en Clásico.
+- **Rendimiento:** 60 fps sostenidos con la escena activa en iGPU (web y Windows) y en Pixel 7.
+- **Visual:** capturas a 1920×1080, 1280×800 y teléfono horizontal, comparadas con los fotogramas del video en la Puerta 2.
+- **Biblioteca personal:** nunca se toca; siempre `OPENFY_DATA_DIR` temporal y puertos propios.
+
+## Notas de ejecución
+
+- **B0 (2026-11-27):**
+  - Contrato en `shared/utils/kinetic.ts`, `tests/fixtures/kinetic-lyrics-contract.json` (generado por `scripts/create-kinetic-contract.mts`) y `tests/unit/kinetic.test.ts` (7 pruebas aprobadas).
+  - Desviaciones respecto al plan:
+    - Las constantes viven en `BIG_PICTURE_SCENES` dentro de `kinetic.ts`, no en `immersive.ts`, para que el contrato quede en un solo módulo.
+    - Sin letra, la escena es la del desplazamiento del tema, no la escena 0 fija.
+    - `wordStyle` se calcula dentro de `kineticWords`, porque la regla de no repetir `box` depende de la palabra anterior.
+  - Haiku confirmó tres hechos:
+    - El repositorio no empaqueta ninguna fuente pesada (solo Inter en Android), así que la fuente se decide en la Puerta 1.
+    - El ajuste va en `DesktopSettings` (`Contracts.cs:67`) y en `ThemePicker.cs:16` en Windows, en el DataStore `openfy` y `SettingsScreen.kt` en Android, y en `appearance.ts` en web.
+    - Android ya carga fixtures desde `tests/fixtures` (`build.gradle.kts:50`, `ContractTests.kt:41`).
