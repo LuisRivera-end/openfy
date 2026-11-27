@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { bandCoefficients, EQ_BANDS, EQ_MAX_GAIN_DB, magnitudeDb } from '../../shared/utils/equalizer'
 
-const props = defineProps<{ bands: readonly number[]; preamp: number; enabled: boolean; preampDragging: boolean }>()
+const props = defineProps<{
+  bands: readonly number[]
+  preamp: number
+  enabled: boolean
+  preampDragging: boolean
+  offDescriptionId?: string
+}>()
 const emit = defineEmits<{ band: [index: number, db: number] }>()
 const { t, locale } = useI18n()
 const appearance = useAppearanceStore()
-const phone = useMediaQuery('(width < 480px)')
+const useTouchEditor = useMediaQuery('(width < 480px), (pointer: coarse)')
 const plotWidth = 1000
 const plotHeight = 224
 const plotInset = 22
@@ -53,7 +59,7 @@ const shownResponse = shallowRef(response.value)
 const draggingBand = ref<number>()
 const focusedBand = ref<number>()
 const shownBand = computed(() => draggingBand.value ?? focusedBand.value)
-const animate = computed(() => appearance.effectiveMotionUi && appearance.effects
+const animate = computed(() => appearance.effectiveMotionUi
   && draggingBand.value === undefined && !props.preampDragging)
 let frame = 0
 
@@ -101,7 +107,7 @@ function startBand(event: PointerEvent, index: number) {
   if (!event.isPrimary || event.button !== 0 || pointer) return
   pointer = { id: event.pointerId, index, x: event.clientX, y: event.clientY, db: props.bands[index]!, moved: false }
   draggingBand.value = index
-  if (phone.value) {
+  if (useTouchEditor.value) {
     const handle = event.currentTarget as HTMLElement
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(event.pointerId)
@@ -112,7 +118,7 @@ function moveBand(event: PointerEvent) {
   if (!pointer || pointer.id !== event.pointerId) return
   const dy = pointer.y - event.clientY
   if (Math.hypot(event.clientX - pointer.x, dy) > 5) pointer.moved = true
-  if (!phone.value || !pointer.moved) return
+  if (!useTouchEditor.value || !pointer.moved) return
   const db = dy === 0 ? pointer.db : clampGain(Math.round((pointer.db + dy * 2 * EQ_MAX_GAIN_DB / gainSpan) / gainStep) * gainStep)
   if (db !== props.bands[pointer.index]) emit('band', pointer.index, db)
 }
@@ -161,7 +167,7 @@ onBeforeUnmount(() => {
         {{ gainText(bands[shownBand]!) }}
       </span>
     </div>
-    <div class="equalizer-chart-scroll">
+    <div class="equalizer-chart-surface">
       <div class="equalizer-chart" :style="{ '--equalizer-plot-height': `${plotHeight}px`, '--equalizer-plot-inset': `${plotInset}px` }">
         <div class="equalizer-plot">
           <svg class="equalizer-plot-svg" :viewBox="`0 0 ${plotWidth} ${plotHeight}`" preserveAspectRatio="none" aria-hidden="true">
@@ -176,20 +182,22 @@ onBeforeUnmount(() => {
           </svg>
           <template v-for="(frequency, index) in EQ_BANDS" :key="frequency">
             <div
-              v-if="phone" class="equalizer-handle" role="slider" tabindex="0" aria-orientation="vertical"
-              :style="{ left: `${100 * bandX(index) / plotWidth}%`, top: `${gainY(bands[index]!)}px` }"
-              :aria-label="bandNames[index]" :aria-valuemin="-EQ_MAX_GAIN_DB" :aria-valuemax="EQ_MAX_GAIN_DB"
+              v-if="useTouchEditor" class="equalizer-band-lane equalizer-handle" role="slider" tabindex="0" aria-orientation="vertical"
+              :style="{ left: `${100 * index / EQ_BANDS.length}%` }"
+              :aria-label="bandNames[index]" :aria-describedby="offDescriptionId" :aria-valuemin="-EQ_MAX_GAIN_DB" :aria-valuemax="EQ_MAX_GAIN_DB"
               :aria-valuenow="bands[index]" :aria-valuetext="gainText(bands[index]!)"
               @keydown="bandKey($event, index)" @pointerdown="startBand($event, index)" @pointermove="moveBand"
               @lostpointercapture="endBand" @dblclick="emit('band', index, 0)"
               @focus="focusedBand = index" @blur="focusedBand = undefined"
             >
-              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" /></svg>
+              <svg width="18" height="18" viewBox="0 0 18 18" :style="{ top: `${gainY(bands[index]!)}px` }" aria-hidden="true">
+                <circle cx="9" cy="9" r="7" />
+              </svg>
             </div>
-            <div v-else class="equalizer-band-lane" :style="{ left: `${100 * bandX(index) / plotWidth}%` }">
+            <div v-else class="equalizer-band-lane" :style="{ left: `${100 * index / EQ_BANDS.length}%` }">
               <input
                 class="equalizer-band-range" type="range" aria-orientation="vertical"
-                :aria-label="bandNames[index]" :min="-EQ_MAX_GAIN_DB" :max="EQ_MAX_GAIN_DB" :step="gainStep"
+                :aria-label="bandNames[index]" :aria-describedby="offDescriptionId" :min="-EQ_MAX_GAIN_DB" :max="EQ_MAX_GAIN_DB" :step="gainStep"
                 :value="bands[index]" :aria-valuetext="gainText(bands[index]!)"
                 @input="inputBand($event, index)" @keydown="bandKey($event, index)" @pointerdown="startBand($event, index)"
                 @pointermove="moveBand" @dblclick="emit('band', index, 0)"
@@ -232,7 +240,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.equalizer-chart-scroll {
+.equalizer-chart-surface {
   background: var(--surface-alt);
   border-radius: var(--clay-radius, 12px);
   box-shadow: inset 0 0 0 1px var(--line);
@@ -271,7 +279,6 @@ onBeforeUnmount(() => {
   position: absolute;
   inset-block: 0;
   width: 10%;
-  translate: -50% 0;
 }
 .equalizer-band-rail, .equalizer-band-thumb {
   position: absolute;
@@ -324,17 +331,15 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 .equalizer-handle {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  translate: -50% -50%;
   touch-action: none;
   user-select: none;
   cursor: ns-resize;
 }
 .equalizer-handle svg {
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  translate: 0 -50%;
   fill: var(--plot-accent);
   stroke: var(--surface-alt);
   stroke-width: 2;
@@ -357,16 +362,7 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-@media (width < 480px) {
-  .equalizer-chart-scroll {
-    overflow-x: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--text-muted) transparent;
-  }
-  .equalizer-chart {
-    /* Ten separate hit areas, including when all gains are at 0 dB. */
-    min-width: 450px;
-  }
+@media (width < 480px), (pointer: coarse) {
   .equalizer-frequencies {
     min-height: 44px;
   }

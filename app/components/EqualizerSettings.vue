@@ -10,13 +10,17 @@ const preampDragging = ref(false)
 const { t, locale } = useI18n()
 const eq = (key: string, params?: Record<string, string | number>) => t(`settings.equalizer.${key}`, params)
 const equalizer = computed(() => effects.settings.equalizer)
+const offDescriptionId = computed(() => effects.enabled ? undefined : 'equalizer-off-desc')
 const builtInPresets = computed(() => effects.presets.filter(preset => preset.builtIn))
 const customPresets = computed(() => effects.settings.customPresets)
 const activeCustom = computed(() => !effects.activePreset.builtIn && effects.activePreset.id !== MANUAL_PRESET_ID ? effects.activePreset : undefined)
 const numberFormat = computed(() => new Intl.NumberFormat(locale.value, { signDisplay: 'exceptZero', maximumFractionDigits: 1 }))
 const preampGain = computed(() => eq('gain', { value: numberFormat.value.format(equalizer.value.preamp) }))
-const collator = computed(() => new Intl.Collator(locale.value, { sensitivity: 'accent' }))
 const presetSelect = ref<HTMLSelectElement>()
+
+function comparableName(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale.value)
+}
 
 function presetName(preset: PresetView) {
   const key = `settings.equalizer.presets.${preset.id}`
@@ -54,6 +58,10 @@ const targetPreset = shallowRef<PresetView>()
 const name = ref('')
 const error = ref<ErrorKey>()
 const status = ref<'saved' | 'missing'>()
+// Clear the old confirmation before a save publishes its confirmation for the new preset.
+watch(() => effects.activePreset.id, () => {
+  if (status.value === 'saved') status.value = undefined
+}, { flush: 'sync' })
 const dialogTitle = computed(() => {
   if (dialogMode.value === 'delete') return eq('deleteTitle', { name: targetPreset.value?.name ?? '' })
   return eq(dialogMode.value === 'save' ? 'saveTitle' : 'renameTitle')
@@ -78,8 +86,9 @@ function submitName() {
     error.value = 'nameRequired'
     return
   }
-  if (effects.presets.some(preset => preset.id !== targetPreset.value?.id &&
-    collator.value.compare(clean, preset.builtIn ? presetName(preset) : preset.name) === 0)) {
+  const comparison = comparableName(clean)
+  if (comparison === comparableName(eq('manual')) || effects.presets.some(preset =>
+    preset.id !== targetPreset.value?.id && comparison === comparableName(preset.builtIn ? presetName(preset) : preset.name))) {
     error.value = 'duplicate'
     return
   }
@@ -144,8 +153,10 @@ onMounted(() => {
       </select>
     </div>
 
+    <span v-if="offDescriptionId" :id="offDescriptionId" class="sr-only">{{ eq('off') }}</span>
     <EqualizerCurve
       :bands="equalizer.bands" :preamp="equalizer.preamp" :enabled="effects.enabled" :preamp-dragging="preampDragging"
+      :off-description-id="offDescriptionId"
       @band="effects.setBand"
     />
 
@@ -156,7 +167,8 @@ onMounted(() => {
       </div>
       <div class="preamp-control">
         <input id="equalizer-preamp" class="preamp-range" type="range" :min="-EQ_MAX_PREAMP_DB" :max="EQ_MAX_PREAMP_DB"
-          step="0.5" :value="equalizer.preamp" :aria-valuetext="preampGain" aria-describedby="equalizer-preamp-desc"
+          step="0.5" :value="equalizer.preamp" :aria-valuetext="preampGain"
+          :aria-describedby="offDescriptionId ? `equalizer-preamp-desc ${offDescriptionId}` : 'equalizer-preamp-desc'"
           @input="effects.setPreamp(($event.target as HTMLInputElement).valueAsNumber)"
           @keydown="preampKey" @pointerdown="preampDragging = true" @pointerup="preampDragging = false" @pointercancel="preampDragging = false"
           @lostpointercapture="preampDragging = false" @change="preampDragging = false" @blur="preampDragging = false">
