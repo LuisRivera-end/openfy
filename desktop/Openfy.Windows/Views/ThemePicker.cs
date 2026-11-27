@@ -76,12 +76,13 @@ public sealed partial class MainWindow
         if (Ui.IsClay) ClayVisuals.StyleFocus(mode);
         void Layout(double width)
         {
-            int columns = width < 560 ? 2 : 4;
+            int columns = Ui.IsMinimal ? MinimalPickerColumns(width, cards.ColumnSpacing) : width < 560 ? 2 : 4;
             cards.ColumnDefinitions.Clear(); cards.RowDefinitions.Clear();
             for (int c = 0; c < columns; c++) cards.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             for (int r = 0; r < (items.Length + columns - 1) / columns; r++) cards.RowDefinitions.Add(new() { Height = GridLength.Auto });
             for (int i = 0; i < items.Length; i++) { Grid.SetColumn(items[i], i % columns); Grid.SetRow(items[i], i / columns); }
-            if (Ui.IsClay) mode.MaxColumns = width < 460 ? 1 : 3;
+            if (Ui.IsMinimal) mode.MaxColumns = width < 460 || transparencySettings.TextScaleFactor > 1.3 ? 1 : 3;
+            else if (Ui.IsClay) mode.MaxColumns = width < 460 ? 1 : 3;
         }
         Layout(900);
         SizeChangedEventHandler resized = (_, args) => Layout(args.NewSize.Width);
@@ -181,7 +182,8 @@ public sealed partial class MainWindow
                     BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12))),
                     BorderThickness = new(2),
                 };
-                if (Ui.IsClay) ClayVisuals.StyleFocus(card);
+                if (Ui.IsMinimal) MinimalPickerCard(card, selected, check);
+                else if (Ui.IsClay) ClayVisuals.StyleFocus(card);
                 string aria = selected
                     ? I18n.T("settings.personalization.logo.cardSelectedAria", ("name", item.Title))
                     : I18n.T("settings.personalization.logo.cardAria", ("name", item.Title));
@@ -595,10 +597,24 @@ public sealed partial class MainWindow
         Border? check = card.Content is StackPanel { Children: [_, StackPanel { Children: [Grid heading, ..] }] }
             ? heading.Children.OfType<Border>().FirstOrDefault()
             : Ui.Find<StackPanel>(card)?.Children.OfType<StackPanel>().FirstOrDefault()?.Children.OfType<Grid>().FirstOrDefault()?.Children.OfType<Border>().FirstOrDefault(b => Equals(b.Tag, "theme-check"));
+        if (Ui.IsMinimal) MinimalPickerCard(card, selected, check);
         if (check != null) check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetItemStatus(card, selected ? "Seleccionado" : "");
         // Narrator does not reliably read ItemStatus on a button, so the name carries the state too.
         if (card.Tag is string id) AutomationProperties.SetName(card, $"Tema {Themes.Name(id)}, {Themes.Philosophy(id)}{(selected ? ", seleccionado" : "")}");
+    }
+
+    private static int MinimalPickerColumns(double width, double gap)
+        => transparencySettings.TextScaleFactor > 1.3 || width < 320 + gap ? 1 : width < 640 + 3 * gap ? 2 : 4;
+
+    private static void MinimalPickerCard(Button card, bool selected, Border? check)
+    {
+        MinimalVisuals.Chip(card, selected);
+        card.CornerRadius = new(MinimalVisuals.PanelRadius);
+        if (check == null) return;
+        check.CornerRadius = new(MinimalVisuals.ControlRadius);
+        check.Background = Ui.Brush(Ui.P.Text);
+        if (check.Child is FrameworkElement icon) Ui.Tint(icon, Ui.Brush(Ui.P.OnText));
     }
 
     private static FrameworkElement ComingSoonCard()

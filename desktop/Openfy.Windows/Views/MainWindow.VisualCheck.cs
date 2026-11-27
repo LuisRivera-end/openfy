@@ -255,13 +255,14 @@ public sealed partial class MainWindow
             {
             AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("home"); await Capture("01-home-empty");
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: false);
-            Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == 32,
+            if (Ui.IsMinimal) VerifyOpaqueAppearance();
+            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == 32,
                 "El reproductor sin canción no es una cápsula compacta.");
             bool systemTransparency = transparencySettings.AdvancedEffectsEnabled;
             string originalTransparency = model.Settings.Transparency;
             SetTransparency("default", systemTransparency);
             steps["transparency-default"] = new { advancedEffectsEnabled = systemTransparency, glass = systemTransparency };
-            Require(pagePanel?.Padding.Bottom == PlayerInset, "Falta el espacio inferior de la página.");
+            Require(pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : PlayerInset), "Falta el espacio inferior de la página.");
             int fixture = Array.IndexOf(arguments, "--visual-fixtures");
             if (fixture >= 0 && fixture + 1 < arguments.Length)
             {
@@ -282,6 +283,7 @@ public sealed partial class MainWindow
                 for (int wait = 0; wait < 20 && model.CatalogArtwork != null && albumDominant == null; wait++) await Task.Delay(100);
                 await Capture("07-album");
                 VerifyClayAppearance(tinted: true, checkSidePanel: false, checkSettings: false);
+                VerifyMinimalAppearance(checkSettings: false);
                 Require(albumCover?.ActualWidth == 224 && root.Background == frameBackground &&
                     frameBackground.Color == ArtistThemes.Color(albumTintTarget.Background) &&
                     frameMuted.Color == ArtistThemes.Color(albumTintTarget.Muted), "Falta la portada o el tinte del álbum.");
@@ -300,6 +302,19 @@ public sealed partial class MainWindow
                 await model.SeekAsync(Math.Min(25, model.Duration * .35));
                 await Capture("09-player");
                 var seek = Elements(playerPill).OfType<Slider>().Single(slider => slider.Name == "PillSeek");
+                if (Ui.IsMinimal)
+                {
+                    var rail = Elements(seek).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Single(line => line.Name == "HorizontalTrackRect");
+                    var progress = Elements(seek).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Single(line => line.Name == "HorizontalDecreaseRect");
+                    Require(rail.Height == 2 && rail.VerticalAlignment == VerticalAlignment.Top &&
+                        Math.Abs(progress.ActualWidth / rail.ActualWidth - seek.Value / seek.Maximum) < .02,
+                        "El raíl anclado no coincide con el progreso.");
+                    Require(seek.Focus(FocusState.Keyboard), "No se pudo enfocar el raíl anclado.");
+                    await CaptureComposedWindow("09-player-scrub");
+                    search.Focus(FocusState.Programmatic);
+                }
+                else
+                {
                 var elapsed = Elements(playerPill).OfType<TextBlock>().Single(text => text.Name == "PillElapsed");
                 var remaining = Elements(playerPill).OfType<TextBlock>().Single(text => text.Name == "PillRemaining");
                 var timing = (FrameworkElement)elapsed.Parent;
@@ -317,8 +332,13 @@ public sealed partial class MainWindow
                 search.Focus(FocusState.Programmatic);
                 await Task.Delay(200);
                 Require(timing.Opacity == 0 && track.Height * thickness.ScaleY == 3, "La pista no volvió al reposo al perder el foco.");
+                }
+                var beforeQueueWidth = pageScroll.ActualWidth;
                 queueVisible = true; BuildSide(); await Capture("10-queue");
-                Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == PlayerHeight &&
+                if (Ui.IsMinimal)
+                    Require(Math.Abs(beforeQueueWidth - pageScroll.ActualWidth - sidePanel.ActualWidth) < 2,
+                        "El panel de cola no redujo el ancho del contenido.");
+                else Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == PlayerHeight &&
                     playerPill.CornerRadius.TopLeft == 36 && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == PlayerInset &&
                     Grid.GetColumn(playerPill) == 1, "El reproductor o la cola invaden el espacio de la otra columna.");
                 if (Ui.Find<ListView>(side) is { Items.Count: > 1 } queueRows)
@@ -341,7 +361,8 @@ public sealed partial class MainWindow
                 for (int wait = 0; wait < 30 && glassAlbum.Artwork != null && albumTintInput == null; wait++) await Task.Delay(100);
                 await Capture("10-queue-tinted");
                 VerifyClayAppearance(tinted: true, checkSidePanel: true, checkSettings: false);
-                Require(sidePanel.CornerRadius.TopLeft == 20 && playbackFallback.Color == playerGlass.TintColor &&
+                VerifyMinimalAppearance(checkSettings: false);
+                if (!Ui.IsMinimal) Require(sidePanel.CornerRadius.TopLeft == 20 && playbackFallback.Color == playerGlass.TintColor &&
                     sidePanelGlass.TintColor == playerGlass.TintColor && sidePanelGlass.FallbackColor == sidePanelGlass.TintColor &&
                     (glassAlbum.Artwork == null || albumTintInput != null), "El cristal de la cola perdió el tinte del álbum.");
 
@@ -370,6 +391,7 @@ public sealed partial class MainWindow
             UpdatePlaybackTransparency();
             model.EmptySearch(); await Capture("12-search"); model.ShowLocal("settings"); await Capture("13-settings");
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: true);
+            VerifyMinimalAppearance(checkSettings: true);
             var logoHeading = Elements(catalog).OfType<TextBlock>()
                 .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"));
             if (logoHeading != null)
@@ -507,6 +529,7 @@ public sealed partial class MainWindow
                 Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
                 Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
                 VerifyClayAppearance(tinted: AlbumSurfacePage || ArtistSurfacePage, checkSidePanel: true, checkSettings: false);
+                VerifyMinimalAppearance(checkSettings: false);
                 model.Settings.Transparency = "off";
                 UpdatePlaybackTransparency();
                 root.UpdateLayout();
@@ -539,6 +562,7 @@ public sealed partial class MainWindow
             Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
             Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
             VerifyClayAppearance(tinted: AlbumSurfacePage || ArtistSurfacePage, checkSidePanel: true, checkSettings: false);
+            VerifyMinimalAppearance(checkSettings: false);
         }
         finally
         {
@@ -546,6 +570,62 @@ public sealed partial class MainWindow
             model.Settings.Transparency = originalTransparency;
             BuildSide(); UpdatePlaybackTransparency();
         }
+    }
+
+    private void VerifyMinimalAppearance(bool checkSettings)
+    {
+        if (!Ui.IsMinimal) return;
+        static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+        static IEnumerable<FrameworkElement> Walk(DependencyObject node)
+        {
+            if (node is FrameworkElement element) yield return element;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                foreach (var child in Walk(VisualTreeHelper.GetChild(node, i))) yield return child;
+        }
+        static double Contrast(global::Windows.UI.Color border, global::Windows.UI.Color background)
+        {
+            double alpha = border.A / 255d;
+            static double Linear(double channel) => channel <= .04045 ? channel / 12.92 : Math.Pow((channel + .055) / 1.055, 2.4);
+            static double Lum(double red, double green, double blue) => .2126 * Linear(red / 255) + .7152 * Linear(green / 255) + .0722 * Linear(blue / 255);
+            double stroke = Lum(alpha * border.R + (1 - alpha) * background.R, alpha * border.G + (1 - alpha) * background.G, alpha * border.B + (1 - alpha) * background.B);
+            double surface = Lum(background.R, background.G, background.B);
+            return (Math.Max(stroke, surface) + .05) / (Math.Min(stroke, surface) + .05);
+        }
+
+        Require(SystemBackdrop == null && !ClayVisuals.HasAnyDropShadowInSubtree(root),
+            "Lila Minimal usa un fondo de ventana o DropShadow.");
+        foreach (var element in Walk(root))
+        {
+            Brush? brush = element switch { Control control => control.Background, Border border => border.Background, Panel panel => panel.Background, _ => null };
+            Require(brush is not GlassBrush and not AcrylicBrush && element.Shadow == null,
+                $"La superficie {element.Name}/{element.GetType().Name} usa cristal o ThemeShadow en Lila Minimal.");
+        }
+        Require(playerPill.CornerRadius == new CornerRadius(0) && playerPill.Margin == new Thickness(0)
+            && Grid.GetRow(playerPill) == 1 && Math.Abs(playerPill.ActualWidth - root.ActualWidth) < 1,
+            "La barra del reproductor Minimal no ocupa todo el ancho inferior.");
+        Require(playerPill.BorderThickness.Top == MinimalVisuals.Pixel(playerPill)
+            && sidebarShell?.BorderThickness.Right == MinimalVisuals.Pixel(root), "El marco Minimal perdió la línea de un píxel físico.");
+        if (sidePanel.Visibility == Visibility.Visible)
+            Require(Grid.GetColumn(sidePanel) == 2 && Grid.GetColumnSpan(sidePanel) == 1 && sidePanel.Margin == new Thickness(0)
+                && sidePanel.BorderThickness.Left == MinimalVisuals.Pixel(sidePanel),
+                "La cola o letra Minimal debe ocupar su propia columna.");
+        if (AlbumSurfacePage || ArtistSurfacePage)
+        {
+            Require(playerPill.Background is SolidColorBrush bar && bar.Color == frameSurface.Color
+                && sidebarShell?.Background == frameBackground
+                && frameText.Color == ArtistThemes.Color(MinimalVisuals.TintedText)
+                && frameEdge.Color == ArtistThemes.Color(MinimalVisuals.TintedLine)
+                && topbarControlBorder.Color == ArtistThemes.Color(MinimalVisuals.TintedOutline)
+                && queueAccent.Color == ArtistThemes.Color(MinimalVisuals.Dark.Accent), "El marco Minimal perdió el tinte o sus tokens.");
+        }
+        Require(search.BorderBrush is SolidColorBrush searchBorder && Contrast(searchBorder.Color, frameBackground.Color) >= 3,
+            "El borde de búsqueda de Lila Minimal debe alcanzar 3:1.");
+        if (!checkSettings) return;
+        var cards = Walk(catalog).OfType<Button>().Where(card => card.Tag is string id && Themes.Ids.Contains(id)).ToArray();
+        Require(cards.Length == Themes.Ids.Count, "Faltan tarjetas de tema en Personalización.");
+        foreach (var card in cards)
+            Require(card.BorderBrush is SolidColorBrush outline && Contrast(outline.Color, frameBackground.Color) >= 3
+                && card.BorderThickness.Top == 1, "El borde de una tarjeta de tema no alcanza 3:1.");
     }
 
     private void VerifyClayAppearance(bool tinted, bool checkSidePanel, bool checkSettings)

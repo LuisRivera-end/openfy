@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         if (AlbumSurfacePage)
         {
             // Tinted album pages stay dark, so light modes take their theme's dark accent family there, as the web does.
-            var dark = ThemeStartup.Light || Ui.IsClay ? Themes.Get(ThemeStartup.Theme, "dark") : null;
+            var dark = ThemeStartup.Light || Ui.IsClay || Ui.IsMinimal ? Themes.Get(ThemeStartup.Theme, "dark") : null;
             if (dark is not null)
             {
                 play.Background = Ui.Brush(dark.Accent);
@@ -56,6 +56,7 @@ public sealed partial class MainWindow
             play.Resources["ButtonForegroundPressed"] = play.Foreground;
             StyleAlbumButton(mix);
             AlbumFocus(play);
+            if (Ui.IsMinimal) MinimalVisuals.Play(play, MinimalVisuals.Dark);
             if (Ui.IsClay) ClayVisuals.StyleFocus(play, tinted: true, secondaryHalo: true);
         }
         SetCollectionButtonContent(play, "play", "Reproducir");
@@ -90,7 +91,35 @@ public sealed partial class MainWindow
             "ToggleButtonBackgroundChecked", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed",
             "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed",
             "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
-        if (artist) {
+        if (Ui.IsMinimal)
+        {
+            bool tinted = artist || album;
+            var foreground = tinted ? frameText : Ui.Brush(Ui.P.Text);
+            var border = tinted ? topbarControlBorder : Ui.Brush(Ui.P.GlassBorder);
+            var selected = tinted ? frameText : Ui.Brush(Ui.P.ChipSelected);
+            var hover = tinted ? frameSurfaceHover : Ui.Brush(Ui.P.Raised);
+            var press = tinted ? frameSurfacePressed : hover;
+            var clear = (Microsoft.UI.Xaml.Media.SolidColorBrush)MinimalVisuals.Clear;
+            downloaded.Background = clear;
+            downloaded.BorderThickness = new(1);
+            downloaded.CornerRadius = new(MinimalVisuals.ControlRadius);
+            downloadedStates
+                .Follow(hover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundCheckedPointerOver")
+                .Follow(press, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPressed")
+                .Follow(clear, "ToggleButtonBackgroundChecked")
+                .Follow(border, "ToggleButtonBorderBrushPointerOver")
+                .Follow(tinted ? minimalPressedOutline : border, "ToggleButtonBorderBrushPressed")
+                .Follow(selected, "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
+            label.Foreground = foreground; Ui.Tint(icon, foreground);
+            MinimalVisuals.Focus(downloaded, color: tinted ? topbarFocusBorder : null);
+            if (tinted && input is Grid wrapper && wrapper.Children[0] is TextBox inputBox)
+            {
+                count.Foreground = frameMuted;
+                StyleTintedSearchBox(inputBox);
+                if (wrapper.Children[1] is FrameworkElement searchIcon) Ui.Tint(searchIcon, frameMuted);
+            }
+        }
+        else if (artist) {
             count.Foreground = Ui.Brush(ArtistSecondaryText);
             if (input is Grid { Children.Count: > 0 } artistWrapper && artistWrapper.Children[0] is TextBox artistSearch)
             {
@@ -195,6 +224,15 @@ public sealed partial class MainWindow
         refresh = () => {
             bool active = model.Filters.Downloaded;
             downloaded.IsChecked = active;
+            if (Ui.IsMinimal)
+            {
+                downloaded.BorderBrush = artist || album ? (active ? frameText : topbarControlBorder)
+                    : Ui.Brush(active ? Ui.P.ChipSelected : Ui.P.GlassBorder);
+                label.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
+                if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
             if (Ui.IsClay)
             {
                 var cp = ClayVisuals.EffectivePalette(artist || album);

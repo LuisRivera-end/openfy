@@ -27,6 +27,7 @@ public sealed partial class MainWindow
 
     private Border PlayerBar(Grid main)
     {
+        bool minimal = Ui.IsMinimal;
         var bar = new Border {
             Height = EmptyPlayerHeight, MaxWidth = PlayerMaxWidth, Width = EmptyPlayerWidth, BorderThickness = new(1),
             Margin = new(PlayerMargin, 0, PlayerMargin, PlayerMargin),
@@ -36,6 +37,15 @@ public sealed partial class MainWindow
             bar.Background = PlaybackBackground(playerGlass);
             bar.BorderBrush = playerHairline;
         });
+        if (minimal)
+        {
+            bar.Height = PlayerHeight;
+            bar.Width = double.NaN;
+            bar.MaxWidth = double.PositiveInfinity;
+            bar.Margin = new(0);
+            bar.HorizontalAlignment = HorizontalAlignment.Stretch;
+            MinimalVisuals.Hairline(bar, px => bar.BorderThickness = new(0, px, 0, 0));
+        }
         var layout = new Grid { ColumnSpacing = 20 };
         layout.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         layout.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
@@ -49,7 +59,7 @@ public sealed partial class MainWindow
         }
         var barContent = new Grid { Children = { layout, pillSpecular } };
         bar.Child = barContent;
-        MotionSpecular.Attach(bar, pillSpecular, cornerRadius: 36f, radius: 220f, peakAlpha: 0x26);
+        if (!minimal) MotionSpecular.Attach(bar, pillSpecular, cornerRadius: 36f, radius: 220f, peakAlpha: 0x26);
 
         var now = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
         now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -57,11 +67,12 @@ public sealed partial class MainWindow
         var emptyPictureStart = new GradientStop { Color = Ui.Brush(Ui.CustomPalette ? Ui.P.Raised : "#28483E").Color, Offset = 0 };
         var emptyPictureEnd = new GradientStop { Color = Ui.Brush(Ui.CustomPalette ? Ui.P.Tile : "#151B23").Color, Offset = 1 };
         var picture = new Grid { Background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1), GradientStops = { emptyPictureStart, emptyPictureEnd } } };
+        if (minimal) picture.Background = Ui.Brush(Ui.P.ArtworkFallback);
         var fallback = Ui.Icon("music", 20); Ui.Tint(fallback, frameMuted); picture.Children.Add(fallback); picture.Children.Add(cover);
         var artwork = new Border { Child = picture, IsHitTestVisible = false };
         now.Children.Add(artwork);
         var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var title = PlayerControls.SingleLine("", 14, true); title.Foreground = frameWhite; title.IsHitTestVisible = false;
+        var title = PlayerControls.SingleLine("", 14, true); title.Foreground = minimal ? frameText : frameWhite; title.IsHitTestVisible = false;
         Ui.Bind(title, TextBlock.TextProperty, model, nameof(model.Title)); copy.Children.Add(title);
         var artist = NewArtistLink(12, Ui.P.TextMuted); artist.SetPageForeground(frameMuted); copy.Children.Add(artist);
         void UpdateArtist() => artist.Set(model.Artist, ArtistTarget(model.Current));
@@ -70,21 +81,42 @@ public sealed partial class MainWindow
         var open = Ui.Button("", () => openPlayer("fullscreen"), "Abrir reproductor ampliado");
         var transparent = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         open.Padding = new Thickness(0); open.MinHeight = 0; open.Background = transparent; open.BorderThickness = new Thickness(0);
-        foreach (string state in new[] { "PointerOver", "Pressed" }) open.Resources["ButtonBackground" + state] = transparent;
+        foreach (string state in Ui.IsMinimal ? new[] { "PointerOver", "Pressed", "Disabled" } : new[] { "PointerOver", "Pressed" }) open.Resources["ButtonBackground" + state] = transparent;
         open.HorizontalAlignment = HorizontalAlignment.Stretch; open.VerticalAlignment = VerticalAlignment.Stretch;
         var nowHost = new Grid { Children = { open, now } };
         var seek = PlayerControls.Seek(model);
         var display = new Grid { Children = { nowHost } };
-        var updateTimelineBrushes = StylePlayerTimeline(display, nowHost, seek);
+        var updateTimelineBrushes = minimal ? StyleDockedTimeline(barContent, seek) : StylePlayerTimeline(display, nowHost, seek);
+        TextBlock? dockedTime = null;
+        if (minimal)
+        {
+            var time = dockedTime = PlayerControls.Time(TextAlignment.Right);
+            time.Foreground = frameMuted;
+            time.Text = model.PositionText + " / " + model.DurationText;
+            time.Margin = new(8, 0, 8, 0);
+            time.VerticalAlignment = VerticalAlignment.Center;
+            time.HorizontalAlignment = HorizontalAlignment.Right;
+            time.IsHitTestVisible = false;
+
+        }
 
         Button Control(string icon, string label, Action action, double glyphSize = 18)
         {
             var button = Ui.IconButton(icon, label, action, 40);
             button.Foreground = frameWhite;
-            button.Resources["ButtonBackgroundPointerOver"] = queueHover;
-            button.Resources["ButtonBackgroundPressed"] = queuePressed;
-            button.Resources["ButtonForegroundPointerOver"] = frameWhite;
-            button.Resources["ButtonForegroundPressed"] = frameWhite;
+            if (!minimal)
+            {
+                button.Resources["ButtonBackgroundPointerOver"] = queueHover;
+                button.Resources["ButtonBackgroundPressed"] = queuePressed;
+                button.Resources["ButtonForegroundPointerOver"] = frameWhite;
+                button.Resources["ButtonForegroundPressed"] = frameWhite;
+            }
+            if (minimal)
+            {
+                button.Foreground = frameText;
+                MinimalVisuals.ButtonStates(button, frameSurfaceHover, frameSurfacePressed, text: frameText);
+                MinimalVisuals.Focus(button, color: topbarFocusBorder);
+            }
             Ui.SetIcon(button, icon, glyphSize);
             return button;
         }
@@ -120,6 +152,17 @@ public sealed partial class MainWindow
         var queue = Control("queue", "Cola de reproducción", ToggleQueue);
         void UpdatePanels()
         {
+            if (minimal)
+            {
+                foreach (var (button, selected) in new[] { (lyrics, lyricsVisible), (queue, queueVisible) })
+                {
+                    button.BorderThickness = new(selected ? 1 : 0);
+                    button.BorderBrush = frameText;
+                    MinimalVisuals.ButtonStates(button, frameSurfaceHover, frameSurfacePressed,
+                        frameText, minimalPressedOutline, frameText);
+                }
+                return;
+            }
             lyrics.Background = lyricsVisible ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             queue.Background = queueVisible ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             if (Ui.IsClay)
@@ -150,6 +193,15 @@ public sealed partial class MainWindow
         more.Flyout = menu;
         expand.ContextFlyout = menu;
         foreach (var control in new[] { lyrics, queue, volumeIcon, expand, more }) tools.Children.Add(control);
+        Slider? dockedVolume = null;
+        if (minimal)
+        {
+            dockedVolume = PlayerControls.Volume(88);
+            Ui.Bind(dockedVolume, Slider.ValueProperty, model, nameof(model.Volume), BindingMode.TwoWay);
+            AutomationProperties.SetName(dockedVolume, "Volumen");
+            tools.Children.Insert(3, dockedVolume);
+            tools.Children.Insert(0, dockedTime!);
+        }
         Grid.SetColumn(tools, 2); layout.Children.Add(tools);
 
         bool hasPlayback = false, wasPillPlayback = false;
@@ -158,6 +210,32 @@ public sealed partial class MainWindow
         {
             double available = main.ActualWidth;
             if (available <= 0) return;
+            if (minimal)
+            {
+                bool compact = available < 780;
+                bool inlineVolume = available >= 1050;
+                layout.Margin = new(16, 0, 16, 0);
+                layout.ColumnSpacing = compact ? 8 : 16;
+                layout.ColumnDefinitions[0].Width = new(1, GridUnitType.Star);
+                layout.ColumnDefinitions[1].Width = GridLength.Auto;
+                layout.ColumnDefinitions[2].Width = new(1, GridUnitType.Star);
+                Grid.SetColumn(display, 0);
+                Grid.SetColumn(transport, 1);
+                picture.Width = picture.Height = cover.Width = cover.Height = 44;
+                artwork.CornerRadius = new(MinimalVisuals.PanelRadius);
+                nowHost.Margin = new(0);
+                copy.Visibility = available >= 590 ? Visibility.Visible : Visibility.Collapsed;
+                shuffle.Visibility = repeat.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                lyrics.Visibility = queue.Visibility = expand.Visibility = volumeIcon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                more.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+                menuLyrics.Visibility = menuQueue.Visibility = menuVolume.Visibility = menuExpand.Visibility =
+                    menuShuffle.Visibility = menuRepeat.Visibility = more.Visibility;
+                menuPrevious.Visibility = menuNext.Visibility = Visibility.Collapsed;
+                dockedVolume!.Visibility = inlineVolume ? Visibility.Visible : Visibility.Collapsed;
+                dockedTime!.Visibility = available >= 1240 ? Visibility.Visible : Visibility.Collapsed;
+                seek.IsEnabled = model.Current != null;
+                return;
+            }
             double width = Math.Min(PlayerMaxWidth, Math.Max(0, available - PlayerMargin * 2));
             bool narrow = available < 900, compactTools = width < 480;
             bool showExpand = width >= 405, showVolume = width >= 350, showAdjacent = width >= 300;
@@ -220,7 +298,7 @@ public sealed partial class MainWindow
             bool enabled = model.Current != null;
             hasPlayback |= enabled;
             string? trackKey = model.Current == null ? null : model.Current.Entry.Source + ":" + (model.Current.Entry.TrackId ?? model.Current.Entry.Song?.VideoId);
-            if (trackKey != null && lastTrackKey != null && trackKey != lastTrackKey)
+            if (!minimal && trackKey != null && lastTrackKey != null && trackKey != lastTrackKey)
             {
                 MotionUi.SlideSwap(copy, pendingTrackSlideDir < 0 ? -12f : 12f);
                 pendingTrackSlideDir = 0;
@@ -231,7 +309,8 @@ public sealed partial class MainWindow
             UpdateArtist();
             seek.IsEnabled = enabled;
             menuPrevious.IsEnabled = menuNext.IsEnabled = enabled;
-            play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
+            if (minimal) MinimalVisuals.Play(play, AlbumSurfacePage || ArtistSurfacePage ? MinimalVisuals.Dark : Ui.P);
+            else play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
             Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? 26 : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
             Ui.SetActive(shuffle, model.ShuffleEnabled); Ui.SetActive(repeat, model.RepeatMode != "off"); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 17);
@@ -249,9 +328,19 @@ public sealed partial class MainWindow
         PropertyChangedEventHandler changed = (_, args) => {
             if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
             else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) UpdateArtist();
+            else if (dockedTime != null && args.PropertyName is nameof(model.PositionText) or nameof(model.DurationText))
+                dockedTime.Text = model.PositionText + " / " + model.DurationText;
         };
         updateEmptyPlayerBrushes = tinted => {
             updateTimelineBrushes(tinted);
+            if (minimal)
+            {
+                var palette = tinted ? MinimalVisuals.Dark : Ui.P;
+                MinimalVisuals.Play(play, palette);
+                if (dockedVolume != null) MinimalVisuals.PaintSlider(dockedVolume, palette, tinted);
+                MinimalVisuals.PaintSlider(volumePopup, palette, tinted);
+                return;
+            }
             if (!Ui.CustomPalette) return;
             var darkClay = Ui.IsClay && tinted ? ClayVisuals.DarkPalette : null;
             emptyPictureStart.Color = Ui.Brush(darkClay != null ? darkClay.Raised : tinted ? "#28483E" : Ui.P.Raised).Color;
@@ -268,6 +357,52 @@ public sealed partial class MainWindow
         SizeChangedEventHandler responsive = (_, _) => LayoutPlayer();
         main.SizeChanged += responsive; Ui.OnRelease(bar, () => main.SizeChanged -= responsive);
         return bar;
+    }
+
+    private Action<bool> StyleDockedTimeline(Grid host, Slider seek)
+    {
+        seek.Name = "PillSeek";
+        seek.MinHeight = 0;
+        seek.Height = 20;
+        seek.VerticalAlignment = VerticalAlignment.Top;
+        seek.IsThumbToolTipEnabled = false;
+        seek.Template = (ControlTemplate)XamlReader.Load("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Slider">
+            <Grid x:Name="SliderContainer" Background="Transparent">
+                <Grid x:Name="HorizontalTemplate">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="2" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                    <Rectangle x:Name="HorizontalDecreaseRect" Height="2" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                    <Thumb x:Name="HorizontalThumb" Grid.Column="1" Width="0" MinWidth="0" Opacity="0" IsHitTestVisible="False"/>
+                </Grid>
+            </Grid>
+        </ControlTemplate>
+        """);
+        var trackBrush = Ui.Brush(Ui.P.GlassBorder);
+        var fillBrush = Ui.Brush(Ui.P.Accent);
+        void PaintParts(DependencyObject node)
+        {
+            if (node is Rectangle rectangle)
+            {
+                if (rectangle.Name == "HorizontalTrackRect") rectangle.Fill = trackBrush;
+                if (rectangle.Name == "HorizontalDecreaseRect") rectangle.Fill = fillBrush;
+            }
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                PaintParts(VisualTreeHelper.GetChild(node, i));
+        }
+        RoutedEventHandler loaded = (_, _) => PaintParts(seek);
+        seek.Loaded += loaded;
+        Ui.OnRelease(seek, () => seek.Loaded -= loaded);
+        MinimalVisuals.Focus(seek, inward: true, color: topbarFocusBorder);
+        host.Children.Add(seek);
+        return tinted =>
+        {
+            trackBrush.Color = ArtistThemes.Color(tinted ? MinimalVisuals.TintedOutline : Ui.P.GlassBorder);
+            fillBrush.Color = ArtistThemes.Color((tinted ? MinimalVisuals.Dark : Ui.P).Accent);
+        };
     }
 
     private Action<bool> StylePlayerTimeline(Grid display, Grid nowPlaying, Slider seek)
@@ -654,6 +789,7 @@ internal static class PlayerControls
         slider.Resources["SliderTrackValueFill"] = Ui.Brush(themed ? p.Accent : p.Text);
         slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(themed ? p.AccentHover : p.Accent);
         slider.Resources["SliderThumbBackground"] = Ui.Brush(themed ? p.Accent : p.Text);
+        if (Ui.IsMinimal && palette == null) MinimalVisuals.PaintSlider(slider, p, tinted: false);
         if (clay) ClayVisuals.StyleFocus(slider);
     }
 

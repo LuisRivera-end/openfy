@@ -159,6 +159,12 @@ public partial class App
         main!.VerifyOpaqueAppearance();
         steps["lightModeContrastAndGlass"] = true;
         steps["lilacClayOpaque"] = true;
+        foreach (string mode in new[] { "dark", "light" })
+        {
+            await SwitchTo("lilac-minimal", mode, Themes.Get("lilac-minimal", mode).Bg);
+            main!.VerifyOpaqueAppearance();
+        }
+        steps["lilacMinimalOpaqueAndDocked"] = true;
         await SwitchTo(initialTheme, initialMode, initialBgHex);
         await Task.Delay(500);
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);

@@ -142,7 +142,7 @@ public sealed partial class MainWindow
         heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var copy = new StackPanel { Spacing = 10 };
-        copy.Children.Add(Ui.Muted(greeting, 12)); var pageTitle = Ui.Text(title, 40, true); pageTitle.CharacterSpacing = -35; pageTitle.FontWeight = Microsoft.UI.Text.FontWeights.Bold; copy.Children.Add(pageTitle); heading.Children.Add(copy);
+        copy.Children.Add(Ui.Muted(greeting, 12)); var pageTitle = Ui.Text(title, Ui.IsMinimal ? MinimalVisuals.PageTitle : 40, true); pageTitle.CharacterSpacing = -35; if (!Ui.IsMinimal) pageTitle.FontWeight = Microsoft.UI.Text.FontWeights.Bold; copy.Children.Add(pageTitle); heading.Children.Add(copy);
         if (action != null) { Grid.SetColumn(action, 1); action.VerticalAlignment = VerticalAlignment.Center; heading.Children.Add(action); }
         else if (detail != null)
         {
@@ -164,19 +164,21 @@ public sealed partial class MainWindow
         var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
         var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
         var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-        var tabsHost = MotionSelectionPill.Wrap(tabs, out var libraryPill, chipBg, cornerRadius: Ui.IsClay ? 22f : 20f, groupKey: "libraryTabs");
+        MotionSelectionPill? libraryPill = null;
+        FrameworkElement tabsHost = Ui.IsMinimal ? tabs : MotionSelectionPill.Wrap(tabs, out libraryPill, chipBg, cornerRadius: Ui.IsClay ? 22f : 20f, groupKey: "libraryTabs");
         foreach (var (key, name) in new[] { ("songs", "Canciones"), ("albums", "Álbumes"), ("artists", "Artistas") })
         {
             var tab = Ui.Button(name, () => { if (libraryTab == key) return; libraryTab = key; _ = model.RunAsync(() => model.NavigateLocalAsync("library", force: true)); });
             var tabStates = StateBrushes.Register(tab, TrackHeadingStateKeys);
             if (Ui.IsClay) ClayVisuals.StyleFocus(tab);
-            if (libraryTab == key)
+            if (Ui.IsMinimal) MinimalVisuals.Tab(tab, libraryTab == key);
+            else if (libraryTab == key)
             {
                 selectedTab = tab;
-                tab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
+                tab.Background = new SolidColorBrush(libraryPill!.IsActive ? transparentColor : chipBg);
                 tab.Foreground = new SolidColorBrush(chipFg);
                 if (Ui.IsClay) { tab.BorderBrush = new SolidColorBrush(chipBg); tab.FontWeight = Microsoft.UI.Text.FontWeights.Bold; }
-                var hoverBg = libraryPill.IsActive ? transparentColor : chipBg;
+                var hoverBg = libraryPill!.IsActive ? transparentColor : chipBg;
                 tabStates.Set(hoverBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
                     .Set(chipFg, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
             }
@@ -193,14 +195,17 @@ public sealed partial class MainWindow
         Action? syncLibraryTab = null;
         syncLibraryTab = () =>
         {
-            if (selectedTab == null) return;
+            if (selectedTab == null || libraryPill == null) return;
             selectedTab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
             StateBrushes.Of(selectedTab)?.Set(libraryPill.IsActive ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
             libraryPill.Select(selectedTab);
         };
-        MotionUi.Changed += syncLibraryTab;
-        Ui.OnRelease(tabsHost, () => MotionUi.Changed -= syncLibraryTab);
-        libraryPill.Select(selectedTab);
+        if (libraryPill != null)
+        {
+            MotionUi.Changed += syncLibraryTab;
+            Ui.OnRelease(tabsHost, () => MotionUi.Changed -= syncLibraryTab);
+            libraryPill.Select(selectedTab);
+        }
         catalog.Children.Add(tabsHost);
         catalog.Children.Add(CollectionToolbar(out var refreshToolbar));
         var results = new StackPanel { Spacing = 12 }; catalog.Children.Add(results);
@@ -225,7 +230,7 @@ public sealed partial class MainWindow
         };
         refreshCatalogFilter();
         renderedLibraryView = new([], [], refreshCatalogFilter, model.Library, model.Statistics, LibraryFilterKey()); renderedLibraryTab = libraryTab;
-        MotionUi.StaggerChildren(catalog, maxItems: 6, stepMs: 22, offsetY: 10f);
+        if (!Ui.IsMinimal) MotionUi.StaggerChildren(catalog, maxItems: 6, stepMs: 22, offsetY: 10f);
     }
 
     private FrameworkElement CatalogFilterInput()
@@ -238,7 +243,15 @@ public sealed partial class MainWindow
             Background = Ui.Brush(Ui.IsClay ? Ui.P.Surface : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0A)),
             BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10))
         };
-        if (Ui.IsClay) ClayVisuals.StyleFocus(filter);
+        if (Ui.IsMinimal)
+        {
+            filter.Background = Ui.Brush(Ui.P.Surface);
+            filter.BorderBrush = Ui.Brush(Ui.P.GlassBorder);
+            filter.BorderThickness = new(1);
+            filter.CornerRadius = new(MinimalVisuals.ControlRadius);
+            MinimalVisuals.Focus(filter);
+        }
+        else if (Ui.IsClay) ClayVisuals.StyleFocus(filter);
         AutomationProperties.SetName(filter, "Buscar en esta colección");
         TextChangedEventHandler changed = (_, _) => { applyingCatalogFilter = true; try { model.FilterLibrary(filter.Text); } finally { applyingCatalogFilter = false; } refreshCatalogFilter?.Invoke(); };
         filter.TextChanged += changed; Ui.OnRelease(filter, () => filter.TextChanged -= changed);
@@ -481,6 +494,7 @@ public sealed partial class MainWindow
 
     private void AlbumFocus(FrameworkElement control)
     {
+        if (Ui.IsMinimal) { MinimalVisuals.Focus(control, control is ListViewItem or TrackLink, topbarFocusBorder); return; }
         control.FocusVisualPrimaryBrush = albumFocus;
         control.FocusVisualPrimaryThickness = new(2);
         control.FocusVisualSecondaryThickness = new(0);
@@ -489,6 +503,7 @@ public sealed partial class MainWindow
 
     private void StyleAlbumButton(Button button)
     {
+        if (Ui.IsMinimal) { StyleMinimalTintedOutline(button); return; }
         button.Foreground = albumPrimary;
         if (Ui.IsClay)
         {
@@ -519,6 +534,10 @@ public sealed partial class MainWindow
             .Follow(albumPrimary, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
         AlbumFocus(button);
     }
+
+    private void StyleMinimalTintedOutline(Button button) =>
+        MinimalVisuals.Outline(button, border: topbarControlBorder, foreground: frameText,
+            hover: frameSurfaceHover, press: frameSurfacePressed, pressedBorder: minimalPressedOutline, focus: topbarFocusBorder);
 
     private void SyncAlbumVideo()
     {
