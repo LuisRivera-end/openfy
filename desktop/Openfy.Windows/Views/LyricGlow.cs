@@ -67,11 +67,10 @@ internal sealed class LyricGlow : IDisposable
     private ContainerVisual? container;
     private SpriteVisual? softSprite, peakSprite;
     private CompositionSurfaceBrush? softBrush, peakBrush;
-    private CompositionMaskBrush? softMask, peakMask;
-    private CompositionLinearGradientBrush? softReveal, peakReveal;
-    // Left-to-right reveal of the bloom in text-width fractions; null shows the whole word.
-    private float? revealEdge;
-    private float revealFeather;
+    private RevealMask? softReveal, peakReveal;
+    // Moving bloom window in text-width fractions (see SetReveal); both null show the whole word.
+    private float? revealLead, revealTail;
+    private float revealLeadFeather = 0.08f, revealTailFeather = 0.3f;
     private CompositionDrawingSurface? softSurface, peakSurface;
     private CompositionScopedBatch? fadeBatch;
     private TypedEventHandler<object, CompositionBatchCompletedEventArgs>? fadeCompleted;
@@ -148,68 +147,97 @@ internal sealed class LyricGlow : IDisposable
     }
 
     /// <summary>
-    /// Follows the word's fill: only the part left of <paramref name="edge"/> (fraction of the text width)
-    /// blooms, feathered by <paramref name="feather"/>. Moves composition gradient points only, so it
-    /// allocates nothing per frame. Null reveals the whole word.
+    /// Shows the bloom only inside a moving window of the word, both edges in fractions of the text width:
+    /// it lights up to <paramref name="lead"/> (the fill) and has already faded before <paramref name="tail"/>
+    /// (the same fill, some time later). Null lead lights the word to its end; null tail keeps its start lit.
+    /// Only gradient stop offsets move, so nothing is allocated per frame.
     /// </summary>
-    public void SetReveal(float? edge, float feather = 0.08f)
+    public void SetReveal(float? lead, float? tail = null, float leadFeather = 0.08f, float tailFeather = 0.3f)
     {
         if (disposed) return;
-        if (edge is { } e && e >= 1f + feather) edge = null;
-        if (revealEdge is { } prev && edge is { } next && MathF.Abs(prev - next) < 0.002f && revealFeather == feather) return;
-        if (revealEdge == null && edge == null) return;
-        revealEdge = edge;
-        revealFeather = feather;
+        if (lead is { } l && l >= 1f + leadFeather) lead = null;
+        if (tail is { } t && t <= -tailFeather) tail = null;
+        if (Near(revealLead, lead) && Near(revealTail, tail) && revealLeadFeather == leadFeather && revealTailFeather == tailFeather) return;
+        revealLead = lead;
+        revealTail = tail;
+        revealLeadFeather = leadFeather;
+        revealTailFeather = tailFeather;
         ApplyReveal();
     }
+
+    private static bool Near(float? a, float? b) => a is { } x && b is { } y ? MathF.Abs(x - y) < 0.002f : a == null && b == null;
 
     private void ApplyReveal()
     {
         if (bakedSpec is not { } spec) return;
-        ApplyReveal(softReveal, softPad, softSigma, spec.Width);
-        ApplyReveal(peakReveal, peakPad, peakSigma, spec.Width);
+        softReveal?.Apply(revealLead, revealTail, revealLeadFeather, revealTailFeather, softPad, softSigma, spec.Width);
+        peakReveal?.Apply(revealLead, revealTail, revealLeadFeather, revealTailFeather, peakPad, peakSigma, spec.Width);
     }
 
-    private void ApplyReveal(CompositionLinearGradientBrush? gradient, float pad, float sigma, float width)
+    /// <summary>Alpha window over one bloom sprite: transparent → opaque (tail ramp), opaque → transparent (lead ramp).</summary>
+    private sealed class RevealMask
     {
-        if (gradient == null) return;
-        if (revealEdge is not { } edge)
+        private static readonly global::Windows.UI.Color Opaque = global::Windows.UI.Color.FromArgb(255, 255, 255, 255);
+        private readonly CompositionLinearGradientBrush gradient;
+        private readonly CompositionColorGradientStop tailOut, tailIn, leadIn, leadOut;
+        public CompositionMaskBrush Brush { get; }
+
+        public RevealMask(Compositor compositor, CompositionSurfaceBrush source)
         {
-            // Opaque across the whole sprite: the ramp sits past its right edge.
-            float beyond = width + pad * 2f + 1f;
-            gradient.StartPoint = new Vector2(beyond, 0f);
-            gradient.EndPoint = new Vector2(beyond + 1f, 0f);
-            return;
+            gradient = compositor.CreateLinearGradientBrush();
+            gradient.MappingMode = CompositionMappingMode.Relative;
+            gradient.StartPoint = new Vector2(0f, 0.5f);
+            gradient.EndPoint = new Vector2(1f, 0.5f);
+            gradient.ExtendMode = CompositionGradientExtendMode.Clamp;
+            tailOut = compositor.CreateColorGradientStop(0f, Opaque);
+            tailIn = compositor.CreateColorGradientStop(0f, Opaque);
+            leadIn = compositor.CreateColorGradientStop(1f, Opaque);
+            leadOut = compositor.CreateColorGradientStop(1f, Opaque);
+            gradient.ColorStops.Add(tailOut);
+            gradient.ColorStops.Add(tailIn);
+            gradient.ColorStops.Add(leadIn);
+            gradient.ColorStops.Add(leadOut);
+            Brush = compositor.CreateMaskBrush();
+            Brush.Source = source;
+            Brush.Mask = gradient;
         }
-        float x = pad + edge * width;
-        float half = MathF.Max(1f, revealFeather * width + sigma);
-        gradient.StartPoint = new Vector2(x - half, 0f);
-        gradient.EndPoint = new Vector2(x + half, 0f);
-    }
 
-    private static (CompositionLinearGradientBrush Gradient, CompositionMaskBrush Mask) CreateRevealBrush(
-        Compositor compositor, CompositionSurfaceBrush source)
-    {
-        var gradient = compositor.CreateLinearGradientBrush();
-        gradient.MappingMode = CompositionMappingMode.Absolute;
-        gradient.ExtendMode = CompositionGradientExtendMode.Clamp;
-        gradient.ColorStops.Add(compositor.CreateColorGradientStop(0f, global::Windows.UI.Color.FromArgb(255, 255, 255, 255)));
-        gradient.ColorStops.Add(compositor.CreateColorGradientStop(1f, Transparent));
-        var mask = compositor.CreateMaskBrush();
-        mask.Source = source;
-        mask.Mask = gradient;
-        return (gradient, mask);
-    }
-
-    private static void DisposeReveal(ref CompositionMaskBrush? mask, ref CompositionLinearGradientBrush? gradient)
-    {
-        if (mask != null) { mask.Source = null; mask.Mask = null; mask.Dispose(); mask = null; }
-        if (gradient != null)
+        public void Apply(float? lead, float? tail, float leadFeather, float tailFeather, float pad, float sigma, float width)
         {
-            foreach (var stop in gradient.ColorStops) stop.Dispose();
+            float span = width + pad * 2f;
+            float Frac(float x) => Math.Clamp(x / span, 0f, 1f);
+
+            float a = 0f, b = 0f, c = 1f, d = 1f;
+            if (tail is { } t)
+            {
+                float x = pad + t * width, half = MathF.Max(1f, tailFeather * width + sigma);
+                a = Frac(x - half); b = Frac(x + half);
+            }
+            if (lead is { } l)
+            {
+                float x = pad + l * width, half = MathF.Max(1f, leadFeather * width + sigma);
+                c = Frac(x - half); d = Frac(x + half);
+            }
+            if (b > c) { float mid = (b + c) * 0.5f; b = c = mid; a = MathF.Min(a, mid); d = MathF.Max(d, mid); }
+
+            SetColor(tailOut, tail == null ? Opaque : Transparent);
+            SetColor(leadOut, lead == null ? Opaque : Transparent);
+            tailOut.Offset = a; tailIn.Offset = b; leadIn.Offset = c; leadOut.Offset = d;
+        }
+
+        private static void SetColor(CompositionColorGradientStop stop, global::Windows.UI.Color next)
+        {
+            if (stop.Color != next) stop.Color = next;
+        }
+
+        public void Dispose()
+        {
+            Brush.Source = null;
+            Brush.Mask = null;
+            Brush.Dispose();
             gradient.ColorStops.Clear();
+            tailOut.Dispose(); tailIn.Dispose(); leadIn.Dispose(); leadOut.Dispose();
             gradient.Dispose();
-            gradient = null;
         }
     }
 
@@ -329,18 +357,18 @@ internal sealed class LyricGlow : IDisposable
 
             softBrush = compositor.CreateSurfaceBrush(softSurface);
             softBrush.Stretch = CompositionStretch.Fill;
-            (softReveal, softMask) = CreateRevealBrush(compositor, softBrush);
+            softReveal = new RevealMask(compositor, softBrush);
             softSprite = compositor.CreateSpriteVisual();
-            softSprite.Brush = softMask;
+            softSprite.Brush = softReveal.Brush;
             softSprite.Size = new Vector2(softTexW, softTexH);
             softSprite.Offset = new Vector3(-softPad, -softPad, 0f);
             softSprite.Opacity = 0f;
 
             peakBrush = compositor.CreateSurfaceBrush(peakSurface);
             peakBrush.Stretch = CompositionStretch.Fill;
-            (peakReveal, peakMask) = CreateRevealBrush(compositor, peakBrush);
+            peakReveal = new RevealMask(compositor, peakBrush);
             peakSprite = compositor.CreateSpriteVisual();
-            peakSprite.Brush = peakMask;
+            peakSprite.Brush = peakReveal.Brush;
             peakSprite.Size = new Vector2(peakTexW, peakTexH);
             peakSprite.Offset = new Vector3(-peakPad, -peakPad, 0f);
             peakSprite.Opacity = 0f;
@@ -521,8 +549,8 @@ internal sealed class LyricGlow : IDisposable
         }
         if (softSprite != null) { softSprite.StopAnimation("Opacity"); softSprite.Brush = null; softSprite.Dispose(); softSprite = null; }
         if (peakSprite != null) { peakSprite.StopAnimation("Opacity"); peakSprite.Brush = null; peakSprite.Dispose(); peakSprite = null; }
-        DisposeReveal(ref softMask, ref softReveal);
-        DisposeReveal(ref peakMask, ref peakReveal);
+        softReveal?.Dispose(); softReveal = null;
+        peakReveal?.Dispose(); peakReveal = null;
         softBrush?.Dispose(); softBrush = null;
         peakBrush?.Dispose(); peakBrush = null;
         softSurface?.Dispose(); softSurface = null;

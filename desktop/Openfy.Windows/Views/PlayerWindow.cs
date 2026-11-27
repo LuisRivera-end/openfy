@@ -750,7 +750,9 @@ public sealed partial class PlayerWindow : Window
     {
         if (activeWords == null) return;
         var state = RenderPolicy.ActiveLyricsWord(activeLine, activeNext, position);
-        if (state is { } value) activeWords.Update(value.Index, value.Progress, PictureMotion, PictureMotion);
+        if (state is not { } value) return;
+        var trail = RenderPolicy.ActiveLyricsWord(activeLine, activeNext, activeWords.GlowTrailPosition(value.Index, position));
+        activeWords.Update(value.Index, value.Progress, PictureMotion, PictureMotion, trail);
     }
 
     // Per-frame word fill, only while a timed line is sung in a visible window.

@@ -459,7 +459,9 @@ public sealed partial class MainWindow
     {
         if (activeLyricsWords == null) return;
         var state = RenderPolicy.ActiveLyricsWord(activeLyricsLine, activeLyricsNext, position);
-        if (state is { } value) activeLyricsWords.Update(value.Index, value.Progress, PageEffects, PageEffects);
+        if (state is not { } value) return;
+        var trail = RenderPolicy.ActiveLyricsWord(activeLyricsLine, activeLyricsNext, activeLyricsWords.GlowTrailPosition(value.Index, position));
+        activeLyricsWords.Update(value.Index, value.Progress, PageEffects, PageEffects, trail);
     }
     private void UpdateLyricsSweep()
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -44,6 +45,7 @@ public sealed partial class WordWrapPanel : Panel
 /// </summary>
 public sealed class LyricWords
 {
+    private readonly LyricsWord[] words;
     private readonly TextBlock[] blocks;
     private readonly LyricGlow[] glows;
     private readonly int[] groups;
@@ -53,9 +55,10 @@ public sealed class LyricWords
     private readonly GradientStop? crestEdge, midEdge;
     private readonly bool enhanced;
     private bool glowEnabled;
-    private bool lastGlowOn;
     private int index = int.MinValue;
     private int activeGroup = int.MinValue;
+    private double trailLag = -1, trailPosition, lastPosition = double.NaN;
+    private long lastTick;
     public WordWrapPanel Panel { get; } = new();
 
     public LyricWords(
@@ -70,6 +73,7 @@ public sealed class LyricWords
         bool glowEnabled = true,
         bool compact = false)
     {
+        this.words = words;
         this.enhanced = enhanced;
         this.glowEnabled = glowEnabled;
         on = new(lit); off = new(dim);
@@ -122,32 +126,74 @@ public sealed class LyricWords
         foreach (var g in glows) g.Configure(resolvedGlow, this.glowEnabled);
     }
 
-    public void Update(int current, double progress, bool animate = true, bool? glow = null)
+    // How far behind the voice the bloom's tail sweeps: about one word's time, so fast singing keeps a short
+    // trail and slow singing a long one, bounded to these seconds.
+    private const double TrailMinSeconds = 0.2, TrailMaxSeconds = 0.75, TrailWords = 1.2, TrailEaseSeconds = 0.18;
+
+    /// <summary>
+    /// Playback position the bloom's tail has reached; pass it to RenderPolicy.ActiveLyricsWord for <c>trail</c>.
+    /// The lag eases toward the pace of the current words and the tail never moves backwards, except on a seek.
+    /// </summary>
+    public double GlowTrailPosition(int current, double position)
+    {
+        double target = Math.Clamp(WordPace(current) * TrailWords, TrailMinSeconds, TrailMaxSeconds);
+        long now = Stopwatch.GetTimestamp();
+        bool jump = trailLag < 0 || double.IsNaN(lastPosition) || position < lastPosition - 0.05 || position - lastPosition > 1;
+        if (jump)
+        {
+            trailLag = target;
+            trailPosition = position - target;
+        }
+        else
+        {
+            double dt = Stopwatch.GetElapsedTime(lastTick, now).TotalSeconds;
+            trailLag += (target - trailLag) * (1 - Math.Exp(-dt / TrailEaseSeconds));
+            trailPosition = Math.Max(trailPosition, position - trailLag);
+        }
+        lastTick = now;
+        lastPosition = position;
+        return trailPosition;
+    }
+
+    // Mean sung length of the current and previous word, in seconds.
+    private double WordPace(int current)
+    {
+        if (current < 0 || current >= words.Length) return TrailMaxSeconds;
+        double sum = WordLength(current);
+        if (current == 0) return sum;
+        return (sum + WordLength(current - 1)) / 2;
+    }
+
+    private double WordLength(int i)
+    {
+        double start = words[i].Time;
+        double end = i + 1 < words.Length ? words[i + 1].Time : double.PositiveInfinity;
+        if (words[i].End is { } explicitEnd) end = Math.Min(end, explicitEnd);
+        return double.IsFinite(end) && end > start ? end - start : TrailMaxSeconds;
+    }
+    private const float TrailFeather = 0.3f;
+
+    /// <param name="trail">The word state at <see cref="GlowTrailPosition"/>; the bloom fades out behind it,
+    /// so it never lingers on sung words or through an instrumental. Null keeps sung words lit.</param>
+    public void Update(int current, double progress, bool animate = true, bool? glow = null, (int Index, double Progress)? trail = null)
     {
         bool wantGlow = (glow ?? glowEnabled) && glowEnabled;
-        if (current != index || wantGlow != lastGlowOn)
+        bool motion = animate && WindowsIntegration.AnimationsEnabled;
+        if (current != index)
         {
             index = current;
-            lastGlowOn = wantGlow;
-            int currentGroup = current >= 0 && current < groups.Length ? groups[current] : int.MinValue;
-            for (int i = 0; i < blocks.Length; i++)
-            {
-                blocks[i].Foreground = i < current ? on : i == current ? sweep : off;
-                LyricGlowLevel level = !wantGlow || i > current ? LyricGlowLevel.None
-                    : i == current || groups[i] == currentGroup ? LyricGlowLevel.Peak
-                    : LyricGlowLevel.Soft;
-                glows[i].SetLevel(level, animate && MotionUi.RichMotion);
-                if (i != current) glows[i].SetReveal(null);
-            }
+            for (int i = 0; i < blocks.Length; i++) blocks[i].Foreground = i < current ? on : i == current ? sweep : off;
         }
+        double lead;
+        float leadFeather;
         if (enhanced)
         {
-            double center = animate && WindowsIntegration.AnimationsEnabled ? -0.12 + progress * 1.24 : 1.24;
+            double center = motion ? -0.12 + progress * 1.24 : 1.24;
             litEdge.Offset = Math.Clamp(center - .12, 0, 1);
             crestEdge!.Offset = Math.Clamp(center - .02, 0, 1);
             midEdge!.Offset = Math.Clamp(center + .06, 0, 1);
             dimEdge.Offset = Math.Clamp(center + .12, 0, 1);
-            RevealCurrent(current, (float)center, .10f);
+            lead = center; leadFeather = .10f;
 
             bool liftActive = animate && MotionUi.RichMotion;
             int nextGroup = liftActive && current >= 0 && current < groups.Length ? groups[current] : int.MinValue;
@@ -161,17 +207,36 @@ public sealed class LyricWords
                     else if (groups[i] == previousGroup) SetWordLift(glows[i].Host, 0f, animate: liftActive);
                 }
             }
-            return;
         }
-        double fill = animate && WindowsIntegration.AnimationsEnabled ? progress : 1.2;
-        litEdge.Offset = Math.Clamp(fill - .06, 0, 1); dimEdge.Offset = Math.Clamp(fill + .06, 0, 1);
-        RevealCurrent(current, (float)fill, .06f);
+        else
+        {
+            double fill = motion ? progress : 1.2;
+            litEdge.Offset = Math.Clamp(fill - .06, 0, 1); dimEdge.Offset = Math.Clamp(fill + .06, 0, 1);
+            lead = fill; leadFeather = .06f;
+        }
+        PaintGlow(current, (float)lead, leadFeather, wantGlow, motion ? trail : null, animate && MotionUi.RichMotion);
     }
 
-    // The singing word's bloom grows with its fill instead of lighting the whole word at once.
-    private void RevealCurrent(int current, float edge, float feather)
+    // The bloom is a window that opens with the fill (lead) and closes about one word later (tail), word by word.
+    private void PaintGlow(int current, float lead, float leadFeather, bool wantGlow, (int Index, double Progress)? trail, bool fade)
     {
-        if (current >= 0 && current < glows.Length) glows[current].SetReveal(edge, feather);
+        int currentGroup = current >= 0 && current < groups.Length ? groups[current] : int.MinValue;
+        for (int i = 0; i < glows.Length; i++)
+        {
+            if (!wantGlow || i > current) { glows[i].SetLevel(LyricGlowLevel.None, fade); continue; }
+            float? wordLead = i == current ? lead : null;
+            float? wordTail = null;
+            if (trail is { Index: >= 0 } t)
+            {
+                if (i < t.Index || (i == t.Index && t.Progress >= 1)) { glows[i].SetLevel(LyricGlowLevel.None, fade); continue; }
+                if (i == t.Index) wordTail = (float)(-TrailFeather + t.Progress * (1 + 2 * TrailFeather));
+            }
+            if (wordLead is { } l && wordTail is { } tail && tail >= l) { glows[i].SetLevel(LyricGlowLevel.None, fade); continue; }
+            glows[i].SetReveal(wordLead, wordTail, leadFeather, TrailFeather);
+            // With a trail every word in the window shares one strength, so word changes cause no opacity steps.
+            var level = trail != null || i == current || groups[i] == currentGroup ? LyricGlowLevel.Peak : LyricGlowLevel.Soft;
+            glows[i].SetLevel(level, fade);
+        }
     }
 
     private static void SetWordLift(FrameworkElement element, float offsetY, bool animate)
