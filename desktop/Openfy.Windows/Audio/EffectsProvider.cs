@@ -6,12 +6,14 @@ namespace Openfy.Windows.Audio;
 
 /// <summary>
 /// Equalizer, loudness normalization and safety limiter between the decoder buffer and the visual
-/// analyzer: preamp, ten biquads, normalization gain, lookahead limiter. Runs on the WASAPI render
-/// thread: coefficients and gains arrive as an immutable snapshot (Volatile.Write), there are no
-/// locks and no allocations in <see cref="Read(Span{byte})"/>. When the equalizer is flat or off and
-/// the normalization gain is 0 dB the samples are returned untouched (bit-exact, no limiter, no delay).
-/// Changes ramp over <see cref="Loudness.GainRampMs"/>; switching between passthrough and processing
-/// crossfades over the same time. A failure in the effects path falls back to passthrough.
+/// analyzer, twin of the Android chain: input, preamp, ten biquads (mixed with the dry signal), normalization
+/// gain, lookahead limiter. The lookahead delay line is always in the path, so switching an effect never
+/// shifts the audio: with everything off the output is an exact copy of the input delayed by
+/// <see cref="LookaheadFrames"/> (5 ms), with no frames added or dropped. Dry and equalized audio are mixed
+/// before normalization and the limiter, so there is no time offset between them and the ceiling holds in
+/// every state. Runs on the WASAPI render thread: coefficients and gains arrive as an immutable snapshot
+/// (Volatile.Write), with no locks and no allocations in <see cref="Read(Span{byte})"/>. Changes ramp over
+/// <see cref="Loudness.GainRampMs"/>. A failure in the effects path fades to the plain delayed copy.
 /// </summary>
 public sealed class EffectsProvider : IWaveProvider
 {
@@ -19,10 +21,9 @@ public sealed class EffectsProvider : IWaveProvider
     /// <summary>Frames between coefficient updates while a ramp is running.</summary>
     private const int CoefficientBlock = 32;
     private readonly IWaveProvider source;
-    private readonly int channels, sampleRate, rampLength;
+    private readonly int channels, sampleRate, rampLength, lookahead;
     private readonly bool supported;
     private readonly object writer = new();
-    private readonly Biquad[] flat = new Biquad[Bands];
 
     // Control side (guarded by writer) and the published snapshot.
     private AudioEffectsSettings settings = Equalizer.Default();
@@ -31,13 +32,16 @@ public sealed class EffectsProvider : IWaveProvider
 
     // Render-thread state.
     private Config? applied;
-    private bool started, faulted, filtersRunning, coefficientsSettled = true;
+    private bool started, faulted, drained, filtersRunning, coefficientsSettled = true;
     private readonly Biquad[] current = new Biquad[Bands], from = new Biquad[Bands], to = new Biquad[Bands];
     private double preCurrent = 1, preFrom = 1, preTo = 1, normCurrent = 1, normFrom = 1, normTo = 1;
-    private int rampPosition, settledFrames;
+    private int rampPosition, faultFade;
     private double mix;
-    private readonly double[] z1, z2, frame;
+    private readonly double[] z1, z2, frame, delay, lastOutput;
+    private int delayPosition, processedFrames;
     private readonly Limiter limiter;
+    private readonly double ceiling = Loudness.DbToGain(Loudness.LimiterThresholdDb);
+    private readonly float ceilingFloat;
 
     public EffectsProvider(IWaveProvider source)
     {
@@ -45,16 +49,24 @@ public sealed class EffectsProvider : IWaveProvider
         var format = source.WaveFormat;
         channels = format.Channels; sampleRate = format.SampleRate;
         supported = format.Encoding == WaveFormatEncoding.IeeeFloat && format.BitsPerSample == 32 && channels is >= 1 and <= 8 && sampleRate >= 8000;
-        rampLength = Math.Max(1, (int)(Loudness.GainRampMs / 1000 * Math.Max(1, sampleRate)));
-        z1 = new double[Bands * Math.Max(1, channels)]; z2 = new double[z1.Length]; frame = new double[Math.Max(1, channels)];
-        limiter = new(Math.Max(1, channels), Math.Max(8000, sampleRate));
+        int rate = Math.Max(8000, sampleRate), width = Math.Max(1, channels);
+        rampLength = Math.Max(1, JsRound(Loudness.GainRampMs / 1000 * rate));
+        lookahead = Math.Max(1, JsRound(Loudness.LimiterAttackMs / 1000 * rate));
+        z1 = new double[Bands * width]; z2 = new double[z1.Length]; frame = new double[width]; lastOutput = new double[width];
+        delay = new double[lookahead * width];
+        limiter = new(lookahead, rate);
+        float ceilingRounded = (float)ceiling;
+        ceilingFloat = ceilingRounded > ceiling ? MathF.BitDecrement(ceilingRounded) : ceilingRounded;
         config = BuildConfig();
-        for (int band = 0; band < Bands; band++) flat[band] = config.Coefficients[band];
-        Array.Copy(flat, current, Bands); Array.Copy(flat, from, Bands); Array.Copy(flat, to, Bands);
     }
 
+    /// <summary>JavaScript Math.round: floor(x + 0.5), the rule every twin uses for frame counts.</summary>
+    internal static int JsRound(double value) => (int)Math.Floor(value + 0.5);
+
     public WaveFormat WaveFormat => source.WaveFormat;
-    /// <summary>True while the samples pass through untouched.</summary>
+    /// <summary>Frames the output lags the input (the limiter lookahead, 5 ms); always in the path.</summary>
+    public int LookaheadFrames => lookahead;
+    /// <summary>True while the settings leave the signal an exact (delayed) copy.</summary>
     public bool Bypassed => Volatile.Read(ref config).Passthrough;
 
     public void SetEffects(AudioEffectsSettings value)
@@ -76,9 +88,12 @@ public sealed class EffectsProvider : IWaveProvider
     private Config BuildConfig()
     {
         bool active = !Equalizer.IsFlat(settings);
-        var coefficients = new Biquad[Bands];
-        for (int band = 0; band < Bands; band++)
-            coefficients[band] = Equalizer.BandCoefficients(band, active ? settings.Equalizer.Bands[band] : 0, Math.Max(1, sampleRate));
+        Biquad[] coefficients = [];
+        if (active)
+        {
+            coefficients = new Biquad[Bands];
+            for (int band = 0; band < Bands; band++) coefficients[band] = Equalizer.BandCoefficients(band, settings.Equalizer.Bands[band], Math.Max(1, sampleRate));
+        }
         return new(active, coefficients, active ? Loudness.DbToGain(settings.Equalizer.Preamp) : 1, Loudness.DbToGain(normalizationDb), normalizationDb == 0);
     }
 
@@ -87,45 +102,72 @@ public sealed class EffectsProvider : IWaveProvider
     public int Read(Span<byte> data)
     {
         int count = source.Read(data);
-        if (!supported || faulted) return count;
+        if (!supported) return count;
+        int blockAlign = 4 * channels;
+        if (count == 0 && !drained && started)
+        {
+            // End of stream: release the frames still inside the delay line (silence pushes them out).
+            drained = true;
+            int tail = Math.Min(lookahead, data.Length / blockAlign);
+            if (tail == 0) return 0;
+            data[..(tail * blockAlign)].Clear();
+            count = tail * blockAlign;
+        }
+        else if (count > 0) drained = false;
         var target = Volatile.Read(ref config);
-        if (!ReferenceEquals(target, applied)) Apply(target);
-        if (target.Passthrough && mix <= 0) return count;
-        try { Process(MemoryMarshal.Cast<byte, float>(data[..(count / (4 * channels) * 4 * channels)]), target); }
-        catch { faulted = true; }
+        if (!ReferenceEquals(target, applied)) { try { Apply(target); } catch { Fault(); } }
+        var samples = MemoryMarshal.Cast<byte, float>(data[..(count / blockAlign * blockAlign)]);
+        processedFrames = 0;
+        try { if (!faulted) Process(samples, target); }
+        catch { Fault(); }
+        if (faulted) CopyFrames(samples, processedFrames);
         return count;
+    }
+
+    private void Fault()
+    {
+        if (faulted) return;
+        faulted = true; faultFade = rampLength;
     }
 
     private void Apply(Config target)
     {
-        if (!started)
+        bool first = !started;
+        started = true;
+        if (first)
         {
-            started = true;
-            Array.Copy(target.Coefficients, current, Bands); Array.Copy(target.Coefficients, from, Bands); Array.Copy(target.Coefficients, to, Bands);
-            preCurrent = preFrom = preTo = target.Preamp; normCurrent = normFrom = normTo = target.Normalization;
-            rampPosition = rampLength; coefficientsSettled = true;
-            mix = target.Passthrough ? 0 : 1;
+            normCurrent = normFrom = normTo = target.Normalization;
+            if (target.EqActive)
+            {
+                Array.Copy(target.Coefficients, current, Bands); preCurrent = preFrom = preTo = target.Preamp;
+                filtersRunning = true; mix = 1;
+            }
+            Array.Copy(current, from, Bands); Array.Copy(current, to, Bands);
+            rampPosition = rampLength; coefficientsSettled = true; applied = target;
+            return;
         }
-        else
+        if (target.EqActive && !filtersRunning)
         {
-            Array.Copy(current, from, Bands); Array.Copy(target.Coefficients, to, Bands);
-            preFrom = preCurrent; preTo = target.Preamp; normFrom = normCurrent; normTo = target.Normalization;
-            rampPosition = 0; coefficientsSettled = false;
+            // Filters start from clean memory; the dry/equalized mix fades them in.
+            Array.Clear(z1); Array.Clear(z2);
+            Array.Copy(target.Coefficients, current, Bands); preCurrent = target.Preamp;
+            filtersRunning = true;
         }
-        filtersRunning |= target.EqActive;
-        settledFrames = 0;
+        Array.Copy(current, from, Bands);
+        if (target.EqActive) Array.Copy(target.Coefficients, to, Bands); else Array.Copy(current, to, Bands);
+        preFrom = preCurrent; preTo = target.EqActive ? target.Preamp : preCurrent;
+        normFrom = normCurrent; normTo = target.Normalization;
+        rampPosition = 0; coefficientsSettled = false;
         applied = target;
     }
 
     private void Process(Span<float> samples, Config target)
     {
         int frames = samples.Length / channels;
-        double mixTarget = target.Passthrough ? 0 : 1, mixStep = 1d / rampLength, ceiling = limiter.Ceiling;
-        float ceilingFloat = (float)ceiling;
-        if (ceilingFloat > ceiling) ceilingFloat = MathF.BitDecrement(ceilingFloat);
+        double mixTarget = target.EqActive ? 1 : 0, mixStep = 1d / rampLength;
         for (int f = 0; f < frames; f++)
         {
-            if (mixTarget == 0 && mix <= 0) break; // the rest of the block is already the untouched dry signal
+            processedFrames = f;
             if (!coefficientsSettled && f % CoefficientBlock == 0) UpdateCoefficients();
             double pre = preCurrent, norm = normCurrent;
             if (rampPosition < rampLength)
@@ -135,15 +177,19 @@ public sealed class EffectsProvider : IWaveProvider
                 preCurrent = pre; normCurrent = norm;
                 if (++rampPosition >= rampLength) { preCurrent = preTo; normCurrent = normTo; }
             }
-            else if (!target.EqActive && filtersRunning && ++settledFrames >= sampleRate / 4) { ClearFilters(); filtersRunning = false; }
+            if (mix < mixTarget) mix = Math.Min(mixTarget, mix + mixStep);
+            else if (mix > mixTarget) mix = Math.Max(mixTarget, mix - mixStep);
+            bool running = filtersRunning, limiterOn = running || norm != 1 || normTo != 1;
             int baseIndex = f * channels;
+            double peak = 0;
             for (int ch = 0; ch < channels; ch++)
             {
                 double dry = samples[baseIndex + ch];
-                if (!(Math.Abs(dry) <= 1e6)) dry = 0;
-                double x = dry * pre;
-                if (filtersRunning)
+                if (!(Math.Abs(dry) <= 1e6)) dry = 0; // NaN, infinities and absurd values
+                double value = dry;
+                if (running)
                 {
+                    double x = dry * pre;
                     for (int band = 0; band < Bands; band++)
                     {
                         var c = current[band]; int s = band * channels + ch;
@@ -152,21 +198,54 @@ public sealed class EffectsProvider : IWaveProvider
                         z2[s] = c.B2 * x - c.A2 * y;
                         x = y;
                     }
+                    value = mix >= 1 ? x : dry * (1 - mix) + x * mix;
                 }
-                frame[ch] = x * norm;
+                if (norm != 1) value *= norm;
+                frame[ch] = value;
+                if (limiterOn) { double magnitude = Math.Abs(value); if (magnitude > peak) peak = magnitude; }
             }
-            limiter.Process(frame);
-            if (mix < mixTarget) mix = Math.Min(mixTarget, mix + mixStep);
-            else if (mix > mixTarget) mix = Math.Max(mixTarget, mix - mixStep);
+            double reduction = limiter.Advance(peak > ceiling ? ceiling / peak : 1);
+            int slot = delayPosition * channels;
+            bool clamp = limiterOn || reduction != 1;
             for (int ch = 0; ch < channels; ch++)
             {
-                double wet = Math.Clamp(frame[ch], -ceiling, ceiling);
-                // Hard safety net in the output's own precision: the rounded float never exceeds the ceiling.
-                samples[baseIndex + ch] = mix >= 1 ? Math.Clamp((float)wet, -ceilingFloat, ceilingFloat) : (float)(samples[baseIndex + ch] * (1 - mix) + wet * mix);
+                double output = delay[slot + ch];
+                if (reduction != 1) output = Math.Clamp(output * reduction, -ceiling, ceiling);
+                float written = (float)output;
+                samples[baseIndex + ch] = clamp ? Math.Clamp(written, -ceilingFloat, ceilingFloat) : written;
+                lastOutput[ch] = samples[baseIndex + ch];
+                delay[slot + ch] = frame[ch];
             }
+            delayPosition = delayPosition + 1 == lookahead ? 0 : delayPosition + 1;
+            if (filtersRunning && !target.EqActive && mix <= 0) { Array.Clear(z1); Array.Clear(z2); filtersRunning = false; }
         }
-        if (mixTarget == 0 && mix <= 0) ResetWet();
+        processedFrames = frames;
         for (int i = 0; i < z1.Length; i++) { if (Math.Abs(z1[i]) < 1e-30) z1[i] = 0; if (Math.Abs(z2[i]) < 1e-30) z2[i] = 0; }
+    }
+
+    /// <summary>
+    /// After a failure: the plain delayed copy, faded in over the ramp from the last processed output so
+    /// the signal never steps.
+    /// </summary>
+    private void CopyFrames(Span<float> samples, int fromFrame)
+    {
+        int frames = samples.Length / channels;
+        for (int f = fromFrame; f < frames; f++)
+        {
+            double t = faultFade > 0 ? 1 - (double)faultFade / rampLength : 1;
+            if (faultFade > 0) faultFade--;
+            int slot = delayPosition * channels, baseIndex = f * channels;
+            for (int ch = 0; ch < channels; ch++)
+            {
+                double dry = samples[baseIndex + ch];
+                if (!(Math.Abs(dry) <= 1e6)) dry = 0;
+                double output = delay[slot + ch];
+                if (t < 1) output = lastOutput[ch] * (1 - t) + output * t;
+                samples[baseIndex + ch] = (float)output;
+                delay[slot + ch] = dry;
+            }
+            delayPosition = delayPosition + 1 == lookahead ? 0 : delayPosition + 1;
+        }
     }
 
     private void UpdateCoefficients()
@@ -180,17 +259,6 @@ public sealed class EffectsProvider : IWaveProvider
         }
     }
 
-    private void ClearFilters() { Array.Clear(z1); Array.Clear(z2); }
-
-    /// <summary>Back to a clean, unity processing state once the crossfade to passthrough finished.</summary>
-    private void ResetWet()
-    {
-        ClearFilters(); limiter.Reset();
-        Array.Copy(flat, current, Bands); Array.Copy(flat, from, Bands); Array.Copy(flat, to, Bands);
-        preCurrent = preFrom = preTo = 1; normCurrent = normFrom = normTo = 1;
-        rampPosition = rampLength; coefficientsSettled = true; filtersRunning = false; mix = 0;
-    }
-
     private sealed class Config(bool eqActive, Biquad[] coefficients, double preamp, double normalization, bool unityNormalization)
     {
         public readonly bool EqActive = eqActive;
@@ -200,47 +268,34 @@ public sealed class EffectsProvider : IWaveProvider
     }
 
     /// <summary>
-    /// Lookahead peak limiter, linked across channels. A frame's required gain is ceiling / peak. The
-    /// gain applied to the delayed frame is a boxcar average (attack, one lookahead long) of the sliding
-    /// minimum of the required gain over the lookahead window, so it never exceeds the requirement of
-    /// the frame leaving the delay line; an exponential release (time constant 100 ms) can only lag
-    /// upward, never above that average.
+    /// Lookahead limiter gain computer, linked across channels. Fed with the gain each frame requires
+    /// (ceiling / peak, or 1), it returns the gain for the frame leaving the delay line: a boxcar average
+    /// (attack, one lookahead long) of the sliding minimum of the requirement over the lookahead window,
+    /// so it never exceeds the requirement of the frame leaving the delay line. An exponential release
+    /// (time constant 100 ms) can only lag upward, never above that average. Exactly 1 when idle.
     /// </summary>
     private sealed class Limiter
     {
-        public readonly double Ceiling = Loudness.DbToGain(Loudness.LimiterThresholdDb);
-        private readonly int channels, lookahead;
-        private readonly double[] delay, minValue, average;
+        private readonly int lookahead;
+        private readonly double[] minValue, average;
         private readonly long[] minIndex;
         private readonly double releaseCoefficient;
-        private int delayPosition, head, tail, minCount, averagePosition, unityRun;
+        private int head, tail, minCount, averagePosition, unityRun;
         private long index;
         private double sum, envelope = 1;
 
-        public Limiter(int channels, int sampleRate)
+        public Limiter(int lookahead, int sampleRate)
         {
-            this.channels = channels;
-            lookahead = Math.Max(1, (int)Math.Round(Loudness.LimiterAttackMs / 1000 * sampleRate));
+            this.lookahead = lookahead;
             releaseCoefficient = 1 - Math.Exp(-1 / (Loudness.LimiterReleaseMs / 1000 * sampleRate));
-            delay = new double[lookahead * channels];
             minValue = new double[lookahead + 2]; minIndex = new long[lookahead + 2];
             average = new double[lookahead + 1];
-            Reset();
+            Array.Fill(average, 1d);
+            sum = lookahead + 1;
         }
 
-        public void Reset()
+        public double Advance(double required)
         {
-            Array.Clear(delay); Array.Fill(average, 1d);
-            sum = lookahead + 1; averagePosition = 0; unityRun = 0; envelope = 1;
-            head = tail = minCount = 0; delayPosition = 0; index = 0;
-        }
-
-        /// <summary>Replaces the frame with the frame that entered <c>lookahead</c> frames ago, limited.</summary>
-        public void Process(double[] frame)
-        {
-            double peak = 0;
-            for (int ch = 0; ch < channels; ch++) peak = Math.Max(peak, Math.Abs(frame[ch]));
-            double required = peak > Ceiling ? Ceiling / peak : 1;
             long n = ++index; int capacity = minValue.Length;
             while (minCount > 0 && minValue[(tail - 1 + capacity) % capacity] >= required) { tail = (tail - 1 + capacity) % capacity; minCount--; }
             minValue[tail] = required; minIndex[tail] = n; tail = (tail + 1) % capacity; minCount++;
@@ -250,16 +305,10 @@ public sealed class EffectsProvider : IWaveProvider
             if (unityRun >= lookahead + 1) sum = lookahead + 1; // resynchronize: every stored value is exactly 1
             else sum += window - average[averagePosition];
             average[averagePosition] = window; averagePosition = (averagePosition + 1) % average.Length;
-            double smoothed = Math.Min(1, sum / (lookahead + 1));
+            double smoothed = unityRun >= lookahead + 1 ? 1 : Math.Min(1, sum / (lookahead + 1));
             envelope = smoothed < envelope ? smoothed : envelope + (smoothed - envelope) * releaseCoefficient;
-            int offset = delayPosition * channels;
-            for (int ch = 0; ch < channels; ch++)
-            {
-                double old = delay[offset + ch];
-                delay[offset + ch] = frame[ch];
-                frame[ch] = old * envelope;
-            }
-            delayPosition = (delayPosition + 1) % lookahead;
+            if (smoothed == 1 && envelope > 1 - 1e-9) envelope = 1;
+            return envelope;
         }
     }
 }

@@ -135,22 +135,22 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// Resolves the normalization gain of the track about to open and returns the gain to open it with
-    /// (0 when normalization is off). A YouTube track whose loudness does not arrive within about 300 ms
-    /// starts at 0 dB; the gain is applied with the engine's ramp when it arrives, if still current.
+    /// (0 when normalization is off). A YouTube track whose loudness is not cached yet opens at 0 dB;
+    /// the gain is applied with the engine's ramp when it arrives, if still current.
     /// </summary>
-    private async Task<double> PrepareNormalizationAsync(SongRow row, int own)
+    private Task<double> PrepareNormalizationAsync(SongRow row, int own)
     {
         trackLoudnessDb = 0;
         if (row.Entry.Source == "youtube")
         {
-            if (!Settings.AudioEffects.Normalize || row.Entry.Song?.VideoId is not { } videoId) return 0;
+            if (!Settings.AudioEffects.Normalize || row.Entry.Song?.VideoId is not { } videoId) return Task.FromResult(0d);
             var fetch = youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync);
-            if (!fetch.IsCompleted) await Task.WhenAny(fetch, Task.Delay(300));
+            // Never delay playback: open at the cached value (or 0 dB) and ramp when the answer arrives.
             if (fetch.IsCompletedSuccessfully) trackLoudnessDb = Loudness.YouTubeNormalizationGain(fetch.Result);
             else _ = ApplyLateLoudnessAsync(fetch, own);
         }
         else trackLoudnessDb = Loudness.NormalizationGain(FindTrack(row.Entry.TrackId)?.Loudness);
-        return Settings.AudioEffects.Normalize ? trackLoudnessDb : 0;
+        return Task.FromResult(Settings.AudioEffects.Normalize ? trackLoudnessDb : 0);
     }
 
     private async Task<double?> FetchYouTubeLoudnessAsync(string videoId)

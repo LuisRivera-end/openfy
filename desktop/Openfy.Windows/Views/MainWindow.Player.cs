@@ -141,7 +141,6 @@ public sealed partial class MainWindow
         var menuLyrics = Menu("Letras", ToggleLyrics);
         var menuQueue = Menu("Cola de reproducción", ToggleQueue);
         Menu("Minirreproductor", () => openPlayer("mini")); Menu("Widget de escritorio", () => openPlayer("widget"));
-        Menu(I18n.T("settings.equalizer.open"), OpenEqualizerSettings);
         var menuShuffle = Menu("Reproducción aleatoria", model.Shuffle);
         var menuRepeat = Menu("Cambiar repetición", model.CycleRepeat);
         var menuPrevious = Menu("Canción anterior", Previous);

@@ -103,7 +103,8 @@ public sealed partial class MainWindow
         Ui.OnRelease(presetCombo, () => presetCombo.SelectionChanged -= presetChanged);
         section.Children.Add(SettingRow(I18n.T("settings.equalizer.preset"), I18n.T("settings.equalizer.presetDesc"), presetCombo));
 
-        // 3 & 4. Band editor + Preamp stay visible, dimmed (~50 % opacity) and interactive when EQ is off.
+        // 3 & 4. Band editor + Preamp stay visible and interactive when EQ is off. Only the curve and the fills dim
+        // (labels and values keep their full contrast); sliders announce "Desactivado".
         var editorBlock = new StackPanel { Spacing = 0 };
         var curveView = new EqualizerCurveView(EqThumbRadius);
         var gainConverter = new GainValueConverter();
@@ -143,8 +144,9 @@ public sealed partial class MainWindow
             bandReadouts[index].Text = active ? visualGain : "";
             bandReadouts[index].Opacity = active ? 1.0 : 0.0;
             bandLabels[index].Foreground = active ? strongTextBrush : mutedBrush;
-            AutomationProperties.SetItemStatus(bandSliders[index], srGain);
-            AutomationProperties.SetHelpText(bandSliders[index], srGain);
+            string status = model.EqualizerEnabled ? srGain : srGain + ", " + I18n.T("settings.equalizer.off");
+            AutomationProperties.SetItemStatus(bandSliders[index], status);
+            AutomationProperties.SetHelpText(bandSliders[index], status);
         }
 
         void CommitBand(int index, double value)
@@ -493,8 +495,9 @@ public sealed partial class MainWindow
             string visualGain = FormatGain(db, asciiMinus: false);
             string srGain = FormatGain(db, asciiMinus: true);
             preampValue.Text = visualGain;
-            AutomationProperties.SetItemStatus(preampSlider, srGain);
-            AutomationProperties.SetHelpText(preampSlider, srGain);
+            string status = model.EqualizerEnabled ? srGain : srGain + ", " + I18n.T("settings.equalizer.off");
+            AutomationProperties.SetItemStatus(preampSlider, status);
+            AutomationProperties.SetHelpText(preampSlider, status);
 
             double trackWidth = preampHost.ActualWidth > 0 ? preampHost.ActualWidth : preampHost.Width;
             double usableHalf = Math.Max(0, (trackWidth - EqThumbSize) * 0.5);
@@ -787,6 +790,7 @@ public sealed partial class MainWindow
                     Tag = "display"
                 }
             };
+            AutomationProperties.SetAccessibilityView(builtInHeader, AccessibilityView.Raw);
             presetCombo.Items.Add(builtInHeader);
 
             var customItems = new List<EqualizerPresetItem>();
@@ -817,6 +821,7 @@ public sealed partial class MainWindow
                         Tag = "display"
                     }
                 };
+                AutomationProperties.SetAccessibilityView(customHeader, AccessibilityView.Raw);
                 presetCombo.Items.Add(customHeader);
 
                 foreach (var custom in customItems)
@@ -825,6 +830,13 @@ public sealed partial class MainWindow
         }
 
         bool initialized = false;
+        void DimEditor(bool enabled, int durationMs, bool requireRich)
+        {
+            float opacity = enabled ? 1f : 0.5f;
+            MotionUi.SetOpacity(curveView.View, opacity, durationMs, requireRich);
+            foreach (var bar in bandFillBars) MotionUi.SetOpacity(bar, opacity, durationMs, requireRich);
+            MotionUi.SetOpacity(preampFill, opacity, durationMs, requireRich);
+        }
         void SyncFromModel()
         {
             var effects = model.AudioEffects;
@@ -880,7 +892,7 @@ public sealed partial class MainWindow
                 bool alreadyFlat = eq.PresetId == Equalizer.FlatPresetId && Math.Abs(eq.Preamp) < 1e-6 && eq.Bands.All(g => Math.Abs(g) < 1e-6);
                 resetButton.IsEnabled = !alreadyFlat;
 
-                MotionUi.SetOpacity(editorBlock, eq.Enabled ? 1f : 0.5f, durationMs: initialized ? 160 : 0, requireRich: true);
+                DimEditor(eq.Enabled, initialized ? 160 : 0, requireRich: true);
                 curveView.SetResponse(eq.Bands, eq.Preamp, animate: animateMorph);
                 initialized = true;
             }
@@ -891,7 +903,7 @@ public sealed partial class MainWindow
         {
             if (released) return;
             curveView.OnMotionPreferenceChanged();
-            MotionUi.SetOpacity(editorBlock, model.EqualizerEnabled ? 1f : 0.5f, durationMs: 0, requireRich: false);
+            DimEditor(model.EqualizerEnabled, 0, requireRich: false);
         });
 
         model.AudioEffectsChanged += SyncFromModel;

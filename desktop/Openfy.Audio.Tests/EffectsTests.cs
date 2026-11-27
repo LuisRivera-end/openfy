@@ -153,7 +153,12 @@ public class EffectsTests
             var effects = Create(input);
             configure(effects);
             Assert.True(effects.Bypassed);
-            Assert.True(input.AsSpan().SequenceEqual(Run(input, effects)));
+            // An exact copy delayed by the 5 ms lookahead: no frames added or dropped, only a shift.
+            var output = Run(input, effects);
+            int shift = effects.LookaheadFrames * 2;
+            Assert.Equal(240, effects.LookaheadFrames);
+            Assert.True(output.AsSpan(0, shift).ToArray().All(sample => sample == 0));
+            Assert.True(input.AsSpan(0, input.Length - shift).SequenceEqual(output.AsSpan(shift)));
         }
     }
 
@@ -196,7 +201,8 @@ public class EffectsTests
         for (int i = 2; i < output.Length; i++) step = Math.Max(step, Math.Abs(output[i] - output[i - 2]));
         Assert.True(step < 0.1, $"largest sample step {step}"); // a 0.4 sine at 150 Hz moves at most 0.02 per frame
         int tail = 3 * Rate * 2;
-        Assert.True(input.AsSpan(tail).SequenceEqual(output.AsSpan(tail)), "after the crossfade the signal must be untouched again");
+        int shift = effects.LookaheadFrames * 2;
+        Assert.True(input.AsSpan(tail - shift, input.Length - tail).SequenceEqual(output.AsSpan(tail)), "after the crossfade the signal must be a bit-exact (delayed) copy again");
         int middle = (int)(1.5 * Rate) * 2;
         Assert.False(output.AsSpan(middle, 4800).SequenceEqual(input.AsSpan(middle, 4800)), "the equalizer was audible in between");
     }
@@ -211,5 +217,35 @@ public class EffectsTests
         var output = Run(input, effects);
         Assert.All(output, sample => Assert.True(float.IsFinite(sample)));
         Assert.InRange(RmsDb(output, (int)(1.5 * Rate), 2 * Rate) - RmsDb(Sine(1000, 0.1, 2), (int)(1.5 * Rate), 2 * Rate), 5.7, 6.3);
+    }
+
+    [Fact]
+    public void TheLevelOfALowSineNeverDipsAcrossTheCrossfade()
+    {
+        var input = Sine(100, 0.3, 4);
+        var effects = Create(input);
+        var on = Equalized(eq => { eq.Bands[1] = 6; eq.Bands[2] = 3; });
+        var output = Run(input, effects, between: done =>
+        {
+            if (done >= Rate && done < Rate + 997) effects.SetEffects(on);
+            if (done >= 2 * Rate + 4000 && done < 2 * Rate + 4997) effects.SetEffects(Equalizer.Default());
+        });
+        // 10 ms windows are exactly one period of 100 Hz.
+        int window = Rate / 100;
+        double dry = RmsDb(input, Rate / 2, Rate / 2 + window), wet = RmsDb(output, (int)(1.8 * Rate), (int)(1.8 * Rate) + window);
+        Assert.True(wet > dry + 3, $"the equalizer should lift 100 Hz ({dry:F2} to {wet:F2} dB)");
+        double floor = Math.Min(dry, wet) - 1;
+        for (int start = Rate / 2; start + window <= 3 * Rate; start += window / 2)
+        {
+            double level = RmsDb(output, start, start + window);
+            Assert.True(level >= floor, $"level {level:F2} dB at {start / (double)Rate:F3} s dips below {floor:F2} dB");
+        }
+    }
+
+    [Fact]
+    public void LookaheadUsesJavaScriptRounding()
+    {
+        Assert.Equal(240, Create(Sine(1000, 0.1, 0.1)).LookaheadFrames);                  // 48000 Hz: 240.0
+        Assert.Equal(221, Create(Sine(1000, 0.1, 0.1, rate: 44100), 2, 44100).LookaheadFrames); // 44100 Hz: 220.5 rounds up
     }
 }
