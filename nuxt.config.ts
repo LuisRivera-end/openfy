@@ -49,7 +49,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.
-  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/lilac-glass.css', '~/assets/themes/lilac-clay.css'],
+  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/lilac-glass.css', '~/assets/themes/lilac-clay.css', '~/assets/themes/lilac-clay-font.css'],
   vite: { plugins: [tailwindcss()] },
   app: {
     // Page transitions; main.css limits the visible animation to the phone layout (iOS-style push and tab fade).
@@ -101,7 +101,10 @@ try {
   var fontStacks = ${JSON.stringify(webFontStacks)};
   var savedFont = null;
   try { savedFont = localStorage.getItem('openfy-font') } catch {}
-  if (savedFont && fontStacks[savedFont]) { root.style.setProperty('--font-sans', fontStacks[savedFont]) }
+  var isCustomFont = !!(savedFont && /^custom:[a-f0-9]{16}$/.test(savedFont));
+  var knownFont = !!savedFont && Object.prototype.hasOwnProperty.call(fontStacks, savedFont);
+  root.dataset.fontPreset = knownFont ? savedFont : (isCustomFont ? 'user' : 'openfy');
+  if (knownFont) { root.style.setProperty('--font-sans', fontStacks[savedFont]) }
 
   var officialLogos = ${JSON.stringify(officialLogos)};
   var savedLogo = 'auto', customLogo = null;
@@ -179,7 +182,7 @@ try {
     manifest: false,
     injectManifest: {
       buildPlugins: { vite: [{ name: 'openfy-sw-release', config: () => ({ define: { __OPENFY_RELEASE__: JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)) } }) }] },
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf'],
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
     },
     devOptions: { enabled: false },

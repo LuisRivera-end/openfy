@@ -72,16 +72,17 @@ internal val ClayLargeRadius = 24.dp
 internal val ClayInnerArtRadius = 14.dp
 
 internal val LilacClayDarkBorder = Color(0x6effffff)
-internal val LilacClayLightBorder = Color(0x992a2140)
+// The colours below that equal a token take the token's value (shared/themes/lilac-clay.json, adjusted v2).
+internal val LilacClayLightBorder = Color(0x99271e3d) // glassBorder, light
 internal val LilacClayLightPreviewBorder = Color(0x4d2a2140)
-internal val LilacClayDarkPlayerSurface = Color(0xff2a233b)
-internal val LilacClayLightPlayerSurface = Color(0xfffaf7fe)
-internal val LilacClayChipSelectedDark = Color(0xffede7fa)
-internal val LilacClayChipSelectedLight = Color(0xff2a2140)
-internal val LilacClayDarkSwitchOffTrack = Color(0xff2e2740)
+internal val LilacClayDarkPlayerSurface = Color(0xff342b4c) // playerGlass, dark
+internal val LilacClayLightPlayerSurface = Color(0xfffaf7fe) // playerGlass, light
+internal val LilacClayChipSelectedDark = Color(0xffeae3f7) // chipSelected, dark
+internal val LilacClayChipSelectedLight = Color(0xff271e3d) // chipSelected, light
+internal val LilacClayDarkSwitchOffTrack = Color(0xff3a2f55) // raised, dark
 internal val LilacClayLightSwitchOffTrack = Color(0xffe1d8f0)
-internal val LilacClayDarkFaintText = Color(0xff9d93b5)
-internal val LilacClayLightFaintText = Color(0xff605675)
+internal val LilacClayDarkFaintText = Color(0xffa99ec0) // textFaint, dark
+internal val LilacClayLightFaintText = Color(0xff51466a) // textFaint, light
 
 internal val lilacClayDarkTheme by lazy {
     ResolvedTheme(

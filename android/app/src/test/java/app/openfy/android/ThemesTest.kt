@@ -89,35 +89,40 @@ class ThemesTest {
 
     @Test
     fun generatedLilacClayPalettesAndClayTokensMatchContractAndMeetContrast() {
-        assertEquals(Color(0xff1a1526), LilacClayDark.bg)
-        assertEquals(Color(0xffc9bce8), LilacClayDark.accent)
-        assertEquals(Color(0xff282138), LilacClayDark.glass)
-        assertEquals(Color(0xff282138), LilacClayDark.glassSolid)
-        assertEquals(Color(0xffefeaf7), LilacClayLight.bg)
-        assertEquals(Color(0xff6e54b5), LilacClayLight.accent)
-        assertEquals(Color(0xfff7f3fc), LilacClayLight.glass)
-        assertEquals(Color(0xfff7f3fc), LilacClayLight.glassSolid)
+        assertEquals(Color(0xff211a30), LilacClayDark.bg)
+        assertEquals(Color(0xffbba8f0), LilacClayDark.accent)
+        assertEquals(Color(0xff2d2442), LilacClayDark.glass)
+        assertEquals(Color(0xff2d2442), LilacClayDark.glassSolid)
+        assertEquals(Color(0xffe9e2f5), LilacClayLight.bg)
+        assertEquals(Color(0xff6247ba), LilacClayLight.accent)
+        assertEquals(Color(0xfff4effb), LilacClayLight.glass)
+        assertEquals(Color(0xfff4effb), LilacClayLight.glassSolid)
 
-        assertEquals(
-            OpenfyClayTokens(
-                drop = Color(0x73000000),
-                highlight = Color(0x14ffffff),
-                radius = 22.dp,
-                pressed = Color(0x8c000000),
-                fill = Color(0xff3a3150)
-            ),
-            LilacClayClayDark
-        )
-        assertEquals(
-            OpenfyClayTokens(
-                drop = Color(0x336e54b5),
-                highlight = Color(0xb3ffffff),
-                radius = 22.dp,
-                pressed = Color(0x476e54b5),
-                fill = Color(0xffc9bce8)
-            ),
-            LilacClayClayLight
-        )
+        assertEquals(28, LilacClayClayDark.radiusShell)
+        assertEquals(22, LilacClayClayDark.radiusCard)
+        assertEquals(14, LilacClayClayDark.radiusArt)
+        assertEquals(999, LilacClayClayDark.radiusControl)
+        assertEquals(22.dp, LilacClayClayDark.radius)
+        assertEquals(Color(0xff15101f), LilacClayClayDark.well)
+        assertEquals(Color(0xff3a2f55), LilacClayClayDark.fill)
+        assertEquals(Color(0xff8578a1), LilacClayClayDark.boundary)
+        assertEquals(Color(0xb30b0714), LilacClayClayDark.dropContact)
+        assertEquals(Color(0x730b0714), LilacClayClayDark.dropAmbient)
+        assertEquals(Color(0x1affffff), LilacClayClayDark.highlight)
+        assertEquals(Color(0x59000000), LilacClayClayDark.shade)
+        assertEquals(Color(0x8c000000), LilacClayClayDark.pressed)
+        assertEquals(Color(0xffbba8f0), LilacClayClayDark.pebbleFill)
+        assertEquals(Color(0x40ffffff), LilacClayClayDark.pebbleGloss)
+        assertEquals(Color(0x40b9a6f0), LilacClayClayDark.pebbleBounce)
+        assertEquals(28, LilacClayClayLight.radiusShell)
+        assertEquals(22.dp, LilacClayClayLight.radius)
+        assertEquals(Color(0xffddd3ee), LilacClayClayLight.well)
+        assertEquals(Color(0xff8072a1), LilacClayClayLight.boundary)
+        assertEquals(Color(0x474b3a7a), LilacClayClayLight.dropContact)
+        assertEquals(Color(0x476e54b5), LilacClayClayLight.pressed)
+        assertEquals(Color(0xff6247ba), LilacClayClayLight.pebbleFill)
+        assertEquals(Color(0x59ffffff), LilacClayClayLight.pebbleGloss)
+        assertEquals(Color(0x596a4fc0), LilacClayClayLight.pebbleBounce)
 
         fun contrastRatio(foreground: Color, background: Color): Double {
             val a = foreground.luminance().toDouble()
@@ -153,6 +158,11 @@ class ThemesTest {
                 assertTrue("$mode focus on $surfaceName", contrastRatio(palette.focus, surface) >= 3.0)
             }
             assertTrue("$mode onAccent on accent", contrastRatio(palette.onAccent, palette.accent) >= 4.5)
+            assertTrue("$mode boundary on well", contrastRatio(clay.boundary, clay.well) >= 3.0)
+            assertTrue("$mode boundary on bg", contrastRatio(clay.boundary, palette.bg) >= 3.0)
+            assertTrue("$mode boundary on surface", contrastRatio(clay.boundary, palette.surface) >= 3.0)
+            assertTrue("$mode accent on well", contrastRatio(palette.accent, clay.well) >= 4.5)
+            assertTrue("$mode text on well", contrastRatio(palette.text, clay.well) >= 4.5)
         }
     }
 

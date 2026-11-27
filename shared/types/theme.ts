@@ -17,12 +17,17 @@ export type ThemeTokens = Record<ThemeToken, string>
 export type ThemePlatform = 'web' | 'windows' | 'android'
 export type ThemeSurface = 'liquid' | 'material' | 'brutalist' | 'clay' | 'minimal'
 
+/** Clay tokens of one mode (shared/themes/*.json `clay`); the web maps them to --clay-* custom properties. */
 export interface ClayTokens {
-  drop: string
+  radius: { shell: number; card: number; art: number; control: number }
+  well: string
+  boundary: string
+  dropContact: string
+  dropAmbient: string
   highlight: string
-  radius: number
+  shade: string
   pressed: string
-  fill: string
+  pebble: { fill: string; gloss: string; bounce: string }
 }
 
 export interface ThemeDefinition {
@@ -33,6 +38,8 @@ export interface ThemeDefinition {
   surface?: ThemeSurface
   style?: string
   seed?: string
+  /** Bundled display font family (shared/fonts), when the theme uses one. */
+  displayFont?: string
   clay?: Partial<Record<ResolvedMode, ClayTokens>>
   tokens: Partial<Record<ResolvedMode, ThemeTokens>>
   platforms?: Partial<Record<ThemePlatform, Partial<Record<ResolvedMode, Partial<ThemeTokens>>>>>
