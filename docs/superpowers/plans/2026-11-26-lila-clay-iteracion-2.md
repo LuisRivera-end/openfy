@@ -130,6 +130,8 @@ Reglas:
 
 Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
 
+**Respaldo por cuota de Gemini (2026-11-27):** si `agy` agota la cuota, no se espera ni se reintenta. La tarea pasa a GPT `gpt-6.2-sol` con razonamiento alto (`codex exec -m gpt-6.2-sol -c model_reasoning_effort="high"`), con el mismo prompt, y el trabajo continúa.
+
 ## Fases
 
 ### I0 · Línea base con contenido real
