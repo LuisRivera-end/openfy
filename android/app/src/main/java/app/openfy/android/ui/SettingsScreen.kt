@@ -49,6 +49,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     var busy by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
     var spotify by remember { mutableStateOf(false) }
+    var equalizer by rememberSaveable { mutableStateOf(false) }
     val typography=MaterialTheme.typography
     val colors=OpenfyTheme.colors
     val material=OpenfyTheme.material
@@ -57,7 +58,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     val translucent=isGlassTranslucent()
     val reduced=LocalReducedMotion.current
     var backProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = backEnabled && !spotify && !licenses) { progress ->
+    PredictiveBackHandler(enabled = backEnabled && !spotify && !equalizer && !licenses) { progress ->
         try {
             progress.collect { event -> backProgress = event.progress }
             backProgress = 0f
@@ -194,6 +195,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         strings.t("settings.playbackAndAppearance.uiMotionDesc")
                     )
                 }
+                EqualizerSettingsSection(vm) { equalizer = true }
                 LiveWallpaperSettings(vm,effects)
                 SectionTitle(strings.t("android.settings.syncWithPc"))
                 SettingsSectionCard(colors) {
@@ -234,6 +236,13 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
             // A manual search from the review list switches to Buscar, so Settings closes with it.
             val query=remember { vm.search.value.query }
             SpotifyImportScreen(vm) { spotify=false; if(vm.search.value.query!=query) dismiss() }
+        }
+        AnimatedVisibility(
+            visible = equalizer,
+            enter = if (reduced) fadeIn(snap()) else fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 },
+            exit = if (reduced) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+        ) {
+            EqualizerScreen(vm) { equalizer = false }
         }
     }
     if(licenses) AlertDialog(
