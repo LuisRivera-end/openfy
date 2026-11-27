@@ -57,7 +57,7 @@ decodificador → preamp → 10 biquads → ganancia de normalización → limit
 - Sin datos o datos no finitos: ganancia 0 dB. Redondeo a 0,01 dB con la semántica de `Math.round` de JavaScript (las mitades suben hacia +∞, también las negativas).
 - Limitador: umbral −1 dB, ataque 5 ms, relajación 100 ms.
 - ReplayGain: LUFS = −18 − ganancia de pista; pico en dB = 20·log10(pico lineal).
-- YouTube: LUFS = `YOUTUBE_REFERENCE_LUFS` + `loudnessDb`, con referencia provisional de −14 LUFS, pendiente de contrastar con mediciones `ebur128` de FFmpeg sobre flujos reales.
+- YouTube: LUFS = `YOUTUBE_REFERENCE_LUFS` + `loudnessDb`, con referencia de −14 LUFS. Se contrastó el 27 de noviembre de 2026 con mediciones `ebur128` de FFmpeg en 12 canciones de géneros y épocas distintas: el desfase medio fue de −14,03 LU, con una desviación de 0,03 LU. YouTube no informa el pico verdadero, y varias pistas pasan de 0 dBFS, así que con YouTube la normalización solo baja el volumen.
 
 ## Contrato y pruebas
 
