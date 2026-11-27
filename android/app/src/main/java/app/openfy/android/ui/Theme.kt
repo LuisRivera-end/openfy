@@ -38,18 +38,19 @@ internal const val ThemeClassic = "classic"
 internal const val ThemeLilacGlass = "lilac-glass"
 internal const val ThemeLilacClay = "lilac-clay"
 internal const val ThemeLilacMaterial = "lilac-material"
+internal const val ThemeLilacMinimal = "lilac-minimal"
 internal const val ModeSystem = "system"
 internal const val ModeLight = "light"
 internal const val ModeDark = "dark"
 
-internal enum class OpenfyThemeStyle { Plain, Glass, Clay, Material }
+internal enum class OpenfyThemeStyle { Plain, Glass, Clay, Material, Minimal }
 
 internal val ThemePref = stringPreferencesKey("theme")
 internal val ThemeModePref = stringPreferencesKey("themeMode")
 internal val ThemeDynamicPref = booleanPreferencesKey("themeDynamic")
 
 internal fun normalizeTheme(theme: String?): String = when (theme) {
-    ThemeClassic, ThemeLilacGlass, ThemeLilacClay, ThemeLilacMaterial -> theme
+    ThemeClassic, ThemeLilacGlass, ThemeLilacClay, ThemeLilacMaterial, ThemeLilacMinimal -> theme
     else -> ThemeClassic
 }
 
@@ -108,6 +109,17 @@ internal fun resolveTheme(
             clay = clay
         )
     }
+    if (normalized == ThemeLilacMinimal) {
+        val colors = if (dark) LilacMinimalDark else LilacMinimalLight
+        return ResolvedTheme(
+            colors = colors,
+            scheme = openfyColorScheme(colors, dark),
+            dark = dark,
+            material = false,
+            liquid = false,
+            style = OpenfyThemeStyle.Minimal
+        )
+    }
     val isGlass = normalized == ThemeLilacGlass
     val colors = if (isGlass) {
         if (dark) LilacGlassDark else LilacGlassLight
@@ -147,6 +159,12 @@ internal val ClassicColors = OpenfyColors(
     glass = Color(0xd9202024), glassSolid = Color(0xff202024)
 )
 
+// Control-outline tokens for Lila Minimal (spec: 3.4:1 light, 3.6:1 dark on bg); the generated palettes carry only the decorative line.
+internal val LilacMinimalControlBorderLight = Color(0xff8c8698)
+internal val LilacMinimalControlBorderDark = Color(0xff6e697a)
+internal fun minimalControlBorderColor(colors: OpenfyColors): Color =
+    if (colors == LilacMinimalDark) LilacMinimalControlBorderDark else LilacMinimalControlBorderLight
+
 internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
 internal val LocalOpenfyDark = staticCompositionLocalOf { true }
 internal val LocalOpenfyEffects = staticCompositionLocalOf { true }
@@ -171,6 +189,8 @@ internal object OpenfyTheme {
         @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current
     val clay: OpenfyClayTokens
         @Composable @ReadOnlyComposable get() = LocalOpenfyClay.current
+    val isMinimal: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current == OpenfyThemeStyle.Minimal
     val motionUi: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyMotionUi.current
 }
@@ -294,6 +314,7 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
     val style = when {
         isLilacGlass(colors) -> OpenfyThemeStyle.Glass
         colors == LilacClayDark || colors == LilacClayLight -> OpenfyThemeStyle.Clay
+        colors == LilacMinimalDark || colors == LilacMinimalLight -> OpenfyThemeStyle.Minimal
         else -> OpenfyThemeStyle.Plain
     }
     val clay = if (dark) LilacClayClayDark else LilacClayClayLight
@@ -303,7 +324,7 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
             scheme = scheme,
             dark = dark,
             material = false,
-            liquid = style != OpenfyThemeStyle.Clay,
+            liquid = style == OpenfyThemeStyle.Plain || style == OpenfyThemeStyle.Glass,
             style = style,
             clay = clay
         ),
