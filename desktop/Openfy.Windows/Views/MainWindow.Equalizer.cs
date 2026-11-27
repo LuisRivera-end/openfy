@@ -176,6 +176,8 @@ public sealed partial class MainWindow
         bandsTitle.Tag = "display";
         bandsTitle.FontSize = 11;
         bandsTitle.VerticalAlignment = VerticalAlignment.Center;
+        bandsTitle.TextWrapping = TextWrapping.NoWrap;
+        Grid.SetColumnSpan(bandsTitle, 2); // the axis column is only 36 px wide; "Bandas" must not wrap into it
         stageInner.Children.Add(bandsTitle);
 
         var readoutRow = new Grid();

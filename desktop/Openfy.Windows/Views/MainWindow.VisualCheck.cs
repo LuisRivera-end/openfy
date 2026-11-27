@@ -369,6 +369,13 @@ public sealed partial class MainWindow
             model.Settings.Transparency = originalTransparency;
             UpdatePlaybackTransparency();
             model.EmptySearch(); await Capture("12-search"); model.ShowLocal("settings"); await Capture("13-settings");
+            Require(equalizerHeading != null, "La sección del ecualizador no está en Ajustes.");
+            ScrollToEqualizerSection(); await Task.Delay(700); await Capture("13-settings-equalizer-off");
+            model.SelectEqualizerPreset("rock"); model.SetEqualizerBand(4, 4.5); await Task.Delay(500); ScrollToEqualizerSection(); await Task.Delay(700);
+            Require(model.EqualizerEnabled, "Elegir un preajuste no activó el ecualizador.");
+            await Capture("13-settings-equalizer-on");
+            model.ResetEqualizer(); model.SetEqualizerEnabled(false); await Task.Delay(300);
+            model.ShowLocal("settings");
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: true);
             var logoHeading = Elements(catalog).OfType<TextBlock>()
                 .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"));
