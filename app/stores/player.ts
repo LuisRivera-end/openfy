@@ -231,10 +231,10 @@ export const usePlayerStore = defineStore('player', () => {
   function applyNormalization() {
     try {
       const entry = currentEntry.value
-      if (!entry || !effects.normalize) { setNormalizationGain(0); return }
-      if (entry.source === 'local') { setNormalizationGain(normalizationGain(library.trackMap.get(entry.trackId)?.loudness)); return }
+      if (!entry || !effects.normalize) { setNormalizationGain(0, false); return }
+      if (entry.source === 'local') { setNormalizationGain(normalizationGain(library.trackMap.get(entry.trackId)?.loudness), true); return }
       const videoId = entry.song.videoId, known = youtubeLoudness.get(videoId)
-      setNormalizationGain(youtubeGain(known))
+      setNormalizationGain(youtubeGain(known), true)
       // Retry unknown values at most every 5 minutes.
       if (known !== undefined || !library.connected || !navigator.onLine || Date.now() - (youtubeLoudnessMisses.get(videoId) ?? 0) < 300_000) return
       youtubeLoudnessMisses.set(videoId, Date.now())
@@ -244,7 +244,7 @@ export const usePlayerStore = defineStore('player', () => {
         clearTimeout(youtubeLoudnessSave)
         youtubeLoudnessSave = setTimeout(() => { void writeLocal('youtube-loudness', serializeLoudness(youtubeLoudness)).catch(() => {}) }, 1000)
         const now = currentEntry.value
-        if (now?.source === 'youtube' && now.song.videoId === videoId && effects.normalize) setNormalizationGain(youtubeGain(reply.loudnessDb))
+        if (now?.source === 'youtube' && now.song.videoId === videoId && effects.normalize) setNormalizationGain(youtubeGain(reply.loudnessDb), true)
       }).catch(() => {})
     } catch { /* Normalization is optional; playback goes on at 0 dB. */ }
   }

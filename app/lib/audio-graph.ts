@@ -33,9 +33,13 @@ interface EffectNodes { preamp: GainNode, filters: BiquadFilterNode[], normaliza
 let nodes: EffectNodes | undefined
 let effects: AudioEffectsSettings = DEFAULT_AUDIO_EFFECTS
 let normalizationDb = 0
-let wired = false, bypassTimer: ReturnType<typeof setTimeout> | undefined
+let wired = false, bypassTimer: ReturnType<typeof setTimeout> | undefined, rewireTimer: ReturnType<typeof setTimeout> | undefined
+let media: HTMLAudioElement | undefined, fade: GainNode | undefined
+/** "Ajustar volumen" is on: the effect path stays wired (neutral gains) so a late per-track gain never rewires mid-track. */
+let normalizationOn = false
 
-const wantsEffects = () => !equalizerIsFlat(effects) || normalizationDb !== 0
+const wantsEffects = () => !equalizerIsFlat(effects) || normalizationOn || normalizationDb !== 0
+const playing = () => !!media && !media.paused && !media.ended
 
 function wire(withEffects: boolean) {
   if (!context || !analyser || !source) return
@@ -47,10 +51,38 @@ function wire(withEffects: boolean) {
     previousNode.connect(analyser)
     wired = true
   } else { source.connect(analyser); wired = false }
-  analyser.connect(context.destination)
+  analyser.connect(fade ?? context.destination)
 }
 
-/** Moves a param to `value`: immediately while the context is not running, otherwise with a short ramp against clicks. */
+/**
+ * The compressor delays the signal by about 6 ms (lookahead), so swapping the path while audio plays would insert a gap or
+ * skip a few milliseconds. While idle (track load, paused) the path changes immediately; while playing the output is
+ * faded out over 10 ms, rewired and faded back in. The fade node is a zero-latency unity gain created only on demand, so
+ * default users keep source > analyser > destination.
+ */
+const FADE_SECONDS = 0.01
+function syncWiring() {
+  if (!context || !nodes || !analyser || rewireTimer) return
+  const want = wantsEffects()
+  if (want === wired) return
+  if (!playing() || context.state !== 'running') { wire(want); return }
+  if (!fade) {
+    fade = context.createGain(); fade.connect(context.destination)
+    analyser.disconnect(); analyser.connect(fade)
+  }
+  const gain = fade.gain, now = context.currentTime
+  gain.cancelScheduledValues(now); gain.setValueAtTime(gain.value, now); gain.linearRampToValueAtTime(0, now + FADE_SECONDS)
+  rewireTimer = setTimeout(() => {
+    rewireTimer = undefined
+    try {
+      wire(wantsEffects())
+      const at = context!.currentTime
+      gain.cancelScheduledValues(at); gain.setValueAtTime(0, at); gain.linearRampToValueAtTime(1, at + FADE_SECONDS)
+    } catch { try { gain.cancelScheduledValues(0); gain.value = 1 } catch { /* Keep the current path. */ } }
+  }, FADE_SECONDS * 1000 + 5)
+}
+
+/** Moves a param to `value`: immediately while idle or not running, otherwise with a short ramp against clicks. */
 function ramp(param: AudioParam, value: number, linearMs = 0, immediate = false) {
   if (!context) return
   if (immediate || context.state !== 'running') { param.cancelScheduledValues(0); param.value = value; return }
@@ -63,15 +95,18 @@ function ramp(param: AudioParam, value: number, linearMs = 0, immediate = false)
 function applyEffects(immediate = false) {
   try {
     if (!context || !nodes) return
-    const wanted = wantsEffects()
     clearTimeout(bypassTimer); bypassTimer = undefined
-    if (wanted && !wired) wire(true)
+    const idle = immediate || !playing()
+    if (wantsEffects() && !wired) syncWiring()
     const flat = equalizerIsFlat(effects)
-    nodes.filters.forEach((filter, i) => ramp(filter.gain, flat ? 0 : effects.equalizer.bands[i] ?? 0, 0, immediate))
-    ramp(nodes.preamp.gain, flat ? 1 : dbToGain(effects.equalizer.preamp), 0, immediate)
-    ramp(nodes.normalization.gain, dbToGain(normalizationDb), GAIN_RAMP_MS, immediate)
-    // Leave the effect nodes out of the path once the gains have settled back to neutral.
-    if (!wanted && wired) bypassTimer = setTimeout(() => { try { if (!wantsEffects()) wire(false) } catch { /* Keep the current path. */ } }, GAIN_RAMP_MS + 150)
+    nodes.filters.forEach((filter, i) => ramp(filter.gain, flat ? 0 : effects.equalizer.bands[i] ?? 0, 0, idle))
+    ramp(nodes.preamp.gain, flat ? 1 : dbToGain(effects.equalizer.preamp), 0, idle)
+    ramp(nodes.normalization.gain, dbToGain(normalizationDb), GAIN_RAMP_MS, idle)
+    if (!wantsEffects() && wired) {
+      // Leave the effect nodes out of the path: right away while idle, else once the gains have settled back to neutral.
+      if (idle) syncWiring()
+      else bypassTimer = setTimeout(() => { try { syncWiring() } catch { /* Keep the current path. */ } }, GAIN_RAMP_MS + 150)
+    }
   } catch { try { wire(false) } catch { /* Playback remains the primary capability. */ } }
 }
 
@@ -81,9 +116,10 @@ export function setAudioEffects(settings: AudioEffectsSettings) {
   applyEffects()
 }
 
-/** Per-track normalization gain in dB, applied with a `GAIN_RAMP_MS` ramp. Safe to call before the graph exists. */
-export function setNormalizationGain(db: number) {
+/** Per-track normalization gain in dB (`enabled`: the setting is on), applied with a `GAIN_RAMP_MS` ramp. Safe to call before the graph exists. */
+export function setNormalizationGain(db: number, enabled = db !== 0) {
   normalizationDb = Number.isFinite(db) ? db : 0
+  normalizationOn = enabled
   applyEffects()
 }
 
@@ -106,6 +142,8 @@ export function connectAudioAnalysis(audio: HTMLAudioElement) {
   try {
     if (!context) {
       const ctx = context = new AudioContext()
+      media = audio
+      audio.addEventListener('pause', () => applyEffects(), { passive: true } as AddEventListenerOptions)
       analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0
       source = ctx.createMediaElementSource(audio); source.connect(analyser); analyser.connect(ctx.destination)
       spectrum = new Uint8Array(analyser.frequencyBinCount)

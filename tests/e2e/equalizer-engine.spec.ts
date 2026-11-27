@@ -80,6 +80,10 @@ test('keeps the plain analyser path when nothing is enabled', async ({ page }) =
   await effects(page, 'setEnabled', true)
   await effects(page, 'resetBands')
   await expect.poll(() => graph(page)).toMatchObject({ active: false, limiter: false })
+  // Turning an effect on mid-track rewires through a short fade and playback keeps going.
+  await effects(page, 'setBand', 2, 3)
+  await expect.poll(() => graph(page)).toMatchObject({ active: true, limiter: true })
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
 })
 
 test('applies saved bands and preamp, then follows live changes and persists them', async ({ page }) => {
@@ -135,10 +139,15 @@ test('starts a YouTube song immediately and ramps once its loudness arrives', as
   await expect.poll(() => page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => !audio.paused && audio.currentTime > 0)).toBe(true)
   await expect.poll(() => fetched).toBeGreaterThan(0)
   const webAudio = await hasWebAudio(page)
-  if (webAudio) expect((await graph(page)).normalizationDb).toBe(0)
+  // With the setting on, the effect path is wired from the load with neutral gains, so the late answer only ramps a gain.
+  if (webAudio) expect(await graph(page)).toMatchObject({ normalizationDb: 0, active: true, limiter: true })
   release()
   // -14 reference + 4 dB = -10 LUFS, true peak unknown: the song is attenuated by 6 dB, never boosted.
-  if (webAudio) await expect.poll(() => graph(page)).toMatchObject({ normalizationDb: -6, active: true, limiter: true })
+  if (webAudio) {
+    await expect.poll(() => graph(page)).toMatchObject({ normalizationDb: -6, active: true, limiter: true })
+    // No rewire mid-track: the path stays wired through the answer.
+    expect((await graph(page)).active).toBe(true)
+  }
   await expect.poll(async () => ((await stored(page, 'youtube-loudness')) as Array<[string, number]> | undefined)?.[0]).toEqual(['abcdefghijk', 4])
 })
 
