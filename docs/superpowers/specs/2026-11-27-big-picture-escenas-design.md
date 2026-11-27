@@ -100,3 +100,4 @@ El generador `scripts/create-kinetic-contract.mts` regenera la fixture a partir 
 - **Paleta:** cada escena conserva su paleta del video (`aurora` verde y violeta, `relief` magenta, `contours` grises). Solo la viñeta y el color de acento toman el tono de la portada.
 - **Vecinas:** a propuesta de la QA de los mockups, el umbral pasa de 3:1 a 4,5:1, porque en el teléfono miden unos 15 px.
 - **Pesos de las variantes:** se mantienen (50 % `plain`, 20 % `accent`, 10 % `star`, 20 % `box`).
+- **Acento con saturación mínima:** si el tono de la portada tiene poca saturación (croma OKLCH < 0,08), el acento vuelve al de la escena en el video (lima en `aurora`, magenta en `relief`, cian en `contours`). La ronda de correcciones mostró cajas grises con portadas apagadas.

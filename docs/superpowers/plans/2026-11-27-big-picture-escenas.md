@@ -170,3 +170,9 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - **Puerta 1 aprobada:** Nunito Black, palabra al ~20 % de la altura, texto oscuro en las cajas y paletas del video con viñeta y acento desde la portada (ver la spec).
   - Las vecinas suben a AA 4,5:1, a propuesta de la QA.
   - Gemini sigue sin cuota, así que la ronda única de correcciones la hace Sol.
+- **B1 (2026-11-27), ronda única de correcciones (Sol, 22 min):**
+  - 45 capturas, con `render-audit.json` aprobado y sin solapes.
+  - Contraste mínimo: 4,84:1 en la palabra actual, 4,77:1 en las vecinas y 13,86:1 en el texto de la caja.
+  - La palabra actual mide el 20,3 % de la altura a 1920×1080, el 20,1 % a 1280×800 y el 22,1 % a 844×390.
+  - Hallazgo del Orquestador: con portadas apagadas el acento queda gris. Pasa a la spec como requisito («Acento con saturación mínima») para B2, sin abrir otra ronda de mockups.
+  - Los mockups de referencia para B2–B4 están en `output/colorful-qa/big-picture-scenes/mockups/`: `lib/scenes.glsl.mjs` contiene el GLSL que se va a portar.
