@@ -192,3 +192,28 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - **Ajuste a las pruebas:** dos fallos iniciales al ejecutar todo junto venían del reposo de 4 s, que deja la barra de posición `inert`. La spec ahora mueve el ratón antes de buscar.
   - **Pendiente:** las pruebas de Escenas son solo de escritorio; Big Picture en teléfono (PWA horizontal) queda para B5.
   - **Entorno:** la worktree usa su propio `node_modules` (`npm ci`), porque el enlace a `E:\openfy\node_modules` rompía el prerender.
+- **B3 (2026-11-27), Windows:**
+  - **Orquestador:**
+    - `Openfy.Core/Kinetic.cs`, con `KineticTests` sobre la fixture (6/6);
+    - `DesktopSettings.BigPictureStyle` (un valor desconocido vuelve a `classic`) y selector en Ajustes → «Reproducción y apariencia»;
+    - botón con icono `scenes` en la cabecera de la pantalla completa;
+    - `Graphics/ScenesPalette.cs`, gemelo de `scenes-palette.ts`;
+    - modo escena en `ReactiveSurface`: mismo dispositivo y swap chain, otro pixel shader y límite de 1080p;
+    - `Views/PlayerWindow.Scenes.cs`: la pila en XAML con Nunito Black (`Assets/Fonts`, TTF compartido con Android), entrada por Composition y ocultación de las vistas de portada, título y mini progreso de la capa de presentación;
+    - nueva comprobación `--scenes-check`.
+  - **Subagente Sonnet:** `Graphics/SceneShader.cs`, la traducción HLSL de `SCENES_FRAGMENT`, compilada con fxc ps_5_0 y vs_5_0.
+  - **Verificación:**
+    - `dotnet test Openfy.Tests`: 208/208;
+    - `--scenes-check` aislado aprobado: palabra a 286 px de fuente a 1080p, cambio de escena por sección y vuelta a Clásico con `split`;
+    - `--big-picture-check --big-picture-followup` aprobado, sin regresiones en el clásico.
+  - **Correcciones durante la verificación:**
+    - colapsar los huecos detenía la capa de presentación; ahora solo se ocultan las vistas;
+    - el modo escena ya no depende de que el shader esté compilado cuando se activa;
+    - la entrada ya no anima la opacidad, que dejaba la caja semitransparente en la captura.
+  - **Entorno:** la worktree necesita `.openfy-runtime.json`, copiado desde `E:\openfy` (ignorado por git).
+- **B4 (2026-11-27), Android (Gemini Neon xhigh, 16 min):**
+  - `lyrics/Kinetic.kt`, `ui/BigPictureScenes.kt` (AGSL en API 33+ y degradado de respaldo), `MobileBigPicture.kt`, `SettingsScreen.kt`, `res/font/nunito_black.ttf`, `third-party/Nunito-OFL.txt` y `KineticContractTest`.
+  - **Verificación del agente:** Gradle 78/78 y `assembleDebug`. El Orquestador confirmó `KineticContractTest` 8/8.
+  - **Desvíos aceptados:** estrella dibujada como vector y licencia en `android/third-party`.
+  - **Fuera de su alcance, aplicado por el Orquestador:** `scripts/build-android-provider.mjs` añade la OFL de Nunito al `NOTICE.txt`.
+  - **Pendiente:** QA en emulador (B5).

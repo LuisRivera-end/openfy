@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,10 +27,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.BuildConfig
+import app.openfy.android.lyrics.BigPictureStyle
+import app.openfy.android.lyrics.bigPictureStyle
 import app.openfy.android.preferences
 import app.openfy.android.themePreferences
 import app.openfy.android.updates.UpdateState
@@ -37,6 +46,7 @@ import kotlinx.coroutines.CancellationException
 internal val Effects=booleanPreferencesKey("effects")
 internal val Motion=booleanPreferencesKey("motionArt")
 internal val MotionUi=booleanPreferencesKey("motionUi")
+internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
@@ -172,8 +182,13 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                 }
                 SectionTitle(strings.t("settings.playbackAndAppearance.title"))
                 SettingsSectionCard(colors) {
+                    val devicePrefs by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
+                    val currentBigPictureStyle = bigPictureStyle(devicePrefs[BigPictureStylePref])
                     val setEffects: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Effects]=checked } } }
                     val setMotion: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[Motion]=checked } } }
+                    val setBigPictureStyle: (BigPictureStyle) -> Unit = { chosen ->
+                        vm.run { vm.app.preferences.edit { it[BigPictureStylePref] = chosen.value } }
+                    }
                     val setMotionUi: (Boolean) -> Unit = { checked -> vm.run { vm.app.preferences.edit { it[MotionUi]=checked } } }
                     SettingSwitch(
                         strings.t("settings.playbackAndAppearance.ambientMotion"),
@@ -186,6 +201,10 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         motion,
                         setMotion,
                         strings.t("android.settings.motionArtDesc")
+                    )
+                    BigPictureStyleSetting(
+                        selected = currentBigPictureStyle,
+                        onSelect = setBigPictureStyle
                     )
                     SettingSwitch(
                         strings.t("settings.playbackAndAppearance.uiMotion"),
@@ -294,5 +313,111 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
             if (subtitle != null) Text(subtitle, color=OpenfyTheme.colors.textMuted, style=MaterialTheme.typography.bodySmall)
         }
         Switch(checked, onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun BigPictureStyleSetting(selected: BigPictureStyle, onSelect: (BigPictureStyle) -> Unit) {
+    val strings = LocalStrings.current
+    val typography = MaterialTheme.typography
+    val colors = OpenfyTheme.colors
+    val material = OpenfyTheme.material
+    val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val title = strings.t("settings.playbackAndAppearance.bigPictureStyle")
+    val description = strings.t("settings.playbackAndAppearance.bigPictureStyleDesc")
+    val choices = listOf(
+        BigPictureStyle.Classic to strings.t("settings.playbackAndAppearance.bigPictureStyleClassic"),
+        BigPictureStyle.Scenes to strings.t("settings.playbackAndAppearance.bigPictureStyleScenes")
+    )
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .semantics { testTag = "big-picture-style-setting" },
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (material) {
+            val scheme = MaterialTheme.colorScheme
+            ListItem(
+                headlineContent = { Text(title, style = typography.bodyMedium, color = scheme.onSurface) },
+                supportingContent = { Text(description, style = typography.bodySmall, color = scheme.onSurfaceVariant) },
+                colors = ListItemDefaults.colors(containerColor = scheme.surfaceContainer)
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                choices.forEach { (style, label) ->
+                    val isSelected = selected == style
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelect(style) },
+                        label = { Text(label, maxLines = 1) },
+                        leadingIcon = if (isSelected) {
+                            { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
+                        } else null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = scheme.secondaryContainer,
+                            selectedLabelColor = scheme.onSecondaryContainer,
+                            selectedLeadingIconColor = scheme.onSecondaryContainer
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = scheme.outline
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .openfyFocusRing(MaterialTheme.shapes.small)
+                            .semantics { testTag = "big-picture-style-${style.value}" }
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = typography.bodyMedium, color = colors.text)
+                Text(description, color = colors.textMuted, style = typography.bodySmall)
+            }
+            if (clay) {
+                FlowRow(
+                    Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    choices.forEach { (style, label) ->
+                        PillChip(label, selected == style) { onSelect(style) }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    choices.forEach { (style, label) ->
+                        val isSelected = selected == style
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelect(style) },
+                            label = { Text(label, maxLines = 1) },
+                            leadingIcon = if (isSelected) {
+                                { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
+                            } else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .semantics { testTag = "big-picture-style-${style.value}" }
+                        )
+                    }
+                }
+            }
+        }
     }
 }

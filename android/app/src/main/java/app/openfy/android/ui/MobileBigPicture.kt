@@ -22,14 +22,19 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,8 +59,10 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,12 +75,17 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import app.openfy.android.data.Song
+import app.openfy.android.lyrics.BigPictureStyle
 import app.openfy.android.lyrics.LyricsLine
+import app.openfy.android.lyrics.bigPictureStyle
+import app.openfy.android.preferences
 import kotlinx.coroutines.delay
 
 internal data class MobilePictureMode(
@@ -229,15 +243,41 @@ internal fun MobileBigPicture(
         lyricsSong = lyrics.id
     }
 
+    val strings = LocalStrings.current
+    val preferences by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
+    val isScenes = bigPictureStyle(preferences[BigPictureStylePref]) == BigPictureStyle.Scenes
+    val toggleStyle: () -> Unit = {
+        val nextStyle = if (isScenes) BigPictureStyle.Classic else BigPictureStyle.Scenes
+        vm.run { vm.app.preferences.edit { it[BigPictureStylePref] = nextStyle.value } }
+    }
+
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
     val fadeSpec = if (reduced) snap<Float>() else tween<Float>(CompactMillis)
     val slideSpec = if (reduced) snap<IntOffset>() else tween<IntOffset>(CompactMillis)
     val expandSpec = if (reduced) snap<IntSize>() else tween<IntSize>(CompactMillis)
     var lastCard by remember { mutableStateOf(card) }
     if (card != null) lastCard = card
 
+    val synced = lines
+    val lyricsLoaded = synced != null && lyricsSong == displayedOccurrence.id
+    val scenesLines = if (isScenes && lyricsLoaded && !synced.isNullOrEmpty()) synced else null
+    val scenesController = if (isScenes) {
+        rememberBigPictureScenesController(
+            vm = vm,
+            trackId = displayedOccurrence.id,
+            artwork = reveal?.song?.artwork ?: displayed.artwork,
+            lines = scenesLines,
+            playing = state.playing,
+            effects = effects
+        )
+    } else null
+
     Box(Modifier.fillMaxSize().background(AmbientVeil)
-        .onGloballyPositioned { rootOrigin = it.positionInRoot() }
+        .onGloballyPositioned {
+            rootOrigin = it.positionInRoot()
+            rootSize = it.size
+        }
         .semantics { testTag = "mobile-big-picture" }
         .onPreviewKeyEvent { lastKey++; false }
         .pointerInput(Unit) {
@@ -249,42 +289,124 @@ internal fun MobileBigPicture(
                 pressed = false
             }
         }) {
-        AmbientBackground(reveal?.song?.artwork ?: displayed.artwork, state.playing,
-            Modifier.matchParentSize(), enabled = effects)
+        if (scenesController != null) {
+            BigPictureScenesBackground(
+                artwork = reveal?.song?.artwork ?: displayed.artwork,
+                controller = scenesController,
+                effects = effects,
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            AmbientBackground(reveal?.song?.artwork ?: displayed.artwork, state.playing,
+                Modifier.matchParentSize(), enabled = effects)
+        }
         val safe = WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)
         Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 ActionIcon(Icons.Default.FullscreenExit, "Salir de Big Picture", tint = PlayerText, action = exit)
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val toggleLabel = strings.t("player.toggleBigPictureStyle")
+                    val stateLabel = strings.t(
+                        if (isScenes) "settings.playbackAndAppearance.bigPictureStyleScenes"
+                        else "settings.playbackAndAppearance.bigPictureStyleClassic"
+                    )
+                    IconToggleButton(
+                        checked = isScenes,
+                        onCheckedChange = { toggleStyle() },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics {
+                                testTag = "big-picture-style-toggle"
+                                contentDescription = toggleLabel
+                                stateDescription = stateLabel
+                            }
+                    ) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (isScenes) {
+                                        Modifier
+                                            .background(PlayerAccent.copy(alpha = 0.18f))
+                                            .border(1.dp, PlayerAccent, CircleShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (isScenes) PlayerAccent else PlayerText
+                            )
+                        }
+                    }
                     ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, "Cola de reproducción", tint = PlayerText, action = queue)
                     ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
                 }
             }
-            val synced = lines
-            val split = synced == null || synced.isNotEmpty()
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
-                Column(Modifier.weight(1f, fill = split).widthIn(max = 290.dp).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlayerArtwork(displayed, state.playing, animate && motion, dismiss = null,
-                        Modifier.weight(1f).fillMaxWidth().graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(.5f, 1f)
-                            alpha = if (reveal == null) 1f else 0f
-                        }, Alignment.Center, reduced, onArtworkPositioned = { artwork = it })
-                    Spacer(Modifier.height(16.dp))
-                    PlayerMetadata(vm, displayed, reduced, compact = true)
-                    AnimatedVisibility(
-                        visible = idle,
-                        enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 } + expandVertically(expandSpec),
-                        exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 } + shrinkVertically(expandSpec)
-                    ) {
-                        PictureProgress(vm, state.duration)
+            if (scenesController != null && (scenesLines != null || !lyricsLoaded)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (scenesLines != null) {
+                        BigPictureScenesStack(
+                            controller = scenesController,
+                            stageHeightPx = rootSize.height.toFloat(),
+                            rootOrigin = rootOrigin,
+                            rootWidthPx = rootSize.width.toFloat(),
+                            rootHeightPx = rootSize.height.toFloat(),
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
-                if (split) Box(Modifier.weight(1.2f).fillMaxHeight().padding(bottom = if (card != null && !idle) 76.dp else 0.dp)) {
-                    if (synced != null && lyricsSong == displayedOccurrence.id) key(displayedOccurrence) {
-                        TimedLyrics(vm, synced, reduced = !animate, bigPicture = true, playing = state.playing)
+            } else {
+                val split = !isScenes && (synced == null || synced.isNotEmpty())
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            if (isScenes) {
+                                Modifier.drawBehind {
+                                    // Keep centered cover metadata legible over bright contour/aurora highlights.
+                                    drawRect(
+                                        Brush.radialGradient(
+                                            0.0f to Color(0xFF050508).copy(alpha = 0.68f),
+                                            0.55f to Color(0xFF050508).copy(alpha = 0.42f),
+                                            1.0f to Color.Transparent,
+                                            center = Offset(size.width * 0.5f, size.height * 0.62f),
+                                            radius = maxOf(size.width, size.height) * 0.55f
+                                        )
+                                    )
+                                }
+                            } else Modifier
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)
+                ) {
+                    Column(Modifier.weight(1f, fill = split).widthIn(max = 290.dp).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        PlayerArtwork(displayed, state.playing, animate && motion, dismiss = null,
+                            Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(.5f, 1f)
+                                alpha = if (reveal == null) 1f else 0f
+                            }, Alignment.Center, reduced, onArtworkPositioned = { artwork = it })
+                        Spacer(Modifier.height(16.dp))
+                        PlayerMetadata(vm, displayed, reduced, compact = true)
+                        AnimatedVisibility(
+                            visible = idle,
+                            enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 } + expandVertically(expandSpec),
+                            exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 } + shrinkVertically(expandSpec)
+                        ) {
+                            PictureProgress(vm, state.duration)
+                        }
+                    }
+                    if (split) Box(Modifier.weight(1.2f).fillMaxHeight().padding(bottom = if (card != null && !idle) 76.dp else 0.dp)) {
+                        if (synced != null && lyricsSong == displayedOccurrence.id) key(displayedOccurrence) {
+                            TimedLyrics(vm, synced, reduced = !animate, bigPicture = true, playing = state.playing)
+                        }
                     }
                 }
             }
