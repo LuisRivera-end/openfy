@@ -140,6 +140,11 @@ import kotlin.math.roundToInt
 
 private const val CurveMorphMs = 180
 private const val DisabledEditorAlpha = 0.50f
+/** Off-state alpha of the curve and handles on light themes: keeps them at 3:1 or better against the stage. */
+private const val DisabledEditorAlphaLight = 0.75f
+
+/** Replaces the Material drag handle's English accessibility text with the app's own localized label. */
+private fun Modifier.localizedDragHandle(label: String): Modifier = this.clearAndSetSemantics { contentDescription = label }
 private val ScaleGutterWidth = 30.dp
 private val PlotVerticalPadding = 16.dp
 private val PlotHorizontalPadding = 8.dp
@@ -342,7 +347,7 @@ internal fun EqualizerScreen(
 
     val animateUi = motionUi.active && !reduced
     val editorAlpha by animateFloatAsState(
-        targetValue = if (eq.enabled) 1f else DisabledEditorAlpha,
+        targetValue = if (eq.enabled) 1f else if (OpenfyTheme.isDark) DisabledEditorAlpha else DisabledEditorAlphaLight,
         animationSpec = if (animateUi) tween(CurveMorphMs, easing = FastOutSlowInEasing) else snap(),
         label = "equalizerEditorAlpha"
     )
@@ -729,9 +734,9 @@ private fun PresetPickerSheet(
         containerColor = sheetBg,
         contentColor = colors.text,
         dragHandle = if (clay) {
-            { BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) }
+            { BottomSheetDefaults.DragHandle(color = clayBorderColor(colors), modifier = Modifier.localizedDragHandle(strings.t("common.close"))) }
         } else {
-            { BottomSheetDefaults.DragHandle() }
+            { BottomSheetDefaults.DragHandle(modifier = Modifier.localizedDragHandle(strings.t("common.close"))) }
         }
     ) {
         Text(
@@ -1114,6 +1119,14 @@ private fun EqualizerBandEditor(
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val downXFrac = ((down.position.x - plotLeftPx) / plotWidthPx).coerceIn(0f, 1f)
                                 val bandIndex = EqualizerCurveMath.nearestBandIndex(downXFrac)
+                                // Claim the gesture only when it starts on a band handle (48 dp hit area). Anything else is
+                                // left untouched so the surrounding screen scrolls, notably in landscape.
+                                val hitHalf = 24.dp.toPx()
+                                val handleX = plotLeftPx + EqualizerCurveMath.BAND_NORMALIZED_X[bandIndex] * plotWidthPx
+                                val handleY = plotTopPx + EqualizerCurveMath.dbToNormalizedY(latestBands.getOrElse(bandIndex) { 0.0 }) * plotHeightPx
+                                if (abs(down.position.x - handleX) > hitHalf || abs(down.position.y - handleY) > hitHalf) {
+                                    return@awaitEachGesture
+                                }
                                 var totalDx = 0f
                                 var totalDy = 0f
                                 var dragLocked = false
