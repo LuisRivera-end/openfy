@@ -272,3 +272,19 @@ Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
 5. Diffs de píxeles contra I0 (`toolkit/review/diff.mjs`) para Clásico, Glass y M3 en las tres plataformas.
 6. Capturas de Clay v2 en todos los modos y plataformas, revisadas a ojo, con contraste medido donde haya duda. Comprobación de red de que Rubik solo se pide bajo Clay.
 7. Pendiente, dicho con honestidad: iPhone físico y dispositivos API 29–30.
+
+## Notas de ejecución
+
+### I0 (2026-11-27)
+- **Builds.** Haiku reconstruyó `.output` (`npm run build`) y `Openfy.exe` Release x64, porque los dos eran anteriores a `8cb489e`. Los APK de Android ya estaban al día: `gradlew` terminó con todas las tareas *up-to-date*.
+- **Capturas.** Están en `output/colorful-qa/batch2-iter2/baseline/`:
+  - web: 6 combinaciones × 20 PNG;
+  - Windows: 6 × 32 PNG, todas con `visual-check passed: true`;
+  - Android: 8 rondas de 13 a 15 PNG.
+- **Emulador.** Volvió a Clásico.
+- **Siembra en web.** Se hizo por la API del servidor aislado: 6 favoritas, la playlist «Para la tarde» con 5 canciones y 9 sesiones de escucha. Inicio y Biblioteca muestran contenido; «Sugerencias» sigue vacía porque no hay YouTube sin red.
+- **Límites.**
+  - La biblioteca sintética solo tiene 7 pistas.
+  - El Inicio de Windows sale en estado vacío, porque `--visual-check` usa su propio directorio de datos y no se sembró.
+  - Android usa el *design host* (`output/colorful-qa/design-host.mjs`), con mosaicos «Prueba Android».
+  - Estas capturas sirven como referencia «debe quedar idéntico» para Clásico, Glass y M3. Para juzgar el diseño de Clay, los mockups de I1 usarán carátulas propias.
