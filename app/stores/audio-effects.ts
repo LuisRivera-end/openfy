@@ -77,7 +77,7 @@ export const useAudioEffectsStore = defineStore('audio-effects', () => {
     commit(result.settings)
     return { id: result.id }
   }
-  /** Returns `{ ok: true }` or an error code (`invalid-name`, `not-found`). */
+  /** Returns `{ ok: true }` or an error code (`invalid-name`, `not-found`, `duplicate`). */
   function renameCustomPreset(id: string, name: string): { ok: true } | { error: PresetError } {
     const result = renameCustomPresetState(settings.value, id, name)
     if ('error' in result) return result

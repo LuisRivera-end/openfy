@@ -3459,5 +3459,28 @@
         "expectedTruePeakDb": -14
       }
     ]
+  },
+  "presetNames": {
+    "note": "name is already sanitized. Key = NFD, drop all combining marks, lowercase (JS toLowerCase, .NET ToLowerInvariant, Kotlin lowercase(Locale.ROOT)). Taken when the key equals a built-in preset name or the manual label in either language, or another custom preset (exceptId excluded). The Turkish dotted capital I decomposes to I + U+0307 and loses the mark before lowercasing, so every runtime agrees on 'i'.",
+    "cases": [
+      { "name": "Flat", "customs": [], "taken": true },
+      { "name": "flat", "customs": [], "taken": true },
+      { "name": "plano", "customs": [], "taken": true },
+      { "name": "Clasica", "customs": [], "taken": true },
+      { "name": "CLÁSICA", "customs": [], "taken": true },
+      { "name": "Cla\u0301sica", "customs": [], "taken": true },
+      { "name": "Classical", "customs": [], "taken": true },
+      { "name": "Electronica", "customs": [], "taken": true },
+      { "name": "Manual", "customs": [], "taken": true },
+      { "name": "manual", "customs": [], "taken": true },
+      { "name": "MANUAL", "customs": [], "taken": true },
+      { "name": "Mi mezcla", "customs": [], "taken": false },
+      { "name": "Mi mezcla", "customs": [{ "id": "custom-a", "name": "mi mezcla" }], "taken": true },
+      { "name": "Mi mezcla", "customs": [{ "id": "custom-a", "name": "Mí Mezcla" }], "taken": true },
+      { "name": "Mí mezcla", "customs": [{ "id": "custom-a", "name": "Mi mezcla" }], "exceptId": "custom-a", "taken": false },
+      { "name": "Mí mezcla", "customs": [{ "id": "custom-a", "name": "Mi mezcla" }, { "id": "custom-b", "name": "mi MEZCLA" }], "exceptId": "custom-a", "taken": true },
+      { "name": "İstanbul", "customs": [{ "id": "custom-a", "name": "istanbul" }], "taken": true },
+      { "name": "Rock", "customs": [{ "id": "custom-a", "name": "Rock" }], "exceptId": "custom-a", "taken": true }
+    ]
   }
 }

@@ -3,6 +3,8 @@ package app.openfy.android.playback
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
+import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.*
 
@@ -193,6 +195,30 @@ private fun isJsWhiteSpace(c: Char) = when (c) {
     else -> c in '\u2000'..'\u200A'
 }
 
+private val COMBINING_MARKS = Regex("\\p{M}")
+
+/** Comparison key of a preset name: NFD, combining marks removed, lowercased without locale rules (twin of presetNameKey). */
+fun presetNameKey(name: String): String = COMBINING_MARKS.replace(Normalizer.normalize(name, Normalizer.Form.NFD), "").lowercase(Locale.ROOT)
+
+/**
+ * Names a custom preset may not take: built-in presets and the "manual" label of every locale dictionary
+ * (flattened `settings.equalizer.manual` / `settings.equalizer.presets.<id>` keys).
+ */
+fun reservedPresetNames(dictionaries: Collection<Map<String, String>>): List<String> {
+    val names = EQ_PRESETS.map { it.name }.toMutableList()
+    for (dictionary in dictionaries) {
+        dictionary["settings.equalizer.manual"]?.let(names::add)
+        for (preset in EQ_PRESETS) dictionary["settings.equalizer.presets.${preset.id}"]?.let(names::add)
+    }
+    return names
+}
+
+/** True when [name] (already sanitized) equals, by comparison key, a reserved name or another custom preset (twin of presetNameTaken). */
+fun presetNameTaken(name: String, customPresets: List<CustomPreset>, reservedNames: Collection<String>, exceptId: String? = null): Boolean {
+    val key = presetNameKey(name)
+    return reservedNames.any { presetNameKey(it) == key } || customPresets.any { it.id != exceptId && presetNameKey(it.name) == key }
+}
+
 /** Same result as JavaScript's trim(). */
 fun jsTrim(value: String): String = value.trim(::isJsWhiteSpace)
 
@@ -294,10 +320,10 @@ object EqualizerEdits {
     private fun validateName(s: AudioEffectsSettings, raw: String, builtInNames: Collection<String>, ignoreId: String? = null): Result<String> {
         val name = sanitizeName(raw)
         if (name.isEmpty()) return Result.failure(EqualizerException(EqualizerError.NameRequired))
-        // Built-in names are compared in the UI language (as given) and in the stored Spanish, so neither can be shadowed.
-        val taken = EQ_PRESETS.any { it.name.equals(name, ignoreCase = true) } || builtInNames.any { it.trim().equals(name, ignoreCase = true) } ||
-            s.customPresets.any { it.id != ignoreId && it.name.equals(name, ignoreCase = true) }
-        if (taken) return Result.failure(EqualizerException(EqualizerError.Duplicate))
+        // The stored Spanish built-in names are always reserved; the caller adds every localized built-in name and manual label.
+        if (presetNameTaken(name, s.customPresets, EQ_PRESETS.map { it.name } + builtInNames, ignoreId)) {
+            return Result.failure(EqualizerException(EqualizerError.Duplicate))
+        }
         return Result.success(name)
     }
 

@@ -34,6 +34,19 @@ export function sanitizePresetName(raw: string): string {
 }
 
 /**
+ * Comparison key of a preset name: NFD, combining marks removed, lowercased without locale rules. The Windows
+ * (`Equalizer.PresetNameKey`) and Android (`EqualizerEdits.presetNameKey`) twins produce the same key.
+ */
+export const presetNameKey = (name: string): string => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** True when `name` (already sanitized) equals, by comparison key, a reserved name (see `reservedPresetNames` in `preset-names.ts`) or another custom preset. */
+export function presetNameTaken(name: string, customPresets: readonly { id: string, name: string }[], reservedNames: readonly string[], exceptId?: string): boolean {
+  const key = presetNameKey(name)
+  return reservedNames.some(reserved => presetNameKey(reserved) === key)
+    || customPresets.some(preset => preset.id !== exceptId && presetNameKey(preset.name) === key)
+}
+
+/**
  * Normalized biquad coefficients (a0 divided out). Shelves use slope S = 1, which the Web Audio
  * specification reduces to alpha = sin(w0) / 2 * sqrt(2).
  */

@@ -75,6 +75,9 @@ describe('audio effects state', () => {
     expect('settings' in renamed && renamed.settings.customPresets[0]!.name).toBe('Otro')
     expect(renameCustomPresetState(saved.settings, saved.id, '   ')).toEqual({ error: 'invalid-name' })
     expect(renameCustomPresetState(saved.settings, 'missing', 'x')).toEqual({ error: 'not-found' })
+    expect('settings' in renameCustomPresetState(saved.settings, saved.id, 'MI PRESET')).toBe(true) // own name, other case: allowed
+    expect(renameCustomPresetState(saved.settings, saved.id, 'plano')).toEqual({ error: 'duplicate' })
+    expect(saveCustomPresetState(saved.settings, 'mi preset', makeId)).toEqual({ error: 'duplicate' })
 
     // Deleting the active preset keeps the bands and falls back to manual; deleting another leaves the selection.
     const removed = deleteCustomPresetState(saved.settings, saved.id)!

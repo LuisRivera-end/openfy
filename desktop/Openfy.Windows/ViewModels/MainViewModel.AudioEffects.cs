@@ -107,9 +107,7 @@ public sealed partial class MainViewModel
         => Equalizer.SanitizePresetName(name ?? "");
 
     private static bool NameInUse(AudioEffectsSettings effects, string name, string? exceptId)
-        => Equalizer.Presets.Any(preset => string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase)
-               || string.Equals(I18n.T("settings.equalizer.presets." + preset.Id), name, StringComparison.CurrentCultureIgnoreCase))
-           || effects.CustomPresets.Any(preset => preset.Id != exceptId && string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase));
+        => Equalizer.PresetNameTaken(name, effects.CustomPresets, exceptId: exceptId);
 
     private void Edit(Action<AudioEffectsSettings> change, bool persistDelayed = false)
     {

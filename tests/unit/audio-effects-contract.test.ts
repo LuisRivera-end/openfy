@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_AUDIO_EFFECTS, EQ_BANDS, EQ_PRESETS, EQ_Q, bandCoefficients, biquadCoefficients, equalizerIsFlat, magnitudeDb, presetSettings, sanitizeAudioEffects
+  DEFAULT_AUDIO_EFFECTS, EQ_BANDS, EQ_PRESETS, EQ_Q, bandCoefficients, biquadCoefficients, equalizerIsFlat, magnitudeDb, presetNameKey, presetNameTaken, presetSettings, sanitizeAudioEffects
 } from '../../shared/utils/equalizer'
+import { reservedPresetNames } from '../../shared/utils/preset-names'
 import type { BiquadType } from '../../shared/utils/equalizer'
 import {
   GAIN_RAMP_MS, LIMITER, MAX_BOOST_DB, PEAK_CEILING_DBTP, TARGET_LUFS, YOUTUBE_REFERENCE_LUFS, dbToGain, gainToDb, normalizationGain,
@@ -122,5 +123,20 @@ describe('shared loudness contract', () => {
     expect(dbToGain(0)).toBe(1)
     expect(dbToGain(20)).toBeCloseTo(10, 12)
     expect(gainToDb(dbToGain(-7.3))).toBeCloseTo(-7.3, 12)
+  })
+})
+
+describe('preset name rule', () => {
+  it('matches the shared fixture', () => {
+    const reserved = reservedPresetNames()
+    for (const example of fixture.presetNames.cases as { name: string, customs: { id: string, name: string }[], exceptId?: string, taken: boolean }[]) {
+      expect(presetNameTaken(example.name, example.customs, reserved, example.exceptId), JSON.stringify(example)).toBe(example.taken)
+    }
+  })
+
+  it('reserves built-in and manual names in both languages', () => {
+    const reserved = reservedPresetNames()
+    for (const name of ['Plano', 'Flat', 'Clásica', 'Classical', 'Manual']) expect(reserved).toContain(name)
+    expect(presetNameKey('Cla\u0301sica')).toBe('clasica')
   })
 })

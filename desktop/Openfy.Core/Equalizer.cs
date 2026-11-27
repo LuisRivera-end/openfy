@@ -1,5 +1,7 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Openfy.Core;
 
@@ -99,7 +101,7 @@ internal sealed class AudioEffectsSettingsConverter : JsonConverter<AudioEffects
 /// precision. Values are pinned by tests/fixtures/audio-effects-contract.json; change every twin and
 /// the fixture together.
 /// </summary>
-public static class Equalizer
+public static partial class Equalizer
 {
     public static readonly IReadOnlyList<double> Bands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     public const int BandCount = 10;
@@ -255,6 +257,35 @@ public static class Equalizer
         if (name.Length > MaxPresetName) name = name[..MaxPresetName];
         if (name.Length > 0 && char.IsHighSurrogate(name[^1])) name = name[..^1];
         return JsTrim(name);
+    }
+
+    /// <summary>Comparison key of a preset name: NFD, combining marks removed, lowercased without culture rules (twin of presetNameKey).</summary>
+    public static string PresetNameKey(string name)
+        => CombiningMarks().Replace(name.Normalize(NormalizationForm.FormD), "").ToLowerInvariant();
+
+    [GeneratedRegex(@"\p{M}")]
+    private static partial Regex CombiningMarks();
+
+    /// <summary>Names a custom preset may not take: built-in presets and the "manual" label, in every supported language.</summary>
+    public static IReadOnlyList<string> ReservedPresetNames()
+    {
+        var names = new List<string>(Presets.Select(preset => preset.Name));
+        foreach (var locale in Locales.SupportedLocales)
+        {
+            var dictionary = Locales.GetDictionary(locale);
+            if (dictionary.TryGetValue("settings.equalizer.manual", out var manual)) names.Add(manual);
+            foreach (var preset in Presets)
+                if (dictionary.TryGetValue("settings.equalizer.presets." + preset.Id, out var label)) names.Add(label);
+        }
+        return names;
+    }
+
+    /// <summary>True when <paramref name="name"/> (already sanitized) equals, by comparison key, a reserved name or another custom preset (twin of presetNameTaken).</summary>
+    public static bool PresetNameTaken(string name, IEnumerable<CustomPreset> customPresets, IEnumerable<string>? reservedNames = null, string? exceptId = null)
+    {
+        string key = PresetNameKey(name);
+        return (reservedNames ?? ReservedPresetNames()).Any(reserved => PresetNameKey(reserved) == key)
+            || customPresets.Any(preset => preset.Id != exceptId && PresetNameKey(preset.Name) == key);
     }
 
     private static bool ValidPresetIdentity(string? rawId, string? rawName, out string id, out string name)

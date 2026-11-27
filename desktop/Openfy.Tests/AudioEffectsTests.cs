@@ -37,6 +37,27 @@ public sealed class AudioEffectsTests
     }
 
     [Fact]
+    public void PresetNamesMatchTheFixture()
+    {
+        foreach (var example in Fixture().GetProperty("presetNames").GetProperty("cases").EnumerateArray())
+        {
+            var customs = example.GetProperty("customs").EnumerateArray()
+                .Select(item => new CustomPreset { Id = item.GetProperty("id").GetString()!, Name = item.GetProperty("name").GetString()! });
+            string? exceptId = example.TryGetProperty("exceptId", out var except) ? except.GetString() : null;
+            string name = example.GetProperty("name").GetString()!;
+            Assert.True(example.GetProperty("taken").GetBoolean() == Equalizer.PresetNameTaken(name, customs, null, exceptId), example.ToString());
+        }
+    }
+
+    [Fact]
+    public void ReservedNamesCoverBothLanguages()
+    {
+        var reserved = Equalizer.ReservedPresetNames();
+        foreach (var name in new[] { "Plano", "Flat", "Clásica", "Classical", "Manual" }) Assert.Contains(name, reserved);
+        Assert.Equal("clasica", Equalizer.PresetNameKey("Cla\u0301sica"));
+    }
+
+    [Fact]
     public void CoefficientsMatchTheFixture()
     {
         var fixture = Fixture();

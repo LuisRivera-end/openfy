@@ -3,12 +3,13 @@ import {
   presetSettings, sanitizeGain, sanitizeAudioEffects,
   type AudioEffectsSettings, type CustomPreset
 } from './equalizer'
+import { isPresetNameTaken } from './preset-names'
 
 /**
  * Pure state transitions of the audio-effects store (app/stores/audio-effects.ts), kept free of Vue and Dexie so they
  * can be unit tested. Every function returns a new settings object and never mutates its input.
  */
-export type PresetError = 'full' | 'invalid-name' | 'not-found'
+export type PresetError = 'full' | 'invalid-name' | 'not-found' | 'duplicate'
 export interface PresetView { id: string, name: string, bands: number[], preamp: number, builtIn: boolean }
 
 /** Pseudo-preset shown while the bands were edited by hand. */
@@ -66,6 +67,7 @@ export function saveCustomPresetState(settings: AudioEffectsSettings, name: stri
   const clean = cleanPresetName(name)
   if (!clean) return { error: 'invalid-name' }
   if (settings.customPresets.length >= MAX_CUSTOM_PRESETS) return { error: 'full' }
+  if (isPresetNameTaken(clean, settings.customPresets)) return { error: 'duplicate' }
   const taken = new Set([...EQ_PRESETS.map(preset => preset.id), MANUAL_PRESET_ID, ...settings.customPresets.map(preset => preset.id)])
   let id = makeId()
   while (taken.has(id)) id = makeId()
@@ -77,6 +79,7 @@ export function renameCustomPresetState(settings: AudioEffectsSettings, id: stri
   const clean = cleanPresetName(name)
   if (!clean) return { error: 'invalid-name' }
   if (!settings.customPresets.some(preset => preset.id === id)) return { error: 'not-found' }
+  if (isPresetNameTaken(clean, settings.customPresets, id)) return { error: 'duplicate' }
   return { settings: { ...settings, customPresets: settings.customPresets.map(preset => preset.id === id ? { ...preset, name: clean } : preset) } }
 }
 

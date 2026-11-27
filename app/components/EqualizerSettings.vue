@@ -18,10 +18,6 @@ const numberFormat = computed(() => new Intl.NumberFormat(locale.value, { signDi
 const preampGain = computed(() => eq('gain', { value: numberFormat.value.format(equalizer.value.preamp) }))
 const presetSelect = ref<HTMLSelectElement>()
 
-function comparableName(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale.value)
-}
-
 function presetName(preset: PresetView) {
   const key = `settings.equalizer.presets.${preset.id}`
   const label = t(key)
@@ -50,7 +46,7 @@ function preampKey(event: KeyboardEvent) {
 
 type DialogMode = 'save' | 'rename' | 'delete'
 type ErrorKey = 'duplicate' | 'full' | 'nameRequired' | 'missing'
-const errorKeys: Record<PresetError, ErrorKey> = { full: 'full', 'invalid-name': 'nameRequired', 'not-found': 'missing' }
+const errorKeys: Record<PresetError, ErrorKey> = { full: 'full', 'invalid-name': 'nameRequired', 'not-found': 'missing', duplicate: 'duplicate' }
 const dialog = ref<InstanceType<typeof AppDialog>>()
 const dialogOpen = ref(false)
 const dialogMode = ref<DialogMode>('save')
@@ -84,12 +80,6 @@ function submitName() {
   const clean = sanitizePresetName(name.value)
   if (!clean) {
     error.value = 'nameRequired'
-    return
-  }
-  const comparison = comparableName(clean)
-  if (comparison === comparableName(eq('manual')) || effects.presets.some(preset =>
-    preset.id !== targetPreset.value?.id && comparison === comparableName(preset.builtIn ? presetName(preset) : preset.name))) {
-    error.value = 'duplicate'
     return
   }
   const saving = dialogMode.value === 'save'
@@ -260,27 +250,7 @@ onMounted(() => {
   margin: 0;
   cursor: pointer;
 }
-.equalizer .equalizer-switch span {
-  border: 1px solid var(--text-subtle);
-  background: var(--frame-surface);
-  padding: 2px;
-}
-.equalizer .equalizer-switch span::before {
-  background: var(--text-muted);
-}
-.equalizer .equalizer-switch input:checked + span {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.equalizer .equalizer-switch input:checked + span::before {
-  background: var(--on-accent);
-}
-.equalizer .equalizer-switch input:focus-visible + span {
-  outline: 2px solid var(--focus);
-}
-:root[data-theme="lilac-clay"] .equalizer .equalizer-switch span {
-  padding: 3px;
-}
+/* The track and thumb come from the shared `.switch` styles, like every other settings switch. */
 :root .equalizer.settings-panel .equalizer-select {
   min-height: 44px;
   width: min(100%, 16rem);

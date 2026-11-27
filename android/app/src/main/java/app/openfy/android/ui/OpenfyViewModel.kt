@@ -336,9 +336,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun resetEqualizer() = editEffects { EqualizerEdits.reset(it) }
     /** Saves the current curve as a custom preset and selects it (turns the equalizer on). Failure is an [EqualizerException] (code `error`, `max` for the full case); the UI localizes it with settings.equalizer.errors.*. Pass the localized built-in names as [builtInNames] so they cannot be shadowed. */
     fun saveEqualizerPreset(name: String, builtInNames: List<String> = emptyList()): Result<CustomPreset> =
-        editEffectsResult({ EqualizerEdits.save(it, name, builtInNames) }) { s -> s.customPresets.first { p -> p.id == s.equalizer.presetId } }
+        editEffectsResult({ EqualizerEdits.save(it, name, builtInNames + LocaleManager.equalizerReservedNames(app)) }) { s -> s.customPresets.first { p -> p.id == s.equalizer.presetId } }
     fun renameEqualizerPreset(id: String, name: String, builtInNames: List<String> = emptyList()): Result<Unit> =
-        editEffectsResult({ EqualizerEdits.rename(it, id, name, builtInNames) }) { }
+        editEffectsResult({ EqualizerEdits.rename(it, id, name, builtInNames + LocaleManager.equalizerReservedNames(app)) }) { }
     fun deleteEqualizerPreset(id: String) = editEffects { EqualizerEdits.delete(it, id) }
     /** "Ajustar volumen": every track to -16 LUFS. */
     fun setNormalize(on: Boolean) = editEffects { EqualizerEdits.setNormalize(it, on) }

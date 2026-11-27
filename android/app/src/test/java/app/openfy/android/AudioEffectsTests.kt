@@ -298,6 +298,20 @@ class AudioEffectsTests {
         assertEquals(Eq.MANUAL_PRESET_ID, EqualizerEdits.setPreamp(rock, 0.0).equalizer.presetId)
     }
 
+    @Test fun presetNamesMatchTheFixture() {
+        fun resource(name: String) = javaClass.classLoader!!.getResourceAsStream(name)!!.bufferedReader().readText()
+        val reserved = reservedPresetNames(listOf("es-MX.json", "en-US.json").map { app.openfy.android.ui.LocaleManager.parse(resource(it)) })
+        for (example in fixture.getValue("presetNames").jsonObject.getValue("cases").jsonArray.map { it.jsonObject }) {
+            val customs = example.getValue("customs").jsonArray.map { it.jsonObject }
+                .map { CustomPreset(it.getValue("id").jsonPrimitive.content, it.getValue("name").jsonPrimitive.content, List(Eq.BAND_COUNT) { 0.0 }, 0.0) }
+            val exceptId = example["exceptId"]?.jsonPrimitive?.content
+            assertEquals(example.toString(), example.getValue("taken").jsonPrimitive.boolean,
+                presetNameTaken(example.getValue("name").jsonPrimitive.content, customs, reserved, exceptId))
+        }
+        assertEquals("clasica", presetNameKey("Cla\u0301sica"))
+        assertTrue(reserved.containsAll(listOf("Plano", "Flat", "Clásica", "Classical", "Manual")))
+    }
+
     @Test fun presetErrorsAreCodesAndDuplicatesIncludeLocalizedBuiltIns() {
         fun code(r: Result<*>) = (r.exceptionOrNull() as EqualizerException).error
         val s = AudioEffectsSettings.DEFAULT
