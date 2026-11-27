@@ -11,6 +11,7 @@ import {
   webFontStack,
 } from '../../shared/utils/branding'
 import { CUSTOM_LOGO_STORAGE_KEY, type CustomFontMeta } from '../lib/branding-db'
+import { bigPictureStyle as normalizeBigPictureStyle, type BigPictureStyle } from '../../shared/utils/kinetic'
 
 /** Glass surfaces: `default` follows the system's reduced-transparency preference; `on` and `off` override it. */
 export type TransparencyMode = 'default' | 'on' | 'off'
@@ -25,6 +26,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const immersiveLyrics = ref(false)
   /** Desktop Big Picture: replace the cover with the album's looping video when it has one. */
   const motionArt = ref(true)
+  /** Big Picture type, per device (`classic` | `scenes`); unknown stored values fall back to classic. */
+  const bigPictureStyle = ref<BigPictureStyle>('classic')
   const transparency = ref<TransparencyMode>('default')
   /** Visual theme and colour mode, per device. Clásico Oscuro keeps the :root values of main.css (no attributes). */
   const theme = ref<ThemeId>(DEFAULT_THEME)
@@ -43,6 +46,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   if (import.meta.client) {
     try { const saved = localStorage.getItem('openfy-transparency') as TransparencyMode | null; if (saved && transparencyModes.includes(saved)) transparency.value = saved } catch {}
     try { motionArt.value = localStorage.getItem('openfy-motion-art') !== 'off' } catch {}
+    try { bigPictureStyle.value = normalizeBigPictureStyle(localStorage.getItem('openfy-big-picture-style')) } catch {}
     try { localStorage.removeItem('openfy-new-design') } catch {}
     try { effects.value = localStorage.getItem('openfy-motion') !== 'off' } catch {}
     try { motionUi.value = localStorage.getItem('openfy-motion-ui') !== 'off' } catch {}
@@ -110,6 +114,11 @@ export const useAppearanceStore = defineStore('appearance', () => {
   watch(themeMode, value => { try { localStorage.setItem('openfy-theme-mode', value) } catch {} })
   watch(immersiveLyrics, value => { try { localStorage.setItem('openfy-immersive-lyrics', value ? 'on' : 'off') } catch {} })
   watch(motionArt, value => { try { localStorage.setItem('openfy-motion-art', value ? 'on' : 'off') } catch {} })
+  watch(bigPictureStyle, value => {
+    const normalized = normalizeBigPictureStyle(value)
+    if (normalized !== value) { bigPictureStyle.value = normalized; return }
+    try { localStorage.setItem('openfy-big-picture-style', normalized) } catch {}
+  })
 
   function applyLogo() {
     if (!import.meta.client) return
@@ -158,6 +167,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     effectiveMotionUi,
     immersiveLyrics,
     motionArt,
+    bigPictureStyle,
     transparency,
     theme,
     themeMode,

@@ -2,7 +2,7 @@
 import { House, Search, Library, Heart, Download, Settings, Plus,
   Shuffle, Repeat, Repeat1, Volume1, Volume2, VolumeX, ListMusic, Maximize2, Minimize2, ChevronDown, ChevronLeft, X, Check,
   MoreHorizontal, Disc3, Music2, Wifi, WifiOff, LoaderCircle, RefreshCw, Trash2, ArrowUp, ArrowDown,
-  Headphones, FolderPlus, Upload, ArrowRight, MicVocal, CircleArrowDown, Pencil, ChevronRight, ArrowUpDown } from '@lucide/vue'
+  Headphones, FolderPlus, Upload, ArrowRight, MicVocal, CircleArrowDown, Pencil, ChevronRight, ArrowUpDown, Sparkles } from '@lucide/vue'
 // Transport glyphs are solid and shared with the native app (scripts/create-native-icons.mjs).
 import transport from '../../shared/transport-icons.json'
 const props = withDefaults(defineProps<{ name: string; size?: number; morph?: boolean }>(), { size: 20, morph: false })
@@ -16,7 +16,7 @@ const icons: Record<string, typeof House> = {
   music: Music2, online: Wifi, offline: WifiOff, loading: LoaderCircle, refresh: RefreshCw,
   trash: Trash2, up: ArrowUp, arrowDown: ArrowDown, headphones: Headphones, folder: FolderPlus,
   upload: Upload, arrow: ArrowRight,
-  lyrics: MicVocal, downloaded: CircleArrowDown, edit: Pencil, forward: ChevronRight, sort: ArrowUpDown,
+  lyrics: MicVocal, downloaded: CircleArrowDown, edit: Pencil, forward: ChevronRight, sort: ArrowUpDown, scenes: Sparkles,
 }
 </script>
 

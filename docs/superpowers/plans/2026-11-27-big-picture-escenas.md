@@ -176,3 +176,19 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - La palabra actual mide el 20,3 % de la altura a 1920×1080, el 20,1 % a 1280×800 y el 22,1 % a 844×390.
   - Hallazgo del Orquestador: con portadas apagadas el acento queda gris. Pasa a la spec como requisito («Acento con saturación mínima») para B2, sin abrir otra ronda de mockups.
   - Los mockups de referencia para B2–B4 están en `output/colorful-qa/big-picture-scenes/mockups/`: `lib/scenes.glsl.mjs` contiene el GLSL que se va a portar.
+- **B2 (2026-11-27), web:**
+  - **Orquestador:**
+    - ajuste `bigPictureStyle` (`openfy-big-picture-style`) con textos es-MX/en-US;
+    - selector en Ajustes → «Reproducción y apariencia», junto a Portadas animadas, en lugar de la pantalla de temas: ahí viven los ajustes del reproductor;
+    - botón «Cambiar estilo de Big Picture» con icono `scenes` (Sparkles);
+    - integración en `ImmersivePlayer.vue`: con letra sincronizada se ocultan portada, título y columna, y el fondo ambiental queda en pausa bajo la escena;
+    - `tests/e2e/big-picture-scenes.spec.ts`.
+  - **GPT 6.2 Sol (Gemini sin cuota):** `app/lib/scenes-gl.ts`, `app/lib/scenes-palette.ts`, `app/components/BigPictureScenes.vue`, el bloque «Escenas» al final de `main.css` y Nunito Black en `public/fonts/` con su OFL. Agotó la cuota de GPT durante su propia verificación final, así que la verificación la hizo el Orquestador.
+  - **Verificación:**
+    - `nuxi typecheck` y `nuxi build` correctos;
+    - Vitest: 382/383; el único fallo es `branding.test.ts` por CRLF en los iconos de la worktree, ajeno a B2;
+    - `big-picture-scenes.spec.ts`: 7/7, y 21/21 con `--repeat-each=3`;
+    - regresiones `big-picture.spec.ts` e `immersive.spec.ts` aprobadas en Chromium y WebKit móvil.
+  - **Ajuste a las pruebas:** dos fallos iniciales al ejecutar todo junto venían del reposo de 4 s, que deja la barra de posición `inert`. La spec ahora mueve el ratón antes de buscar.
+  - **Pendiente:** las pruebas de Escenas son solo de escritorio; Big Picture en teléfono (PWA horizontal) queda para B5.
+  - **Entorno:** la worktree usa su propio `node_modules` (`npm ci`), porque el enlace a `E:\openfy\node_modules` rompía el prerender.

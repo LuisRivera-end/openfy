@@ -351,6 +351,7 @@
     "fullscreenUnavailable": "Full screen is not available in this browser.",
     "exitBigPicture": "Exit Big Picture",
     "enterBigPicture": "Open Big Picture",
+    "toggleBigPictureStyle": "Change Big Picture style",
     "expandedSongOptions": "Song options in expanded player"
   },
   "lyrics": {
@@ -559,6 +560,10 @@
       "motionArt": "Animated artwork",
       "motionArtDesc": "Show videos in artist headers and supported players. Data Saver keeps a static image when signaled by the browser.",
       "motionArtAria": "Enable animated artwork",
+      "bigPictureStyle": "Big Picture style",
+      "bigPictureStyleDesc": "Classic shows the artwork and lyrics. Scenes shows the lyrics word by word over animated scenes that change with the song.",
+      "bigPictureStyleClassic": "Classic",
+      "bigPictureStyleScenes": "Scenes",
       "uiMotion": "Interface animations",
       "uiMotionDesc": "Enable screen transitions, control motion, and micro-interactions. Respects your system's reduced motion setting.",
       "uiMotionAria": "Enable interface animations",
