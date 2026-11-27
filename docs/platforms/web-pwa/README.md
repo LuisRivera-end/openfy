@@ -12,7 +12,7 @@ Aplicación web SPA (`ssr: false` en Nuxt 4) e instalable como PWA en iPhone (v�
 |---|---|---|
 | **Páginas y componentes** | `app/pages/`, `app/components/`, `app/composables/` | Catch-all `[[...view]].vue`, `search.vue`, `most-played.vue`, `music/{artist,album}/[id]`, `ImmersivePlayer.vue`, `PlayerBar.vue`, `MobileTabBar.vue`, `ThemePicker.vue`, `useLiquidDroplet.ts`, `useMiniPlayerGesture.ts`, `useGestures.ts` |
 | **Estado local y cachés** | `app/stores/`, `app/lib/local.ts` | Stores Pinia (`library`, `player`, `downloads`, `lyrics`, `telemetry`, `appearance`, `startup`, `updates`, `releaseNotes`, `home`, `search`, `locale`) y base Dexie `openfy` v4 |
-| **Estilos y gráficos WebGL** | `app/assets/`, `app/lib/ambient-gl.ts`, `app/lib/audio-reactivity.ts` | `main.css` (incluye sección «Teléfono»), `motion-ui.css`, `motion-ui-mobile.css`, `page-chrome.css`, `artist-chrome.css`, `themes.css`, `themes/lilac-glass.css`, shader ambiental WebGL2 |
+| **Estilos y gráficos WebGL** | `app/assets/`, `app/lib/ambient-gl.ts`, `app/lib/audio-graph.ts` | `main.css` (incluye sección «Teléfono»), `motion-ui.css`, `motion-ui-mobile.css`, `page-chrome.css`, `artist-chrome.css`, `themes.css`, `themes/lilac-glass.css`, shader ambiental WebGL2 |
 | **Service Worker y offline** | `app/service-worker/` | `sw.ts` (precaché y rangos sobre descargas verificadas), `update.ts` (actualización coordinada entre pestañas), `artwork.ts` |
 | **Pruebas E2E** | `tests/e2e/` | Suite Playwright para proyectos `chromium` y `mobile-webkit` (`mobile.spec.ts`, `motion-ui.spec.ts`, etc.) contra servidor de prueba en `127.0.0.1:4175` |
 
