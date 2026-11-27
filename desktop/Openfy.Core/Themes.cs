@@ -46,6 +46,7 @@ public static class Themes
     public static string? Style(string? id) => FindNormalized(id)?.Style;
     public static bool IsLiquid(string? id) => string.Equals(Surface(id), "liquid", StringComparison.OrdinalIgnoreCase);
     public static bool IsClay(string? id) => string.Equals(Surface(id), "clay", StringComparison.OrdinalIgnoreCase);
+    public static bool IsMinimal(string? id) => string.Equals(Surface(id), "minimal", StringComparison.OrdinalIgnoreCase);
 
     public static ClayTokens? Clay(string? id, string resolvedMode)
     {

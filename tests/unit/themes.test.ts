@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { THEME_TOKENS, type ResolvedMode } from '../../shared/types/theme'
-import { THEMES, isLiquidTheme, isThemeId, isThemeMode, resolveMode, themeById, themeColor, themeTokens } from '../../shared/utils/themes'
+import { THEMES, isLiquidTheme, isMinimalTheme, isThemeId, isThemeMode, resolveMode, themeById, themeColor, themeTokens } from '../../shared/utils/themes'
 
 const linear = (c: number) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
@@ -51,6 +51,9 @@ describe('theme contract', () => {
     expect(resolveMode('lilac-clay', 'system', true)).toBe('dark')
     expect(resolveMode('lilac-clay', 'system', false)).toBe('light')
     expect(resolveMode('lilac-clay', 'light', true)).toBe('light')
+    expect(resolveMode('lilac-minimal', 'system', true)).toBe('dark')
+    expect(resolveMode('lilac-minimal', 'system', false)).toBe('light')
+    expect(resolveMode('lilac-minimal', 'light', true)).toBe('light')
   })
 
   it('validates stored values and applies platform overrides', () => {
@@ -69,6 +72,26 @@ describe('theme contract', () => {
     expect(isLiquidTheme('classic')).toBe(true)
     expect(isLiquidTheme('lilac-glass')).toBe(true)
     expect(isLiquidTheme('lilac-clay')).toBe(false)
+    expect(isThemeId('lilac-minimal')).toBe(true)
+    expect(isLiquidTheme('lilac-minimal')).toBe(false)
+    expect(isMinimalTheme('lilac-minimal')).toBe(true)
+    expect(isMinimalTheme('lilac-clay')).toBe(false)
+    expect(isMinimalTheme('classic')).toBe(false)
+    expect(isMinimalTheme('lilac-glass')).toBe(false)
+    expect(themeColor('lilac-minimal', 'light')).toBe('#FBFAFD')
+    expect(themeColor('lilac-minimal', 'dark')).toBe('#121117')
+  })
+
+  it('keeps Lila Minimal flat: no glass shadow and opaque surfaces', () => {
+    const opaqueSurfaces = ['bg', 'surface', 'surfaceAlt', 'raised', 'raisedAlt', 'glass', 'glassSolid', 'sidebarGlass', 'playerGlass'] as const
+    expect(themeById('lilac-minimal').surface).toBe('minimal')
+    for (const mode of ['dark', 'light'] as const) {
+      const t = themeTokens('lilac-minimal', mode, 'web')
+      expect(t.glassShadow, `${mode} glassShadow`).toBe('none')
+      for (const surface of opaqueSurfaces) {
+        expect(t[surface], `${mode}.${surface} opaque`).toMatch(/^#[0-9A-F]{6}$/)
+      }
+    }
   })
 
   it('validates clay tokens, opaque surfaces, and generated --clay-* CSS variables', () => {

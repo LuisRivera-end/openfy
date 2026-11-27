@@ -1,4 +1,4 @@
-export type ThemeId = 'classic' | 'lilac-glass' | 'lilac-clay'
+export type ThemeId = 'classic' | 'lilac-glass' | 'lilac-clay' | 'lilac-minimal'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ResolvedMode = 'light' | 'dark'
 

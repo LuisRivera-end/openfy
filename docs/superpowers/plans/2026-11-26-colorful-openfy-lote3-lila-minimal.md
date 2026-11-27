@@ -100,6 +100,10 @@ Escritores: Orquestador (común + Windows), Haiku (Web), Gemini Neon (Android). 
 - **Android (Gemini Neon):** `ui/LilacMinimal.kt` (`Modifier.openfyHairline(...)`, foco interior, divisores) y ramas `OpenfyTheme.isMinimal` en `Components.kt`, `HomeCards.kt`, `MiniPlayer.kt`, `OpenfyApp.kt` (bottom bar con subrayado), `DetailScreen.kt`, `SearchScreen.kt`, `SettingsScreen.kt`, `Sheets.kt`, `LibraryScreen.kt`, `DownloadsScreen.kt`, `SongRow`. `Hyphens.Auto` + `LocaleList("es")` en textos largos a 360 dp.
 - Cada plataforma: revisión en frío (Opus, `code-review` + `design:accessibility-review`), mojibake, commit `0.7.4 F3: …`.
 
+**Pendientes de F2 para F3** (revisión en frío de F2):
+- Web: en páginas teñidas, `artist-chrome.css` deja la barra del reproductor y la navegación móvil translúcidas al 80 % con la transparencia activada. Minimal ya no las desenfoca, así que en F3 deben pasar a opacas (`chrome-surface`). Además, la regla sin desenfoque y la prueba e2e se amplían a `body *`, para cubrir lo teletransportado fuera de `.app-shell`.
+- Windows: las tarjetas de tema muestran `Name`/`Philosophy` del JSON en todos los temas, no la clave i18n que usan web y Android. Unificarlo cambia también el texto de las tarjetas de Glass y Clay, así que queda como tarea aparte para todos los temas, no para Minimal sola.
+
 ### F4 · Revisión cruzada y paridad
 Diff completo frente a la base: cero fugas hacia Clásico/Glass/Clay/Material 3, cero sombras/blur en Minimal, predicados exactos, Review Focus.
 
@@ -128,7 +132,7 @@ Diff completo frente a la base: cero fugas hacia Clásico/Glass/Clay/Material 3,
 |---|---|---|
 | Orquestador, contrato, Windows, integración, commits | Claude Opus | Esta sesión |
 | Web (Personalización, arranque, tests) | Claude Haiku | Subagente con lista exacta |
-| Mockups, capa CSS, Android | Gemini 4 Neon `xhigh` (nunca Argon) | `agy -p "$(cat prompt.md)" --model gemini-4-neon-xhigh --mode accept-edits --add-dir <skills> --print-timeout 3600s`, desde Bash |
+| Mockups, capa CSS, Android | Gemini 4 Neon `xhigh` (nunca Argon); sin cuota → GPT `gpt-6.2-sol` high | `agy -p "$(cat prompt.md)" --model gemini-4-neon-xhigh --mode accept-edits --add-dir <skills> --print-timeout 3600s`, desde Bash |
 | Capturas Playwright, conceptos, QA visual | GPT `gpt-6.1-terra` (high) | `codex exec -m gpt-6.1-terra --sandbox workspace-write -c sandbox_workspace_write.network_access=true …` |
 | Nativo complejo si hace falta | GPT `gpt-6.2-sol` (high) | `codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" …` |
 | Revisor en frío por fase | Claude Opus | Subagente con `code-review` + `design:accessibility-review` |
@@ -138,6 +142,8 @@ Diff completo frente a la base: cero fugas hacia Clásico/Glass/Clay/Material 3,
 `codex.exe`: `(Get-AppxPackage OpenAI.Codex).InstallLocation\app\resources\codex.exe`.
 
 **Haiku como buscador.** Toda pregunta de información (qué hace un archivo, dónde se usa un predicado, qué dice un doc, el estado de Clay) va primero a un subagente Haiku de solo lectura, no al contexto del Orquestador ni a un modelo caro. Los prompts de Gemini/GPT incluyen ya las respuestas que necesitan, para que no exploren el repo por su cuenta.
+
+**Cuota de Gemini agotada** (regla del Orquestador principal, 2026-11-27): si `agy` responde que no quedan créditos o cuota (429, `RESOURCE_EXHAUSTED`), no se espera ni se reintenta. La tarea pasa al momento a GPT `gpt-6.2-sol` con razonamiento alto (`codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" …`), con el mismo prompt.
 
 **Modelo de respaldo.** Si Haiku se atasca (agota tiempo, no termina) o se equivoca **dos veces seguidas** en la misma tarea (diff incorrecto, tests que no pasan, lista de cambios incompleta), el Orquestador le quita la tarea y la reasigna a un respaldo elegido por la probabilidad de terminarla al menor coste de tokens:
 1. **Claude Sonnet** (subagente `model: sonnet`): primera opción para cambios de código acotados y búsquedas que Haiku no resolvió.
