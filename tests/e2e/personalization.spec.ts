@@ -11,6 +11,8 @@ function paints(info: TestInfo) {
     light: 'rgb(245, 242, 250)',
     clayDark: 'rgb(26, 21, 38)',
     clayLight: 'rgb(239, 234, 247)',
+    minimalDark: 'rgb(18, 17, 23)',
+    minimalLight: 'rgb(251, 250, 253)',
   }
 }
 
@@ -23,6 +25,7 @@ const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(docu
 const meta = async (page: Page, name: string) => (await page.locator(`meta[name="${name}"]`).first().getAttribute('content'))?.toLowerCase()
 const lila = (page: Page) => page.getByRole('button', { name: /^Lila Glass/ })
 const clay = (page: Page) => page.getByRole('button', { name: /^Lila Clay/ })
+const minimal = (page: Page) => page.getByRole('button', { name: /^Lila Minimal/ })
 const classic = (page: Page) => page.getByRole('button', { name: /^Clásico/ })
 const mode = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Modo' }).getByRole('radio', { name })
 
@@ -141,12 +144,7 @@ test('Clásico supports Claro, Oscuro and Sistema with the same mode logic as Li
   await expect(page.locator('html')).not.toHaveAttribute('data-mode')
   await expect.poll(() => bodyBackground(page)).toBe(c.classicDark)
 
-  const soon = page.getByRole('group', { name: 'Tema en preparación' })
-  await expect(soon).toHaveCount(1)
-  for (const card of await soon.all()) {
-    await expect(card).toHaveAttribute('aria-disabled', 'true')
-    await expect(card).toHaveCSS('opacity', '1')
-  }
+  await expect(page.getByRole('group', { name: 'Tema en preparación' })).toHaveCount(0)
 })
 
 test('Lila Clay paints the page in each mode, omits data-surface, and keeps browser colours in step', async ({ page }, info) => {
@@ -237,6 +235,77 @@ test('the boot script alone restores Lila Clay without data-surface in dark and 
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
   expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+})
+
+test('Lila Minimal paints the page in each mode, omits data-surface, and keeps browser colours in step', async ({ page }, info) => {
+  const c = paints(info)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await openSettings(page)
+  const minimalButton = minimal(page)
+  await expect(minimalButton).toContainText('Líneas finas, superficies planas y espacio')
+
+  await minimalButton.click()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).not.toHaveAttribute('data-surface')
+
+  await mode(page, 'Oscuro').click()
+  await expect(html).toHaveAttribute('data-mode', 'dark')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect.poll(() => bodyBackground(page)).toBe(c.minimalDark)
+  expect(await meta(page, 'theme-color')).toBe('#121117')
+  expect(await meta(page, 'color-scheme')).toBe('dark')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('black-translucent')
+
+  await mode(page, 'Claro').click()
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect.poll(() => bodyBackground(page)).toBe(c.minimalLight)
+  expect(await meta(page, 'theme-color')).toBe('#fbfafd')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
+  await expect(minimalButton).toHaveAttribute('aria-pressed', 'true')
+
+  // Lila Minimal is flat: no element in the shell may carry a backdrop blur.
+  const blurred = await page.locator('.app-shell').evaluate(root => [root, ...root.querySelectorAll('*')]
+    .filter(el => {
+      const s = getComputedStyle(el)
+      return (s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none') !== 'none'
+    })
+    .map(el => el.className || el.tagName))
+  expect(blurred).toEqual([])
+
+  // Switching back to a liquid theme restores data-surface="liquid".
+  await lila(page).click()
+  await expect(html).toHaveAttribute('data-surface', 'liquid')
+  await minimalButton.click()
+  await expect(html).not.toHaveAttribute('data-surface')
+})
+
+test('the boot script alone restores Lila Minimal without data-surface in dark and light modes', async ({ page }) => {
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
+  })
+  await page.route('**/_nuxt/**', route => route.abort())
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-mode', 'dark')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect(html).toHaveAttribute('data-motion-ui', 'on')
+  expect(await meta(page, 'theme-color')).toBe('#121117')
+  expect(await meta(page, 'color-scheme')).toBe('dark')
+
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+  })
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect(html).toHaveAttribute('data-motion-ui', 'on')
+  expect(await meta(page, 'theme-color')).toBe('#fbfafd')
   expect(await meta(page, 'color-scheme')).toBe('light')
 })
 

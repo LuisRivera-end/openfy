@@ -1,0 +1,22 @@
+/*
+ * Lila Minimal visual layer (F3) lands later. Every rule added here must be scoped under
+ * :root[data-theme="lilac-minimal"], so Clásico, Lila Glass and Lila Clay stay untouched.
+ */
+
+/* F2 isolation: Lila Minimal is one opaque plane, so nothing in the shell may blur what is behind it. */
+:root[data-theme="lilac-minimal"] .app-shell,
+:root[data-theme="lilac-minimal"] .app-shell * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* The page paints --bg on every width so the iPhone status bar matches theme-color. Tinted album/artist
+   pages (.page-chrome / .artist-chrome) keep their tint, per the tinted-frame rule. */
+:root[data-theme="lilac-minimal"]:not(.page-chrome),
+:root[data-theme="lilac-minimal"]:not(.page-chrome) body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-minimal"]:not(.page-chrome) .app-shell:not(.artist-chrome) .status-backdrop { background: var(--bg); }
+}
