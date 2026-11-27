@@ -1,6 +1,6 @@
 # Big Picture «Escenas» · Diseño
 
-> **Categoría:** Spec de diseño · General (Big Picture) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Diseño y contrato | **Estado:** Borrador (B0, antes de la Puerta 1) | **Plan:** [2026-11-27-big-picture-escenas.md](../plans/2026-11-27-big-picture-escenas.md) | **Código:** `shared/utils/kinetic.ts`, `tests/fixtures/kinetic-lyrics-contract.json`
+> **Categoría:** Spec de diseño · General (Big Picture) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Diseño y contrato | **Estado:** Puerta 1 aprobada (2026-11-27) | **Plan:** [2026-11-27-big-picture-escenas.md](../plans/2026-11-27-big-picture-escenas.md) | **Código:** `shared/utils/kinetic.ts`, `tests/fixtures/kinetic-lyrics-contract.json`
 
 ## Por qué
 
@@ -40,7 +40,7 @@ Regla: `bigPictureStyle(value)` (`kinetic.ts` ↔ `Kinetic.cs` ↔ `Kinetic.kt`)
 
 2. **Pila cinética.** Va alineada a la izquierda, en el tercio izquierdo, centrada en vertical, y tiene tres renglones:
    - anterior: pequeño (~0,28 del actual) y atenuado (55 %);
-   - **actual: enorme** (~11 % de la altura de la ventana), en una fuente pesada y redondeada;
+   - **actual: enorme** (~20 % de la altura de la ventana, como en el video), en **Nunito Black 900** (OFL, empaquetada);
    - siguiente: pequeño y atenuado.
 
    **Variantes de la palabra actual**, deterministas (`wordStyle`):
@@ -84,16 +84,19 @@ El generador `scripts/create-kinetic-contract.mts` regenera la fixture a partir 
 | Cargando letra | Escena sin pila; la letra aparece sin animación |
 | Movimiento reducido o efectos desactivados | Fotograma fijo de la escena; las palabras cambian con un fundido de 120 ms sin desplazamiento; no hay fundido animado entre escenas |
 | Android API 29–32 (sin AGSL) | Degradado de respaldo de `AmbientArtwork.kt` con la pila completa encima |
-| Teléfono horizontal | La pila ocupa la mitad izquierda; la palabra actual mide ~14 % de la altura |
+| Teléfono horizontal | La pila ocupa la mitad izquierda; la palabra actual mide ~22 % de la altura y se reduce hasta caber en esa mitad |
 
 ## Accesibilidad
 
-- **Contraste:** la palabra actual y la variante `box` cumplen AA (4,5:1) sobre el área de la escena que tienen detrás. Para garantizarlo, la escena se oscurece localmente detrás de la pila con un degradado radial. Haiku lo valida en la Puerta 1.
+- **Contraste:** la palabra actual, la anterior, la siguiente y el texto de la variante `box` cumplen AA (4,5:1) sobre el área de la escena que tienen detrás. Para garantizarlo, la escena se oscurece localmente detrás de la pila con un degradado radial. Haiku lo valida en la Puerta 1.
 - **Lectores de pantalla:** reciben el verso completo (región `aria-live="off"`, como hoy), no palabra a palabra.
 - **Teclado y foco:** el dock conserva el foco y el teclado actuales. El botón de alternar es accesible y lleva la etiqueta «Cambiar estilo de Big Picture».
 
-## Pendiente de la Puerta 1
+## Decisiones de la Puerta 1 (2026-11-27)
 
-- Fuente: hoy el repositorio no empaqueta ninguna fuente pesada. Se proponen tres candidatas OFL en los mockups y se empaqueta la elegida en web, Windows y Android.
-- Paletas de acento por escena y tinte desde la portada frente a paletas fijas del video.
-- Peso relativo de las variantes de estilo (hoy 50 % `plain`, 20 % `accent`, 10 % `star`, 20 % `box`).
+- **Fuente:** Nunito Black 900 (OFL), empaquetada en web, Windows y Android.
+- **Tamaño:** la palabra actual mide ~20 % de la altura, como en el video. La anterior y la siguiente crecen en proporción (~0,28).
+- **Caja:** texto casi negro sobre el acento (más de 7:1). El lima sobre magenta del video da ~1,6:1 y se descarta.
+- **Paleta:** cada escena conserva su paleta del video (`aurora` verde y violeta, `relief` magenta, `contours` grises). Solo la viñeta y el color de acento toman el tono de la portada.
+- **Vecinas:** a propuesta de la QA de los mockups, el umbral pasa de 3:1 a 4,5:1, porque en el teléfono miden unos 15 px.
+- **Pesos de las variantes:** se mantienen (50 % `plain`, 20 % `accent`, 10 % `star`, 20 % `box`).

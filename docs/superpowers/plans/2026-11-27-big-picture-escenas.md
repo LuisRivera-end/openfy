@@ -161,3 +161,12 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
     - El repositorio no empaqueta ninguna fuente pesada (solo Inter en Android), así que la fuente se decide en la Puerta 1.
     - El ajuste va en `DesktopSettings` (`Contracts.cs:67`) y en `ThemePicker.cs:16` en Windows, en el DataStore `openfy` y `SettingsScreen.kt` en Android, y en `appearance.ts` en web.
     - Android ya carga fixtures desde `tests/fixtures` (`build.gradle.kts:50`, `ContractTests.kt:41`).
+- **B1 (2026-11-27), relevo de mockups:**
+  - Gemini Neon xhigh trabajó 27 min y entregó el prototipo, las fuentes y una auditoría aprobada.
+  - Después ajustó los shaders y se quedó sin cuota (`RESOURCE_EXHAUSTED`, 429) mientras repetía las capturas, así que esas capturas ya no corresponden a los shaders actuales.
+  - Por la instrucción de cuota, la tarea pasa a GPT 6.2 Sol (high) con el mismo prompt y el estado en que quedó (`prompts/mockups-sol-prompt.md`).
+- **B1 (2026-11-27), entrega:**
+  - GPT 6.2 Sol terminó en 13 min: 94 capturas y 3 comparaciones, con `render-audit.json` aprobado. Contraste mínimo: 7,18:1 en la palabra actual, 3,22:1 en las vecinas.
+  - **Puerta 1 aprobada:** Nunito Black, palabra al ~20 % de la altura, texto oscuro en las cajas y paletas del video con viñeta y acento desde la portada (ver la spec).
+  - Las vecinas suben a AA 4,5:1, a propuesta de la QA.
+  - Gemini sigue sin cuota, así que la ronda única de correcciones la hace Sol.
