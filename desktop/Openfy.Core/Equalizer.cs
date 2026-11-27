@@ -232,11 +232,34 @@ public static class Equalizer
     private static JsonElement Property(JsonElement source, string name)
         => source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) ? value : default;
 
+    /// <summary>JavaScript's WhiteSpace and LineTerminator set (String.prototype.trim), which differs from char.IsWhiteSpace (U+0085, U+001C..U+001F, U+FEFF).</summary>
+    private static bool IsJsWhiteSpace(char c) => c switch
+    {
+        '\t' or '\n' or '\v' or '\f' or '\r' or ' ' or '\u00A0' or '\u1680' or '\u2028' or '\u2029' or '\u202F' or '\u205F' or '\u3000' or '\uFEFF' => true,
+        _ => c >= '\u2000' && c <= '\u200A',
+    };
+
+    /// <summary>Same result as JavaScript's trim().</summary>
+    public static string JsTrim(string value)
+    {
+        int start = 0, end = value.Length;
+        while (start < end && IsJsWhiteSpace(value[start])) start++;
+        while (end > start && IsJsWhiteSpace(value[end - 1])) end--;
+        return value[start..end];
+    }
+
+    /// <summary>Trimmed, at most MaxPresetName UTF-16 units without cutting a surrogate pair, trimmed again (twin of sanitizePresetName).</summary>
+    public static string SanitizePresetName(string raw)
+    {
+        string name = JsTrim(raw);
+        if (name.Length > MaxPresetName) name = name[..MaxPresetName];
+        if (name.Length > 0 && char.IsHighSurrogate(name[^1])) name = name[..^1];
+        return JsTrim(name);
+    }
+
     private static bool ValidPresetIdentity(string? rawId, string? rawName, out string id, out string name)
     {
-        id = (rawId ?? "").Trim(); name = (rawName ?? "").Trim();
-        if (name.Length > MaxPresetName) name = name[..MaxPresetName];
-        name = name.Trim();
+        id = JsTrim(rawId ?? ""); name = SanitizePresetName(rawName ?? "");
         return id.Length > 0 && id.Length <= 64 && name.Length > 0 && id != ManualPresetId && !IsBuiltIn(id);
     }
 

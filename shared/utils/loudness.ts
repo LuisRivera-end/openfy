@@ -22,13 +22,15 @@ export const dbToGain = (db: number) => 10 ** (db / 20)
 export const gainToDb = (gain: number) => 20 * Math.log10(gain)
 
 /**
- * Normalization gain in dB for a track. Reaches TARGET_LUFS, never boosts more than MAX_BOOST_DB,
- * never lets the true peak pass PEAK_CEILING_DBTP, and never boosts when the peak is unknown.
+ * Normalization gain in dB for a track. Reaches TARGET_LUFS and never boosts more than MAX_BOOST_DB.
+ * The peak ceiling only limits a boost (gain <= max(0, PEAK_CEILING_DBTP - truePeak)): a loud track
+ * with a hot peak is still attenuated to the target and the limiter handles the remaining peaks.
+ * A track whose peak is unknown is never boosted. Rounded to 0.01 dB with Math.round semantics.
  */
 export function normalizationGain(info: LoudnessInfo | null | undefined): number {
   if (!info || !finite(info.integrated)) return 0
   let gain = TARGET_LUFS - info.integrated
-  if (finite(info.truePeak)) gain = Math.min(gain, PEAK_CEILING_DBTP - info.truePeak)
+  if (finite(info.truePeak)) gain = Math.min(gain, Math.max(0, PEAK_CEILING_DBTP - info.truePeak))
   else gain = Math.min(gain, 0)
   gain = Math.min(gain, MAX_BOOST_DB)
   return Math.round(gain * 100) / 100 + 0

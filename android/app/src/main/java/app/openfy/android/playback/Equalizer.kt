@@ -157,8 +157,11 @@ private fun JsonElement?.asString(): String? = (this as? JsonPrimitive)?.takeIf 
 private fun JsonElement?.isTrue(): Boolean = (this as? JsonPrimitive)?.let { it !is JsonNull && !it.isString && it.content == "true" } == true
 private fun JsonElement?.asObject(): JsonObject? = this as? JsonObject
 
-/** JavaScript's Math.round: halves round toward +infinity. */
-private fun jsRound(value: Double) = floor(value + 0.5)
+/** JavaScript's Math.round: halves round toward +infinity (exact, unlike floor(x + 0.5) near 0.49999999999999994). */
+internal fun jsRound(value: Double): Double {
+    val floor = floor(value)
+    return if (value - floor >= 0.5) floor + 1 else floor
+}
 
 /** Gain clamped to +-12 dB and rounded to 0.1 dB; non-finite values become 0. */
 fun sanitizeGain(value: Double?, limit: Double = Eq.MAX_GAIN_DB): Double {
@@ -177,7 +180,21 @@ private fun sanitizeBands(value: JsonElement?): List<Double> {
     return if (array == null || array.size != Eq.BAND_COUNT) List(Eq.BAND_COUNT) { 0.0 } else array.map { sanitizeGain(it) }
 }
 
-private fun sanitizeName(raw: String) = raw.trim().take(Eq.MAX_PRESET_NAME).trim()
+/** JavaScript's WhiteSpace and LineTerminator set (String.prototype.trim): not Kotlin's isWhitespace (U+001C..U+001F, U+FEFF). */
+private fun isJsWhiteSpace(c: Char) = when (c) {
+    '\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u00A0', '\u1680', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF' -> true
+    else -> c in '\u2000'..'\u200A'
+}
+
+/** Same result as JavaScript's trim(). */
+fun jsTrim(value: String): String = value.trim(::isJsWhiteSpace)
+
+/** Trimmed, at most [Eq.MAX_PRESET_NAME] UTF-16 units without cutting a surrogate pair, trimmed again. */
+fun sanitizeName(raw: String): String {
+    var name = jsTrim(raw).take(Eq.MAX_PRESET_NAME)
+    if (name.isNotEmpty() && name.last().isHighSurrogate()) name = name.dropLast(1)
+    return jsTrim(name)
+}
 
 private fun sanitizeCustomPresets(value: JsonElement?): List<CustomPreset> {
     val array = value as? JsonArray ?: return emptyList()
@@ -188,7 +205,7 @@ private fun sanitizeCustomPresets(value: JsonElement?): List<CustomPreset> {
         val obj = item.asObject() ?: continue
         val rawId = obj["id"].asString() ?: continue
         val rawName = obj["name"].asString() ?: continue
-        val id = rawId.trim()
+        val id = jsTrim(rawId)
         val name = sanitizeName(rawName)
         if (id.isEmpty() || id.length > 64 || name.isEmpty() || id == Eq.MANUAL_PRESET_ID || isBuiltIn(id) || !seen.add(id)) continue
         result += CustomPreset(id, name, sanitizeBands(obj["bands"]), sanitizeGain(obj["preamp"], Eq.MAX_PREAMP_DB))

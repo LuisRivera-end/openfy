@@ -25,6 +25,14 @@ export const bandType = (index: number): BiquadType => index === 0 ? 'lowshelf' 
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
+/** Name as stored: trimmed, at most MAX_PRESET_NAME UTF-16 units without cutting a surrogate pair, trimmed again. */
+export function sanitizePresetName(raw: string): string {
+  let name = raw.trim().slice(0, MAX_PRESET_NAME)
+  const last = name.charCodeAt(name.length - 1)
+  if (last >= 0xD800 && last <= 0xDBFF) name = name.slice(0, -1)
+  return name.trim()
+}
+
 /**
  * Normalized biquad coefficients (a0 divided out). Shelves use slope S = 1, which the Web Audio
  * specification reduces to alpha = sin(w0) / 2 * sqrt(2).
@@ -129,7 +137,7 @@ function sanitizeCustomPresets(value: unknown): CustomPreset[] {
   for (const item of value) {
     if (result.length >= MAX_CUSTOM_PRESETS) break
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') continue
-    const id = item.id.trim(), name = item.name.trim().slice(0, MAX_PRESET_NAME).trim()
+    const id = item.id.trim(), name = sanitizePresetName(item.name)
     if (!id || id.length > 64 || !name || id === MANUAL_PRESET_ID || isBuiltIn(id) || seen.has(id)) continue
     seen.add(id)
     result.push({ id, name, bands: sanitizeBands(item.bands), preamp: sanitizeGain(item.preamp, EQ_MAX_PREAMP_DB) })

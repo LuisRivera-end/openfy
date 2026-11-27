@@ -1,6 +1,5 @@
 package app.openfy.android.playback
 
-import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
@@ -31,15 +30,16 @@ fun gainToDb(gain: Double) = 20 * log10(gain)
 private fun Double?.finite() = this != null && this.isFinite()
 
 /**
- * Normalization gain in dB for a track. Reaches the target, never boosts more than [Loudness.MAX_BOOST_DB], never lets the
- * true peak pass the ceiling, and never boosts when the peak is unknown.
+ * Normalization gain in dB for a track. Reaches the target and never boosts more than [Loudness.MAX_BOOST_DB]. The peak
+ * ceiling only limits a boost (`max(0, ceiling - peak)`): a loud track with a hot peak is still attenuated. A track whose
+ * peak is unknown is never boosted.
  */
 fun normalizationGain(info: LoudnessInfo?): Double {
     if (info == null || !info.integrated.finite()) return 0.0
     var gain = Loudness.TARGET_LUFS - info.integrated!!
-    gain = if (info.truePeakDb.finite()) minOf(gain, Loudness.PEAK_CEILING_DBTP - info.truePeakDb!!) else minOf(gain, 0.0)
+    gain = if (info.truePeakDb.finite()) minOf(gain, maxOf(0.0, Loudness.PEAK_CEILING_DBTP - info.truePeakDb!!)) else minOf(gain, 0.0)
     gain = minOf(gain, Loudness.MAX_BOOST_DB)
-    return floor(gain * 100 + 0.5) / 100 + 0.0
+    return jsRound(gain * 100) / 100 + 0.0
 }
 
 /** ReplayGain track gain (dB, relative to -18 LUFS) to integrated loudness. */

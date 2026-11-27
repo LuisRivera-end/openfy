@@ -1,6 +1,6 @@
 # Ecualizador y «Ajustar volumen» — Diseño de efectos de audio
 
-> **Categoría:** Spec de diseño · General (Audio) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Especificación de diseño | **Estado:** En preparación (F0: contrato compartido) | **Referencia:** [Sistema general](../../system/README.md), [Telemetría y reproducción](../../system/README.md)
+> **Categoría:** Spec de diseño · General (Audio) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Especificación de diseño | **Estado:** En implementación | **Referencia:** [Sistema general](../../system/README.md), [Telemetría y reproducción](../../system/README.md)
 
 ## Intención
 
@@ -45,23 +45,23 @@ decodificador → preamp → 10 biquads → ganancia de normalización → limit
 - Banda 0: *low shelf*. Banda 9: *high shelf*. Bandas 1–8: *peaking* con Q = 1,41.
 - Ganancia de cada banda y preamp: entre −12 y +12 dB, redondeados a 0,1 dB.
 - Los coeficientes siguen el *RBJ Audio EQ Cookbook* tal como los define la especificación de Web Audio para `BiquadFilterNode` (a0 normalizado). Los *shelves* usan pendiente S = 1, es decir `alpha = sin(w0)/2 · √2`. La frecuencia se limita por debajo de Nyquist.
-- 23 presets integrados con ids estables y nombres en español: Plano, Acústico, Aumentar graves, Reducir graves, Clásica, Dance, Profundo, Electrónica, Hip-Hop, Jazz, Noche, Latina, Sonoridad, Lounge, Piano, Pop, R&B, Rock, Altavoces pequeños, Voz hablada, Aumentar agudos, Reducir agudos, Aumentar voces. Los valores son propios de Openfy (casi todos dentro de ±6 dB) y los fija el fixture.
+- 23 presets integrados con ids estables y nombres en español: Plano, Acústico, Aumentar graves, Reducir graves, Clásica, Dance, Profundo, Electrónica, Hip-Hop, Jazz, Noche, Latina, Sonoridad, Lounge, Piano, Pop, R&B, Rock, Altavoces pequeños, Voz hablada, Aumentar agudos, Reducir agudos, Aumentar voces. Los valores son propios de Openfy (todos dentro de ±6 dB) y los fija el fixture.
 - Presets propios: máximo 12, nombre de 1 a 40 caracteres (se recorta y se limita), sin ids duplicados ni ids reservados (`manual` o ids integrados). `manual` es el id reservado para ediciones manuales sin guardar como preset.
 - `sanitizeAudioEffects` nunca lanza: bandas con longitud incorrecta → planas; valores no finitos → 0; un `presetId` desconocido pasa a `flat`.
 
 ### Ajustar volumen (`shared/utils/loudness.ts`)
 
 - Objetivo `TARGET_LUFS = −16`. Ganancia = objetivo − volumen integrado.
-- Techo de pico real −1 dBTP: `pico + ganancia ≤ −1`.
-- Refuerzo máximo +6 dB. Si el pico real se desconoce (YouTube), nunca se refuerza.
-- Sin datos o datos no finitos: ganancia 0 dB. Redondeo a 0,01 dB.
+- Techo de pico real −1 dBTP, que solo limita el refuerzo: `ganancia = mín(ganancia, máx(0, −1 − pico))`. Una pista fuerte con el pico alto se sigue atenuando hasta el objetivo; el limitador cubre los picos que queden.
+- Refuerzo máximo +6 dB. Si el pico real se desconoce (YouTube), nunca se refuerza (`ganancia = mín(ganancia, 0)`).
+- Sin datos o datos no finitos: ganancia 0 dB. Redondeo a 0,01 dB con la semántica de `Math.round` de JavaScript (las mitades suben hacia +∞, también las negativas).
 - Limitador: umbral −1 dB, ataque 5 ms, relajación 100 ms.
 - ReplayGain: LUFS = −18 − ganancia de pista; pico en dB = 20·log10(pico lineal).
-- YouTube: LUFS = `YOUTUBE_REFERENCE_LUFS` + `loudnessDb`, con referencia provisional de −14 LUFS que la fase F1 calibrará contra mediciones `ebur128` de FFmpeg.
+- YouTube: LUFS = `YOUTUBE_REFERENCE_LUFS` + `loudnessDb`, con referencia provisional de −14 LUFS, pendiente de contrastar con mediciones `ebur128` de FFmpeg sobre flujos reales.
 
 ## Contrato y pruebas
 
-`tests/fixtures/audio-effects-contract.json` es la fuente de verdad: bandas, Q, presets completos, coeficientes (tolerancia 1e-9), respuestas en magnitud de ajustes completos con preamp (tolerancia 1e-6 dB), casos de saneamiento y casos de normalización. Lo carga hoy Vitest (`tests/unit/audio-effects-contract.test.ts`) y lo cargarán después xUnit (`desktop/Openfy.Tests`) y JUnit (`android/app/src/test`). Los valores esperados se generaron con una implementación independiente de la fórmula en coma flotante de 64 bits. Además la prueba comprueba desde primeros principios que un filtro *peaking* iguala su ganancia en su frecuencia central, que un *low shelf* se acerca a su ganancia en 1 Hz y a 0 dB en 20 kHz, y que un filtro de 0 dB es la identidad.
+`tests/fixtures/audio-effects-contract.json` es la fuente de verdad: bandas, Q, presets completos, coeficientes (tolerancia 1e-9), respuestas en magnitud de ajustes completos con preamp (tolerancia 1e-6 dB), casos de saneamiento (incluidos recortes de nombre al estilo de `trim()` de JavaScript, sin partir pares sustitutos) y casos de normalización (incluidas mitades negativas). Lo carga hoy Vitest (`tests/unit/audio-effects-contract.test.ts`) y lo cargarán después xUnit (`desktop/Openfy.Tests`) y JUnit (`android/app/src/test`). Los valores esperados se generaron con una implementación independiente de la fórmula en coma flotante de 64 bits. Además la prueba comprueba desde primeros principios que un filtro *peaking* iguala su ganancia en su frecuencia central, que un *low shelf* se acerca a su ganancia en 1 Hz y a 0 dB en 20 kHz, y que un filtro de 0 dB es la identidad.
 
 ## Almacenamiento por cliente
 
@@ -69,11 +69,12 @@ decodificador → preamp → 10 biquads → ganancia de normalización → limit
 - **Windows:** `DesktopSettings`.
 - **Android:** DataStore para los ajustes y Room para los presets propios.
 
-## Cambios de servidor previstos (F1)
+## Cambios de servidor (F1)
 
-- Migración 7 de SQLite: columnas `tracks.loudness_lufs`, `true_peak_db` y `loudness_scanned`.
-- Trabajo del worker de fondo (cola de un solo vuelo, tras importaciones y conversiones) que mide con FFmpeg `ebur128`.
-- Endpoint `GET /api/music/youtube/[videoId]/loudness` con el volumen de la pista de YouTube.
+- Migración 7 de SQLite: columnas `tracks.loudness_lufs`, `true_peak_db` y `loudness_scanned` (0 pendiente, 1 medida, 2 sin medición posible).
+- Trabajo del worker de fondo (cola de un solo vuelo) que mide con FFmpeg `ebur128`: va después de importaciones, conversiones y el escaneo de géneros (`server/utils/loudness-scan.ts`). Se interrumpe y se vuelve a encolar mientras algún cliente reporta reproducción, no cuenta como trabajo ocupado para las actualizaciones y, ante un fallo inesperado (binario ausente, tiempo agotado, salida distinta de 0), deja la pista pendiente y espera 10 minutos en memoria. Solo un archivo silencioso o un original ausente quedan como `loudness_scanned = 2`.
+- `Track.loudness` (`integrated`, `truePeak`) se expone en la biblioteca solo cuando hay medición.
+- Endpoint `GET /api/music/youtube/[videoId]/loudness` con el volumen de la pista de YouTube (`loudnessDb`, del formato elegido o de la configuración del reproductor), con caché en memoria.
 
 ## Fuera de alcance
 

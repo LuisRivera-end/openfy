@@ -1,14 +1,20 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { EventEmitter } from 'node:events'
+import { eq, inArray } from 'drizzle-orm'
 import { closeDatabase, dataPaths, getDatabase, librarySchema } from '../../server/database'
 import { imports, tracks } from '../../server/database/schema'
 import { importFile } from '../../server/utils/importer'
-import { parseEbur128Summary, scanTrackLoudness } from '../../server/utils/loudness-scan'
+import {
+  LOUDNESS_RETRY_MS, flushMeasured, hasUnscannedLoudness, loudnessRetryDelay, loudnessScanBusy, loudnessTimeout, nextUnscannedLoudness,
+  parseEbur128Summary, resetLoudnessScanState, scanDependencies, scanTrackLoudness,
+} from '../../server/utils/loudness-scan'
+import { desktopEvents } from '../../server/utils/desktop-events'
+import { setPlaybackActivity, startWorkers, stopWorkers, workerBusy } from '../../server/utils/workers'
 import { readLibrary, readTracks } from '../../server/utils/library'
 import { resetYouTubeLoudnessCache, youtubeLoudness } from '../../server/utils/youtube-loudness'
 import { loudnessField } from '../../server/utils/youtube-music'
@@ -151,5 +157,179 @@ describe('YouTube loudness', () => {
     expect(resolve).toHaveBeenCalledTimes(502)
     await youtubeLoudness(ids[500]!, resolve)
     expect(resolve).toHaveBeenCalledTimes(502)
+  })
+})
+
+/** A stand-in for ffmpeg: tests decide when and how it ends. */
+function fakeChild(onStart?: (child: EventEmitter) => void) {
+  const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter, kill: ReturnType<typeof vi.fn>, start?: () => void }
+  child.stderr = new EventEmitter()
+  child.kill = vi.fn(() => { queueMicrotask(() => child.emit('close', null)); return true })
+  // Runs once the code under test has the child and its listeners.
+  if (onStart) child.start = () => onStart(child)
+  return child
+}
+const finishWith = (child: ReturnType<typeof fakeChild>, stderr: string, code = 0) => { child.stderr.emit('data', Buffer.from(stderr)); child.emit('close', code) }
+async function until(condition: () => boolean) {
+  for (let attempt = 0; attempt < 500 && !condition(); attempt++) await new Promise(resolve => setImmediate(resolve))
+  expect(condition()).toBe(true)
+}
+
+describe('worker-level loudness scan', () => {
+  const realSpawn = scanDependencies.spawn
+  let first = '', second = ''
+  const row = (id: string) => getDatabase().select().from(tracks).where(eq(tracks.id, id)).get()!
+  const spawnWith = (...children: ReturnType<typeof fakeChild>[]) => {
+    const queue = [...children]
+    const spawnMock = vi.fn(() => {
+      const child = queue.shift()!
+      queueMicrotask(() => (child as { start?: () => void }).start?.())
+      return child as never
+    })
+    scanDependencies.spawn = spawnMock as unknown as typeof scanDependencies.spawn
+    return spawnMock
+  }
+  beforeAll(async () => {
+    getDatabase().update(tracks).set({ loudnessScanned: 1 }).run()
+    const ids = [await importTone('uno.mp3', 520), await importTone('dos.mp3', 610)].sort()
+    first = ids[0]!; second = ids[1]!
+  })
+  beforeEach(() => {
+    getDatabase().update(tracks).set({ loudnessScanned: 1 }).run()
+    getDatabase().update(tracks).set({ loudnessScanned: 0, loudnessLufs: null, truePeakDb: null }).where(inArray(tracks.id, [first, second])).run()
+    resetLoudnessScanState(); flushMeasured()
+  })
+  afterEach(() => {
+    scanDependencies.spawn = realSpawn
+    setPlaybackActivity('phone', false)
+    vi.useRealTimers(); vi.restoreAllMocks()
+  })
+
+  it('leaves an interrupted track pending, tries another one next and finishes both on retry', async () => {
+    const interruptedChild = fakeChild()
+    const spawnMock = spawnWith(interruptedChild)
+    const run = scanTrackLoudness(first)
+    await until(() => spawnMock.mock.calls.length === 1)
+    setPlaybackActivity('phone', true)
+    await run
+    expect(interruptedChild.kill).toHaveBeenCalled()
+    expect(row(first).loudnessScanned).toBe(0)
+    expect(loudnessRetryDelay()).toBe(0)
+    expect(nextUnscannedLoudness()?.id).toBe(second)
+
+    setPlaybackActivity('phone', false)
+    const done = [fakeChild(), fakeChild()]
+    const retry = spawnWith(...done)
+    const secondRun = scanTrackLoudness(second)
+    await until(() => retry.mock.calls.length === 1)
+    finishWith(done[0]!, LOUD)
+    await secondRun
+    expect(nextUnscannedLoudness()?.id).toBe(first)
+    const firstRun = scanTrackLoudness(first)
+    await until(() => retry.mock.calls.length === 2)
+    finishWith(done[1]!, SINE)
+    await firstRun
+    expect(row(first)).toMatchObject({ loudnessScanned: 1, loudnessLufs: -32.2, truePeakDb: -28.5 })
+    expect(row(second)).toMatchObject({ loudnessScanned: 1, loudnessLufs: -14.2, truePeakDb: 1.2 })
+  })
+
+  it('does not start when playback began while the file was being looked up', async () => {
+    const spawnMock = spawnWith()
+    await scanTrackLoudness(first, () => false)
+    expect(spawnMock).not.toHaveBeenCalled()
+    expect(row(first).loudnessScanned).toBe(0)
+  })
+
+  it('keeps the row pending and backs the pass off when the binary is missing, logging no path', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    spawnWith(fakeChild(child => { child.emit('error', Object.assign(new Error(`spawn ${root} ENOENT`), { code: 'ENOENT' })); child.emit('close', -2) }))
+    await scanTrackLoudness(first)
+    expect(row(first).loudnessScanned).toBe(0)
+    expect(loudnessRetryDelay()).toBeGreaterThan(LOUDNESS_RETRY_MS - 5_000)
+    expect(nextUnscannedLoudness()).toBeUndefined()
+    expect(hasUnscannedLoudness()).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(1)
+    const line = warn.mock.calls[0]!.join(' ')
+    expect(line).toContain('ENOENT')
+    expect(line).not.toContain(root)
+    expect(nextUnscannedLoudness(Date.now() + LOUDNESS_RETRY_MS + 1)).toBeTruthy()
+  })
+
+  it('treats an unexpected exit code and a missing summary as failures, not as unmeasurable', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    spawnWith(fakeChild(child => finishWith(child, 'Invalid data found when processing input', 1)))
+    await scanTrackLoudness(first)
+    expect(row(first).loudnessScanned).toBe(0)
+    expect(loudnessRetryDelay()).toBeGreaterThan(0)
+    resetLoudnessScanState()
+    spawnWith(fakeChild(child => finishWith(child, 'no summary here', 0)))
+    await scanTrackLoudness(first)
+    expect(row(first).loudnessScanned).toBe(0)
+    expect(loudnessRetryDelay()).toBeGreaterThan(0)
+  })
+
+  it('marks digital silence as unmeasurable only after a clean exit', async () => {
+    spawnWith(fakeChild(child => finishWith(child, SILENCE, 0)))
+    await scanTrackLoudness(first)
+    expect(row(first)).toMatchObject({ loudnessScanned: 2, loudnessLufs: null, truePeakDb: null })
+    expect(loudnessRetryDelay()).toBe(0)
+  })
+
+  it('scales the timeout with the duration and kills a stuck measurement at that moment', async () => {
+    expect(loudnessTimeout(0)).toBe(600_000)
+    expect(loudnessTimeout(Number.NaN)).toBe(600_000)
+    expect(loudnessTimeout(1_200)).toBe(600_000)
+    expect(loudnessTimeout(7_200)).toBe(3_600_000)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stuck = fakeChild()
+    const spawnMock = spawnWith(stuck)
+    const run = scanTrackLoudness(first)
+    await until(() => spawnMock.mock.calls.length === 1)
+    vi.advanceTimersByTime(599_999)
+    expect(stuck.kill).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(stuck.kill).toHaveBeenCalledTimes(1)
+    await run
+    expect(row(first).loudnessScanned).toBe(0)
+    expect(warn.mock.calls[0]!.join(' ')).toContain('TIMEOUT')
+  })
+
+  it('flushes measured ids when playback starts instead of keeping them in memory', async () => {
+    const events: unknown[] = []
+    const listener = (event: { type: string, payload: unknown }) => { if (event.type === 'libraryChanged') events.push(event.payload) }
+    desktopEvents.on('change', listener)
+    try {
+      const child = fakeChild()
+      const spawnMock = spawnWith(child)
+      const run = scanTrackLoudness(first)
+      await until(() => spawnMock.mock.calls.length === 1)
+      finishWith(child, LOUD)
+      await run
+      expect(row(first).loudnessScanned).toBe(1)
+      expect(events).toEqual([]) // Another track is still pending: the batch stays open.
+      setPlaybackActivity('phone', true)
+      expect(events).toEqual([{ trackIds: [first] }])
+    } finally { desktopEvents.off('change', listener) }
+  })
+
+  it('does not count the scan as busy work for updates and flushes when the loop runs dry', async () => {
+    getDatabase().update(tracks).set({ loudnessScanned: 1 }).where(eq(tracks.id, second)).run()
+    const events: unknown[] = []
+    const listener = (event: { type: string, payload: unknown }) => { if (event.type === 'libraryChanged') events.push(event.payload) }
+    desktopEvents.on('change', listener)
+    const child = fakeChild()
+    const spawnMock = spawnWith(child)
+    try {
+      startWorkers()
+      await until(() => spawnMock.mock.calls.length === 1)
+      expect(loudnessScanBusy()).toBe(true)
+      expect(workerBusy()).toBe(false)
+      finishWith(child, LOUD)
+      await until(() => row(first).loudnessScanned === 1)
+      await stopWorkers()
+      expect(workerBusy()).toBe(false)
+      expect(events).toContainEqual({ trackIds: [first] })
+    } finally { await stopWorkers(); desktopEvents.off('change', listener) }
   })
 })

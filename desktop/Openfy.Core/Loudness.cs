@@ -29,14 +29,15 @@ public static class Loudness
     }
 
     /// <summary>
-    /// Normalization gain in dB for a track. Reaches the target, never boosts more than MaxBoostDb,
-    /// never lets the true peak pass the ceiling, and never boosts when the peak is unknown.
+    /// Normalization gain in dB for a track. Reaches the target and never boosts more than MaxBoostDb.
+    /// The peak ceiling only limits a boost (max(0, ceiling - peak)): a loud track with a hot peak is still
+    /// attenuated. A track whose peak is unknown is never boosted.
     /// </summary>
     public static double NormalizationGain(double? integrated, double? truePeak)
     {
         if (integrated is not { } loudness || !double.IsFinite(loudness)) return 0;
         double gain = TargetLufs - loudness;
-        if (truePeak is { } peak && double.IsFinite(peak)) gain = Math.Min(gain, PeakCeilingDbtp - peak);
+        if (truePeak is { } peak && double.IsFinite(peak)) gain = Math.Min(gain, Math.Max(0, PeakCeilingDbtp - peak));
         else gain = Math.Min(gain, 0);
         gain = Math.Min(gain, MaxBoostDb);
         return RoundHalfUp(gain * 100) / 100 + 0.0;

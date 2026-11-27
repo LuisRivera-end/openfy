@@ -2881,6 +2881,310 @@
         ],
         "normalize": false
       }
+    },
+    {
+      "name": "negative-half-way-rounds-toward-positive",
+      "input": {
+        "equalizer": {
+          "enabled": true,
+          "bands": [
+            -2.25,
+            -2.35,
+            2.25,
+            -0.05,
+            0.05,
+            -0.15,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": -2.25
+        }
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": true,
+          "presetId": "flat",
+          "bands": [
+            -2.2,
+            -2.3,
+            2.3,
+            0,
+            0.1,
+            -0.1,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": -2.2
+        },
+        "customPresets": [],
+        "normalize": false
+      }
+    },
+    {
+      "name": "preset-name-trims-like-javascript",
+      "input": {
+        "customPresets": [
+          {
+            "id": "bom",
+            "name": "﻿  Mi preset ﻿",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "nel",
+            "name": "\u001fMio",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "nbsp",
+            "name": " 　Mio ",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          }
+        ]
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": false,
+          "presetId": "flat",
+          "bands": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": 0
+        },
+        "normalize": false,
+        "customPresets": [
+          {
+            "id": "bom",
+            "name": "Mi preset",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "nel",
+            "name": "\u001fMio",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "nbsp",
+            "name": "Mio",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "preset-name-never-splits-a-surrogate-pair",
+      "input": {
+        "customPresets": [
+          {
+            "id": "cut",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀b",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "fit",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀b",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "space",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          }
+        ]
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": false,
+          "presetId": "flat",
+          "bands": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": 0
+        },
+        "normalize": false,
+        "customPresets": [
+          {
+            "id": "cut",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "fit",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          },
+          {
+            "id": "space",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bands": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "preamp": 0
+          }
+        ]
+      }
     }
   ],
   "loudness": {
@@ -2976,7 +3280,7 @@
         "integrated": -20,
         "truePeak": 0.5
       },
-      "expected": -1.5
+      "expected": 0
     },
     {
       "name": "on-target",
@@ -2985,6 +3289,30 @@
         "truePeak": -1
       },
       "expected": 0
+    },
+    {
+      "name": "hot-peak-loud-track-still-attenuated",
+      "input": {
+        "integrated": -8,
+        "truePeak": 0.5
+      },
+      "expected": -8
+    },
+    {
+      "name": "half-way-negative-rounds-up",
+      "input": {
+        "integrated": -15.875,
+        "truePeak": -3
+      },
+      "expected": -0.12
+    },
+    {
+      "name": "half-way-positive-rounds-up",
+      "input": {
+        "integrated": -16.125,
+        "truePeak": -3
+      },
+      "expected": 0.13
     }
   ],
   "replayGain": [
