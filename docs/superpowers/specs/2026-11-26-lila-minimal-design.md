@@ -29,7 +29,7 @@ Tras Lila Glass (0.7.0) y Lila Clay (0.7.3), el dueño eligió **minimalismo** p
 | `textMuted` | `#5D5868` (6,6:1) | `#A9A4B5` (7,8:1) |
 | `accent` / `onAccent` | `#5B45A0` / `#FFFFFF` (7,2:1 · 7,5:1) | `#C3B2EE` / `#1B1430` (9,8:1 · 9,2:1) |
 | Borde de control (`glassBorder`) | `#8C8698` (3,4:1) | `#6E697A` (3,6:1) |
-| Línea decorativa (`line`, `frameEdge`) | `#E7E4EE` | `#2B2934` |
+| Línea decorativa (`line`, `frameEdge`) | `#DEDAE6` | `#353240` |
 | `glassShadow` | `none` | `none` |
 
 La F1 completa los 47 `THEME_TOKENS` por modo, partiendo de estas anclas, y los valida por script antes de la Puerta 1.
@@ -38,7 +38,7 @@ La F1 completa los 47 `THEME_TOKENS` por modo, partiendo de estas anclas, y los 
 
 1. **Un solo plano opaco.**
    - Sin cristal, desenfoque, sombras ni degradados.
-   - Barra lateral, barra superior, cápsula del reproductor, dock, minirreproductor, hojas y paneles de cola/letras se separan del contenido con una línea de 1 px, no con elevación.
+   - Barra lateral, barra superior, barra del reproductor anclada, dock, minirreproductor, hojas y paneles de cola/letras se separan del contenido con una línea de 1 px, no con elevación.
    - «Efectos de transparencia» no cambia nada.
 2. **Líneas, no rellenos.**
    - Las tarjetas de contenido no tienen fondo ni borde: solo portada y texto.
@@ -60,7 +60,27 @@ La F1 completa los 47 `THEME_TOKENS` por modo, partiendo de estas anclas, y los 
    - Las transiciones son fundidos de opacidad de 120–160 ms.
    - Al pulsar cambia el fondo a `raised`, sin escala.
 6. **Foco sin sombra.** Anillo sólido de 2 px con 2 px de separación. En Compose se dibuja hacia dentro cuando el padre recorta.
-7. **Páginas teñidas.** En modo claro se usa la familia de acento oscura y texto fijo `#F4F4F5` sobre los tintes, como en Glass y Clay.
+7. **Páginas teñidas.** En modo claro se usa la familia de acento oscura y texto fijo `#F4F4F5` sobre los tintes, como en Glass y Clay. Los contornos de control dentro de los tintes usan la constante fija `#FFFFFF73` (3,27–4,51:1 en los fondos peor caso), igual en las tres plataformas.
+8. **Composición anclada: nada flota** (decisión del dueño, 2026-11-27, Puerta 1).
+   - En escritorio, el reproductor es una barra de ancho completo anclada abajo. Va sobre `surface`, con una línea superior y el raíl de progreso de 2 px en su borde superior (`glassBorder` con relleno de acento). No tiene radio ni margen.
+   - Barra lateral, contenido y panel de cola/letras son columnas de altura completa, separadas por líneas verticales. El panel empuja el contenido, no lo cubre.
+   - En el teléfono, el minirreproductor va anclado justo encima de la barra de pestañas, a ancho completo, con el raíl de progreso arriba. La barra de pestañas tiene una línea superior. La pestaña seleccionada lleva una barra de 2 px en acento y peso 600.
+   - El rasgo expresivo es la tipografía y el aire: título de página de 28–32 px, sección de 20 px y márgenes de 32–48 px en escritorio.
+   - Hojas y menús que cubren contenido llevan un contorno `glassBorder`, con velo `scrim` opaco o sin velo.
+
+## Requisitos derivados de la crítica de F1
+
+- **Foco:** en filas, celdas de rejilla y elementos de navegación se dibuja hacia dentro (`outline-offset: -2px` / `-2 dp`), para que `ListView`/`LazyColumn` no lo recorten. En botones y chips sueltos, hacia fuera.
+- **Selección:** en Lila Minimal, `chipSelected` se usa como color de **borde**, no de relleno. Hace falta una prueba visual del chip seleccionado en las tres plataformas.
+- **Elevación nativa:**
+  - Compose: `tonalElevation = 0.dp` y `shadowElevation = 0.dp` en la rama Minimal (`Surface`, `NavigationBar`, `ModalBottomSheet`, `Card`).
+  - WinUI: sin `ThemeShadow`, `Translation` ni fondo de ventana Mica/Acrylic, y con plantillas propias para interruptor (4 px), deslizador y selector.
+- **Líneas de 1 px físico:** en WinUI, `UseLayoutRounding` y `1/RasterizationScale`; en Compose, `Dp.Hairline` o `1.px.toDp()`, nunca `0.5.dp`. Se verifica al 150 % en la Puerta 2.
+- **Personalización:**
+  - Rejilla de 2×2 cuando cada tarjeta tiene ≥160 dp y la escala de fuente es ≤1,3; si no, una columna. El selector de Modo pasa a lista vertical con la misma regla.
+  - La miniatura de Minimal son filas separadas por líneas con una barra de tinta, sin rectángulos.
+- **Transparencia:** en F6 se alterna el ajuste real y se comparan píxel a píxel capturas completas, con el reproductor y la cola abiertos. La diferencia esperada es cero.
+- **Minirreproductor:** Reproducir/Pausar no es un conmutador (sin `aria-pressed`, cambia la etiqueta). Favorita usa icono relleno y `aria-pressed`, sin contorno en tinta.
 
 ## Integración
 

@@ -47,17 +47,18 @@ Paleta ancla (validada en la conversación; F1 completa los 47 tokens):
 | `textMuted` | `#5D5868` (6,6:1) | `#A9A4B5` (7,8:1) |
 | `accent` | `#5B45A0` (7,2:1; `onAccent #FFFFFF` 7,5:1) | `#C3B2EE` (9,8:1; `onAccent #1B1430` 9,2:1) |
 | borde de control (`glassBorder`) | `#8C8698` (3,4:1) | `#6E697A` (3,6:1) |
-| línea fina decorativa (`line`/`frameEdge`) | `#E7E4EE` | `#2B2934` |
+| línea fina decorativa (`line`/`frameEdge`) | `#DEDAE6` | `#353240` |
 | `glassShadow` | `none` | `none` |
 | `seed` | `#B5A6D6` | |
 
 Principios:
-1. **Un solo plano.** Barra lateral, barra superior, cápsula del reproductor, dock móvil, minirreproductor, hojas y paneles de cola/letras son del mismo `bg`/`surface` opaco; se separan con una línea de 1 px, no con elevación ni sombra.
+1. **Un solo plano.** Barra lateral, barra superior, barra del reproductor anclada, dock móvil, minirreproductor, hojas y paneles de cola/letras son del mismo `bg`/`surface` opaco; se separan con una línea de 1 px, no con elevación ni sombra.
 2. **Líneas, no rellenos.** Tarjetas de Inicio/Biblioteca/Búsqueda sin fondo ni borde (portada + texto); chips y botones secundarios con contorno de 1 px (≥3:1) en reposo; seleccionado = contorno de 1 px en tinta + peso 600 (sin depender del color). Las líneas finas decorativas pueden quedar por debajo de 3:1 **solo** si no son el único límite de un control.
 3. **Acento solo para estado:** fila activa (barra de 2 px + texto en acento + peso 600 + icono de ecualizador), pestaña seleccionada (subrayado de 2 px), progreso y volumen, anillo de foco y el botón Reproducir principal. Nada decorativo en lila.
 4. **Geometría y tipo contenidos:** radios 4 px (controles) / 8 px (portadas y paneles), sin píldoras; dos pesos (400/600); escala de 4 px con más aire en cabeceras y secciones; títulos sin negrita extra.
 5. **Movimiento quieto:** sin gota Liquid Glass ni especulares (lo da `surface`); transiciones de 120–160 ms de opacidad; pulsado = cambio de fondo a `raised`, sin escala.
-6. **Foco sin sombra:** anillo sólido de 2 px en `focus` con separación de 2 px; en Compose dibujado hacia dentro (`-2 dp`) cuando el padre recorta.
+6. **Composición anclada (decisión del dueño, 2026-11-27):** el reproductor de escritorio es una barra de ancho completo anclada abajo; barra lateral, contenido y cola/letras son columnas de altura completa separadas por líneas; en el teléfono el minirreproductor va anclado sobre la barra de pestañas. Nada flota. Detalle en la spec, principio 8.
+7. **Foco sin sombra:** anillo sólido de 2 px en `focus` con separación de 2 px; en Compose dibujado hacia dentro (`-2 dp`) cuando el padre recorta.
 
 ## Fases
 
@@ -93,6 +94,7 @@ Escritores: Orquestador (común + Windows), Haiku (Web), Gemini Neon (Android). 
 - Revisión en frío del diff (Opus) y commits por plataforma: `0.7.4 F2: …`.
 
 ### F3 · Capa visual por plataforma
+> Incluye la **composición anclada** (spec, principio 8) y los «Requisitos derivados de la crítica de F1» de la spec. Es la parte más cara del lote: en Windows, una rama de diseño para la barra del reproductor y la columna de cola/letras (`MainWindow.Player.cs`, `MainWindow.Frame.cs`); en Android, el minirreproductor anclado sobre la barra de pestañas (`MiniPlayer.kt`, `OpenfyApp.kt`). Si la rama de Windows se complica, pasa a GPT `gpt-6.2-sol`.
 - **Web (Gemini Neon, solo `app/assets/themes/lilac-minimal.css`):** todo bajo `:root[data-theme="lilac-minimal"]`: superficies planas con líneas de 1 px, tarjetas sin fondo, chips/botones de contorno, fila activa con barra 2 px, pestaña con subrayado, radios 4/8 px, foco 2 px + offset 2 px, `.album-page`/`.artist-page`/`.artist-chrome` con acento oscuro y texto fijo, dock móvil con indicador de subrayado (sin gota). Selectores siempre con ámbito.
 - **Windows (Orquestador o GPT sol si se complica):** ramas `Ui.IsMinimal` en `MainWindow.Frame.cs`, `MainWindow.Shell.cs`, `MainWindow.Player.cs`, `Views/ThemeResources.cs`, `Views/Ui.cs` (pinceles sólidos, `BorderThickness=1`, sin sombras ni `GlassBrush`), `MainWindow.VisualCheck.cs` (cola con `SolidColorBrush` aun con transparencia `on`).
 - **Android (Gemini Neon):** `ui/LilacMinimal.kt` (`Modifier.openfyHairline(...)`, foco interior, divisores) y ramas `OpenfyTheme.isMinimal` en `Components.kt`, `HomeCards.kt`, `MiniPlayer.kt`, `OpenfyApp.kt` (bottom bar con subrayado), `DetailScreen.kt`, `SearchScreen.kt`, `SettingsScreen.kt`, `Sheets.kt`, `LibraryScreen.kt`, `DownloadsScreen.kt`, `SongRow`. `Hyphens.Auto` + `LocaleList("es")` en textos largos a 360 dp.
