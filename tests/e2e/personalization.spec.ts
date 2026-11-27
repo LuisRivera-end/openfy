@@ -267,14 +267,95 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
   expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
   await expect(minimalButton).toHaveAttribute('aria-pressed', 'true')
 
-  // Lila Minimal is flat: no element in the shell may carry a backdrop blur.
-  const blurred = await page.locator('.app-shell').evaluate(root => [root, ...root.querySelectorAll('*')]
+  // Lila Minimal is one opaque plane: no element in body (including teleported popovers/dialogs/toasts) may blur.
+  const blurred = await page.evaluate(() => [document.body, ...document.body.querySelectorAll('*')]
     .filter(el => {
       const s = getComputedStyle(el)
       return (s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none') !== 'none'
     })
     .map(el => el.className || el.tagName))
   expect(blurred).toEqual([])
+
+  // F3: zero decorative shadows and zero border-radius on docked chrome; selected card uses ink border without fill.
+  const chromeCheck = await page.evaluate(() => {
+    const pick = (sel: string) => document.querySelector<HTMLElement>(sel)
+    const nav = pick('.sidebar') && getComputedStyle(pick('.sidebar')!).display !== 'none' ? pick('.sidebar') : pick('.mobile-nav')
+    const playerBar = pick('.player-bar')
+    const activeCard = document.querySelector<HTMLElement>('.theme-card[aria-pressed="true"]')
+    const activeMode = document.querySelector<HTMLElement>('.theme-segmented button[aria-checked="true"]')
+    return {
+      navRadius: nav ? getComputedStyle(nav).borderRadius : null,
+      navShadow: nav ? getComputedStyle(nav).boxShadow : null,
+      playerRadius: playerBar ? getComputedStyle(playerBar).borderRadius : null,
+      playerShadow: playerBar ? getComputedStyle(playerBar).boxShadow : null,
+      cardBorder: activeCard ? getComputedStyle(activeCard).borderTopColor : null,
+      cardShadow: activeCard ? getComputedStyle(activeCard).boxShadow : null,
+      modeBorder: activeMode ? getComputedStyle(activeMode).borderTopColor : null,
+    }
+  })
+  expect(chromeCheck.navRadius).toBe('0px')
+  expect(chromeCheck.navShadow).toBe('none')
+  expect(chromeCheck.playerRadius).toBe('0px')
+  expect(chromeCheck.playerShadow).toBe('none')
+  expect(chromeCheck.cardBorder).toBe('rgb(29, 26, 36)')
+  expect(chromeCheck.cardShadow).toBe('none')
+  expect(chromeCheck.modeBorder).toBe('rgb(29, 26, 36)')
+
+  // F3: checked minimal switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
+  // Located by their accessible names so the check does not depend on the order of the settings rows.
+  const firstSwitch = page.locator('label.switch', { has: page.locator('input[aria-label="Activar movimiento ambiental"]') })
+  const uiMotionInput = page.locator('input[aria-label="Activar animaciones de interfaz"]')
+  const checkedSwitchTrack = page.locator('label.switch', { has: uiMotionInput }).locator('input:checked + span')
+  await expect(uiMotionInput).toBeChecked()
+  await firstSwitch.click()
+  await expect(html).toHaveClass(/reduce-motion/)
+  const thumbXReduceClass = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
+  expect(thumbXReduceClass).toBeGreaterThanOrEqual(18)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const thumbXReduceMedia = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
+  expect(thumbXReduceMedia).toBeGreaterThanOrEqual(18)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await firstSwitch.click()
+  await expect(html).not.toHaveClass(/reduce-motion/)
+
+  // F3 desktop: docked full-width player bar & pushing queue column (opaque regardless of transparency setting).
+  if (info.project.name === 'chromium') {
+    const transparency = page.getByLabel('Efectos de transparencia')
+    const initialTransparency = await transparency.inputValue()
+    await transparency.selectOption('on')
+    const queueButton = page.getByRole('button', { name: 'Mostrar cola', exact: true })
+    await queueButton.click()
+    const queue = page.getByRole('complementary', { name: 'Cola de reproducción' })
+    await expect(queue).toBeVisible()
+    const layout = await page.evaluate(() => {
+      const mainCol = document.querySelector<HTMLElement>('.main-column')!.getBoundingClientRect()
+      const panel = document.querySelector<HTMLElement>('.queue-panel')!
+      const panelRect = panel.getBoundingClientRect()
+      const barRect = document.querySelector<HTMLElement>('.player-bar')!.getBoundingClientRect()
+      const s = getComputedStyle(panel)
+      return {
+        mainRight: Math.round(mainCol.right),
+        panelLeft: Math.round(panelRect.left),
+        barWidth: Math.round(barRect.width),
+        viewportWidth: window.innerWidth,
+        panelBg: s.backgroundColor,
+        panelBackdrop: s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none',
+        panelRadius: s.borderRadius,
+      }
+    })
+    expect(layout.mainRight).toBeLessThanOrEqual(layout.panelLeft + 1)
+    expect(layout.barWidth).toBe(layout.viewportWidth)
+    expect(layout.panelBackdrop).toBe('none')
+    expect(layout.panelRadius).toBe('0px')
+    expect(layout.panelBg).toBe('rgb(255, 255, 255)')
+
+    await transparency.selectOption('off')
+    const offStyle = await queue.evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, backdrop: getComputedStyle(el).backdropFilter }))
+    expect(offStyle.bg).toBe('rgb(255, 255, 255)')
+    expect(offStyle.backdrop).toBe('none')
+    await queue.getByRole('button', { name: 'Cerrar cola' }).click()
+    await transparency.selectOption(initialTransparency)
+  }
 
   // Switching back to a liquid theme restores data-surface="liquid".
   await lila(page).click()
