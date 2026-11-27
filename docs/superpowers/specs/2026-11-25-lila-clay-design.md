@@ -76,3 +76,42 @@ Lila Clay interpreta la gama lila con **claymorfismo táctil opaco**: superficie
 
 - **Puerta 1 (fin de F1):** revisión por el dueño del proyecto de tokens validados (WCAG AA), mockups HTML claro/oscuro en escritorio (`1440×900`) y teléfono (`390×844` + `360 dp` fuente `1.5x`), y crítica de diseño/accesibilidad antes de editar código de producto.
 - **Puerta 2 (fin de F6):** QA visual completo en Web/PWA, Windows x64 Release y Android (emulador `Pixel_7_Pro` / API 37), comparación píxel a píxel de **Clásico** contra las líneas base `0.7.2` en las tres plataformas, subida a versión `0.7.3` + `shared/release-notes.json` y actualización de `docs/general/themes.md` y `docs/general/guia-nuevos-temas.md`.
+
+---
+
+## Iteración 2: «Arcilla modelada»
+
+> **Estado:** Aprobada por el dueño el 2026-11-26 · **Versión:** se queda en `0.7.3` (sin entrada nueva de Novedades) · **Plan:** [2026-11-26-lila-clay-iteracion-2.md](../plans/2026-11-26-lila-clay-iteracion-2.md)
+
+Las capturas F4 muestran que la primera versión se reduce a contornos finos sobre un lavado lila. No tiene volumen ni jerarquía, y en oscuro no se distingue de Lila Glass. La iteración 2 redefine el lenguaje visual del tema. Clásico, Lila Glass y Lila Material 3 no cambian, y las zonas de color fijo tampoco.
+
+- **Metáfora:** una plancha de arcilla.
+  - Lo accionable va en relieve (nivel **modelado**).
+  - Lo que recibe entrada o marca la selección va hundido (nivel **hueco**).
+  - El fondo y las filas son planos (nivel **plancha**).
+  - El play del reproductor y la acción principal de cada vista son el **guijarro**: el único relleno saturado, con brillo y rebote de acento.
+- **Estados:**
+  - seleccionado = hueco persistente + acento + peso 600 (no la pastilla casi negra o casi blanca);
+  - pulsado = hundimiento transitorio (sin compresión con movimiento reducido);
+  - foco = anillo de 2 px separado 3 px por fuera.
+- **Límites 3:1:** se dibujan como canto interior de 1,5 px o como salto de relleno, nunca como sombra.
+- **Oscuro «arcilla al atardecer»:** la separación viene de la escalera tonal `#211A30 → #2D2442 → #3A2F55`, del canto superior iluminado y de la sombra de contacto.
+- **Tokens nuevos en el bloque `clay`:** `radius{shell,card,art,control}` (28/22/14/pastilla), `well`, `shade`, `boundary`, `dropContact`, `dropAmbient` y `pebble`. Windows y Android los leen en lugar de constantes fijas.
+- **Tipografía:**
+  - Rubik Variable (OFL) solo en display, título y saludo bajo Lila Clay, y solo con el preset de fuente `openfy`. Fredoka queda como alternativa en la Aprobación 1.
+  - Se registra en `shared/fonts/catalog.json` y se empaqueta en las tres plataformas con su licencia.
+- **Correcciones incluidas:**
+  - Windows:
+    - `Appearance.cs` deja de aplanar radios y rellenos bajo Clay;
+    - el sidebar pasa a flotante;
+    - la cápsula ya no tapa contenido;
+    - el presupuesto de sombras degrada en lugar de desaparecer.
+  - Android:
+    - chips recortados;
+    - elipsis inicial;
+    - contraste del aleatorio del artista;
+    - corte del scroll de Ajustes;
+    - secundarios rellenos de acento;
+    - código clay duplicado.
+
+Las tablas de color y el reparto por fases están en el plan.
