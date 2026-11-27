@@ -20,6 +20,9 @@ import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.*
 import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.lyrics.hasInternetConnection
+import app.openfy.android.playback.AudioEffectsSettings
+import app.openfy.android.playback.CustomPreset
+import app.openfy.android.playback.EqualizerEdits
 import app.openfy.android.playback.PlaybackService
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
@@ -312,6 +315,34 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+    // ---- Audio effects (equalizer and "Ajustar volumen"); per device, persisted in DataStore under `audioEffects` ----
+    /** Current effect settings; every action below updates it at once and the playback service applies it live. */
+    val audioEffects: StateFlow<AudioEffectsSettings> get() = app.effectsSettings.state
+    private fun editEffects(edit: (AudioEffectsSettings) -> AudioEffectsSettings) =
+        app.effectsSettings.mutate { current -> edit(current) to Unit }
+    private fun <T> editEffectsResult(edit: (AudioEffectsSettings) -> Result<AudioEffectsSettings>, value: (AudioEffectsSettings) -> T): Result<T> =
+        app.effectsSettings.mutate { current ->
+            val result = edit(current)
+            (result.getOrNull() ?: current) to result.map(value)
+        }
+    fun setEqualizerEnabled(enabled: Boolean) = editEffects { EqualizerEdits.setEnabled(it, enabled) }
+    /** Built-in or custom preset id. Turns the equalizer on. */
+    fun selectEqualizerPreset(id: String) = editEffects { EqualizerEdits.selectPreset(it, id) }
+    /** Moves one band (index 0..9, dB clamped to +-12, 0.1 steps); the preset becomes `manual`. Turns the equalizer on. */
+    fun setEqualizerBand(index: Int, db: Double) = editEffects { EqualizerEdits.setBand(it, index, db) }
+    /** Preamp in dB (+-12); the preset becomes `manual`. Turns the equalizer on. */
+    fun setEqualizerPreamp(db: Double) = editEffects { EqualizerEdits.setPreamp(it, db) }
+    /** Back to Plano; leaves the on/off switch as it is. */
+    fun resetEqualizer() = editEffects { EqualizerEdits.reset(it) }
+    /** Saves the current curve as a custom preset and selects it (turns the equalizer on). Failure message is Spanish and ready to show. */
+    fun saveEqualizerPreset(name: String): Result<CustomPreset> =
+        editEffectsResult({ EqualizerEdits.save(it, name) }) { s -> s.customPresets.first { p -> p.id == s.equalizer.presetId } }
+    fun renameEqualizerPreset(id: String, name: String): Result<Unit> =
+        editEffectsResult({ EqualizerEdits.rename(it, id, name) }) { }
+    fun deleteEqualizerPreset(id: String) = editEffects { EqualizerEdits.delete(it, id) }
+    /** "Ajustar volumen": every track to -16 LUFS. */
+    fun setNormalize(on: Boolean) = editEffects { EqualizerEdits.setNormalize(it, on) }
+
     fun run(action: suspend () -> Unit) = viewModelScope.launch {
         try { action() } catch(error: Exception) {
             // Rethrow only a real cancellation of this job; any other CancellationException is a failure.

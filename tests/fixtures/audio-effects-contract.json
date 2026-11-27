@@ -3031,5 +3031,105 @@
       "expectedLufs": -7.5,
       "expectedGain": -8.5
     }
-  ]
+  ],
+  "bs1770": {
+    "note": "Deterministic signals (sum of per-channel sines per segment, float, full-scale = 1.0) measured with ffmpeg ebur128=peak=true. Tolerances are loose on purpose: ffmpeg prints one decimal.",
+    "lufsToleranceLu": 0.5,
+    "truePeakToleranceDb": 0.5,
+    "cases": [
+      {
+        "name": "stereo-997hz-minus23",
+        "sampleRate": 48000,
+        "segments": [
+          {
+            "seconds": 10,
+            "channels": [
+              {
+                "frequency": 997,
+                "dbfs": -23
+              },
+              {
+                "frequency": 997,
+                "dbfs": -23
+              }
+            ]
+          }
+        ],
+        "expectedLufs": -23,
+        "expectedTruePeakDb": -23
+      },
+      {
+        "name": "stereo-two-tones-44100",
+        "sampleRate": 44100,
+        "segments": [
+          {
+            "seconds": 8,
+            "channels": [
+              {
+                "frequency": 440,
+                "dbfs": -18
+              },
+              {
+                "frequency": 1500,
+                "dbfs": -12
+              }
+            ]
+          }
+        ],
+        "expectedLufs": -13,
+        "expectedTruePeakDb": -12
+      },
+      {
+        "name": "mono-1khz-full-scale",
+        "sampleRate": 48000,
+        "segments": [
+          {
+            "seconds": 6,
+            "channels": [
+              {
+                "frequency": 1000,
+                "dbfs": 0
+              }
+            ]
+          }
+        ],
+        "expectedLufs": -3,
+        "expectedTruePeakDb": 0
+      },
+      {
+        "name": "stereo-gated-quiet-then-loud",
+        "sampleRate": 44100,
+        "segments": [
+          {
+            "seconds": 4,
+            "channels": [
+              {
+                "frequency": 300,
+                "dbfs": -45
+              },
+              {
+                "frequency": 300,
+                "dbfs": -45
+              }
+            ]
+          },
+          {
+            "seconds": 8,
+            "channels": [
+              {
+                "frequency": 2000,
+                "dbfs": -14
+              },
+              {
+                "frequency": 2500,
+                "dbfs": -14
+              }
+            ]
+          }
+        ],
+        "expectedLufs": -11.4,
+        "expectedTruePeakDb": -14
+      }
+    ]
+  }
 }
