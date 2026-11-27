@@ -68,6 +68,22 @@ La F1 completa los 47 `THEME_TOKENS` por modo, partiendo de estas anclas, y los 
    - El rasgo expresivo es la tipografía y el aire: título de página de 28–32 px, sección de 20 px y márgenes de 32–48 px en escritorio.
    - Hojas y menús que cubren contenido llevan un contorno `glassBorder`, con velo `scrim` opaco o sin velo.
 
+9. **Marco teñido en álbum y artista** (regla del dueño, 2026-11-27: los colores **siempre** cambian en la barra lateral y en las barras inferiores al entrar en esas páginas, para la inmersión).
+   - En las páginas de álbum y de artista, también en modo claro, el marco completo toma el tinte de la página con el mecanismo que ya existe: `--chrome-background/surface/muted/edge` en web (`app.vue`, `page-chrome.css`), `UpdateFrameTint` en Windows (`MainWindow.Frame.cs`) y `targetChrome` en Android (`OpenfyApp.kt`). El marco completo es la barra lateral, la barra superior, la barra del reproductor anclada y, en el teléfono, el minirreproductor y la barra de pestañas.
+   - Versión Minimal, plana:
+     - barra lateral y barra superior en `chrome-background` liso, sin mezclas con `raised` ni degradados;
+     - barra del reproductor, minirreproductor y barra de pestañas en `chrome-surface` liso;
+     - líneas de región en `#FFFFFF1F`;
+     - contornos de control en `#FFFFFF73`;
+     - texto `#F4F4F5` y secundario `chrome-muted`;
+     - estado con la familia de acento oscura (barra de 2 px, riel de progreso y botón Reproducir).
+   - Elemento de navegación seleccionado: barra de 2 px en acento oscuro, texto blanco y peso 600, sin relleno.
+   - La transición de color dura 240 ms, como hoy en las tres plataformas.
+   - Para la implementación:
+     - Contorno pulsado: sobre la superficie pulsada (+14 % de blanco), el contorno `#FFFFFF73` queda en el límite de 3:1, así que en `:active` pasa a `#F4F4F5`.
+     - Artista en web: Minimal desactiva el sangrado de la cabecera bajo el marco (`.artist-sidebar-bleed` y el `--artist-cover-offset` negativo de `artist-chrome.css`), porque su marco es opaco.
+     - Texto secundario teñido: `chrome-muted` sale de la fórmula actual de `album-tint.ts`. Sobre tintes rojos queda rosado (`#F0AABD` sobre `#4F0917`, 6,68:1). Se acepta tal cual, para que coincida con los demás temas; limitar su croma sería un cambio aparte.
+
 ## Requisitos derivados de la crítica de F1
 
 - **Foco:** en filas, celdas de rejilla y elementos de navegación se dibuja hacia dentro (`outline-offset: -2px` / `-2 dp`), para que `ListView`/`LazyColumn` no lo recorten. En botones y chips sueltos, hacia fuera.
