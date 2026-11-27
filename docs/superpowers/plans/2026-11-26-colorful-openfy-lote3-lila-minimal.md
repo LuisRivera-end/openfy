@@ -156,3 +156,41 @@ El respaldo recibe la misma lista exacta y lo que falló, no un prompt nuevo des
 Contraste AA por script en F1 y por tests en F2; tests unitarios de las 3 plataformas; e2e completo; diffs píxel a píxel de los 4 temas existentes contra baselines 0.7.3; capturas de Lila Minimal revisadas a ojo y medidas; artifact de la Puerta 2.
 
 **Primer paso tras aprobar:** spec y plan en `docs/superpowers/` del worktree, confirmados en `feat/lila-minimal`; después F1 (tokens + mockups) mientras Clay termina. Las líneas base y F2 esperan a que Clay esté en `dev` y se fusione en la rama.
+
+## Notas de ejecución
+
+### F0–F1 (2026-11-27)
+- **Tokens:** 481 pares AA, sin fallos. `dark.accentPressed` subió a `#BBAAEA` por los tintes. Las líneas pasaron a `#DEDAE6` / `#353240` y el foco oscuro a `#CDB8FF` tras la crítica. Las páginas teñidas usan el contorno fijo `#FFFFFF73`.
+- **Mockups:** tres rondas de Gemini Neon.
+  - R1: rechazada. El texto a 1,5× no estaba ampliado, el reproductor flotaba y se leía como «Clásico lila».
+  - R2: composición anclada.
+  - R3: marco teñido en álbum y artista.
+- **Crítica:** QA visual de GPT terra y revisión en frío de Opus. La Puerta 1 se aprobó el 2026-11-27.
+
+### F2 (2026-11-27), commits d23583b, a0cbc6a, dc60fb1 y 02886f1
+- **Modelos:** Gemini se quedó sin créditos (429) al empezar el Android. El reparto final:
+  - Android, a Claude Sonnet;
+  - Web, a Haiku;
+  - común y Windows, el Orquestador.
+
+  Desde entonces rige la regla de cuota (pasar la tarea a Sol).
+- **Entorno del worktree:**
+  - `node_modules` es una unión a `E:\openfy\node_modules`, así que hay que compilar con `OPENFY_BUILD_DIR=E:/openfy-lila-minimal/.nuxt`. Si no, Nuxt usa la caché compartida y el prerender falla con «protocol 'e:'».
+  - Hay que invocar con `E:/`, no con `/e/`.
+  - `create-icons --check` falla en el worktree por CRLF en los SVG; `node scripts/create-icons.mjs` lo normaliza sin cambiar el contenido. Esos tres archivos no se confirman.
+- **Líneas base 0.7.3** en `output/colorful-qa/batch3/baselines/{web,windows,android}`: Clásico, Glass y Clay en claro y oscuro, más Material 3 en Android.
+- **Regresión:** las diferencias de Clásico, Glass, Clay y Material 3 son ruido. Se comprobó con un control de la misma compilación ejecutada dos veces.
+  - Windows: álbum, cola, favoritos y búsqueda.
+  - Android: datos en vivo.
+  - Web: el álbum de Clay oscuro, cuya base se capturó antes de calcular el tinte.
+
+  «Ajustes» cambia por la tarjeta nueva, como se esperaba. `--visual-check` de `classic-light` falló una vez («El cristal de la cola perdió el tinte del álbum») y pasó al repetirlo. El emulador se cerró a mitad de una ronda; se relanzó y quedó en Clásico.
+- **Verificación:**
+  - Vitest: 381/381.
+  - typecheck: correcto.
+  - `personalization.spec`: 31/31 en Chromium y WebKit.
+  - `Openfy.Tests`: 207/207.
+  - `--smoke-test` con `output/native-qa/synthetic.m4a`: pasa, con 0 ventanas retenidas. La pista de 8 s de las fixtures termina antes que el ciclo de temas.
+  - `--visual-check` de Lila Minimal y Clay: pasa.
+  - Gradle (test, assemble y androidTest): correcto.
+- **Para F3:** la miniatura de Minimal en Android apenas se ve en oscuro (solo la barra de tinta). Ver también «Pendientes de F2 para F3».
