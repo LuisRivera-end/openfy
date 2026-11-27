@@ -5,7 +5,7 @@ import type { ListeningContext } from '../../shared/types/telemetry'
  * One song menu for every list, card and the expanded player, with the same actions in the same order.
  * On phones AppDialog presents it as a bottom sheet.
  */
-const props = defineProps<{ item: LibraryItem | null; context?: ListeningContext; playlistId?: string }>()
+const props = defineProps<{ item: LibraryItem | null; context?: ListeningContext; playlistId?: string; showEqualizer?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const library = useLibraryStore(), player = usePlayerStore(), downloads = useDownloadsStore()
@@ -92,6 +92,7 @@ async function editPlaylist(mode: 'remove' | 'up' | 'down') {
         <p v-if="song && library.youtubeSongMap.get(song.videoId)?.localAudio" class="muted small">{{ t('player.availableOnPc') }}</p>
         <button v-if="albumRoute" class="menu-action" @click="go(albumRoute)"><OIcon name="disc" />{{ t('player.goToAlbum') }}</button>
         <button v-if="artistRoute" class="menu-action" @click="go(artistRoute)"><OIcon name="music" />{{ t('player.goToArtist') }}</button>
+        <button v-if="showEqualizer" type="button" class="menu-action" @click="go('/settings#ecualizador')"><OIcon name="settings" />{{ t('settings.equalizer.open') }}</button>
         <template v-if="playlist && position >= 0">
           <button class="menu-action" :disabled="!library.connected" @click="editPlaylist('remove')"><OIcon name="trash" />{{ t('player.removeFromPlaylist') }}</button>
           <button class="menu-action" :disabled="!library.connected || position === 0" @click="editPlaylist('up')"><OIcon name="up" />{{ t('player.moveUp') }}</button>
