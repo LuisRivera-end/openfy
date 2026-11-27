@@ -1,0 +1,197 @@
+using System.Collections.Concurrent;
+using Openfy.Core;
+
+namespace Openfy.Windows.ViewModels;
+
+/// <summary>One entry of the equalizer preset list: a built-in preset or one saved by the user.</summary>
+public sealed record EqualizerPresetItem(string Id, string Name, bool Custom);
+
+/// <summary>GET api/music/youtube/{videoId}/loudness</summary>
+public sealed record YouTubeLoudness(double? LoudnessDb);
+
+/// <summary>
+/// Equalizer and "Ajustar volumen" model for the settings section. Every method updates
+/// <see cref="Settings"/>, applies the change to the playing audio, raises <see cref="AudioEffectsChanged"/>
+/// (and the general SettingsChanged) and persists; slider drags are persisted after a short pause.
+/// </summary>
+public sealed partial class MainViewModel
+{
+    private static readonly TimeSpan EffectsPersistDelay = TimeSpan.FromMilliseconds(300);
+    private CancellationTokenSource? effectsPersist;
+    private double trackLoudnessDb;
+    private readonly ConcurrentDictionary<string, Task<double?>> youtubeLoudness = new();
+
+    /// <summary>Raised after any equalizer or normalization change (UI thread).</summary>
+    public event Action? AudioEffectsChanged;
+    /// <summary>Current equalizer and normalization settings. Treat as read-only: it is replaced on every change.</summary>
+    public AudioEffectsSettings AudioEffects => Settings.AudioEffects;
+    /// <summary>Built-in presets followed by the user's own, in display order.</summary>
+    public IReadOnlyList<EqualizerPresetItem> EqualizerPresets =>
+        Equalizer.Presets.Select(preset => new EqualizerPresetItem(preset.Id, preset.Name, false))
+            .Concat(Settings.AudioEffects.CustomPresets.Select(preset => new EqualizerPresetItem(preset.Id, preset.Name, true))).ToArray();
+    /// <summary>Name of the selected preset; "Manual" for hand-edited bands.</summary>
+    public string EqualizerPresetName => EqualizerPresets.FirstOrDefault(preset => preset.Id == Settings.AudioEffects.Equalizer.PresetId)?.Name ?? "Manual";
+    public bool EqualizerEnabled => Settings.AudioEffects.Equalizer.Enabled;
+    public bool NormalizeVolume => Settings.AudioEffects.Normalize;
+
+    public void SetEqualizerEnabled(bool enabled) => Edit(effects => effects.Equalizer.Enabled = enabled);
+
+    /// <summary>Loads a built-in or custom preset into the bands and preamp. "manual" and unknown ids are ignored.</summary>
+    public void SelectEqualizerPreset(string id) => Edit(effects =>
+    {
+        if (Equalizer.PresetSettings(id, effects.CustomPresets) is not { } preset) return;
+        effects.Equalizer.Bands = preset.Bands; effects.Equalizer.Preamp = preset.Preamp; effects.Equalizer.PresetId = id;
+    });
+
+    /// <summary>Sets one band (0..9, 32 Hz to 16 kHz) to <paramref name="db"/> (clamped to ±12, 0.1 steps); the preset becomes "manual".</summary>
+    public void SetEqualizerBand(int index, double db)
+    {
+        if (index < 0 || index >= Equalizer.BandCount) return;
+        Edit(effects => { effects.Equalizer.Bands[index] = Equalizer.SanitizeGain(db); effects.Equalizer.PresetId = Equalizer.ManualPresetId; }, persistDelayed: true);
+    }
+
+    /// <summary>Sets the preamp (±12 dB); the preset becomes "manual".</summary>
+    public void SetEqualizerPreamp(double db)
+        => Edit(effects => { effects.Equalizer.Preamp = Equalizer.SanitizeGain(db, Equalizer.MaxPreampDb); effects.Equalizer.PresetId = Equalizer.ManualPresetId; }, persistDelayed: true);
+
+    /// <summary>Flat bands, 0 dB preamp, preset "Plano". The on/off switch is not touched.</summary>
+    public void ResetEqualizer() => Edit(effects =>
+    {
+        effects.Equalizer.Bands = new double[Equalizer.BandCount]; effects.Equalizer.Preamp = 0; effects.Equalizer.PresetId = Equalizer.FlatPresetId;
+    });
+
+    /// <summary>Saves the current bands and preamp as a custom preset and selects it. Error is a Spanish message, or null on success.</summary>
+    public (string? Id, string? Error) SaveEqualizerPreset(string name)
+    {
+        var effects = Settings.AudioEffects;
+        string clean = CleanPresetName(name);
+        if (clean.Length == 0) return (null, "Escribe un nombre para el preset.");
+        if (effects.CustomPresets.Count >= Equalizer.MaxCustomPresets) return (null, $"Puedes guardar hasta {Equalizer.MaxCustomPresets} presets propios.");
+        if (NameInUse(effects, clean, null)) return (null, "Ya existe un preset con ese nombre.");
+        string id = "custom-" + Guid.NewGuid().ToString("N")[..12];
+        Edit(next =>
+        {
+            next.CustomPresets.Add(new() { Id = id, Name = clean, Bands = (double[])next.Equalizer.Bands.Clone(), Preamp = next.Equalizer.Preamp });
+            next.Equalizer.PresetId = id;
+        });
+        return (id, null);
+    }
+
+    /// <summary>Renames a custom preset. Returns a Spanish error message, or null on success.</summary>
+    public string? RenameEqualizerPreset(string id, string name)
+    {
+        var effects = Settings.AudioEffects;
+        if (effects.CustomPresets.All(preset => preset.Id != id)) return "Ese preset ya no existe.";
+        string clean = CleanPresetName(name);
+        if (clean.Length == 0) return "Escribe un nombre para el preset.";
+        if (NameInUse(effects, clean, id)) return "Ya existe un preset con ese nombre.";
+        Edit(next => next.CustomPresets.First(preset => preset.Id == id).Name = clean);
+        return null;
+    }
+
+    /// <summary>Deletes a custom preset. When it was selected the bands stay as they are and the preset becomes "manual".</summary>
+    public void DeleteEqualizerPreset(string id) => Edit(effects =>
+    {
+        if (effects.CustomPresets.RemoveAll(preset => preset.Id == id) > 0 && effects.Equalizer.PresetId == id) effects.Equalizer.PresetId = Equalizer.ManualPresetId;
+    });
+
+    /// <summary>"Ajustar volumen": per-track loudness normalization to -16 LUFS.</summary>
+    public void SetNormalize(bool enabled)
+    {
+        Edit(effects => effects.Normalize = enabled);
+        ApplyNormalization();
+    }
+
+    private static string CleanPresetName(string? name)
+    {
+        string clean = (name ?? "").Trim();
+        if (clean.Length > Equalizer.MaxPresetName) clean = clean[..Equalizer.MaxPresetName].Trim();
+        return clean;
+    }
+
+    private static bool NameInUse(AudioEffectsSettings effects, string name, string? exceptId)
+        => Equalizer.Presets.Any(preset => string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase))
+           || effects.CustomPresets.Any(preset => preset.Id != exceptId && string.Equals(preset.Name, name, StringComparison.CurrentCultureIgnoreCase));
+
+    private void Edit(Action<AudioEffectsSettings> change, bool persistDelayed = false)
+    {
+        var next = Settings.AudioEffects.Clone();
+        change(next);
+        Settings.AudioEffects = next; // the setter sanitizes
+        Engine.SetEffects(Settings.AudioEffects);
+        AudioEffectsChanged?.Invoke(); NotifySettingsChanged();
+        if (persistDelayed) _ = PersistEffectsLaterAsync();
+        else { effectsPersist?.Cancel(); _ = RunAsync(PersistAsync); }
+    }
+
+    private async Task PersistEffectsLaterAsync()
+    {
+        effectsPersist?.Cancel();
+        var cancellation = effectsPersist = new CancellationTokenSource();
+        try { await Task.Delay(EffectsPersistDelay, cancellation.Token); }
+        catch (OperationCanceledException) { return; }
+        await RunAsync(PersistAsync);
+    }
+
+    // ---- Per-track loudness gain ----
+
+    /// <summary>
+    /// Resolves the normalization gain of the track about to open and returns the gain to open it with
+    /// (0 when normalization is off). A YouTube track whose loudness does not arrive within about 300 ms
+    /// starts at 0 dB; the gain is applied with the engine's ramp when it arrives, if still current.
+    /// </summary>
+    private async Task<double> PrepareNormalizationAsync(SongRow row, int own)
+    {
+        trackLoudnessDb = 0;
+        if (row.Entry.Source == "youtube")
+        {
+            if (!Settings.AudioEffects.Normalize || row.Entry.Song?.VideoId is not { } videoId) return 0;
+            var fetch = youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync);
+            if (!fetch.IsCompleted) await Task.WhenAny(fetch, Task.Delay(300));
+            if (fetch.IsCompletedSuccessfully) trackLoudnessDb = Loudness.YouTubeNormalizationGain(fetch.Result);
+            else _ = ApplyLateLoudnessAsync(fetch, own);
+        }
+        else trackLoudnessDb = Loudness.NormalizationGain(FindTrack(row.Entry.TrackId)?.Loudness);
+        return Settings.AudioEffects.Normalize ? trackLoudnessDb : 0;
+    }
+
+    private async Task<double?> FetchYouTubeLoudnessAsync(string videoId)
+    {
+        try { return (await Api.GetAsync<YouTubeLoudness>($"api/music/youtube/{Uri.EscapeDataString(videoId)}/loudness")).LoudnessDb; }
+        catch (Exception failure)
+        {
+            youtubeLoudness.TryRemove(videoId, out _); // not cached: the next play tries again
+            SessionLog.Write("audio.loudness", "failed", error: failure);
+            throw;
+        }
+    }
+
+    private async Task ApplyLateLoudnessAsync(Task<double?> fetch, int own)
+    {
+        double? loudnessDb;
+        try { loudnessDb = await fetch; } catch { return; }
+        if (own != selectionGeneration) return;
+        trackLoudnessDb = Loudness.YouTubeNormalizationGain(loudnessDb);
+        if (Settings.AudioEffects.Normalize) Engine.SetNormalizationGain(trackLoudnessDb);
+    }
+
+    /// <summary>A late loudness answer may have arrived while the engine was still opening and been overwritten by the open value.</summary>
+    private void ReconcileNormalization(double openedWith)
+    {
+        double wanted = Settings.AudioEffects.Normalize ? trackLoudnessDb : 0;
+        if (wanted != openedWith) Engine.SetNormalizationGain(wanted);
+    }
+
+    /// <summary>Re-evaluates the gain of the current track after the normalization switch changed.</summary>
+    private void ApplyNormalization()
+    {
+        if (!Settings.AudioEffects.Normalize) { Engine.SetNormalizationGain(0); return; }
+        if (Current is not { } row || engineKey != row.Key) return;
+        if (row.Entry.Source == "youtube")
+        {
+            if (row.Entry.Song?.VideoId is not { } videoId) return;
+            _ = ApplyLateLoudnessAsync(youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync), selectionGeneration);
+        }
+        else { trackLoudnessDb = Loudness.NormalizationGain(FindTrack(row.Entry.TrackId)?.Loudness); Engine.SetNormalizationGain(trackLoudnessDb); }
+    }
+}

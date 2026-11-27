@@ -126,6 +126,13 @@ public sealed class DesktopSettings
         get => font;
         set => font = BrandingCatalog.NormalizeWindowsFontChoice(value);
     }
+    private AudioEffectsSettings audioEffects = new();
+    /// <summary>Equalizer and loudness normalization of this device; invalid stored values fall back to defaults.</summary>
+    public AudioEffectsSettings AudioEffects
+    {
+        get => audioEffects;
+        set => audioEffects = Equalizer.Sanitize(value);
+    }
     public Dictionary<string, WindowPlacement> Windows { get; set; } = [];
     public Dictionary<string, LibraryFilters> LibraryFilters { get; set; } = [];
 

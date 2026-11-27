@@ -224,7 +224,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }, cancellation);
         initialized = true;
     }
-    public Task PrepareStartupSettingsAsync(CancellationToken cancellation) => StartupStageAsync("settings", async () => Settings = await Store.ReadAsync<DesktopSettings>("settings", cancellation) ?? new(), cancellation);
+    public Task PrepareStartupSettingsAsync(CancellationToken cancellation) => StartupStageAsync("settings", async () => { Settings = await Store.ReadAsync<DesktopSettings>("settings", cancellation) ?? new(); Engine.SetEffects(Settings.AudioEffects); }, cancellation);
     public async Task PrepareStartupContentAsync(CancellationToken cancellation)
     {
         var statistics = await Store.ReadAsync<ListeningStats>("listening-stats", cancellation);
@@ -517,32 +517,34 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, own);
         if (autoplay || prepare)
         {
+            double openGain = await PrepareNormalizationAsync(row, own);
             if (row.Entry.Source == "youtube") {
                 var local = Library.AudioFor(row.Entry);
                 engineRemote = local == null;
                 if (local != null) {
-                    try { var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id }); await Engine.OpenAsync(path.Path, false, restore, autoplay, own); }
+                    try { var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id }); await Engine.OpenAsync(path.Path, false, restore, autoplay, own, openGain); }
                     catch (Exception failure) when (failure is IOException or System.Net.Http.HttpRequestException or InvalidOperationException) {
                         SessionLog.Write("audio.local", "failed", row.Key, error: failure);
                         throw new IOException("No se pudo abrir la copia descargada. Vuelve a descargar esta canción.", failure);
                     }
                 }
-                else await Engine.OpenAsync($"http://127.0.0.1:{Host.Port}/api/music/youtube/{row.Entry.Song!.VideoId}/stream", true, restore, autoplay, own);
+                else await Engine.OpenAsync($"http://127.0.0.1:{Host.Port}/api/music/youtube/{row.Entry.Song!.VideoId}/stream", true, restore, autoplay, own, openGain);
             }
             else
             {
                 engineRemote = false;
                 var track = Library.Tracks.Find(track => track.Id == row.Entry.TrackId) ?? throw new IOException("La canción ya no está en la biblioteca.");
                 var original = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Original.Id });
-                try { await Engine.OpenAsync(original.Path, false, restore, autoplay, own); }
+                try { await Engine.OpenAsync(original.Path, false, restore, autoplay, own, openGain); }
                 catch when (track.Mobile != null && track.Mobile.Id != track.Original.Id)
                 {
                     var mobile = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Mobile.Id });
-                    await Engine.OpenAsync(mobile.Path, false, restore, autoplay, own);
+                    await Engine.OpenAsync(mobile.Path, false, restore, autoplay, own, openGain);
                 }
             }
             if (own != selectionGeneration) return;
             engineKey = row.Key;
+            ReconcileNormalization(openGain);
             Duration = Engine.Duration;
             if (row.Entry.Source == "youtube" && row.Entry.Song is { } song)
             {
