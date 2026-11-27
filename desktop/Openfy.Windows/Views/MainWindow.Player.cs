@@ -383,7 +383,7 @@ public sealed partial class MainWindow
             }
         }
 
-        var blur = Ui.IsClay ? null : PlayerDetailsBlur.Attach(display, nowPlaying);
+        var blur = Ui.IsClay || Ui.IsMinimal ? null : PlayerDetailsBlur.Attach(display, nowPlaying);
 
         bool pointerOver = false, dragging = false, scrubActive = false;
         int animationGeneration = 0;

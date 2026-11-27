@@ -24,6 +24,8 @@ public static partial class Ui
     public static bool IsGlass => ThemeStartup.Theme == "lilac-glass";
     /// <summary>Lila Clay (opaque claymorphic surface) is active.</summary>
     public static bool IsClay => Themes.IsClay(ThemeStartup.Theme);
+    /// <summary>Lila Minimal (flat, opaque, hairline surface) is active: no atmosphere, glass, shadows or blur.</summary>
+    public static bool IsMinimal => Themes.IsMinimal(ThemeStartup.Theme);
     /// <summary>Active palette differs from App.xaml's compiled Clásico Dark baseline (Clásico Light, Lila Glass Dark/Light, Lila Clay Dark/Light).</summary>
     public static bool CustomPalette => P != ThemePalette.Classic;
     public static SolidColorBrush Brush(byte r, byte g, byte b) => new(global::Windows.UI.Color.FromArgb(255, r, g, b));

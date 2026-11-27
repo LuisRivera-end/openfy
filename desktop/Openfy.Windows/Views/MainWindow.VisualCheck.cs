@@ -615,8 +615,12 @@ public sealed partial class MainWindow
                     $"La tarjeta de tema {card.Tag} requiere borde >= 3:1.");
             }
             var comingSoon = WalkElements(catalog).OfType<Border>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "clay-coming-soon");
-            Require(comingSoon != null && !ClayVisuals.HasDropShadow(comingSoon),
-                "La tarjeta no interactiva Próximamente no debe tener DropShadow.");
+            // The placeholder only fills a free slot of the four-card row; with four themes it is gone.
+            if (Themes.Ids.Count < 4)
+                Require(comingSoon != null && !ClayVisuals.HasDropShadow(comingSoon),
+                    "La tarjeta no interactiva Próximamente no debe tener DropShadow.");
+            else
+                Require(comingSoon == null, "Con cuatro temas no debe aparecer la tarjeta Próximamente.");
         }
     }
 }

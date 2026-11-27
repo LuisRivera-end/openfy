@@ -94,7 +94,7 @@ public sealed partial class MainWindow
         topbarScrollGlass = new(compositor, 28, .72f) { TintColor = ArtistThemes.Color("#1C1E21"), FallbackColor = ArtistThemes.Color("#1C1E21") };
         playerGlass = new(compositor, 30, .64f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         sidePanelGlass = new(compositor, 40, .58f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
-        if (Ui.Themed) root.Children.Add(atmosphere = Atmosphere());
+        if (Ui.Themed && !Ui.IsMinimal) root.Children.Add(atmosphere = Atmosphere());
         var body = new Grid();
         body.ColumnDefinitions.Add(new() { Width = new(244) }); body.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         root.Children.Add(body);

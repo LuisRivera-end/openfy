@@ -69,7 +69,8 @@ public sealed partial class MainWindow
 
         void Choose(string id) { if (switching) return; model.Settings.Theme = id; _ = model.RunAsync(ApplyChoiceAsync); }
 
-        var items = Themes.Ids.Select(ThemeCardItem).Append(ComingSoonCard()).ToArray();
+        // The row holds four cards: the «Próximamente» placeholder only fills a free slot.
+        var items = Themes.Ids.Select(ThemeCardItem).Concat(Themes.Ids.Count < 4 ? [ComingSoonCard()] : Array.Empty<FrameworkElement>()).ToArray();
         FrameworkElement ThemeCardItem(string id) => ThemeCard(id, () => Choose(id));
         for (int i = 0; i < items.Length; i++) cards.Children.Add(items[i]);
         if (Ui.IsClay) ClayVisuals.StyleFocus(mode);
@@ -517,6 +518,7 @@ public sealed partial class MainWindow
         player.Child = new Border { Width = 34, Height = 3, CornerRadius = new(2), Background = Ui.Brush(palette.Accent), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         Grid.SetRow(player, 1); body.Children.Add(player);
         preview.Children.Add(body);
+        if (Themes.IsMinimal(id)) preview = MinimalPreview(palette);
 
         var name = Ui.Text(Themes.Name(id), 14, true);
         var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = "theme-check" };
@@ -560,9 +562,30 @@ public sealed partial class MainWindow
         return wrapped;
     }
 
+    /// <summary>Lila Minimal miniature: flat rows split by hairlines and one 2 px ink bar, no filled tiles or shadows.</summary>
+    private static Grid MinimalPreview(ThemePalette palette)
+    {
+        var preview = new Grid { Height = 92, CornerRadius = new(4), Background = Ui.Brush(palette.Bg), BorderBrush = Ui.Brush(palette.Line), BorderThickness = new(1), Padding = new(12, 8, 12, 8) };
+        var rows = new StackPanel();
+        double[] widths = [0.62, 0.48, 0.54];
+        for (int i = 0; i < widths.Length; i++)
+        {
+            var row = new Grid { Height = 24 };
+            if (i == 0) row.Children.Add(new Border { Width = 2, Height = 14, Background = Ui.Brush(palette.Text), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
+            var line = new Border { Height = 2, Margin = new(i == 0 ? 10 : 0, 0, 0, 0), Background = Ui.Brush(i == 0 ? palette.Text : palette.TextMuted), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            double fraction = widths[i];
+            row.SizeChanged += (_, e) => line.Width = Math.Max(0, e.NewSize.Width * fraction);
+            row.Children.Add(line);
+            rows.Children.Add(row);
+            if (i < widths.Length - 1) rows.Children.Add(new Border { Height = 1, Background = Ui.Brush(palette.Line) });
+        }
+        preview.Children.Add(rows);
+        return preview;
+    }
+
     private static void PaintThemeCard(Button card, bool selected)
     {
-        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)));
+        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay || Ui.IsMinimal ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)));
         if (Ui.IsClay)
         {
             var borderBrush = card.BorderBrush;
