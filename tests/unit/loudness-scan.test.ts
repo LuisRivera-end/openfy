@@ -170,8 +170,13 @@ function fakeChild(onStart?: (child: EventEmitter) => void) {
   return child
 }
 const finishWith = (child: ReturnType<typeof fakeChild>, stderr: string, code = 0) => { child.stderr.emit('data', Buffer.from(stderr)); child.emit('close', code) }
-async function until(condition: () => boolean) {
-  for (let attempt = 0; attempt < 500 && !condition(); attempt++) await new Promise(resolve => setImmediate(resolve))
+/**
+ * Waits on a real-time deadline, not a number of event-loop turns: with the full suite running in parallel,
+ * the worker's file lookups and SQLite writes can need far more than a few hundred turns.
+ */
+async function until(condition: () => boolean, timeoutMs = 10_000) {
+  const deadline = performance.now() + timeoutMs
+  while (!condition() && performance.now() < deadline) await new Promise(resolve => setImmediate(resolve))
   expect(condition()).toBe(true)
 }
 
