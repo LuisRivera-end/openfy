@@ -133,6 +133,29 @@ describe('theme contract', () => {
     expect(outsideLilacClay).not.toContain('--clay-')
   })
 
+  it('emits the dark-family clay vars only for lilac-clay, equal to its dark values', () => {
+    const css = readFileSync(join(import.meta.dirname, '../../app/assets/themes.css'), 'utf8')
+    const t = themeTokens('lilac-clay', 'dark', 'web')
+    const clay = clayOf('lilac-clay', 'dark')!
+    const expected: Record<string, string> = {
+      surface: t.surface, 'surface-alt': t.surfaceAlt, raised: t.raised, 'raised-alt': t.raisedAlt,
+      text: t.text, 'text-strong': t.textStrong, 'text-muted': t.textMuted,
+      accent: t.accent, 'accent-hover': t.accentHover, 'accent-pressed': t.accentPressed, 'accent-soft': t.accentSoft, 'on-accent': t.onAccent,
+      focus: t.focus, overlay: t.overlay,
+      well: clay.well, boundary: clay.boundary, highlight: clay.highlight, shade: clay.shade, pressed: clay.pressed,
+      'pebble-fill': clay.pebble.fill, 'pebble-gloss': clay.pebble.gloss, 'pebble-bounce': clay.pebble.bounce,
+    }
+    const lilacBlocks = [...css.matchAll(/:root\[data-theme="lilac-clay"\]\[data-mode="(dark|light)"\] \{([\s\S]*?)\}/g)]
+    expect(lilacBlocks.map(([, mode]) => mode).sort()).toEqual(['dark', 'light'])
+    for (const [, mode, block] of lilacBlocks) {
+      for (const [name, value] of Object.entries(expected)) {
+        const match = block!.match(new RegExp(`--clay-dark-${name}: ([^;]+);`))
+        expect(match?.[1], `${mode} --clay-dark-${name}`).toBe(value.toLowerCase())
+      }
+    }
+    expect(css.replace(/:root\[data-theme="lilac-clay"\][^{]*\{[\s\S]*?\}/g, '')).not.toContain('--clay-dark-')
+  })
+
   it('declares the display font only for lilac-clay', () => {
     expect(displayFontOf('lilac-clay')).toBe('rubik')
     expect(displayFontOf('classic')).toBeUndefined()
@@ -146,6 +169,7 @@ describe('theme contract', () => {
       expect(contrast(clay.boundary, clay.well), `${mode} boundary on well`).toBeGreaterThanOrEqual(3)
       expect(contrast(clay.boundary, t.bg), `${mode} boundary on bg`).toBeGreaterThanOrEqual(3)
       expect(contrast(clay.boundary, t.surface), `${mode} boundary on surface`).toBeGreaterThanOrEqual(3)
+      expect(contrast(clay.boundary, t.raised), `${mode} boundary on raised`).toBeGreaterThanOrEqual(3)
       expect(contrast(t.accent, clay.well), `${mode} accent on well`).toBeGreaterThanOrEqual(4.5)
       expect(contrast(t.text, clay.well), `${mode} text on well`).toBeGreaterThanOrEqual(4.5)
     }
