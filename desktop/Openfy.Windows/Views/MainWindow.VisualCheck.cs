@@ -16,11 +16,15 @@ using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
+using Color = global::Windows.UI.Color;
+using Rectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
 
 namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
+    private static readonly int? VisualCheckGreetingHour = Environment.GetCommandLineArgs().Contains("--visual-check") ? 9 : null;
+
     // Opt-in component rendering for isolated desktop QA; never reads the desktop.
     public async Task VisualCheckAsync(string directory)
     {
@@ -30,6 +34,12 @@ public sealed partial class MainWindow
         void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
         void CheckPlaybackBrushes(bool glass)
         {
+            if (Ui.IsClay)
+            {
+                Require(IsOpaqueClayBrush(playerPill.Background) && IsOpaqueClayBrush(sidePanel.Background) &&
+                    IsOpaqueClayBrush(sidebarShell?.Background), "Las superficies de Clay deben seguir opacas en cada opción de transparencia.");
+                return;
+            }
             bool expectGlass = glass && Ui.IsLiquid;
             Require(expectGlass
                 ? playerPill.Background is GlassBrush && sidePanel.Background is GlassBrush
@@ -57,11 +67,112 @@ public sealed partial class MainWindow
                 "No se guardó la opción de transparencia.");
         }
 
+        async Task CheckClayKeyboardFocus(Button button, string name)
+        {
+            Require(button.FocusVisualPrimaryThickness.Left == 2 && button.FocusVisualMargin.Left == -5,
+                $"El anillo de foco de {name} tiene un grosor o separación incorrectos.");
+            if (button is ClayVisuals.ClayChoice choice)
+            {
+                var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(choice);
+                Require(peer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.SelectionItem) is
+                    Microsoft.UI.Xaml.Automation.Provider.ISelectionItemProvider { IsSelected: true, SelectionContainer: not null },
+                    $"Falta la selección persistente de {name} en UI Automation.");
+            }
+            button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = .25 });
+            Require(button.Focus(FocusState.Keyboard), $"No se pudo enfocar {name} con el teclado.");
+            await CaptureComposedWindow(name);
+            search.Focus(FocusState.Programmatic);
+        }
+
+        async Task CheckTrackRim(Slider slider, Rectangle track, string name)
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(slider);
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            var bounds = track.TransformToVisual(slider).TransformBounds(new(0, 0, track.ActualWidth, track.ActualHeight));
+            Require(bounds.Height == PlayerControls.WellTrackHeight && bitmap.PixelWidth > 0 && bitmap.PixelHeight > 0,
+                $"La pista de {name} no conserva su altura completa.");
+            double scaleX = bitmap.PixelWidth / slider.ActualWidth, scaleY = bitmap.PixelHeight / slider.ActualHeight;
+            int x = (int)((bounds.Left + .65 * bounds.Width) * scaleX);
+            Color Sample(int y)
+            {
+                int index = (y * bitmap.PixelWidth + x) * 4;
+                return Color.FromArgb(pixels[index + 3], pixels[index + 2], pixels[index + 1], pixels[index]);
+            }
+            var well = Sample((int)((bounds.Top + bounds.Height / 2) * scaleY));
+            var expectedWell = ArtistThemes.Color(ClayVisuals.EffectiveTokens(AlbumSurfacePage || ArtistSurfacePage).Well);
+            Require(well.A == 255 && Math.Abs(well.R - expectedWell.R) <= 3 && Math.Abs(well.G - expectedWell.G) <= 3 &&
+                Math.Abs(well.B - expectedWell.B) <= 3, $"El píxel central de {name} es {well}, se esperaba {expectedWell}.");
+            double RimContrast(double edge, bool upper)
+            {
+                int first = (int)Math.Floor(edge * scaleY);
+                int last = (int)Math.Ceiling((edge + (upper ? ClayVisuals.Rim : -ClayVisuals.Rim)) * scaleY);
+                return Enumerable.Range(Math.Min(first, last), Math.Abs(first - last) + 1)
+                    .Where(y => y >= 0 && y < bitmap.PixelHeight).Select(Sample).Where(color => color.A == 255)
+                    .Select(color => Contrast(color, well)).DefaultIfEmpty(0).Max();
+            }
+            double top = RimContrast(bounds.Top, upper: true), bottom = RimContrast(bounds.Bottom, upper: false);
+            steps[name + "-rim"] = new { top, bottom, well = well.ToString(), height = bounds.Height };
+            Require(Math.Min(top, bottom) >= 3, $"El canto de {name} debe alcanzar 3:1 frente al hueco (arriba {top:0.00}, abajo {bottom:0.00}).");
+        }
+
+        static double Contrast(Color a, Color b)
+        {
+            static double Linear(byte channel)
+            {
+                double srgb = channel / 255.0;
+                return srgb <= .04045 ? srgb / 12.92 : Math.Pow((srgb + .055) / 1.055, 2.4);
+            }
+            static double Luminance(Color color) => .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+            double left = Luminance(a), right = Luminance(b);
+            return (Math.Max(left, right) + .05) / (Math.Min(left, right) + .05);
+        }
+
+        async Task CheckShadowRecycling()
+        {
+            var host = new Grid { Width = 24, Height = 24, Opacity = 0, IsHitTestVisible = false };
+            var targets = Enumerable.Range(0, ClayShadowBudget.Capacity + 1)
+                .Select(_ => new Border { Width = 24, Height = 24 }).ToArray();
+            foreach (var target in targets) host.Children.Add(ClayVisuals.WrapCardWithShadow(target, isChrome: true));
+            root.Children.Add(host);
+            try
+            {
+                await Task.Delay(100);
+                var leased = targets.First(ClayVisuals.HasDropShadow);
+                var starved = targets.Where(target => !ClayVisuals.HasDropShadow(target)).ToArray();
+                Require(ClayVisuals.ActiveDropShadowCount == ClayShadowBudget.Capacity && starved.Length > 0,
+                    "La revisión no saturó el presupuesto de sombras.");
+                leased.Visibility = Visibility.Collapsed;
+                for (int attempt = 0; attempt < 20 && !starved.Any(ClayVisuals.HasDropShadow); attempt++)
+                    await Task.Delay(25);
+                Require(!ClayVisuals.HasDropShadow(leased) && starved.Count(ClayVisuals.HasDropShadow) == 1 &&
+                    ClayVisuals.ActiveDropShadowCount == ClayShadowBudget.Capacity,
+                    "La ranura liberada no pasó a una superficie que tenía el canto de respaldo.");
+                steps["shadow-recycling"] = true;
+            }
+            finally
+            {
+                Ui.ReleaseTree(host);
+                root.Children.Remove(host);
+            }
+        }
+
         Task Capture(string name) => CaptureElement(name, root);
         async Task CaptureElement(string name, UIElement element)
         {
-            await Task.Delay(450); root.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(); await bitmap.RenderAsync(element);
+            await Task.Delay(450);
+            if (frameTintAnimating) EndFrameTint();
+            root.UpdateLayout();
+            // Let the compositor finish the first acrylic frame after navigation or queue expansion.
+            if (name is "07-album" or "08-favorites" or "10-queue" or "10-queue-tinted") await Task.Delay(300);
+            var bitmap = new RenderTargetBitmap();
+            // RenderTargetBitmap can sample an in-flight native acrylic transition even when
+            // Windows disables transparency. Use the sidebar's own fallback brush in that capture.
+            var acrylicSidebar = element == root && !transparencySettings.AdvancedEffectsEnabled
+                ? sidebarShell?.Background as AcrylicBrush : null;
+            if (acrylicSidebar != null) sidebarShell!.Background = sidebarSolid;
+            try { await bitmap.RenderAsync(element); }
+            finally { if (acrylicSidebar != null) sidebarShell!.Background = acrylicSidebar; }
             var pixels = (await bitmap.GetPixelsAsync()).ToArray();
             var folder = await StorageFolder.GetFolderFromPathAsync(directory);
             var file = await folder.CreateFileAsync(name + ".png", CreationCollisionOption.ReplaceExisting);
@@ -177,7 +288,7 @@ public sealed partial class MainWindow
                 last.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
                 await Task.Delay(300);
                 double bottom = last.TransformToVisual(pageScroll).TransformPoint(new(0, last.ActualHeight)).Y;
-                Require(bottom <= pageScroll.ViewportHeight - PlayerInset + 2, $"El foco de la última tarjeta quedó bajo la cápsula ({bottom:0}/{pageScroll.ViewportHeight - PlayerInset:0}).");
+                Require(bottom <= pageScroll.ViewportHeight - (Ui.IsClay ? 0 : PlayerInset) + 2, $"El foco de la última tarjeta quedó bajo la cápsula ({bottom:0}/{pageScroll.ViewportHeight - PlayerInset:0}).");
                 steps[slug + "-focus-inset"] = true;
                 pageScroll.ChangeView(null, 0, null, true);
             }
@@ -214,6 +325,7 @@ public sealed partial class MainWindow
                 steps["artists"] = artistStates;
             }
         }
+        bool parkedPointer = GetCursorPos(out var originalPointer) && SetCursorPos(0, 0);
         try
         {
             if (arguments.Contains("--visual-artists-only")) {
@@ -255,14 +367,23 @@ public sealed partial class MainWindow
             {
             AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940)); model.ShowLocal("home"); await Capture("01-home-empty");
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: false);
+            if (Ui.IsClay)
+            {
+                var pebble = Elements(playerPill).OfType<Button>().Single(button => button.Tag as string is "play" or "pause");
+                VerifyDisabledClayPebble(pebble, tinted: false);
+                steps["capsule-disabled-pebble"] = new { pebble.ActualWidth, pebble.ActualHeight,
+                    cornerRadius = pebble.CornerRadius.TopLeft };
+                await CheckShadowRecycling();
+            }
             if (Ui.IsMinimal) VerifyOpaqueAppearance();
-            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == 32,
+            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ShellRadius : 32),
                 "El reproductor sin canción no es una cápsula compacta.");
             bool systemTransparency = transparencySettings.AdvancedEffectsEnabled;
             string originalTransparency = model.Settings.Transparency;
             SetTransparency("default", systemTransparency);
             steps["transparency-default"] = new { advancedEffectsEnabled = systemTransparency, glass = systemTransparency };
-            Require(pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : PlayerInset), "Falta el espacio inferior de la página.");
+            Require(Ui.IsClay ? pageScroll.Margin.Bottom == PlayerInset : pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : PlayerInset),
+                "Falta el espacio inferior de la página.");
             int fixture = Array.IndexOf(arguments, "--visual-fixtures");
             if (fixture >= 0 && fixture + 1 < arguments.Length)
             {
@@ -272,9 +393,39 @@ public sealed partial class MainWindow
                 Require(model.Library.Tracks.Count >= files.Length && files.Length > 0, "No se importaron las muestras de diseño.");
             }
             model.ShowLocal("home"); await Capture("02-home");
-            model.ShowLocal("library"); await Capture("03-library-songs");
+            model.ShowLocal("library");
+            root.UpdateLayout();
+            pageScroll.ChangeView(0, 0, null, true);
+            await Task.Delay(200);
+            root.UpdateLayout();
+            if (model.Songs.Any(song => !string.IsNullOrEmpty(song.Artwork)))
+            {
+                for (int attempt = 0; attempt < 50; attempt++)
+                {
+                    var covers = Elements(tracks).OfType<TrackArtwork>()
+                        .Where(art => art.IsLoaded && !string.IsNullOrEmpty(art.ArtworkUrl)).ToArray();
+                    if (covers.Length > 0 && covers.All(art =>
+                        Ui.Find<Image>(art)?.Source is BitmapImage { PixelWidth: > 0 })) break;
+                    await Task.Delay(100);
+                }
+            }
+            await Capture("03-library-songs");
+            if (Ui.IsClay)
+            {
+                var chip = Elements(catalog).OfType<ClayVisuals.ClayChoice>().Single(choice => choice.Selected);
+                await CheckClayKeyboardFocus(chip, "03-clay-chip-focus");
+            }
             libraryTab = "albums"; BuildCatalog(); await Capture("04-library-albums");
             libraryTab = "artists"; BuildCatalog(); await Capture("05-library-artists");
+            if (Ui.IsClay && model.Library.Tracks.FirstOrDefault() is { } artistTrack)
+            {
+                await model.NavigateLocalArtistAsync(artistTrack.Artist);
+                await Capture("05-clay-artist");
+                Require(createPlaylistButton?.Foreground is SolidColorBrush createInk &&
+                    createInk.Color == ArtistThemes.Color(ClayVisuals.DarkPalette.Text),
+                    "Crear playlist perdió el estilo de Clay oscuro sobre la ficha teñida.");
+                model.ShowLocal("library");
+            }
             model.FilterLibrary("NO-MATCH-OPENFY"); Require(model.Songs.Count == 0, "El filtro no se aplicó."); await Capture("06-filter-empty"); model.FilterLibrary("");
             if (model.Library.Tracks.FirstOrDefault() is { } first)
             {
@@ -301,6 +452,12 @@ public sealed partial class MainWindow
                 Require(model.Duration > 0, "La canción de prueba no tiene duración.");
                 await model.SeekAsync(Math.Min(25, model.Duration * .35));
                 await Capture("09-player");
+                if (Ui.IsClay)
+                {
+                    var pebble = Elements(playerPill).OfType<Button>().Single(button => button.Tag as string is "play" or "pause");
+                    Require(ClayVisuals.HasDropShadow(pebble), "Falta la sombra del guijarro.");
+                    await CheckClayKeyboardFocus(pebble, "09-clay-pebble-focus");
+                }
                 var seek = Elements(playerPill).OfType<Slider>().Single(slider => slider.Name == "PillSeek");
                 if (Ui.IsMinimal)
                 {
@@ -318,28 +475,47 @@ public sealed partial class MainWindow
                 var elapsed = Elements(playerPill).OfType<TextBlock>().Single(text => text.Name == "PillElapsed");
                 var remaining = Elements(playerPill).OfType<TextBlock>().Single(text => text.Name == "PillRemaining");
                 var timing = (FrameworkElement)elapsed.Parent;
-                var track = Elements(seek).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Single(line => line.Name == "HorizontalTrackRect");
-                var fill = Elements(seek).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Single(line => line.Name == "HorizontalDecreaseRect");
-                var thickness = (ScaleTransform)track.RenderTransform;
-                Require(seek.ActualHeight == 22 && timing.Opacity == 0 && track.Height * thickness.ScaleY == 3 &&
+                var track = Elements(seek).OfType<Rectangle>().Single(line => line.Name == "HorizontalTrackRect");
+                var fill = Elements(seek).OfType<Rectangle>().Single(line => line.Name == "HorizontalDecreaseRect");
+                double Height(Rectangle line) => line.Height * (line.RenderTransform is ScaleTransform scale ? scale.ScaleY : 1);
+                double trackRestHeight = Ui.IsClay ? 6 : 3;
+                Require(seek.ActualHeight == 22 && timing.Opacity == 0 && Height(track) == trackRestHeight && Height(fill) == 3 &&
                     Math.Abs(fill.ActualWidth / track.ActualWidth - seek.Value / seek.Maximum) < .02,
                     "La pista en reposo no coincide con la posición o el tamaño esperado.");
+                if (Ui.IsClay) await CheckTrackRim(seek, track, "timeline");
                 Require(seek.Focus(FocusState.Keyboard), "No se pudo enfocar la posición de reproducción.");
                 // The blurred song details are a composition visual, which RenderTargetBitmap omits.
                 await CaptureComposedWindow("09-player-scrub");
-                Require(timing.Opacity == 1 && remaining.Text.StartsWith('−') && track.Height * thickness.ScaleY == 6,
+                Require(timing.Opacity == 1 && remaining.Text.StartsWith('−') && Height(track) == 6 && Height(fill) == 6,
                     "Al enfocar la pista no se mostraron los tiempos o el grosor esperado.");
                 search.Focus(FocusState.Programmatic);
                 await Task.Delay(200);
-                Require(timing.Opacity == 0 && track.Height * thickness.ScaleY == 3, "La pista no volvió al reposo al perder el foco.");
+                Require(timing.Opacity == 0 && Height(track) == trackRestHeight && Height(fill) == 3, "La pista no volvió al reposo al perder el foco.");
+                if (Ui.IsClay)
+                {
+                    var volumeButton = Elements(playerPill).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Volumen");
+                    var flyout = (Flyout)volumeButton.Flyout;
+                    flyout.ShowAt(volumeButton);
+                    try
+                    {
+                        await Task.Delay(300);
+                        var slider = (Slider)flyout.Content;
+                        var volumeTrack = Elements(slider).OfType<Rectangle>().Single(line => line.Name == "HorizontalTrackRect");
+                        await CheckTrackRim(slider, volumeTrack, "volume");
+                        await CaptureElement("09-clay-volume", slider);
+                    }
+                    finally { flyout.Hide(); }
+                    search.Focus(FocusState.Programmatic);
+                }
                 }
                 var beforeQueueWidth = pageScroll.ActualWidth;
+                if (model.ShuffleEnabled) model.Shuffle();
                 queueVisible = true; BuildSide(); await Capture("10-queue");
                 if (Ui.IsMinimal)
                     Require(Math.Abs(beforeQueueWidth - pageScroll.ActualWidth - sidePanel.ActualWidth) < 2,
                         "El panel de cola no redujo el ancho del contenido.");
                 else Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == PlayerHeight &&
-                    playerPill.CornerRadius.TopLeft == 36 && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == PlayerInset &&
+                    playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ShellRadius : 36) && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == PlayerInset &&
                     Grid.GetColumn(playerPill) == 1, "El reproductor o la cola invaden el espacio de la otra columna.");
                 if (Ui.Find<ListView>(side) is { Items.Count: > 1 } queueRows)
                 {
@@ -362,7 +538,7 @@ public sealed partial class MainWindow
                 await Capture("10-queue-tinted");
                 VerifyClayAppearance(tinted: true, checkSidePanel: true, checkSettings: false);
                 VerifyMinimalAppearance(checkSettings: false);
-                if (!Ui.IsMinimal) Require(sidePanel.CornerRadius.TopLeft == 20 && playbackFallback.Color == playerGlass.TintColor &&
+                if (!Ui.IsMinimal) Require(sidePanel.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ContainerRadius : 20) && playbackFallback.Color == playerGlass.TintColor &&
                     sidePanelGlass.TintColor == playerGlass.TintColor && sidePanelGlass.FallbackColor == sidePanelGlass.TintColor &&
                     (glassAlbum.Artwork == null || albumTintInput != null), "El cristal de la cola perdió el tinte del álbum.");
 
@@ -378,7 +554,8 @@ public sealed partial class MainWindow
                 await CaptureComposedWindow("10-queue-glass");
                 SetTransparency("off", false);
                 await CaptureComposedWindow("10-queue-solid");
-                steps["transparency-forced"] = new { on = Ui.IsLiquid ? nameof(GlassBrush) : nameof(SolidColorBrush), off = nameof(SolidColorBrush) };
+                string opaqueBrush = Ui.IsClay ? nameof(LinearGradientBrush) : nameof(SolidColorBrush);
+                steps["transparency-forced"] = new { on = Ui.IsLiquid ? nameof(GlassBrush) : opaqueBrush, off = opaqueBrush };
 
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940));
                 SetTransparency("on", true);
@@ -399,6 +576,25 @@ public sealed partial class MainWindow
             model.ShowLocal("settings");
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: true);
             VerifyMinimalAppearance(checkSettings: true);
+            if (Ui.IsClay)
+            {
+                var themeCard = Elements(catalog).OfType<ClayVisuals.ClayChoice>()
+                    .Single(card => Equals(card.Tag, "lilac-clay"));
+                await CheckClayKeyboardFocus(themeCard, "13-clay-theme-card-focus");
+                var heading = Elements(catalog).OfType<TextBlock>().First(block => block.Text == I18n.T("settings.personalization.title"));
+                heading.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = .04 });
+                await Capture("13-clay-personalization");
+                if (ThemeStartup.FontChoice == BrandingCatalog.DefaultFont && ThemeStartup.CustomFont == null)
+                    steps["rubik"] = await VerifyBundledRubikAsync(heading);
+                var logoCard = Elements(catalog).OfType<ClayVisuals.ClayChoice>().Single(card => card.Selected &&
+                    AutomationProperties.GetAutomationId(card) == "clay-logo-" + model.Settings.Logo);
+                Require(logoCard.Background is LinearGradientBrush logoWell &&
+                    logoWell.GradientStops[1].Color == ArtistThemes.Color(ClayVisuals.Tokens.Well) &&
+                    Elements(logoCard).OfType<Border>().Any(border => Equals(border.Tag, ClayVisuals.KeepGeometryTag) &&
+                        border.Width == 22 && border.Background == null && border.Visibility == Visibility.Visible),
+                    "El logotipo seleccionado debe mostrar el hueco y una marca sin relleno.");
+                await CheckClayKeyboardFocus(logoCard, "13-clay-logo-card-focus");
+            }
             var logoHeading = Elements(catalog).OfType<TextBlock>()
                 .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"));
             if (logoHeading != null)
@@ -459,6 +655,79 @@ public sealed partial class MainWindow
             await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
         }
         catch (Exception error) { await File.WriteAllTextAsync(Path.Combine(directory, "visual-check.json"), JsonSerializer.Serialize(new { passed = false, error = error.ToString(), steps }, Contracts.Json)); }
+        finally
+        {
+            if (parkedPointer && GetCursorPos(out var current) && current.X == 0 && current.Y == 0)
+                SetCursorPos(originalPointer.X, originalPointer.Y);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out ScreenPoint point);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    internal static void VerifyDisabledClayPebble(Button button, bool tinted)
+    {
+        const string Background = "ButtonBackgroundDisabled", Foreground = "ButtonForegroundDisabled", Border = "ButtonBorderBrushDisabled";
+        var host = ArtistThemes.Color(ClayVisuals.ChromeFill(tinted));
+        var accent = ArtistThemes.Color(ClayVisuals.EffectiveTokens(tinted).Pebble.Fill);
+        byte Mix(byte under, byte over) => (byte)Math.Round(under + (over - under) * .45);
+        var expected = Color.FromArgb(255, Mix(host.R, accent.R), Mix(host.G, accent.G), Mix(host.B, accent.B));
+        var ink = ArtistThemes.Color(ClayVisuals.EffectivePalette(tinted).OnAccent);
+        var presenter = Ui.Find<ContentPresenter>(button);
+        if (button.IsEnabled || ClayVisuals.HasDropShadow(button) ||
+            button.Resources[Background] is not SolidColorBrush fill || fill.Color != expected ||
+            button.Resources[Foreground] is not SolidColorBrush text || text.Color != ink ||
+            button.Resources[Border] is not SolidColorBrush border || border.Color.A != 0 ||
+            presenter?.Background is not SolidColorBrush displayed || displayed.Color != expected)
+            throw new InvalidOperationException($"El guijarro deshabilitado debe mostrar acento al 45 %, tinta OnAccent y ningún relieve. " +
+                $"Fondo visible: {(presenter?.Background as SolidColorBrush)?.Color}, esperado: {expected}, " +
+                $"recurso: {(button.Resources[Background] as SolidColorBrush)?.Color}, habilitado: {button.IsEnabled}.");
+    }
+
+    private async Task<object> VerifyBundledRubikAsync(TextBlock heading)
+    {
+        var original = heading.FontFamily;
+        if (!original.Source.EndsWith("/Rubik-wght.ttf#Rubik", StringComparison.Ordinal))
+            throw new InvalidOperationException("El título no solicita la familia Rubik incluida en Openfy.");
+
+        // A fixed on-screen probe avoids clipping the title when its settings section is scrolled.
+        var probe = new TextBlock
+        {
+            Text = heading.Text, FontSize = heading.FontSize, FontWeight = heading.FontWeight,
+            FontFamily = original, Foreground = Ui.Brush(Ui.P.Text), TextWrapping = TextWrapping.NoWrap
+        };
+        var host = new Grid { Width = 360, Height = 48, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Children = { probe } };
+        Canvas.SetZIndex(host, 100);
+        async Task<byte[]> RenderGlyphs()
+        {
+            root.UpdateLayout();
+            await Task.Delay(100);
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(host);
+            return (await bitmap.GetPixelsAsync()).ToArray();
+        }
+
+        root.Children.Add(host);
+        try
+        {
+            var rendered = await RenderGlyphs();
+            // Keep the same text element and force the font loader down its missing-file path.
+            probe.FontFamily = new("ms-appx:///Assets/Fonts/MissingRubik.ttf#Rubik");
+            var fallback = await RenderGlyphs();
+            int inkPixels = Enumerable.Range(0, rendered.Length / 4).Count(i => rendered[4 * i + 3] != 0);
+            int fallbackInkPixels = Enumerable.Range(0, fallback.Length / 4).Count(i => fallback[4 * i + 3] != 0);
+            if (inkPixels < 20 || fallbackInkPixels < 20 || rendered.AsSpan().SequenceEqual(fallback))
+                throw new InvalidOperationException("El renderizado del título no distingue Rubik de la fuente de respaldo.");
+            return new { source = original.Source, inkPixels, fallbackInkPixels, differsFromFallback = true };
+        }
+        finally { root.Children.Remove(host); }
     }
 
     [ComImport, Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -515,7 +784,7 @@ public sealed partial class MainWindow
                 .FirstOrDefault(toggle => AutomationProperties.GetName(toggle) == "Solo descargadas");
             Require(downloaded != null, "Falta el filtro Solo descargadas en Favoritas.");
             Require(downloaded!.Resources.TryGetValue("ToggleButtonBackgroundChecked", out var checkedBg)
-                && checkedBg is SolidColorBrush checkedBrush && checkedBrush.Color != Ui.Brush(Ui.P.Accent).Color,
+                && (Ui.IsClay ? checkedBg is LinearGradientBrush : checkedBg is SolidColorBrush checkedBrush && checkedBrush.Color != Ui.Brush(Ui.P.Accent).Color),
                 "Solo descargadas usa un fondo sólido de acento que tapa su texto.");
 
             model.Settings.Transparency = "on";
@@ -532,15 +801,15 @@ public sealed partial class MainWindow
             }
             else
             {
-                Require(sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
-                Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
-                Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
+                Require(Ui.IsClay ? IsOpaqueClayBrush(sidePanel.Background) : sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
+                Require(Ui.IsClay ? IsOpaqueClayBrush(playerPill.Background) : playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
+                Require(Ui.IsClay ? IsOpaqueClayBrush(sidebarShell?.Background) : sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
                 VerifyClayAppearance(tinted: AlbumSurfacePage || ArtistSurfacePage, checkSidePanel: true, checkSettings: false);
                 VerifyMinimalAppearance(checkSettings: false);
                 model.Settings.Transparency = "off";
                 UpdatePlaybackTransparency();
                 root.UpdateLayout();
-                Require(sidePanel.Background is SolidColorBrush, "La cola no mantuvo SolidColorBrush al desactivar la transparencia.");
+                Require(Ui.IsClay ? IsOpaqueClayBrush(sidePanel.Background) : sidePanel.Background is SolidColorBrush, "La cola no mantuvo SolidColorBrush al desactivar la transparencia.");
             }
         }
         finally
@@ -565,9 +834,9 @@ public sealed partial class MainWindow
             queueVisible = true; lyricsVisible = false;
             BuildSide(); UpdatePlaybackTransparency();
             root.UpdateLayout();
-            Require(sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
-            Require(playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
-            Require(sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
+            Require(Ui.IsClay ? IsOpaqueClayBrush(sidePanel.Background) : sidePanel.Background is SolidColorBrush, "La cola en tema opaco debe usar SolidColorBrush incluso con la transparencia activada.");
+            Require(Ui.IsClay ? IsOpaqueClayBrush(playerPill.Background) : playerPill.Background is SolidColorBrush, "La cápsula del reproductor en tema opaco debe usar SolidColorBrush.");
+            Require(Ui.IsClay ? IsOpaqueClayBrush(sidebarShell?.Background) : sidebarShell?.Background is SolidColorBrush, "La barra lateral en tema opaco debe usar SolidColorBrush.");
             VerifyClayAppearance(tinted: AlbumSurfacePage || ArtistSurfacePage, checkSidePanel: true, checkSettings: false);
             VerifyMinimalAppearance(checkSettings: false);
         }
@@ -635,6 +904,9 @@ public sealed partial class MainWindow
                 && card.BorderThickness.Top == 1, "El borde de una tarjeta de tema no alcanza 3:1.");
     }
 
+    private static bool IsOpaqueClayBrush(Brush? brush) => brush is SolidColorBrush { Color.A: 255 } ||
+        brush is LinearGradientBrush gradient && gradient.GradientStops.All(stop => stop.Color.A == 255);
+
     private void VerifyClayAppearance(bool tinted, bool checkSidePanel, bool checkSettings)
     {
         if (!Ui.IsClay) return;
@@ -675,13 +947,15 @@ public sealed partial class MainWindow
         Require(sidePanelButtonBorder.Color == expectedBorder, $"sidePanelButtonBorder ({sidePanelButtonBorder.Color}) debe usar GlassBorder ({expectedBorder}).");
         if (tinted && ThemeStartup.Light)
             Require(panelMuted.Color == ArtistThemes.Color(sidePalette.PanelMuted), "panelMuted teñido en claro debe usar la familia clay oscura.");
-        Require(playerPill.Background is SolidColorBrush && sidePanel.Background is SolidColorBrush && sidebarShell?.Background is SolidColorBrush,
-            "Las superficies principales de Lila Clay deben usar SolidColorBrush opaco.");
+        Require(IsOpaqueClayBrush(playerPill.Background) && IsOpaqueClayBrush(sidePanel.Background) && IsOpaqueClayBrush(sidebarShell?.Background),
+            "Las superficies principales de Lila Clay deben ser opacas.");
 
-        if (search.BorderBrush is SolidColorBrush searchBorder && !TopBarGlass)
-            Require(searchBorder.Color == expectedBorder, $"El buscador debe usar borde >= 3:1 ({expectedBorder}).");
-        if (WalkElements(playerPill).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().FirstOrDefault(r => r.Name == "HorizontalTrackRect") is { Fill: SolidColorBrush trackFill })
-            Require(trackFill.Color == expectedBorder, $"La pista sin llenar del reproductor debe usar borde >= 3:1 ({expectedBorder}).");
+        var boundary = ArtistThemes.Color(ClayVisuals.EffectiveTokens(tinted).Boundary);
+        Require(search.BorderBrush is SolidColorBrush searchBorder && searchBorder.Color == boundary &&
+            search.BorderThickness.Left == ClayVisuals.Rim, "Falta el canto del hueco del buscador.");
+        if (WalkElements(playerPill).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().FirstOrDefault(r => r.Name == "HorizontalTrackRect") is { } track)
+            Require(track.Stroke is SolidColorBrush trackStroke && trackStroke.Color == boundary,
+                "Falta el canto de la pista del reproductor.");
         var onAccentColor = ArtistThemes.Color(Ui.P.OnAccent);
         Require(root.Resources.TryGetValue("CheckBoxCheckGlyphForegroundChecked", out var cbGlyphObj) && cbGlyphObj is SolidColorBrush cbGlyph && cbGlyph.Color == onAccentColor,
             "CheckBoxCheckGlyphForegroundChecked debe usar OnAccent en Lila Clay.");
@@ -694,12 +968,14 @@ public sealed partial class MainWindow
             Require(themeCards.Length == Themes.Ids.Count, "Faltan tarjetas de tema en Personalización.");
             foreach (var card in themeCards)
             {
-                Require(ClayVisuals.HasDropShadow(card) && ClayVisuals.IsShadowBehindTarget(card),
-                    $"La tarjeta de tema {card.Tag} requiere DropShadow detrás del botón.");
-                Require(card.CornerRadius.TopLeft >= 20 && card.CornerRadius.TopLeft <= 24,
-                    $"La tarjeta de tema {card.Tag} requiere radio clay 20-24px.");
-                Require(card.BorderBrush is SolidColorBrush cb && (cb.Color == expectedBorder || cb.Color == Ui.Brush(Ui.P.Accent).Color),
-                    $"La tarjeta de tema {card.Tag} requiere borde >= 3:1.");
+                bool selected = card is ClayVisuals.ClayChoice { Selected: true };
+                Require(ClayVisuals.HasDropShadow(card) != selected && ClayVisuals.IsShadowBehindTarget(card),
+                    $"La tarjeta de tema {card.Tag} no tiene el relieve esperado.");
+                Require(card.CornerRadius.TopLeft == ClayVisuals.ContainerRadius, $"La tarjeta de tema {card.Tag} no usa el radio de tarjeta.");
+                Require(!selected || card.BorderBrush is SolidColorBrush cb && cb.Color == boundary,
+                    $"A la tarjeta seleccionada {card.Tag} le falta el canto del hueco.");
+                Require(card.FocusVisualPrimaryThickness.Left == 2 && card.FocusVisualMargin.Left == -5,
+                    $"El anillo de foco de {card.Tag} tiene un grosor o separación incorrectos.");
             }
             var comingSoon = WalkElements(catalog).OfType<Border>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "clay-coming-soon");
             // The placeholder only fills a free slot of the four-card row; with four themes it is gone.

@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private readonly Grid searchSurface = new() { Visibility = Visibility.Collapsed, Padding = new(36, 0, 36, 0), RowSpacing = 12 };
     private readonly Dictionary<string, Button> searchTabs = [];
     private readonly Dictionary<string, double> searchOffsets = new() { ["all"] = 0, ["song"] = 0, ["artist"] = 0, ["album"] = 0 };
-    private readonly StackPanel searchOverview = new() { Spacing = 24, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : PlayerInset) };
+    private readonly StackPanel searchOverview = new() { Spacing = 24, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : Ui.IsClay ? 12 : PlayerInset) };
     private readonly StackPanel searchCategoryStatus = new() { Spacing = 10, Margin = new(0, 16, 0, 12) };
     private ScrollViewer searchOverviewScroll = null!;
     private ListView searchSongRows = null!;
@@ -46,7 +46,9 @@ public sealed partial class MainWindow
         FrameworkElement tabsHost = Ui.IsMinimal ? tabs : MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: Ui.IsClay ? 22f : 20f);
         searchSurface.Children.Add(tabsHost);
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        if (!Ui.IsMinimal) KeepAbovePlayer(searchOverview, searchOverviewScroll);
+        if (Ui.IsMinimal) searchOverviewScroll.Margin = new(0);
+        else if (Ui.IsClay) searchOverviewScroll.Margin = new(0, 0, 0, PlayerInset);
+        else KeepAbovePlayer(searchOverview, searchOverviewScroll);
         searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0) };
         searchSongRows.ItemTemplate = SearchHostTemplate();
         global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> prepareSearchSong = PrepareSearchSong;

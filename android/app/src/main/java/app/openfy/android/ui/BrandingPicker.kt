@@ -330,7 +330,7 @@ private fun LogoOptionCard(
     val shape = when {
         minimal -> MinimalPanelShape
         material -> MaterialTheme.shapes.large
-        clay -> RoundedCornerShape(ClaySurfaceRadius)
+        clay -> clayCardShape(OpenfyTheme.clay)
         else -> RoundedCornerShape(Radii.feature)
     }
     val borderColor = when {
@@ -345,8 +345,6 @@ private fun LogoOptionCard(
         minimal -> colors.surface
         material && selected -> MaterialTheme.colorScheme.surfaceContainerHigh
         material -> MaterialTheme.colorScheme.surfaceContainerLow
-        clay && selected -> colors.raised
-        clay -> colors.surface
         lilac && selected -> colors.glass
         lilac -> colors.glass.copy(alpha = 0.72f)
         selected -> colors.raised
@@ -366,21 +364,13 @@ private fun LogoOptionCard(
             .background(cardFill, shape)
             .minimalFocusRing(shape, inward = true)
             .border(if (selected) 1.5.dp else 1.dp, borderColor, shape)
-        clay -> {
-            val clayTokens = OpenfyTheme.clay
-            modifier
-                .openfyFocusRing(shape)
-                .clay(
-                    shape = shape,
-                    colors = colors,
-                    clay = clayTokens,
-                    backgroundColor = cardFill,
-                    borderColor = borderColor,
-                    borderWidth = if (selected) 2.dp else 1.5.dp,
-                    elevation = 5.dp
-                )
-                .clayPressFeedback(clayTokens, shape)
-        }
+        clay -> modifier.claySelectableCard(
+            selected = selected,
+            shape = shape,
+            colors = colors,
+            clay = OpenfyTheme.clay,
+            moldedVariant = ClayMoldedVariant.Control
+        )
         else -> modifier
             .clip(shape)
             .then(
@@ -450,6 +440,7 @@ private fun LogoOptionCard(
                 Text(
                     title,
                     modifier = Modifier.padding(end = 18.dp),
+                    color = if (clay && selected) colors.accent else colors.text,
                     style = typography.titleSmall.copy(
                         fontWeight = if (minimal && !selected) FontWeight.Normal else FontWeight.SemiBold,
                         hyphens = Hyphens.Auto,
@@ -468,18 +459,36 @@ private fun LogoOptionCard(
             }
         }
         if (selected) {
-            val badgeShape = if (minimal) MinimalControlShape else CircleShape
-            val badgeBg = if (minimal) colors.text else colors.accent
-            val badgeInk = if (minimal) colors.surface else colors.onAccent
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(18.dp)
-                    .background(badgeBg, badgeShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = badgeInk, modifier = Modifier.size(12.dp))
+            if (minimal) {
+                val badgeShape = MinimalControlShape
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(18.dp)
+                        .background(colors.text, badgeShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = colors.surface, modifier = Modifier.size(12.dp))
+                }
+            } else if (clay) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(18.dp)
+                        .background(colors.accent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(12.dp))
+                }
             }
         }
     }
@@ -574,7 +583,7 @@ internal fun BrandFontPicker(
             val sampleShape = when {
                 minimal -> MinimalPanelShape
                 material -> MaterialTheme.shapes.medium
-                clay -> RoundedCornerShape(ClaySurfaceRadius)
+                clay -> clayInputShape(OpenfyTheme.clay)
                 else -> RoundedCornerShape(Radii.card)
             }
             val sampleMod = when {
@@ -585,7 +594,13 @@ internal fun BrandFontPicker(
                     .border(1.dp, colors.line, sampleShape)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                 clay -> Modifier.fillMaxWidth()
-                    .clay(sampleShape, colors, OpenfyTheme.clay, backgroundColor = colors.raised, borderColor = clayBorderColor(colors), elevation = 4.dp)
+                    .clay(
+                        tier = ClayTier.Well,
+                        shape = sampleShape,
+                        colors = colors,
+                        clay = OpenfyTheme.clay,
+                        slimWell = true
+                    )
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                 else -> Modifier
                     .fillMaxWidth()
@@ -706,7 +721,7 @@ private fun FontChoiceRow(
     val shape = when {
         minimal -> MinimalControlShape
         material -> MaterialTheme.shapes.medium
-        clay -> RoundedCornerShape(ClaySurfaceRadius)
+        clay -> clayCardShape(OpenfyTheme.clay)
         else -> RoundedCornerShape(Radii.card)
     }
     val borderColor = when {
@@ -731,15 +746,17 @@ private fun FontChoiceRow(
             .background(fill, shape)
             .minimalFocusRing(shape, inward = true)
             .border(if (selected) 1.5.dp else 1.dp, borderColor, shape)
-        clay -> {
-            val clayTokens = OpenfyTheme.clay
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .openfyFocusRing(shape)
-                .clay(shape, colors, clayTokens, backgroundColor = fill, borderColor = borderColor, borderWidth = if (selected) 2.dp else 1.5.dp, elevation = 4.dp)
-                .clayPressFeedback(clayTokens, shape, enabled = enabled)
-        }
+        clay -> Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .claySelectableCard(
+                selected = selected,
+                shape = shape,
+                colors = colors,
+                clay = OpenfyTheme.clay,
+                enabled = enabled,
+                moldedVariant = ClayMoldedVariant.Control
+            )
         else -> Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -771,9 +788,10 @@ private fun FontChoiceRow(
         Column(Modifier.weight(1f)) {
             Text(
                 label,
+                color = if (clay && selected) colors.accent else colors.text,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = fontFamily,
-                    fontWeight = if (minimal) (if (selected) FontWeight.SemiBold else FontWeight.Normal) else FontWeight.Medium
+                    fontWeight = if (minimal) (if (selected) FontWeight.SemiBold else FontWeight.Normal) else if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -813,7 +831,7 @@ private fun FontPresetCard(
     val shape = when {
         minimal -> MinimalControlShape
         material -> MaterialTheme.shapes.medium
-        clay -> RoundedCornerShape(ClaySurfaceRadius)
+        clay -> clayCardShape(OpenfyTheme.clay)
         else -> RoundedCornerShape(Radii.card)
     }
     val borderColor = when {
@@ -828,8 +846,6 @@ private fun FontPresetCard(
         minimal -> colors.surface
         material && selected -> MaterialTheme.colorScheme.surfaceContainerHigh
         material -> MaterialTheme.colorScheme.surfaceContainerLow
-        clay && selected -> colors.raised
-        clay -> colors.surface
         lilac && selected -> colors.glass
         lilac -> colors.glass.copy(alpha = 0.7f)
         selected -> colors.raised
@@ -844,22 +860,16 @@ private fun FontPresetCard(
             .background(fill, shape)
             .minimalFocusRing(shape, inward = true)
             .border(if (selected) 1.5.dp else 1.dp, borderColor, shape)
-        clay -> {
-            val clayTokens = OpenfyTheme.clay
-            modifier
-                .heightIn(min = 48.dp)
-                .openfyFocusRing(shape)
-                .clay(
-                    shape = shape,
-                    colors = colors,
-                    clay = clayTokens,
-                    backgroundColor = fill,
-                    borderColor = borderColor,
-                    borderWidth = if (selected) 2.dp else 1.5.dp,
-                    elevation = if (supported) 4.dp else 0.dp
-                )
-                .clayPressFeedback(clayTokens, shape, enabled = supported)
-        }
+        clay -> modifier
+            .heightIn(min = 48.dp)
+            .claySelectableCard(
+                selected = selected,
+                shape = shape,
+                colors = colors,
+                clay = OpenfyTheme.clay,
+                enabled = supported,
+                moldedVariant = ClayMoldedVariant.Control
+            )
         else -> modifier
             .heightIn(min = 48.dp)
             .clip(shape)
@@ -908,7 +918,11 @@ private fun FontPresetCard(
             Text(
                 label,
                 style = if (minimal) labelStyle.minimalWrapping(strings.locale) else labelStyle,
-                color = if (supported) colors.text else if (clay || minimal) colors.textMuted else colors.textMuted.copy(alpha = 0.6f),
+                color = when {
+                    !supported -> if (clay || minimal) colors.textMuted else colors.textMuted.copy(alpha = 0.6f)
+                    clay && selected -> colors.accent
+                    else -> colors.text
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

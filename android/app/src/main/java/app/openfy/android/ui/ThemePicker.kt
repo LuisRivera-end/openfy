@@ -93,11 +93,13 @@ internal fun ThemePicker(
             color = colors.textMuted,
             style = typography.bodyMedium
         )
+        val claySingleColumn = clay && LocalDensity.current.fontScale >= 1.5f
+        val themeRows = if (claySingleColumn) themeOptions.chunked(1) else themeOptions.chunked(columns)
         Column(
             Modifier.fillMaxWidth().selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            for (rowOptions in themeOptions.chunked(columns)) {
+            for (rowOptions in themeRows) {
                 Row(
                     Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -133,151 +135,266 @@ internal fun ThemePicker(
         }
         Spacer(Modifier.height(4.dp))
         Text(strings.t("settings.personalization.modeTitle"), Modifier.semantics { heading() }, color = colors.text, style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-        val scheme = MaterialTheme.colorScheme
-        val segmentBorder = when {
-            isLilacGlass(colors) || colors == ClassicLight -> colors.textMuted.copy(alpha = 0.45f)
-            clay -> clayControlBorderColor(!light)
-            minimal -> minimalControlBorderColor(colors)
-            else -> colors.line
-        }
-        val segmentColors = if (material) SegmentedButtonDefaults.colors(
-            activeContainerColor = scheme.secondaryContainer,
-            activeContentColor = scheme.onSecondaryContainer,
-            activeBorderColor = scheme.outline,
-            inactiveContainerColor = scheme.surface,
-            inactiveContentColor = scheme.onSurface,
-            inactiveBorderColor = scheme.outline
-        ) else SegmentedButtonDefaults.colors(
-            activeContainerColor = colors.accent,
-            activeContentColor = colors.onAccent,
-            activeBorderColor = colors.accent,
-            inactiveContainerColor = colors.surface,
-            inactiveContentColor = colors.text,
-            inactiveBorderColor = segmentBorder,
-            disabledActiveContainerColor = colors.raised,
-            disabledActiveContentColor = colors.textMuted,
-            disabledActiveBorderColor = segmentBorder,
-            disabledInactiveContainerColor = colors.surface.copy(alpha = 0.6f),
-            disabledInactiveContentColor = colors.textMuted.copy(alpha = 0.65f),
-            disabledInactiveBorderColor = segmentBorder
-        )
-        val largeLabels = ((material || clay) && fontScale >= 1.5f) || (minimal && singleColumn)
-        val rowModifier = if (material) Modifier.height(IntrinsicSize.Min) else Modifier
-        if (minimal && singleColumn) {
-            Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                modeOptions.forEach { (id, label) ->
-                    val isSelected = activeMode == id
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(MinimalControlShape)
-                            .background(colors.surface, MinimalControlShape)
-                            .minimalFocusRing(MinimalControlShape, inward = true)
-                            .border(
-                                if (isSelected) 1.5.dp else 1.dp,
-                                minimalControlBorder(colors, selected = isSelected),
-                                MinimalControlShape
+        if (clay) {
+            val clayTokens = OpenfyTheme.clay
+            val stackModes = LocalDensity.current.fontScale >= 1.4f
+            val wellShape = if (stackModes) clayCardShape(clayTokens) else clayControlShape(clayTokens)
+            val segShape = clayControlShape(clayTokens)
+            val modeContainer = Modifier
+                .fillMaxWidth()
+                .clay(
+                    tier = ClayTier.Well,
+                    shape = wellShape,
+                    colors = colors,
+                    clay = clayTokens,
+                    slimWell = true,
+                    clipContent = false
+                )
+                .selectableGroup()
+                .padding(5.dp)
+            if (stackModes) {
+                Column(modeContainer, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    modeOptions.forEach { (id, label) ->
+                        val isSelected = activeMode == id
+                        val segMod = if (isSelected) {
+                            Modifier.clay(
+                                tier = ClayTier.Molded,
+                                shape = segShape,
+                                colors = colors,
+                                clay = clayTokens,
+                                moldedVariant = ClayMoldedVariant.Control,
+                                focusable = true,
+                                focusOffset = 3.dp
                             )
-                            .selectable(
-                                selected = isSelected,
-                                enabled = modeEnabled,
-                                interactionSource = null,
-                                indication = minimalPressIndication(MinimalControlShape),
-                                role = Role.RadioButton,
-                                onClick = { onSelectMode(id) }
-                            )
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (isSelected) {
-                            Box(Modifier.size(6.dp).background(colors.text))
+                        } else {
+                            Modifier
+                                .clayFocusRing(segShape, focusColor = colors.focus, offset = 3.dp)
+                                .clip(segShape)
                         }
-                        Text(
-                            label,
-                            color = colors.text,
-                            style = typography.bodyMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                            ).minimalWrapping(strings.locale)
-                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clayPressFeedback(clayTokens, segShape, enabled = modeEnabled, scaleTarget = 0.97f)
+                                .then(segMod)
+                                .selectable(selected = isSelected, enabled = modeEnabled, role = Role.RadioButton, onClick = { onSelectMode(id) })
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isSelected) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                            }
+                            Text(
+                                label,
+                                color = if (isSelected) colors.accent else colors.textMuted,
+                                style = typography.labelLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(modeContainer, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    modeOptions.forEach { (id, label) ->
+                        val isSelected = activeMode == id
+                        val segMod = if (isSelected) {
+                            Modifier.clay(
+                                tier = ClayTier.Molded,
+                                shape = segShape,
+                                colors = colors,
+                                clay = clayTokens,
+                                moldedVariant = ClayMoldedVariant.Control,
+                                focusable = true,
+                                focusOffset = 3.dp
+                            )
+                        } else {
+                            Modifier
+                                .clayFocusRing(segShape, focusColor = colors.focus, offset = 3.dp)
+                                .clip(segShape)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clayPressFeedback(clayTokens, segShape, enabled = modeEnabled, scaleTarget = 0.97f)
+                                .then(segMod)
+                                .selectable(selected = isSelected, enabled = modeEnabled, role = Role.RadioButton, onClick = { onSelectMode(id) })
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isSelected) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(15.dp))
+                                }
+                                Text(
+                                    label,
+                                    color = if (isSelected) colors.accent else colors.textMuted,
+                                    style = typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
-        } else if (minimal) {
-            // Flat 4 dp outlined segmented control: selected segment uses ink outline + weight 600 with no fill.
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(MinimalControlShape)
-                    .background(colors.surface, MinimalControlShape)
-                    .border(1.dp, minimalControlBorderColor(colors), MinimalControlShape)
-                    .padding(3.dp)
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                modeOptions.forEach { (id, label) ->
-                    val isSelected = activeMode == id
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(MinimalControlShape)
-                            .minimalFocusRing(MinimalControlShape, inward = true)
-                            .then(
-                                if (isSelected) Modifier.border(1.5.dp, colors.text, MinimalControlShape) else Modifier
+        } else {
+            val scheme = MaterialTheme.colorScheme
+            val segmentBorder = when {
+                isLilacGlass(colors) || colors == ClassicLight -> colors.textMuted.copy(alpha = 0.45f)
+                minimal -> minimalControlBorderColor(colors)
+                else -> colors.line
+            }
+            val segmentColors = if (material) SegmentedButtonDefaults.colors(
+                activeContainerColor = scheme.secondaryContainer,
+                activeContentColor = scheme.onSecondaryContainer,
+                activeBorderColor = scheme.outline,
+                inactiveContainerColor = scheme.surface,
+                inactiveContentColor = scheme.onSurface,
+                inactiveBorderColor = scheme.outline
+            ) else SegmentedButtonDefaults.colors(
+                activeContainerColor = colors.accent,
+                activeContentColor = colors.onAccent,
+                activeBorderColor = colors.accent,
+                inactiveContainerColor = colors.surface,
+                inactiveContentColor = colors.text,
+                inactiveBorderColor = segmentBorder,
+                disabledActiveContainerColor = colors.raised,
+                disabledActiveContentColor = colors.textMuted,
+                disabledActiveBorderColor = segmentBorder,
+                disabledInactiveContainerColor = colors.surface.copy(alpha = 0.6f),
+                disabledInactiveContentColor = colors.textMuted.copy(alpha = 0.65f),
+                disabledInactiveBorderColor = segmentBorder
+            )
+            val largeLabels = (material && LocalDensity.current.fontScale >= 1.5f)
+            val rowModifier = if (material) Modifier.height(IntrinsicSize.Min) else Modifier
+            // At large font sizes three segments cannot hold "Sistema" in 360 dp, so Material stacks them as radio rows.
+            if (minimal && singleColumn) {
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modeOptions.forEach { (id, label) ->
+                        val isSelected = activeMode == id
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(MinimalControlShape)
+                                .background(colors.surface, MinimalControlShape)
+                                .minimalFocusRing(MinimalControlShape, inward = true)
+                                .border(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    minimalControlBorder(colors, selected = isSelected),
+                                    MinimalControlShape
+                                )
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = modeEnabled,
+                                    interactionSource = null,
+                                    indication = minimalPressIndication(MinimalControlShape),
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectMode(id) }
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (isSelected) {
+                                Box(Modifier.size(6.dp).background(colors.text))
+                            }
+                            Text(
+                                label,
+                                color = colors.text,
+                                style = typography.bodyMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                ).minimalWrapping(strings.locale)
                             )
-                            .selectable(
-                                selected = isSelected,
-                                enabled = modeEnabled,
-                                interactionSource = null,
-                                indication = minimalPressIndication(MinimalControlShape),
-                                role = Role.RadioButton,
-                                onClick = { onSelectMode(id) }
-                            )
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            label,
-                            color = if (isSelected) colors.text else colors.textMuted,
-                            style = typography.bodyMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        }
                     }
                 }
-            }
-        } else if (largeLabels) Column(Modifier.fillMaxWidth().selectableGroup()) {
-            modeOptions.forEach { (id, label) ->
+            } else if (minimal) {
+                // Flat 4 dp outlined segmented control: selected segment uses ink outline + weight 600 with no fill.
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
-                        .openfyFocusRing(MaterialTheme.shapes.medium, offset = (-2).dp)
-                        .selectable(selected = activeMode == id, enabled = modeEnabled, role = Role.RadioButton, onClick = { onSelectMode(id) })
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MinimalControlShape)
+                        .background(colors.surface, MinimalControlShape)
+                        .border(1.dp, minimalControlBorderColor(colors), MinimalControlShape)
+                        .padding(3.dp)
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = activeMode == id, onClick = null, enabled = modeEnabled)
-                    Text(label, color = colors.text, style = typography.bodyLarge)
+                    modeOptions.forEach { (id, label) ->
+                        val isSelected = activeMode == id
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(MinimalControlShape)
+                                .minimalFocusRing(MinimalControlShape, inward = true)
+                                .then(
+                                    if (isSelected) Modifier.border(1.5.dp, colors.text, MinimalControlShape) else Modifier
+                                )
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = modeEnabled,
+                                    interactionSource = null,
+                                    indication = minimalPressIndication(MinimalControlShape),
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectMode(id) }
+                                )
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                label,
+                                color = if (isSelected) colors.text else colors.textMuted,
+                                style = typography.bodyMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-            }
-        } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().then(rowModifier)) {
-            modeOptions.forEachIndexed { index, (id, label) ->
-                SegmentedButton(
-                    selected = activeMode == id,
-                    onClick = { onSelectMode(id) },
-                    shape = SegmentedButtonDefaults.itemShape(index, modeOptions.size),
-                    enabled = modeEnabled,
-                    colors = segmentColors,
-                    icon = { if (material && activeMode == id) SegmentedButtonDefaults.Icon(active = true) },
-                    modifier = Modifier.heightIn(min = 48.dp).then(if (material) Modifier.fillMaxHeight() else Modifier)
-                ) {
-                    if (material) Text(label, textAlign = TextAlign.Center)
-                    else Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else if (largeLabels) Column(Modifier.fillMaxWidth().selectableGroup()) {
+                modeOptions.forEach { (id, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+                            .openfyFocusRing(MaterialTheme.shapes.medium, offset = (-2).dp)
+                            .selectable(selected = activeMode == id, enabled = modeEnabled, role = Role.RadioButton, onClick = { onSelectMode(id) })
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RadioButton(selected = activeMode == id, onClick = null, enabled = modeEnabled)
+                        Text(label, color = colors.text, style = typography.bodyLarge)
+                    }
+                }
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().then(rowModifier)) {
+                modeOptions.forEachIndexed { index, (id, label) ->
+                    SegmentedButton(
+                        selected = activeMode == id,
+                        onClick = { onSelectMode(id) },
+                        shape = SegmentedButtonDefaults.itemShape(index, modeOptions.size),
+                        enabled = modeEnabled,
+                        colors = segmentColors,
+                        icon = { if (material && activeMode == id) SegmentedButtonDefaults.Icon(active = true) },
+                        modifier = Modifier.heightIn(min = 48.dp).then(if (material) Modifier.fillMaxHeight() else Modifier)
+                    ) {
+                        if (material) Text(label, textAlign = TextAlign.Center)
+                        else Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -310,7 +427,7 @@ private fun ThemeOptionCard(
     fun TextStyle.wrapping() = if (wrapText) copy(hyphens = Hyphens.Auto, localeList = LocaleList(Locale(localeTag))) else this
     val shape = when {
         material -> MaterialTheme.shapes.large
-        clay -> RoundedCornerShape(clayTokens.radius)
+        clay -> clayCardShape(clayTokens)
         minimal -> RoundedCornerShape(8.dp)
         else -> RoundedCornerShape(Radii.feature)
     }
@@ -333,18 +450,13 @@ private fun ThemeOptionCard(
             .background(colors.surface)
             .minimalFocusRing(shape, inward = true)
             .border(border, shape)
-        clay -> modifier
-            .openfyFocusRing(shape)
-            .clay(
-                shape = shape,
-                colors = colors,
-                clay = clayTokens,
-                backgroundColor = if (selected) colors.raised else colors.surface,
-                borderColor = borderColor,
-                borderWidth = if (selected) 2.dp else 1.5.dp,
-                elevation = if (lightSurface) 6.dp else 8.dp
-            )
-            .clayPressFeedback(clayTokens, shape)
+        clay -> modifier.claySelectableCard(
+            selected = selected,
+            shape = shape,
+            colors = colors,
+            clay = clayTokens,
+            moldedVariant = ClayMoldedVariant.Control
+        )
         else -> {
             val shadowModifier = if (lightSurface && !material) {
                 val tint = if (lilac) glassShadowColor(colors) else colors.scrim.copy(alpha = 0.16f)
@@ -378,15 +490,34 @@ private fun ThemeOptionCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ThemeMiniPreview(preview, option.style, clayPreview, selected)
+        ThemeMiniPreview(preview, option.style, clayPreview, selected, showSelectedBadge = !clay)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                option.name,
-                color = if (material && selected) scheme.onSecondaryContainer else colors.text,
-                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).wrapping(),
-                maxLines = if (wrapText) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    option.name,
+                    modifier = Modifier.weight(1f),
+                    color = when {
+                        clay && selected -> colors.accent
+                        material && selected -> scheme.onSecondaryContainer
+                        else -> colors.text
+                    },
+                    style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).wrapping(),
+                    maxLines = if (wrapText) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (clay && selected) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.padding(start = 4.dp).size(16.dp)
+                    )
+                }
+            }
             Text(
                 option.philosophy,
                 color = if (material && selected) scheme.onSecondaryContainer else colors.textMuted,
@@ -422,10 +553,11 @@ private fun ThemeMiniPreview(
     palette: OpenfyColors,
     style: OpenfyThemeStyle,
     clayTokens: OpenfyClayTokens,
-    selected: Boolean
+    selected: Boolean,
+    showSelectedBadge: Boolean = true
 ) {
     val activeColors = OpenfyTheme.colors
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(if (style == OpenfyThemeStyle.Clay) clayTokens.radiusArt.dp else 10.dp)
     val isGlass = style == OpenfyThemeStyle.Glass
     val isClay = style == OpenfyThemeStyle.Clay
     if (style == OpenfyThemeStyle.Minimal) {
@@ -476,8 +608,8 @@ private fun ThemeMiniPreview(
                         tileShape
                     )
                     isClay -> Modifier
-                        .shadow(3.dp, tileShape, ambientColor = clayTokens.drop, spotColor = clayTokens.drop)
-                        .background(clayTokens.fill, tileShape)
+                        .shadow(3.dp, tileShape, ambientColor = clayTokens.dropContact, spotColor = clayTokens.dropContact)
+                        .background(palette.surface, tileShape)
                         .border(1.dp, clayTokens.highlight, tileShape)
                     else -> Modifier.background(palette.raised, tileShape).border(1.dp, palette.line, tileShape)
                 }
@@ -494,7 +626,7 @@ private fun ThemeMiniPreview(
                 else -> palette.line
             }
             val pillShadow = if (isClay) {
-                Modifier.shadow(3.dp, CircleShape, ambientColor = clayTokens.drop, spotColor = clayTokens.drop)
+                Modifier.shadow(3.dp, CircleShape, ambientColor = clayTokens.dropContact, spotColor = clayTokens.dropContact)
             } else Modifier
             Row(
                 Modifier
@@ -508,13 +640,13 @@ private fun ThemeMiniPreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(palette.textMuted.copy(alpha = 0.32f))) {
+                Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (isClay) clayTokens.well else palette.textMuted.copy(alpha = 0.32f))) {
                     Box(Modifier.fillMaxWidth(0.45f).fillMaxHeight().background(palette.accent, CircleShape))
                 }
                 Box(Modifier.size(10.dp).background(palette.accent, CircleShape))
             }
         }
-        if (selected) {
+        if (selected && showSelectedBadge) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)

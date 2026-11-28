@@ -74,12 +74,14 @@ public static class Appearance
                 text.FontSize = text.FontSize switch { >= 48 => 48, >= 30 => 32, >= 18 => 22, >= 13 => 14, >= 11 => 12, _ => text.FontSize };
         }
         bool clay = Ui.IsClay && !ThemeResources.IsFixedPaletteTree(node);
-        if (!minimal && node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder") && !Equals(border.Tag, ClayVisuals.KeepGeometryTag)) {
-            border.CornerRadius = new(clay ? ClayVisuals.ContainerRadius : 16);
+        if (clay && node is ToggleSwitch claySwitch)
+            ClayVisuals.StyleSwitch(claySwitch);
+        if (!minimal && !clay && node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder") && !Equals(border.Tag, ClayVisuals.KeepGeometryTag)) {
+            border.CornerRadius = new(16);
             border.Background = border.Background is AcrylicBrush && Ui.IsLiquid ? Ui.Glass(Ui.P.GlassSolid, .8) : Ui.Brush(Ui.P.Surface);
         }
-        if (!minimal && node is Button button && button.CornerRadius.TopLeft > 0 && (button.Width != button.Height || double.IsNaN(button.Width)))
-            button.CornerRadius = new(clay ? 24 : 12);
+        if (!minimal && !clay && node is Button button && button.CornerRadius.TopLeft > 0 && (button.Width != button.Height || double.IsNaN(button.Width)))
+            button.CornerRadius = new(12);
         if (node is Grid grid && grid.Padding.Left == 9 && grid.Padding.Top == 9)
             grid.Padding = new(12);
     }

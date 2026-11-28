@@ -103,7 +103,7 @@
   --clay-radius-art: 14px;
   --clay-radius-control: 999px;
   --clay-well: #15101f;
-  --clay-boundary: #8578a1;
+  --clay-boundary: #8e82aa;
   --clay-drop-contact: #0b0714b3;
   --clay-drop-ambient: #0b071473;
   --clay-highlight: #ffffff1a;
@@ -115,6 +115,28 @@
   --clay-radius: 22px;
   --clay-drop: #0b0714b3;
   --clay-fill: #3a2f55;
+  --clay-dark-surface: #2d2442;
+  --clay-dark-surface-alt: #281f3c;
+  --clay-dark-raised: #3a2f55;
+  --clay-dark-raised-alt: #342b4c;
+  --clay-dark-text: #f3eefb;
+  --clay-dark-text-strong: #ffffff;
+  --clay-dark-text-muted: #bdb2d2;
+  --clay-dark-accent: #bba8f0;
+  --clay-dark-accent-hover: #c8b9f5;
+  --clay-dark-accent-pressed: #baaae7;
+  --clay-dark-accent-soft: #9c86dc;
+  --clay-dark-on-accent: #1c1530;
+  --clay-dark-focus: #f3eefb;
+  --clay-dark-overlay: #f3eefb;
+  --clay-dark-well: #15101f;
+  --clay-dark-boundary: #8e82aa;
+  --clay-dark-highlight: #ffffff1a;
+  --clay-dark-shade: #00000059;
+  --clay-dark-pressed: #0000008c;
+  --clay-dark-pebble-fill: #bba8f0;
+  --clay-dark-pebble-gloss: #ffffff40;
+  --clay-dark-pebble-bounce: #b9a6f040;
 }
 :root[data-theme="lilac-clay"][data-mode="light"] {
   color-scheme: light;
@@ -182,6 +204,28 @@
   --clay-radius: 22px;
   --clay-drop: #4b3a7a47;
   --clay-fill: #fbf8fe;
+  --clay-dark-surface: #2d2442;
+  --clay-dark-surface-alt: #281f3c;
+  --clay-dark-raised: #3a2f55;
+  --clay-dark-raised-alt: #342b4c;
+  --clay-dark-text: #f3eefb;
+  --clay-dark-text-strong: #ffffff;
+  --clay-dark-text-muted: #bdb2d2;
+  --clay-dark-accent: #bba8f0;
+  --clay-dark-accent-hover: #c8b9f5;
+  --clay-dark-accent-pressed: #baaae7;
+  --clay-dark-accent-soft: #9c86dc;
+  --clay-dark-on-accent: #1c1530;
+  --clay-dark-focus: #f3eefb;
+  --clay-dark-overlay: #f3eefb;
+  --clay-dark-well: #15101f;
+  --clay-dark-boundary: #8e82aa;
+  --clay-dark-highlight: #ffffff1a;
+  --clay-dark-shade: #00000059;
+  --clay-dark-pressed: #0000008c;
+  --clay-dark-pebble-fill: #bba8f0;
+  --clay-dark-pebble-gloss: #ffffff40;
+  --clay-dark-pebble-bounce: #b9a6f040;
 }
 :root[data-theme="lilac-glass"][data-mode="dark"] {
   color-scheme: dark;
