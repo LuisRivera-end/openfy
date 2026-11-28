@@ -50,7 +50,19 @@ public static partial class Ui
     private static readonly FontFamily SmallFont = new("Segoe UI Variable Small");
     private static readonly FontFamily TextFont = new("Segoe UI Variable Text");
     private static readonly FontFamily DisplayFont = new("Segoe UI Variable Display");
-    public static FontFamily FontForSize(double size) => ThemeStartup.CustomFont ?? (size >= 20 ? DisplayFont : size < 12 ? SmallFont : TextFont);
+    private static readonly FontFamily ClayDisplayFont = new("ms-appx:///Assets/Fonts/Rubik-wght.ttf#Rubik");
+    public static FontFamily FontForSize(double size)
+    {
+        if (ThemeStartup.CustomFont is { } custom) return custom;
+        return size >= 20 ? DisplayFont : size < 12 ? SmallFont : TextFont;
+    }
+    public static TextBlock Heading(string text, double size)
+    {
+        var block = Text(text, size, bold: true);
+        if (IsClay && ThemeStartup.CustomFont == null && ThemeStartup.FontChoice == BrandingCatalog.DefaultFont)
+            block.FontFamily = ClayDisplayFont;
+        return block;
+    }
     // Helpers take an optional palette: the player windows pass a fixed one, because they draw over artwork in every theme.
     public static TextBlock Text(string text, double size = 14, bool bold = false, ThemePalette? palette = null) => new()
     {
@@ -61,35 +73,24 @@ public static partial class Ui
         TextWrapping = TextWrapping.Wrap, Foreground = Brush((palette ?? P).Text)
     };
     public static TextBlock Muted(string text, double size = 13, ThemePalette? palette = null) { var result = Text(text, size, palette: palette); result.Foreground = Brush((palette ?? P).TextMuted); return result; }
-    public static Button Button(string label, Action action, string? name = null, ThemePalette? palette = null)
+    public static Button Button(string label, Action action, string? name = null, ThemePalette? palette = null, bool choice = false)
     {
         var p = palette ?? P;
         bool clay = IsClay && palette == null;
         byte borderAlpha = p.Overlay != "#FFFFFF" ? (byte)0x1A : (byte)0x10;
-        var button = new Button
-        {
-            Content = label,
-            CornerRadius = new CornerRadius(24),
-            MinHeight = 44,
-            FontSize = 13,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = Brush(p.Text),
-            Background = clay ? Brush(p.Raised) : Brush(ThemePalette.WithAlpha(p.Overlay, 0x0B)),
-            BorderBrush = clay ? Brush(p.GlassBorder) : Brush(ThemePalette.WithAlpha(p.Overlay, borderAlpha)),
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(20, 8, 20, 8)
-        };
-        if (clay)
-        {
-            button.Resources["ButtonBackgroundPointerOver"] = Brush(ClayVisuals.Tokens.Fill);
-            button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(p.Raised));
-            button.Resources["ButtonBorderBrushPointerOver"] = Brush(p.GlassBorder);
-            button.Resources["ButtonBorderBrushPressed"] = Brush(p.Focus);
-            button.Resources["ButtonForegroundPointerOver"] = Brush(p.TextStrong);
-            button.Resources["ButtonForegroundPressed"] = Brush(p.TextStrong);
-            ClayVisuals.StyleFocus(button);
-        }
+        Button button = clay && choice ? new ClayVisuals.ClayChoice() : new Button();
+        button.Content = label;
+        button.CornerRadius = new(24);
+        button.MinHeight = 44;
+        button.FontSize = 13;
+        button.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        button.Foreground = Brush(p.Text);
+        button.Background = Brush(ThemePalette.WithAlpha(p.Overlay, 0x0B));
+        button.BorderBrush = Brush(ThemePalette.WithAlpha(p.Overlay, borderAlpha));
+        button.BorderThickness = new(1);
+        button.VerticalAlignment = VerticalAlignment.Center;
+        button.Padding = new(20, 8, 20, 8);
+        if (clay) ClayVisuals.StyleButton(button);
         RoutedEventHandler handler = (_, _) => action();
         AutomationProperties.SetName(button, name ?? label); button.Click += handler;
         OnRelease(button, () => button.Click -= handler);
@@ -101,7 +102,7 @@ public static partial class Ui
         var button = Button(label, action); button.Background = Brush(P.Accent); button.Foreground = Brush(P.OnAccent); button.BorderThickness = new(0);
         button.Resources["ButtonBackgroundPointerOver"] = Brush(P.AccentHover); button.Resources["ButtonForegroundPointerOver"] = Brush(P.OnAccent);
         button.Resources["ButtonBackgroundPressed"] = Brush(P.AccentPressed); button.Resources["ButtonForegroundPressed"] = Brush(P.OnAccent);
-        if (IsClay) ClayVisuals.StyleFocus(button, secondaryHalo: true);
+        if (IsClay) ClayVisuals.StyleButton(button, accent: true);
         MotionUi.AttachTactile(button, TactileKind.Primary);
         return button;
     }

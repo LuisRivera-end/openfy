@@ -67,7 +67,45 @@ public sealed partial class PlayerWindow : Window
     public double TargetFps => surface?.Target ?? 0;
     public double ActualFps => surface?.ActualFps ?? 0;
     public string Layout => layout;
-    internal void UpdateLogoIcon() => AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
+    private ClayVisuals.ShadowBinding? pebbleShadow;
+
+    internal void VerifyDisabledClayPebble() => MainWindow.VerifyDisabledClayPebble(play, tinted: true);
+
+    internal void UpdateLogoIcon()
+    {
+        AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
+        ApplyPlayTheme();
+    }
+
+    private void ApplyPlayTheme(Grid? transport = null)
+    {
+        if (Ui.IsClay)
+        {
+            ClayVisuals.StylePebble(play, tinted: true);
+            if (pebbleShadow == null && (transport ?? play.Parent as Grid) is { } grid)
+                pebbleShadow = ClayVisuals.AttachSiblingShadow(grid, play, (float)(play.Width / 2), isChrome: true,
+                    tinted: true, blurRadius: 24f, offsetY: 10f, removeHostOnDispose: true, pebble: true);
+        }
+        else if (pebbleShadow != null)
+        {
+            pebbleShadow.Dispose();
+            pebbleShadow = null;
+            ClayVisuals.ClearPebble(play);
+            play.Background = Ui.Brush(Fixed.Text);
+            play.Foreground = Ui.Brush(Fixed.OnText);
+            play.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(Fixed.TextStrong);
+            play.Resources["ButtonBackgroundPressed"] = Ui.Brush(Fixed.TextSoft);
+            play.Resources["ButtonForegroundPointerOver"] = play.Resources["ButtonForegroundPressed"] = play.Foreground;
+            play.Resources.Remove("ButtonBorderBrushPointerOver");
+            play.Resources.Remove("ButtonBorderBrushPressed");
+            play.ClearValue(Control.BorderBrushProperty);
+            play.ClearValue(FrameworkElement.FocusVisualPrimaryBrushProperty);
+            play.ClearValue(FrameworkElement.FocusVisualPrimaryThicknessProperty);
+            play.ClearValue(FrameworkElement.FocusVisualSecondaryThicknessProperty);
+            play.ClearValue(FrameworkElement.FocusVisualMarginProperty);
+            Ui.Tint((FrameworkElement)play.Content, play.Foreground);
+        }
+    }
 
     public PlayerWindow(MainViewModel state, string role, WindowPlacement? placement, Action closed)
     {
@@ -151,6 +189,7 @@ public sealed partial class PlayerWindow : Window
         repeat = Ui.IconButton("repeat", "Repetición", model.CycleRepeat, 44, Fixed);
         var controls = new[] { shuffle, previous, play, next, repeat };
         for (int i = 0; i < controls.Length; i++) { Grid.SetColumn(controls[i], i); controls[i].HorizontalAlignment = HorizontalAlignment.Center; transport.Children.Add(controls[i]); }
+        if (Ui.IsClay) ApplyPlayTheme(transport);
         transportRow = full ? Dock(transport) : transport; Place(transportRow);
 
         if (full)

@@ -34,7 +34,8 @@ public sealed partial class MainWindow
         };
         Appearance.SetStyle(bar, () => {
             bar.Background = PlaybackBackground(playerGlass);
-            bar.BorderBrush = playerHairline;
+            bar.BorderBrush = Ui.IsClay ? null : playerHairline;
+            if (Ui.IsClay) bar.BorderThickness = new(0);
         });
         var layout = new Grid { ColumnSpacing = 20 };
         layout.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -49,7 +50,7 @@ public sealed partial class MainWindow
         }
         var barContent = new Grid { Children = { layout, pillSpecular } };
         bar.Child = barContent;
-        MotionSpecular.Attach(bar, pillSpecular, cornerRadius: 36f, radius: 220f, peakAlpha: 0x26);
+        if (!Ui.IsClay) MotionSpecular.Attach(bar, pillSpecular, cornerRadius: 36f, radius: 220f, peakAlpha: 0x26);
 
         var now = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
         now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -97,15 +98,24 @@ public sealed partial class MainWindow
         var shuffle = Control("shuffle", "Reproducción aleatoria", model.Shuffle, 17);
         var previous = Control("previous", "Canción anterior", Previous, 21);
         var play = Control("play", "Reproducir", () => _ = model.RunAsync(model.ToggleAsync), 26);
-        var playStates = StateBrushes.Register(play, "ButtonBackgroundDisabled");
+        const float EmptyPlaySize = 36, ClayPlaySize = 44;
+        if (Ui.IsClay) play.Width = play.Height = play.MinWidth = play.MinHeight = EmptyPlaySize;
+        var playStates = Ui.IsClay ? null : StateBrushes.Register(play, "ButtonBackgroundDisabled");
         var emptyPlayBackground = Ui.Brush(Ui.P.Text);
         var emptyPlayDisabledColor = Ui.Brush(Ui.CustomPalette ? Ui.P.Raised : Ui.P.Text).Color;
         var emptyPlayInk = Ui.Brush(Ui.CustomPalette ? Ui.P.TextMuted : Ui.P.OnAccent);
         // The empty player's play button is disabled; themes give its disabled state their own quiet colours.
-        if (Ui.CustomPalette) play.Resources["ButtonForegroundDisabled"] = emptyPlayInk;
+        if (Ui.CustomPalette && !Ui.IsClay) play.Resources["ButtonForegroundDisabled"] = emptyPlayInk;
         var next = Control("next", "Canción siguiente", Next, 21);
         var repeat = Control("repeat", "Repetición desactivada", model.CycleRepeat, 17);
-        foreach (var control in new[] { shuffle, previous, play, next, repeat }) transport.Children.Add(control);
+        Grid? pebbleHost = Ui.IsClay
+            ? ClayVisuals.WrapCardWithShadow(play, EmptyPlaySize / 2, isChrome: true, blurRadius: 24f, offsetY: 10f, pebble: true)
+            : null;
+        transport.Children.Add(shuffle);
+        transport.Children.Add(previous);
+        transport.Children.Add(pebbleHost is null ? play : pebbleHost);
+        transport.Children.Add(next);
+        transport.Children.Add(repeat);
         layout.Children.Add(transport);
         layout.Children.Add(display);
 
@@ -124,17 +134,17 @@ public sealed partial class MainWindow
             queue.Background = queueVisible ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             if (Ui.IsClay)
             {
-                lyrics.BorderThickness = new(lyricsVisible ? 1 : 0);
-                lyrics.BorderBrush = lyricsVisible ? playerHairline : null;
-                queue.BorderThickness = new(queueVisible ? 1 : 0);
-                queue.BorderBrush = queueVisible ? playerHairline : null;
+                bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+                ClayVisuals.StyleButton(lyrics, tinted, selected: lyricsVisible, flat: !lyricsVisible);
+                ClayVisuals.StyleButton(queue, tinted, selected: queueVisible, flat: !queueVisible);
             }
         }
         var expand = Control("expand", "Pantalla completa", () => openPlayer("fullscreen"));
         var more = Control("more", "Más opciones de reproducción", () => { });
         var volumeIcon = Control("volume", "Volumen", () => { });
         var volumePopup = PlayerControls.Volume(150); Ui.Bind(volumePopup, Slider.ValueProperty, model, nameof(model.Volume), BindingMode.TwoWay); AutomationProperties.SetName(volumePopup, "Volumen");
-        volumeIcon.Flyout = new Flyout { Content = volumePopup, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top };
+        var volumeFlyout = new Flyout { Content = volumePopup, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top };
+        volumeIcon.Flyout = volumeFlyout;
         Ui.OnRelease(volumeIcon, () => Ui.ReleaseTree(volumePopup));
         var menu = new MenuFlyout();
         MenuFlyoutItem Menu(string label, Action action) { var item = new MenuFlyoutItem { Text = label }; RoutedEventHandler handler = (_, _) => action(); item.Click += handler; Ui.OnRelease(bar, () => item.Click -= handler); menu.Items.Add(item); return item; }
@@ -164,12 +174,11 @@ public sealed partial class MainWindow
             double targetHeight = hasPlayback ? PlayerHeight : EmptyPlayerHeight;
             double targetWidth = hasPlayback ? width : Math.Min(EmptyPlayerWidth, width);
             bar.Height = targetHeight;
-            bar.CornerRadius = new(targetHeight / 2);
+            bar.CornerRadius = new(Ui.IsClay ? ClayVisuals.ShellRadius : targetHeight / 2);
             bar.Width = targetWidth;
             if (Ui.IsClay)
             {
-                pillSpecular.CornerRadius = new(targetHeight / 2);
-                playerPillShadow?.SetCornerRadius((float)(targetHeight / 2));
+                pillSpecular.CornerRadius = new(ClayVisuals.ShellRadius);
                 playerPillShadow?.Sync();
             }
             bar.Visibility = width >= (hasPlayback ? 172 : EmptyPlayerWidth) ? Visibility.Visible : Visibility.Collapsed;
@@ -187,17 +196,34 @@ public sealed partial class MainWindow
             lastPillWidth = targetWidth;
             lastPillHeight = targetHeight;
             layout.ColumnSpacing = hasPlayback ? width < 350 ? 8 : 20 : 4;
+            double artworkSize = hasPlayback ? 44 : 40;
+            if (Ui.IsClay)
+            {
+                layout.ColumnDefinitions[0].Width = hasPlayback ? GridLength.Auto : new(artworkSize);
+                layout.ColumnDefinitions[1].Width = hasPlayback ? new(1, GridUnitType.Star) : GridLength.Auto;
+            }
             Grid.SetColumn(display, hasPlayback ? 1 : 0);
             Grid.SetColumn(transport, hasPlayback ? 0 : 1);
             nowHost.VerticalAlignment = hasPlayback ? VerticalAlignment.Top : VerticalAlignment.Center;
             nowHost.Margin = new(0, hasPlayback ? 9 : 0, 0, 0);
-            artwork.CornerRadius = new(hasPlayback ? 8 : 6);
-            picture.Width = picture.Height = cover.Width = cover.Height = hasPlayback ? 44 : 40;
-            play.Width = play.Height = play.MinWidth = play.MinHeight = hasPlayback ? 40 : 36;
-            play.CornerRadius = new(play.Width / 2);
-            play.Background = hasPlayback ? transparent : emptyPlayBackground;
-            if (hasPlayback) playStates.Set(transparent.Color, "ButtonBackgroundDisabled");
-            else if (Ui.CustomPalette) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
+            artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : hasPlayback ? 8 : 6);
+            picture.Width = picture.Height = cover.Width = cover.Height = artworkSize;
+            play.Width = play.Height = play.MinWidth = play.MinHeight = hasPlayback ? Ui.IsClay ? ClayPlaySize : 40 : EmptyPlaySize;
+            if (pebbleHost != null)
+            {
+                pebbleHost.Width = pebbleHost.Height = play.Width;
+                ClayVisuals.StylePebble(play, AlbumSurfacePage || ArtistSurfacePage);
+            }
+            else
+            {
+                play.CornerRadius = new(play.Width / 2);
+                play.Background = hasPlayback ? transparent : emptyPlayBackground;
+            }
+            if (playStates != null)
+            {
+                if (hasPlayback) playStates.Set(transparent.Color, "ButtonBackgroundDisabled");
+                else if (Ui.CustomPalette) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
+            }
 
             shuffle.Visibility = repeat.Visibility = hasPlayback && !narrow ? Visibility.Visible : Visibility.Collapsed;
             previous.Visibility = next.Visibility = hasPlayback && showAdjacent ? Visibility.Visible : Visibility.Collapsed;
@@ -231,7 +257,7 @@ public sealed partial class MainWindow
             UpdateArtist();
             seek.IsEnabled = enabled;
             menuPrevious.IsEnabled = menuNext.IsEnabled = enabled;
-            play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
+            if (!Ui.IsClay) play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
             Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? 26 : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
             Ui.SetActive(shuffle, model.ShuffleEnabled); Ui.SetActive(repeat, model.RepeatMode != "off"); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 17);
@@ -239,7 +265,9 @@ public sealed partial class MainWindow
             {
                 var brush = active ? queueAccent : frameMuted;
                 toggle.Foreground = brush;
-                Ui.Tint((FrameworkElement)toggle.Content, brush);
+                if (Ui.IsClay) ClayVisuals.StyleButton(toggle, AlbumSurfacePage || ArtistSurfacePage,
+                    selected: active, flat: !active);
+                Ui.Tint((FrameworkElement)toggle.Content, Ui.IsClay ? toggle.Foreground : brush);
             }
             PaintToggle(shuffle, model.ShuffleEnabled);
             PaintToggle(repeat, model.RepeatMode != "off");
@@ -250,16 +278,30 @@ public sealed partial class MainWindow
             if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
             else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) UpdateArtist();
         };
+        bool? volumeStyledTint = null;
         updateEmptyPlayerBrushes = tinted => {
             updateTimelineBrushes(tinted);
+            if (Ui.IsClay)
+            {
+                ClayVisuals.StylePebble(play, tinted);
+                if (volumeStyledTint != tinted)
+                {
+                    volumeStyledTint = tinted;
+                    PlayerControls.StyleClaySlider(volumePopup, tinted);
+                    volumeFlyout.FlyoutPresenterStyle = ClayVisuals.FlyoutSurface(tinted);
+                }
+            }
             if (!Ui.CustomPalette) return;
             var darkClay = Ui.IsClay && tinted ? ClayVisuals.DarkPalette : null;
             emptyPictureStart.Color = Ui.Brush(darkClay != null ? darkClay.Raised : tinted ? "#28483E" : Ui.P.Raised).Color;
             emptyPictureEnd.Color = Ui.Brush(darkClay != null ? darkClay.Tile : tinted ? "#151B23" : Ui.P.Tile).Color;
-            emptyPlayDisabledColor = ArtistThemes.Color(darkClay != null ? darkClay.Raised : tinted ? "#FFFFFF20" : Ui.P.Raised);
-            emptyPlayBackground.Color = ArtistThemes.Color(darkClay != null ? darkClay.Text : tinted ? ThemePalette.Classic.Text : Ui.P.Text);
-            emptyPlayInk.Color = ArtistThemes.Color(darkClay != null ? darkClay.TextMuted : tinted ? "#EDEDF0" : Ui.P.TextMuted);
-            if (!hasPlayback) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
+            if (playStates != null)
+            {
+                emptyPlayDisabledColor = ArtistThemes.Color(tinted ? "#FFFFFF20" : Ui.P.Raised);
+                emptyPlayBackground.Color = ArtistThemes.Color(tinted ? ThemePalette.Classic.Text : Ui.P.Text);
+                emptyPlayInk.Color = ArtistThemes.Color(tinted ? "#EDEDF0" : Ui.P.TextMuted);
+                if (!hasPlayback) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
+            }
             StateBrushes.Refresh();
         };
         updateEmptyPlayerBrushes(AlbumSurfacePage || ArtistSurfacePage);
@@ -272,6 +314,8 @@ public sealed partial class MainWindow
 
     private Action<bool> StylePlayerTimeline(Grid display, Grid nowPlaying, Slider seek)
     {
+        double trackHeight = PlayerControls.WellTrackHeight;
+        double trackRadius = Math.Min(ClayVisuals.PillRadius, trackHeight / 2);
         seek.Name = "PillSeek";
         seek.MinHeight = 0;
         seek.Height = 22;
@@ -281,8 +325,9 @@ public sealed partial class MainWindow
         var focusBrush = Ui.Brush(Ui.IsClay ? Ui.P.Focus : ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
         seek.FocusVisualPrimaryBrush = focusBrush;
         seek.FocusVisualPrimaryThickness = new(Ui.IsClay ? 2 : 1);
-        seek.FocusVisualSecondaryBrush = Ui.Brush(Ui.IsClay ? Ui.P.Bg : Ui.P.Bg);
+        seek.FocusVisualSecondaryBrush = Ui.Brush(Ui.P.Bg);
         seek.FocusVisualSecondaryThickness = new(Ui.IsClay ? 1 : 0);
+        if (Ui.IsClay) ClayVisuals.StyleFocus(seek, AlbumSurfacePage || ArtistSurfacePage);
         // Keep the Slider's tracker and range semantics. A zero-width thumb lets the native
         // decrease rectangle run all the way to either end of the display.
         seek.Template = (ControlTemplate)XamlReader.Load($"""
@@ -294,8 +339,8 @@ public sealed partial class MainWindow
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="6" RadiusX="3" RadiusY="3" Margin="0,0,0,5" VerticalAlignment="Bottom" Fill="{Ui.Xaml(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24))}" IsHitTestVisible="False"/>
-                    <Rectangle x:Name="HorizontalDecreaseRect" Height="6" RadiusX="3" RadiusY="3" Margin="0,0,0,5" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
+                    <Rectangle x:Name="HorizontalTrackRect" Grid.ColumnSpan="3" Height="{trackHeight}" RadiusX="{trackRadius}" RadiusY="{trackRadius}" Margin="0,0,0,5" VerticalAlignment="Bottom" Fill="{Ui.Xaml(Ui.IsClay ? ClayVisuals.Tokens.Well : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24))}" IsHitTestVisible="False"/>
+                    <Rectangle x:Name="HorizontalDecreaseRect" Height="{trackHeight}" RadiusX="{trackRadius}" RadiusY="{trackRadius}" Margin="0,0,0,5" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
                     <Thumb x:Name="HorizontalThumb" Grid.Column="1" Width="0" MinWidth="0" Opacity="0" IsHitTestVisible="False"/>
                 </Grid>
                 <Border Height="14" Margin="0,0,0,1" VerticalAlignment="Bottom" CornerRadius="6" IsHitTestVisible="False" Control.IsTemplateFocusTarget="True"/>
@@ -304,7 +349,7 @@ public sealed partial class MainWindow
         """);
 
         var timeInk = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
-        var trackBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
+        var trackBrush = Ui.Brush(Ui.IsClay ? ClayVisuals.EffectiveTokens(AlbumSurfacePage || ArtistSurfacePage).Boundary : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
         TextBlock Time(string name, TextAlignment alignment)
         {
             var text = PlayerControls.Time(alignment);
@@ -368,12 +413,24 @@ public sealed partial class MainWindow
             if (Ui.Find<Grid>(seek)?.Children.FirstOrDefault() is not Grid horizontal) return;
             foreach (var line in horizontal.Children.OfType<Rectangle>())
             {
-                line.RenderTransformOrigin = new(.5, .5);
-                line.RenderTransform = thickness;
+                if (!Ui.IsClay || line.Name == "HorizontalDecreaseRect")
+                {
+                    line.RenderTransformOrigin = new(.5, .5);
+                    line.RenderTransform = thickness;
+                }
                 if (line.Name == "HorizontalTrackRect")
                 {
-                    line.Fill = trackBrush;
-                    if (!ReferenceEquals(trackRect, line)) (trackRect, trackVisual, trackCenterExpr) = AttachLineVisual(line, trackCenterExpr);
+                    line.Fill = Ui.IsClay ? ClayVisuals.WellFill(AlbumSurfacePage || ArtistSurfacePage) : trackBrush;
+                    if (Ui.IsClay)
+                    {
+                        line.Stroke = trackBrush;
+                        line.StrokeThickness = ClayVisuals.Rim;
+                    }
+                    if (!ReferenceEquals(trackRect, line))
+                    {
+                        if (Ui.IsClay) trackRect = line;
+                        else (trackRect, trackVisual, trackCenterExpr) = AttachLineVisual(line, trackCenterExpr);
+                    }
                 }
                 else if (line.Name == "HorizontalDecreaseRect")
                 {
@@ -560,9 +617,15 @@ public sealed partial class MainWindow
         });
         var darkAccentPalette = ThemeStartup.Light && Ui.Themed ? Themes.Get(ThemeStartup.Theme, "dark") : null;
         return tinted => {
+            if (Ui.IsClay)
+            {
+                if (trackRect != null) trackRect.Fill = ClayVisuals.WellFill(tinted);
+                ClayVisuals.StyleFocus(seek, tinted);
+                trackBrush.Color = ArtistThemes.Color(ClayVisuals.EffectiveTokens(tinted).Boundary);
+            }
             if (!ThemeStartup.Light) return;
-            focusBrush.Color = ArtistThemes.Color(Ui.IsClay ? (tinted ? ClayVisuals.DarkPalette.Focus : Ui.P.Focus) : tinted ? "#FFFFFFB3" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
-            trackBrush.Color = ArtistThemes.Color(Ui.IsClay ? (tinted ? ClayVisuals.DarkPalette.GlassBorder : Ui.P.GlassBorder) : tinted ? "#FFFFFF2E" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
+            focusBrush.Color = ArtistThemes.Color(tinted ? "#FFFFFFB3" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));
+            if (!Ui.IsClay) trackBrush.Color = ArtistThemes.Color(tinted ? "#FFFFFF2E" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
             timeInk.Color = ArtistThemes.Color(tinted ? "#FFFFFFE6" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
             fillRest = ArtistThemes.Color(tinted ? (darkAccentPalette?.Accent ?? ThemePalette.Classic.Text) : (Ui.Themed ? Ui.P.Accent : Ui.P.Text));
             fillLit = ArtistThemes.Color(tinted ? (darkAccentPalette?.AccentHover ?? ThemePalette.Classic.TextStrong) : (Ui.Themed ? Ui.P.AccentHover : Ui.P.TextStrong));
@@ -628,6 +691,7 @@ public sealed partial class MainWindow
 
 internal static class PlayerControls
 {
+    internal const double WellTrackHeight = 6;
     public static Brush Glass() => Ui.IsLiquid
         ? new AcrylicBrush
         {
@@ -654,7 +718,35 @@ internal static class PlayerControls
         slider.Resources["SliderTrackValueFill"] = Ui.Brush(themed ? p.Accent : p.Text);
         slider.Resources["SliderTrackValueFillPointerOver"] = Ui.Brush(themed ? p.AccentHover : p.Accent);
         slider.Resources["SliderThumbBackground"] = Ui.Brush(themed ? p.Accent : p.Text);
-        if (clay) ClayVisuals.StyleFocus(slider);
+    }
+
+    public static void StyleClaySlider(Slider slider, bool tinted)
+    {
+        slider.Resources["SliderTrackThemeHeight"] = WellTrackHeight;
+        slider.CornerRadius = new(Math.Min(ClayVisuals.PillRadius, WellTrackHeight / 2));
+        slider.Resources["SliderTrackFill"] = ClayVisuals.WellFill(tinted);
+        slider.Resources["SliderTrackFillPointerOver"] = slider.Resources["SliderTrackFill"];
+        slider.Resources["SliderTrackFillPressed"] = ClayVisuals.WellFill(tinted, pressed: true);
+        slider.Resources["SliderTrackStroke"] = Ui.Brush(ClayVisuals.EffectiveTokens(tinted).Boundary);
+        slider.Background = (Brush)slider.Resources["SliderTrackFill"];
+        ClayVisuals.StyleFocus(slider, tinted);
+        ApplyClaySliderTrack(slider);
+    }
+
+    private static void ApplyClaySliderTrack(Slider slider)
+    {
+        var template = Ui.Find<Grid>(slider);
+        if (template?.FindName("HorizontalTrackRect") is Rectangle track)
+        {
+            track.Height = WellTrackHeight;
+            track.Stroke = (Brush)slider.Resources["SliderTrackStroke"];
+            track.StrokeThickness = ClayVisuals.Rim;
+        }
+        if (template?.FindName("HorizontalDecreaseRect") is Rectangle fill && fill.RenderTransform == null)
+        {
+            fill.RenderTransformOrigin = new(.5, .5);
+            fill.RenderTransform = new ScaleTransform { ScaleY = .5 };
+        }
     }
 
     /// <summary>
@@ -671,6 +763,13 @@ internal static class PlayerControls
     public static Slider Volume(double width, ThemePalette? palette = null)
     {
         var slider = Track(palette); slider.Maximum = 1; slider.StepFrequency = .01; slider.Width = width;
+        if (Ui.IsClay && palette == null)
+        {
+            StyleClaySlider(slider, tinted: false);
+            RoutedEventHandler loaded = (_, _) => ApplyClaySliderTrack(slider);
+            slider.Loaded += loaded;
+            Ui.OnRelease(slider, () => slider.Loaded -= loaded);
+        }
         // The engine works in 0–1; people read volume as a whole percentage.
         slider.ThumbToolTipValueConverter = new PercentLabel();
         return slider;

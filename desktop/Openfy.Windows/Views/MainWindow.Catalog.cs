@@ -142,7 +142,7 @@ public sealed partial class MainWindow
         heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var copy = new StackPanel { Spacing = 10 };
-        copy.Children.Add(Ui.Muted(greeting, 12)); var pageTitle = Ui.Text(title, 40, true); pageTitle.CharacterSpacing = -35; pageTitle.FontWeight = Microsoft.UI.Text.FontWeights.Bold; copy.Children.Add(pageTitle); heading.Children.Add(copy);
+        if (!Ui.IsClay) copy.Children.Add(Ui.Muted(greeting, 12)); var pageTitle = Ui.Heading(title, 40); pageTitle.CharacterSpacing = -35; pageTitle.FontWeight = Microsoft.UI.Text.FontWeights.Bold; copy.Children.Add(pageTitle); heading.Children.Add(copy);
         if (action != null) { Grid.SetColumn(action, 1); action.VerticalAlignment = VerticalAlignment.Center; heading.Children.Add(action); }
         else if (detail != null)
         {
@@ -160,48 +160,55 @@ public sealed partial class MainWindow
         Action refreshPlayback = () => {};
         if (libraryTab == "songs") catalog.Children.Add(CollectionPlaybackControls(out refreshPlayback));
         var tabs = Ui.Wrap();
-        Button? selectedTab = null;
-        var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
-        var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
-        var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-        var tabsHost = MotionSelectionPill.Wrap(tabs, out var libraryPill, chipBg, cornerRadius: Ui.IsClay ? 22f : 20f, groupKey: "libraryTabs");
-        foreach (var (key, name) in new[] { ("songs", "Canciones"), ("albums", "Álbumes"), ("artists", "Artistas") })
+        if (Ui.IsClay)
         {
-            var tab = Ui.Button(name, () => { if (libraryTab == key) return; libraryTab = key; _ = model.RunAsync(() => model.NavigateLocalAsync("library", force: true)); });
-            var tabStates = StateBrushes.Register(tab, TrackHeadingStateKeys);
-            if (Ui.IsClay) ClayVisuals.StyleFocus(tab);
-            if (libraryTab == key)
+            var tabGroup = new ClayVisuals.ClayChoiceGroup { Children = { tabs } };
+            AutomationProperties.SetName(tabGroup, I18n.T("library.title"));
+            foreach (var (key, name) in new[] { ("songs", "Canciones"), ("albums", "Álbumes"), ("artists", "Artistas") })
             {
-                selectedTab = tab;
-                tab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
-                tab.Foreground = new SolidColorBrush(chipFg);
-                if (Ui.IsClay) { tab.BorderBrush = new SolidColorBrush(chipBg); tab.FontWeight = Microsoft.UI.Text.FontWeights.Bold; }
-                var hoverBg = libraryPill.IsActive ? transparentColor : chipBg;
-                tabStates.Set(hoverBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
-                    .Set(chipFg, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+                var tab = Ui.Button(name, () => { if (libraryTab == key) return; libraryTab = key; _ = model.RunAsync(() => model.NavigateLocalAsync("library", force: true)); },
+                    "Ver " + name.ToLowerInvariant(), choice: true);
+                bool selected = libraryTab == key;
+                ClayVisuals.StyleChoice(tab, selected);
+                tabs.Children.Add(selected ? tab : ClayVisuals.WrapCardWithShadow(tab, (float)ClayVisuals.PillRadius, blurRadius: 12, offsetY: 5));
             }
-            else if (Ui.IsClay)
-            {
-                tab.Background = Ui.Brush(Ui.P.Surface);
-                tab.BorderBrush = Ui.Brush(Ui.P.GlassBorder);
-                tabStates.Set(ArtistThemes.Color(Ui.P.Raised), "ButtonBackgroundPointerOver")
-                    .Set(ClayVisuals.PressedColor(Ui.P.Surface), "ButtonBackgroundPressed")
-                    .Set(ArtistThemes.Color(Ui.P.TextStrong), "ButtonForegroundPointerOver", "ButtonForegroundPressed");
-            }
-            AutomationProperties.SetName(tab, "Ver " + name.ToLowerInvariant()); tabs.Children.Add(tab);
+            catalog.Children.Add(tabGroup);
         }
-        Action? syncLibraryTab = null;
-        syncLibraryTab = () =>
+        else
         {
-            if (selectedTab == null) return;
-            selectedTab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
-            StateBrushes.Of(selectedTab)?.Set(libraryPill.IsActive ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
+            Button? selectedTab = null;
+            var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
+            var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
+            var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+            var tabsHost = MotionSelectionPill.Wrap(tabs, out var libraryPill, chipBg, cornerRadius: 20f, groupKey: "libraryTabs");
+            foreach (var (key, name) in new[] { ("songs", "Canciones"), ("albums", "Álbumes"), ("artists", "Artistas") })
+            {
+                var tab = Ui.Button(name, () => { if (libraryTab == key) return; libraryTab = key; _ = model.RunAsync(() => model.NavigateLocalAsync("library", force: true)); });
+                var tabStates = StateBrushes.Register(tab, TrackHeadingStateKeys);
+                if (libraryTab == key)
+                {
+                    selectedTab = tab;
+                    tab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
+                    tab.Foreground = new SolidColorBrush(chipFg);
+                    var hoverBg = libraryPill.IsActive ? transparentColor : chipBg;
+                    tabStates.Set(hoverBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                        .Set(chipFg, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+                }
+                AutomationProperties.SetName(tab, "Ver " + name.ToLowerInvariant()); tabs.Children.Add(tab);
+            }
+            Action? syncLibraryTab = null;
+            syncLibraryTab = () =>
+            {
+                if (selectedTab == null) return;
+                selectedTab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
+                StateBrushes.Of(selectedTab)?.Set(libraryPill.IsActive ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
+                libraryPill.Select(selectedTab);
+            };
+            MotionUi.Changed += syncLibraryTab;
+            Ui.OnRelease(tabsHost, () => MotionUi.Changed -= syncLibraryTab);
             libraryPill.Select(selectedTab);
-        };
-        MotionUi.Changed += syncLibraryTab;
-        Ui.OnRelease(tabsHost, () => MotionUi.Changed -= syncLibraryTab);
-        libraryPill.Select(selectedTab);
-        catalog.Children.Add(tabsHost);
+            catalog.Children.Add(tabsHost);
+        }
         catalog.Children.Add(CollectionToolbar(out var refreshToolbar));
         var results = new StackPanel { Spacing = 12 }; catalog.Children.Add(results);
         refreshCatalogFilter = () => {
@@ -238,7 +245,7 @@ public sealed partial class MainWindow
             Background = Ui.Brush(Ui.IsClay ? Ui.P.Surface : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0A)),
             BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10))
         };
-        if (Ui.IsClay) ClayVisuals.StyleFocus(filter);
+        if (Ui.IsClay) ClayVisuals.StyleInput(filter);
         AutomationProperties.SetName(filter, "Buscar en esta colección");
         TextChangedEventHandler changed = (_, _) => { applyingCatalogFilter = true; try { model.FilterLibrary(filter.Text); } finally { applyingCatalogFilter = false; } refreshCatalogFilter?.Invoke(); };
         filter.TextChanged += changed; Ui.OnRelease(filter, () => filter.TextChanged -= changed);
@@ -286,7 +293,7 @@ public sealed partial class MainWindow
             albumDominant = dominant;
             UpdateAlbumTint();
         });
-        cover.CornerRadius = new(Ui.IsClay ? 18 : 12);
+        cover.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 12);
         cover.Tag = "home-artwork";
         albumCover = cover;
         MotionUi.TryPlayFlight(root, flightOverlay, cover, cover.CornerRadius);
@@ -297,7 +304,7 @@ public sealed partial class MainWindow
             ((Grid)cover.Child).Children.Add(view);
         }
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
-        var heading = Ui.Text(title, 44, true);
+        var heading = Ui.Heading(title, 44);
         heading.Tag = "display";
         heading.Foreground = albumPrimary; // the album page stays dark in every theme
         heading.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
@@ -481,6 +488,7 @@ public sealed partial class MainWindow
 
     private void AlbumFocus(FrameworkElement control)
     {
+        if (Ui.IsClay) { ClayVisuals.StyleFocus(control, tinted: true); return; }
         control.FocusVisualPrimaryBrush = albumFocus;
         control.FocusVisualPrimaryThickness = new(2);
         control.FocusVisualSecondaryThickness = new(0);
@@ -492,22 +500,8 @@ public sealed partial class MainWindow
         button.Foreground = albumPrimary;
         if (Ui.IsClay)
         {
-            var dark = ClayVisuals.DarkPalette;
-            var darkClay = ClayVisuals.DarkTokens;
-            button.Background = Ui.Brush(darkClay.Fill);
-            button.BorderBrush = Ui.Brush(dark.GlassBorder);
-            button.BorderThickness = new(1);
-            button.CornerRadius = new(24);
+            ClayVisuals.StyleButton(button, tinted: true);
             button.MinHeight = 48;
-            StateBrushes.Register(button, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed",
-                "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed",
-                "ButtonForegroundPointerOver", "ButtonForegroundPressed")
-                .Set(ArtistThemes.Color(dark.Raised), "ButtonBackgroundPointerOver")
-                .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ButtonBackgroundPressed")
-                .Set(ArtistThemes.Color(dark.GlassBorder), "ButtonBorderBrushPointerOver")
-                .Set(ArtistThemes.Color(dark.Focus), "ButtonBorderBrushPressed")
-                .Follow(albumPrimary, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
-            AlbumFocus(button);
             return;
         }
         button.Background = albumTrackSurface;
@@ -634,12 +628,13 @@ public sealed partial class MainWindow
     {
         var heading = new Grid { Margin = new Thickness(0, 20, 0, 7), ColumnSpacing = 15 };
         heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var text = Ui.Text(title, 19, true); text.VerticalAlignment = VerticalAlignment.Center;
+        var text = Ui.Heading(title, 19); text.VerticalAlignment = VerticalAlignment.Center;
         if (ArtistSurfacePage) text.Foreground = Ui.Brush(ThemePalette.Classic.Text);
         heading.Children.Add(text);
         if (actionLabel != null && action != null) {
             var button = Ui.Button(actionLabel, action); button.FontSize = 11; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0x00)); button.BorderThickness = new Thickness(0);
-            if (ArtistSurfacePage) StyleArtistCatalogButton(button);
+            if (Ui.IsClay) ClayVisuals.StyleTertiary(button, ArtistSurfacePage || AlbumSurfacePage);
+            else if (ArtistSurfacePage) StyleArtistCatalogButton(button);
             Grid.SetColumn(button, 1); heading.Children.Add(button);
         }
         return heading;
@@ -649,7 +644,7 @@ public sealed partial class MainWindow
     {
         var empty = new StackPanel { Spacing = 16, Padding = new Thickness(24, 46, 24, 52), HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         var symbol = Ui.Icon(icon, 42); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.Opacity = .5; empty.Children.Add(symbol);
-        var heading = Ui.Text(title, 22, true); heading.TextAlignment = TextAlignment.Center; empty.Children.Add(heading); var description = Ui.Muted(text, 13); description.TextAlignment = TextAlignment.Center; description.LineHeight = 23; empty.Children.Add(description);
+        var heading = Ui.Heading(title, 22); heading.TextAlignment = TextAlignment.Center; empty.Children.Add(heading); var description = Ui.Muted(text, 13); description.TextAlignment = TextAlignment.Center; description.LineHeight = 23; empty.Children.Add(description);
         if (ArtistSurfacePage) { Ui.Tint(symbol, Ui.Brush(ArtistSecondaryText)); heading.Foreground = Ui.Brush(ThemePalette.Classic.Text); description.Foreground = Ui.Brush(ArtistSecondaryText); }
         if (import) { var button = Ui.PrimaryButton("Importar música", () => _ = model.RunAsync(ImportAsync)); button.HorizontalAlignment = HorizontalAlignment.Center; empty.Children.Add(button); } return empty;
     }
@@ -661,7 +656,7 @@ public sealed partial class MainWindow
         bool tinted = ArtistSurfacePage;
         var artwork = CatalogArtworkView(url, 148, round);
         artwork.Width = double.NaN; artwork.HorizontalAlignment = HorizontalAlignment.Stretch; artwork.Margin = new Thickness(0, 0, 0, 4);
-        if (clay) artwork.CornerRadius = new CornerRadius(round ? 1000 : 14);
+        if (clay) artwork.CornerRadius = new CornerRadius(round ? ClayVisuals.PillRadius : ClayVisuals.ArtRadius);
         var button = Ui.Button(title, () => { MotionUi.CaptureFlight(root, artwork, artwork.CornerRadius); action(); });
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Top;
         var panel = new StackPanel { Spacing = 9 }; panel.Children.Add(artwork);
@@ -678,20 +673,14 @@ public sealed partial class MainWindow
             SizeChangedEventHandler resize = (_, args) => artwork.Height = Math.Max(80, args.NewSize.Width - 16);
             button.SizeChanged += resize; Ui.OnRelease(button, () => button.SizeChanged -= resize); return button;
         }
-        var cp = ClayVisuals.EffectivePalette(tinted);
-        string fillHex = tinted ? ClayVisuals.DarkTokens.Fill : cp.Surface;
         button.Padding = new(0);
-        button.CornerRadius = new(ClayVisuals.ContainerRadius);
-        button.BorderThickness = new(1);
-        button.BorderBrush = Ui.Brush(cp.GlassBorder);
-        button.Background = Ui.Brush(fillHex);
-        button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(cp.Raised);
-        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(ClayVisuals.PressedColor(fillHex, tinted));
-        button.Resources["ButtonBorderBrushPointerOver"] = Ui.Brush(cp.GlassBorder);
-        button.Resources["ButtonBorderBrushPressed"] = Ui.Brush(cp.Focus);
-        ClayVisuals.StyleFocus(button, tinted);
+        ClayVisuals.StyleButton(button, tinted, radius: ClayVisuals.ContainerRadius);
         button.Content = ClayVisuals.WrapWithHighlight(panel, new(ClayVisuals.ContainerRadius), new(10), out var clayHighlight, tinted);
-        SizeChangedEventHandler clayResize = (_, args) => artwork.Height = Math.Max(80, args.NewSize.Width - 20);
+        SizeChangedEventHandler clayResize = (_, args) =>
+        {
+            artwork.Height = Math.Max(80, args.NewSize.Width - 20);
+            if (round) ClayVisuals.SetPill(artwork, ClayVisuals.PillRadius);
+        };
         button.SizeChanged += clayResize; Ui.OnRelease(button, () => button.SizeChanged -= clayResize);
         button.Margin = new(6, 4, 6, 10);
         var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: tinted, blurRadius: 18f, offsetY: 6f);
@@ -707,7 +696,7 @@ public sealed partial class MainWindow
         var artwork = new Grid(); var placeholder = Ui.Icon(favorite ? "heart" : "music", Math.Min(46, size * .4)); placeholder.HorizontalAlignment = HorizontalAlignment.Center; placeholder.VerticalAlignment = VerticalAlignment.Center; placeholder.Opacity = favorite ? 1 : .55; artwork.Children.Add(placeholder);
         if (favorite && placeholder is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) { shape.Fill = Ui.Brush("#FFFFFF"); shape.Stroke = Ui.Brush("#FFFFFF"); }
         var fallbackBg = favorite ? Ui.Gradient("#5142A4", "#A7BFB6") : ThemeStartup.Light ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile) : Ui.Gradient("#28483E", "#151B23");
-        var border = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(round ? 1000 : 7), Background = fallbackBg, Child = artwork };
+        var border = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(round ? (Ui.IsClay ? size / 2 : 1000) : Ui.IsClay ? ClayVisuals.ArtRadius : 7), Background = fallbackBg, Child = artwork };
         if (!string.IsNullOrWhiteSpace(url))
         {
             bool released = false; Ui.OnRelease(border, () => released = true);

@@ -23,7 +23,7 @@ public sealed partial class MainWindow
             ItemsSource = new[] { I18n.T("locale.system"), I18n.T("locale.esMX"), I18n.T("locale.enUS") },
             SelectedIndex = Math.Max(0, Array.IndexOf(languageModes, model.Settings.Language)),
         };
-        if (Ui.IsClay) { languageCombo.CornerRadius = new(14); ClayVisuals.StyleFocus(languageCombo); }
+        if (Ui.IsClay) ClayVisuals.StyleInput(languageCombo);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(languageCombo, I18n.T("locale.title"));
         SelectionChangedEventHandler languageChanged = (_, _) => {
             if (languageCombo.SelectedIndex < 0) return;
@@ -87,7 +87,7 @@ public sealed partial class MainWindow
             ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.transparencyDefault"), I18n.T("settings.playbackAndAppearance.transparencyOn"), I18n.T("settings.playbackAndAppearance.transparencyOff") },
             SelectedIndex = Array.IndexOf(TransparencyModes, model.Settings.Transparency)
         };
-        if (Ui.IsClay) { transparency.CornerRadius = new(14); ClayVisuals.StyleFocus(transparency); }
+        if (Ui.IsClay) ClayVisuals.StyleInput(transparency);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(transparency, I18n.T("settings.playbackAndAppearance.transparency"));
         SelectionChangedEventHandler transparencyChanged = (_, _) => {
             if (transparency.SelectedIndex < 0) return;
@@ -172,13 +172,26 @@ public sealed partial class MainWindow
     }
     private StackPanel SettingsSection(string title)
     {
-        var panel = new StackPanel { Spacing = 0, Margin = new(0, 12, 0, 28) }; var heading = Ui.Text(title, 19, true); heading.Margin = new(0, 0, 0, 12); panel.Children.Add(heading); catalog.Children.Add(panel); return panel;
+        var panel = new StackPanel { Spacing = 0, Margin = new(0, 12, 0, 28) }; var heading = Ui.Heading(title, 19); heading.Margin = new(0, 0, 0, 12); panel.Children.Add(heading);
+        if (Ui.IsClay)
+        {
+            var shell = new Border
+            {
+                Child = panel, Padding = new(18, 4, 18, 0), Margin = new(0, 0, 0, 14),
+                CornerRadius = new(ClayVisuals.ContainerRadius), Background = ClayVisuals.MoldedFill(Ui.P.Surface)
+            };
+            panel.Margin = new(0, 12, 0, 6);
+            catalog.Children.Add(ClayVisuals.WrapCardWithShadow(shell, isChrome: true, blurRadius: 24, offsetY: 10));
+        }
+        else catalog.Children.Add(panel);
+        return panel;
     }
     private static FrameworkElement SettingRow(string title, string description, FrameworkElement action)
     {
         var row = new Grid { Padding = new(0, 17, 0, 17), ColumnSpacing = 26, RowSpacing = 14, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
         row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); row.RowDefinitions.Add(new() { Height = GridLength.Auto }); row.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var text = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center }; text.Children.Add(Ui.Text(title, 13, true)); var detail = Ui.Muted(description, 12); detail.LineHeight = 21; detail.MaxWidth = 450; detail.HorizontalAlignment = HorizontalAlignment.Left; text.Children.Add(detail); row.Children.Add(text);
+        if (Ui.IsClay && action is Button button) action = ClayVisuals.WrapControl(button);
         action.VerticalAlignment = VerticalAlignment.Center; action.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(action, 1); row.Children.Add(action);
         SizeChangedEventHandler resize = (_, args) => { bool narrow = args.NewSize.Width < 530; Grid.SetColumn(action, narrow ? 0 : 1); Grid.SetRow(action, narrow ? 1 : 0); Grid.SetColumnSpan(text, narrow ? 2 : 1); action.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right; }; row.SizeChanged += resize; Ui.OnRelease(row, () => row.SizeChanged -= resize); return row;
     }

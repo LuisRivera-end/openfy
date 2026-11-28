@@ -2,6 +2,7 @@ using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -346,7 +347,7 @@ internal static class MotionUi
 
     private static void ApplyTactile(FrameworkElement element, MotionAttachment att)
     {
-        if (!RichMotion)
+        if (!RichMotion || Ui.IsClay && element is ButtonBase button && ClayVisuals.HandlesPress(button))
         {
             if (att.Visual != null)
             {
@@ -642,7 +643,7 @@ internal static class MotionUi
         int gen = ++att.EntranceGeneration;
         att.CancelEntranceBatch();
 
-        if (!RichMotion)
+        if (!RichMotion || Ui.IsClay && element is ButtonBase button && ClayVisuals.HandlesPress(button))
         {
             if (att.Visual != null)
             {

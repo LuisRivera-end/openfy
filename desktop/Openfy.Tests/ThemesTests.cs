@@ -50,8 +50,9 @@ public sealed class ThemesTests
         Assert.Equal(new ClayRadius(28, 22, 14, 999), lightClay!.Radii);
         Assert.Equal(22, darkClay.Radius);
         Assert.Equal("#15101F", darkClay.Well);
-        Assert.Equal("#15101F", darkClay.Fill);
-        Assert.Equal("#8578A1", darkClay.Boundary);
+        Assert.Equal(Themes.Get("lilac-clay", "dark").Raised, darkClay.Fill);
+        Assert.Equal(Themes.Get("lilac-clay", "light").Raised, lightClay.Fill);
+        Assert.Equal("#8E82AA", darkClay.Boundary);
         Assert.Equal("#0B0714B3", darkClay.DropContact);
         Assert.Equal("#0B0714B3", darkClay.Drop);
         Assert.Equal("#0B071473", darkClay.DropAmbient);
@@ -68,6 +69,34 @@ public sealed class ThemesTests
         Assert.Null(Themes.DisplayFont("lilac-glass"));
         Assert.Null(Themes.Clay("classic", "dark"));
         Assert.Null(Themes.Clay("lilac-glass", "light"));
+    }
+
+    [Fact]
+    public void Lilac_clay_boundary_stays_visible_on_raised_chrome()
+    {
+        foreach (var mode in new[] { "dark", "light" })
+        {
+            var raised = Themes.Get("lilac-clay", mode).Raised;
+            var boundary = Themes.Clay("lilac-clay", mode)!.Boundary;
+            Assert.True(Contrast(boundary, raised) >= 3.0, $"{mode} boundary on raised: {Contrast(boundary, raised):F2}");
+        }
+    }
+
+    private static double Contrast(string foreground, string background)
+    {
+        var a = RelativeLuminance(foreground);
+        var b = RelativeLuminance(background);
+        return (System.Math.Max(a, b) + 0.05) / (System.Math.Min(a, b) + 0.05);
+    }
+
+    private static double RelativeLuminance(string hex)
+    {
+        static double Channel(string h, int offset)
+        {
+            var c = System.Convert.ToInt32(h.Substring(offset, 2), 16) / 255.0;
+            return c <= 0.04045 ? c / 12.92 : System.Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(hex, 1) + 0.7152 * Channel(hex, 3) + 0.0722 * Channel(hex, 5);
     }
 
     [Fact]
