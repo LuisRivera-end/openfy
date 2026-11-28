@@ -68,6 +68,52 @@ async function seek(page: Page, seconds: number) {
   await page.getByRole('slider', { name: 'Posición en reproductor ampliado' }).fill(String(seconds))
 }
 
+/** Installed iPhone PWA (display-mode standalone, no fullscreen, orientation lock refused), as in big-picture.spec.ts. */
+async function installPhonePwa(page: Page) {
+  await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window)
+    window.matchMedia = query => {
+      const result = match(query)
+      if (query === '(display-mode: standalone)') Object.defineProperty(result, 'matches', { value: true })
+      return result
+    }
+    Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true })
+    if (screen.orientation) Object.defineProperty(screen.orientation, 'lock', { value: () => Promise.reject(new DOMException('Locked')) })
+  })
+}
+
+test.describe('Big Picture «Escenas» in the installed phone PWA', () => {
+  test.use({ serviceWorkers: 'block' })
+  test.beforeEach(({}, info) => { test.skip(!isPhone(info), 'Installed phone PWA') })
+
+  for (const turned of [false, true]) {
+    test(`sings the stack inside the stage ${turned ? 'turned in portrait' : 'in landscape'}`, async ({ page }) => {
+      await installPhonePwa(page)
+      const dialog = await open(page, 'scenes')
+      if (turned) {
+        await dialog.getByRole('button', { name: 'Abrir Big Picture' }).tap()
+        await expect(dialog).toHaveClass(/picture-turned/)
+      } else {
+        await page.setViewportSize({ width: 844, height: 390 })
+        await expect(dialog).toHaveClass(/mobile-picture/)
+      }
+      await expect(dialog.locator('.scenes')).toBeVisible()
+      await expect(dialog.locator('.immersive-content')).toHaveClass(/is-scenes-lyrics/)
+      const current = dialog.locator('.scenes-word.is-current')
+      await expect(current).toHaveAttribute('data-line', '0')
+      await expect(current).toContainText('Verso')
+      const viewport = page.viewportSize()!, box = (await current.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + .5); expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + .5)
+      // The stage's short side is the viewport height in landscape and its width when turned (the stage rotates 90°).
+      const stageShort = Math.min(viewport.width, viewport.height), wordShort = turned ? box.width : box.height
+      expect(wordShort / stageShort).toBeGreaterThan(.15)
+      await expect(dialog.getByRole('button', { name: 'Cambiar estilo de Big Picture' })).toHaveAttribute('aria-pressed', 'true')
+      await page.screenshot({ path: `output/big-picture-scenes/web-phone-${turned ? 'turned' : 'landscape'}.png` })
+    })
+  }
+})
+
 test.describe('Big Picture «Escenas»', () => {
   test.use({ serviceWorkers: 'block', viewport: { width: 1538, height: 750 } })
   test.beforeEach(({}, info) => { test.skip(isPhone(info), 'Desktop Big Picture only') })
@@ -168,3 +214,4 @@ test.describe('Big Picture «Escenas»', () => {
     expect(box.height / 750).toBeGreaterThan(.15)
   })
 })
+

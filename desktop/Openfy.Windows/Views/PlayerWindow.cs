@@ -467,7 +467,7 @@ public sealed partial class PlayerWindow : Window
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) { if (!destroying) { args.Cancel = true; Close(); } }
     public new void Close()
     {
-        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true;
+        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering();
         CancelWindowVisibilityBatch();
         int own = ++windowVisibilityGeneration;
         var visual = ElementCompositionPreview.GetElementVisual(rootElement);
@@ -509,7 +509,7 @@ public sealed partial class PlayerWindow : Window
             if (lyricsStale) { lyricsStale = false; BuildLyrics(); }
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
         } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
-        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); }
+        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); }
         AnimateWindowReveal();
     }
     internal void SeekLyricsForCheck() { active = null; PositionChanged(null, new(nameof(model.Position))); }

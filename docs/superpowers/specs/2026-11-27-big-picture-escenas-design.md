@@ -39,7 +39,7 @@ Regla: `bigPictureStyle(value)` (`kinetic.ts` ↔ `Kinetic.cs` ↔ `Kinetic.kt`)
    - **Android:** sin analizador de audio. El pulso nace de los inicios de palabra del contrato, sin pedir el permiso de micrófono.
 
 2. **Pila cinética.** Va alineada a la izquierda, en el tercio izquierdo, centrada en vertical, y tiene tres renglones:
-   - anterior: pequeño (~0,28 del actual) y atenuado (55 %);
+   - anterior: pequeño (~0,28 del actual) y atenuado (90 % de opacidad, para cumplir 4,5:1);
    - **actual: enorme** (~20 % de la altura de la ventana, como en el video), en **Nunito Black 900** (OFL, empaquetada);
    - siguiente: pequeño y atenuado.
 

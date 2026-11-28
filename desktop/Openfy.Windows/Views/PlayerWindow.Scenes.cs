@@ -25,7 +25,7 @@ public sealed partial class PlayerWindow
     private Grid? scenesHost;
     private StackPanel? scenesStack;
     private readonly TextBlock scenesPrev = new(), scenesNext = new();
-    private readonly TextBlock scenesCurrent = new();
+    private readonly TextBlock scenesCurrent = new(), scenesLine = new();
     private readonly Border scenesBox = new();
     private List<KineticWord> scenesWords = [];
     private List<SceneSection> scenesSections = [new(0, 0, "aurora")];
@@ -55,15 +55,19 @@ public sealed partial class PlayerWindow
             text.FontFamily = ScenesFont; text.FontWeight = FontWeights.Black; text.TextWrapping = TextWrapping.NoWrap;
             text.TextLineBounds = TextLineBounds.Tight; text.Foreground = Ui.Brush("#F7F7FA");
         }
-        scenesPrev.Opacity = scenesNext.Opacity = .55;
+        // Same neighbour opacity as web and Android (.9): at 55 % they fell below 4.5:1 over the darkened scene.
+        scenesPrev.Opacity = scenesNext.Opacity = .9;
         scenesBox.Child = scenesCurrent; scenesBox.HorizontalAlignment = HorizontalAlignment.Left;
         scenesStack = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         scenesStack.Children.Add(scenesPrev); scenesStack.Children.Add(scenesBox); scenesStack.Children.Add(scenesNext);
         ElementCompositionPreview.SetIsTranslationEnabled(scenesBox, true);
         scenesHost = new Grid { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         scenesHost.Children.Add(scenesStack);
+        // Screen readers get the full sung line from a transparent TextBlock (it has an automation peer); the word-by-word stack stays out.
+        scenesLine.Opacity = 0; scenesLine.IsHitTestVisible = false; scenesLine.TextWrapping = TextWrapping.Wrap; scenesLine.Width = 1;
+        AutomationProperties.SetLiveSetting(scenesLine, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Off);
+        scenesHost.Children.Add(scenesLine);
         AutomationProperties.SetAccessibilityView(scenesStack, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        AutomationProperties.SetLiveSetting(scenesHost, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Off);
         // Behind the page (its dock stays clickable) and above the swap chain.
         pictureCapture?.Children.Insert(0, scenesHost);
         model.LyricsChanged += RefreshScenes; model.ArtworkChanged += RefreshScenes; model.PropertyChanged += ScenesPropertyChanged;
@@ -85,7 +89,12 @@ public sealed partial class PlayerWindow
     {
         if (!Full || released || scenesHost == null) return;
         bool on = ScenesOn;
-        if (scenesToggle != null) { Ui.SetActive(scenesToggle, on, Fixed); AutomationProperties.SetName(scenesToggle, I18n.T("player.toggleBigPictureStyle")); }
+        if (scenesToggle != null)
+        {
+            Ui.SetActive(scenesToggle, on, Fixed); AutomationProperties.SetName(scenesToggle, I18n.T("player.toggleBigPictureStyle"));
+            // Colour alone is not the state: Narrator reads the current style as the item status.
+            AutomationProperties.SetItemStatus(scenesToggle, I18n.T(on ? "settings.playbackAndAppearance.bigPictureStyleScenes" : "settings.playbackAndAppearance.bigPictureStyleClassic"));
+        }
         surface?.SetSceneMode(on);
         string track = model.Current?.Key ?? "";
         scenesWords = ScenesLyrics ? Kinetic.Words(model.Lyrics!.Lines, track) : [];
@@ -107,7 +116,11 @@ public sealed partial class PlayerWindow
         if (want) CompositionTarget.Rendering += OnScenesRendering; else CompositionTarget.Rendering -= OnScenesRendering;
     }
     private void StopScenesRendering() { if (scenesRendering) { scenesRendering = false; CompositionTarget.Rendering -= OnScenesRendering; } }
-    private void OnScenesRendering(object? sender, object args) => UpdateScenesFrame();
+    private void OnScenesRendering(object? sender, object args)
+    {
+        if (hidden || released) { StopScenesRendering(); return; }
+        UpdateScenesFrame();
+    }
 
     /// <summary>Applies the scene for the playing section and the three words on screen at the audible position.</summary>
     private void UpdateScenesFrame(bool force = false)
@@ -117,7 +130,7 @@ public sealed partial class PlayerWindow
         var section = Kinetic.SceneAt(scenesSections, position);
         if (force || section.Scene != scenesShownScene)
         {
-            bool instant = scenesShownScene == null || !PictureMotion;
+            bool instant = scenesShownScene == null || !PictureMotion || !model.Playing;
             scenesShownScene = section.Scene;
             scenesColors = ScenesPalette.Resolve(section.Scene, coverForScenes);
             surface?.SetScene(section.Scene, instant);
@@ -153,11 +166,11 @@ public sealed partial class PlayerWindow
             switch (word.Style)
             {
                 case "accent": scenesCurrent.Foreground = new SolidColorBrush(accent); break;
-                case "star": scenesCurrent.Inlines.Add(new Run { Text = "★ ", Foreground = new SolidColorBrush(accent) }); break;
+                case "star": scenesCurrent.Foreground = new SolidColorBrush(accent); scenesCurrent.Inlines.Add(new Run { Text = "★ " }); break;
                 case "box": scenesBox.Background = new SolidColorBrush(accent); scenesCurrent.Foreground = Ui.Brush(ScenesPalette.BoxInk); break;
             }
             scenesCurrent.Inlines.Add(new Run { Text = word.Text });
-            AutomationProperties.SetName(scenesHost!, model.Lyrics?.Lines[word.Line].Text ?? word.Text);
+            scenesLine.Text = model.Lyrics?.Lines[word.Line].Text ?? word.Text;
         }
         scenesBox.Visibility = stack.Current == null ? Visibility.Collapsed : Visibility.Visible;
         LayoutScenesStack();
@@ -184,8 +197,12 @@ public sealed partial class PlayerWindow
             if (box) { scenesBox.Padding = new Thickness(size * .16, size * .06, size * .16, size * .1); scenesBox.CornerRadius = new CornerRadius(size * .12); }
         }
         scenesPrev.FontSize = scenesNext.FontSize = Math.Max(14, size * .28);
-        // Local darkening behind the stack keeps the words ≥ 4.5:1 (vertical centre, right edge, highlight ceiling).
-        double right = (left + Math.Min(available, scenesBox.DesiredSize.Width)) / width + .025;
+        // Local darkening behind the whole stack keeps every word ≥ 4.5:1 (vertical centre, right edge, highlight ceiling).
+        // Like the web: the widest of the three words (the previous one ×1.16 for its shrink), or the full column when still.
+        scenesPrev.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        scenesNext.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double widest = Math.Max(scenesBox.DesiredSize.Width, Math.Max(scenesPrev.DesiredSize.Width * 1.16, scenesNext.DesiredSize.Width));
+        double right = (left + (PictureMotion ? Math.Min(available, widest) : available)) / width + .025;
         surface?.SetSceneLook(scenesColors.Vignette, new Vector3(.5f, (float)right, PictureMotion ? .36f : .32f));
     }
 
@@ -193,8 +210,14 @@ public sealed partial class PlayerWindow
     {
         if (!PictureMotion)
         {
-            scenesBox.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) };
-            scenesBox.Opacity = 0; scenesBox.Opacity = 1;
+            // Reduced motion: the three words swap with a 120 ms opacity fade only, no rise or scale.
+            foreach (var element in new UIElement[] { scenesPrev, scenesBox, scenesNext })
+            {
+                var still = ElementCompositionPreview.GetElementVisual(element);
+                var dissolve = still.Compositor.CreateScalarKeyFrameAnimation(); dissolve.Duration = TimeSpan.FromMilliseconds(120);
+                dissolve.InsertKeyFrame(0, 0); dissolve.InsertKeyFrame(1, 1);
+                still.StartAnimation("Opacity", dissolve);
+            }
             return;
         }
         var visual = ElementCompositionPreview.GetElementVisual(scenesBox);
@@ -227,7 +250,8 @@ public sealed partial class PlayerWindow
         model.Settings.BigPictureStyle = "scenes"; model.NotifySettingsChanged();
         await Until(() => !model.LyricsPending, "La letra de la prueba no terminó de cargarse.");
         Require(model.Lyrics is { Status: "synced" }, "La canción de prueba no tiene letra sincronizada.");
-        await model.SeekAsync(2.05); await Task.Delay(Immersive.LayoutMilliseconds + 400); model.Tick();
+        // Paused, so the audible position stays on the third line while the layout settles.
+        model.Engine.Pause(); await model.SeekAsync(2.05); await Task.Delay(Immersive.LayoutMilliseconds + 400); model.Tick();
         await Until(() => scenesShownWord is { Line: 2 }, "La pila no mostró el verso 3 a los 2 s: " + ScenesState);
         Require(surface?.SceneMode == true, "La superficie no pasó al modo escena.");
         Require(scenesHost?.Visibility == Visibility.Visible && layout == Immersive.Cover, "Escenas no ocultó la portada y la columna de letra.");
