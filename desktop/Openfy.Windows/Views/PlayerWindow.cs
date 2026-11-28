@@ -61,6 +61,7 @@ public sealed partial class PlayerWindow : Window
     // Closing only hides the window: skip lyric/artwork rebuilds while hidden and catch up in ShowView.
     private bool hidden, lyricsStale, artworkStale;
     private bool Full => kind == "fullscreen";
+    private double TitleFontSize => Full ? 28 : kind == "mini" ? 13 : 21;
     private bool LyricsOn => Full || compactLyrics != null && model.Settings.CompactLyrics;
     public new bool Visible => WindowsIntegration.Visible(WindowsIntegration.Handle(this));
     public string Diagnostics => surface?.Diagnostics ?? "Preparando gráficos";
@@ -75,7 +76,10 @@ public sealed partial class PlayerWindow : Window
     {
         AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
         ApplyPlayTheme();
+        UpdateTitleFont();
     }
+
+    internal void UpdateTitleFont() => Ui.ApplyHeadingFont(title, TitleFontSize);
 
     private void ApplyPlayTheme(Grid? transport = null)
     {
@@ -155,7 +159,9 @@ public sealed partial class PlayerWindow : Window
         else if (!mini) content.Children.Add(artworkFrame);
 
         var copy = new StackPanel { Spacing = full ? 7 : 5, VerticalAlignment = VerticalAlignment.Center };
-        title = PlayerControls.SingleLine("", full ? 28 : mini ? 13 : 21, true, Fixed); Ui.Bind(title, TextBlock.TextProperty, model, nameof(model.Title)); copy.Children.Add(title);
+        title = PlayerControls.SingleLine("", TitleFontSize, true, Fixed);
+        UpdateTitleFont();
+        Ui.Bind(title, TextBlock.TextProperty, model, nameof(model.Title)); copy.Children.Add(title);
         artist = PlayerControls.SingleLine("", full ? 15 : mini ? 11 : 13, palette: Fixed); artist.Foreground = Ui.Brush(full ? "#FFFFFF91" : "#A1A1AA"); Ui.Bind(artist, TextBlock.TextProperty, model, nameof(model.Artist)); copy.Children.Add(artist);
         if (!full)
         {

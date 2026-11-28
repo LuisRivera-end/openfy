@@ -33,6 +33,7 @@ public sealed partial class MainWindow
         rows.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Grid Padding="0,8" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
         <TextBlock x:Name="QueueGrip" Text="⠿" Foreground="{{Ui.Xaml(PanelMutedColor)}}" Opacity="0.45" VerticalAlignment="Center" FontSize="20"/>
+        {{(Ui.IsClay ? """<Border x:Name="QueueSelectionBar" Width="3" Height="32" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-4,0,0,0" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>""" : "")}}
         <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource TrackCoverTemplate}" IsTabStop="False"/>
         <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center"><TextBlock x:Name="QueueTitle" Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="QueueArtist" Text="{Binding Artist}" FontSize="11" Foreground="{{Ui.Xaml(PanelMutedColor)}}" TextTrimming="CharacterEllipsis"/></StackPanel>
         <TextBlock x:Name="QueueLength" Grid.Column="3" Text="{Binding Length}" FontSize="10" Foreground="{{Ui.Xaml(PanelMutedColor)}}" VerticalAlignment="Center"/>
@@ -52,8 +53,22 @@ public sealed partial class MainWindow
             if (args.ItemContainer.ContentTemplateRoot is not Grid template) return;
             if (args.InRecycleQueue) { Ui.ReleaseTree(template); return; }
             if (args.Item is not SongRow song) return;
-            if (Ui.Find<ListViewItemPresenter>(args.ItemContainer) is { } presenter) presenter.CornerRadius = new(8);
+            if (Ui.Find<ListViewItemPresenter>(args.ItemContainer) is { } presenter)
+            {
+                presenter.CornerRadius = new(8);
+                if (Ui.IsClay) presenter.SelectionIndicatorVisualEnabled = false;
+            }
             if (template.FindName("QueueGrip") is TextBlock grip) { grip.Foreground = panelMuted; StyleQueueGrip(args.ItemContainer, grip); }
+            if (Ui.IsClay && template.FindName("QueueSelectionBar") is Border bar)
+            {
+                Ui.ReleaseTree(bar);
+                var container = args.ItemContainer;
+                void UpdateBar() => bar.Visibility = container.IsSelected ? Visibility.Visible : Visibility.Collapsed;
+                bar.Background = queueAccent;
+                long token = container.RegisterPropertyChangedCallback(SelectorItem.IsSelectedProperty, (_, _) => UpdateBar());
+                Ui.OnRelease(bar, () => container.UnregisterPropertyChangedCallback(SelectorItem.IsSelectedProperty, token));
+                UpdateBar();
+            }
             if (template.FindName("QueueTitle") is TextBlock title) title.Foreground = frameText;
             if (template.FindName("QueueArtist") is TextBlock artist) artist.Foreground = panelMuted;
             if (template.FindName("QueueLength") is TextBlock length) length.Foreground = panelMuted;

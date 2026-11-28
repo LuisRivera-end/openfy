@@ -525,6 +525,15 @@ public sealed partial class MainWindow
                         Require(queued.Focus(FocusState.Keyboard), "No se pudo enfocar una fila de la cola.");
                         await Capture("10-queue-selected");
                         Require(grip.Opacity == 1, "El agarre de la cola no se resaltó con el foco.");
+                        if (Ui.IsClay)
+                        {
+                            var bar = rowTemplate.FindName("QueueSelectionBar") as Border;
+                            Require(bar is { Width: 3, Visibility: Visibility.Visible, Background: SolidColorBrush accent }
+                                && accent.Color == queueAccent.Color, "Falta la barra de acento en la fila de cola seleccionada.");
+                            queueRows.SelectedIndex = -1;
+                            Require(bar!.Visibility == Visibility.Collapsed, "La barra de la cola sigue visible al quitar la selección.");
+                            queueRows.SelectedIndex = 1;
+                        }
                         search.Focus(FocusState.Programmatic);
                     }
                 }
@@ -574,6 +583,8 @@ public sealed partial class MainWindow
             await Capture("13-settings-equalizer-on");
             model.ResetEqualizer(); model.SetEqualizerEnabled(false); await Task.Delay(300);
             model.ShowLocal("settings");
+            // The rebuilt Clay cards attach their composition shadows after layout.
+            if (Ui.IsClay) { await Task.Delay(450); root.UpdateLayout(); }
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: true);
             VerifyMinimalAppearance(checkSettings: true);
             if (Ui.IsClay)

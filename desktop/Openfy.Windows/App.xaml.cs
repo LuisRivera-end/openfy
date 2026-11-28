@@ -482,6 +482,10 @@ public partial class App : Application
             StartDissolve(overlay);
             next.RestoreScroll(state, fromPersonalization);
             if (model.Updates != null) next.AttachUpdates(model.Updates);
+            if (Ui.IsClay)
+            {
+                mini?.UpdateTitleFont(); widget?.UpdateTitleFont(); fullscreen?.UpdateTitleFont();
+            }
             SessionLog.Write("font.switch", ThemeStartup.FontChoice);
             return true;
         }
@@ -632,6 +636,7 @@ public partial class App : Application
                     OpenPlayer(kind);
                     var player = (kind == "fullscreen" ? fullscreen : kind == "mini" ? mini : widget)!;
                     await Task.Delay(450);
+                    player.VerifyClayTitleFont();
                     player.VerifyDisabledClayPebble();
                     steps[kind + "-disabled-pebble"] = await player.CaptureAsync(Path.Combine(directory, kind + "-disabled-pebble.png"));
                     player.Close();

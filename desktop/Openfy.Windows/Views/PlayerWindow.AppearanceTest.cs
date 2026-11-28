@@ -4,12 +4,20 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Openfy.Core;
 using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
 
 public sealed partial class PlayerWindow
 {
+    internal void VerifyClayTitleFont()
+    {
+        if (Ui.IsClay && ThemeStartup.CustomFont == null && ThemeStartup.FontChoice == BrandingCatalog.DefaultFont &&
+            !title.FontFamily.Source.EndsWith("#Rubik", StringComparison.Ordinal))
+            throw new InvalidOperationException("Falta Rubik en el título del reproductor " + kind + ".");
+    }
+
     // Opt-in native smoke assertions; no mouse injection or desktop capture.
     internal async Task<object> VerifyCaptionAsync()
     {

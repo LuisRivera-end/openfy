@@ -61,9 +61,14 @@ public static partial class Ui
     public static TextBlock Heading(string text, double size)
     {
         var block = Text(text, size, bold: true);
-        if (IsClay && ThemeStartup.CustomFont == null && ThemeStartup.FontChoice == BrandingCatalog.DefaultFont)
-            block.FontFamily = ClayDisplayFont;
+        ApplyHeadingFont(block, size);
         return block;
+    }
+    internal static void ApplyHeadingFont(TextBlock block, double size)
+    {
+        if (!IsClay && block.FontFamily.Source != ClayDisplayFont.Source) return;
+        block.FontFamily = IsClay && ThemeStartup.CustomFont == null && ThemeStartup.FontChoice == BrandingCatalog.DefaultFont
+            ? ClayDisplayFont : FontForSize(size);
     }
     // Helpers take an optional palette: the player windows pass a fixed one, because they draw over artwork in every theme.
     public static TextBlock Text(string text, double size = 14, bool bold = false, ThemePalette? palette = null) => new()
