@@ -351,9 +351,17 @@ public sealed partial class PlayerWindow : Window
             seekBlock.Margin = new Thickness(0);
             transportRow.Width = double.NaN; transportRow.HorizontalAlignment = HorizontalAlignment.Stretch; transportRow.Margin = new Thickness(0, 12, 0, 17);
         }
-        // The presentation layer keeps measuring the slots; only the presented cover, title and mini timeline give way.
-        foreach (var view in new FrameworkElement?[] { pictureArtView, pictureInfoView, pictureMiniView })
-            if (view != null) view.Visibility = scenesLyrics ? Visibility.Collapsed : Visibility.Visible;
+        // «Escenas» with synced lyrics (Puerta 2): the cover gives way and the song stays as a compact line (title, artist,
+        // favourite) just above the seek bar, left-aligned under the stack; the presentation layer follows the moved slot
+        // and keeps the idle mini timeline under it.
+        if (pictureArtView != null) pictureArtView.Visibility = scenesLyrics ? Visibility.Collapsed : Visibility.Visible;
+        if (scenesLyrics && cover)
+        {
+            At(infoPlace, 4); infoPlace.HorizontalAlignment = HorizontalAlignment.Left; infoPlace.VerticalAlignment = VerticalAlignment.Bottom;
+            infoPlace.Width = Math.Min(460, stage.Width * .46); infoPlace.Height = 56; infoPlace.Margin = new Thickness(0, 0, 0, 6);
+            title.FontSize = 17; artist.FontSize = 13;
+        }
+        else infoPlace.VerticalAlignment = VerticalAlignment.Stretch;
         if (changed) { ShowLyricsPane(!cover, slide); if (!cover) BuildLyrics(); RefreshMotion(); }
         else layoutSlide = false;
         if (scenesLyrics) LayoutScenesStack();

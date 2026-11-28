@@ -183,7 +183,8 @@ public sealed partial class PlayerWindow
         if (scenesStack == null || layoutWidth <= 0) return;
         double width = layoutWidth, height = layoutHeight;
         double left = Math.Clamp(width * .082, 24, 156), available = width * .5 - left;
-        scenesStack.Margin = new Thickness(left, height * .14, 0, height * .18);
+        // The bottom keeps clear of the compact song line and the dock (Puerta 2).
+        scenesStack.Margin = new Thickness(left, height * .14, 0, Math.Max(height * .26, 230));
         double size = height * .265;
         scenesCurrent.FontSize = size;
         bool box = scenesBox.Background != null;
@@ -256,6 +257,9 @@ public sealed partial class PlayerWindow
         Require(surface?.SceneMode == true, "La superficie no pasó al modo escena.");
         Require(scenesHost?.Visibility == Visibility.Visible && layout == Immersive.Cover, "Escenas no ocultó la portada y la columna de letra.");
         Require(scenesCurrent.FontSize >= layoutHeight * .15, $"La palabra actual es demasiado pequeña ({scenesCurrent.FontSize:0} px).");
+        Require(pictureInfoView?.Visibility == Visibility.Visible && pictureArtView?.Visibility == Visibility.Collapsed && title.FontSize <= 18, "Escenas no dejó la línea compacta de la canción.");
+        var line = (pictureInfoSlot ?? info)!.TransformToVisual(rootElement).TransformPoint(default); var stackTop = scenesBox.TransformToVisual(rootElement).TransformPoint(default);
+        Require(line.Y >= stackTop.Y + scenesBox.ActualHeight, "La línea compacta de la canción se solapa con la pila.");
         string first = scenesShownScene!;
         steps["first"] = new { state = ScenesState, fontSize = scenesCurrent.FontSize, capture = await CaptureAsync(Path.Combine(directory, "scenes-first.png")) };
         await model.SeekAsync(9.5); model.Tick();

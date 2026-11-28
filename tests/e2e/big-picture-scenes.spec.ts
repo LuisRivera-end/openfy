@@ -144,6 +144,11 @@ test.describe('Big Picture «Escenas»', () => {
     await expect(dialog.locator('.immersive-content')).toHaveClass(/is-scenes-lyrics/)
     await expect(dialog.locator('.immersive-artwork')).toBeHidden()
     await expect(dialog.getByRole('region', { name: 'Letras' })).toHaveCount(0)
+    // The song stays as a compact line with its favourite over the dock (Puerta 2), clear of the stack.
+    await expect(dialog.locator('.immersive-info h1')).toHaveText(tracks[0]!.title)
+    await expect(dialog.getByRole('button', { name: 'Añadir a favoritas' }).or(dialog.getByRole('button', { name: 'Quitar de favoritas' }))).toBeVisible()
+    const line = (await dialog.locator('.immersive-info-slot').boundingBox())!, stack = (await dialog.locator('.scenes-stack').boundingBox())!
+    expect(line.y).toBeGreaterThanOrEqual(stack.y + stack.height - 1)
     // The dock stays.
     await wake(page)
     await expect(dialog.getByRole('slider', { name: 'Posición en reproductor ampliado' })).toBeVisible()

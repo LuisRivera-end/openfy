@@ -1949,4 +1949,20 @@ h1, h2 { text-wrap: balance; }
 
   [data-controls="full"] .scenes-stack { --scenes-stack-bottom: 104px; }
 }
+
+/* Puerta 2: with synced lyrics the song stays as a compact line (title, artist, favourite) over the seek bar,
+   left-aligned under the stack; the idle mini timeline keeps showing below it. */
+.big-picture .immersive-content.is-scenes-lyrics .immersive-info-slot {
+  grid-row: 5; grid-column: 1; align-self: end; justify-self: start;
+  width: min(460px, 46%); height: auto; margin: 0 0 6px;
+}
+.big-picture .immersive-content.is-scenes-lyrics .immersive-info h1 { font-size: 17px; line-height: 1.25; }
+.big-picture .immersive-content.is-scenes-lyrics .immersive-info p { font-size: 13px; }
+.big-picture .immersive-content.is-scenes-lyrics .immersive-info > .immersive-mini { inset: auto 0 -28px; }
+.scenes-stack { --scenes-stack-bottom: max(16cqh, 120px); }
+[data-controls="full"] .scenes-stack { --scenes-stack-bottom: max(26cqh, 230px); }
+@container scenes (max-height: 500px) {
+  .scenes-stack { --scenes-stack-bottom: max(20cqh, 84px); }
+  [data-controls="full"] .scenes-stack { --scenes-stack-bottom: 150px; }
+}
 /* ── fin Escenas ── */
