@@ -439,3 +439,32 @@ Commits en `dev`: `37c8508` (web y tokens compartidos), `c332464` (Android) y `9
 - `themes.md` y la guía de nuevos temas.
 - Retirar las variables heredadas `--clay-radius`/`drop`/`fill`, que ya no usa `lilac-clay.css`.
 - Pruebas manuales con Narrador y en iPhone físico.
+
+### Notas de ejecución · I4 (2026-11-28)
+
+**Commits en `dev`**
+- `d786ded`: alias heredados retirados.
+- `b97de27`: documentación (`themes.md` y guía de nuevos temas).
+- `3be147d`: web, filas planas en la Biblioteca de teléfono.
+- `e014487`: Windows, barra de acento en la cola y Rubik en las ventanas de reproductor.
+- `2e45fe9`: Android, dock, buscador y pestañas con texto grande, y desvanecido bajo la cabecera.
+
+**Integración.** La sesión de merges llevó `dev` a la integración 0.8.0: ecualizador, Lila Minimal y después Big Picture Escenas. Al retirar el alias `fill` se rompió `EqualizerScreen.kt`, que llegó con el merge; esa sesión lo corrigió con `raised` (`89a8a36`). Su verificación de `dev` dio Vitest 442/442, dotnet 256/256 y Android 124/124.
+
+**QA**
+- Terra hizo una QA parcial. Un revisor Opus la terminó en `i4/qa/qa-final.md`: sin bloqueantes, 11 de 14 problemas de v1 resueltos y contrastes dentro de umbral.
+- No se reclasificaron los diffs I0↔I4 de Clásico, Glass y M3. El fixture cambió en I3, y el aislamiento ya estaba probado con comparaciones deterministas frente a `HEAD`.
+
+**Agentes y cambios de modelo**
+- El primer lanzamiento de Terra en I4 quedó 8 h esperando stdin. Ahora todo `codex exec` en segundo plano lleva `< /dev/null`.
+- Gemini agotó su cuota (`RESOURCE_EXHAUSTED`) en la tarea web y en la de Android. La web pasó a Sol.
+- Poco después, Codex dejó de ofrecer `gpt-6.2-sol` y `gpt-6.1-terra` en la cuenta; quedan `gpt-6-luna`, `gpt-5.6-terra` y `gpt-5.6-luna`. Las correcciones de Android las terminó GPT 6 Luna.
+- El disco E: se llenó y el emulador `Pixel_7_Pro` se cayó. Con permiso del dueño se borró la copia desechable `fix-package` (1,9 GB). Haiku rearrancó el emulador y lo dejó en Clásico con escala 1,0.
+
+**Aprobación 2:** https://claude.ai/artifact/UbjegjxfLSV8QAFgG9pF85
+
+**Pendiente de decisión del dueño**
+- Los subtítulos «Todo lo que te gusta, aquí» y «A tu manera».
+- Si se añade una línea en Novedades de 0.8.0.
+- El desvanecido bajo la cabecera en Android es sutil.
+- Siguen pendientes las pruebas con Narrador, en iPhone físico y en Android 10–11.
