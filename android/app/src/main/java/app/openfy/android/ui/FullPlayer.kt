@@ -369,6 +369,7 @@ private fun PlayerHeader(
 @Composable
 private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Boolean, modifier: Modifier = Modifier) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val largeClayFont = isClay && LocalDensity.current.fontScale >= 1.3f
     val selectedOverlay = (SelectedModeAlpha - ModePillAlpha) / (1f - ModePillAlpha)
     val motionUi = LocalMotionUiConfig.current
     val view = LocalView.current
@@ -390,16 +391,19 @@ private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Bool
         modifier
             .then(rowBgMod)
             .selectableGroup()
+            .then(if (largeClayFont) Modifier.wrapContentWidth() else Modifier)
             .padding(3.dp)
             .drawBehind {
-                val slotWidth = size.width / playerModes.size.toFloat()
-                val x = indicatorPos.value.coerceIn(0f, (playerModes.size - 1).toFloat()) * slotWidth
-                drawRoundRect(
-                    color = Color.White.copy(alpha = selectedOverlay),
-                    topLeft = Offset(x, 0f),
-                    size = Size(slotWidth, size.height),
-                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                )
+                if (!largeClayFont) {
+                    val slotWidth = size.width / playerModes.size.toFloat()
+                    val x = indicatorPos.value.coerceIn(0f, (playerModes.size - 1).toFloat()) * slotWidth
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = selectedOverlay),
+                        topLeft = Offset(x, 0f),
+                        size = Size(slotWidth, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    )
+                }
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -411,17 +415,19 @@ private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Bool
                 label = "modePillText"
             )
             Box(
-                Modifier.width(78.dp).heightIn(min = 48.dp)
+                (if (largeClayFont) Modifier.wrapContentWidth() else Modifier.width(78.dp)).heightIn(min = 48.dp)
                     .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier)
                     .clip(CircleShape)
+                    .then(if (largeClayFont && selected) Modifier.background(Color.White.copy(alpha = SelectedModeAlpha), CircleShape) else Modifier)
                     .selectable(selected = selected, role = Role.Tab, onClick = {
                         MotionHaptics.tick(view, motionUi)
                         onSelect(label)
                     })
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = if (largeClayFont) 5.dp else 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    softWrap = false, overflow = TextOverflow.Clip)
             }
         }
     }

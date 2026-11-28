@@ -7,6 +7,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openfy.android.ui.ClayTintedDropAmbient
 import app.openfy.android.ui.ClayTintedDropContact
@@ -23,10 +25,12 @@ import app.openfy.android.ui.clayCardShape
 import app.openfy.android.ui.clayControlShape
 import app.openfy.android.ui.clayDialogShape
 import app.openfy.android.ui.clayDockFillColor
+import app.openfy.android.ui.clayDockMetrics
 import app.openfy.android.ui.clayEffectivePalette
 import app.openfy.android.ui.clayInputShape
 import app.openfy.android.ui.clayPebbleShape
 import app.openfy.android.ui.clayPlayerSurfaceColor
+import app.openfy.android.ui.claySearchFieldMetrics
 import app.openfy.android.ui.claySheetShape
 import app.openfy.android.ui.clayShellShape
 import app.openfy.android.ui.openfyTypography
@@ -199,5 +203,49 @@ class LilacClayTest {
             assertTrue("$mode boundary on raised >= 3.0", contrastRatio(clay.boundary, palette.raised) >= 3.0)
             assertTrue("$mode accent on well >= 4.5", contrastRatio(palette.accent, clay.well) >= 4.5)
         }
+    }
+
+    @Test
+    fun clayDockAndSearchMetricsStayUnchangedAtNormalScaleAndAdaptAtLargeFont() {
+        val normalDock = clayDockMetrics(1.0f)
+        assertFalse(normalDock.largeFont)
+        assertEquals(10.sp, normalDock.fontSize)
+        assertEquals(12.sp, normalDock.lineHeight)
+        assertEquals(TextUnit.Unspecified, normalDock.letterSpacing)
+        assertEquals(6.dp, normalDock.horizontalPadding)
+        assertEquals(5.dp, normalDock.selectedBottomPadding)
+        assertEquals(20.dp, normalDock.iconSize)
+        assertEquals(1, normalDock.maxLines)
+
+        val largeDock = clayDockMetrics(1.5f)
+        assertTrue(largeDock.largeFont)
+        assertEquals(8.5.sp, largeDock.fontSize)
+        assertEquals(10.sp, largeDock.lineHeight)
+        assertEquals(0.sp, largeDock.letterSpacing)
+        assertEquals(4.dp, largeDock.horizontalPadding)
+        assertEquals(6.dp, largeDock.selectedBottomPadding)
+        assertEquals(18.dp, largeDock.iconSize)
+        assertEquals(2, largeDock.maxLines)
+        assertEquals(largeDock, clayDockMetrics(1.3f))
+        assertEquals(normalDock, clayDockMetrics(1.15f))
+
+        val normalSearch = claySearchFieldMetrics(1.0f)
+        assertFalse(normalSearch.largeFont)
+        assertEquals(16.sp, normalSearch.fontSize)
+        assertEquals(14.dp, normalSearch.startPadding)
+        assertEquals(14.dp, normalSearch.emptyEndPadding)
+        assertEquals(10.dp, normalSearch.iconGap)
+        assertEquals(1, normalSearch.placeholderMaxLines)
+
+        val largeSearch = claySearchFieldMetrics(1.5f)
+        assertTrue(largeSearch.largeFont)
+        assertEquals(14.sp, largeSearch.fontSize)
+        assertEquals(18.sp, largeSearch.lineHeight)
+        assertEquals(0.sp, largeSearch.letterSpacing)
+        assertEquals(12.dp, largeSearch.startPadding)
+        assertEquals(12.dp, largeSearch.emptyEndPadding)
+        assertEquals(8.dp, largeSearch.iconGap)
+        assertEquals(2, largeSearch.placeholderMaxLines)
+        assertEquals(largeSearch, claySearchFieldMetrics(1.3f))
     }
 }

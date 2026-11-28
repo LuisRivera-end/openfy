@@ -55,10 +55,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openfy.android.data.ListeningRow
@@ -859,6 +863,42 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
     }
 }
 
+internal data class ClaySearchFieldMetrics(
+    val largeFont: Boolean,
+    val fontSize: TextUnit,
+    val lineHeight: TextUnit,
+    val letterSpacing: TextUnit,
+    val startPadding: Dp,
+    val emptyEndPadding: Dp,
+    val iconGap: Dp,
+    val placeholderMaxLines: Int
+)
+
+internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
+    if (fontScale >= 1.3f) {
+        ClaySearchFieldMetrics(
+            largeFont = true,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            letterSpacing = 0.sp,
+            startPadding = 12.dp,
+            emptyEndPadding = 12.dp,
+            iconGap = 8.dp,
+            placeholderMaxLines = 2
+        )
+    } else {
+        ClaySearchFieldMetrics(
+            largeFont = false,
+            fontSize = 16.sp,
+            lineHeight = TextUnit.Unspecified,
+            letterSpacing = TextUnit.Unspecified,
+            startPadding = 14.dp,
+            emptyEndPadding = 14.dp,
+            iconGap = 10.dp,
+            placeholderMaxLines = 1
+        )
+    }
+
 @Composable internal fun SearchPill(
     query: String,
     onQuery: (String)->Unit,
@@ -883,7 +923,21 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         val inputShape = clayInputShape(eff.clay)
         val textColor = if (isTinted) TintedPageText else eff.colors.text
         val hintColor = if (isTinted) ArtistSecondaryText else eff.colors.textMuted
-        val clayFieldStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor, fontSize = 16.sp)
+        val searchMetrics = claySearchFieldMetrics(LocalDensity.current.fontScale)
+        val clayFieldStyle = if (searchMetrics.largeFont) {
+            val localeTag = if (LocalStrings.current.locale.startsWith("en", ignoreCase = true)) "en" else "es"
+            MaterialTheme.typography.bodyLarge.copy(
+                color = textColor,
+                fontSize = searchMetrics.fontSize,
+                lineHeight = searchMetrics.lineHeight,
+                letterSpacing = searchMetrics.letterSpacing,
+                hyphens = Hyphens.Auto,
+                localeList = LocaleList(Locale(localeTag))
+            )
+        } else {
+            MaterialTheme.typography.bodyLarge.copy(color = textColor, fontSize = searchMetrics.fontSize)
+        }
+        val clayEndPadding = if (query.isEmpty() && searchMetrics.largeFont) searchMetrics.emptyEndPadding else endPadding
         BasicTextField(
             value = query,
             onValueChange = onQuery,
@@ -905,13 +959,19 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
             decorationBox = { input ->
                 Row(
-                    Modifier.padding(start = 14.dp, end = endPadding),
+                    Modifier.padding(start = searchMetrics.startPadding, end = clayEndPadding),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = hintColor)
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(searchMetrics.iconGap))
                     Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        if (query.isEmpty()) Text(placeholder, style = clayFieldStyle, color = hintColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (query.isEmpty()) Text(
+                            placeholder,
+                            style = clayFieldStyle,
+                            color = hintColor,
+                            maxLines = searchMetrics.placeholderMaxLines,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         input()
                     }
                     AnimatedVisibility(

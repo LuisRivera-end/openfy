@@ -79,10 +79,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -773,6 +778,7 @@ import kotlin.math.roundToInt
                     val activeScroll = if (activeRoute == route) scroll else scrolls.getOrPut(activeRoute) { LazyListState() }
                     val isCurrentActiveDetail = activeDetail != null && page != null &&
                         activeDetail.kind == page.kind && activeDetail.id == page.id
+                    Box(Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = activeScroll,
                         modifier = Modifier.fillMaxSize()
@@ -834,6 +840,16 @@ import kotlin.math.roundToInt
                         if (importing) gutterItem {
                             Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(Modifier.size(24.dp)); Text("Importando música…") }
                         }
+                    }
+                    if (theme.style == OpenfyThemeStyle.Clay && !isTintedPage) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter)
+                                .padding(top = padding.calculateTopPadding())
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .background(Brush.verticalGradient(listOf(themeColors.bg, Color.Transparent)))
+                        )
+                    }
                     }
                 }
             }
@@ -1376,7 +1392,7 @@ private val dockIcons = listOf(
                     val iconTint = if (selected) selectedIconTint else unselectedTint
                     val labelTint = if (selected) selectedLabelTint else unselectedTint
                     if (clayDock) {
-                        val largeDockFont = LocalDensity.current.fontScale >= 1.3f
+                        val dockMetrics = clayDockMetrics(LocalDensity.current.fontScale)
                         val itemShape = CircleShape
                         val itemSurface = if (selected) {
                             Modifier.clay(
@@ -1412,22 +1428,41 @@ private val dockIcons = listOf(
                         ) {
                             Column(
                                 Modifier.padding(
-                                    horizontal = if (largeDockFont) 8.dp else 6.dp,
+                                    horizontal = dockMetrics.horizontalPadding,
                                     vertical = 0.dp
-                                ).padding(bottom = if (selected) (if (largeDockFont) 7.dp else 5.dp) else 0.dp),
+                                ).padding(bottom = if (selected) dockMetrics.selectedBottomPadding else 0.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
                             ) {
-                                Icon(icon, contentDescription = null, modifier = Modifier.size(if (largeDockFont) 18.dp else 20.dp), tint = iconTint)
-                                Text(
-                                    label,
-                                    color = labelTint,
-                                    fontSize = 10.sp,
-                                    lineHeight = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(dockMetrics.iconSize), tint = iconTint)
+                                if (dockMetrics.largeFont) {
+                                    val localeTag = if (strings.locale.startsWith("en", ignoreCase = true)) "en" else "es"
+                                    Text(
+                                        label,
+                                        color = labelTint,
+                                        style = LocalTextStyle.current.copy(
+                                            fontSize = dockMetrics.fontSize,
+                                            lineHeight = dockMetrics.lineHeight,
+                                            letterSpacing = dockMetrics.letterSpacing,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            textAlign = TextAlign.Center,
+                                            hyphens = Hyphens.Auto,
+                                            localeList = LocaleList(Locale(localeTag))
+                                        ),
+                                        maxLines = dockMetrics.maxLines,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Text(
+                                        label,
+                                        color = labelTint,
+                                        fontSize = dockMetrics.fontSize,
+                                        lineHeight = dockMetrics.lineHeight,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = dockMetrics.maxLines,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             if (selected) {
                                 Box(
@@ -1498,6 +1533,42 @@ private val dockIcons = listOf(
         }
     }
 }
+
+internal data class ClayDockMetrics(
+    val largeFont: Boolean,
+    val fontSize: TextUnit,
+    val lineHeight: TextUnit,
+    val letterSpacing: TextUnit,
+    val horizontalPadding: Dp,
+    val selectedBottomPadding: Dp,
+    val iconSize: Dp,
+    val maxLines: Int
+)
+
+internal fun clayDockMetrics(fontScale: Float): ClayDockMetrics =
+    if (fontScale >= 1.3f) {
+        ClayDockMetrics(
+            largeFont = true,
+            fontSize = 8.5.sp,
+            lineHeight = 10.sp,
+            letterSpacing = 0.sp,
+            horizontalPadding = 4.dp,
+            selectedBottomPadding = 6.dp,
+            iconSize = 18.dp,
+            maxLines = 2
+        )
+    } else {
+        ClayDockMetrics(
+            largeFont = false,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            letterSpacing = TextUnit.Unspecified,
+            horizontalPadding = 6.dp,
+            selectedBottomPadding = 5.dp,
+            iconSize = 20.dp,
+            maxLines = 1
+        )
+    }
 
 private data class NavRouteState(
     val tab: Int,
