@@ -1,8 +1,8 @@
 # Guía para nuevos temas y diseños
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Guía de implementación y QA | **Estado:** Vigente (0.7.3) | **Código:** `shared/themes/`, `shared/types/theme.ts`, `app/assets/themes/`, `desktop/Openfy.Core/Themes.cs`, `android/.../ui/Theme.kt`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Guía de implementación y QA | **Estado:** Vigente (0.7.4) | **Código:** `shared/themes/`, `shared/types/theme.ts`, `app/assets/themes/`, `desktop/Openfy.Core/Themes.cs`, `android/.../ui/Theme.kt`
 
-Este documento recoge cómo se construyeron **Colorful Openfy 0.7.0** (Lote 1: Lila Glass y Lila Material 3) y **0.7.3** (Lote 2: Lila Clay) para repetir el método con otros colores o filosofías visuales (gris minimalista, amarillo, azul brutalista…). La referencia técnica del sistema de temas está en [Temas](themes.md); aquí están el proceso, los puntos que hay que tocar y las lecciones aprendidas en ambos lotes.
+Este documento recoge cómo se construyeron **Colorful Openfy 0.7.0** (Lote 1: Lila Glass y Lila Material 3) y **0.7.3** (Lote 2: Lila Clay) y **0.7.4** (Lote 3: Lila Minimal) para repetir el método con otros colores o filosofías visuales (gris minimalista, amarillo, azul brutalista…). La referencia técnica del sistema de temas está en [Temas](themes.md); aquí están el proceso, los puntos que hay que tocar y las lecciones aprendidas en ambos lotes.
 
 ## 1. Qué hay ya construido
 
@@ -84,6 +84,8 @@ Planes y notas de ejecución:
 | Capturas, QA visual, imágenes | GPT `gpt-6.1-terra` (high) | `codex exec -m gpt-6.1-terra --sandbox workspace-write -c sandbox_workspace_write.network_access=true --add-dir <scratchpad> --add-dir E:/openfy/output -C E:/openfy -o last-message.md "<prompt>"` |
 | Material 3 | GPT `gpt-6.2-sol` (high) | Igual que el anterior, con `-m gpt-6.2-sol -c model_reasoning_effort="high"`. Puede compilar con Gradle si se le da `--add-dir` a `~/.gradle` y `~/.android`. |
 | Revisor | Claude Opus 5.5 | Subagente en frío por fase, con las skills `code-review` y `design:accessibility-review`. |
+| Consultas de solo lectura (lote 3) | Claude Haiku 5.5 | Subagente `Explore` para cualquier pregunta sobre código o docs; sus respuestas van ya dentro de los prompts externos. |
+| Respaldo (lote 3) | Claude Sonnet 5.5 / GPT `gpt-6.2-sol` | Si Gemini se queda sin cuota (429), la tarea pasa al momento a Sol, sin reintentar. Si un agente falla dos veces o llega a su límite, pasa a Sonnet con el mismo prompt y la nota de lo que falló. |
 
 `codex.exe` no está en el PATH: la carpeta sale de `(Get-AppxPackage OpenAI.Codex).InstallLocation` + `\app\resources\codex.exe`.
 
@@ -93,6 +95,7 @@ Reglas que funcionaron:
 - Los agentes no hacen commits y no tocan el índice de git.
 - Después de cada entrega de Gemini, buscar mojibake (`Ã`, `Â`, `â€`).
 - Los prompts nombran los archivos de trabajo ajeno sin confirmar que no deben tocarse.
+- En fases paralelas (lote 3, F3), cada plataforma tiene su alcance de escritura exacto. El agente web compila en una carpeta propia (`OPENFY_BUILD_DIR` / `OPENFY_BUILD_OUTPUT`) para no pisar el `.output` que usa el `--visual-check` de Windows.
 
 ## 5. Herramientas de captura y comparación
 
@@ -117,6 +120,8 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
   2. Captura con esa compilación.
   3. Reinstala la actual, captura otra vez y compara.
   4. Antes de borrar el worktree, quita la junction con `rmdir`.
+
+**Lote 3 en su propio worktree:** `output/colorful-qa/batch3/qa/` tiene copias de los scripts con `-Repo`, para apuntar al worktree, y `-Output`, para usar una compilación web aparte. Usan otros puertos: web 4195, Windows 4196 y smoke 4197. `android-round.ps1` va con `-s emulator-5558`. Las líneas base 0.7.3 están en `output/colorful-qa/batch3/baselines/`.
 
 ## 6. Verificación antes de cerrar
 
@@ -156,6 +161,22 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
 - **Anillos de foco dentro de `Card`/`Surface` en Compose.** El recorte los oculta: dibújalos hacia dentro (`offset = (-2).dp`) o fuera del recorte.
 - **Texto grande a 360 dp y ancho estrecho.** Usa guiones en español (`Hyphens.Auto` con `LocaleList("es")`, `hyphens: auto` en web) y evita anchos fijos como `width(78.dp)` en pestañas (`ModeSelector`). En Material 3 y Lila Clay, el selector `Modo` pasa a lista vertical con `fontScale >= 1.5` (y `MaxColumns = 1` en Windows por debajo de `460 px`).
 - **Trabajo ajeno sin confirmar en el árbol.** Prepara solo tus cambios: construye «HEAD + tus ediciones», guárdalo con `git hash-object -w --no-filters` en LF y añádelo con `git update-index --cacheinfo`. Nunca descartes ni confirmes lo ajeno sin permiso.
+- **Un tema minimalista no puede ser «Clásico en otro color».** En el lote 3, la primera ronda de mockups se leía como Clásico lila con bordes: misma barra lateral, cápsula flotante y rejillas. Lo que la diferenció fue la composición, con nada flotando:
+  - un reproductor anclado a todo el ancho;
+  - columnas separadas por líneas;
+  - cola y letra como columna que empuja el contenido.
+
+  Haz una comparación lado a lado con Clásico y el mismo contenido antes de la Puerta 1.
+- **Marco teñido (regla del dueño).** En álbum y artista, la barra lateral, la barra superior y las barras inferiores siempre toman el tinte de la página, también en temas claros. Hay que comprobarlo en cada tema nuevo: en la web, Lila Clay y Lila Glass no lo hacen en álbum (deuda abierta). En la web, el `--focus` claro del tema debe redefinirse dentro del shell teñido.
+- **Líneas finas.** `line` es decorativa (1,2–1,5:1) y nunca puede ser el único límite de un control: los controles usan `glassBorder` (≥3:1). Nada de divisores sobre `raised` (1,1:1). En nativo, 1 px físico: `1/RasterizationScale` en WinUI y `Dp.Hairline` en Compose.
+- **Pulsado en Compose.** Un nodo de pulsación que lee los eventos de puntero de la fase `Initial` ilumina la fila padre al tocar un botón hijo, y puede quedarse fijo en filas recicladas. Usa el `interactionSource` del `clickable` (`PressInteraction`).
+- **Worktree con `node_modules` enlazado.**
+  - Compila con `OPENFY_BUILD_DIR` propio; si no, Nuxt usa la caché compartida y el prerender falla con «protocol e:».
+  - Invoca con `E:/` y no con `/e/`.
+  - `create-icons --check` falla por CRLF en los SVG: `node scripts/create-icons.mjs` lo normaliza sin cambiar el contenido, y esos archivos no se confirman.
+  - El puerto e2e 4175 es compartido con otras sesiones: espera a que quede libre y nunca cierres su proceso.
+  - El smoke de Windows necesita `-WorkingDirectory` en el worktree.
+- **Ruido de regresión.** Ante una diferencia dudosa, captura la misma compilación dos veces: si el ruido se repite (álbum de baja intensidad, cola, portadas que no cargaron), no es del tema. Una fixture de audio de 8 s se termina durante el ciclo de temas del smoke: usa `output/native-qa/synthetic.m4a`.
 - **Comprobación nativa de Big Picture con escritorio remoto.** `--big-picture-check` cuenta fotogramas de `CompositionTarget.Rendering`. Por escritorio remoto o con la pantalla inactiva puede fallar con «No hubo fotogramas de entrada» aunque el código esté bien. Repítela con la pantalla activa.
 
 ## 8. Pendiente
@@ -165,8 +186,11 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
 - Un dispositivo real con Android 10 u 11.
 - Capturas automáticas de álbum, artista y reproductor ampliado en Android (`08`/`09`/`13` en `DesignQaTest.kt`).
 - Deuda técnica:
-  - Generar `glassBorder`, `glassShadow`, `tile`, `accentSoft` y un token `accentOnTint` en `ThemesGenerated.kt` en lugar de las constantes literales compañeras de `LilacGlass.kt` y `LilacClay.kt` (`LilacClayDarkBorder`, `LilacClayLightBorder`, `LilacClayDarkPlayerSurface`, etc.) y del bloque CSS de páginas teñidas.
+  - Generar `glassBorder` (también el borde de control de Lila Minimal), `accentPressed`, `artworkFallback`, `glassShadow`, `tile`, `accentSoft` y un token `accentOnTint` en `ThemesGenerated.kt` en lugar de las constantes literales compañeras de `LilacGlass.kt` y `LilacClay.kt` (`LilacClayDarkBorder`, `LilacClayLightBorder`, `LilacClayDarkPlayerSurface`, etc.) y del bloque CSS de páginas teñidas.
   - ~~Un recurso de marca lila para la web, en lugar del filtro `hue-rotate`.~~ **Resuelto en 0.7.2** con `shared/branding/logos.json` y `npm run icons` (ver [branding.md](branding.md)): al añadir un nuevo color oficial en el futuro, regístralo en `shared/branding/logos.json`, ejecuta `npm run icons` y añade su `<activity-alias>` en `AndroidManifest.xml`; no coloques variantes oficiales dentro de «Personalizado».
+
+- Unificar en Windows el nombre y la filosofía de las tarjetas de tema con las claves i18n (web y Android ya las usan).
+- Marco teñido en álbum para Lila Glass y Lila Clay en la web (regla del dueño).
 
 ## 9. Material de referencia
 
@@ -177,6 +201,11 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
 - **Lote 2 (`0.7.3`, Lila Clay):**
   - Tokens validados, mockups HTML/PNG y crítica: `output/colorful-qa/batch2/{lilac-clay.draft.json,contrast-report.md,mockups/,critique/critique.md}`.
   - Líneas base `0.7.2`, capturas y mapas de diferencias: `output/colorful-qa/batch2/{baselines,captures,diffs}/`.
+- **Lote 3 (`0.7.4`, Lila Minimal):**
+  - Tokens y contraste: `output/colorful-qa/batch3/tokens/`.
+  - Mockups aprobados (tres rondas, con copias `mockups-r1/` y `mockups-r2/`) y críticas: `output/colorful-qa/batch3/{mockups,critique}/`.
+  - Líneas base `0.7.3`, capturas, diferencias, prompts y scripts del worktree: `output/colorful-qa/batch3/{baselines,captures,diffs,prompts,qa}/`.
+  - Página de la Puerta 1: https://claude.ai/artifact/UoeNB5VQoq4pUUFwVpSBn4 (privada).
 - Herramientas, biblioteca sintética, skills y prompts: `output/colorful-qa/toolkit/`.
 - Capturas Android de todas las rondas: `output/colorful-qa/android/`.
 
