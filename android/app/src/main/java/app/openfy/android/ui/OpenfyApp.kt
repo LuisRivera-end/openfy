@@ -277,14 +277,14 @@ import kotlin.math.roundToInt
         LaunchedEffect(artistKey, artistImage) {
             if (artistKey != null) vm.loadArtistTheme(context, artistKey, artistImage)
         }
-        val artistTheme = artistKey?.let { vm.artistThemes[it] ?: NEUTRAL }
+        val resolvedArtistTheme = artistKey?.let { key ->
+            vm.artistThemes[key] ?: if (artistPage.loading == false && artistImage.isNullOrBlank()) NEUTRAL else null
+        }
+        val artistTheme = artistKey?.let { resolvedArtistTheme ?: NEUTRAL }
         val artistColors = remember(artistTheme) { artistTheme?.let(::ArtistPageColors) }
         val reducedArtistMotion = artistColors != null && LocalReducedMotion.current
         val density = LocalDensity.current
         val toolbarBottom = WindowInsets.statusBars.getTop(density) + with(density) { 56.dp.toPx() }
-        val artistToolbar by remember(scroll, artistColors, reducedArtistMotion, toolbarBottom) {
-            derivedStateOf { artistColors?.at(scroll.layoutInfo, toolbarBottom, reducedArtistMotion) }
-        }
 
         var compact by rememberSaveable(route) { mutableStateOf(false) }
         LaunchedEffect(route) {
@@ -380,7 +380,7 @@ import kotlin.math.roundToInt
         val allowMotion = effects && motion && !reducedMotion && unmetered && coverVisible
 
         LaunchedEffect(albumKey, albumArtist, albumArtwork, page?.subtitle, allowMotion) {
-            if (albumPage != null && albumKey != null) {
+            if (albumPage != null && albumKey != null && (!albumPage.loading || albumArtwork != null || albumArtist != null)) {
                 vm.loadAlbumPresentation(
                     context = context,
                     kind = albumPage.kind,
@@ -393,7 +393,8 @@ import kotlin.math.roundToInt
                 )
             }
         }
-        val albumTint = albumKey?.let { vm.albumTints[it] } ?: if (albumPage != null) albumTint(null) else null
+        val resolvedAlbumTint = albumKey?.let { vm.albumTints[it] }
+        val albumTint = resolvedAlbumTint ?: if (albumPage != null) albumTint(null) else null
         val albumPresentation = albumKey?.let { vm.albumPresentations[it] }
 
         val isAlbumPage = albumPage != null
@@ -408,6 +409,18 @@ import kotlin.math.roundToInt
         }
         SystemBarAppearance(dark = effectiveDarkBars)
 
+        val clayRawTint = if (theme.style == OpenfyThemeStyle.Clay && isTintedPage) {
+            val sourceHex = when {
+                isAlbumPage -> resolvedAlbumTint?.background
+                isArtistPage -> resolvedArtistTheme?.base
+                else -> null
+            }
+            sourceHex?.let(::clayTint)
+        } else null
+        val targetTintedClay = if (theme.style == OpenfyThemeStyle.Clay && clayRawTint != null) {
+            remember(clayRawTint) { clayTintedPalette(clayRawTint) }
+        } else ClayUnresolvedTintedPalette
+
         val neutralChrome = PageChrome(
             background = colors.bg,
             surface = colors.surface,
@@ -415,6 +428,11 @@ import kotlin.math.roundToInt
         )
         val targetChrome = when {
             page == null -> neutralChrome
+            theme.style == OpenfyThemeStyle.Clay && isTintedPage -> PageChrome(
+                background = targetTintedClay.colors.bg,
+                surface = targetTintedClay.colors.surface,
+                muted = targetTintedClay.colors.textMuted
+            )
             isAlbumPage -> PageChrome(
                 background = albumTint?.backgroundColor ?: TintedPageBg,
                 surface = albumTint?.surfaceColor ?: TintedPageSurface,
@@ -433,6 +451,15 @@ import kotlin.math.roundToInt
         val animatedChromeBg = animateColorAsState(targetChrome.background, chromeSpec, label = "chrome bg")
         val animatedChromeSurface = animateColorAsState(targetChrome.surface, chromeSpec, label = "chrome surface")
         val animatedChromeMuted = animateColorAsState(targetChrome.muted, chromeSpec, label = "chrome muted")
+        val activeTintedClay = if (theme.style == OpenfyThemeStyle.Clay) {
+            rememberAnimatedClayPalette(targetTintedClay, chromeSpec)
+        } else null
+        val artistToolbar by remember(scroll, artistColors, reducedArtistMotion, toolbarBottom, theme.style, animatedChromeBg) {
+            derivedStateOf {
+                val fadeEnd = if (theme.style == OpenfyThemeStyle.Clay) animatedChromeBg.value else TintedPageBg
+                artistColors?.at(scroll.layoutInfo, toolbarBottom, reducedArtistMotion, fadeEnd)
+            }
+        }
 
         val glassBaseBg = if (isTintedPage) TintedPageBg else colors.bg
         val glassBgProvider: () -> Color = remember(animatedChromeBg, glassBaseBg) {
@@ -499,6 +526,7 @@ import kotlin.math.roundToInt
             }
         }
 
+        val pageTintedClay = if (isTintedPage && theme.style == OpenfyThemeStyle.Clay) activeTintedClay else null
         @OptIn(ExperimentalSharedTransitionApi::class)
         SharedTransitionLayout {
         val sharedTransitionScope = this
@@ -506,7 +534,11 @@ import kotlin.math.roundToInt
         Scaffold(
             modifier = Modifier.drawBehind { drawRect(animatedChromeBg.value) },
             containerColor = Color.Transparent,
-            contentColor = if (isTintedPage) TintedPageText else MaterialTheme.colorScheme.onBackground,
+            contentColor = when {
+                pageTintedClay != null -> pageTintedClay.colors.text
+                isTintedPage -> TintedPageText
+                else -> MaterialTheme.colorScheme.onBackground
+            },
             snackbarHost = {
                 if (theme.style == OpenfyThemeStyle.Minimal) {
                     SnackbarHost(snack) { data ->
@@ -536,7 +568,7 @@ import kotlin.math.roundToInt
             val compactArtistPlay: (() -> Unit)? = if (isArtistPage && tracks.isNotEmpty()) {
                 { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
             } else null
-            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep) { settings=true }
+            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep, pageTintedClay) { settings=true }
         },bottomBar=bottom@{
             if (theme.material && !isTintedPage) {
                 Column(Modifier.fillMaxWidth()) {
@@ -617,6 +649,7 @@ import kotlin.math.roundToInt
                             compactProgress = dockPhase1,
                             expandedWidth = expandedBarWidth,
                             onExpand = { compact = false },
+                            tintedClayPalette = pageTintedClay,
                             modifier = Modifier.layoutId("dock")
                         )
                         AnimatedVisibility(
@@ -635,6 +668,7 @@ import kotlin.math.roundToInt
                                     cornerFraction = dockPhase2,
                                     glassColorProvider = if (isTintedPage && theme.style != OpenfyThemeStyle.Clay) glassBgProvider else null,
                                     tintedClay = isTintedPage && theme.style == OpenfyThemeStyle.Clay,
+                                    tintedClayPalette = pageTintedClay,
                                     sharedTransition = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
                                 ) {
                                     expanded = true
@@ -700,7 +734,10 @@ import kotlin.math.roundToInt
             }
             val release=availableRelease
             val updateNotice: (@Composable ()->Unit)?=if(release==null) null else {{ UpdateNotice(release.version) { settings=true } }}
-            val artistBackdrop = artistColors?.run { Modifier.backdrop(scroll) } ?: Modifier
+            val artistBackdrop = artistColors?.run {
+                if (theme.style == OpenfyThemeStyle.Clay) Modifier.backdrop(scroll) { animatedChromeBg.value }
+                else Modifier.backdrop(scroll)
+            } ?: Modifier
             val albumBackdrop = if (albumPage != null) Modifier.drawBehind { drawRect(animatedChromeBg.value) } else Modifier
             val atmosphereBackdrop = if (!isTintedPage && isLilacGlass(themeColors)) Modifier.lilacAtmosphere(themeColors) else Modifier
             val detailBackMod = if (page != null) {
@@ -720,10 +757,10 @@ import kotlin.math.roundToInt
                 }
             } else Modifier
             // Album and artist pages stay dark and tinted in every theme, so everything on them (skeletons, retry,
-            // placeholders, buttons) takes the Clásico palette instead of a light theme's colours.
+            // placeholders, buttons) takes the Clásico palette (or the derived Clay palette) instead of a light theme's colours.
             val pageTheme = if (isTintedPage) {
                 when (theme.style) {
-                    OpenfyThemeStyle.Clay -> lilacClayDarkTheme
+                    OpenfyThemeStyle.Clay -> pageTintedClay?.let(::clayTintedTheme) ?: lilacClayDarkTheme
                     OpenfyThemeStyle.Minimal -> lilacMinimalDarkTheme
                     else -> classicTheme.copy(liquid = theme.liquid)
                 }
@@ -731,7 +768,10 @@ import kotlin.math.roundToInt
             val pageMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, pageTheme.liquid)
             val motionUi = LocalMotionUiConfig.current
             val driftPx = with(density) { 12.dp.roundToPx() }
-            CompositionLocalProvider(LocalMotionUiConfig provides pageMotionConfig) {
+            CompositionLocalProvider(
+                LocalMotionUiConfig provides pageMotionConfig,
+                LocalClayTintedPalette provides pageTintedClay
+            ) {
             OpenfyTheme(pageTheme, effects, effectiveMotionUi, fontFamily = fontFamily, isDefaultFont = fontChoice == FontOpenfy) {
                 AnimatedContent(
                     targetState = navState,
@@ -948,6 +988,7 @@ import kotlin.math.roundToInt
     isTintedPage: Boolean,
     compactPlay: (() -> Unit)? = null,
     compactPlayInk: Color? = null,
+    tintedClay: ClayResolvedPalette? = null,
     settings: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -989,7 +1030,11 @@ import kotlin.math.roundToInt
         else -> Modifier
     }
     val lightThemeBar = !isTintedPage && !OpenfyTheme.isDark
-    val detailInk = if (lightThemeBar || materialBar || clayBar || minimalBar) colors.text else TintedPageText
+    val detailInk = when {
+        isClay && isTintedPage && tintedClay != null -> tintedClay.colors.text
+        lightThemeBar || materialBar || clayBar || minimalBar -> colors.text
+        else -> TintedPageText
+    }
     Row(
         Modifier.fillMaxWidth().then(detailBar).statusBarsPadding().then(height)
             .padding(start = if (back == null) Gutter else 12.dp, end = 12.dp),
@@ -1014,7 +1059,7 @@ import kotlin.math.roundToInt
             } else if (clayBar) {
                 TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), onClick = back)
             } else if (isClay && isTintedPage) {
-                TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), tinted = true, onClick = back)
+                TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), tinted = true, tintedPalette = tintedClay, onClick = back)
             } else if (lilacBar) {
                 TopBarGlassAction(Icons.Default.ArrowBack, strings.t("common.back"), colors, translucent, back)
             } else {
@@ -1046,10 +1091,11 @@ import kotlin.math.roundToInt
                                     }
                                 }
                             } else if (isClay) {
+                                val eff = clayEffectivePalette(colors, OpenfyTheme.clay, tinted = true, tintedPalette = tintedClay)
                                 Box(
                                     Modifier
                                         .size(48.dp)
-                                        .clayFocusRing(CircleShape, focusColor = LilacClayDark.focus, tinted = true, offset = 3.dp)
+                                        .clayFocusRing(CircleShape, focusColor = eff.colors.focus, tinted = true, offset = 3.dp)
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
@@ -1061,21 +1107,22 @@ import kotlin.math.roundToInt
                                     Box(
                                         Modifier
                                             .size(34.dp)
-                                            .clayPressFeedback(LilacClayClayDark, CircleShape, scaleTarget = 0.97f)
+                                            .clayPressFeedback(eff.clay, CircleShape, scaleTarget = 0.97f)
                                             .clay(
                                                 tier = ClayTier.Molded,
                                                 shape = CircleShape,
-                                                colors = LilacClayDark,
-                                                clay = LilacClayClayDark,
+                                                colors = eff.colors,
+                                                clay = eff.clay,
                                                 moldedVariant = ClayMoldedVariant.Accent,
-                                                tinted = true
+                                                tinted = true,
+                                                tintedPalette = eff
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Default.PlayArrow,
                                             contentDescription = "Reproducir $title",
-                                            tint = LilacClayDark.onAccent,
+                                            tint = eff.colors.onAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -1115,7 +1162,7 @@ import kotlin.math.roundToInt
         } else if (clayBar) {
             TopBarClayAction(Icons.Default.Settings, strings.t("nav.settings"), onClick = settings)
         } else if (isClay && isTintedPage) {
-            TopBarClayAction(Icons.Default.Settings, strings.t("nav.settings"), tinted = true, onClick = settings)
+            TopBarClayAction(Icons.Default.Settings, strings.t("nav.settings"), tinted = true, tintedPalette = tintedClay, onClick = settings)
         } else if (lilacBar) {
             TopBarGlassAction(Icons.Default.Settings, strings.t("nav.settings"), colors, translucent, settings)
         } else {
@@ -1171,6 +1218,7 @@ private val dockIcons = listOf(
     compactProgress: () -> Float,
     expandedWidth: Dp,
     onExpand: () -> Unit = {},
+    tintedClayPalette: ClayResolvedPalette? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1187,9 +1235,9 @@ private val dockIcons = listOf(
     val layoutDirection = LocalLayoutDirection.current
     val themedDock = !isTintedPage && isLilacGlass(colors)
     val lightClassic = !isTintedPage && colors == ClassicLight
-    // Clay dock: opaque v2 molded shell; switches to the dark clay family with black-scrim drops over tinted pages.
+    // Clay dock: opaque v2 molded shell; uses derived tint palette over tinted pages (falling back to dark clay).
     val clayDock = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val clayDockResolved = if (clayDock) clayEffectivePalette(colors, OpenfyTheme.clay, isTintedPage) else null
+    val clayDockResolved = if (clayDock) clayEffectivePalette(colors, OpenfyTheme.clay, isTintedPage, tintedClayPalette) else null
     val dockColors = clayDockResolved?.colors ?: colors
     val dockClay = clayDockResolved?.clay ?: OpenfyTheme.clay
     val translucent = isGlassTranslucent()
@@ -1252,8 +1300,9 @@ private val dockIcons = listOf(
                 colors = dockColors,
                 clay = dockClay,
                 moldedVariant = ClayMoldedVariant.Shell,
-                backgroundColor = clayDockFillColor(dockColors, isTintedPage),
+                backgroundColor = clayDockFillColor(dockColors, isTintedPage, clayDockResolved),
                 tinted = isTintedPage,
+                tintedPalette = clayDockResolved,
                 clipContent = false
             )
             .graphicsLayer {
@@ -1402,6 +1451,7 @@ private val dockIcons = listOf(
                                 clay = dockClay,
                                 slimWell = true,
                                 tinted = isTintedPage,
+                                tintedPalette = clayDockResolved,
                                 focusable = true,
                                 focusOffset = 3.dp
                             )

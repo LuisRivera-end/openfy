@@ -286,9 +286,13 @@ internal fun formatTrackDuration(durationMs: Long): String {
     val isTinted = albumTint != null || artistColors != null
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
-    val clayResolved = if (isClay) clayEffectivePalette(colors, OpenfyTheme.clay, isTinted) else null
+    val clayResolved = if (isClay) clayEffectivePalette(colors, OpenfyTheme.clay, isTinted, LocalClayTintedPalette.current) else null
     val lilacPlain = !isTinted && isLilacGlass(colors)
-    val primaryText = if (isTinted) TintedPageText else colors.text
+    val primaryText = when {
+        isClay && isTinted -> clayResolved!!.colors.text
+        isTinted -> TintedPageText
+        else -> colors.text
+    }
     val accent = when {
         isMinimal -> minimalAccentColor(colors, isTinted)
         isClay -> clayResolved!!.colors.accent
@@ -297,6 +301,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         else -> colors.accent
     }
     val secondary = when {
+        isClay && isTinted -> clayResolved!!.colors.textMuted
         albumTint != null -> albumTint.mutedColor
         artistColors != null -> ArtistSecondaryText
         else -> colors.textMuted
@@ -603,7 +608,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                 }
             } else if (isClay) {
                 val tintedClay = artistSurface != null
-                val eff = clayEffectivePalette(colors, clay, tintedClay)
+                val eff = clayEffectivePalette(colors, clay, tintedClay, LocalClayTintedPalette.current)
                 val cardShape = clayCardShape(eff.clay)
                 val artShape = if (kind == "artist") CircleShape else clayArtShape(eff.clay)
                 val innerSize = size - 16.dp
@@ -617,6 +622,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                             clay = eff.clay,
                             moldedVariant = ClayMoldedVariant.CardLight,
                             tinted = tintedClay,
+                            tintedPalette = eff,
                             focusable = true
                         )
                         .clickable { open(kind, card.getValue("id").jsonPrimitive.content, name) }
@@ -628,18 +634,18 @@ internal fun formatTrackDuration(durationMs: Long): String {
                         card["artwork"]?.jsonPrimitive?.contentOrNull,
                         Modifier.size(innerSize).clip(artShape),
                         innerSize,
-                        background = artistSurface ?: clayArtworkFallbackColor(eff.colors, eff.clay)
+                        background = clayArtworkFallbackColor(eff.colors, eff.clay)
                     )
                     Text(
                         name,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        color = if (tintedClay) TintedPageText else eff.colors.text,
+                        color = eff.colors.text,
                         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                     if (year != null) {
-                        Text(year, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (tintedClay) ArtistSecondaryText else eff.colors.textMuted, style = MaterialTheme.typography.bodySmall)
+                        Text(year, maxLines = 1, overflow = TextOverflow.Ellipsis, color = eff.colors.textMuted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             } else if (lilac) {
@@ -919,10 +925,10 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
     val reduced = LocalReducedMotion.current
     val endPadding by animateDpAsState(if (query.isEmpty()) 14.dp else 0.dp, if (reduced) snap() else tween(150), label = "searchPillEnd")
     if (isClay) {
-        val eff = clayEffectivePalette(colors, clay, isTinted)
+        val eff = clayEffectivePalette(colors, clay, isTinted, LocalClayTintedPalette.current)
         val inputShape = clayInputShape(eff.clay)
-        val textColor = if (isTinted) TintedPageText else eff.colors.text
-        val hintColor = if (isTinted) ArtistSecondaryText else eff.colors.textMuted
+        val textColor = eff.colors.text
+        val hintColor = eff.colors.textMuted
         val searchMetrics = claySearchFieldMetrics(LocalDensity.current.fontScale)
         val clayFieldStyle = if (searchMetrics.largeFont) {
             val localeTag = if (LocalStrings.current.locale.startsWith("en", ignoreCase = true)) "en" else "es"
@@ -949,6 +955,7 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
                     colors = eff.colors,
                     clay = eff.clay,
                     tinted = isTinted,
+                    tintedPalette = eff,
                     focusable = true
                 )
                 .semantics { contentDescription = placeholder },
@@ -1091,6 +1098,7 @@ internal fun LazyListScope.collectionFilterItem(
                     label = if (filtersActive) "Filtros y orden, filtros activos" else "Filtros y orden",
                     selected = filtersActive,
                     tinted = isTinted,
+                    tintedPalette = LocalClayTintedPalette.current,
                     onClick = onFilters
                 )
             } else IconButton(
@@ -1131,7 +1139,8 @@ internal fun LazyListScope.collectionFilterItem(
         ) {
             val count = lastCount ?: 0
             Text(if(count==1) "1 coincidencia" else "$count coincidencias",
-                Modifier.padding(start=14.dp,top=8.dp,bottom=4.dp),color=if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText,
+                Modifier.padding(start=14.dp,top=8.dp,bottom=4.dp),
+                color=if (isClay && isTinted) colors.textMuted else if (artistColors == null && surfaceColor == null) colors.textMuted else ArtistSecondaryText,
                 style=MaterialTheme.typography.bodySmall)
         }
     }
@@ -1166,7 +1175,10 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
                     MinimalHairlineDivider(minimalRegionLineColor(OpenfyTheme.colors, isTinted))
                 }
             } else if(albumTint != null) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(albumTint.surfaceColor))
+                Box(
+                    Modifier.fillMaxWidth().height(1.dp)
+                        .background(if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.surface else albumTint.surfaceColor)
+                )
             } else if(artistColors != null && index < rows.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(start = artworkSize + 12.dp).height(1.dp).background(ArtistHairline))
             }

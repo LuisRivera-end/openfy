@@ -90,6 +90,7 @@ internal fun MiniPlayer(
     cornerFraction: (() -> Float)? = null,
     glassColorProvider: (() -> Color)? = null,
     tintedClay: Boolean = false,
+    tintedClayPalette: ClayResolvedPalette? = null,
     minimalChromeSurface: State<Color>? = null,
     minimalChromeMuted: State<Color>? = null,
     isTintedMinimal: Boolean = false,
@@ -115,7 +116,7 @@ internal fun MiniPlayer(
     val motion = LocalMotionUiConfig.current
     val lilacGlass = glassColor == null && glassColorProvider == null && isLilacGlass(colors)
     val clay = glassColor == null && glassColorProvider == null && OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val clayResolved = if (clay) clayEffectivePalette(colors, OpenfyTheme.clay, tintedClay) else null
+    val clayResolved = if (clay) clayEffectivePalette(colors, OpenfyTheme.clay, tintedClay, tintedClayPalette) else null
     val clayColors = clayResolved?.colors ?: colors
     val clayTokens = clayResolved?.clay ?: OpenfyTheme.clay
     val material = glassColor == null && glassColorProvider == null && OpenfyTheme.material
@@ -184,8 +185,9 @@ internal fun MiniPlayer(
                 colors = clayColors,
                 clay = clayTokens,
                 moldedVariant = ClayMoldedVariant.Shell,
-                backgroundColor = clayPlayerSurfaceColor(clayColors, tintedClay),
+                backgroundColor = clayPlayerSurfaceColor(clayColors, tintedClay, clayResolved),
                 tinted = tintedClay,
+                tintedPalette = clayResolved,
                 focusable = true,
                 clipContent = false
             )
@@ -339,7 +341,8 @@ internal fun MiniPlayer(
                                     shape = CircleShape,
                                     colors = clayColors,
                                     clay = clayTokens,
-                                    tinted = tintedClay
+                                    tinted = tintedClay,
+                                    tintedPalette = clayResolved
                                 ),
                             contentAlignment = Alignment.Center
                         ) {

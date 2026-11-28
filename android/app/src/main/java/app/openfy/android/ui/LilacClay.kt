@@ -1,10 +1,13 @@
 package app.openfy.android.ui
 
 import android.graphics.BlurMaskFilter
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -127,6 +130,163 @@ internal data class ClayResolvedPalette(
 internal val ClayTintedDropContact: Color = Color.Black.copy(alpha = 0.60f)
 internal val ClayTintedDropAmbient: Color = Color.Black.copy(alpha = 0.40f)
 
+internal val ClayUnresolvedTintedPalette: ClayResolvedPalette by lazy {
+    ClayResolvedPalette(
+        colors = LilacClayDark,
+        clay = LilacClayClayDark,
+        dark = true,
+        dropContact = ClayTintedDropContact,
+        dropAmbient = ClayTintedDropAmbient
+    )
+}
+
+internal val LocalClayTintedPalette = staticCompositionLocalOf<ClayResolvedPalette?> { null }
+
+internal fun clayTintedPalette(tint: ClayTint): ClayResolvedPalette {
+    val slab = tint.slabColor
+    val surface = tint.surfaceColor
+    val raised = tint.raisedColor
+    val well = tint.wellColor
+    val boundary = tint.boundaryColor
+    val text = tint.textColor
+    val textMuted = tint.textMutedColor
+    val accent = tint.accentColor
+    val onAccent = tint.onAccentColor
+    val dropContact = tint.dropContactColor
+    val dropAmbient = tint.dropAmbientColor
+    val highlight = tint.highlightColor
+    val shade = tint.shadeColor
+    // Focus matches web lilac-clay.css: color-mix(in srgb, white 25%, var(--_ct-text))
+    val focus = Color(
+        red = text.red * 0.75f + 0.25f,
+        green = text.green * 0.75f + 0.25f,
+        blue = text.blue * 0.75f + 0.25f,
+        alpha = 1f
+    )
+    val colors = OpenfyColors(
+        bg = slab,
+        surface = surface,
+        raised = raised,
+        line = Color.White.copy(alpha = 0.15f),
+        text = text,
+        textMuted = textMuted,
+        accent = accent,
+        onAccent = onAccent,
+        focus = focus,
+        overlay = text,
+        scrim = Color.Black,
+        glass = surface,
+        glassSolid = surface
+    )
+    val clay = OpenfyClayTokens(
+        radiusShell = LilacClayClayDark.radiusShell,
+        radiusCard = LilacClayClayDark.radiusCard,
+        radiusArt = LilacClayClayDark.radiusArt,
+        radiusControl = LilacClayClayDark.radiusControl,
+        well = well,
+        raised = raised,
+        boundary = boundary,
+        dropContact = dropContact,
+        dropAmbient = dropAmbient,
+        highlight = highlight,
+        shade = shade,
+        pressed = Color.Black.copy(alpha = 0.55f),
+        pebbleFill = accent,
+        pebbleGloss = Color.White.copy(alpha = 0.25f),
+        pebbleBounce = accent.copy(alpha = 0.25f)
+    )
+    return ClayResolvedPalette(
+        colors = colors,
+        clay = clay,
+        dark = true,
+        dropContact = dropContact,
+        dropAmbient = dropAmbient
+    )
+}
+
+internal fun clayTintedTheme(palette: ClayResolvedPalette): ResolvedTheme = ResolvedTheme(
+    colors = palette.colors,
+    scheme = openfyColorScheme(palette.colors, dark = true),
+    dark = true,
+    material = false,
+    liquid = false,
+    style = OpenfyThemeStyle.Clay,
+    clay = palette.clay
+)
+
+@Composable
+internal fun rememberAnimatedClayPalette(
+    target: ClayResolvedPalette,
+    spec: AnimationSpec<Color>
+): ClayResolvedPalette {
+    val bg by animateColorAsState(target.colors.bg, spec, label = "clayBg")
+    val surface by animateColorAsState(target.colors.surface, spec, label = "claySurface")
+    val raised by animateColorAsState(target.colors.raised, spec, label = "clayRaised")
+    val line by animateColorAsState(target.colors.line, spec, label = "clayLine")
+    val text by animateColorAsState(target.colors.text, spec, label = "clayText")
+    val textMuted by animateColorAsState(target.colors.textMuted, spec, label = "clayTextMuted")
+    val accent by animateColorAsState(target.colors.accent, spec, label = "clayAccent")
+    val onAccent by animateColorAsState(target.colors.onAccent, spec, label = "clayOnAccent")
+    val focus by animateColorAsState(target.colors.focus, spec, label = "clayFocus")
+    val overlay by animateColorAsState(target.colors.overlay, spec, label = "clayOverlay")
+    val scrim by animateColorAsState(target.colors.scrim, spec, label = "clayScrim")
+    val well by animateColorAsState(target.clay.well, spec, label = "clayWell")
+    val boundary by animateColorAsState(target.clay.boundary, spec, label = "clayBoundary")
+    val dropContact by animateColorAsState(target.dropContact, spec, label = "clayDropContact")
+    val dropAmbient by animateColorAsState(target.dropAmbient, spec, label = "clayDropAmbient")
+    val highlight by animateColorAsState(target.clay.highlight, spec, label = "clayHighlight")
+    val shade by animateColorAsState(target.clay.shade, spec, label = "clayShade")
+    val pressed by animateColorAsState(target.clay.pressed, spec, label = "clayPressed")
+    val pebbleGloss by animateColorAsState(target.clay.pebbleGloss, spec, label = "clayPebbleGloss")
+    val pebbleBounce by animateColorAsState(target.clay.pebbleBounce, spec, label = "clayPebbleBounce")
+
+    return remember(
+        bg, surface, raised, line, text, textMuted, accent, onAccent, focus, overlay, scrim,
+        well, boundary, dropContact, dropAmbient, highlight, shade, pressed, pebbleGloss, pebbleBounce,
+        target.dark, target.clay.radiusShell, target.clay.radiusCard, target.clay.radiusArt, target.clay.radiusControl
+    ) {
+        val colors = OpenfyColors(
+            bg = bg,
+            surface = surface,
+            raised = raised,
+            line = line,
+            text = text,
+            textMuted = textMuted,
+            accent = accent,
+            onAccent = onAccent,
+            focus = focus,
+            overlay = overlay,
+            scrim = scrim,
+            glass = surface,
+            glassSolid = surface
+        )
+        val clay = OpenfyClayTokens(
+            radiusShell = target.clay.radiusShell,
+            radiusCard = target.clay.radiusCard,
+            radiusArt = target.clay.radiusArt,
+            radiusControl = target.clay.radiusControl,
+            well = well,
+            raised = raised,
+            boundary = boundary,
+            dropContact = dropContact,
+            dropAmbient = dropAmbient,
+            highlight = highlight,
+            shade = shade,
+            pressed = pressed,
+            pebbleFill = accent,
+            pebbleGloss = pebbleGloss,
+            pebbleBounce = pebbleBounce
+        )
+        ClayResolvedPalette(
+            colors = colors,
+            clay = clay,
+            dark = target.dark,
+            dropContact = dropContact,
+            dropAmbient = dropAmbient
+        )
+    }
+}
+
 // Compatibility alias for screens outside the current migration scope (SpotifyImportScreen, WallpaperSettings).
 internal val ClaySurfaceRadius: Dp get() = LilacClayClayDark.radiusCard.dp
 
@@ -179,14 +339,17 @@ internal fun clayTokensFor(colors: OpenfyColors): OpenfyClayTokens =
 
 /**
  * Resolves the effective clay palette for a surface.
- * Over tinted album/artist pages or the expanded player (`tinted = true`), always forces the dark clay
- * family with pure black-scrim drops (never plum), matching `styles.mjs` tinted-zone rules.
+ * Over tinted album/artist pages (`tinted = true` with [tintedPalette] supplied), uses the derived
+ * clay tint family; when no tint is provided (`tintedPalette == null`, e.g. unresolved fallback or
+ * fixed-dark zones such as FullPlayer), falls back to the dark clay family with black-scrim drops.
  */
 internal fun clayEffectivePalette(
     colors: OpenfyColors,
     clay: OpenfyClayTokens = clayTokensFor(colors),
-    tinted: Boolean = false
+    tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = null
 ): ClayResolvedPalette {
+    if (tinted && tintedPalette != null) return tintedPalette
     val effColors = if (tinted) LilacClayDark else colors
     val effClay = if (tinted) LilacClayClayDark else clay
     val dark = !isLightClay(effColors)
@@ -204,12 +367,24 @@ internal fun clayBorderColor(colors: OpenfyColors): Color = clayTokensFor(colors
 internal fun clayPreviewBorderColor(isLightClay: Boolean, clayTokens: OpenfyClayTokens): Color =
     if (isLightClay) clayTokens.boundary.copy(alpha = 0.55f) else clayTokens.highlight
 
-/** Mini player chrome fill: `raised` in both light and dark modes (styles.mjs `.mini-player`). */
-internal fun clayPlayerSurfaceColor(colors: OpenfyColors, tinted: Boolean = false): Color =
-    if (tinted) LilacClayDark.raised else colors.raised
+/** Mini player chrome fill: `raised` in light, dark, and tinted modes. */
+internal fun clayPlayerSurfaceColor(
+    colors: OpenfyColors,
+    tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = null
+): Color = when {
+    tinted && tintedPalette != null -> tintedPalette.colors.raised
+    tinted -> LilacClayDark.raised
+    else -> colors.raised
+}
 
-/** Dock shell chrome fill: `surface` in light, `raised` in dark/tinted (styles.mjs `--shell-chrome-fill`). */
-internal fun clayDockFillColor(colors: OpenfyColors, tinted: Boolean = false): Color = when {
+/** Dock shell chrome fill: `surface` in light, `raised` in dark/tinted. */
+internal fun clayDockFillColor(
+    colors: OpenfyColors,
+    tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = null
+): Color = when {
+    tinted && tintedPalette != null -> tintedPalette.colors.raised
     tinted -> LilacClayDark.raised
     isLightClay(colors) -> colors.surface
     else -> colors.raised
@@ -363,7 +538,10 @@ private class ClayFocusRingNode(
     override fun ContentDrawScope.draw() {
         drawContent()
         if (!focused || size.width <= 0f || size.height <= 0f) return
-        val ringColor = focusColor ?: (if (tinted) LilacClayDark else currentValueOf(LocalOpenfyColors)).focus
+        val ringColor = focusColor ?: (
+            if (tinted) (currentValueOf(LocalClayTintedPalette)?.colors ?: LilacClayDark)
+            else currentValueOf(LocalOpenfyColors)
+        ).focus
         if (
             cachedSize != size ||
             cachedDirection != layoutDirection ||
@@ -418,6 +596,7 @@ internal fun Modifier.clay(
     slimWell = slimWell,
     accentRim = accentRim,
     tinted = tinted,
+    tintedPalette = if (tinted) LocalClayTintedPalette.current else null,
     enabled = enabled,
     selected = selected,
     pressed = pressed,
@@ -447,6 +626,7 @@ internal fun Modifier.clay(
     slimWell: Boolean = false,
     accentRim: Boolean = false,
     tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = null,
     enabled: Boolean = true,
     selected: Boolean = false,
     pressed: Boolean = false,
@@ -454,7 +634,7 @@ internal fun Modifier.clay(
     focusOffset: Dp = 3.dp,
     clipContent: Boolean = true
 ): Modifier {
-    val resolved = clayEffectivePalette(colors, clay, tinted)
+    val resolved = clayEffectivePalette(colors, clay, tinted, tintedPalette)
     val effColors = resolved.colors
     val effClay = resolved.clay
     val dark = resolved.dark
@@ -1184,9 +1364,10 @@ internal fun TopBarClayAction(
     icon: ImageVector,
     label: String,
     tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = LocalClayTintedPalette.current,
     onClick: () -> Unit
 ) {
-    ClayIconPillButton(icon = icon, label = label, tinted = tinted, onClick = onClick)
+    ClayIconPillButton(icon = icon, label = label, tinted = tinted, tintedPalette = tintedPalette, onClick = onClick)
 }
 
 @Composable
@@ -1197,17 +1378,17 @@ internal fun ClayIconPillButton(
     enabled: Boolean = true,
     selected: Boolean = false,
     tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = LocalClayTintedPalette.current,
     pillSize: Dp = 42.dp,
     iconSize: Dp = 21.dp,
     modifier: Modifier = Modifier
 ) {
-    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted)
+    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted, tintedPalette)
     val colors = resolved.colors
     val clay = resolved.clay
     val iconTint = when {
         !enabled -> colors.textMuted
         selected -> colors.accent
-        tinted -> TintedPageText
         else -> colors.text
     }
     Box(
@@ -1235,6 +1416,7 @@ internal fun ClayIconPillButton(
                     moldedVariant = ClayMoldedVariant.Control,
                     slimWell = selected,
                     tinted = tinted,
+                    tintedPalette = resolved,
                     enabled = enabled
                 ),
             contentAlignment = Alignment.Center
@@ -1258,9 +1440,10 @@ internal fun ClayPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = LocalClayTintedPalette.current,
     content: @Composable RowScope.() -> Unit
 ) {
-    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted)
+    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted, tintedPalette)
     val colors = resolved.colors
     val clay = resolved.clay
     val shape = clayControlShape(clay)
@@ -1277,6 +1460,7 @@ internal fun ClayPrimaryButton(
                 clay = clay,
                 moldedVariant = ClayMoldedVariant.Accent,
                 tinted = tinted,
+                tintedPalette = resolved,
                 enabled = enabled,
                 focusable = true
             )
@@ -1305,17 +1489,14 @@ internal fun ClaySecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tinted: Boolean = false,
+    tintedPalette: ClayResolvedPalette? = LocalClayTintedPalette.current,
     content: @Composable RowScope.() -> Unit
 ) {
-    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted)
+    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted, tintedPalette)
     val colors = resolved.colors
     val clay = resolved.clay
     val shape = clayControlShape(clay)
-    val contentColor = when {
-        !enabled -> colors.textMuted
-        tinted -> TintedPageText
-        else -> colors.text
-    }
+    val contentColor = if (!enabled) colors.textMuted else colors.text
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
@@ -1328,6 +1509,7 @@ internal fun ClaySecondaryButton(
                 clay = clay,
                 moldedVariant = ClayMoldedVariant.Control,
                 tinted = tinted,
+                tintedPalette = resolved,
                 enabled = enabled,
                 focusable = true
             )
