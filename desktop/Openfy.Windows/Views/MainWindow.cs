@@ -29,6 +29,8 @@ public sealed partial class MainWindow
     private readonly MainViewModel model;
     private readonly Action<string> openPlayer;
     private readonly StackPanel playlists = new() { Spacing = 4 };
+    private Button? createPlaylistButton;
+    private bool createPlaylistTinted;
     private readonly StackPanel catalog = new() { Spacing = 12 };
     private readonly Grid side = new() { RowSpacing = 12, Padding = new Thickness(20) };
     private ListView tracks;
@@ -88,17 +90,44 @@ public sealed partial class MainWindow
     {
         foreach (var child in playlists.Children) Ui.ReleaseTree(child);
         playlists.Children.Clear();
-        if (navButtons.TryGetValue("favorites", out var favorites) && favorites.Content is Grid grid && grid.Children.OfType<StackPanel>().FirstOrDefault() is { } copy && copy.Children.Count > 1 && copy.Children[1] is TextBlock count) count.Text = (model.Library.Tracks.Count(track => track.Favorite) + model.Library.SavedSongs.Count(song => song.Favorite)) + " canciones";
+        createPlaylistButton = null;
+        if (navButtons.TryGetValue("favorites", out var favorites) && NavigationCollectionContent(favorites) is { } grid && grid.Children.OfType<StackPanel>().FirstOrDefault() is { } copy && copy.Children.Count > 1 && copy.Children[1] is TextBlock count) count.Text = (model.Library.Tracks.Count(track => track.Favorite) + model.Library.SavedSongs.Count(song => song.Favorite)) + " canciones";
         if (model.Library.Playlists.Count == 0)
         {
-            var empty = new StackPanel { Spacing = 7, Margin = new(10, 24, 10, 0) }; var heading = Ui.Text("Un lugar para cada momento.", 12, true); heading.Foreground = frameText; empty.Children.Add(heading); var hint = Ui.Muted("Crea tu primera playlist.", 12); hint.Foreground = frameMuted; empty.Children.Add(hint); var create = Ui.AsyncButton("Crear playlist", model, CreatePlaylistAsync); create.FontSize = 11; if (Ui.IsClay) { create.Foreground = frameText; create.Background = frameSelection; create.BorderBrush = panelHairline; StateBrushes.Register(create, TopBarButtonStateKeys).Follow(frameSurface, "ButtonBackgroundPointerOver").Follow(frameSurfacePressed, "ButtonBackgroundPressed").Follow(panelHairline, "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed").Follow(frameWhite, "ButtonForegroundPointerOver", "ButtonForegroundPressed"); } else if (Ui.CustomPalette) { create.Foreground = frameText; create.Resources["ButtonForeground"] = frameText; create.Resources["ButtonForegroundPointerOver"] = frameWhite; create.Resources["ButtonForegroundPressed"] = frameWhite; create.Resources["ButtonBackground"] = frameSelection; create.Resources["ButtonBackgroundPointerOver"] = frameSurface; create.Resources["ButtonBackgroundPressed"] = frameSurface; } create.MinHeight = 36; create.Margin = new(0, 9, 0, 0); create.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(create); playlists.Children.Add(empty);
+            var empty = new StackPanel { Spacing = 7, Margin = new(10, 24, 10, 0) };
+            var heading = Ui.Text("Un lugar para cada momento.", 12, true);
+            heading.Foreground = frameText; empty.Children.Add(heading);
+            var hint = Ui.Muted("Crea tu primera playlist.", 12);
+            hint.Foreground = frameMuted; empty.Children.Add(hint);
+            var create = Ui.AsyncButton("Crear playlist", model, CreatePlaylistAsync);
+            create.FontSize = 11;
+            if (Ui.IsClay)
+            {
+                createPlaylistButton = create;
+                createPlaylistTinted = AlbumSurfacePage || ArtistSurfacePage;
+                ClayVisuals.StyleButton(create, createPlaylistTinted);
+            }
+            else if (Ui.CustomPalette)
+            {
+                create.Foreground = frameText;
+                create.Resources["ButtonForeground"] = frameText;
+                create.Resources["ButtonForegroundPointerOver"] = frameWhite;
+                create.Resources["ButtonForegroundPressed"] = frameWhite;
+                create.Resources["ButtonBackground"] = frameSelection;
+                create.Resources["ButtonBackgroundPointerOver"] = frameSurface;
+                create.Resources["ButtonBackgroundPressed"] = frameSurface;
+            }
+            create.MinHeight = 36;
+            create.Margin = new(0, 9, 0, 0);
+            create.HorizontalAlignment = HorizontalAlignment.Left;
+            empty.Children.Add(create); playlists.Children.Add(empty);
         }
         foreach (var playlist in model.Library.Playlists)
         {
             var button = CollectionButton(playlist.Name, "Playlist · " + playlist.TrackIds.Count + " canciones", "music", () => NavigateLocal("playlist", playlist.Id));
             var entry = model.Library.EntryForId(playlist.TrackIds.FirstOrDefault() ?? "");
             var artwork = entry == null ? null : model.Describe(entry).Artwork;
-            if (button.Content is Grid row && row.Children[0] is Border picture) picture.Child = CatalogArtworkView(artwork, 44);
+            if (NavigationCollectionContent(button) is { } row && row.Children[0] is Border picture) picture.Child = CatalogArtworkView(artwork, 44);
             StyleNavigationSelection(button, model.CurrentPlaylist?.Id == playlist.Id);
             var menu = new MenuFlyout();
             var rename = new MenuFlyoutItem { Text = "Renombrar" };
@@ -193,6 +222,12 @@ public sealed partial class MainWindow
         activeLyrics = null;
     }
 
+    private void LayoutSidePanel()
+    {
+        double available = Ui.IsMinimal ? root.ActualWidth * .30 : root.ActualWidth - 40;
+        sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(Ui.IsMinimal ? 208 : 240, available));
+    }
+
     private void BuildSide()
     {
         bool wantOpen = queueVisible || lyricsVisible;
@@ -211,7 +246,7 @@ public sealed partial class MainWindow
             if (sidePanelClosing) return;
             int own = ++sidePanelGeneration;
             CancelSidePanelBatch();
-            if (!PageEffects || released)
+            if (Ui.IsMinimal || !PageEffects || released)
             {
                 CollapseSidePanel();
                 return;
@@ -256,8 +291,13 @@ public sealed partial class MainWindow
         // The queue view is kept and reused (QueueView); release everything else.
         foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
         side.Children.Clear(); sidePanel.Visibility = Visibility.Visible; sidePanel.IsHitTestVisible = true;
-        sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(240, root.ActualWidth - 40));
-        if (wasClosed)
+        LayoutSidePanel();
+        if (Ui.IsMinimal && wasClosed && PageEffects)
+        {
+            MotionUi.SetOpacity(sidePanel, 0, durationMs: 0);
+            MotionUi.SetOpacity(sidePanel, 1, durationMs: 140);
+        }
+        if (!Ui.IsMinimal && wasClosed)
         {
             var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
             sidePanelTranslationEnabled = true;
@@ -317,7 +357,7 @@ public sealed partial class MainWindow
                 batch.End();
             }
         }
-        else if (modeChanged)
+        else if (!Ui.IsMinimal && modeChanged)
         {
             MotionUi.SlideSwap(side, targetIsQueue ? -14f : 14f);
         }
@@ -328,7 +368,7 @@ public sealed partial class MainWindow
             side.RowDefinitions.Add(new() { Height = GridLength.Auto });
         }
         var header = new Grid(); header.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var heading = Ui.Text(queueVisible ? "Cola de reproducción" : "Letras", 19, true); heading.Foreground = frameText; heading.VerticalAlignment = VerticalAlignment.Center; header.Children.Add(heading);
+        var heading = Ui.Heading(queueVisible ? "Cola de reproducción" : "Letras", 19); heading.Foreground = frameText; heading.VerticalAlignment = VerticalAlignment.Center; header.Children.Add(heading);
         var close = Ui.IconButton("close", queueVisible ? "Cerrar cola" : "Cerrar letras", () => { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); });
         close.Foreground = panelMuted; Ui.Tint((FrameworkElement)close.Content, panelMuted);
         StateBrushes.Register(close, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
@@ -486,7 +526,7 @@ public sealed partial class MainWindow
     }
     private async Task<string?> AskAsync(string title, string initial = "")
     {
-        var input = new TextBox { Text = initial, MaxLength = 100 }; var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme, Title = title, Content = input, PrimaryButtonText = "Guardar", CloseButtonText = "Cancelar", DefaultButton = ContentDialogButton.Primary };
+        var input = new TextBox { Text = initial, MaxLength = 100 }; ClayVisuals.StyleInput(input); var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme, Title = title, Content = input, PrimaryButtonText = "Guardar", CloseButtonText = "Cancelar", DefaultButton = ContentDialogButton.Primary };
         ClayVisuals.StyleDialog(dialog);
         return await dialog.ShowAsync() == ContentDialogResult.Primary && input.Text.Trim().Length > 0 ? input.Text.Trim() : null;
     }

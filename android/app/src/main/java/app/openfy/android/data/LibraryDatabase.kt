@@ -15,7 +15,15 @@ data class Song(
     val favorite: Boolean = false, val addedAt: Long = System.currentTimeMillis(),
     val offlineReady: Boolean = false, val artistId: String? = null, val albumId: String? = null,
     @ColumnInfo(defaultValue="0") val saved: Boolean = false,
+    /** Integrated loudness in LUFS (ReplayGain, on-device BS.1770 scan or YouTube's loudnessDb); null when unknown. */
+    val loudnessLufs: Double? = null,
+    /** True peak in dBTP when known; YouTube never provides it. */
+    val truePeakDb: Double? = null,
+    /** 0 = not scanned, 1 = measured or read from tags, 2 = scan failed or silent. */
+    @ColumnInfo(defaultValue="0") val loudnessScanned: Int = 0,
 )
+data class SongLoudness(val id: String, val loudnessLufs: Double?, val truePeakDb: Double?)
+data class ScanTarget(val id: String, val path: String)
 @Serializable
 @Entity(tableName = "playlists")
 data class PlaylistRow(@PrimaryKey val id: String, val name: String, val entries: String = "[]",
@@ -51,6 +59,10 @@ interface LibraryDao {
     @Query("SELECT * FROM songs WHERE id=:id") suspend fun song(id: String): Song?
     @Query("SELECT * FROM songs WHERE hash=:hash") suspend fun songByHash(hash: String): Song?
     @Upsert suspend fun putSong(song: Song)
+    @Query("SELECT id, loudnessLufs, truePeakDb FROM songs WHERE id IN (:ids) AND loudnessScanned=1") suspend fun loudnessOf(ids: List<String>): List<SongLoudness>
+    @Query("UPDATE songs SET loudnessLufs=:lufs, truePeakDb=:peak, loudnessScanned=:state WHERE id=:id") suspend fun setLoudness(id: String, lufs: Double?, peak: Double?, state: Int)
+    @Query("UPDATE songs SET loudnessLufs=:lufs, loudnessScanned=1 WHERE id=:id") suspend fun setStreamLoudness(id: String, lufs: Double)
+    @Query("SELECT id, path FROM songs WHERE source='local' AND loudnessScanned=0 AND path IS NOT NULL") suspend fun unscanned(): List<ScanTarget>
     @Query("UPDATE songs SET favorite=:favorite WHERE id=:id") suspend fun favorite(id: String, favorite: Boolean)
     @Query("UPDATE songs SET saved=1 WHERE id=:id") suspend fun save(id: String)
     @Query("UPDATE songs SET offlineReady=:ready WHERE id=:id") suspend fun offlineReady(id: String, ready: Boolean)
@@ -76,7 +88,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=3, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=4, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -93,6 +105,13 @@ abstract class LibraryDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE lyrics ADD COLUMN format INTEGER NOT NULL DEFAULT 2")
+            }
+        }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN loudnessLufs REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN truePeakDb REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN loudnessScanned INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

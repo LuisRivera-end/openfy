@@ -8,14 +8,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-@Immutable internal data class OpenfyClayTokens(val drop: Color, val highlight: Color, val radius: Dp, val pressed: Color, val fill: Color)
+@Immutable internal data class OpenfyClayTokens(
+    val radiusShell: Int, val radiusCard: Int, val radiusArt: Int, val radiusControl: Int,
+    val well: Color, val fill: Color, val boundary: Color, val dropContact: Color, val dropAmbient: Color,
+    val highlight: Color, val shade: Color, val pressed: Color,
+    val pebbleFill: Color, val pebbleGloss: Color, val pebbleBounce: Color
+) {
+    /** Card radius as Dp: the value Compose code read before the radius ladder existed. */
+    val radius: Dp get() = radiusCard.dp
+    val drop: Color get() = dropContact
+}
 internal val ClassicLight = OpenfyColors(bg = Color(0xfff5f5f7), surface = Color(0xffffffff), raised = Color(0xffeaeaef), line = Color(0x1a18181b), text = Color(0xff18181b), textMuted = Color(0xff52525b), accent = Color(0xff117a37), onAccent = Color(0xffffffff), focus = Color(0xff117a37), overlay = Color(0xff18181b), scrim = Color(0xff09090b), glass = Color(0xd9ffffff), glassSolid = Color(0xffefeff3))
-internal val LilacClayDark = OpenfyColors(bg = Color(0xff1a1526), surface = Color(0xff241e33), raised = Color(0xff2e2740), line = Color(0x14ffffff), text = Color(0xfff1ecfa), textMuted = Color(0xffb8aecb), accent = Color(0xffc9bce8), onAccent = Color(0xff1e1730), focus = Color(0xffe0d6f8), overlay = Color(0xffffffff), scrim = Color(0xff000000), glass = Color(0xff282138), glassSolid = Color(0xff282138))
-internal val LilacClayClayDark = OpenfyClayTokens(drop = Color(0x73000000), highlight = Color(0x14ffffff), radius = 22.dp, pressed = Color(0x8c000000), fill = Color(0xff3a3150))
-internal val LilacClayLight = OpenfyColors(bg = Color(0xffefeaf7), surface = Color(0xfff7f3fc), raised = Color(0xffe6dff2), line = Color(0x1f2a2140), text = Color(0xff2a2140), textMuted = Color(0xff544a69), accent = Color(0xff6e54b5), onAccent = Color(0xffffffff), focus = Color(0xff6e54b5), overlay = Color(0xff2a2140), scrim = Color(0xff23193a), glass = Color(0xfff7f3fc), glassSolid = Color(0xfff7f3fc))
-internal val LilacClayClayLight = OpenfyClayTokens(drop = Color(0x336e54b5), highlight = Color(0xb3ffffff), radius = 22.dp, pressed = Color(0x476e54b5), fill = Color(0xffc9bce8))
+internal val LilacClayDark = OpenfyColors(bg = Color(0xff211a30), surface = Color(0xff2d2442), raised = Color(0xff3a2f55), line = Color(0x338578a1), text = Color(0xfff3eefb), textMuted = Color(0xffbdb2d2), accent = Color(0xffbba8f0), onAccent = Color(0xff1c1530), focus = Color(0xfff3eefb), overlay = Color(0xfff3eefb), scrim = Color(0xff0b0714), glass = Color(0xff2d2442), glassSolid = Color(0xff2d2442))
+internal val LilacClayClayDark = OpenfyClayTokens(radiusShell = 28, radiusCard = 22, radiusArt = 14, radiusControl = 999, well = Color(0xff15101f), fill = Color(0xff3a2f55), boundary =Color(0xff8e82aa), dropContact = Color(0xb30b0714), dropAmbient = Color(0x730b0714), highlight = Color(0x1affffff), shade = Color(0x59000000), pressed = Color(0x8c000000), pebbleFill = Color(0xffbba8f0), pebbleGloss = Color(0x40ffffff), pebbleBounce = Color(0x40b9a6f0))
+internal val LilacClayLight = OpenfyColors(bg = Color(0xffe9e2f5), surface = Color(0xfff4effb), raised = Color(0xfffbf8fe), line = Color(0x338072a1), text = Color(0xff271e3d), textMuted = Color(0xff574c6e), accent = Color(0xff6247ba), onAccent = Color(0xffffffff), focus = Color(0xff0f0a1d), overlay = Color(0xff271e3d), scrim = Color(0xff1c1430), glass = Color(0xfff4effb), glassSolid = Color(0xfff4effb))
+internal val LilacClayClayLight = OpenfyClayTokens(radiusShell = 28, radiusCard = 22, radiusArt = 14, radiusControl = 999, well = Color(0xffddd3ee), fill = Color(0xfffbf8fe), boundary =Color(0xff8072a1), dropContact = Color(0x474b3a7a), dropAmbient = Color(0x296a4fc0), highlight = Color(0xd9ffffff), shade = Color(0x246a4fc0), pressed = Color(0x476e54b5), pebbleFill = Color(0xff6247ba), pebbleGloss = Color(0x59ffffff), pebbleBounce = Color(0x596a4fc0))
 internal val LilacGlassDark = OpenfyColors(bg = Color(0xff110e18), surface = Color(0xff1a1624), raised = Color(0xff252033), line = Color(0x14ffffff), text = Color(0xfff4f0fb), textMuted = Color(0xffb8aecb), accent = Color(0xffc3b2ee), onAccent = Color(0xff1b1430), focus = Color(0xffdccfff), overlay = Color(0xffffffff), scrim = Color(0xff000000), glass = Color(0xdb2a2240), glassSolid = Color(0xff221c30))
 internal val LilacGlassLight = OpenfyColors(bg = Color(0xfff5f2fa), surface = Color(0xffffffff), raised = Color(0xffede7f6), line = Color(0x1a1f1830), text = Color(0xff1c1628), textMuted = Color(0xff5b5170), accent = Color(0xff6e54b5), onAccent = Color(0xffffffff), focus = Color(0xff6e54b5), overlay = Color(0xff1c1628), scrim = Color(0xff2a1f45), glass = Color(0xccffffff), glassSolid = Color(0xfff1ecf8))
+internal val LilacMinimalDark = OpenfyColors(bg = Color(0xff121117), surface = Color(0xff17161d), raised = Color(0xff211f28), line = Color(0xff353240), text = Color(0xffeeecf3), textMuted = Color(0xffa9a4b5), accent = Color(0xffc3b2ee), onAccent = Color(0xff1b1430), focus = Color(0xffcdb8ff), overlay = Color(0xffffffff), scrim = Color(0xff000000), glass = Color(0xff17161d), glassSolid = Color(0xff17161d))
+internal val LilacMinimalLight = OpenfyColors(bg = Color(0xfffbfafd), surface = Color(0xffffffff), raised = Color(0xfff1eff5), line = Color(0xffdedae6), text = Color(0xff1d1a24), textMuted = Color(0xff5d5868), accent = Color(0xff5b45a0), onAccent = Color(0xffffffff), focus = Color(0xff5b45a0), overlay = Color(0xff1d1a24), scrim = Color(0xff1d1a24), glass = Color(0xffffffff), glassSolid = Color(0xffffffff))
 internal val LilacMaterialDark = darkColorScheme(
     primary = Color(0xffd0bcfe),
     onPrimary = Color(0xff37265d),

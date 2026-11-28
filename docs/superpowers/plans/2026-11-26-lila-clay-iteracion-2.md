@@ -130,6 +130,8 @@ Reglas:
 
 Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
 
+**Respaldo por cuota de Gemini (2026-11-27):** si `agy` agota la cuota, no se espera ni se reintenta. La tarea pasa a GPT `gpt-6.2-sol` con razonamiento alto (`codex exec -m gpt-6.2-sol -c model_reasoning_effort="high"`), con el mismo prompt, y el trabajo continúa.
+
 ## Fases
 
 ### I0 · Línea base con contenido real
@@ -288,3 +290,152 @@ Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
   - El Inicio de Windows sale en estado vacío, porque `--visual-check` usa su propio directorio de datos y no se sembró.
   - Android usa el *design host* (`output/colorful-qa/design-host.mjs`), con mosaicos «Prueba Android».
   - Estas capturas sirven como referencia «debe quedar idéntico» para Clásico, Glass y M3. Para juzgar el diseño de Clay, los mockups de I1 usarán carátulas propias.
+
+### I1 (2026-11-27, pendiente de la Aprobación 1)
+
+**Tokens**
+- Haiku generó `output/colorful-qa/batch2-iter2/tokens/lilac-clay.v2.adjusted.json`.
+- Ajustes que hizo:
+  - acento: claro `#6549BE`, oscuro `#BBA8F0`;
+  - canto (`boundary`): claro `#8072A1`, oscuro `#8578A1`.
+- Pasan AA todos los pares salvo foco sobre acento en oscuro (1,85:1). No aplica, porque el anillo va desplazado 3 px y queda sobre el anfitrión.
+- En la ronda de correcciones el hueco oscuro pasó a `#15101F`, y los paneles oscuros (sidebar, cápsula, dock) usan `raised` `#3A2F55` con el canto superior iluminado.
+
+**Mockups de Neon**
+- Primera ronda: 39 renders en `batch2-iter2/mockups/`.
+- Copia de seguridad de esa ronda en `mockups-r1/`.
+
+**Crítica de Terra**
+- Está en `critique/critique.md`, con dos conceptos.
+- Pidió cuatro cambios obligatorios:
+  - un guijarro inequívoco;
+  - seleccionado distinto de pulsado;
+  - foco sin recorte;
+  - comprobar que Rubik se carga y que no hay recortes a 360 px.
+
+**Ronda única de correcciones de Neon**
+- El guijarro es solo el play del reproductor y es estable al navegar. «Reproducir» queda como botón de acento modelado, sin brillo.
+- Lo seleccionado lleva hueco más ✓ o barra de 3 px, con ARIA.
+- Secundarios y tarjetas pequeñas tienen relieve más ligero.
+- Fredoka queda fuera del producto: **se elige Rubik**.
+- Auditoría: 39/39 páginas con Rubik cargada; 0 recortes verticales, 0 anillos recortados, 0 desbordamientos y 0 mojibake.
+
+**Artefacto de la Aprobación 1**
+- Publicado en https://claude.ai/artifact/EA5vS1z1Lk53AkrDKtc2BE (privado), con fuentes en `batch2-iter2/approval1/`.
+
+### I2 (2026-11-27, commit `bf7c6b2`)
+
+**Contrato**
+- Haiku se encargó del contrato: JSON v2, generador, `Themes.cs` y tests en TS, C# y Kotlin.
+- Remapeó también las constantes fijas de `LilacClay.kt`, el preview de `ThemePicker.vue` y el tipo `ClayTokens`.
+- Siguen emitiéndose las variables heredadas `--clay-radius`/`drop`/`fill` hasta I3. `fill` apunta a `raised` para que en oscuro los controles no parezcan huecos.
+
+**Fuente**
+- Rubik se descargó con permiso del dueño desde `google/fonts`. Copia canónica en `shared/fonts/rubik/` (`Rubik[wght].ttf`, el subconjunto latino `rubik-latin-wght.ttf` de unos 90 KB y `OFL.txt`).
+- En el subconjunto se conservaron los registros de licencia (name IDs 13/14) después de la revisión. Se publica además `public/fonts/Rubik-OFL.txt`.
+- Hay un test de igualdad byte a byte entre las copias.
+- Es `displayFont` del tema, no un preset del selector de fuentes.
+
+**Web (Hydrogen)**
+- `@font-face "Openfy Rubik"` y `--clay-font-display` solo bajo `lilac-clay` con el preset `openfy`.
+- `data-font-preset` se fija desde el script de arranque y desde el store.
+- Excepción aceptada: la fuente se precachea para la PWA sin red. Todo usuario la descarga una vez al instalar (90 KB), aunque solo se usa bajo Clay.
+- El test e2e confirma que con Clásico no se pide en la carga.
+
+**Revisión en frío (Opus)**
+- Dos hallazgos obligatorios: la licencia OFL en la fuente web y la decisión sobre el precache. Están resueltos.
+- Otros dos se corrigieron en la misma ronda:
+  - acento claro a `#6247BA`, para ganar margen sobre el hueco (4,67:1);
+  - `hasOwnProperty` en el script de arranque.
+- Quedan para I3:
+  - las constantes de color antiguas que quedan en `LilacClay.kt` y el bloque fijo de `lilac-clay.css` (~:1660);
+  - en Windows, `ClayTokens.Fill` aún apunta a `Well`; no se usa hoy.
+
+**Verificación (Haiku)**
+
+| Comprobación | Resultado |
+|---|---|
+| `npm test` | 380/380 |
+| `typecheck` | correcto |
+| `themes --check` | correcto |
+| `dotnet test`, filtro Themes | 36/36 |
+| Android `ThemesTest` | 14/14, más `assembleDebug` |
+| Windows Release x64 | compila |
+| `npm run build` | correcto |
+| `personalization.spec.ts` | 29 aprobados, 1 omitido (preexistente) |
+| `branding.spec.ts` | 6/6 |
+
+### Notas de ejecución · I3 (2026-11-27/28)
+
+Commits en `dev`: `37c8508` (web y tokens compartidos), `c332464` (Android) y `9f57f03` (Windows).
+
+**Reparto y respaldos**
+
+| Plataforma | Agente | Notas |
+|---|---|---|
+| Web | Gemini Neon | Rehízo `lilac-clay.css` sobre los cuatro niveles. |
+| Android | Gemini Neon | Escribió `Modifier.clay(tier)` y lo aplicó a las pantallas. |
+| Windows | GPT terra, luego GPT 6.2 Sol | Terra entregó un primer pase parcial (unas 28 líneas) y paró, así que la tarea pasó a Sol con el mismo brief y la lista de lo hecho. |
+
+- Sonnet no se usó: el dueño lo descartó para programación cuando Gemini volvió a estar disponible.
+- El puerto 4195 lo ocupaba la sesión `openfy-lila-minimal`. Windows pasó al 4197.
+- Android capturó en `emulator-5558` (Pixel_7_Pro), que guarda la base sembrada de I0. `emulator-5554` tenía la base en otra versión por una prueba de migración ajena. El emulador quedó en Clásico con escala de fuente 1,0.
+
+**Revisión en frío (Opus, una por plataforma) y ronda única de correcciones**
+
+*Web*
+- El reproductor ampliado volvía a recolorear el corazón y los botones activos. Ahora solo su play es guijarro.
+- Faltaban aplastados de .97 en la lista de movimiento reducido. Ahora una sola lista de tokens controla ambos.
+- El e2e de Rubik recargaba en la misma pestaña, con la fuente ya en la caché de memoria de Chromium. Ahora comprueba Clásico en un contexto nuevo.
+- También:
+  - se quitó el doble relleno inferior;
+  - se eliminaron los hex fijos;
+  - los carriles en teléfono ya no cortan las sombras;
+  - «Reproducir» se hunde mate.
+
+*Android*
+- Una sombra de la foto del artista cambiaba en todos los temas.
+- El brillo del guijarro del mini reproductor quedaba recortado.
+- La OFL de Rubik no llegaba al APK. Ahora va en el NOTICE del proveedor.
+- Las filas de colección tenían sombras dentro de la lista.
+- Algunos anillos de foco quedaban recortados.
+- Además, una sola técnica de sombra, los pesos de Rubik y el aplastado sobre toda la superficie.
+
+*Windows*
+- El play de la cápsula se veía neutro cuando estaba deshabilitado. Ahora es un guijarro atenuado.
+- El canto de la línea de tiempo bajaba a 1,4:1. Ahora el hueco mantiene su altura: 4,62:1 en oscuro y 3,02:1 en claro.
+- `ClayShadowBudget` pasó a `Openfy.Core`, con sus tests.
+- Un error de Composition ya no cierra la app: degrada al canto de contacto.
+
+**Token compartido**
+- El `boundary` oscuro pasó de `#8578A1` a `#8E82AA`: 3,45:1 sobre `raised`, frente a los 2,65–2,77:1 medidos en pantalla.
+- El generador emite `--clay-dark-*` en ambos modos. Así las páginas teñidas en claro ya no copian los hex oscuros.
+
+**Aislamiento** (Clásico y Glass frente a I0 o `HEAD`)
+- **Windows:** 0 de 32 capturas fuera de tolerancia en Clásico oscuro y en Glass claro. El fixture fija aleatorio apagado y espera el desplazamiento.
+- **Web:** solo cambia la miniatura de Lila Clay en Ajustes, por los tokens de I2.
+- **Android:** solo difieren el reloj, el contenido en vivo (recomendaciones, búsqueda, portada animada) y la misma miniatura.
+
+**Verificación final (Haiku)**
+
+| Comprobación | Resultado |
+|---|---|
+| `npm test` | 381/381 |
+| `typecheck` | correcto |
+| `themes --check` | correcto |
+| `npm run build` | correcto |
+| `personalization` + `branding` | 35 aprobados, 1 omitido (preexistente) |
+| `dotnet test` | 205/205 |
+| Windows Release x64 | compila |
+| Android | 76 tests, más `assembleDebug` |
+| `git diff --check` | limpio |
+
+**Coordinación**
+- A petición de la sesión de merges, el e2e de personalización ya no depende del último interruptor de Ajustes. Con el ecualizador, ese pasa a ser «Ajustar volumen», apagado por defecto.
+
+**Queda para I4**
+- Las líneas de subtítulo «Todo lo que te gusta, aquí» y «A tu manera»: quitarlas o no lo decide el dueño, porque exige marcado.
+- La matriz completa de capturas.
+- `themes.md` y la guía de nuevos temas.
+- Retirar las variables heredadas `--clay-radius`/`drop`/`fill`, que ya no usa `lilac-clay.css`.
+- Pruebas manuales con Narrador y en iPhone físico.

@@ -1,6 +1,9 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package app.openfy.android.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -27,23 +30,43 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
     tracks: List<Song>,songMap: Map<String,Song>,currentId: String?,mode: String,onMode: (String)->Unit,
     query: String,onQuery: (String)->Unit,onFilters: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,
     createPlaylist: ()->Unit,onSongActions: (Song)->Unit,filtersActive: Boolean,onClearFilters: ()->Unit,
-    rankingArtwork: List<String>) {
+    rankingArtwork: List<String>,isPlaying: Boolean = false) {
     gutterItem("library:categories") {
         var showAdd by rememberSaveable { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+        if (isClay) {
             Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement=Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                listOf("Canciones","Álbumes","Artistas","Playlists").forEach { label ->
-                    PillChip(label,mode==label,greenSelection=true) { onMode(label) }
+                FlowRow(
+                    Modifier.weight(1f).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Canciones", "Álbumes", "Artistas", "Playlists").forEach { label ->
+                        PillChip(label, mode == label, greenSelection = true) { onMode(label) }
+                    }
                 }
-            }
-            Spacer(Modifier.width(4.dp))
-            if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                Spacer(Modifier.width(4.dp))
                 ClayIconPillButton(Icons.Default.Add, "Añadir", onClick = { showAdd = true })
-            } else {
-                ActionIcon(Icons.Default.Add,"Añadir",modifier=Modifier.openfyFocusRing(CircleShape, offset = 0.dp)) { showAdd=true }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Canciones","Álbumes","Artistas","Playlists").forEach { label ->
+                        PillChip(label,mode==label,greenSelection=true) { onMode(label) }
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                if (OpenfyTheme.isMinimal) {
+                    MinimalIconButton(Icons.Default.Add, "Añadir", onClick = { showAdd = true }, outlined = true)
+                } else {
+                    ActionIcon(Icons.Default.Add,"Añadir",modifier=Modifier.openfyFocusRing(CircleShape, offset = 0.dp)) { showAdd=true }
+                }
             }
         }
         if(showAdd) {
@@ -54,13 +77,15 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
     val isFiltered=query.isNotEmpty() || filtersActive
     if(mode=="Playlists" || mode=="Canciones") {
         gutterItem("library:favorites") {
+            val coverShape = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) clayArtShape(OpenfyTheme.clay) else RoundedCornerShape(Radii.row)
             LibraryCollectionRow("Tus favoritas","Playlist",{ vm.openLocal("favorites","favorites","Tus favoritas",emptyList()) }) {
-                FavoritesCover(Modifier.size(44.dp).clip(RoundedCornerShape(Radii.row)),44.dp)
+                FavoritesCover(Modifier.size(44.dp).clip(coverShape),44.dp)
             }
         }
         gutterItem("library:ranking") {
+            val coverShape = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) clayArtShape(OpenfyTheme.clay) else RoundedCornerShape(Radii.row)
             LibraryCollectionRow("Más reproducidas","Historial",{ vm.openLocal("top","top","Más reproducidas",emptyList()) }) {
-                ArtworkMosaic(rankingArtwork,Modifier.size(44.dp).clip(RoundedCornerShape(Radii.row)),44.dp)
+                ArtworkMosaic(rankingArtwork,Modifier.size(44.dp).clip(coverShape),44.dp)
             }
         }
     }
@@ -71,19 +96,20 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
     if(mode=="Playlists") {
         gutterItems(playlists,key={ "library:playlist:${it.id}" }) { row ->
             val entries=CollectionRules.entries(row.entries)
+            val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+            val coverShape = if (isClay) clayArtShape(OpenfyTheme.clay) else RoundedCornerShape(Radii.row)
             LibraryCollectionRow(row.name,"Playlist · ${songCount(entries.size)}",{
                 vm.openLocal("playlist",row.id,row.name,emptyList())
             }) {
                 Cover(entries.firstNotNullOfOrNull { songMap[it]?.artwork },
-                    Modifier.size(44.dp).clip(RoundedCornerShape(Radii.row)),44.dp,
-                    background=if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.clay.fill else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
+                    Modifier.size(44.dp).clip(coverShape),44.dp,
+                    background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.colors) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay) else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
             }
         }
     }
     if(mode=="Álbumes" || mode=="Artistas") {
         val albums=mode=="Álbumes"
         val kind=if(albums) "localalbum" else "localartist"
-        val shape=if(albums) RoundedCornerShape(Radii.row) else CircleShape
         val type=if(albums) "Álbum" else "Artista"
         val untitled=if(albums) "Sin álbum" else "Artista desconocido"
         val groups=librarySongs.groupBy {
@@ -100,11 +126,15 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
             val name=if(albums) songs.firstOrNull()?.album?.ifBlank { untitled } ?: untitled else id.ifBlank { untitled }
             val distinctArtists = songs.map { it.albumArtist() }.filter(String::isNotBlank).distinct()
             val albumArtist = if (distinctArtists.size == 1) distinctArtists.first() else null
+            val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+            val shape = if (albums) {
+                if (isClay) clayArtShape(OpenfyTheme.clay) else RoundedCornerShape(Radii.row)
+            } else CircleShape
             LibraryCollectionRow(name,"$type · ${songCount(songs.size)}",{
                 vm.openLocal(kind,id,name,songs,artwork,artist=albumArtist)
             }) {
                 Cover(artwork,Modifier.size(44.dp).clip(shape),44.dp,
-                    background=if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.clay.fill else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
+                    background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.colors) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay) else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
             }
         }
     }
@@ -113,31 +143,65 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
     }
     if(mode=="Canciones") {
         if(isFiltered && tracks.isEmpty()) noCollectionMatches("library:no-matches",onClearFilters)
-        songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,artworkSize=44.dp)
+        songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,artworkSize=44.dp,isPlaying=isPlaying)
     }
 }
 
 @Composable private fun LibraryCollectionRow(title: String,subtitle: String,onClick: ()->Unit,artwork: @Composable ()->Unit) {
     val colors = OpenfyTheme.colors
-    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
-        val clay = OpenfyTheme.clay
-        val shape = RoundedCornerShape(ClaySurfaceRadius)
-        Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    if (OpenfyTheme.isMinimal) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .openfyFocusRing(shape)
-                    .clay(shape, colors, clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
-                    .clayPressFeedback(clay, shape)
-                    .clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .minimalFocusRing(RectangleShape, inward = true)
+                    .clickable(
+                        interactionSource = null,
+                        indication = minimalPressIndication(RectangleShape),
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                    .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 artwork()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, color = colors.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, color = colors.text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(18.dp))
+            }
+            MinimalHairlineDivider(colors.line)
+        }
+        return
+    }
+    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+        val rowShape = RoundedCornerShape(Radii.row)
+        // Collection rows sit flat on the slab in Clay (zero per-row shadows inside LazyColumn).
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .motionPressScale(MotionPressTier.Row)
+                .clayFocusRing(rowShape, focusColor = colors.focus, offset = 3.dp)
+                .clip(rowShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            artwork()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    color = colors.text,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         return

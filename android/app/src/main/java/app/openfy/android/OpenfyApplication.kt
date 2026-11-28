@@ -35,7 +35,7 @@ class OpenfyApplication : Application() {
     val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     val database by lazy {
         Room.databaseBuilder(this, LibraryDatabase::class.java, "openfy.db")
-            .addMigrations(LibraryDatabase.MIGRATION_1_2, LibraryDatabase.MIGRATION_2_3)
+            .addMigrations(LibraryDatabase.MIGRATION_1_2, LibraryDatabase.MIGRATION_2_3, LibraryDatabase.MIGRATION_3_4)
             .build()
     }
     // Read lazily on the runtime's own thread: the bundle is ~2 MB and first access happens on Main.
@@ -58,7 +58,18 @@ class OpenfyApplication : Application() {
     internal val motionVideoCache by lazy {
         SimpleCache(File(cacheDir, "motion-video"), LeastRecentlyUsedCacheEvictor(300L * 1024 * 1024), StandaloneDatabaseProvider(this))
     }
-    val upstreamFactory by lazy { DefaultDataSource.Factory(this,YouTubeDataSource.Factory(audioProvider,http,cache)) }
+    /** Audio effects (equalizer, "Ajustar volumen"): one controller and one settings store per process. */
+    val effects by lazy { app.openfy.android.playback.EffectsController() }
+    val effectsSettings by lazy { app.openfy.android.playback.EffectsSettingsStore(this, scope) }
+    /** YouTube reports a loudness with every resolve; it feeds the gain and is stored on the song row once per change. */
+    internal fun onYouTubeLoudness(videoId: String, loudnessDb: Double) {
+        val songId = "youtube:$videoId"
+        val lufs = app.openfy.android.playback.youtubeLoudnessToLufs(loudnessDb)
+        if (effects.loudnessOf(songId)?.integrated == lufs) return
+        effects.setLoudness(songId, app.openfy.android.playback.LoudnessInfo(lufs, null))
+        scope.launch { runCatching { database.library().setStreamLoudness(songId, lufs) } }
+    }
+    val upstreamFactory by lazy { DefaultDataSource.Factory(this,YouTubeDataSource.Factory(audioProvider,http,cache,::onYouTubeLoudness)) }
     // Playback may read explicit downloads, but streaming must never create persistent downloads.
     val audioFactory by lazy { CacheDataSource.Factory().setCache(cache).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(upstreamFactory) }
     val downloads by lazy { Downloads(this) }
@@ -73,5 +84,7 @@ class OpenfyApplication : Application() {
         // Parsing the ~2 MB provider bundle dominated the first tap-to-play; do it before the user asks.
         // It stays local: YouTube is still contacted only when playback is requested.
         scope.launch { delay(1500); runCatching { audioProvider.warm() } }
+        // Songs imported without ReplayGain tags get measured on the device when nothing is playing.
+        scope.launch { delay(8000); runCatching { app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication) } }
     }
 }

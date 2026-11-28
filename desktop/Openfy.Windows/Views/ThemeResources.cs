@@ -94,6 +94,7 @@ public static class ThemeResources
             rootResources["ToggleSwitchStrokeOn" + state] = Ui.Brush(color);
             rootResources["ToggleSwitchKnobFillOn" + state] = Ui.Brush(palette.OnAccent);
         }
+        if (Ui.IsMinimal) MinimalVisuals.Scope(rootResources, palette);
         if (Ui.IsClay)
         {
             var border = Ui.Brush(palette.GlassBorder);

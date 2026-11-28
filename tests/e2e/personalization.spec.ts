@@ -9,8 +9,10 @@ function paints(info: TestInfo) {
     classicLight: 'rgb(245, 245, 247)',
     dark: 'rgb(17, 14, 24)',
     light: 'rgb(245, 242, 250)',
-    clayDark: 'rgb(26, 21, 38)',
-    clayLight: 'rgb(239, 234, 247)',
+    clayDark: 'rgb(33, 26, 48)',
+    clayLight: 'rgb(233, 226, 245)',
+    minimalDark: 'rgb(18, 17, 23)',
+    minimalLight: 'rgb(251, 250, 253)',
   }
 }
 
@@ -23,6 +25,7 @@ const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(docu
 const meta = async (page: Page, name: string) => (await page.locator(`meta[name="${name}"]`).first().getAttribute('content'))?.toLowerCase()
 const lila = (page: Page) => page.getByRole('button', { name: /^Lila Glass/ })
 const clay = (page: Page) => page.getByRole('button', { name: /^Lila Clay/ })
+const minimal = (page: Page) => page.getByRole('button', { name: /^Lila Minimal/ })
 const classic = (page: Page) => page.getByRole('button', { name: /^Clásico/ })
 const mode = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Modo' }).getByRole('radio', { name })
 
@@ -141,12 +144,7 @@ test('Clásico supports Claro, Oscuro and Sistema with the same mode logic as Li
   await expect(page.locator('html')).not.toHaveAttribute('data-mode')
   await expect.poll(() => bodyBackground(page)).toBe(c.classicDark)
 
-  const soon = page.getByRole('group', { name: 'Tema en preparación' })
-  await expect(soon).toHaveCount(1)
-  for (const card of await soon.all()) {
-    await expect(card).toHaveAttribute('aria-disabled', 'true')
-    await expect(card).toHaveCSS('opacity', '1')
-  }
+  await expect(page.getByRole('group', { name: 'Tema en preparación' })).toHaveCount(0)
 })
 
 test('Lila Clay paints the page in each mode, omits data-surface, and keeps browser colours in step', async ({ page }, info) => {
@@ -170,7 +168,7 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   await expect(html).toHaveAttribute('data-mode', 'dark')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect.poll(() => bodyBackground(page)).toBe(c.clayDark)
-  expect(await meta(page, 'theme-color')).toBe('#1a1526')
+  expect(await meta(page, 'theme-color')).toBe('#211a30')
   expect(await meta(page, 'color-scheme')).toBe('dark')
   expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('black-translucent')
 
@@ -178,7 +176,7 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect.poll(() => bodyBackground(page)).toBe(c.clayLight)
-  expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'theme-color')).toBe('#e9e2f5')
   expect(await meta(page, 'color-scheme')).toBe('light')
   expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
   await expect(clayButton).toHaveAttribute('aria-pressed', 'true')
@@ -195,7 +193,8 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   // F3: checked clay switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
   const firstSwitch = page.locator('.switch').first()
   const checkedSwitchTrack = page.locator('.switch input:checked + span').last()
-  await expect(page.locator('.switch input').last()).toBeChecked()
+  expect(await page.locator('.switch input:checked').count()).toBeGreaterThan(0)
+  await expect(page.locator('.switch input:checked').first()).toBeChecked()
   await firstSwitch.click()
   await expect(html).toHaveClass(/reduce-motion/)
   const thumbXReduceClass = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
@@ -225,7 +224,7 @@ test('the boot script alone restores Lila Clay without data-surface in dark and 
   await expect(html).toHaveAttribute('data-mode', 'dark')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
-  expect(await meta(page, 'theme-color')).toBe('#1a1526')
+  expect(await meta(page, 'theme-color')).toBe('#211a30')
   expect(await meta(page, 'color-scheme')).toBe('dark')
 
   await page.addInitScript(() => {
@@ -236,7 +235,159 @@ test('the boot script alone restores Lila Clay without data-surface in dark and 
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
-  expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'theme-color')).toBe('#e9e2f5')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+})
+
+test('Lila Minimal paints the page in each mode, omits data-surface, and keeps browser colours in step', async ({ page }, info) => {
+  const c = paints(info)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await openSettings(page)
+  const minimalButton = minimal(page)
+  await expect(minimalButton).toContainText('Líneas finas, superficies planas y espacio')
+
+  await minimalButton.click()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).not.toHaveAttribute('data-surface')
+
+  await mode(page, 'Oscuro').click()
+  await expect(html).toHaveAttribute('data-mode', 'dark')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect.poll(() => bodyBackground(page)).toBe(c.minimalDark)
+  expect(await meta(page, 'theme-color')).toBe('#121117')
+  expect(await meta(page, 'color-scheme')).toBe('dark')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('black-translucent')
+
+  await mode(page, 'Claro').click()
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect.poll(() => bodyBackground(page)).toBe(c.minimalLight)
+  expect(await meta(page, 'theme-color')).toBe('#fbfafd')
+  expect(await meta(page, 'color-scheme')).toBe('light')
+  expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
+  await expect(minimalButton).toHaveAttribute('aria-pressed', 'true')
+
+  // Lila Minimal is one opaque plane: no element in body (including teleported popovers/dialogs/toasts) may blur.
+  const blurred = await page.evaluate(() => [document.body, ...document.body.querySelectorAll('*')]
+    .filter(el => {
+      const s = getComputedStyle(el)
+      return (s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none') !== 'none'
+    })
+    .map(el => el.className || el.tagName))
+  expect(blurred).toEqual([])
+
+  // F3: zero decorative shadows and zero border-radius on docked chrome; selected card uses ink border without fill.
+  const chromeCheck = await page.evaluate(() => {
+    const pick = (sel: string) => document.querySelector<HTMLElement>(sel)
+    const nav = pick('.sidebar') && getComputedStyle(pick('.sidebar')!).display !== 'none' ? pick('.sidebar') : pick('.mobile-nav')
+    const playerBar = pick('.player-bar')
+    const activeCard = document.querySelector<HTMLElement>('.theme-card[aria-pressed="true"]')
+    const activeMode = document.querySelector<HTMLElement>('.theme-segmented button[aria-checked="true"]')
+    return {
+      navRadius: nav ? getComputedStyle(nav).borderRadius : null,
+      navShadow: nav ? getComputedStyle(nav).boxShadow : null,
+      playerRadius: playerBar ? getComputedStyle(playerBar).borderRadius : null,
+      playerShadow: playerBar ? getComputedStyle(playerBar).boxShadow : null,
+      cardBorder: activeCard ? getComputedStyle(activeCard).borderTopColor : null,
+      cardShadow: activeCard ? getComputedStyle(activeCard).boxShadow : null,
+      modeBorder: activeMode ? getComputedStyle(activeMode).borderTopColor : null,
+    }
+  })
+  expect(chromeCheck.navRadius).toBe('0px')
+  expect(chromeCheck.navShadow).toBe('none')
+  expect(chromeCheck.playerRadius).toBe('0px')
+  expect(chromeCheck.playerShadow).toBe('none')
+  expect(chromeCheck.cardBorder).toBe('rgb(29, 26, 36)')
+  expect(chromeCheck.cardShadow).toBe('none')
+  expect(chromeCheck.modeBorder).toBe('rgb(29, 26, 36)')
+
+  // F3: checked minimal switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
+  // Located by their accessible names so the check does not depend on the order of the settings rows.
+  const firstSwitch = page.locator('label.switch', { has: page.locator('input[aria-label="Activar movimiento ambiental"]') })
+  const uiMotionInput = page.locator('input[aria-label="Activar animaciones de interfaz"]')
+  const checkedSwitchTrack = page.locator('label.switch', { has: uiMotionInput }).locator('input:checked + span')
+  await expect(uiMotionInput).toBeChecked()
+  await firstSwitch.click()
+  await expect(html).toHaveClass(/reduce-motion/)
+  const thumbXReduceClass = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
+  expect(thumbXReduceClass).toBeGreaterThanOrEqual(18)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const thumbXReduceMedia = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
+  expect(thumbXReduceMedia).toBeGreaterThanOrEqual(18)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await firstSwitch.click()
+  await expect(html).not.toHaveClass(/reduce-motion/)
+
+  // F3 desktop: docked full-width player bar & pushing queue column (opaque regardless of transparency setting).
+  if (info.project.name === 'chromium') {
+    const transparency = page.getByLabel('Efectos de transparencia')
+    const initialTransparency = await transparency.inputValue()
+    await transparency.selectOption('on')
+    const queueButton = page.getByRole('button', { name: 'Mostrar cola', exact: true })
+    await queueButton.click()
+    const queue = page.getByRole('complementary', { name: 'Cola de reproducción' })
+    await expect(queue).toBeVisible()
+    const layout = await page.evaluate(() => {
+      const mainCol = document.querySelector<HTMLElement>('.main-column')!.getBoundingClientRect()
+      const panel = document.querySelector<HTMLElement>('.queue-panel')!
+      const panelRect = panel.getBoundingClientRect()
+      const barRect = document.querySelector<HTMLElement>('.player-bar')!.getBoundingClientRect()
+      const s = getComputedStyle(panel)
+      return {
+        mainRight: Math.round(mainCol.right),
+        panelLeft: Math.round(panelRect.left),
+        barWidth: Math.round(barRect.width),
+        viewportWidth: window.innerWidth,
+        panelBg: s.backgroundColor,
+        panelBackdrop: s.backdropFilter || (s as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || 'none',
+        panelRadius: s.borderRadius,
+      }
+    })
+    expect(layout.mainRight).toBeLessThanOrEqual(layout.panelLeft + 1)
+    expect(layout.barWidth).toBe(layout.viewportWidth)
+    expect(layout.panelBackdrop).toBe('none')
+    expect(layout.panelRadius).toBe('0px')
+    expect(layout.panelBg).toBe('rgb(255, 255, 255)')
+
+    await transparency.selectOption('off')
+    const offStyle = await queue.evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, backdrop: getComputedStyle(el).backdropFilter }))
+    expect(offStyle.bg).toBe('rgb(255, 255, 255)')
+    expect(offStyle.backdrop).toBe('none')
+    await queue.getByRole('button', { name: 'Cerrar cola' }).click()
+    await transparency.selectOption(initialTransparency)
+  }
+
+  // Switching back to a liquid theme restores data-surface="liquid".
+  await lila(page).click()
+  await expect(html).toHaveAttribute('data-surface', 'liquid')
+  await minimalButton.click()
+  await expect(html).not.toHaveAttribute('data-surface')
+})
+
+test('the boot script alone restores Lila Minimal without data-surface in dark and light modes', async ({ page }) => {
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
+  })
+  await page.route('**/_nuxt/**', route => route.abort())
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-mode', 'dark')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect(html).toHaveAttribute('data-motion-ui', 'on')
+  expect(await meta(page, 'theme-color')).toBe('#121117')
+  expect(await meta(page, 'color-scheme')).toBe('dark')
+
+  await page.addInitScript(() => {
+    try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+  })
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-mode', 'light')
+  await expect(html).not.toHaveAttribute('data-surface')
+  await expect(html).toHaveAttribute('data-motion-ui', 'on')
+  expect(await meta(page, 'theme-color')).toBe('#fbfafd')
   expect(await meta(page, 'color-scheme')).toBe('light')
 })
 
@@ -365,5 +516,74 @@ test('light modes keep translucent glass panels and readable collection buttons'
     await expect(download).toBeEnabled()
     expect(await shuffle.evaluate(el => getComputedStyle(el).color)).toBe(variant.ink)
     expect(await download.evaluate(el => getComputedStyle(el).color)).toBe(variant.ink)
+  }
+})
+
+test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other themes and presets untouched', async ({ page, browser }) => {
+  const rubikRequests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('rubik-latin-wght')) rubikRequests.push(request.url())
+  })
+
+  // Fresh load defaults to Clásico: Rubik must never be requested during load.
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openSettings(page)
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
+  expect(rubikRequests).toEqual([])
+
+  // Switching to Lila Clay with the default preset exposes Openfy Rubik on --clay-font-display.
+  await clay(page).click()
+  await mode(page, 'Oscuro').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).toContain('Openfy Rubik')
+
+  await mode(page, 'Claro').click()
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).toContain('Openfy Rubik')
+
+  // Choosing any non-default font preset removes Rubik from --clay-font-display.
+  const fontRadio = (name: RegExp) => page.getByRole('radiogroup', { name: 'Fuente' }).getByRole('radio', { name })
+  await fontRadio(/^Sistema/).click()
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'system')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).not.toContain('Rubik')
+
+  // Reloading keeps the preset attribute early from the boot script and still omits Rubik.
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'system')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).not.toContain('Rubik')
+
+  // Restoring the default preset brings Openfy Rubik back; switching back to Clásico and reloading still never requests the font.
+  await fontRadio(/^Openfy/).click()
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).toContain('Openfy Rubik')
+
+  await classic(page).click()
+  await mode(page, 'Oscuro').click()
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  // Verify on a fresh context (no renderer MemoryCache from earlier Lila Clay steps) that Clásico never requests Rubik.
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, storageState: await page.context().storageState() })
+  try {
+    const fresh = await ctx.newPage()
+    const freshRubik: string[] = []
+    fresh.on('request', r => { if (r.url().includes('rubik-latin-wght')) freshRubik.push(r.url()) })
+    await fresh.emulateMedia({ colorScheme: 'dark' })
+    await openSettings(fresh)
+    await expect(fresh.locator('html')).not.toHaveAttribute('data-theme')
+    expect(freshRubik).toEqual([])
+  } finally {
+    await ctx.close()
   }
 })

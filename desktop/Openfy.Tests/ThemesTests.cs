@@ -33,21 +33,91 @@ public sealed class ThemesTests
     {
         var dark = Themes.Get("lilac-clay", "dark");
         var light = Themes.Get("lilac-clay", "light");
-        Assert.Equal("#1A1526", dark.Bg);
-        Assert.Equal("#C9BCE8", dark.Accent);
-        Assert.Equal("#282138", dark.Glass);
-        Assert.Equal("#282138", dark.GlassSolid);
-        Assert.Equal("#EFEAF7", light.Bg);
-        Assert.Equal("#6E54B5", light.Accent);
-        Assert.Equal("#F7F3FC", light.Glass);
-        Assert.Equal("#2A214099", light.GlassBorder);
+        Assert.Equal("#211A30", dark.Bg);
+        Assert.Equal("#BBA8F0", dark.Accent);
+        Assert.Equal("#2D2442", dark.Glass);
+        Assert.Equal("#2D2442", dark.GlassSolid);
+        Assert.Equal("#E9E2F5", light.Bg);
+        Assert.Equal("#6247BA", light.Accent);
+        Assert.Equal("#F4EFFB", light.Glass);
+        Assert.Equal("#271E3D99", light.GlassBorder);
 
         var darkClay = Themes.Clay("lilac-clay", "dark");
         var lightClay = Themes.Clay("lilac-clay", "light");
-        Assert.Equal(new ClayTokens("#00000073", "#FFFFFF14", 22, "#0000008C", "#3A3150"), darkClay);
-        Assert.Equal(new ClayTokens("#6E54B533", "#FFFFFFB3", 22, "#6E54B547", "#C9BCE8"), lightClay);
+        Assert.NotNull(darkClay);
+        Assert.NotNull(lightClay);
+        Assert.Equal(new ClayRadius(28, 22, 14, 999), darkClay!.Radii);
+        Assert.Equal(new ClayRadius(28, 22, 14, 999), lightClay!.Radii);
+        Assert.Equal(22, darkClay.Radius);
+        Assert.Equal("#15101F", darkClay.Well);
+        Assert.Equal(Themes.Get("lilac-clay", "dark").Raised, darkClay.Fill);
+        Assert.Equal(Themes.Get("lilac-clay", "light").Raised, lightClay.Fill);
+        Assert.Equal("#8E82AA", darkClay.Boundary);
+        Assert.Equal("#0B0714B3", darkClay.DropContact);
+        Assert.Equal("#0B0714B3", darkClay.Drop);
+        Assert.Equal("#0B071473", darkClay.DropAmbient);
+        Assert.Equal("#FFFFFF1A", darkClay.Highlight);
+        Assert.Equal("#00000059", darkClay.Shade);
+        Assert.Equal("#0000008C", darkClay.Pressed);
+        Assert.Equal(new ClayPebble("#BBA8F0", "#FFFFFF40", "#B9A6F040"), darkClay.Pebble);
+        Assert.Equal("#DDD3EE", lightClay.Well);
+        Assert.Equal("#4B3A7A47", lightClay.DropContact);
+        Assert.Equal("#6E54B547", lightClay.Pressed);
+        Assert.Equal(new ClayPebble("#6247BA", "#FFFFFF59", "#6A4FC059"), lightClay.Pebble);
+        Assert.Equal("rubik", Themes.DisplayFont("lilac-clay"));
+        Assert.Null(Themes.DisplayFont("classic"));
+        Assert.Null(Themes.DisplayFont("lilac-glass"));
         Assert.Null(Themes.Clay("classic", "dark"));
         Assert.Null(Themes.Clay("lilac-glass", "light"));
+    }
+
+    [Theory]
+    [InlineData("dark", "#121117", "#C3B2EE", "#6E697A")]
+    [InlineData("light", "#FBFAFD", "#5B45A0", "#8C8698")]
+    public void Lilac_minimal_is_flat_opaque_and_meets_AA(string mode, string bg, string accent, string border)
+    {
+        var p = Themes.Get("lilac-minimal", mode);
+        Assert.Equal(bg, p.Bg);
+        Assert.Equal(accent, p.Accent);
+        Assert.Equal(border, p.GlassBorder);
+        foreach (var surface in new[] { p.Bg, p.Surface, p.SurfaceAlt, p.Raised, p.RaisedAlt, p.Glass, p.GlassSolid, p.SidebarGlass, p.PlayerGlass })
+            Assert.Equal(7, surface.Length);
+        foreach (var ground in new[] { p.Bg, p.Surface, p.Raised })
+        {
+            Assert.True(Contrast(p.Text, ground) >= 4.5);
+            Assert.True(Contrast(p.TextMuted, ground) >= 4.5);
+            Assert.True(Contrast(p.GlassBorder, ground) >= 3.0);
+            Assert.True(Contrast(p.Focus, ground) >= 3.0);
+        }
+        Assert.True(Contrast(p.OnAccent, p.Accent) >= 4.5);
+    }
+
+    [Fact]
+    public void Lilac_clay_boundary_stays_visible_on_raised_chrome()
+    {
+        foreach (var mode in new[] { "dark", "light" })
+        {
+            var raised = Themes.Get("lilac-clay", mode).Raised;
+            var boundary = Themes.Clay("lilac-clay", mode)!.Boundary;
+            Assert.True(Contrast(boundary, raised) >= 3.0, $"{mode} boundary on raised: {Contrast(boundary, raised):F2}");
+        }
+    }
+
+    private static double Contrast(string foreground, string background)
+    {
+        var a = RelativeLuminance(foreground);
+        var b = RelativeLuminance(background);
+        return (System.Math.Max(a, b) + 0.05) / (System.Math.Min(a, b) + 0.05);
+    }
+
+    private static double RelativeLuminance(string hex)
+    {
+        static double Channel(string h, int offset)
+        {
+            var c = System.Convert.ToInt32(h.Substring(offset, 2), 16) / 255.0;
+            return c <= 0.04045 ? c / 12.92 : System.Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(hex, 1) + 0.7152 * Channel(hex, 3) + 0.0722 * Channel(hex, 5);
     }
 
     [Fact]
@@ -68,13 +138,16 @@ public sealed class ThemesTests
     [InlineData("lilac-clay", "system", true, "dark")]
     [InlineData("lilac-clay", "system", false, "light")]
     [InlineData("lilac-clay", "light", true, "light")]
+    [InlineData("lilac-minimal", "system", true, "dark")]
+    [InlineData("lilac-minimal", "system", false, "light")]
+    [InlineData("lilac-minimal", "dark", false, "dark")]
     [InlineData("pink", "light", false, "light")]
     [InlineData("pink", "dark", false, "dark")]
     public void Resolves_modes_like_the_web(string theme, string mode, bool systemDark, string expected) =>
         Assert.Equal(expected, Themes.ResolveMode(theme, mode, systemDark));
 
     [Fact]
-    public void Lists_the_shared_themes() => Assert.Equal(["classic", "lilac-clay", "lilac-glass"], Themes.Ids);
+    public void Lists_the_shared_themes() => Assert.Equal(["classic", "lilac-clay", "lilac-glass", "lilac-minimal"], Themes.Ids);
 
     [Fact]
     public void Reports_liquid_surface_capability()
@@ -91,6 +164,16 @@ public sealed class ThemesTests
         Assert.Equal("clay", Themes.Surface("lilac-clay"));
         Assert.Null(Themes.Style("classic"));
         Assert.Null(Themes.Style("lilac-glass"));
+        Assert.False(Themes.IsLiquid("lilac-minimal"));
+        Assert.False(Themes.IsClay("lilac-minimal"));
+        Assert.True(Themes.IsMinimal("lilac-minimal"));
+        Assert.False(Themes.IsMinimal("classic"));
+        Assert.False(Themes.IsMinimal("lilac-glass"));
+        Assert.False(Themes.IsMinimal("lilac-clay"));
+        Assert.False(Themes.IsMinimal("unknown"));
+        Assert.Equal("minimal", Themes.Surface("lilac-minimal"));
+        Assert.Equal("minimal", Themes.Style("lilac-minimal"));
+        Assert.Null(Themes.Clay("lilac-minimal", "dark"));
     }
 
     [Theory]

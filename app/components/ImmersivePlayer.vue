@@ -270,7 +270,7 @@ onBeforeUnmount(() => {
   </div>
     <!-- Sheets open over the player (nested modal dialogs stay in the top layer). -->
     <AppDialog :open="queueSheet" :title="t('player.queue')" class="queue-sheet" @close="queueSheet = false"><PlaybackQueue variant="sheet" /></AppDialog>
-    <SongActionsSheet :item="menu" :context="entry?.context" @close="menu = null" />
+    <SongActionsSheet show-equalizer :item="menu" :context="entry?.context" @close="menu = null" />
     <MotionToast embedded />
   </dialog>
 </template>

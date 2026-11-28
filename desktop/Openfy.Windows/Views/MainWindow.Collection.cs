@@ -1,3 +1,4 @@
+using Openfy.Windows.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -35,7 +36,11 @@ public sealed partial class MainWindow
             ArtistGlass(shuffle);
             SetCollectionButtonContent(shuffle, "shuffle", "Aleatorio");
             refresh = () => { record.IsEnabled = model.Songs.Count > 0; shuffle.IsEnabled = model.Songs.Count > 1; };
-            refresh(); return Ui.Wrap(record, shuffle);
+            refresh();
+            if (!Ui.IsClay) return Ui.Wrap(record, shuffle);
+            return Ui.Wrap(
+                ClayVisuals.WrapCardWithShadow(record, (float)ClayVisuals.PillRadius, tinted: true, blurRadius: 12, offsetY: 5),
+                ClayVisuals.WrapCardWithShadow(shuffle, (float)ClayVisuals.PillRadius, tinted: true, blurRadius: 12, offsetY: 5));
         }
         var play = Ui.PrimaryButton("Reproducir", () => _ = model.RunAsync(() => model.PlayCollectionAsync(model.Songs.ToArray(), context: model.PageContext)));
         AutomationProperties.SetName(play, "Reproducir esta colección");
@@ -44,7 +49,7 @@ public sealed partial class MainWindow
         if (AlbumSurfacePage)
         {
             // Tinted album pages stay dark, so light modes take their theme's dark accent family there, as the web does.
-            var dark = ThemeStartup.Light || Ui.IsClay ? Themes.Get(ThemeStartup.Theme, "dark") : null;
+            var dark = ThemeStartup.Light || Ui.IsClay || Ui.IsMinimal ? Themes.Get(ThemeStartup.Theme, "dark") : null;
             if (dark is not null)
             {
                 play.Background = Ui.Brush(dark.Accent);
@@ -56,13 +61,18 @@ public sealed partial class MainWindow
             play.Resources["ButtonForegroundPressed"] = play.Foreground;
             StyleAlbumButton(mix);
             AlbumFocus(play);
-            if (Ui.IsClay) ClayVisuals.StyleFocus(play, tinted: true, secondaryHalo: true);
+            if (Ui.IsMinimal) MinimalVisuals.Play(play, MinimalVisuals.Dark);
+            if (Ui.IsClay) ClayVisuals.StyleButton(play, tinted: true, accent: true);
         }
         SetCollectionButtonContent(play, "play", "Reproducir");
         SetCollectionButtonContent(mix, "shuffle", "Aleatorio");
         if (AlbumSurfacePage) play.MinHeight = mix.MinHeight = 48;
         refresh = () => { play.IsEnabled = mix.IsEnabled = model.Songs.Count > 0; };
-        refresh(); return Ui.Wrap(play, mix);
+        refresh();
+        if (!Ui.IsClay) return Ui.Wrap(play, mix);
+        return Ui.Wrap(
+            ClayVisuals.WrapCardWithShadow(play, (float)ClayVisuals.PillRadius, tinted: AlbumSurfacePage, blurRadius: 12, offsetY: 5),
+            ClayVisuals.WrapCardWithShadow(mix, (float)ClayVisuals.PillRadius, tinted: AlbumSurfacePage, blurRadius: 12, offsetY: 5));
     }
 
     private FrameworkElement CollectionToolbar(out Action refresh)
@@ -85,12 +95,40 @@ public sealed partial class MainWindow
         var label = Ui.Text("Solo descargadas", 14); var icon = Ui.Icon("download", 18); downloaded.Content = Ui.Row(icon, label);
         AutomationProperties.SetName(downloaded, "Solo descargadas");
         var count = Ui.Muted("", 12); count.VerticalAlignment = VerticalAlignment.Center;
-        var downloadedStates = StateBrushes.Register(downloaded,
+        var downloadedStates = Ui.IsClay ? null : StateBrushes.Register(downloaded,
             "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundPressed",
             "ToggleButtonBackgroundChecked", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed",
             "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed",
             "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
-        if (artist) {
+        if (Ui.IsMinimal)
+        {
+            bool tinted = artist || album;
+            var foreground = tinted ? frameText : Ui.Brush(Ui.P.Text);
+            var border = tinted ? topbarControlBorder : Ui.Brush(Ui.P.GlassBorder);
+            var selected = tinted ? frameText : Ui.Brush(Ui.P.ChipSelected);
+            var hover = tinted ? frameSurfaceHover : Ui.Brush(Ui.P.Raised);
+            var press = tinted ? frameSurfacePressed : hover;
+            var clear = (Microsoft.UI.Xaml.Media.SolidColorBrush)MinimalVisuals.Clear;
+            downloaded.Background = clear;
+            downloaded.BorderThickness = new(1);
+            downloaded.CornerRadius = new(MinimalVisuals.ControlRadius);
+            downloadedStates
+                .Follow(hover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundCheckedPointerOver")
+                .Follow(press, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPressed")
+                .Follow(clear, "ToggleButtonBackgroundChecked")
+                .Follow(border, "ToggleButtonBorderBrushPointerOver")
+                .Follow(tinted ? minimalPressedOutline : border, "ToggleButtonBorderBrushPressed")
+                .Follow(selected, "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
+            label.Foreground = foreground; Ui.Tint(icon, foreground);
+            MinimalVisuals.Focus(downloaded, color: tinted ? topbarFocusBorder : null);
+            if (tinted && input is Grid wrapper && wrapper.Children[0] is TextBox inputBox)
+            {
+                count.Foreground = frameMuted;
+                StyleTintedSearchBox(inputBox);
+                if (wrapper.Children[1] is FrameworkElement searchIcon) Ui.Tint(searchIcon, frameMuted);
+            }
+        }
+        else if (artist) {
             count.Foreground = Ui.Brush(ArtistSecondaryText);
             if (input is Grid { Children.Count: > 0 } artistWrapper && artistWrapper.Children[0] is TextBox artistSearch)
             {
@@ -99,22 +137,9 @@ public sealed partial class MainWindow
                     Ui.Tint(artistSearchIcon, frameMuted);
                 ArtistFocus(artistSearch);
             }
-            if (Ui.IsClay)
+            if (!Ui.IsClay)
             {
-                var dark = ClayVisuals.DarkPalette;
-                var darkClay = ClayVisuals.DarkTokens;
-                downloadedStates
-                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundPointerOver")
-                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundPressed")
-                    .Set(ArtistThemes.Color(darkClay.Fill), "ToggleButtonBackgroundChecked")
-                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundCheckedPointerOver")
-                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundCheckedPressed")
-                    .Set(ArtistThemes.Color(dark.GlassBorder), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
-                    .Set(ArtistThemes.Color(dark.Accent), "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
-            }
-            else
-            {
-                downloadedStates
+                downloadedStates!
                     .Set(ArtistThemes.Color("#00000038"), "ToggleButtonBackgroundPointerOver")
                     .Set(ArtistThemes.Color("#0000004D"), "ToggleButtonBackgroundPressed")
                     .Set(ArtistThemes.Color("#00000066"), "ToggleButtonBackgroundChecked")
@@ -136,24 +161,9 @@ public sealed partial class MainWindow
                     Ui.Tint(searchIcon, albumMuted);
                 AlbumFocus(searchBox);
             }
-            if (Ui.IsClay)
+            if (!Ui.IsClay)
             {
-                var dark = ClayVisuals.DarkPalette;
-                var darkClay = ClayVisuals.DarkTokens;
-                downloadedStates
-                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundPointerOver")
-                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundPressed")
-                    .Set(ArtistThemes.Color(darkClay.Fill), "ToggleButtonBackgroundChecked")
-                    .Set(ArtistThemes.Color(dark.Raised), "ToggleButtonBackgroundCheckedPointerOver")
-                    .Set(ClayVisuals.PressedColor(darkClay.Fill, tinted: true), "ToggleButtonBackgroundCheckedPressed")
-                    .Set(ArtistThemes.Color(dark.GlassBorder), "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
-                    .Set(ArtistThemes.Color(dark.Accent), "ToggleButtonBorderBrushChecked")
-                    .Set(ArtistThemes.Color(dark.AccentHover), "ToggleButtonBorderBrushCheckedPointerOver")
-                    .Set(ArtistThemes.Color(dark.AccentPressed), "ToggleButtonBorderBrushCheckedPressed");
-            }
-            else
-            {
-                downloadedStates
+                downloadedStates!
                     .Follow(frameSurfaceHover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundChecked")
                     .Follow(frameSurfacePressed, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed")
                     .Follow(frameSurfaceHover, "ToggleButtonBorderBrushPointerOver")
@@ -164,24 +174,11 @@ public sealed partial class MainWindow
             }
             AlbumFocus(downloaded);
         }
-        else if (Ui.IsClay)
-        {
-            var normalBorder = ArtistThemes.Color(Ui.P.GlassBorder);
-            var checkedBorder = ArtistThemes.Color(Ui.P.Accent);
-            downloadedStates
-                .Set(ArtistThemes.Color(Ui.P.Raised), "ToggleButtonBackgroundPointerOver")
-                .Set(ClayVisuals.PressedColor(Ui.P.Surface), "ToggleButtonBackgroundPressed")
-                .Set(ArtistThemes.Color(Ui.P.Raised), "ToggleButtonBackgroundChecked")
-                .Set(ArtistThemes.Color(ClayVisuals.Tokens.Fill), "ToggleButtonBackgroundCheckedPointerOver")
-                .Set(ClayVisuals.PressedColor(Ui.P.Raised), "ToggleButtonBackgroundCheckedPressed")
-                .Set(normalBorder, "ToggleButtonBorderBrushPointerOver", "ToggleButtonBorderBrushPressed")
-                .Set(checkedBorder, "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
-        }
-        else
+        else if (!Ui.IsClay)
         {
             var normalBorder = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A));
             var checkedBorder = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Accent, 0x66));
-            downloadedStates
+            downloadedStates!
                 .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x14)), "ToggleButtonBackgroundPointerOver")
                 .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1C)), "ToggleButtonBackgroundPressed")
                 .Set(ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Accent, 0x14)), "ToggleButtonBackgroundChecked")
@@ -191,21 +188,38 @@ public sealed partial class MainWindow
                 .Set(checkedBorder, "ToggleButtonBorderBrushChecked", "ToggleButtonBorderBrushCheckedPointerOver", "ToggleButtonBorderBrushCheckedPressed");
         }
         AutomationProperties.SetLiveSetting(count, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var tools = Ui.Wrap(downloaded, count); Grid.SetColumn(tools, 1); toolbar.Children.Add(tools);
+        var filterChip = Ui.IsClay ? ClayVisuals.WrapCardWithShadow(downloaded, (float)ClayVisuals.PillRadius,
+            tinted: artist || album, blurRadius: 12, offsetY: 5) : (FrameworkElement)downloaded;
+        var tools = Ui.Wrap(filterChip, count); Grid.SetColumn(tools, 1); toolbar.Children.Add(tools);
         refresh = () => {
             bool active = model.Filters.Downloaded;
             downloaded.IsChecked = active;
+            if (Ui.IsMinimal)
+            {
+                downloaded.BorderBrush = artist || album ? (active ? frameText : topbarControlBorder)
+                    : Ui.Brush(active ? Ui.P.ChipSelected : Ui.P.GlassBorder);
+                label.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
+                if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
             if (Ui.IsClay)
             {
-                var cp = ClayVisuals.EffectivePalette(artist || album);
-                var fg = artist || album
-                    ? Ui.Brush(active ? cp.Accent : "#D2D0DC")
-                    : Ui.Brush(active ? cp.Accent : cp.TextMuted);
-                label.Foreground = fg; Ui.Tint(icon, fg);
-                downloaded.Background = Ui.Brush(artist || album
-                    ? ClayVisuals.DarkTokens.Fill
-                    : (active ? cp.Raised : cp.Surface));
-                downloaded.BorderBrush = Ui.Brush(active ? cp.Accent : cp.GlassBorder);
+                ClayVisuals.StyleButton(downloaded, artist || album, selected: active);
+                var ink = downloaded.Foreground;
+                label.Foreground = ink;
+                label.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                Ui.Tint(icon, ink);
+                if (downloaded.Content is StackPanel oldRow) oldRow.Children.Clear();
+                var row = Ui.Row(icon, label);
+                if (active)
+                {
+                    var check = Ui.Icon("check", 13);
+                    Ui.Tint(check, ink);
+                    row.Children.Insert(0, check);
+                }
+                downloaded.Content = null;
+                downloaded.Content = row;
                 count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
                 if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
                 return;
@@ -257,10 +271,11 @@ public sealed partial class MainWindow
         var artwork = CatalogArtworkView(model.CatalogArtwork, 160, artist, model.Page == "favorites"); hero.Children.Add(artwork); Grid.SetRowSpan(artwork, 2);
         var copy = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var kind = Ui.Muted(model.CatalogKind, 12);
-        copy.Children.Add(kind);
-        var title = Ui.Text(model.Heading, 40, true); title.Tag = "display"; title.CharacterSpacing = -30; copy.Children.Add(title);
+        if (!Ui.IsClay) copy.Children.Add(kind);
+        var title = Ui.Heading(model.Heading, 40); title.Tag = "display"; title.CharacterSpacing = -30; copy.Children.Add(title);
         string time = CatalogDuration(model.UnfilteredSongs.Sum(song => song.Duration));
-        var detail = Ui.Muted((model.CatalogSubtitle.Length > 0 ? model.CatalogSubtitle + " · " : "") + model.UnfilteredSongs.Length + " canciones" + (time.Length > 0 ? " · " + time : ""), 12);
+        string trackCount = Ui.IsClay ? I18n.Tp("counts.song", model.UnfilteredSongs.Length) : model.UnfilteredSongs.Length + " canciones";
+        var detail = Ui.Muted((model.CatalogSubtitle.Length > 0 ? model.CatalogSubtitle + " · " : "") + trackCount + (time.Length > 0 ? " · " + time : ""), 12);
         if (artist) { kind.Foreground = detail.Foreground = Ui.Brush(ArtistSecondaryText); title.Foreground = Ui.Brush(ThemePalette.Classic.Text); }
         copy.Children.Add(detail);
         Grid.SetColumn(copy, 1); hero.Children.Add(copy);

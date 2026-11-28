@@ -82,7 +82,10 @@ internal object LocaleManager {
         }
     }
 
-    private fun parse(raw: String): Map<String, String> {
+    /** Built-in preset names and the manual label in every language; custom equalizer presets may not take them. */
+    fun equalizerReservedNames(context: Context): List<String> = app.openfy.android.playback.reservedPresetNames(ensureLoaded(context).values)
+
+    internal fun parse(raw: String): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         val root = Json.parseToJsonElement(raw) as? JsonObject ?: return out
         flatten(root, "", out)

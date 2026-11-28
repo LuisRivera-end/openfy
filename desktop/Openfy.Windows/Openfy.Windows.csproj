@@ -21,7 +21,7 @@
   <ItemGroup>
     <Content Include="Assets\Openfy*.ico" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\Openfy*.png" CopyToOutputDirectory="PreserveNewest"/>
-    <Content Include="Assets\Fonts\*.ttf;Assets\Fonts\*.txt" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Assets\Fonts\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
   </ItemGroup>
   <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <Error Condition="!Exists('$(TargetDir)App.xbf')" Text="Falta el XAML compilado App.xbf. Compila Openfy antes de publicar." />

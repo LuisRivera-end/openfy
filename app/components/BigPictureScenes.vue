@@ -3,7 +3,7 @@ import type { LyricsLine } from '../../shared/types/lyrics'
 import { BIG_PICTURE_SCENES, kineticStack, kineticWords, sceneAt, sceneSections, type KineticWord, type SceneSection } from '../../shared/utils/kinetic'
 import { loadArtwork } from '../composables/useArtwork'
 import { PHONE_AMBIENT } from '../lib/ambient-gl'
-import { audioBands } from '../lib/audio-reactivity'
+import { audioBands } from '../lib/audio-graph'
 import { createScenesRenderer, type ScenesRenderer } from '../lib/scenes-gl'
 import { fallbackScenesTint, resolveScenesPalette, sampleScenesTint, SCENES_BOX_INK, type SceneRgb } from '../lib/scenes-palette'
 

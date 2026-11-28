@@ -13,15 +13,14 @@ import app.openfy.android.ui.FavoriteArtworkColor
 import app.openfy.android.ui.LilacClayClayDark
 import app.openfy.android.ui.LilacClayClayLight
 import app.openfy.android.ui.LilacClayDark
-import app.openfy.android.ui.LilacClayDarkBorder
-import app.openfy.android.ui.LilacClayDarkFaintText
 import app.openfy.android.ui.LilacClayLight
-import app.openfy.android.ui.LilacClayLightBorder
-import app.openfy.android.ui.LilacClayLightFaintText
 import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
 import app.openfy.android.ui.LilacMaterialDark
 import app.openfy.android.ui.LilacMaterialLight
+import app.openfy.android.ui.LilacMinimalDark
+import app.openfy.android.ui.LilacMinimalLight
+import app.openfy.android.ui.minimalControlBorderColor
 import app.openfy.android.ui.MotionUi
 import app.openfy.android.ui.OpenfyClayTokens
 import app.openfy.android.ui.OpenfyThemeStyle
@@ -35,17 +34,19 @@ import app.openfy.android.ui.TintedPageMuted
 import app.openfy.android.ui.TintedPageRaised
 import app.openfy.android.ui.TintedPageSurface
 import app.openfy.android.ui.TintedPageText
+import app.openfy.android.ui.ClayTintedDropAmbient
+import app.openfy.android.ui.ClayTintedDropContact
 import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacMaterial
+import app.openfy.android.ui.ThemeLilacMinimal
 import app.openfy.android.ui.clayBorderColor
 import app.openfy.android.ui.clayControlBorderColor
 import app.openfy.android.ui.clayDockFillColor
-import app.openfy.android.ui.clayFaintTextColor
+import app.openfy.android.ui.clayEffectivePalette
 import app.openfy.android.ui.clayPlayerSurfaceColor
 import app.openfy.android.ui.clayPreviewBorderColor
 import app.openfy.android.ui.claySelectedChipBackground
 import app.openfy.android.ui.claySelectedChipContent
-import app.openfy.android.ui.clayShadowColor
 import app.openfy.android.ui.claySwitchOffTrackColor
 import app.openfy.android.ui.dockFillColor
 import app.openfy.android.ui.glassBorderColor
@@ -73,7 +74,7 @@ class ThemesTest {
 
     @Test
     fun normalizesThemeAndMode() {
-        for (id in listOf("classic", "lilac-glass", "lilac-clay", "lilac-material")) assertEquals(id, normalizeTheme(id))
+        for (id in listOf("classic", "lilac-glass", "lilac-clay", "lilac-material", "lilac-minimal")) assertEquals(id, normalizeTheme(id))
         for (id in listOf(null, "", "unknown")) assertEquals("classic", normalizeTheme(id))
         for (mode in listOf("light", "dark", "system")) assertEquals(mode, normalizeThemeMode(mode))
         for (mode in listOf(null, "", "unknown")) assertEquals("system", normalizeThemeMode(mode))
@@ -89,35 +90,40 @@ class ThemesTest {
 
     @Test
     fun generatedLilacClayPalettesAndClayTokensMatchContractAndMeetContrast() {
-        assertEquals(Color(0xff1a1526), LilacClayDark.bg)
-        assertEquals(Color(0xffc9bce8), LilacClayDark.accent)
-        assertEquals(Color(0xff282138), LilacClayDark.glass)
-        assertEquals(Color(0xff282138), LilacClayDark.glassSolid)
-        assertEquals(Color(0xffefeaf7), LilacClayLight.bg)
-        assertEquals(Color(0xff6e54b5), LilacClayLight.accent)
-        assertEquals(Color(0xfff7f3fc), LilacClayLight.glass)
-        assertEquals(Color(0xfff7f3fc), LilacClayLight.glassSolid)
+        assertEquals(Color(0xff211a30), LilacClayDark.bg)
+        assertEquals(Color(0xffbba8f0), LilacClayDark.accent)
+        assertEquals(Color(0xff2d2442), LilacClayDark.glass)
+        assertEquals(Color(0xff2d2442), LilacClayDark.glassSolid)
+        assertEquals(Color(0xffe9e2f5), LilacClayLight.bg)
+        assertEquals(Color(0xff6247ba), LilacClayLight.accent)
+        assertEquals(Color(0xfff4effb), LilacClayLight.glass)
+        assertEquals(Color(0xfff4effb), LilacClayLight.glassSolid)
 
-        assertEquals(
-            OpenfyClayTokens(
-                drop = Color(0x73000000),
-                highlight = Color(0x14ffffff),
-                radius = 22.dp,
-                pressed = Color(0x8c000000),
-                fill = Color(0xff3a3150)
-            ),
-            LilacClayClayDark
-        )
-        assertEquals(
-            OpenfyClayTokens(
-                drop = Color(0x336e54b5),
-                highlight = Color(0xb3ffffff),
-                radius = 22.dp,
-                pressed = Color(0x476e54b5),
-                fill = Color(0xffc9bce8)
-            ),
-            LilacClayClayLight
-        )
+        assertEquals(28, LilacClayClayDark.radiusShell)
+        assertEquals(22, LilacClayClayDark.radiusCard)
+        assertEquals(14, LilacClayClayDark.radiusArt)
+        assertEquals(999, LilacClayClayDark.radiusControl)
+        assertEquals(22.dp, LilacClayClayDark.radius)
+        assertEquals(Color(0xff15101f), LilacClayClayDark.well)
+        assertEquals(Color(0xff3a2f55), LilacClayClayDark.fill)
+        assertEquals(Color(0xff8e82aa), LilacClayClayDark.boundary)
+        assertEquals(Color(0xb30b0714), LilacClayClayDark.dropContact)
+        assertEquals(Color(0x730b0714), LilacClayClayDark.dropAmbient)
+        assertEquals(Color(0x1affffff), LilacClayClayDark.highlight)
+        assertEquals(Color(0x59000000), LilacClayClayDark.shade)
+        assertEquals(Color(0x8c000000), LilacClayClayDark.pressed)
+        assertEquals(Color(0xffbba8f0), LilacClayClayDark.pebbleFill)
+        assertEquals(Color(0x40ffffff), LilacClayClayDark.pebbleGloss)
+        assertEquals(Color(0x40b9a6f0), LilacClayClayDark.pebbleBounce)
+        assertEquals(28, LilacClayClayLight.radiusShell)
+        assertEquals(22.dp, LilacClayClayLight.radius)
+        assertEquals(Color(0xffddd3ee), LilacClayClayLight.well)
+        assertEquals(Color(0xff8072a1), LilacClayClayLight.boundary)
+        assertEquals(Color(0x474b3a7a), LilacClayClayLight.dropContact)
+        assertEquals(Color(0x476e54b5), LilacClayClayLight.pressed)
+        assertEquals(Color(0xff6247ba), LilacClayClayLight.pebbleFill)
+        assertEquals(Color(0x59ffffff), LilacClayClayLight.pebbleGloss)
+        assertEquals(Color(0x596a4fc0), LilacClayClayLight.pebbleBounce)
 
         fun contrastRatio(foreground: Color, background: Color): Double {
             val a = foreground.luminance().toDouble()
@@ -138,19 +144,54 @@ class ThemesTest {
                 assertTrue("$mode text on $surfaceName", contrastRatio(palette.text, surface) >= 4.5)
                 assertTrue("$mode textMuted on $surfaceName", contrastRatio(palette.textMuted, surface) >= 4.5)
             }
-            for ((surfaceName, surface) in listOf(
-                "bg" to palette.bg,
-                "surface" to palette.surface,
-                "raised" to palette.raised,
-                "glassSolid" to palette.glassSolid
-            )) {
-                assertTrue("$mode faintText on $surfaceName", contrastRatio(clayFaintTextColor(palette), surface) >= 4.5)
-            }
-            assertEquals(LilacClayLightFaintText, clayFaintTextColor(LilacClayLight))
-            assertEquals(LilacClayDarkFaintText, clayFaintTextColor(LilacClayDark))
             for ((surfaceName, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "clayFill" to clay.fill)) {
                 assertTrue("$mode accent on $surfaceName", contrastRatio(palette.accent, surface) >= 3.0)
                 assertTrue("$mode focus on $surfaceName", contrastRatio(palette.focus, surface) >= 3.0)
+            }
+            assertTrue("$mode onAccent on accent", contrastRatio(palette.onAccent, palette.accent) >= 4.5)
+            assertTrue("$mode boundary on well", contrastRatio(clay.boundary, clay.well) >= 3.0)
+            assertTrue("$mode boundary on bg", contrastRatio(clay.boundary, palette.bg) >= 3.0)
+            assertTrue("$mode boundary on surface", contrastRatio(clay.boundary, palette.surface) >= 3.0)
+            assertTrue("$mode boundary on raised", contrastRatio(clay.boundary, palette.raised) >= 3.0)
+            assertTrue("$mode accent on well", contrastRatio(palette.accent, clay.well) >= 4.5)
+            assertTrue("$mode text on well", contrastRatio(palette.text, clay.well) >= 4.5)
+        }
+    }
+
+    @Test
+    fun lilacMinimalResolvesToFlatNonLiquidStyleAndMeetsContrast() {
+        assertEquals("lilac-minimal", ThemeLilacMinimal)
+        assertEquals(ThemeLilacMinimal, normalizeTheme("lilac-minimal"))
+        assertEquals("dark", resolveMode(ThemeLilacMinimal, "system", true))
+        assertEquals("light", resolveMode(ThemeLilacMinimal, "system", false))
+        val dark = resolveTheme(ThemeLilacMinimal, "dark", false, dynamic = true, sdkInt = 31) { error("Material only") }
+        val light = resolveTheme(ThemeLilacMinimal, "light", true, dynamic = true, sdkInt = 31) { error("Material only") }
+        assertEquals(LilacMinimalDark, dark.colors)
+        assertEquals(LilacMinimalLight, light.colors)
+        for (resolved in listOf(dark, light)) {
+            assertFalse(resolved.liquid)
+            assertFalse(resolved.material)
+            assertEquals(OpenfyThemeStyle.Minimal, resolved.style)
+            assertFalse(isLilacGlass(resolved.colors))
+        }
+        for (id in listOf("classic", "lilac-glass")) {
+            assertTrue(resolveTheme(id, "dark", true, dynamic = false, sdkInt = 31) { null }.liquid)
+        }
+
+        fun contrastRatio(foreground: Color, background: Color): Double {
+            val a = foreground.luminance().toDouble()
+            val b = background.luminance().toDouble()
+            return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+        }
+        for ((mode, palette) in listOf("dark" to LilacMinimalDark, "light" to LilacMinimalLight)) {
+            val border = minimalControlBorderColor(palette)
+            for ((name, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "raised" to palette.raised)) {
+                assertTrue("$mode text on $name", contrastRatio(palette.text, surface) >= 4.5)
+                assertTrue("$mode textMuted on $name", contrastRatio(palette.textMuted, surface) >= 4.5)
+                assertTrue("$mode control border on $name", contrastRatio(border, surface) >= 3.0)
+            }
+            for ((name, surface) in listOf("bg" to palette.bg, "surface" to palette.surface)) {
+                assertTrue("$mode focus on $name", contrastRatio(palette.focus, surface) >= 3.0)
             }
             assertTrue("$mode onAccent on accent", contrastRatio(palette.onAccent, palette.accent) >= 4.5)
         }
@@ -373,11 +414,18 @@ class ThemesTest {
         assertFalse(isLilacClayColors(ClassicColors))
         assertFalse(isLilacClayColors(LilacGlassDark))
 
-        assertEquals(LilacClayDarkBorder, clayControlBorderColor(dark = true))
-        assertEquals(LilacClayLightBorder, clayControlBorderColor(dark = false))
-        assertEquals(LilacClayDarkBorder, clayBorderColor(LilacClayDark))
-        assertEquals(LilacClayLightBorder, clayBorderColor(LilacClayLight))
+        assertEquals(LilacClayClayDark.boundary, clayControlBorderColor(dark = true))
+        assertEquals(LilacClayClayLight.boundary, clayControlBorderColor(dark = false))
+        assertEquals(LilacClayClayDark.boundary, clayBorderColor(LilacClayDark))
+        assertEquals(LilacClayClayLight.boundary, clayBorderColor(LilacClayLight))
         assertEquals(LilacClayClayDark.highlight, clayPreviewBorderColor(isLightClay = false, clayTokens = LilacClayClayDark))
+        assertEquals(LilacClayClayLight.boundary.copy(alpha = 0.55f), clayPreviewBorderColor(isLightClay = true, clayTokens = LilacClayClayLight))
+        assertEquals(LilacClayClayDark.well, claySelectedChipBackground(LilacClayDark))
+        assertEquals(LilacClayClayLight.well, claySelectedChipBackground(LilacClayLight))
+        assertEquals(LilacClayDark.accent, claySelectedChipContent(LilacClayDark))
+        assertEquals(LilacClayLight.accent, claySelectedChipContent(LilacClayLight))
+        assertEquals(LilacClayClayDark.well, claySwitchOffTrackColor(LilacClayDark))
+        assertEquals(LilacClayClayLight.well, claySwitchOffTrackColor(LilacClayLight))
 
         assertEquals(LilacClayDark, lilacClayDarkTheme.colors)
         assertEquals(LilacClayClayDark, lilacClayDarkTheme.clay)
@@ -386,8 +434,12 @@ class ThemesTest {
         assertFalse(lilacClayDarkTheme.material)
         assertTrue(lilacClayDarkTheme.dark)
 
-        assertEquals(LilacClayClayLight.drop, clayShadowColor(LilacClayLight, LilacClayClayLight, tinted = false))
-        assertEquals(LilacClayLight.scrim.copy(alpha = 0.55f), clayShadowColor(LilacClayLight, LilacClayClayLight, tinted = true))
+        val lightPlain = clayEffectivePalette(LilacClayLight, LilacClayClayLight, tinted = false)
+        val lightTinted = clayEffectivePalette(LilacClayLight, LilacClayClayLight, tinted = true)
+        assertEquals(LilacClayClayLight.dropContact, lightPlain.dropContact)
+        assertEquals(ClayTintedDropContact, lightTinted.dropContact)
+        assertEquals(LilacClayClayLight.dropAmbient, lightPlain.dropAmbient)
+        assertEquals(ClayTintedDropAmbient, lightTinted.dropAmbient)
 
         fun contrastRatio(foreground: Color, background: Color): Double {
             val blended = if (foreground.alpha < 1f) foreground.compositeOver(background) else foreground
@@ -422,6 +474,6 @@ class ThemesTest {
             }
             assertTrue("$mode switch off thumb >= 3.0", contrastRatio(palette.textMuted, offTrack) >= 3.0)
         }
-        assertTrue("dark clay faint lyrics >= 4.5", contrastRatio(LilacClayDarkFaintText, LilacClayDark.bg) >= 4.5)
+        assertTrue("dark clay muted lyrics >= 4.5", contrastRatio(LilacClayDark.textMuted, LilacClayDark.bg) >= 4.5)
     }
 }

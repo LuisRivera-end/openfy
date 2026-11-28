@@ -43,19 +43,45 @@ public static class Appearance
 
     private static void ApplyDefaults(DependencyObject node)
     {
+        bool minimal = Ui.IsMinimal && !ThemeResources.IsFixedPaletteTree(node);
+        if (minimal)
+        {
+            if (node is UIElement visual)
+            {
+                if (visual.Shadow != null) visual.Shadow = null;
+                if (visual.Translation != System.Numerics.Vector3.Zero) visual.Translation = System.Numerics.Vector3.Zero;
+            }
+            if (node is ToggleSwitch toggle) MinimalVisuals.ShapeSwitch(toggle);
+            if (node is Control control && control is not ToggleSwitch)
+            {
+                if (control.CornerRadius.TopLeft > MinimalVisuals.ControlRadius && control is not Button)
+                    control.CornerRadius = new(MinimalVisuals.ControlRadius);
+                if (control.IsTabStop && control.ReadLocalValue(FrameworkElement.FocusVisualPrimaryBrushProperty) == DependencyProperty.UnsetValue)
+                    MinimalVisuals.Focus(control, inward: control is ListViewItem or GridViewItem);
+            }
+            if (node is Border { CornerRadius.TopLeft: > MinimalVisuals.PanelRadius } panel)
+                panel.CornerRadius = new(MinimalVisuals.PanelRadius);
+        }
         if (node is TextBlock text)
         {
             if (ThemeStartup.CustomFont is { } customFont) text.FontFamily = customFont;
-            if (!Equals(text.Tag, "display"))
+            if (minimal)
+            {
+                if (text.FontWeight.Weight > 600) text.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                if (text.FontSize is >= 18 and < 28 && !Equals(text.Tag, "display")) text.FontSize = MinimalVisuals.SectionTitle;
+            }
+            else if (!Equals(text.Tag, "display"))
                 text.FontSize = text.FontSize switch { >= 48 => 48, >= 30 => 32, >= 18 => 22, >= 13 => 14, >= 11 => 12, _ => text.FontSize };
         }
         bool clay = Ui.IsClay && !ThemeResources.IsFixedPaletteTree(node);
-        if (node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder") && !Equals(border.Tag, ClayVisuals.KeepGeometryTag)) {
-            border.CornerRadius = new(clay ? ClayVisuals.ContainerRadius : 16);
+        if (clay && node is ToggleSwitch claySwitch)
+            ClayVisuals.StyleSwitch(claySwitch);
+        if (!minimal && !clay && node is Border border && border.CornerRadius.TopLeft >= 10 && !Equals(border.Tag, "home-artwork") && !Equals(border.Tag, "ambient-preview") && !Equals(border.Tag, "loading-placeholder") && !Equals(border.Tag, ClayVisuals.KeepGeometryTag)) {
+            border.CornerRadius = new(16);
             border.Background = border.Background is AcrylicBrush && Ui.IsLiquid ? Ui.Glass(Ui.P.GlassSolid, .8) : Ui.Brush(Ui.P.Surface);
         }
-        if (node is Button button && button.CornerRadius.TopLeft > 0 && (button.Width != button.Height || double.IsNaN(button.Width)))
-            button.CornerRadius = new(clay ? 24 : 12);
+        if (!minimal && !clay && node is Button button && button.CornerRadius.TopLeft > 0 && (button.Width != button.Height || double.IsNaN(button.Width)))
+            button.CornerRadius = new(12);
         if (node is Grid grid && grid.Padding.Left == 9 && grid.Padding.Top == 9)
             grid.Padding = new(12);
     }

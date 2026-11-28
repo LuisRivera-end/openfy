@@ -244,3 +244,19 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - **Solape detectado por el Orquestador:** la palabra siguiente quedaba sobre el título con el dock visible. Se baja el límite de la palabra actual del 52 % al 42 % del área. Gradle 78/78 y `assembleDebug`; **sin nueva captura en dispositivo**, porque el emulador se apagó y el otro estaba en uso.
   - **Pendiente:** Gemini no devolvió el estilo a Clásico en `emulator-5558` antes de que se apagara. El APK de depuración de esta rama quedó instalado allí con `bigPictureStyle=scenes`. Tampoco hay capturas en API 29 (sin AGSL).
 - **Puerta 2 (2026-11-28):** el dueño decidió la línea compacta **centrada en las tres plataformas**. Android cambia de `BottomStart` a `BottomCenter` en `ScenesCompactSongBlock` (Gradle 78/78, sin captura en dispositivo).
+- **Integración (2026-11-28), Puerta 2 aprobada por el dueño:**
+  - Fusionada `integracion/dev-local` (`442e73e`: `dev` con Lila Clay v2 I3, Lila Minimal 0.7.4 y ecualizador 0.8.0).
+  - **Conflictos resueltos:**
+    - `app/pages/[[...view]].vue`: se conservan `EqualizerSettings` y la fila «Estilo de Big Picture».
+    - `Openfy.Windows.csproj`: `Assets\Fonts\*`, también al publicar, con Rubik y Nunito.
+    - `scripts/build-android-provider.mjs`: avisos OFL de Nunito y Rubik.
+    - `BigPictureScenes.vue` importa `audioBands` desde `audio-graph.ts`, el nombre que le dio el ecualizador.
+  - **Verificación tras el merge:**
+    - typecheck correcto;
+    - Vitest 441/442 (solo `branding.test.ts` por CRLF de la worktree);
+    - build web;
+    - e2e de Escenas, Big Picture e inmersivo en Chromium y WebKit: 46 aprobadas, 40 omitidas por plataforma;
+    - .NET 256/256 y compilación de Windows;
+    - `--scenes-check` y `--big-picture-check --big-picture-followup` aprobados;
+    - Android Gradle 124/124 y `assembleDebug`.
+  - Sin bump ni cambios en `release-notes.json`: los añade el coordinador en la 0.8.0.

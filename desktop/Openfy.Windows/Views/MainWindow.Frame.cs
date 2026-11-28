@@ -35,7 +35,7 @@ public sealed partial class MainWindow
     }
 
     // The neutral frame (no album or artist on screen) follows the theme palette.
-    private static AlbumTint NeutralFrame => new(Ui.P.FrameBackground, Ui.P.FrameSurface, Ui.P.FrameMuted, Ui.P.FrameEdge);
+    private static AlbumTint NeutralFrame => Ui.IsMinimal ? new(Ui.P.Bg, Ui.P.Surface, Ui.P.TextMuted, Ui.P.Line) : new(Ui.IsClay ? Ui.P.Bg : Ui.P.FrameBackground, Ui.IsClay ? Ui.P.Surface : Ui.P.FrameSurface, Ui.P.FrameMuted, Ui.P.FrameEdge);
     private static Color NeutralSidebarGlass => ArtistThemes.Color(Ui.P.SidebarGlass);
     private static Color NeutralPlayerGlass => ArtistThemes.Color(Ui.P.PlayerGlass);
     private static string PanelMutedColor => Ui.P.PanelMuted;
@@ -50,13 +50,14 @@ public sealed partial class MainWindow
     // Body text on the frame (sidebar names, brand): the theme text on the neutral frame, light over album/artist colours.
     private readonly SolidColorBrush frameText = Ui.Brush(Ui.P.Text);
     private readonly SolidColorBrush topbarFocusBorder = Ui.Brush(Ui.P.Focus);
-    private readonly SolidColorBrush topbarControlBorder = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : NeutralFrame.Edge);
-    private readonly SolidColorBrush frameSelection = Ui.Brush(Ui.IsClay ? ClayVisuals.Tokens.Fill : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C));
+    private readonly SolidColorBrush topbarControlBorder = Ui.Brush(Ui.IsMinimal || Ui.IsClay ? Ui.P.GlassBorder : NeutralFrame.Edge);
+    private readonly SolidColorBrush minimalPressedOutline = Ui.Brush(Ui.P.GlassBorder);
+    private readonly SolidColorBrush frameSelection = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C));
     private readonly SolidColorBrush panelMuted = Ui.Brush(PanelMutedColor);
     private readonly SolidColorBrush panelHairline = Ui.Brush(Ui.IsClay || (Ui.CustomPalette && Ui.IsLiquid) ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
     private readonly SolidColorBrush playerHairline = Ui.Brush(Ui.IsClay || (Ui.CustomPalette && Ui.IsLiquid) ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
     private readonly SolidColorBrush sidePanelButtonBg = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B));
-    private readonly SolidColorBrush sidePanelButtonHover = Ui.Brush(Ui.IsClay ? ClayVisuals.Tokens.Fill : ThemePalette.WithAlpha(Ui.P.Overlay, 0x16));
+    private readonly SolidColorBrush sidePanelButtonHover = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x16));
     private readonly SolidColorBrush sidePanelButtonPressed = Ui.Brush(Ui.IsClay ? ClayVisuals.PressedHex(Ui.P.Raised) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x20));
     private readonly SolidColorBrush sidePanelButtonBorder = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, Ui.P.Overlay != "#FFFFFF" ? (byte)0x1A : (byte)0x10));
     private Action<bool>? updateClayFrame;
@@ -92,7 +93,12 @@ public sealed partial class MainWindow
         _ => transparencySettings.AdvancedEffectsEnabled
     };
 
-    private Brush PlaybackBackground(GlassBrush glass) => PlaybackGlassEnabled ? glass : playbackFallback;
+    private Brush PlaybackBackground(GlassBrush glass)
+    {
+        if (!Ui.IsClay) return PlaybackGlassEnabled ? glass : playbackFallback;
+        bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+        return ClayVisuals.MoldedFill(ClayVisuals.EffectivePalette(tinted).Raised, tinted);
+    }
 
     private Brush SidePanelBackground() => PlaybackBackground(sidePanelGlass);
 
@@ -110,8 +116,15 @@ public sealed partial class MainWindow
         if (artistSidebarBleed != null)
             artistSidebarBleed.Visibility = ArtistSurfacePage && PlaybackGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         if (sidebarShell == null) return;
+        if (Ui.IsMinimal) { sidebarShell.Background = frameBackground; return; }
         // On artist pages, use Win2D GaussianBlur GlassBrush so the hero banner softly diffuses through the sidebar like Apple Music;
         // when transparency is disabled (or on opaque clay themes), paint solid backgrounds so no unblurred image or acrylic peeks through.
+        if (Ui.IsClay)
+        {
+            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            sidebarShell.Background = ClayVisuals.MoldedFill(ClayVisuals.ChromeFill(tinted), tinted);
+            return;
+        }
         sidebarShell.Background = ArtistSurfacePage
             ? (PlaybackGlassEnabled ? sidebarArtistGlass : frameBackground)
             : (sidebarGlass ?? (Brush)sidebarSolid);
@@ -122,7 +135,7 @@ public sealed partial class MainWindow
         playerPill.Background = PlaybackBackground(playerGlass);
         sidePanel.Background = SidePanelBackground();
         ApplySidebarBackground();
-        if (topbarScrollBackdrop != null)
+        if (topbarScrollBackdrop != null && !Ui.IsClay)
             topbarScrollBackdrop.Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill;
         ApplyTopBarStyle();
     }
@@ -160,11 +173,25 @@ public sealed partial class MainWindow
         }
         frameTintTarget = (tint, tinted);
         // Over an album or artist colour the frame text stays white; on the neutral frame it follows the theme.
-        var white = tinted ? Microsoft.UI.Colors.White : Ui.Brush(Ui.P.TextStrong).Color;
-        var text = Ui.Brush(tinted ? ThemePalette.Classic.Text : Ui.P.Text).Color;
+        var white = tinted ? Microsoft.UI.Colors.White : Ui.Brush(Ui.IsMinimal ? Ui.P.Text : Ui.P.TextStrong).Color;
+        var text = Ui.Brush(tinted ? (Ui.IsMinimal ? MinimalVisuals.TintedText : ThemePalette.Classic.Text) : Ui.P.Text).Color;
 
         var sideDark = tinted && ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
         var sidePalette = sideDark ?? Ui.P;
+        if (Ui.IsMinimal)
+        {
+            var accentPalette = tinted ? MinimalVisuals.Dark : Ui.P;
+            var outline = ArtistThemes.Color(tinted ? MinimalVisuals.TintedOutline : Ui.P.GlassBorder);
+            panelMuted.Color = ArtistThemes.Color(tint.Muted);
+            panelHairline.Color = playerHairline.Color = ArtistThemes.Color(tinted ? MinimalVisuals.TintedLine : Ui.P.Line);
+            topbarControlBorder.Color = sidePanelButtonBorder.Color = outline;
+            minimalPressedOutline.Color = ArtistThemes.Color(tinted ? MinimalVisuals.TintedText : Ui.P.GlassBorder);
+            queueAccent.Color = ArtistThemes.Color(accentPalette.Accent);
+            queueFocus.Color = ArtistThemes.Color(accentPalette.Focus);
+            queueDragSurface.Color = ArtistThemes.Color(accentPalette.Raised);
+        }
+        else
+        {
         panelMuted.Color = ArtistThemes.Color(sideDark != null ? (Ui.IsClay ? sideDark.PanelMuted : ThemePalette.Classic.PanelMuted) : PanelMutedColor);
         panelHairline.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : sideDark != null ? "#FFFFFF1F" : Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
         playerHairline.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : sideDark != null ? "#FFFFFF2E" : Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
@@ -173,7 +200,12 @@ public sealed partial class MainWindow
         sidePanelButtonPressed.Color = ArtistThemes.Color(Ui.IsClay ? ClayVisuals.PressedHex(sidePalette.Raised, tinted) : sideDark != null ? "#FFFFFF2B" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x20));
         sidePanelButtonBorder.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : sideDark != null ? "#FFFFFF24" : ThemePalette.WithAlpha(Ui.P.Overlay, Ui.P.Overlay != "#FFFFFF" ? (byte)0x1A : (byte)0x10));
         topbarControlBorder.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : tint.Edge);
-        if (Ui.IsClay) updateClayFrame?.Invoke(tinted);
+        if (Ui.IsClay)
+        {
+            updateClayFrame?.Invoke(tinted);
+            if (playerPill != null) playerPill.Background = PlaybackBackground(playerGlass);
+            if (sidePanel != null) sidePanel.Background = SidePanelBackground();
+        }
         queueHover.Color = ArtistThemes.Color(ThemePalette.WithAlpha(sidePalette.Overlay, 0x0F));
         queuePressed.Color = ArtistThemes.Color(ThemePalette.WithAlpha(sidePalette.Overlay, 0x17));
         queueSelected.Color = ArtistThemes.Color(ThemePalette.WithAlpha(sidePalette.Accent, 0x1C));
@@ -182,16 +214,17 @@ public sealed partial class MainWindow
         queueAccent.Color = ArtistThemes.Color(sidePalette.Accent);
         queueDragSurface.Color = ArtistThemes.Color(sidePalette.DragSurface);
         queueFocus.Color = ArtistThemes.Color(sidePalette.FocusSoft);
+        }
         StateBrushes.Refresh();
         UpdateLyricsWordColors();
 
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);
         var darkPlayerBase = sideDark != null ? ArtistThemes.Color(Ui.IsClay ? sideDark.PlayerGlass : ThemePalette.Classic.PlayerGlass) : NeutralPlayerGlass;
-        frameTintEnd = new(background, surface, ArtistThemes.Color(tint.Muted), ArtistThemes.Color(tint.Edge),
-            tinted ? surface : ArtistThemes.Color(Ui.IsClay ? ClayVisuals.Tokens.Fill : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C)),
+        frameTintEnd = new(background, surface, ArtistThemes.Color(tint.Muted), ArtistThemes.Color(Ui.IsMinimal && tinted ? MinimalVisuals.TintedLine : tint.Edge),
+            tinted ? surface : ArtistThemes.Color(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C)),
             tinted ? background : NeutralSidebarGlass,
-            tinted ? ArtistThemes.Mix(darkPlayerBase, background, .70) : NeutralPlayerGlass,
+            Ui.IsMinimal ? surface : tinted ? ArtistThemes.Mix(darkPlayerBase, background, .70) : NeutralPlayerGlass,
             white, text);
         frameTintStart = new(frameBackground.Color, frameSurface.Color, frameMuted.Color, frameEdge.Color,
             frameSelection.Color, sidebarGlass?.TintColor ?? sidebarSolid.Color, playerGlass.TintColor,
@@ -260,6 +293,17 @@ public sealed partial class MainWindow
         frameSurfacePressed.Color = ArtistThemes.Mix(colors.Surface, overlay, .14);
         frameEdgeHover.Color = ArtistThemes.Mix(colors.Edge, overlay, .18);
         topbarFocusBorder.Color = tinted ? (Ui.IsClay ? ArtistThemes.Color(ClayVisuals.DarkPalette.Focus) : colors.White) : ArtistThemes.Color(Ui.P.Focus);
+        if (Ui.IsMinimal)
+        {
+            var raised = ArtistThemes.Color(Ui.P.Raised);
+            frameSurfaceHover.Color = tinted ? ArtistThemes.Mix(colors.Surface, overlay, .08) : raised;
+            frameSurfacePressed.Color = tinted ? ArtistThemes.Mix(colors.Surface, overlay, .14) : raised;
+            topbarFocusBorder.Color = ArtistThemes.Color(tinted ? MinimalVisuals.Dark.Focus : Ui.P.Focus);
+            sidePanelButtonBg.Color = Microsoft.UI.Colors.Transparent;
+            sidePanelButtonHover.Color = queueHover.Color = queueSelectedHover.Color = frameSurfaceHover.Color;
+            sidePanelButtonPressed.Color = queuePressed.Color = queueSelectedPressed.Color = frameSurfacePressed.Color;
+            queueSelected.Color = Microsoft.UI.Colors.Transparent;
+        }
         if (sidebarGlass != null) sidebarGlass.TintColor = sidebarGlass.FallbackColor = colors.Sidebar;
         sidebarSolid.Color = colors.Sidebar;
         sidebarArtistGlass.TintColor = sidebarArtistGlass.FallbackColor = colors.Sidebar;
@@ -314,7 +358,7 @@ public sealed partial class MainWindow
                 AutomationProperties.SetName(topbarArtistPlay, "Reproducir " + model.Heading);
             }
         }
-        if (topbarScrollBackdrop != null)
+        if (topbarScrollBackdrop != null && !Ui.IsMinimal)
         {
             if (!PageEffects) topbarScrollBackdrop.OpacityTransition = null;
             else topbarScrollBackdrop.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
@@ -324,7 +368,7 @@ public sealed partial class MainWindow
         topbarArtistScrolled = show;
         if (topbarArtistMini != null)
         {
-            if (MotionUi.RichMotion)
+            if (!Ui.IsMinimal && MotionUi.RichMotion)
                 MotionUi.SetVisible(topbarArtistMini, show, durationMs: show ? 180 : 130, scaleFrom: 0.94f);
             else
                 topbarArtistMini.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -336,16 +380,24 @@ public sealed partial class MainWindow
     {
         if (topbarShortcut == null) return;
         bool compact = root.ActualWidth < 1100;
-        double inset = compact ? 24 : root.ActualWidth >= 1400 ? 48 : 36;
+        double inset = compact ? (Ui.IsMinimal ? 32 : 24) : root.ActualWidth >= 1400 ? 48 : 36;
         int backOffset = topbarBack?.Visibility == Visibility.Visible ? 54 : 0;
         int miniOffset = topbarArtistScrolled && topbarArtistMini?.Visibility == Visibility.Visible ? 240 : 0;
-        topbarShortcut.Width = Math.Clamp(root.ActualWidth - (compact ? 210 : 244) - 2 * inset - (root.ActualWidth < 900 ? 180 : 245) - backOffset - miniOffset, 140, 275);
+        double available = Ui.IsMinimal && pageScroll?.ActualWidth > 0 ? pageScroll.ActualWidth : root.ActualWidth - (compact ? 210 : 244);
+        topbarShortcut.Width = Math.Clamp(available - 2 * inset - (root.ActualWidth < 900 ? 180 : 245) - backOffset - miniOffset, Ui.IsMinimal ? 64 : 140, 275);
     }
 
     // Local album filter: a new box on every build, so its overrides are fixed before it is shown and keep
     // pointing at the frame brushes, whose colours already follow the album tint.
     private void StyleTintedSearchBox(TextBox input)
     {
+        if (Ui.IsMinimal)
+        {
+            StateBrushes.Register(input, SearchBoxStateKeys);
+            Appearance.SetStyle(input, () => ApplySearchBoxStyle(input), preserveTemplate: true);
+            return;
+        }
+        if (Ui.IsClay) { ClayVisuals.StyleInput(input, tinted: true); return; }
         var borderBrush = Ui.IsClay ? Ui.Brush(ClayVisuals.DarkPalette.GlassBorder) : frameEdge;
         var hoverBorder = Ui.IsClay ? borderBrush : frameEdgeHover;
         StateBrushes.Register(input, SearchBoxStateKeys)
@@ -379,29 +431,44 @@ public sealed partial class MainWindow
     // when the page changes, so their state overrides are registered once (StyleTopBar) and only recoloured here.
     private void ApplySearchBoxStyle(TextBox input)
     {
-        input.CornerRadius = new(Ui.IsClay ? 22 : 12);
+        if (Ui.IsClay) { ClayVisuals.StyleInput(input, AlbumSurfacePage || ArtistSurfacePage); return; }
+        input.CornerRadius = new(Ui.IsMinimal ? MinimalVisuals.ControlRadius : Ui.IsClay ? 22 : 12);
         input.BorderThickness = new(1);
         bool glass = TopBarGlass;
         bool tinted = frameTintTarget?.Tinted == true;
-        var restBorder = Ui.IsClay ? topbarControlBorder : frameEdge;
-        input.Background = glass ? topbarGlassFill : frameSurface;
+        var restBorder = Ui.IsMinimal || Ui.IsClay ? topbarControlBorder : frameEdge;
+        input.Background = Ui.IsMinimal ? frameBackground : glass ? topbarGlassFill : frameSurface;
         input.BorderBrush = glass ? topbarGlassBorder : restBorder;
         input.Foreground = frameWhite;
         input.PlaceholderForeground = glass ? topbarGlassPlaceholder : frameMuted;
         StateBrushes.Of(input)?
             .Follow(glass ? topbarGlassHover : frameSurfaceHover, "TextControlBackgroundPointerOver")
-            .Follow(glass ? topbarGlassFill : frameSurface, "TextControlBackgroundFocused")
-            .Follow(glass ? topbarGlassBorder : (Ui.IsClay ? topbarControlBorder : frameEdgeHover), "TextControlBorderBrushPointerOver")
+            .Follow(input.Background is SolidColorBrush solid ? solid : frameSurface, "TextControlBackgroundFocused")
+            .Follow(glass ? topbarGlassBorder : (Ui.IsMinimal || Ui.IsClay ? topbarControlBorder : frameEdgeHover), "TextControlBorderBrushPointerOver")
             .Follow(glass ? frameWhite : topbarFocusBorder, "TextControlBorderBrushFocused")
             .Follow(frameWhite, "TextControlForegroundPointerOver", "TextControlForegroundFocused")
             .Follow(glass ? topbarGlassPlaceholder : frameMuted, "TextControlPlaceholderForegroundPointerOver", "TextControlPlaceholderForegroundFocused");
-        if (glass) ArtistFocus(input);
+        if (Ui.IsMinimal) MinimalVisuals.Focus(input, color: topbarFocusBorder);
+        else if (glass) ArtistFocus(input);
         else if (Ui.IsClay) ClayVisuals.StyleFocus(input, tinted);
         else ClearAlbumFocus(input);
     }
 
     private void ApplyTopBarButtonStyle(Button button)
     {
+        if (Ui.IsMinimal)
+        {
+            MinimalVisuals.Outline(button, border: topbarControlBorder, foreground: frameText,
+                hover: frameSurfaceHover, press: frameSurfacePressed, pressedBorder: minimalPressedOutline, focus: topbarFocusBorder);
+            return;
+        }
+        if (Ui.IsClay)
+        {
+            bool selected = button == topbarAvatar && model.Page == "settings";
+            ClayVisuals.StyleButton(button, AlbumSurfacePage || ArtistSurfacePage, selected: selected);
+            if (button.Content is FrameworkElement content) Ui.Tint(content, button.Foreground);
+            return;
+        }
         button.CornerRadius = new(button == topbarAvatar ? 18 : button == topbarBack ? 22 : Ui.IsClay ? 19 : 12);
         button.BorderThickness = new(1);
         bool glass = TopBarGlass;
@@ -439,8 +506,11 @@ public sealed partial class MainWindow
     private void StyleTopBar(TextBox input, Button import, Button avatar, Button back)
     {
         topbarImport = import; topbarAvatar = avatar; topbarBack = back;
-        StateBrushes.Register(input, SearchBoxStateKeys);
-        foreach (var button in new[] { import, avatar, back }) StateBrushes.Register(button, TopBarButtonStateKeys);
+        if (!Ui.IsClay)
+        {
+            StateBrushes.Register(input, SearchBoxStateKeys);
+            foreach (var button in new[] { import, avatar, back }) StateBrushes.Register(button, TopBarButtonStateKeys);
+        }
         UpdateTopBarGlassColors();
         Appearance.SetStyle(input, () => ApplySearchBoxStyle(input), preserveTemplate: true);
         foreach (var button in new[] { import, avatar, back })

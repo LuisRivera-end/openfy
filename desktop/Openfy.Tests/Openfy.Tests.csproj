@@ -13,5 +13,6 @@
   <ItemGroup><None Include="../../tests/fixtures/release-notes-contract.json" Link="release-notes-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/shortcuts-contract.json" Link="shortcuts-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/font-name-contract.json" Link="font-name-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/audio-effects-contract.json" Link="audio-effects-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../android/app/src/main/res/font/inter_*.ttf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
 </Project>

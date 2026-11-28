@@ -61,7 +61,7 @@
 
 | Elemento / Subsistema | Qué resuelve en el proyecto | Código principal | Documentación |
 |---|---|---|---|
-| **Servidor y SQLite** | Nitro `node-server`, acceso privado (`private.ts`), SQLite WAL `user_version = 6`, lock y worker serial | `server/database/`, `server/middleware/`, `server/utils/workers.ts` | [system/README.md](system/README.md) |
+| **Servidor y SQLite** | Nitro `node-server`, acceso privado (`private.ts`), SQLite WAL `user_version = 7`, lock y worker serial | `server/database/`, `server/middleware/`, `server/utils/workers.ts` | [system/README.md](system/README.md) |
 | **Arranque y ciclo de vida** | Secuencia de apertura (30 s esenciales / 5 s opcionales / 3 s offline), reintentos y marcas | `shared/utils/startup.ts`, `desktop/Openfy.Core/StartupCoordinator.cs`, `app/stores/startup.ts` | [system/startup.md](system/startup.md) |
 | **Diagnóstico de sesión** | Logs temporales por sesión (`native.jsonl`, `backend.jsonl`), eventos y sanitización de URLs | `server/plugins/diagnostics.ts`, `server/utils/session-diagnostics.ts`, `desktop/Openfy.Core/SessionLog.cs` | [system/session-diagnostics.md](system/session-diagnostics.md) |
 | **YouTube Music y streaming** | Adaptador `youtubei.js`, sandbox QuickJS, proxy HTTP Range y reparación MP4 fragmentado | `server/utils/youtube-*.ts`, `server/api/music/`, `desktop/Openfy.Core/FragmentedMp4Stream.cs` | [system/youtube-validation.md](system/youtube-validation.md), [system/youtube-native-fix.md](system/youtube-native-fix.md) |

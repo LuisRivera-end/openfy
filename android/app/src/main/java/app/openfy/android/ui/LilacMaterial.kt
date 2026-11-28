@@ -125,6 +125,7 @@ internal fun SettingsSecondaryButton(onClick: () -> Unit, enabled: Boolean = tru
     when {
         OpenfyTheme.material -> FilledTonalButton(onClick, Modifier.heightIn(min = 48.dp), enabled = enabled, content = content)
         OpenfyTheme.style == OpenfyThemeStyle.Clay -> ClaySecondaryButton(onClick, enabled = enabled, content = content)
+        OpenfyTheme.isMinimal -> MinimalSecondaryButton(onClick, enabled = enabled, content = content)
         else -> OutlinedButton(onClick, enabled = enabled, content = content)
     }
 }

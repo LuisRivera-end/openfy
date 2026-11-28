@@ -625,6 +625,18 @@ public partial class App : Application
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }
+            if (Ui.IsClay && model.Current == null)
+            {
+                foreach (string kind in new[] { "fullscreen", "mini", "widget" })
+                {
+                    OpenPlayer(kind);
+                    var player = (kind == "fullscreen" ? fullscreen : kind == "mini" ? mini : widget)!;
+                    await Task.Delay(450);
+                    player.VerifyDisabledClayPebble();
+                    steps[kind + "-disabled-pebble"] = await player.CaptureAsync(Path.Combine(directory, kind + "-disabled-pebble.png"));
+                    player.Close();
+                }
+            }
             int seekAt = Array.IndexOf(arguments, "--visual-seek");
             double seconds = seekAt >= 0 && seekAt + 1 < arguments.Length ? double.Parse(arguments[seekAt + 1], System.Globalization.CultureInfo.InvariantCulture) : 1.2;
             foreach (var track in model.Library.Tracks.OrderBy(track => track.Title))
