@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { THEME_TOKENS, type ResolvedMode } from '../../shared/types/theme'
+import { THEME_TOKENS, type ResolvedMode, type ThemeId } from '../../shared/types/theme'
 import { THEMES, isLiquidTheme, isMinimalTheme, isThemeId, isThemeMode, resolveMode, themeById, themeColor, themeTokens } from '../../shared/utils/themes'
 
 const linear = (c: number) => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
@@ -13,6 +13,9 @@ const luminance = (c: number[]) => 0.2126 * linear(c[0]!) + 0.7152 * linear(c[1]
 const contrast = (fg: string, bg: string) => { const x = luminance(over(fg, bg)), y = luminance(rgb(bg)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
 
 const cases = THEMES.flatMap(theme => theme.modes.map(mode => [theme.id, mode] as const))
+
+const clayOf = (id: ThemeId, mode: ResolvedMode) => themeById(id).clay?.[mode]
+const displayFontOf = (id: ThemeId) => themeById(id).displayFont
 
 describe('theme contract', () => {
   it.each(cases)('%s %s defines every token as a color or shadow', (id, mode) => {
@@ -67,8 +70,8 @@ describe('theme contract', () => {
     expect(themeColor('classic', 'light')).toBe('#F5F5F7')
     expect(themeColor('classic', 'dark')).toBe('#09090B')
     expect(themeColor('lilac-glass', 'light')).toBe('#F5F2FA')
-    expect(themeColor('lilac-clay', 'dark')).toBe('#1A1526')
-    expect(themeColor('lilac-clay', 'light')).toBe('#EFEAF7')
+    expect(themeColor('lilac-clay', 'dark')).toBe('#211A30')
+    expect(themeColor('lilac-clay', 'light')).toBe('#E9E2F5')
     expect(isLiquidTheme('classic')).toBe(true)
     expect(isLiquidTheme('lilac-glass')).toBe(true)
     expect(isLiquidTheme('lilac-clay')).toBe(false)
@@ -102,20 +105,20 @@ describe('theme contract', () => {
 
     const opaqueSurfaces = ['bg', 'surface', 'surfaceAlt', 'raised', 'raisedAlt', 'glass', 'glassSolid', 'sidebarGlass', 'playerGlass'] as const
     for (const mode of ['dark', 'light'] as const) {
-      const clay = lilacClay.clay?.[mode]
+      const clay = clayOf('lilac-clay', mode)
       expect(clay, `clay.${mode}`).toBeDefined()
-      expect(clay!.radius).toBe(22)
-      expect(clay!.fill).toMatch(/^#[0-9A-F]{6}$/)
+      expect(clay!.radius).toEqual({ shell: 28, card: 22, art: 14, control: 999 })
+      expect(clay!.well).toMatch(/^#[0-9A-F]{6}$/)
       const t = themeTokens('lilac-clay', mode, 'web')
       for (const surface of opaqueSurfaces) {
         expect(t[surface], `${mode}.${surface} opaque`).toMatch(/^#[0-9A-F]{6}$/)
       }
-      expect(contrast(t.text, clay!.fill), `${mode} text on clay fill`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(t.textMuted, clay!.fill), `${mode} textMuted on clay fill`).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(t.accent, clay!.fill), `${mode} accent on clay fill`).toBeGreaterThanOrEqual(3)
-      expect(contrast(t.focus, clay!.fill), `${mode} focus on clay fill`).toBeGreaterThanOrEqual(3)
+      expect(contrast(t.text, clay!.well), `${mode} text on clay well`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(t.textMuted, clay!.well), `${mode} textMuted on clay well`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(t.accent, clay!.well), `${mode} accent on clay well`).toBeGreaterThanOrEqual(3)
+      expect(contrast(t.focus, clay!.well), `${mode} focus on clay well`).toBeGreaterThanOrEqual(3)
       expect(contrast(t.glassBorder, t.surface), `${mode} glassBorder on surface`).toBeGreaterThanOrEqual(3)
-      expect(contrast(t.glassBorder, clay!.fill), `${mode} glassBorder on clay fill`).toBeGreaterThanOrEqual(3)
+      expect(contrast(t.glassBorder, clay!.well), `${mode} glassBorder on clay well`).toBeGreaterThanOrEqual(3)
     }
 
     const css = readFileSync(join(import.meta.dirname, '../../app/assets/themes.css'), 'utf8')
@@ -134,6 +137,50 @@ describe('theme contract', () => {
     for (const [, id, block] of nonClayBlocks) {
       expect(block, `${id} must not emit --clay-*`).not.toContain('--clay-')
     }
+  })
+
+  it('emits the new clay variables only inside lilac-clay blocks', () => {
+    const css = readFileSync(join(import.meta.dirname, '../../app/assets/themes.css'), 'utf8')
+    const names = [
+      '--clay-radius-shell', '--clay-radius-card', '--clay-radius-art', '--clay-radius-control',
+      '--clay-well', '--clay-boundary', '--clay-drop-contact', '--clay-drop-ambient', '--clay-highlight', '--clay-shade', '--clay-pressed',
+      '--clay-pebble-fill', '--clay-pebble-gloss', '--clay-pebble-bounce',
+    ]
+    for (const mode of ['dark', 'light'] as const) {
+      const match = css.match(new RegExp(`:root\\[data-theme="lilac-clay"\\]\\[data-mode="${mode}"\\] \\{([\\s\\S]*?)\\}`))
+      expect(match, `CSS block for lilac-clay ${mode}`).not.toBeNull()
+      for (const name of names) expect(match![1], `${mode} ${name}`).toContain(`${name}:`)
+      expect(match![1]).toContain('--clay-radius-card: 22px;')
+    }
+    const outsideLilacClay = css.replace(/:root\[data-theme="lilac-clay"\][^{]*\{[\s\S]*?\}/g, '')
+    expect(outsideLilacClay).not.toContain('--clay-')
+  })
+
+  it('declares the display font only for lilac-clay', () => {
+    expect(displayFontOf('lilac-clay')).toBe('rubik')
+    expect(displayFontOf('classic')).toBeUndefined()
+    expect(displayFontOf('lilac-glass')).toBeUndefined()
+  })
+
+  it('keeps the clay boundary, accent and text legible on the well', () => {
+    for (const mode of ['dark', 'light'] as const) {
+      const t = themeTokens('lilac-clay', mode, 'web')
+      const clay = clayOf('lilac-clay', mode)!
+      expect(contrast(clay.boundary, clay.well), `${mode} boundary on well`).toBeGreaterThanOrEqual(3)
+      expect(contrast(clay.boundary, t.bg), `${mode} boundary on bg`).toBeGreaterThanOrEqual(3)
+      expect(contrast(clay.boundary, t.surface), `${mode} boundary on surface`).toBeGreaterThanOrEqual(3)
+      expect(contrast(t.accent, clay.well), `${mode} accent on well`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(t.text, clay.well), `${mode} text on well`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('keeps the Rubik font and its licence copies byte-identical', () => {
+    const file = (path: string) => readFileSync(join(import.meta.dirname, '../..', path))
+    const source = file('shared/fonts/rubik/rubik-latin-wght.ttf')
+    expect(file('app/assets/fonts/rubik-latin-wght.ttf').equals(source), 'app/assets font').toBe(true)
+    const licence = file('shared/fonts/rubik/OFL.txt')
+    expect(file('app/assets/fonts/Rubik-OFL.txt').equals(licence), 'app/assets licence').toBe(true)
+    expect(file('public/fonts/Rubik-OFL.txt').equals(licence), 'public licence').toBe(true)
   })
 
   it('keeps the generated web and Android files current', () => {

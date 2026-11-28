@@ -1,0 +1,20 @@
+/*
+ * Display font tokens for Lila Clay.
+ * Openfy Rubik applies only when Lila Clay is paired with the default Openfy font preset;
+ * all other presets and user-imported fonts fall back to --font-sans.
+ */
+
+@font-face {
+  font-family: "Openfy Rubik";
+  src: url("../fonts/rubik-latin-wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+:root[data-theme="lilac-clay"][data-font-preset="openfy"] {
+  --clay-font-display: "Openfy Rubik", var(--font-sans);
+}
+
+:root[data-theme="lilac-clay"]:not([data-font-preset="openfy"]) {
+  --clay-font-display: var(--font-sans);
+}

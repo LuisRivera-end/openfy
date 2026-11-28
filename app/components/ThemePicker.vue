@@ -31,7 +31,7 @@ function previewStyle(id: ThemeId): Record<string, string> {
     '--pv-accent': tokens.accent,
     '--pv-muted': tokens.textMuted,
     ...(clay ? {
-      '--pv-clay-drop': clay.drop,
+      '--pv-clay-drop': clay.dropContact,
       '--pv-clay-highlight': clay.highlight,
       '--pv-clay-border': tokens.line,
     } : {}),

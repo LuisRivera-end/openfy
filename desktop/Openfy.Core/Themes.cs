@@ -1,9 +1,34 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Openfy.Core;
 
-public sealed record ClayTokens(string Drop, string Highlight, int Radius, string Pressed, string Fill);
+/// <summary>The radius ladder of a clay theme, in device-independent pixels.</summary>
+public sealed record ClayRadius(int Shell, int Card, int Art, int Control);
+
+/// <summary>The pebble accent: solid fill, gloss highlight and bounce light.</summary>
+public sealed record ClayPebble(string Fill, string Gloss, string Bounce);
+
+/// <summary>
+/// Clay tokens of one theme and mode, as in shared/themes/*.json. <see cref="Radius"/>, <see cref="Drop"/> and
+/// <see cref="Fill"/> keep the names the Windows clay visuals use: card radius, contact shadow and well colour.
+/// </summary>
+public sealed record ClayTokens(
+    [property: JsonPropertyName("radius")] ClayRadius Radii,
+    string Well,
+    string Boundary,
+    string DropContact,
+    string DropAmbient,
+    string Highlight,
+    string Shade,
+    string Pressed,
+    ClayPebble Pebble)
+{
+    [JsonIgnore] public int Radius => Radii.Card;
+    [JsonIgnore] public string Drop => DropContact;
+    [JsonIgnore] public string Fill => Well;
+}
 
 /// <summary>
 /// Native twin of shared/utils/themes.ts: reads the embedded shared/themes/*.json, applies the Windows
@@ -19,7 +44,8 @@ public static class Themes
         Dictionary<string, Dictionary<string, Dictionary<string, string>>>? Platforms,
         string? Surface = null,
         string? Style = null,
-        Dictionary<string, ClayTokens>? Clay = null);
+        Dictionary<string, ClayTokens>? Clay = null,
+        string? DisplayFont = null);
 
     private static readonly Lazy<IReadOnlyList<Definition>> definitions = new(Load);
 
@@ -55,6 +81,9 @@ public static class Themes
         string mode = theme.Clay.ContainsKey(resolvedMode) ? resolvedMode : theme.Modes[0];
         return theme.Clay.GetValueOrDefault(mode);
     }
+
+    /// <summary>The bundled display font family of the theme (shared/fonts), or null when it uses the system font.</summary>
+    public static string? DisplayFont(string? id) => FindNormalized(id)?.DisplayFont;
 
     /// <summary>A single-mode theme always uses it; "system" follows the operating system.</summary>
     public static string ResolveMode(string theme, string mode, bool systemDark)

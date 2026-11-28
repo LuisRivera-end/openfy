@@ -9,8 +9,8 @@ function paints(info: TestInfo) {
     classicLight: 'rgb(245, 245, 247)',
     dark: 'rgb(17, 14, 24)',
     light: 'rgb(245, 242, 250)',
-    clayDark: 'rgb(26, 21, 38)',
-    clayLight: 'rgb(239, 234, 247)',
+    clayDark: 'rgb(33, 26, 48)',
+    clayLight: 'rgb(233, 226, 245)',
     minimalDark: 'rgb(18, 17, 23)',
     minimalLight: 'rgb(251, 250, 253)',
   }
@@ -168,7 +168,7 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   await expect(html).toHaveAttribute('data-mode', 'dark')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect.poll(() => bodyBackground(page)).toBe(c.clayDark)
-  expect(await meta(page, 'theme-color')).toBe('#1a1526')
+  expect(await meta(page, 'theme-color')).toBe('#211a30')
   expect(await meta(page, 'color-scheme')).toBe('dark')
   expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('black-translucent')
 
@@ -176,7 +176,7 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect.poll(() => bodyBackground(page)).toBe(c.clayLight)
-  expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'theme-color')).toBe('#e9e2f5')
   expect(await meta(page, 'color-scheme')).toBe('light')
   expect(await meta(page, 'apple-mobile-web-app-status-bar-style')).toBe('default')
   await expect(clayButton).toHaveAttribute('aria-pressed', 'true')
@@ -223,7 +223,7 @@ test('the boot script alone restores Lila Clay without data-surface in dark and 
   await expect(html).toHaveAttribute('data-mode', 'dark')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
-  expect(await meta(page, 'theme-color')).toBe('#1a1526')
+  expect(await meta(page, 'theme-color')).toBe('#211a30')
   expect(await meta(page, 'color-scheme')).toBe('dark')
 
   await page.addInitScript(() => {
@@ -234,7 +234,7 @@ test('the boot script alone restores Lila Clay without data-surface in dark and 
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
-  expect(await meta(page, 'theme-color')).toBe('#efeaf7')
+  expect(await meta(page, 'theme-color')).toBe('#e9e2f5')
   expect(await meta(page, 'color-scheme')).toBe('light')
 })
 
@@ -516,4 +516,64 @@ test('light modes keep translucent glass panels and readable collection buttons'
     expect(await shuffle.evaluate(el => getComputedStyle(el).color)).toBe(variant.ink)
     expect(await download.evaluate(el => getComputedStyle(el).color)).toBe(variant.ink)
   }
+})
+
+test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other themes and presets untouched', async ({ page }) => {
+  const rubikRequests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('rubik-latin-wght')) rubikRequests.push(request.url())
+  })
+
+  // Fresh load defaults to Clásico: Rubik must never be requested during load.
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openSettings(page)
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
+  expect(rubikRequests).toEqual([])
+
+  // Switching to Lila Clay with the default preset exposes Openfy Rubik on --clay-font-display.
+  await clay(page).click()
+  await mode(page, 'Oscuro').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).toContain('Openfy Rubik')
+
+  await mode(page, 'Claro').click()
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).toContain('Openfy Rubik')
+
+  // Choosing any non-default font preset removes Rubik from --clay-font-display.
+  const fontRadio = (name: RegExp) => page.getByRole('radiogroup', { name: 'Fuente' }).getByRole('radio', { name })
+  await fontRadio(/^Sistema/).click()
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'system')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).not.toContain('Rubik')
+
+  // Reloading keeps the preset attribute early from the boot script and still omits Rubik.
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'system')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).not.toContain('Rubik')
+
+  // Restoring the default preset brings Openfy Rubik back; switching back to Clásico and reloading still never requests the font.
+  await fontRadio(/^Openfy/).click()
+  await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
+  await expect.poll(() =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
+  ).toContain('Openfy Rubik')
+
+  await classic(page).click()
+  await mode(page, 'Oscuro').click()
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  rubikRequests.length = 0
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Personalización', exact: true })).toBeVisible()
+  expect(rubikRequests).toEqual([])
 })

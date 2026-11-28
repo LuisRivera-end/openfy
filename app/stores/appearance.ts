@@ -5,6 +5,7 @@ import { DEFAULT_THEME, DEFAULT_THEME_MODE, isLiquidTheme, isThemeId, isThemeMod
 import {
   DEFAULT_FONT,
   DEFAULT_LOGO,
+  customFontIdFromChoice,
   normalizeLogoChoice,
   normalizeWebFontChoice,
   resolveWebLogo,
@@ -142,8 +143,11 @@ export const useAppearanceStore = defineStore('appearance', () => {
 
   function applyFont() {
     if (!import.meta.client) return
-    const stack = webFontStack(font.value)
-    document.documentElement.style.setProperty('--font-sans', stack)
+    const choice = normalizeWebFontChoice(font.value)
+    const stack = webFontStack(choice)
+    const root = document.documentElement
+    root.style.setProperty('--font-sans', stack)
+    root.dataset.fontPreset = customFontIdFromChoice(choice) ? 'user' : choice
   }
   watch(font, value => {
     const normalized = normalizeWebFontChoice(value)

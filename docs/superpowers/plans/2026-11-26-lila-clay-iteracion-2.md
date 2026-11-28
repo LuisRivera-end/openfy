@@ -130,6 +130,8 @@ Reglas:
 
 Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
 
+**Respaldo por cuota de Gemini (2026-11-27):** si `agy` agota la cuota, no se espera ni se reintenta. La tarea pasa a GPT `gpt-6.2-sol` con razonamiento alto (`codex exec -m gpt-6.2-sol -c model_reasoning_effort="high"`), con el mismo prompt, y el trabajo continúa.
+
 ## Fases
 
 ### I0 · Línea base con contenido real
@@ -289,20 +291,76 @@ Los prompts van en `output/colorful-qa/batch2-iter2/prompts/`.
   - Android usa el *design host* (`output/colorful-qa/design-host.mjs`), con mosaicos «Prueba Android».
   - Estas capturas sirven como referencia «debe quedar idéntico» para Clásico, Glass y M3. Para juzgar el diseño de Clay, los mockups de I1 usarán carátulas propias.
 
-### I1 (en curso, 2026-11-27)
+### I1 (2026-11-27, pendiente de la Aprobación 1)
 
-**Hecho**
-- **Tokens.** Haiku generó `output/colorful-qa/batch2-iter2/tokens/lilac-clay.v2.adjusted.json`. Pasan AA todos los pares salvo foco sobre acento en oscuro (1,85:1). No aplica, porque el anillo va desplazado 3 px fuera de la forma, sobre el anfitrión.
-  - Acentos ajustados: claro `#6549BE`, oscuro `#BBA8F0`.
-  - Boundary ajustado: claro `#8072A1`, oscuro `#8578A1`.
-  - Escalera tonal en claro de 1,12 y 1,07. En claro la separación la llevan las sombras.
-- **Mockups.** Neon dejó 39 renders en `batch2-iter2/mockups/`: claro/oscuro × escritorio/teléfono, 360 px grande y `type-compare`.
-  - Auditoría limpia: 0 errores de página, 0 desbordamientos, 0 mojibake y 0 `backdrop-filter`.
+**Tokens**
+- Haiku generó `output/colorful-qa/batch2-iter2/tokens/lilac-clay.v2.adjusted.json`.
+- Ajustes que hizo:
+  - acento: claro `#6549BE`, oscuro `#BBA8F0`;
+  - canto (`boundary`): claro `#8072A1`, oscuro `#8578A1`.
+- Pasan AA todos los pares salvo foco sobre acento en oscuro (1,85:1). No aplica, porque el anillo va desplazado 3 px y queda sobre el anfitrión.
+- En la ronda de correcciones el hueco oscuro pasó a `#15101F`, y los paneles oscuros (sidebar, cápsula, dock) usan `raised` `#3A2F55` con el canto superior iluminado.
 
-**Pendiente**
-- **Crítica.** Terra hará la crítica y las imágenes de concepto; el prompt está en `batch2-iter2/prompts/i1-terra-critique.md`.
-- **Ronda de correcciones para Neon:**
-  - el play del reproductor es blanco neutro en claro y lila en oscuro, y debe ser coherente;
-  - aclarar la regla de un solo guijarro por vista (Reproducir frente al play del reproductor);
-  - confirmar que los títulos usan Rubik.
-- **Aprobación 1.** Falta publicar el artefacto.
+**Mockups de Neon**
+- Primera ronda: 39 renders en `batch2-iter2/mockups/`.
+- Copia de seguridad de esa ronda en `mockups-r1/`.
+
+**Crítica de Terra**
+- Está en `critique/critique.md`, con dos conceptos.
+- Pidió cuatro cambios obligatorios:
+  - un guijarro inequívoco;
+  - seleccionado distinto de pulsado;
+  - foco sin recorte;
+  - comprobar que Rubik se carga y que no hay recortes a 360 px.
+
+**Ronda única de correcciones de Neon**
+- El guijarro es solo el play del reproductor y es estable al navegar. «Reproducir» queda como botón de acento modelado, sin brillo.
+- Lo seleccionado lleva hueco más ✓ o barra de 3 px, con ARIA.
+- Secundarios y tarjetas pequeñas tienen relieve más ligero.
+- Fredoka queda fuera del producto: **se elige Rubik**.
+- Auditoría: 39/39 páginas con Rubik cargada; 0 recortes verticales, 0 anillos recortados, 0 desbordamientos y 0 mojibake.
+
+**Artefacto de la Aprobación 1**
+- Publicado en https://claude.ai/artifact/EA5vS1z1Lk53AkrDKtc2BE (privado), con fuentes en `batch2-iter2/approval1/`.
+
+### I2 (2026-11-27, commit `bf7c6b2`)
+
+**Contrato**
+- Haiku se encargó del contrato: JSON v2, generador, `Themes.cs` y tests en TS, C# y Kotlin.
+- Remapeó también las constantes fijas de `LilacClay.kt`, el preview de `ThemePicker.vue` y el tipo `ClayTokens`.
+- Siguen emitiéndose las variables heredadas `--clay-radius`/`drop`/`fill` hasta I3. `fill` apunta a `raised` para que en oscuro los controles no parezcan huecos.
+
+**Fuente**
+- Rubik se descargó con permiso del dueño desde `google/fonts`. Copia canónica en `shared/fonts/rubik/` (`Rubik[wght].ttf`, el subconjunto latino `rubik-latin-wght.ttf` de unos 90 KB y `OFL.txt`).
+- En el subconjunto se conservaron los registros de licencia (name IDs 13/14) después de la revisión. Se publica además `public/fonts/Rubik-OFL.txt`.
+- Hay un test de igualdad byte a byte entre las copias.
+- Es `displayFont` del tema, no un preset del selector de fuentes.
+
+**Web (Hydrogen)**
+- `@font-face "Openfy Rubik"` y `--clay-font-display` solo bajo `lilac-clay` con el preset `openfy`.
+- `data-font-preset` se fija desde el script de arranque y desde el store.
+- Excepción aceptada: la fuente se precachea para la PWA sin red. Todo usuario la descarga una vez al instalar (90 KB), aunque solo se usa bajo Clay.
+- El test e2e confirma que con Clásico no se pide en la carga.
+
+**Revisión en frío (Opus)**
+- Dos hallazgos obligatorios: la licencia OFL en la fuente web y la decisión sobre el precache. Están resueltos.
+- Otros dos se corrigieron en la misma ronda:
+  - acento claro a `#6247BA`, para ganar margen sobre el hueco (4,67:1);
+  - `hasOwnProperty` en el script de arranque.
+- Quedan para I3:
+  - las constantes de color antiguas que quedan en `LilacClay.kt` y el bloque fijo de `lilac-clay.css` (~:1660);
+  - en Windows, `ClayTokens.Fill` aún apunta a `Well`; no se usa hoy.
+
+**Verificación (Haiku)**
+
+| Comprobación | Resultado |
+|---|---|
+| `npm test` | 380/380 |
+| `typecheck` | correcto |
+| `themes --check` | correcto |
+| `dotnet test`, filtro Themes | 36/36 |
+| Android `ThemesTest` | 14/14, más `assembleDebug` |
+| Windows Release x64 | compila |
+| `npm run build` | correcto |
+| `personalization.spec.ts` | 29 aprobados, 1 omitido (preexistente) |
+| `branding.spec.ts` | 6/6 |
