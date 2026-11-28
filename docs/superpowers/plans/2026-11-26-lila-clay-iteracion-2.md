@@ -468,3 +468,34 @@ Commits en `dev`: `37c8508` (web y tokens compartidos), `c332464` (Android) y `9
 - Si se añade una línea en Novedades de 0.8.0.
 - El desvanecido bajo la cabecera en Android es sutil.
 - Siguen pendientes las pruebas con Narrador, en iPhone físico y en Android 10–11.
+
+### Cromo teñido y aprobación 2 (2026-11-28)
+
+**Hallazgo del dueño.** En Lila Clay, las páginas de álbum y artista no aplicaban el tinte al cromo. Los demás temas sí lo hacen. Se resolvió con una regla compartida.
+
+**Commits**
+- `15b0bae`: web y contrato.
+- `ceb59ad`: Android.
+- `74a176f`: Windows.
+- `4a0ca22`: documentación.
+
+**La regla.** `clayTint(tinte)` deriva la familia completa de arcilla. Está implementada en tres versiones:
+- `shared/utils/clay-tint.ts`;
+- `Openfy.Core/ClayTint.cs`;
+- `ui/ClayTint.kt`.
+
+Las tres quedan fijadas por `tests/fixtures/clay-tint-contract.json`. Mientras el tinte se resuelve, y en las zonas fijas, se usa la arcilla oscura.
+
+**Cómo se hizo.** Solo con Gemini 4 Hydrogen, siguiendo la regla del dueño:
+- medium para leer;
+- xhigh para codificar, en patrón «grill me»: un turno de preguntas que respondió el Orquestador y luego un turno de implementación.
+
+Haiku y Sonnet quedaron deshabilitados. Si Gemini agotaba la cuota, el trabajo se pausaba; no hizo falta.
+
+**Aprobación 2.** El dueño aprobó Lila Clay v2 con las páginas teñidas el 2026-11-28: https://claude.ai/artifact/UbjegjxfLSV8QAFgG9pF85
+
+**Quedan abiertos, sin decisión**
+- Los subtítulos de página.
+- Una línea en Novedades de 0.8.0.
+- La franja más oscura bajo la lista de la página de artista en el teléfono.
+- Pruebas con Narrador, en iPhone físico y en Android 10–11.
