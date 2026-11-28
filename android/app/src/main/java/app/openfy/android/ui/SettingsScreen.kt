@@ -92,7 +92,23 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                 },
             color=colors.bg
         ) {
-            Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+            val scrollState = rememberScrollState()
+            val scrollMod = if (clay) {
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .clayScrollEdgeFade(scrollState, colors.bg, fadeHeight = 28.dp)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = Gutter, vertical = 16.dp)
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .lilacAtmosphere(colors, active = lilac)
+                    .safeDrawingPadding()
+                    .padding(Gutter)
+                    .verticalScroll(scrollState)
+            }
+            Column(scrollMod,verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac || clay) 8.dp else 0.dp)) {
                     if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),dismiss)
                     else if (clay) TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),onClick=dismiss)
@@ -122,15 +138,18 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                     SettingsSecondaryButton(onClick={ spotify=true }) { Text(strings.t("android.settings.importSpotify")) }
                 }
                 SectionTitle(strings.t("settings.personalization.title"))
-                ThemePicker(
-                    theme=theme,
-                    mode=themeMode,
-                    dark=dark,
-                    dynamic=dynamic,
-                    onSelectTheme={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref]=chosen } } },
-                    onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } },
-                    onDynamicChange={ checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref]=checked } } }
-                )
+                val renderThemePicker: @Composable () -> Unit = {
+                    ThemePicker(
+                        theme=theme,
+                        mode=themeMode,
+                        dark=dark,
+                        dynamic=dynamic,
+                        onSelectTheme={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref]=chosen } } },
+                        onSelectMode={ chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref]=chosen } } },
+                        onDynamicChange={ checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref]=checked } } }
+                    )
+                }
+                if (clay) SettingsSectionCard(colors) { renderThemePicker() } else renderThemePicker()
                 BrandLogoPicker(
                     logoChoice = logo,
                     themeId = theme,
@@ -150,7 +169,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         LocaleEnUs to strings.t("locale.enUS")
                     )
                     if (clay) {
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             localeChoices.forEach { (code, label) ->
                                 PillChip(label, language == code) {
                                     vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } }
@@ -206,7 +225,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         else Button(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
                         TextButton(onClick={ vm.app.sync.unlink() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(strings.t("android.settings.syncUnlink")) }
                     } else {
-                        val fieldShape = if (clay) RoundedCornerShape(18.dp) else OutlinedTextFieldDefaults.shape
+                        val fieldShape = if (clay) clayInputShape(OpenfyTheme.clay) else OutlinedTextFieldDefaults.shape
                         val fieldColors = if (clay) clayTextFieldColors(colors) else OutlinedTextFieldDefaults.colors()
                         OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncAddress")) },singleLine=true,shape=fieldShape,colors=fieldColors)
                         OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncCode")) },singleLine=true,shape=fieldShape,colors=fieldColors)
@@ -238,7 +257,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     }
     if(licenses) AlertDialog(
         onDismissRequest={ licenses=false },
-        shape = if (clay) clayDialogShape() else AlertDialogDefaults.shape,
+        shape = if (clay) clayDialogShape(OpenfyTheme.clay) else AlertDialogDefaults.shape,
         containerColor=when {
             clay -> colors.surface
             lilac -> colors.glassSolid
@@ -263,10 +282,17 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
         return
     }
     if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
-        val shape = RoundedCornerShape(ClaySurfaceRadius)
+        val clayTokens = OpenfyTheme.clay
+        val shape = clayCardShape(clayTokens)
         Column(
             Modifier.fillMaxWidth()
-                .clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
+                .clay(
+                    tier = ClayTier.Molded,
+                    shape = shape,
+                    colors = colors,
+                    clay = clayTokens,
+                    moldedVariant = ClayMoldedVariant.Surface
+                )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content

@@ -23,8 +23,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -258,19 +260,67 @@ internal val InterFontFamily=FontFamily(
     Font(R.font.inter_bold,FontWeight.Bold)
 )
 
-// This Material3 version has no defaultFontFamily parameter, so every style gets Inter explicitly.
-private fun Typography.withFontFamily(family:FontFamily)=Typography(
-    displayLarge=displayLarge.copy(fontFamily=family), displayMedium=displayMedium.copy(fontFamily=family),
-    displaySmall=displaySmall.copy(fontFamily=family), headlineLarge=headlineLarge.copy(fontFamily=family),
-    headlineMedium=headlineMedium.copy(fontFamily=family), headlineSmall=headlineSmall.copy(fontFamily=family),
-    titleLarge=titleLarge.copy(fontFamily=family), titleMedium=titleMedium.copy(fontFamily=family),
-    titleSmall=titleSmall.copy(fontFamily=family), bodyLarge=bodyLarge.copy(fontFamily=family),
-    bodyMedium=bodyMedium.copy(fontFamily=family), bodySmall=bodySmall.copy(fontFamily=family),
-    labelLarge=labelLarge.copy(fontFamily=family), labelMedium=labelMedium.copy(fontFamily=family),
-    labelSmall=labelSmall.copy(fontFamily=family)
+// Rubik Variable (SIL Open Font License 1.1, packaged in provider/NOTICE.txt) for Lila Clay display, headline
+// and title styles when the user keeps the default "openfy" font preset.
+@OptIn(ExperimentalTextApi::class)
+internal val RubikFontFamily = FontFamily(
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    ),
+    Font(
+        resId = R.font.rubik_variable,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800))
+    )
 )
 
-internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typography().withFontFamily(fontFamily).run {
+internal fun resolveDisplayFontFamily(
+    style: OpenfyThemeStyle,
+    bodyFontFamily: FontFamily,
+    isDefaultFont: Boolean = bodyFontFamily === InterFontFamily,
+    clayDisplayFont: FontFamily = RubikFontFamily
+): FontFamily = if (style == OpenfyThemeStyle.Clay && isDefaultFont) clayDisplayFont else bodyFontFamily
+
+// This Material3 version has no defaultFontFamily parameter, so every style gets its family explicitly.
+private fun Typography.withFontFamilies(bodyFamily: FontFamily, displayFamily: FontFamily) = Typography(
+    displayLarge = displayLarge.copy(fontFamily = displayFamily),
+    displayMedium = displayMedium.copy(fontFamily = displayFamily),
+    displaySmall = displaySmall.copy(fontFamily = displayFamily),
+    headlineLarge = headlineLarge.copy(fontFamily = displayFamily),
+    headlineMedium = headlineMedium.copy(fontFamily = displayFamily),
+    headlineSmall = headlineSmall.copy(fontFamily = displayFamily),
+    titleLarge = titleLarge.copy(fontFamily = displayFamily),
+    titleMedium = titleMedium.copy(fontFamily = displayFamily),
+    titleSmall = titleSmall.copy(fontFamily = displayFamily),
+    bodyLarge = bodyLarge.copy(fontFamily = bodyFamily),
+    bodyMedium = bodyMedium.copy(fontFamily = bodyFamily),
+    bodySmall = bodySmall.copy(fontFamily = bodyFamily),
+    labelLarge = labelLarge.copy(fontFamily = bodyFamily),
+    labelMedium = labelMedium.copy(fontFamily = bodyFamily),
+    labelSmall = labelSmall.copy(fontFamily = bodyFamily)
+)
+
+internal fun openfyTypography(
+    fontFamily: FontFamily = InterFontFamily,
+    displayFontFamily: FontFamily = fontFamily
+) = Typography().withFontFamilies(bodyFamily = fontFamily, displayFamily = displayFontFamily).run {
     copy(
         headlineMedium=headlineMedium.copy(fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp),
         titleLarge=titleLarge.copy(fontSize=22.sp,fontWeight=FontWeight.SemiBold),
@@ -288,6 +338,7 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
     effects: Boolean = true,
     motionUi: Boolean = true,
     fontFamily: FontFamily = InterFontFamily,
+    isDefaultFont: Boolean = fontFamily === InterFontFamily,
     content: @Composable ()->Unit
 ) {
     val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
@@ -310,6 +361,7 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
         effects,
         motionUi,
         fontFamily,
+        isDefaultFont,
         content
     )
 }
@@ -319,9 +371,13 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
     effects: Boolean,
     motionUi: Boolean = true,
     fontFamily: FontFamily = InterFontFamily,
+    isDefaultFont: Boolean = fontFamily === InterFontFamily,
     content: @Composable () -> Unit
 ) {
-    val typography = remember(fontFamily) { openfyTypography(fontFamily) }
+    val displayFamily = remember(theme.style, fontFamily, isDefaultFont) {
+        resolveDisplayFontFamily(theme.style, fontFamily, isDefaultFont)
+    }
+    val typography = remember(fontFamily, displayFamily) { openfyTypography(fontFamily, displayFamily) }
     CompositionLocalProvider(
         LocalOpenfyColors provides theme.colors,
         LocalOpenfyDark provides theme.dark,

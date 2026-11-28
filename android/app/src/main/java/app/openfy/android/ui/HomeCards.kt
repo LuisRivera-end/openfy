@@ -55,9 +55,10 @@ private val secondaryTextColor = Color(0xffd4d4d8)
 @Composable
 internal fun HomeRail(content: LazyListScope.() -> Unit) {
     val state = rememberLazyListState()
+    val verticalPad = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) 8.dp else 0.dp
     LazyRow(
         state = state,
-        contentPadding = PaddingValues(horizontal = Gutter),
+        contentPadding = PaddingValues(horizontal = Gutter, vertical = verticalPad),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         flingBehavior = rememberSnapFlingBehavior(state, snapPosition = SnapPosition.Start),
         content = content,
@@ -69,19 +70,20 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val clayTokens = OpenfyTheme.clay
     val material = OpenfyTheme.material
     val tileShape = when {
         material -> MaterialTheme.shapes.medium
-        clay -> RoundedCornerShape(ClaySurfaceRadius)
+        clay -> clayCardShape(clayTokens)
         lilac -> RoundedCornerShape(Radii.card)
         else -> RoundedCornerShape(Radii.tile)
     }
     Column(
         Modifier.padding(start = Gutter, end = Gutter, top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (clay) 10.dp else 8.dp),
     ) {
         tiles.chunked(2).forEachIndexed { pairIndex, pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (clay) 10.dp else 8.dp)) {
                 pair.forEachIndexed { colIndex, tile ->
                     val tileIndex = pairIndex * 2 + colIndex
                     key(tile.homeKey) {
@@ -91,11 +93,16 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                             .motionStaggeredEntrance(tileIndex, "home:quick")
                         val tileSurface = when {
                             clay -> {
-                                val clayTokens = OpenfyTheme.clay
                                 entranceMod
-                                    .openfyFocusRing(tileShape)
-                                    .clay(tileShape, colors, clayTokens, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
-                                    .clayPressFeedback(clayTokens, tileShape)
+                                    .clayPressFeedback(clayTokens, tileShape, scaleTarget = 0.97f)
+                                    .clay(
+                                        tier = ClayTier.Molded,
+                                        shape = tileShape,
+                                        colors = colors,
+                                        clay = clayTokens,
+                                        moldedVariant = ClayMoldedVariant.CardLight,
+                                        focusable = true
+                                    )
                             }
                             lilac -> entranceMod
                                 .motionPressScale(MotionPressTier.Row)
@@ -112,13 +119,13 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val cover = when {
-                                clay -> Modifier.padding(start = 6.dp).size(44.dp).clip(RoundedCornerShape(ClayInnerArtRadius))
+                                clay -> Modifier.padding(start = 6.dp).size(44.dp).clip(clayArtShape(clayTokens))
                                 lilac -> Modifier.padding(start = 6.dp).size(44.dp).clip(RoundedCornerShape(8.dp))
                                 else -> Modifier.size(quickTileSize)
                             }
                             val coverSize = if (lilac || clay) 44.dp else quickTileSize
                             val coverBg = when {
-                                clay -> OpenfyTheme.clay.fill
+                                clay -> clayArtworkFallbackColor(colors, clayTokens)
                                 lilac -> lilacTileColor(colors)
                                 else -> colors.raised
                             }
@@ -177,15 +184,21 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
     val clayTokens = OpenfyTheme.clay
     val cardShape = when {
         material -> MaterialTheme.shapes.large
-        clay -> RoundedCornerShape(ClaySurfaceRadius)
+        clay -> clayCardShape(clayTokens)
         else -> RoundedCornerShape(Radii.feature)
     }
     val cardFrame = when {
         clay -> Modifier
             .size(featureWidth, featureHeight)
-            .openfyFocusRing(cardShape)
-            .clay(cardShape, colors, clayTokens, backgroundColor = colors.surface, borderColor = clayBorderColor(colors), elevation = 6.dp)
-            .clayPressFeedback(clayTokens, cardShape)
+            .clayPressFeedback(clayTokens, cardShape, scaleTarget = 0.97f)
+            .clay(
+                tier = ClayTier.Molded,
+                shape = cardShape,
+                colors = colors,
+                clay = clayTokens,
+                moldedVariant = ClayMoldedVariant.CardLight,
+                focusable = true
+            )
         lilac -> {
             val shadowMod = if (isLightGlass(colors)) {
                 val shadowTint = glassShadowColor(colors)
@@ -214,39 +227,73 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             )
             .semantics { if (current) stateDescription = "Canción actual" },
     ) {
-        Box(Modifier.size(featureWidth)) {
-            val coverBg = when {
-                clay -> clayTokens.fill
-                lilac -> lilacTileColor(colors)
-                else -> colors.raised
-            }
-            Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = coverBg)
-            if (current) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp)
-                        .background(if (lilac || material || clay) colors.accent else AmbientVeil, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(8.dp).background(if (lilac || material || clay) colors.onAccent else PlayerAccent, CircleShape))
+        if (clay) {
+            val insetArtSize = featureWidth - 20.dp
+            Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp).size(insetArtSize)) {
+                Cover(
+                    song.artwork,
+                    Modifier.matchParentSize().clip(clayArtShape(clayTokens)),
+                    coverPixels,
+                    background = clayArtworkFallbackColor(colors, clayTokens)
+                )
+                if (current) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(8.dp).size(20.dp)
+                            .background(colors.accent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(8.dp).background(colors.onAccent, CircleShape))
+                    }
                 }
             }
-        }
-        val reduced = LocalReducedMotion.current
-        val targetSurface = if (material || clay) colors.surface else Color(CoverPalette.surface(dominant))
-        val animatedSurface = animateColorAsState(
-            targetSurface,
-            if (reduced || material || clay) snap() else tween(280),
-            label = "suggestionCardSurface"
-        )
-        Column(
-            Modifier.fillMaxWidth().height(featureHeight - featureWidth)
-                .drawBehind { drawRect(animatedSurface.value) }.padding(12.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(song.title, color = if (material || clay) colors.text else PlayerText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist, color = if (material || clay) colors.textMuted else secondaryTextColor, style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    song.title,
+                    color = colors.text,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(song.artist, color = colors.textMuted, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Box(Modifier.size(featureWidth)) {
+                val coverBg = when {
+                    lilac -> lilacTileColor(colors)
+                    else -> colors.raised
+                }
+                Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = coverBg)
+                if (current) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp)
+                            .background(if (lilac || material) colors.accent else AmbientVeil, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(8.dp).background(if (lilac || material) colors.onAccent else PlayerAccent, CircleShape))
+                    }
+                }
+            }
+            val reduced = LocalReducedMotion.current
+            val targetSurface = if (material) colors.surface else Color(CoverPalette.surface(dominant))
+            val animatedSurface = animateColorAsState(
+                targetSurface,
+                if (reduced || material) snap() else tween(280),
+                label = "suggestionCardSurface"
+            )
+            Column(
+                Modifier.fillMaxWidth().height(featureHeight - featureWidth)
+                    .drawBehind { drawRect(animatedSurface.value) }.padding(12.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(song.title, color = if (material) colors.text else PlayerText, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artist, color = if (material) colors.textMuted else secondaryTextColor, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -279,7 +326,7 @@ internal fun HomeCollectionCard(
     val view = LocalView.current
     val lilac = isLilacGlass(colors)
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val shape = if (artist) CircleShape else RoundedCornerShape(if (clay) ClayInnerArtRadius else Radii.card)
+    val shape = if (artist) CircleShape else RoundedCornerShape(Radii.card)
     val interaction = if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
         else Modifier.combinedClickable(
             role = Role.Button,
@@ -289,22 +336,35 @@ internal fun HomeCollectionCard(
         )
     if (clay) {
         val clayTokens = OpenfyTheme.clay
-        val cardShape = RoundedCornerShape(ClaySurfaceRadius)
+        val cardShape = clayCardShape(clayTokens)
+        val artShape = if (artist) CircleShape else clayArtShape(clayTokens)
         val innerCoverSize = collectionSize - 16.dp
         Column(
             Modifier
                 .width(collectionSize)
-                .openfyFocusRing(cardShape)
-                .clay(cardShape, colors, clayTokens, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
-                .clayPressFeedback(clayTokens, cardShape)
+                .clayPressFeedback(clayTokens, cardShape, scaleTarget = 0.97f)
+                .clay(
+                    tier = ClayTier.Molded,
+                    shape = cardShape,
+                    colors = colors,
+                    clay = clayTokens,
+                    moldedVariant = ClayMoldedVariant.CardLight,
+                    focusable = true
+                )
                 .then(interaction)
                 .padding(8.dp)
         ) {
-            val cover = Modifier.size(innerCoverSize).clip(shape)
+            val cover = Modifier.size(innerCoverSize).clip(artShape)
             if (favorite) FavoritesCover(cover, innerCoverSize)
-            else Cover(artwork, cover, innerCoverSize, background = clayTokens.fill)
+            else Cover(artwork, cover, innerCoverSize, background = clayArtworkFallbackColor(colors, clayTokens))
             Spacer(Modifier.height(8.dp))
-            Text(title, color = colors.text, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                color = colors.text,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
             if (subtitle.isNotEmpty()) {
                 Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
