@@ -640,7 +640,7 @@ private fun PresetSelectorTrigger(
                     shape = shape,
                     colors = colors,
                     clay = clayTokens,
-                    backgroundColor = clayTokens.fill,
+                    backgroundColor = clayTokens.raised,
                     borderColor = clayBorderColor(colors),
                     borderWidth = 1.dp,
                     elevation = 4.dp
