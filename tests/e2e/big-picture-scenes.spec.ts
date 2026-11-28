@@ -147,8 +147,15 @@ test.describe('Big Picture «Escenas»', () => {
     // The song stays as a compact line with its favourite over the dock (Puerta 2), clear of the stack.
     await expect(dialog.locator('.immersive-info h1')).toHaveText(tracks[0]!.title)
     await expect(dialog.getByRole('button', { name: 'Añadir a favoritas' }).or(dialog.getByRole('button', { name: 'Quitar de favoritas' }))).toBeVisible()
-    const line = (await dialog.locator('.immersive-info-slot').boundingBox())!, stack = (await dialog.locator('.scenes-stack').boundingBox())!
-    expect(line.y).toBeGreaterThanOrEqual(stack.y + stack.height - 1)
+    // Measured with the full dock (idle lowers the stack's limit, so a slow run that went idle measured another state),
+    // against the words actually drawn rather than the stack's container box.
+    await wake(page)
+    await seek(page, 10.05)
+    await expect(dialog.locator('.scenes-word.is-current')).toHaveAttribute('data-line', '10')
+    const line = (await dialog.locator('.immersive-info-slot').boundingBox())!
+    const wordsBottom = Math.max(...(await dialog.locator('.scenes-word').evaluateAll(words =>
+      words.map(word => word.getBoundingClientRect().bottom))))
+    expect(line.y).toBeGreaterThanOrEqual(wordsBottom - 1)
     // The dock stays.
     await wake(page)
     await expect(dialog.getByRole('slider', { name: 'Posición en reproductor ampliado' })).toBeVisible()
