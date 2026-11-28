@@ -217,3 +217,19 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - **Desvíos aceptados:** estrella dibujada como vector y licencia en `android/third-party`.
   - **Fuera de su alcance, aplicado por el Orquestador:** `scripts/build-android-provider.mjs` añade la OFL de Nunito al `NOTICE.txt`.
   - **Pendiente:** QA en emulador (B5).
+- **B5 (2026-11-27), QA y revisión:**
+  - **Revisión en frío (Opus):** sin errores graves, con 13 hallazgos.
+    - **Corregidos por el Orquestador en Windows (`ea3493f`):**
+      - vecinas al 90 %;
+      - sombreado que cubre las tres palabras;
+      - verso para lectores de pantalla;
+      - render detenido con la ventana oculta;
+      - fundido de 120 ms con movimiento reducido;
+      - estado del botón;
+      - estrella;
+      - escenas sin fundido en pausa.
+    - **Corregido por Gemini en Android:** la recomposición de toda la pantalla en cada frame, con lecturas diferidas y `derivedStateOf` sin `progress`. Gradle 78/78 y `assembleDebug`, verificados por el Orquestador.
+    - **Requisito para la Puerta 2:** con letra, Escenas oculta título, artista, favorito y mini progreso.
+    - **Notas sin corregir:** reglas de movimiento distintas por plataforma; la fixture no cubre espacios Unicode ni letras astrales; etiqueta y `aria-pressed` del botón web.
+  - **QA visual de GPT terra:** bloqueada por su entorno (`helper_unknown_error`), sin capturas. Los emuladores 5554 y 5558 ya estaban encendidos y no se tocaron: pueden ser de otra sesión.
+  - **Teléfono PWA:** `big-picture-scenes.spec.ts` añade horizontal y girado en vertical (WebKit, 2/2). En el WebKit headless de Playwright la escena `relief` no dibuja el terreno; en Chromium con viewport de teléfono sí. Queda pendiente comprobarlo en un iPhone físico.

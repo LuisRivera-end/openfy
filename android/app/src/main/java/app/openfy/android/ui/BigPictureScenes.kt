@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,11 +40,13 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -78,15 +82,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.openfy.android.R
 import app.openfy.android.lyrics.BIG_PICTURE_SCENES
-import app.openfy.android.lyrics.KineticStack
 import app.openfy.android.lyrics.KineticWord
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.SCENES
 import app.openfy.android.lyrics.SceneName
+import app.openfy.android.lyrics.SceneSection
 import app.openfy.android.lyrics.WordStyle
 import app.openfy.android.lyrics.kineticStack
 import app.openfy.android.lyrics.kineticWords
@@ -350,6 +353,96 @@ internal class BigPictureScenesState(initialScene: SceneName) {
     }
 }
 
+@Immutable
+internal data class ScenesWordWindow(
+    val prev: KineticWord?,
+    val current: KineticWord?,
+    val next: KineticWord?
+)
+
+private val EmptyWordWindow = ScenesWordWindow(null, null, null)
+
+@Stable
+internal class ScenesControllerState(
+    initialLines: List<LyricsLine>?,
+    initialWords: List<KineticWord>,
+    initialSections: List<SceneSection>,
+    initialPositionMs: Long,
+    initialPlaying: Boolean,
+    initialStaticScene: Boolean,
+    initialReducedWords: Boolean
+) {
+    private var lines by mutableStateOf(initialLines)
+    private var words by mutableStateOf(initialWords)
+    private var sections by mutableStateOf(initialSections)
+    private var playing by mutableStateOf(initialPlaying)
+    var staticScene by mutableStateOf(initialStaticScene)
+        private set
+    var reducedWords by mutableStateOf(initialReducedWords)
+        private set
+
+    // Updated in coroutines and read only via derivedStateOf / deferred draw scopes so the host screen never recomposes on ticks.
+    var positionMs by mutableLongStateOf(initialPositionMs)
+    var sampledTint by mutableStateOf<SceneRgb?>(null)
+
+    internal var lastTrackId: String? = null
+    internal var lastStaticScene: Boolean = initialStaticScene
+
+    val animating: Boolean
+        get() = playing && !staticScene
+
+    val hasWords: Boolean
+        get() = words.isNotEmpty()
+
+    val section: SceneSection by derivedStateOf {
+        sceneAt(sections, positionMs / 1000.0)
+    }
+
+    val scene: SceneName
+        get() = section.scene
+
+    val sectionIndex: Int
+        get() = section.index
+
+    val palette: ScenesPalette by derivedStateOf {
+        resolveScenesPalette(scene, sampledTint)
+    }
+
+    // Excludes per-frame `progress` so the stack recomposes only on actual word transitions.
+    val wordWindow: ScenesWordWindow by derivedStateOf {
+        val currentWords = words
+        if (currentWords.isEmpty()) EmptyWordWindow
+        else {
+            val s = kineticStack(currentWords, positionMs / 1000.0)
+            ScenesWordWindow(prev = s.prev, current = s.current, next = s.next)
+        }
+    }
+
+    val fullLine: String? by derivedStateOf {
+        val current = wordWindow.current ?: return@derivedStateOf null
+        lines?.getOrNull(current.line)?.text?.takeIf { it.isNotBlank() }
+    }
+
+    val runtime = BigPictureScenesState(sceneAt(initialSections, initialPositionMs / 1000.0).scene)
+
+    fun updateConfig(
+        lines: List<LyricsLine>?,
+        words: List<KineticWord>,
+        sections: List<SceneSection>,
+        playing: Boolean,
+        staticScene: Boolean,
+        reducedWords: Boolean
+    ) {
+        // Pure snapshot writes (no reads) so calling from rememberBigPictureScenesController never subscribes MobileBigPicture.
+        this.lines = lines
+        this.words = words
+        this.sections = sections
+        this.playing = playing
+        this.staticScene = staticScene
+        this.reducedWords = reducedWords
+    }
+}
+
 @Composable
 internal fun rememberBigPictureScenesController(
     vm: OpenfyViewModel,
@@ -372,88 +465,113 @@ internal fun rememberBigPictureScenesController(
     }
     val sections = remember(words, trackId) { sceneSections(words, trackId) }
 
-    val basePositionMs by vm.position.collectAsStateWithLifecycle()
-    var livePositionMs by remember(trackId) { mutableLongStateOf(basePositionMs) }
-    LaunchedEffect(trackId, basePositionMs, playing) {
-        if (!playing || abs(livePositionMs - basePositionMs) > 500L) {
-            livePositionMs = basePositionMs
+    val controller = remember {
+        ScenesControllerState(
+            initialLines = lines,
+            initialWords = words,
+            initialSections = sections,
+            initialPositionMs = vm.livePositionMs(),
+            initialPlaying = playing,
+            initialStaticScene = staticScene,
+            initialReducedWords = reducedWords
+        )
+    }
+
+    controller.updateConfig(
+        lines = lines,
+        words = words,
+        sections = sections,
+        playing = playing,
+        staticScene = staticScene,
+        reducedWords = reducedWords
+    )
+    remember(controller, trackId) {
+        controller.positionMs = vm.livePositionMs()
+    }
+    remember(controller, artwork) {
+        controller.sampledTint = null
+    }
+
+    // Sync coarse playback position (pause/seek recovery) inside an effect so the host screen never observes position ticks.
+    LaunchedEffect(controller, vm, trackId, playing, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.position.collect { basePositionMs ->
+                if (!playing) {
+                    controller.positionMs = basePositionMs
+                } else if (abs(controller.positionMs - basePositionMs) > 500L) {
+                    controller.positionMs = vm.livePositionMs()
+                }
+            }
         }
     }
 
     // Separate lightweight clock when words are active in static-scene mode (shader loop does not run).
-    LaunchedEffect(trackId, playing, words.isNotEmpty(), staticScene, lifecycle) {
+    LaunchedEffect(controller, vm, trackId, playing, words.isNotEmpty(), staticScene, lifecycle) {
         if (!playing || words.isEmpty() || !staticScene) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
-                livePositionMs = vm.livePositionMs()
+                controller.positionMs = vm.livePositionMs()
                 delay(33L)
             }
         }
     }
 
-    val positionSec = (if (playing) livePositionMs else basePositionMs) / 1000.0
-    val section = remember(sections, positionSec) { sceneAt(sections, positionSec) }
-    val scene = section.scene
-    val stack = remember(words, positionSec) {
-        if (words.isEmpty()) KineticStack(null, null, null, 0.0)
-        else kineticStack(words, positionSec)
-    }
-    val fullLine = remember(stack.current, lines) {
-        val current = stack.current ?: return@remember null
-        lines?.getOrNull(current.line)?.text?.takeIf { it.isNotBlank() }
-    }
-
-    var sampledTint by remember(artwork) { mutableStateOf<SceneRgb?>(null) }
-    LaunchedEffect(artwork, lifecycle) {
+    LaunchedEffect(controller, artwork, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            sampledTint = ScenesTintCache.read(context, artwork)
+            controller.sampledTint = ScenesTintCache.read(context, artwork)
         }
     }
-    val palette = remember(scene, sampledTint) { resolveScenesPalette(scene, sampledTint) }
 
-    val runtime = remember { BigPictureScenesState(scene) }
-    var lastTrackId by remember { mutableStateOf<String?>(null) }
-    var lastStatic by remember { mutableStateOf(staticScene) }
-    LaunchedEffect(scene, trackId, staticScene, animating) {
-        val instant = trackId != lastTrackId || (staticScene && !lastStatic) || !animating
-        lastTrackId = trackId
-        lastStatic = staticScene
-        runtime.setScene(scene, instant)
+    // Observe section/scene changes via snapshotFlow so scene switches never invalidate MobileBigPicture.
+    LaunchedEffect(controller, trackId, staticScene, animating) {
+        val trackChanged = trackId != controller.lastTrackId
+        val enteredStatic = staticScene && !controller.lastStaticScene
+        controller.lastTrackId = trackId
+        controller.lastStaticScene = staticScene
         if (!animating) {
-            runtime.bass = 0f
-            runtime.mid = 0f
-            runtime.high = 0f
+            controller.runtime.bass = 0f
+            controller.runtime.mid = 0f
+            controller.runtime.high = 0f
+        }
+        var firstEmission = true
+        snapshotFlow { controller.scene }.collect { currentScene ->
+            val instant = (firstEmission && (trackChanged || enteredStatic)) || !animating
+            firstEmission = false
+            controller.runtime.setScene(currentScene, instant)
         }
     }
 
     // Unified 30 FPS render & live position loop when animating; stops completely when paused or not visible.
-    LaunchedEffect(animating, trackId, words, sections, lifecycle) {
+    LaunchedEffect(controller, vm, animating, trackId, words, lifecycle) {
         if (!animating) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastFrameNanos = 0L
+            val runtime = controller.runtime
             while (isActive) {
                 withFrameNanos { frameNanos ->
                     if (lastFrameNanos == 0L) {
                         lastFrameNanos = frameNanos
-                        if (words.isNotEmpty()) livePositionMs = vm.livePositionMs()
+                        if (words.isNotEmpty()) controller.positionMs = vm.livePositionMs()
                         return@withFrameNanos
                     }
                     val deltaNanos = frameNanos - lastFrameNanos
                     if (deltaNanos < AmbientFrameIntervalNs) return@withFrameNanos
                     lastFrameNanos = frameNanos
                     val seconds = (deltaNanos / 1_000_000_000.0).coerceAtMost(0.1)
-                    if (words.isNotEmpty()) {
-                        livePositionMs = vm.livePositionMs()
-                    }
                     runtime.phase += (seconds * AmbientPhoneMotion).toFloat()
                     if (runtime.fadeMs < BIG_PICTURE_SCENES.sceneFadeMs) {
                         runtime.fadeMs = minOf(BIG_PICTURE_SCENES.sceneFadeMs.toDouble(), runtime.fadeMs + seconds * 1000.0)
                         runtime.mix = (runtime.fadeMs / BIG_PICTURE_SCENES.sceneFadeMs).toFloat().coerceIn(0f, 1f)
                         if (runtime.mix >= 1f) runtime.fromScene = runtime.toScene
                     }
-                    val nowSec = livePositionMs / 1000.0
-                    val activeWord = if (words.isEmpty()) null else kineticStack(words, nowSec).current
-                    val pulse = wordOnsetPulse(activeWord, nowSec)
+                    val pulse = if (words.isEmpty()) {
+                        ZeroPulse
+                    } else {
+                        val nowMs = vm.livePositionMs()
+                        controller.positionMs = nowMs
+                        val nowSec = nowMs / 1000.0
+                        wordOnsetPulse(kineticStack(words, nowSec).current, nowSec)
+                    }
                     runtime.bass = pulse.bass
                     runtime.mid = pulse.mid
                     runtime.high = pulse.high
@@ -463,33 +581,8 @@ internal fun rememberBigPictureScenesController(
         }
     }
 
-    return ScenesControllerState(
-        scene = scene,
-        sectionIndex = section.index,
-        palette = palette,
-        stack = stack,
-        fullLine = fullLine,
-        hasWords = words.isNotEmpty(),
-        animating = animating,
-        staticScene = staticScene,
-        reducedWords = reducedWords,
-        runtime = runtime
-    )
+    return controller
 }
-
-@Stable
-internal data class ScenesControllerState(
-    val scene: SceneName,
-    val sectionIndex: Int,
-    val palette: ScenesPalette,
-    val stack: KineticStack,
-    val fullLine: String?,
-    val hasWords: Boolean,
-    val animating: Boolean,
-    val staticScene: Boolean,
-    val reducedWords: Boolean,
-    val runtime: BigPictureScenesState
-)
 
 // ── Background layer (API 33+ AGSL RuntimeShader; API 29-32 AmbientArtwork fallback) ──
 
@@ -512,11 +605,10 @@ internal fun BigPictureScenesBackground(
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
             val runtime = controller.runtime
-            val vignette = controller.palette.vignette
-            val hasWords = controller.hasWords
-            val animating = controller.animating
-            val currentStyle = controller.stack.current?.style
             Canvas(Modifier.fillMaxSize().scenesResolution()) {
+                val hasWords = controller.hasWords
+                val animating = controller.animating
+                val vignette = controller.palette.vignette
                 val scrimCenter: Float
                 val scrimRight: Float
                 val scrimCeiling: Float
@@ -529,6 +621,7 @@ internal fun BigPictureScenesBackground(
                     scrimRight = runtime.scrimFullRight
                     scrimCeiling = 0.32f
                 } else {
+                    val currentStyle = controller.wordWindow.current?.style
                     scrimCenter = runtime.scrimCenterY
                     scrimRight = runtime.scrimRightSmoothed
                     scrimCeiling = if (currentStyle == WordStyle.Accent || currentStyle == WordStyle.Star) 0.32f else 0.36f
@@ -561,18 +654,19 @@ internal fun BigPictureScenesBackground(
                 enabled = effects && !controller.staticScene,
                 playerBands = false
             )
-            val edgeColor = controller.palette.vignette.toColor(alpha = 0.30f)
             Box(
                 Modifier
                     .fillMaxSize()
-                    .drawBehind {
-                        drawRect(
-                            Brush.radialGradient(
-                                colors = listOf(edgeColor, Color.Transparent),
-                                center = Offset(size.width * 0.92f, size.height * 0.42f),
-                                radius = maxOf(size.width, size.height) * 0.72f
-                            )
+                    .drawWithCache {
+                        val edgeColor = controller.palette.vignette.toColor(alpha = 0.30f)
+                        val brush = Brush.radialGradient(
+                            colors = listOf(edgeColor, Color.Transparent),
+                            center = Offset(size.width * 0.92f, size.height * 0.42f),
+                            radius = maxOf(size.width, size.height) * 0.72f
                         )
+                        onDrawBehind {
+                            drawRect(brush)
+                        }
                     }
             )
         }
@@ -611,7 +705,7 @@ internal fun BigPictureScenesStack(
     rootHeightPx: Float,
     modifier: Modifier = Modifier
 ) {
-    val stack = controller.stack
+    val stack = controller.wordWindow
     val accentColor = remember(controller.palette.accent) { controller.palette.accent.toColor() }
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
