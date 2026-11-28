@@ -1,6 +1,6 @@
 # Colorful Openfy 0.7.4 · Plan de implementación del Lote 3 (Lila Minimal)
 
-> **Categoría:** Plan de implementación · General (Temas 0.7.4) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Plan de ejecución por fases | **Estado:** En ejecución (F6, Puerta 2) | **Spec relacionada:** [2026-11-26-lila-minimal-design.md](../specs/2026-11-26-lila-minimal-design.md)
+> **Categoría:** Plan de implementación · General (Temas 0.7.4) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Plan de ejecución por fases | **Estado:** Completado (Puerta 2 aprobada el 2026-11-28) | **Spec relacionada:** [2026-11-26-lila-minimal-design.md](../specs/2026-11-26-lila-minimal-design.md)
 ## Contexto
 
 Colorful Openfy ya tiene Clásico (claro/oscuro, `surface: liquid`), Lila Glass (`liquid`), Lila Material 3 (solo Android) y, en curso en otra sesión, Lila Clay 0.7.3 (`clay`). El dueño eligió **minimalismo** para el lote 3. Problema a evitar: la tarjeta de Clásico ya dice «Minimalista» y Clásico es cristal líquido con rellenos suaves; Lila Minimal tiene que leerse como otra filosofía, no como Clásico en lila.
@@ -247,3 +247,5 @@ Contraste AA por script en F1 y por tests en F2; tests unitarios de las 3 plataf
 - **Regresión de Clásico, Glass y Material 3** frente a 0.7.3: solo la tarjeta de Ajustes y el ruido conocido.
 - **Página de la Puerta 2:** https://claude.ai/artifact/RKwvzkUEdyp6v7ZDuj9UZz (privada).
 - **Sin verificar:** iPhone físico, Windows al 125–150 % y la letra grande del sistema en la web.
+
+- **Puerta 2 aprobada** por el dueño el 2026-11-28 («Approve and merge»). La fusión en `dev` la hace la sesión «Coordinación de merges a Dev». Sin push, PR ni release.

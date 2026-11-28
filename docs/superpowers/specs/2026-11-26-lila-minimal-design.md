@@ -1,6 +1,6 @@
 # Colorful Openfy (0.7.4) — Lote 3: Lila Minimal (minimalismo de líneas finas en claro y oscuro)
 
-> **Categoría:** Spec de diseño · General (Temas 0.7.4) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Especificación de diseño | **Estado:** Implementada en 0.7.4 (Puerta 2 pendiente) | **Referencia:** [Temas](../../general/themes.md), [Guía para nuevos temas](../../general/guia-nuevos-temas.md), [Marca y logotipos](../../general/branding.md), [Plan](../plans/2026-11-26-colorful-openfy-lote3-lila-minimal.md)
+> **Categoría:** Spec de diseño · General (Temas 0.7.4) | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Especificación de diseño | **Estado:** Implementada en 0.7.4 (Puerta 2 aprobada el 2026-11-28) | **Referencia:** [Temas](../../general/themes.md), [Guía para nuevos temas](../../general/guia-nuevos-temas.md), [Marca y logotipos](../../general/branding.md), [Plan](../plans/2026-11-26-colorful-openfy-lote3-lila-minimal.md)
 
 ## Contexto y alcance
 
