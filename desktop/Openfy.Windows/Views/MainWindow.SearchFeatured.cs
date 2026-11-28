@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         var art = CatalogArtworkView(artwork, 120, round: artist != null); art.HorizontalAlignment = HorizontalAlignment.Left; art.Margin = new(0, 0, 0, 18);
         if (artist == null) art.CornerRadius = new(8);
         content.Children.Add(art);
-        var name = Ui.Text(title, 32, true); name.Foreground = Ui.Brush("#FFFFFF"); name.FontWeight = Microsoft.UI.Text.FontWeights.Bold; name.MaxLines = 2; name.TextWrapping = TextWrapping.Wrap; name.TextTrimming = TextTrimming.CharacterEllipsis; name.Tag = "display"; name.Margin = new(0, 0, 64, 0);
+        var name = Ui.Heading(title, 32); name.Foreground = Ui.Brush("#FFFFFF"); name.FontWeight = Microsoft.UI.Text.FontWeights.Bold; name.MaxLines = 2; name.TextWrapping = TextWrapping.Wrap; name.TextTrimming = TextTrimming.CharacterEllipsis; name.Tag = "display"; name.Margin = new(0, 0, 64, 0);
         content.Children.Add(name);
         var line = Ui.Text(kind, 13); line.Foreground = Ui.Brush(ArtistSecondaryText); line.TextTrimming = TextTrimming.CharacterEllipsis; line.Margin = new(0, 0, 64, 0);
         content.Children.Add(line);
@@ -83,8 +83,8 @@ public sealed partial class MainWindow
         host.Children.Add(card);
         if (Ui.IsClay)
         {
-            var shadow = ClayVisuals.AttachSiblingShadow(host, card, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 24f, offsetY: 9f);
-            ClayVisuals.AttachPressed(card, clayHighlight, tinted: true, shadow: shadow);
+            ClayVisuals.AttachSiblingShadow(host, card, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 24f, offsetY: 9f);
+            ClayVisuals.AttachPressed(card, clayHighlight, tinted: true);
         }
         var specularOverlay = new Border { IsHitTestVisible = false };
         host.Children.Add(specularOverlay);

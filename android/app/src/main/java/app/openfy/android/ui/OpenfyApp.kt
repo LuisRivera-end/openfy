@@ -35,6 +35,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -156,7 +157,7 @@ import kotlin.math.roundToInt
         LocalReducedMotion provides rootReducedMotion,
         LocalMotionUiConfig provides rootMotionConfig
     ) {
-    OpenfyTheme(theme, effects, effectiveMotionUi, fontFamily = fontFamily) {
+    OpenfyTheme(theme, effects, effectiveMotionUi, fontFamily = fontFamily, isDefaultFont = fontChoice == FontOpenfy) {
         val strings = LocalStrings.current
     val dockDestinations = remember(strings) {
         listOf(
@@ -450,7 +451,11 @@ import kotlin.math.roundToInt
 
         val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottomOffset = maxOf(10.dp, navBarsBottom - 12.dp)
-        val expandedDockHeight = bottomOffset + 62.dp + if (current != null) (8.dp + 56.dp) else 0.dp
+        val clayLargeFont = theme.style == OpenfyThemeStyle.Clay && density.fontScale > 1.15f
+        val dockBarHeight = if (clayLargeFont) 68.dp else 62.dp
+        val miniBaseHeight = if (clayLargeFont) (56f + (density.fontScale - 1f) * 24f).dp else 56.dp
+        val miniCompactHeight = maxOf(dockBarHeight, miniBaseHeight)
+        val expandedDockHeight = bottomOffset + dockBarHeight + if (current != null) (8.dp + miniBaseHeight) else 0.dp
         val compactTransition = updateTransition(compact, label = "dockCompact")
         val compactProgressState = compactTransition.animateFloat(
             transitionSpec = { if (reducedMotion) snap() else tween(320, easing = FastOutSlowInEasing) },
@@ -579,8 +584,8 @@ import kotlin.math.roundToInt
             }
 
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val expandedBarWidth = (maxWidth - 24.dp).coerceAtLeast(62.dp)
-                val compactMiniWidth = (maxWidth - 94.dp).coerceAtLeast(0.dp)
+                val expandedBarWidth = (maxWidth - 24.dp).coerceAtLeast(dockBarHeight)
+                val compactMiniWidth = (maxWidth - (dockBarHeight + 32.dp)).coerceAtLeast(0.dp)
                 val hasMiniTarget = current != null && !expanded
                 val dockPhase1: () -> Float = remember(compactProgressState, hasMiniTarget) {
                     {
@@ -634,17 +639,17 @@ import kotlin.math.roundToInt
                     val t1 = dockPhase1()
                     val t2 = dockPhase2()
                     val sidePadPx = 12.dp.roundToPx()
-                    val compactBarPx = 62.dp.roundToPx()
+                    val compactBarPx = dockBarHeight.roundToPx()
                     val bottomOffsetPx = bottomOffset.roundToPx()
 
-                    val tabBarWidthPx = lerp(expandedBarWidth, 62.dp, t1).roundToPx().coerceAtLeast(compactBarPx)
+                    val tabBarWidthPx = lerp(expandedBarWidth, dockBarHeight, t1).roundToPx().coerceAtLeast(compactBarPx)
                     val dockMeasurable = measurables.first { it.layoutId == "dock" }
                     val dockPlaceable = dockMeasurable.measure(Constraints.fixed(tabBarWidthPx, compactBarPx))
 
                     val miniWidthPx = lerp(expandedBarWidth, compactMiniWidth, t1).roundToPx().coerceAtLeast(0)
-                    val miniHeightPx = lerp(56.dp, 62.dp, t2).roundToPx().coerceAtLeast(0)
-                    val miniStartPx = lerp(12.dp, 82.dp, t1).roundToPx()
-                    val miniBottomPx = lerp(bottomOffset + 70.dp, bottomOffset, t2).roundToPx()
+                    val miniHeightPx = lerp(miniBaseHeight, miniCompactHeight, t2).roundToPx().coerceAtLeast(0)
+                    val miniStartPx = lerp(12.dp, dockBarHeight + 20.dp, t1).roundToPx()
+                    val miniBottomPx = lerp(bottomOffset + dockBarHeight + 8.dp, bottomOffset, t2).roundToPx()
 
                     val miniMeasurable = measurables.firstOrNull { it.layoutId == "mini" }
                     val miniPlaceable = miniMeasurable?.measure(Constraints(maxWidth = miniWidthPx, maxHeight = miniHeightPx))
@@ -720,7 +725,7 @@ import kotlin.math.roundToInt
             val motionUi = LocalMotionUiConfig.current
             val driftPx = with(density) { 12.dp.roundToPx() }
             CompositionLocalProvider(LocalMotionUiConfig provides pageMotionConfig) {
-            OpenfyTheme(pageTheme, effects, effectiveMotionUi, fontFamily = fontFamily) {
+            OpenfyTheme(pageTheme, effects, effectiveMotionUi, fontFamily = fontFamily, isDefaultFont = fontChoice == FontOpenfy) {
                 AnimatedContent(
                     targetState = navState,
                     contentKey = { it.key },
@@ -820,7 +825,7 @@ import kotlin.math.roundToInt
                                 2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
                                     query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
                                     createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
-                                    rankingArtwork=rankingArtwork)
+                                    rankingArtwork=rankingArtwork,isPlaying=player.playing)
                                 3 -> downloadsItems(vm,library.downloads,songMap,current?.id,::download,onRemove={ removeDownload=it },onSongActions={ actions=it })
                             }
                         }
@@ -868,7 +873,7 @@ import kotlin.math.roundToInt
                     val playerTheme = if (theme.style == OpenfyThemeStyle.Clay) lilacClayDarkTheme else classicTheme
                     val classicMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, playerTheme.liquid)
                     CompositionLocalProvider(LocalMotionUiConfig provides classicMotionConfig) {
-                        OpenfyTheme(playerTheme, effects, effectiveMotionUi, fontFamily = fontFamily, content = playerContent)
+                        OpenfyTheme(playerTheme, effects, effectiveMotionUi, fontFamily = fontFamily, isDefaultFont = fontChoice == FontOpenfy, content = playerContent)
                     }
                 } else playerContent()
             }
@@ -966,7 +971,7 @@ import kotlin.math.roundToInt
         if (back == null) {
             Text(
                 title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
+                maxLines = if (isClay && LocalDensity.current.fontScale >= 1.3f) 2 else 1, overflow = TextOverflow.Ellipsis
             )
         } else {
             if (isMinimal) {
@@ -1014,24 +1019,30 @@ import kotlin.math.roundToInt
                                     }
                                 }
                             } else if (isClay) {
-                                val compactClay = OpenfyTheme.clay
-                                IconButton(
-                                    onClick = compactPlay,
-                                    modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = (-1).dp)
+                                Box(
+                                    Modifier
+                                        .size(48.dp)
+                                        .clayFocusRing(CircleShape, focusColor = LilacClayDark.focus, tinted = true, offset = 3.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClick = compactPlay
+                                        ),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         Modifier
                                             .size(34.dp)
+                                            .clayPressFeedback(LilacClayClayDark, CircleShape, scaleTarget = 0.97f)
                                             .clay(
+                                                tier = ClayTier.Molded,
                                                 shape = CircleShape,
                                                 colors = LilacClayDark,
-                                                clay = compactClay,
-                                                backgroundColor = LilacClayDark.accent,
-                                                borderColor = Color.Transparent,
-                                                elevation = 4.dp,
+                                                clay = LilacClayClayDark,
+                                                moldedVariant = ClayMoldedVariant.Accent,
                                                 tinted = true
-                                            )
-                                            .clayPressFeedback(compactClay, CircleShape, scaleTarget = 0.94f),
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -1149,14 +1160,15 @@ private val dockIcons = listOf(
     val layoutDirection = LocalLayoutDirection.current
     val themedDock = !isTintedPage && isLilacGlass(colors)
     val lightClassic = !isTintedPage && colors == ClassicLight
-    // Clay dock: opaque clay surface using Clay text/textMuted/accent/scrim (never ClassicDockBackground #1F1F23).
+    // Clay dock: opaque v2 molded shell; switches to the dark clay family with black-scrim drops over tinted pages.
     val clayDock = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val dockColors = colors
-    val dockClay = OpenfyTheme.clay
+    val clayDockResolved = if (clayDock) clayEffectivePalette(colors, OpenfyTheme.clay, isTintedPage) else null
+    val dockColors = clayDockResolved?.colors ?: colors
+    val dockClay = clayDockResolved?.clay ?: OpenfyTheme.clay
     val translucent = isGlassTranslucent()
     val lightGlass = themedDock && isLightGlass(colors)
     val barBorder = if (lightClassic) colors.line else Color.White.copy(alpha = 0.09f)
-    val selectedBg = if (clayDock) dockClay.fill else when {
+    val selectedBg = if (clayDock) dockClay.well else when {
         themedDock -> colors.accent.copy(alpha = if (lightGlass) 0.12f else 0.18f)
         lightClassic -> colors.overlay.copy(alpha = 0.08f)
         else -> Color.White.copy(alpha = 0.11f)
@@ -1166,13 +1178,13 @@ private val dockIcons = listOf(
         lightClassic -> colors.text
         else -> Color.White
     }
-    val selectedLabelTint = if (clayDock) (if (isLightClay(dockColors)) dockColors.text else dockColors.accent) else when {
+    val selectedLabelTint = if (clayDock) dockColors.accent else when {
         themedDock -> lilacAccentInk(colors)
         lightClassic -> colors.text
         else -> Color.White
     }
     val liquidDroplet = motion.liquidDropletActive
-    val slidingIndicator = motion.active && !liquidDroplet
+    val slidingIndicator = motion.active && !liquidDroplet && !clayDock
     val pillPosition = remember { Animatable(tab.toFloat()) }
     val dragLift = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -1204,13 +1216,27 @@ private val dockIcons = listOf(
             }
     } else Modifier
 
+    val dockShellShape = clayShellShape(dockClay)
     val containerModifier = if (clayDock) {
-        modifier.clay(
-            CircleShape, dockColors, dockClay,
-            backgroundColor = clayDockFillColor(dockColors),
-            borderColor = if (isTintedPage) clayBorderColor(dockColors) else dockColors.line,
-            elevation = 12.dp, tinted = isTintedPage
-        )
+        modifier
+            .clay(
+                tier = ClayTier.Molded,
+                shape = dockShellShape,
+                colors = dockColors,
+                clay = dockClay,
+                moldedVariant = ClayMoldedVariant.Shell,
+                backgroundColor = clayDockFillColor(dockColors, isTintedPage),
+                tinted = isTintedPage,
+                clipContent = false
+            )
+            .graphicsLayer {
+                // Clip only mid-transition while the dock collapses so focus rings at rest are never clipped.
+                val p = compactProgress()
+                if (p > 0.001f && p < 0.999f) {
+                    shape = dockShellShape
+                    clip = true
+                }
+            }
     } else if (themedDock) {
         modifier.openfyGlass(CircleShape, colors, GlassLevel.Dock, translucent)
     } else {
@@ -1338,34 +1364,101 @@ private val dockIcons = listOf(
                     val unselectedTint = if (clayDock) dockColors.textMuted else if (isTintedPage) mutedColor.value else colors.textMuted
                     val iconTint = if (selected) selectedIconTint else unselectedTint
                     val labelTint = if (selected) selectedLabelTint else unselectedTint
-                    val usePerItemBg = !liquidDroplet && !slidingIndicator && selected
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .openfyFocusRing(CircleShape, offset = (-1).dp)
-                            .clip(CircleShape)
-                            .then(if (usePerItemBg) Modifier.background(selectedBg, CircleShape) else Modifier)
-                            .selectable(
-                                selected = selected,
-                                role = Role.Tab,
-                                onClick = {
-                                    MotionHaptics.tick(view, motion)
-                                    selectTab(index)
-                                }
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-                    ) {
-                        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint)
-                        Text(
-                            label,
-                            color = labelTint,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (clayDock) {
+                        val largeDockFont = LocalDensity.current.fontScale >= 1.3f
+                        val itemShape = CircleShape
+                        val itemSurface = if (selected) {
+                            Modifier.clay(
+                                tier = ClayTier.Well,
+                                shape = itemShape,
+                                colors = dockColors,
+                                clay = dockClay,
+                                slimWell = true,
+                                tinted = isTintedPage,
+                                focusable = true,
+                                focusOffset = 3.dp
+                            )
+                        } else {
+                            Modifier
+                                .clayFocusRing(itemShape, focusColor = dockColors.focus, tinted = isTintedPage, offset = 3.dp)
+                                .clip(itemShape)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clayPressFeedback(dockClay, itemShape, scaleTarget = 0.97f)
+                                .then(itemSurface)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = {
+                                        MotionHaptics.tick(view, motion)
+                                        selectTab(index)
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                Modifier.padding(
+                                    horizontal = if (largeDockFont) 8.dp else 6.dp,
+                                    vertical = 0.dp
+                                ).padding(bottom = if (selected) (if (largeDockFont) 7.dp else 5.dp) else 0.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+                            ) {
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(if (largeDockFont) 18.dp else 20.dp), tint = iconTint)
+                                Text(
+                                    label,
+                                    color = labelTint,
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (selected) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 3.dp)
+                                        .width(22.dp)
+                                        .height(3.dp)
+                                        .background(dockColors.accent, CircleShape)
+                                )
+                            }
+                        }
+                    } else {
+                        val usePerItemBg = !liquidDroplet && !slidingIndicator && selected
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .openfyFocusRing(CircleShape, offset = (-1).dp)
+                                .clip(CircleShape)
+                                .then(if (usePerItemBg) Modifier.background(selectedBg, CircleShape) else Modifier)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                    onClick = {
+                                        MotionHaptics.tick(view, motion)
+                                        selectTab(index)
+                                    }
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+                        ) {
+                            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint)
+                            Text(
+                                label,
+                                color = labelTint,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -1378,11 +1471,15 @@ private val dockIcons = listOf(
                         val p = compactProgress()
                         alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
                     }
-                    .openfyFocusRing(CircleShape, offset = (-1).dp)
+                    .then(
+                        if (clayDock) Modifier.clayFocusRing(CircleShape, focusColor = dockColors.focus, tinted = isTintedPage, offset = 3.dp)
+                        else Modifier.openfyFocusRing(CircleShape, offset = (-1).dp)
+                    )
                     .clickable(enabled = showCompactIcon, role = Role.Button, onClick = onExpand),
                 contentAlignment = Alignment.CenterStart
             ) {
-                Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+                val compactSide = if (clayDock && LocalDensity.current.fontScale > 1.15f) 68.dp else 62.dp
+                Box(Modifier.size(compactSide), contentAlignment = Alignment.Center) {
                     val currentIcon = dockIcons[tab.coerceIn(0, dockIcons.lastIndex)]
                     Icon(currentIcon, contentDescription = null, modifier = Modifier.size(22.dp), tint = if (clayDock) dockColors.accent else selectedIconTint)
                 }

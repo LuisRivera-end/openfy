@@ -12,7 +12,7 @@ public sealed record ClayPebble(string Fill, string Gloss, string Bounce);
 
 /// <summary>
 /// Clay tokens of one theme and mode, as in shared/themes/*.json. <see cref="Radius"/>, <see cref="Drop"/> and
-/// <see cref="Fill"/> keep the names the Windows clay visuals use: card radius, contact shadow and well colour.
+/// <see cref="Fill"/> keep the names the Windows clay visuals use: card radius, contact shadow and raised colour.
 /// </summary>
 public sealed record ClayTokens(
     [property: JsonPropertyName("radius")] ClayRadius Radii,
@@ -27,7 +27,7 @@ public sealed record ClayTokens(
 {
     [JsonIgnore] public int Radius => Radii.Card;
     [JsonIgnore] public string Drop => DropContact;
-    [JsonIgnore] public string Fill => Well;
+    [JsonIgnore] public string Fill { get; init; } = "";
 }
 
 /// <summary>
@@ -79,7 +79,7 @@ public static class Themes
         var theme = FindNormalized(id);
         if (theme?.Clay is null || theme.Clay.Count == 0) return null;
         string mode = theme.Clay.ContainsKey(resolvedMode) ? resolvedMode : theme.Modes[0];
-        return theme.Clay.GetValueOrDefault(mode);
+        return theme.Clay.GetValueOrDefault(mode) is { } clay ? clay with { Fill = Get(theme.Id, mode).Raised } : null;
     }
 
     /// <summary>The bundled display font family of the theme (shared/fonts), or null when it uses the system font.</summary>

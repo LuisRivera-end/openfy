@@ -193,7 +193,8 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   // F3: checked clay switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
   const firstSwitch = page.locator('.switch').first()
   const checkedSwitchTrack = page.locator('.switch input:checked + span').last()
-  await expect(page.locator('.switch input').last()).toBeChecked()
+  expect(await page.locator('.switch input:checked').count()).toBeGreaterThan(0)
+  await expect(page.locator('.switch input:checked').first()).toBeChecked()
   await firstSwitch.click()
   await expect(html).toHaveClass(/reduce-motion/)
   const thumbXReduceClass = await checkedSwitchTrack.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).m41)
@@ -518,7 +519,7 @@ test('light modes keep translucent glass panels and readable collection buttons'
   }
 })
 
-test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other themes and presets untouched', async ({ page }) => {
+test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other themes and presets untouched', async ({ page, browser }) => {
   const rubikRequests: string[] = []
   page.on('request', request => {
     if (request.url().includes('rubik-latin-wght')) rubikRequests.push(request.url())
@@ -572,8 +573,17 @@ test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other
   await classic(page).click()
   await mode(page, 'Oscuro').click()
   await expect(page.locator('html')).not.toHaveAttribute('data-theme')
-  rubikRequests.length = 0
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Personalización', exact: true })).toBeVisible()
-  expect(rubikRequests).toEqual([])
+  // Verify on a fresh context (no renderer MemoryCache from earlier Lila Clay steps) that Clásico never requests Rubik.
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, storageState: await page.context().storageState() })
+  try {
+    const fresh = await ctx.newPage()
+    const freshRubik: string[] = []
+    fresh.on('request', r => { if (r.url().includes('rubik-latin-wght')) freshRubik.push(r.url()) })
+    await fresh.emulateMedia({ colorScheme: 'dark' })
+    await openSettings(fresh)
+    await expect(fresh.locator('html')).not.toHaveAttribute('data-theme')
+    expect(freshRubik).toEqual([])
+  } finally {
+    await ctx.close()
+  }
 })

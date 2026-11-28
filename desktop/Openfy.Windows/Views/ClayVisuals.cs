@@ -4,6 +4,10 @@ using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Openfy.Windows.Services;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
@@ -13,21 +17,24 @@ using Color = global::Windows.UI.Color;
 
 namespace Openfy.Windows.Views;
 
-/// <summary>
-/// Windows Composition DropShadow, inner top-left highlight, inset pressed cue, and focus ring
-/// helpers strictly for Lila Clay (<see cref="Ui.IsClay"/>). Clásico, Lila Glass, and PlayerWindow
-/// never invoke these visual modifications.
-/// </summary>
 internal static class ClayVisuals
 {
-    public const double ContainerRadius = 22;
-    public const double PillRadius = 999;
-    public const int MaxTotalShadows = 64;
-    public const int ReservedChromeSlots = 12;
+    public static double ContainerRadius => Tokens.Radii.Card;
+    public static double PillRadius => Tokens.Radii.Control;
+    public static double ArtRadius => Tokens.Radii.Art;
+    public static double ShellRadius => Tokens.Radii.Shell;
+    public const double Rim = 1.5;
+    public const int MaxTotalShadows = ClayShadowBudget.Capacity;
     public const string KeepGeometryTag = "clay-keep";
 
     private static readonly ConditionalWeakTable<FrameworkElement, ShadowBinding> Bindings = new();
-    private static readonly List<WeakReference<ShadowBinding>> LiveShadows = [];
+    private static readonly ConditionalWeakTable<ButtonBase, PressedBinding> PressedBindings = new();
+    private static readonly ConditionalWeakTable<FrameworkElement, PillGeometry> Pills = new();
+    private sealed record PebbleStyle(bool Tinted, double Diameter);
+    private static readonly ConditionalWeakTable<Button, PebbleStyle> Pebbles = new();
+    [ThreadStatic] private static ClayShadowBudget? budget;
+    private static ClayShadowBudget Budget => budget ??= new();
+    public static int ActiveDropShadowCount => Budget.InUse;
 
     public static ClayTokens Tokens =>
         Themes.Clay(ThemeStartup.Theme, ThemeStartup.Resolved) ?? DarkTokens;
@@ -35,71 +42,343 @@ internal static class ClayVisuals
     public static ThemePalette DarkPalette => Themes.Get("lilac-clay", "dark");
     public static ClayTokens DarkTokens => Themes.Clay("lilac-clay", "dark")!;
 
-    public static ThemePalette EffectivePalette(bool tinted) =>
-        tinted && ThemeStartup.Light ? DarkPalette : Ui.P;
+    public static ThemePalette EffectivePalette(bool tinted) => tinted ? DarkPalette : Ui.P;
+    public static ClayTokens EffectiveTokens(bool tinted) => tinted ? DarkTokens : Tokens;
+    public static string ChromeFill(bool tinted) =>
+        tinted ? DarkPalette.Raised : ThemeStartup.Light ? Ui.P.Surface : Ui.P.Raised;
 
-    public static ClayTokens EffectiveTokens(bool tinted) =>
-        tinted ? DarkTokens : Tokens;
+    private static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
 
-    public static int ActiveDropShadowCount
+    private static Color Drop(string token, bool tinted)
     {
-        get
-        {
-            PruneLiveShadows();
-            return LiveShadows.Count;
-        }
+        var color = ArtistThemes.Color(token);
+        return tinted ? WithAlpha(ArtistThemes.Color(DarkTokens.Shade), color.A) : color;
     }
 
-    private static void PruneLiveShadows()
+    public static Color ShadowColor(bool tinted = false) => Drop(EffectiveTokens(tinted).DropContact, tinted);
+
+    private static LinearGradientBrush Gradient(bool vertical, params (double Offset, Color Color)[] stops)
     {
-        for (int i = LiveShadows.Count - 1; i >= 0; i--)
-        {
-            if (!LiveShadows[i].TryGetTarget(out var binding) || binding.Disposed)
-                LiveShadows.RemoveAt(i);
-        }
+        var brush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = vertical ? new(0, 1) : new(1, 1) };
+        foreach (var (offset, color) in stops) brush.GradientStops.Add(new() { Offset = offset, Color = color });
+        return brush;
     }
 
-    public static Color ShadowColor(bool tinted = false)
+    public static LinearGradientBrush HighlightBorder(bool tinted = false)
     {
-        if (tinted || !ThemeStartup.Light)
-            return ArtistThemes.Color(ThemePalette.WithAlpha(DarkPalette.Scrim, 0x73));
-        return ArtistThemes.Color(Tokens.Drop);
+        var t = EffectiveTokens(tinted);
+        var light = ArtistThemes.Color(t.Highlight);
+        var shade = ArtistThemes.Color(t.Shade);
+        return Gradient(false, (0, light), (.50, WithAlpha(light, 0)), (1, shade));
     }
 
-    public static LinearGradientBrush HighlightBorder(bool tinted = false, ClayTokens? clay = null)
+    public static LinearGradientBrush InsetBorder(bool tinted = false)
     {
-        var t = clay ?? EffectiveTokens(tinted);
-        var top = ArtistThemes.Color(t.Highlight);
-        var clear = Color.FromArgb(0, top.R, top.G, top.B);
-        return new()
-        {
-            StartPoint = new(0, 0),
-            EndPoint = ThemeStartup.Light && !tinted ? new(0.75, 0.75) : new(0, 0.55),
-            GradientStops =
-            {
-                new() { Color = top, Offset = 0 },
-                new() { Color = clear, Offset = 1 }
-            }
-        };
-    }
-
-    public static LinearGradientBrush InsetBorder(bool tinted = false, ClayTokens? clay = null)
-    {
-        var t = clay ?? EffectiveTokens(tinted);
+        var t = EffectiveTokens(tinted);
         var dark = ArtistThemes.Color(t.Pressed);
-        var lightHex = ThemeStartup.Light && !tinted ? "#FFFFFF52" : "#FFFFFF12";
-        var bottom = ArtistThemes.Color(lightHex);
-        return new()
+        var light = ArtistThemes.Color(t.Highlight);
+        return Gradient(false, (0, dark), (.52, WithAlpha(dark, 0)), (1, light));
+    }
+
+    private static Color Blend(Color under, Color over, double strength = 1)
+    {
+        double alpha = over.A / 255.0 * strength;
+        byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * alpha);
+        return Color.FromArgb(255, Mix(under.R, over.R), Mix(under.G, over.G), Mix(under.B, over.B));
+    }
+
+    // The opaque fill carries the two inset gradients. WinUI clips a control background to its
+    // CornerRadius; putting the shading in the background also keeps it beneath text and icons.
+    public static Brush MoldedFill(string fill, bool tinted = false, bool pebble = false, bool accent = false)
+    {
+        var t = EffectiveTokens(tinted);
+        var color = ArtistThemes.Color(fill);
+        var light = ArtistThemes.Color(pebble ? t.Pebble.Gloss : t.Highlight);
+        var shade = ArtistThemes.Color(t.Shade);
+        return Gradient(pebble, (0, Blend(color, light, pebble ? 1 : accent ? .15 : .48)), (.23, color),
+            (.72, color), (1, Blend(color, shade, .82)));
+    }
+
+    public static Brush WellFill(bool tinted = false, bool pressed = false, string? fill = null)
+    {
+        var t = EffectiveTokens(tinted);
+        var color = ArtistThemes.Color(fill ?? t.Well);
+        var shade = ArtistThemes.Color(pressed ? t.Pressed : t.DropContact);
+        var light = ArtistThemes.Color(t.Highlight);
+        return Gradient(false, (0, Blend(color, shade)), (.32, color), (.73, color),
+            (1, Blend(color, light, .26)));
+    }
+
+    private static Brush ContactEdge(bool tinted) =>
+        Gradient(false, (0, ArtistThemes.Color(EffectiveTokens(tinted).Highlight)),
+            (.48, Colors.Transparent), (1, ShadowColor(tinted)));
+
+    public static void StyleInput(Control input, bool tinted = false)
+    {
+        if (!Ui.IsClay) return;
+        var p = EffectivePalette(tinted);
+        var tokens = EffectiveTokens(tinted);
+        input.Background = WellFill(tinted);
+        input.BorderBrush = Ui.Brush(tokens.Boundary);
+        input.BorderThickness = new(Rim);
+        input.CornerRadius = new(ArtRadius);
+        input.Foreground = Ui.Brush(p.Text);
+        if (input is TextBox text)
         {
-            StartPoint = new(0, 0),
-            EndPoint = new(0.85, 0.85),
-            GradientStops =
+            text.PlaceholderForeground = Ui.Brush(p.TextMuted);
+            foreach (string state in new[] { "PointerOver", "Focused" })
             {
-                new() { Color = dark, Offset = 0 },
-                new() { Color = Color.FromArgb(0, dark.R, dark.G, dark.B), Offset = 0.52 },
-                new() { Color = bottom, Offset = 1 }
+                text.Resources["TextControlBackground" + state] = text.Background;
+                text.Resources["TextControlBorderBrush" + state] = text.BorderBrush;
+                text.Resources["TextControlForeground" + state] = text.Foreground;
+                text.Resources["TextControlPlaceholderForeground" + state] = text.PlaceholderForeground;
             }
+        }
+        else if (input is ComboBox)
+        {
+            foreach (string state in new[] { "PointerOver", "Pressed" })
+            {
+                input.Resources["ComboBoxBackground" + state] = input.Background;
+                input.Resources["ComboBoxBorderBrush" + state] = input.BorderBrush;
+            }
+        }
+        StyleFocus(input, tinted);
+    }
+
+    public static void StyleSwitch(ToggleSwitch toggle)
+    {
+        const string styledKey = "OpenfyClaySwitch";
+        if (!Ui.IsClay || toggle.Resources.ContainsKey(styledKey)) return;
+        toggle.Resources[styledKey] = true;
+
+        // WinUI animates both native tracks and their brushes. Paint the well between the
+        // tracks and the knob so the template can continue to own its input and state changes.
+        var well = new Border
+        {
+            Background = WellFill(),
+            BorderBrush = Ui.Brush(Tokens.Boundary),
+            BorderThickness = new(Rim),
+            IsHitTestVisible = false
         };
+        void ApplyWell()
+        {
+            if (well.Parent != null) return;
+            if (FindNamed<Microsoft.UI.Xaml.Shapes.Rectangle>(toggle, "SwitchKnobBounds") is not { Parent: Grid host } track) return;
+            well.Width = track.Width;
+            well.Height = track.Height;
+            well.CornerRadius = new(Math.Min(PillRadius, track.Height / 2));
+            Grid.SetRow(well, Grid.GetRow(track));
+            Grid.SetColumn(well, Grid.GetColumn(track));
+            host.Children.Insert(host.Children.IndexOf(track) + 1, well);
+        }
+        RoutedEventHandler loaded = (_, _) => ApplyWell();
+        toggle.Loaded += loaded;
+        Ui.OnRelease(toggle, () => toggle.Loaded -= loaded);
+        if (toggle.IsLoaded) ApplyWell();
+        toggle.Resources["ToggleSwitchKnobFillOff"] = Ui.Brush(Ui.P.TextMuted);
+        toggle.Resources["ToggleSwitchKnobFillOn"] = Ui.Brush(Ui.P.Accent);
+        StyleFocus(toggle);
+    }
+
+    public static void SetPill(FrameworkElement element, double radius)
+    {
+        if (radius < PillRadius)
+        {
+            if (Pills.TryGetValue(element, out var old)) old.Dispose();
+            SetRadius(element, radius);
+            return;
+        }
+        Pills.GetValue(element, control => new PillGeometry(control)).Sync();
+    }
+
+    private static void SetRadius(FrameworkElement element, double radius)
+    {
+        if (element is Control control) control.CornerRadius = new(radius);
+        else if (element is Border border) border.CornerRadius = new(radius);
+    }
+
+    private sealed class PillGeometry : IDisposable
+    {
+        private readonly FrameworkElement element;
+        private readonly SizeChangedEventHandler resized;
+        private bool disposed;
+
+        public PillGeometry(FrameworkElement element)
+        {
+            this.element = element;
+            resized = (_, _) => Sync();
+            element.SizeChanged += resized;
+            Ui.OnRelease(element, Dispose);
+        }
+
+        public void Sync()
+        {
+            double height = element.ActualHeight > 0 ? element.ActualHeight : double.IsFinite(element.Height) ? element.Height : element.MinHeight;
+            double width = element.ActualWidth > 0 ? element.ActualWidth : double.IsFinite(element.Width) ? element.Width : height;
+            SetRadius(element, Math.Min(PillRadius, Math.Min(width, height) / 2));
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            element.SizeChanged -= resized;
+            Pills.Remove(element);
+        }
+    }
+
+    public static void StyleButton(ButtonBase button, bool tinted = false, bool accent = false,
+        bool selected = false, bool flat = false, bool pebble = false, double? radius = null)
+    {
+        if (!Ui.IsClay) return;
+        var p = EffectivePalette(tinted);
+        var t = EffectiveTokens(tinted);
+        string fill = pebble ? t.Pebble.Fill : accent ? p.Accent : p.Raised;
+        string ink = accent || pebble ? p.OnAccent : selected ? p.Accent : p.Text;
+        string prefix = button is ToggleButton ? "ToggleButton" : "Button";
+        SetPill(button, radius ?? PillRadius);
+        button.Background = selected ? WellFill(tinted) : flat ? Ui.Brush(ThemePalette.WithAlpha(p.Overlay, 0)) : MoldedFill(fill, tinted, pebble, accent);
+        button.Foreground = Ui.Brush(ink);
+        button.BorderThickness = new(selected ? Rim : flat || pebble ? 0 : 1);
+        button.BorderBrush = selected ? Ui.Brush(t.Boundary) : ContactEdge(tinted);
+        foreach (string state in button is ToggleButton ? new[] { "", "Checked" } : new[] { "" })
+        {
+            if (state != "") button.Resources[prefix + "Background" + state] = button.Background;
+            button.Resources[prefix + "Background" + state + "PointerOver"] =
+                flat && !selected ? MoldedFill(p.Surface, tinted) : button.Background;
+            button.Resources[prefix + "Background" + state + "Pressed"] = WellFill(tinted, pressed: true,
+                fill: accent || pebble ? fill : null);
+            if (state != "")
+            {
+                button.Resources[prefix + "BorderBrush" + state] = button.BorderBrush;
+                button.Resources[prefix + "Foreground" + state] = button.Foreground;
+            }
+            foreach (string interaction in new[] { "PointerOver", "Pressed" })
+            {
+                button.Resources[prefix + "BorderBrush" + state + interaction] = button.BorderBrush;
+                button.Resources[prefix + "Foreground" + state + interaction] = button.Foreground;
+            }
+        }
+        StyleFocus(button, tinted);
+        AttachPressed(button, tinted: tinted);
+        if (Bindings.TryGetValue(button, out var shadow))
+        {
+            shadow.SetTinted(tinted);
+            shadow.SetDebossed(selected || flat);
+        }
+    }
+
+    public static void StyleTertiary(Button button, bool tinted = false)
+    {
+        if (!Ui.IsClay) return;
+        StyleButton(button, tinted, flat: true);
+        button.Foreground = Ui.Brush(EffectivePalette(tinted).Accent);
+        button.Resources["ButtonForegroundPointerOver"] = button.Foreground;
+        button.Resources["ButtonForegroundPressed"] = button.Foreground;
+    }
+
+    public static Style FlyoutSurface(bool tinted)
+    {
+        var style = new Style(typeof(FlyoutPresenter));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, MoldedFill(ChromeFill(tinted), tinted)));
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(ContainerRadius)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, HighlightBorder(tinted)));
+        return style;
+    }
+
+    public static void StyleChoice(ButtonBase button, bool selected, bool tinted = false, bool raisedSelection = false)
+    {
+        StyleButton(button, tinted, selected: selected && !raisedSelection, flat: raisedSelection && !selected);
+        var p = EffectivePalette(tinted);
+        var ink = Ui.Brush(selected ? p.Accent : p.Text);
+        button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        button.Foreground = ink;
+        if (button.Content is string label)
+            button.Content = ChoiceCopy(label, selected, ink);
+        else if (button.Content is StackPanel { Tag: string name })
+            button.Content = ChoiceCopy(name, selected, ink);
+        AutomationProperties.SetItemStatus(button, selected ? "Seleccionado" : "");
+        if (button is ClayChoice choice) choice.SetSelected(selected);
+    }
+
+    private static StackPanel ChoiceCopy(string label, bool selected, Brush ink)
+    {
+        var text = Ui.Text(label, 13, selected);
+        text.Foreground = ink;
+        var row = Ui.Row(text);
+        row.Tag = label;
+        if (selected)
+        {
+            var check = Ui.Icon("check", 13);
+            Ui.Tint(check, ink);
+            row.Children.Insert(0, check);
+        }
+        return row;
+    }
+
+    // Preserve the existing Button invocation behavior and expose persistent selection to UI Automation.
+    internal sealed partial class ClayChoice : Button
+    {
+        public bool Selected { get; private set; }
+
+        public void SetSelected(bool value)
+        {
+            if (Selected == value) return;
+            bool oldValue = Selected;
+            Selected = value;
+            FrameworkElementAutomationPeer.FromElement(this)?.RaisePropertyChangedEvent(
+                SelectionItemPatternIdentifiers.IsSelectedProperty, oldValue, value);
+        }
+
+        protected override AutomationPeer OnCreateAutomationPeer() => new ChoicePeer(this);
+
+        private sealed partial class ChoicePeer(ClayChoice owner) : ButtonAutomationPeer(owner), ISelectionItemProvider
+        {
+            public bool IsSelected => owner.Selected;
+            public IRawElementProviderSimple? SelectionContainer
+            {
+                get
+                {
+                    for (DependencyObject? parent = VisualTreeHelper.GetParent(owner); parent != null; parent = VisualTreeHelper.GetParent(parent))
+                        if (parent is ClayChoiceGroup element
+                            && FrameworkElementAutomationPeer.CreatePeerForElement(element) is { } peer)
+                            return ProviderFromPeer(peer);
+                    return null;
+                }
+            }
+            protected override object GetPatternCore(PatternInterface patternInterface) =>
+                patternInterface == PatternInterface.SelectionItem ? this : base.GetPatternCore(patternInterface);
+            public void Select() { if (!IsSelected) ((IInvokeProvider)this).Invoke(); }
+            public void AddToSelection() => Select();
+            public void RemoveFromSelection() { }
+        }
+    }
+
+    internal sealed partial class ClayChoiceGroup : Grid
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new GroupPeer(this);
+
+        private sealed partial class GroupPeer(ClayChoiceGroup owner) : FrameworkElementAutomationPeer(owner), ISelectionProvider
+        {
+            public bool CanSelectMultiple => false;
+            public bool IsSelectionRequired => false;
+
+            protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Group;
+            protected override object GetPatternCore(PatternInterface patternInterface) =>
+                patternInterface == PatternInterface.Selection ? this : base.GetPatternCore(patternInterface);
+
+            public IRawElementProviderSimple[] GetSelection() => SelectedPeers(owner).ToArray();
+
+            private IEnumerable<IRawElementProviderSimple> SelectedPeers(DependencyObject root)
+            {
+                if (root is ClayChoice { Selected: true } choice && CreatePeerForElement(choice) is { } peer)
+                    yield return ProviderFromPeer(peer);
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+                    foreach (var item in SelectedPeers(VisualTreeHelper.GetChild(root, i)))
+                        yield return item;
+            }
+        }
     }
 
     public static string PressedHex(string baseHex, bool tinted = false)
@@ -117,29 +396,46 @@ internal static class ClayVisuals
         return Color.FromArgb(0xFF, Blend(b.R, over.R), Blend(b.G, over.G), Blend(b.B, over.B));
     }
 
-    public static void StyleFocus(FrameworkElement control, bool tinted = false, bool secondaryHalo = false)
+    public static void StyleFocus(FrameworkElement control, bool tinted = false)
     {
         if (!Ui.IsClay) return;
-        var p = EffectivePalette(tinted);
-        control.FocusVisualPrimaryBrush = Ui.Brush(p.Focus);
-        control.FocusVisualSecondaryBrush = Ui.Brush(tinted ? "#101012" : p.Bg);
+        control.FocusVisualPrimaryBrush = Ui.Brush(EffectivePalette(tinted).Focus);
         control.FocusVisualPrimaryThickness = new(2);
-        control.FocusVisualSecondaryThickness = new(secondaryHalo || ThemeStartup.Light ? 2 : 1);
+        control.FocusVisualSecondaryThickness = new(0);
+        control.FocusVisualMargin = new(-5);
     }
 
-    /// <summary>Styles circular Play discs on tinted Artist, topbar, and featured cards with dark Clay accent + dark ink.</summary>
     public static void StyleTintedPlayDisc(Button play, double iconSize)
     {
-        var dark = DarkPalette;
-        var onAccent = Ui.Brush(dark.OnAccent);
-        play.Background = Ui.Brush(dark.Accent);
-        play.Foreground = onAccent;
-        play.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(dark.AccentHover);
-        play.Resources["ButtonForegroundPointerOver"] = onAccent;
-        play.Resources["ButtonBackgroundPressed"] = Ui.Brush(dark.AccentPressed);
-        play.Resources["ButtonForegroundPressed"] = onAccent;
+        StyleButton(play, tinted: true, accent: true);
         Ui.SetIcon(play, "play", iconSize);
-        StyleFocus(play, tinted: true, secondaryHalo: true);
+    }
+
+    public static void StylePebble(Button play, bool tinted)
+    {
+        double diameter = double.IsFinite(play.Width) ? play.Width : play.MinWidth;
+        if (Pebbles.TryGetValue(play, out var previous) && previous.Tinted == tinted && previous.Diameter == diameter) return;
+        Pebbles.Remove(play);
+        Pebbles.Add(play, new(tinted, diameter));
+        StyleButton(play, tinted, pebble: true, radius: diameter / 2);
+        var palette = EffectivePalette(tinted);
+        var disabled = Blend(ArtistThemes.Color(ChromeFill(tinted)), ArtistThemes.Color(EffectiveTokens(tinted).Pebble.Fill), .45);
+        StateBrushes.Register(play, "ButtonBackgroundDisabled", "ButtonForegroundDisabled", "ButtonBorderBrushDisabled")
+            .Set(disabled, "ButtonBackgroundDisabled")
+            .Set(ArtistThemes.Color(palette.OnAccent), "ButtonForegroundDisabled")
+            .Set(Colors.Transparent, "ButtonBorderBrushDisabled");
+        if (play.Content is FrameworkElement icon) Ui.Tint(icon, play.Foreground);
+        if (Bindings.TryGetValue(play, out var shadow))
+            shadow.SetCornerRadius((float)(diameter / 2));
+    }
+
+    public static void ClearPebble(Button play)
+    {
+        Pebbles.Remove(play);
+        StateBrushes.Release(play);
+        foreach (string key in new[] { "ButtonBackgroundDisabled", "ButtonForegroundDisabled", "ButtonBorderBrushDisabled" })
+            play.Resources.Remove(key);
+        ClearPress(play);
     }
 
     public static Border CreateInnerHighlight(CornerRadius cornerRadius, bool tinted = false, double thickness = 1) =>
@@ -152,14 +448,6 @@ internal static class ClayVisuals
             Tag = KeepGeometryTag
         };
 
-    public static Border? AddInnerHighlight(Panel host, CornerRadius cornerRadius, bool tinted = false, double thickness = 1)
-    {
-        if (!Ui.IsClay) return null;
-        var overlay = CreateInnerHighlight(cornerRadius, tinted, thickness);
-        host.Children.Add(overlay);
-        return overlay;
-    }
-
     public static Grid WrapWithHighlight(UIElement child, CornerRadius cornerRadius, Thickness padding, out Border highlightOverlay, bool tinted = false)
     {
         var container = new Grid();
@@ -171,41 +459,64 @@ internal static class ClayVisuals
     }
 
     public static void AttachPressed(ButtonBase button, Border? highlightOverlay = null, string? restHex = null,
-        string? hoverHex = null, bool tinted = false, ShadowBinding? shadow = null)
+        string? hoverHex = null, bool tinted = false)
     {
         if (!Ui.IsClay) return;
-        shadow ??= Bindings.TryGetValue(button, out var b) ? b : null;
-        var p = EffectivePalette(tinted);
         if (restHex != null)
         {
-            var hover = hoverHex ?? (tinted ? DarkPalette.Raised : p.Raised);
-            var pressed = PressedColor(restHex, tinted);
-            var restBrush = Ui.Brush(restHex);
-            var hoverBrush = Ui.Brush(hover);
-            var pressedBrush = new SolidColorBrush(pressed);
-            button.Background = restBrush;
-            button.Resources["ButtonBackgroundPointerOver"] = hoverBrush;
-            button.Resources["ButtonBackgroundPressed"] = pressedBrush;
+            button.Background = MoldedFill(restHex, tinted);
+            button.Resources["ButtonBackgroundPointerOver"] = MoldedFill(hoverHex ?? restHex, tinted);
+            button.Resources["ButtonBackgroundPressed"] = WellFill(tinted, pressed: true);
         }
 
-        void SyncPressed(bool isPressed)
+        var binding = PressedBindings.GetValue(button, key => new PressedBinding(key));
+        binding.Tinted = tinted;
+        if (highlightOverlay != null) binding.Highlight = highlightOverlay;
+        binding.Sync();
+    }
+
+    public static bool HandlesPress(ButtonBase button) => PressedBindings.TryGetValue(button, out _);
+
+    public static void ClearPress(ButtonBase button)
+    {
+        if (PressedBindings.TryGetValue(button, out var pressed)) pressed.Dispose();
+    }
+
+    private sealed class PressedBinding : IDisposable
+    {
+        private readonly ButtonBase button;
+        private readonly ScaleTransform scale = new();
+        private readonly long token;
+        private bool disposed;
+        public Border? Highlight { get; set; }
+        public bool Tinted { get; set; }
+
+        public PressedBinding(ButtonBase button)
         {
-            if (highlightOverlay != null)
-                highlightOverlay.BorderBrush = isPressed ? InsetBorder(tinted) : HighlightBorder(tinted);
-            shadow?.SetPressed(isPressed);
+            this.button = button;
+            button.RenderTransformOrigin = new(.5, .5);
+            button.RenderTransform = scale;
+            token = button.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) => Sync());
+            Ui.OnRelease(button, Dispose);
         }
 
-        long pressedToken = button.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) =>
-            SyncPressed(button.IsPressed));
-        PointerEventHandler canceled = (_, _) => SyncPressed(false);
-        button.AddHandler(UIElement.PointerCanceledEvent, canceled, true);
-        button.AddHandler(UIElement.PointerCaptureLostEvent, canceled, true);
-        Ui.OnRelease(button, () =>
+        public void Dispose()
         {
-            button.UnregisterPropertyChangedCallback(ButtonBase.IsPressedProperty, pressedToken);
-            button.RemoveHandler(UIElement.PointerCanceledEvent, canceled);
-            button.RemoveHandler(UIElement.PointerCaptureLostEvent, canceled);
-        });
+            if (disposed) return;
+            disposed = true;
+            button.UnregisterPropertyChangedCallback(ButtonBase.IsPressedProperty, token);
+            if (button.RenderTransform == scale) button.ClearValue(UIElement.RenderTransformProperty);
+            PressedBindings.Remove(button);
+        }
+
+        public void Sync()
+        {
+            bool pressed = button.IsPressed;
+            scale.ScaleX = scale.ScaleY = pressed && WindowsIntegration.AnimationsEnabled ? .97 : 1;
+            if (Highlight != null)
+                Highlight.BorderBrush = pressed ? InsetBorder(Tinted) : HighlightBorder(Tinted);
+            if (Bindings.TryGetValue(button, out var shadow)) shadow.SetPressed(pressed);
+        }
     }
 
     /// <summary>
@@ -214,12 +525,10 @@ internal static class ClayVisuals
     /// </summary>
     public static ShadowBinding? AttachSiblingShadow(Panel hostPanel, FrameworkElement target, float cornerRadius,
         bool isChrome, bool tinted = false, float blurRadius = 22f, float offsetX = 0f, float offsetY = 8f,
-        int? shadowZIndex = null, bool syncGridPosition = true, bool removeHostOnDispose = false)
+        int? shadowZIndex = null, bool syncGridPosition = true, bool removeHostOnDispose = false, bool pebble = false)
     {
         if (!Ui.IsClay) return null;
-        PruneLiveShadows();
-        if (!isChrome && LiveShadows.Count >= MaxTotalShadows - ReservedChromeSlots) return null;
-        if (LiveShadows.Count >= MaxTotalShadows) return null;
+        if (Bindings.TryGetValue(target, out var existing)) return existing;
 
         var shadowHost = new Border
         {
@@ -227,7 +536,9 @@ internal static class ClayVisuals
             HorizontalAlignment = target.HorizontalAlignment,
             VerticalAlignment = target.VerticalAlignment,
             Margin = target.Margin,
-            Tag = KeepGeometryTag
+            Tag = KeepGeometryTag,
+            CornerRadius = new(cornerRadius),
+            RenderTransform = new TranslateTransform()
         };
         if (syncGridPosition)
         {
@@ -242,16 +553,16 @@ internal static class ClayVisuals
         if (idx >= 0) hostPanel.Children.Insert(idx, shadowHost);
         else hostPanel.Children.Add(shadowHost);
 
-        var binding = new ShadowBinding(shadowHost, target, cornerRadius, tinted, blurRadius, offsetX, offsetY, removeHostOnDispose);
+        var binding = new ShadowBinding(shadowHost, target, cornerRadius, tinted, blurRadius, offsetX, offsetY, removeHostOnDispose, isChrome, pebble);
         Bindings.AddOrUpdate(target, binding);
-        LiveShadows.Add(new(binding));
         return binding;
     }
 
     /// <summary>Wraps a card/control in a non-clipping Grid containing a behind-the-element DropShadow host.</summary>
-    public static Grid WrapCardWithShadow(FrameworkElement card, float cornerRadius = (float)ContainerRadius,
-        bool isChrome = false, bool tinted = false, float blurRadius = 20f, float offsetY = 7f)
+    public static Grid WrapCardWithShadow(FrameworkElement card, float cornerRadius = -1,
+        bool isChrome = false, bool tinted = false, float blurRadius = 18f, float offsetY = 7f, bool pebble = false)
     {
+        if (cornerRadius < 0) cornerRadius = (float)ContainerRadius;
         var wrapper = new Grid
         {
             HorizontalAlignment = card.HorizontalAlignment,
@@ -262,17 +573,26 @@ internal static class ClayVisuals
         if (!double.IsNaN(card.Height)) { wrapper.Height = card.Height; card.Height = double.NaN; card.VerticalAlignment = VerticalAlignment.Stretch; }
         card.Margin = new(0);
         wrapper.Children.Add(card);
-        AttachSiblingShadow(wrapper, card, cornerRadius, isChrome, tinted, blurRadius, 0f, offsetY, syncGridPosition: false);
+        AttachSiblingShadow(wrapper, card, cornerRadius, isChrome, tinted, blurRadius, 0f, offsetY, syncGridPosition: false, pebble: pebble);
+        if (card is ButtonBase button && PressedBindings.TryGetValue(button, out var pressed)) pressed.Sync();
         return wrapper;
     }
 
-    /// <summary>Styles a WinUI ContentDialog with opaque clay surface, 22px radius, 3:1 border, and DropShadow.</summary>
+    public static FrameworkElement WrapControl(ButtonBase control, bool tinted = false)
+    {
+        if (!Ui.IsClay) return control;
+        var host = WrapCardWithShadow(control, (float)PillRadius, tinted: tinted, blurRadius: 12f, offsetY: 5f);
+        Ui.Bind(host, UIElement.VisibilityProperty, control, nameof(control.Visibility));
+        return host;
+    }
+
+    /// <summary>Applies the molded panel recipe to the native dialog surface.</summary>
     public static void StyleDialog(ContentDialog dialog, bool tinted = false, string? explicitBackgroundHex = null)
     {
         if (!Ui.IsClay) return;
         var p = EffectivePalette(tinted);
-        var bgBrush = Ui.Brush(explicitBackgroundHex ?? p.Surface);
-        var borderBrush = Ui.Brush(p.GlassBorder);
+        var bgBrush = MoldedFill(explicitBackgroundHex ?? p.Surface, tinted);
+        var borderBrush = HighlightBorder(tinted);
 
         dialog.CornerRadius = new(ContainerRadius);
         dialog.Resources["ContentDialogBackground"] = bgBrush;
@@ -308,8 +628,7 @@ internal static class ClayVisuals
             bgElement.CornerRadius = new(ContainerRadius);
             bgElement.BorderBrush = borderBrush;
             bgElement.BorderThickness = new(1);
-            if (explicitBackgroundHex != null || bgElement.Background is not SolidColorBrush)
-                bgElement.Background = bgBrush;
+            bgElement.Background = bgBrush;
 
             if (bgElement.Parent is Panel layoutRoot)
                 dialogShadow ??= AttachSiblingShadow(layoutRoot, bgElement, (float)ContainerRadius, isChrome: true, tinted: tinted, blurRadius: 28f, offsetY: 12f, removeHostOnDispose: true);
@@ -370,14 +689,13 @@ internal static class ClayVisuals
         private readonly FrameworkElement target;
         private readonly float blurRadius, offsetX, offsetY;
         private readonly bool removeHostOnDispose;
+        private readonly bool isChrome, pebble;
         private float cornerRadius;
-        private bool tinted;
-        private bool isPressed;
-        private bool initialized;
-        private bool syncing;
-
-        private SpriteVisual? sprite;
-        private DropShadow? shadow;
+        private bool tinted, isPressed, debossed;
+        private bool waitingForSlot, retryQueued, compositionFailed;
+        private IDisposable? lease;
+        private ContainerVisual? layers;
+        private readonly List<(SpriteVisual Visual, DropShadow? Shadow)> drops = [];
         private CompositionColorBrush? maskColorBrush;
         private CompositionRoundedRectangleGeometry? rectGeo;
         private CompositionSpriteShape? shape;
@@ -385,17 +703,16 @@ internal static class ClayVisuals
         private CompositionVisualSurface? visualSurface;
         private CompositionSurfaceBrush? maskBrush;
 
-        private readonly long visToken;
+        private readonly long visToken, enabledToken;
         private readonly SizeChangedEventHandler sizedHandler;
-        private readonly RoutedEventHandler loadedHandler;
-        private readonly RoutedEventHandler unloadedHandler;
+        private readonly RoutedEventHandler loadedHandler, unloadedHandler;
 
         public bool Disposed { get; private set; }
-        public bool HasVisualShadow => !Disposed && shadow != null && sprite?.Shadow != null;
+        public bool HasVisualShadow => lease != null && !debossed;
         public Color CurrentColor { get; private set; }
 
         public ShadowBinding(Border shadowHost, FrameworkElement target, float cornerRadius, bool tinted,
-            float blurRadius, float offsetX, float offsetY, bool removeHostOnDispose = false)
+            float blurRadius, float offsetX, float offsetY, bool removeHostOnDispose, bool isChrome, bool pebble)
         {
             this.shadowHost = shadowHost;
             this.target = target;
@@ -405,17 +722,19 @@ internal static class ClayVisuals
             this.offsetX = offsetX;
             this.offsetY = offsetY;
             this.removeHostOnDispose = removeHostOnDispose;
+            this.isChrome = isChrome;
+            this.pebble = pebble;
 
             sizedHandler = (_, _) => Sync();
-            loadedHandler = (_, _) => Sync();
-            unloadedHandler = (_, _) => UpdateVisibility();
+            loadedHandler = (_, _) => { compositionFailed = false; Sync(); };
+            unloadedHandler = (_, _) => { StopWaiting(); ReleaseVisuals(); };
             target.SizeChanged += sizedHandler;
             target.Loaded += loadedHandler;
             target.Unloaded += unloadedHandler;
-            visToken = target.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateVisibility());
+            visToken = target.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => Sync());
+            if (pebble)
+                enabledToken = target.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => Sync());
             Ui.OnRelease(target, Dispose);
-
-            CurrentColor = ShadowColor(tinted);
             Sync();
         }
 
@@ -433,12 +752,12 @@ internal static class ClayVisuals
         {
             if (Disposed || tinted == nextTinted) return;
             tinted = nextTinted;
-            ApplyShadowAppearance();
+            Sync();
         }
 
         public void SetCornerRadius(float radius)
         {
-            if (Disposed || MathF.Abs(cornerRadius - radius) < 0.25f) return;
+            if (Disposed || MathF.Abs(cornerRadius - radius) < .25f) return;
             cornerRadius = radius;
             Sync();
         }
@@ -447,101 +766,185 @@ internal static class ClayVisuals
         {
             if (Disposed || isPressed == pressed) return;
             isPressed = pressed;
-            ApplyShadowAppearance();
+            Sync();
         }
 
-        public void SyncPlacement()
+        public void SetDebossed(bool selected)
         {
-            if (Disposed) return;
-            shadowHost.HorizontalAlignment = target.HorizontalAlignment;
-            shadowHost.VerticalAlignment = target.VerticalAlignment;
-            shadowHost.Margin = target.Margin;
-            shadowHost.Width = target.ActualWidth > 0 ? target.ActualWidth : target.Width;
-            shadowHost.Height = target.ActualHeight > 0 ? target.ActualHeight : target.Height;
-            UpdateVisibility();
+            if (Disposed || debossed == selected) return;
+            debossed = selected;
+            Sync();
         }
 
-        private void UpdateVisibility()
+        public void SyncPlacement() => Sync();
+
+        private void StopWaiting()
         {
-            if (Disposed) return;
-            bool visible = target.Visibility == Visibility.Visible;
-            shadowHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            if (sprite != null) sprite.IsVisible = visible;
-            if (visible && !initialized && !syncing) Sync();
+            if (!waitingForSlot) return;
+            waitingForSlot = false;
+            Budget.SlotFreed -= RetryWhenSlotFrees;
         }
 
-        private void EnsureInitialized()
+        private void RetryWhenSlotFrees()
         {
-            if (initialized || Disposed) return;
-            initialized = true;
-            var hostVisual = ElementCompositionPreview.GetElementVisual(shadowHost);
-            var compositor = hostVisual.Compositor;
-
-            shadow = compositor.CreateDropShadow();
-            if (cornerRadius > 0.25f)
+            if (retryQueued || !Budget.HasRoom(isChrome)) return;
+            // Let Unloaded/visibility callbacks finish before another binding uses the released slot.
+            retryQueued = target.DispatcherQueue.TryEnqueue(() =>
             {
-                maskColorBrush = compositor.CreateColorBrush(Colors.White);
-                rectGeo = compositor.CreateRoundedRectangleGeometry();
-                shape = compositor.CreateSpriteShape(rectGeo);
-                shape.FillBrush = maskColorBrush;
-                shapeVisual = compositor.CreateShapeVisual();
-                shapeVisual.Shapes.Add(shape);
-                visualSurface = compositor.CreateVisualSurface();
-                visualSurface.SourceVisual = shapeVisual;
-                maskBrush = compositor.CreateSurfaceBrush(visualSurface);
-                maskBrush.Stretch = CompositionStretch.Fill;
-                shadow.Mask = maskBrush;
-            }
+                retryQueued = false;
+                if (waitingForSlot && Budget.HasRoom(isChrome)) Sync();
+            });
+        }
 
-            sprite = compositor.CreateSpriteVisual();
-            sprite.Shadow = shadow;
-            ElementCompositionPreview.SetElementChildVisual(shadowHost, sprite);
-            ApplyShadowAppearance();
+        private void EnsureVisuals()
+        {
+            System.Diagnostics.Debug.Assert(target.DispatcherQueue.HasThreadAccess);
+            if (lease != null || compositionFailed) return;
+            lease = Budget.TryAcquire(isChrome);
+            if (lease == null)
+            {
+                if (!waitingForSlot)
+                {
+                    waitingForSlot = true;
+                    Budget.SlotFreed += RetryWhenSlotFrees;
+                }
+                return;
+            }
+            StopWaiting();
+
+            var compositor = ElementCompositionPreview.GetElementVisual(shadowHost).Compositor;
+            maskColorBrush = compositor.CreateColorBrush(Colors.White);
+            rectGeo = compositor.CreateRoundedRectangleGeometry();
+            shape = compositor.CreateSpriteShape(rectGeo);
+            shape.FillBrush = maskColorBrush;
+            shapeVisual = compositor.CreateShapeVisual();
+            shapeVisual.Shapes.Add(shape);
+            visualSurface = compositor.CreateVisualSurface();
+            visualSurface.SourceVisual = shapeVisual;
+            maskBrush = compositor.CreateSurfaceBrush(visualSurface);
+            maskBrush.Stretch = CompositionStretch.Fill;
+
+            layers = compositor.CreateContainerVisual();
+            int count = pebble ? 3 : 2;
+            for (int i = 0; i < count; i++)
+            {
+                var sprite = compositor.CreateSpriteVisual();
+                drops.Add((sprite, null));
+                var shadow = compositor.CreateDropShadow();
+                drops[i] = (sprite, shadow);
+                shadow.Mask = maskBrush;
+                sprite.Shadow = shadow;
+                layers.Children.InsertAtTop(sprite);
+            }
+            ElementCompositionPreview.SetElementChildVisual(shadowHost, layers);
         }
 
         private void ApplyShadowAppearance()
         {
-            var col = ShadowColor(tinted);
-            CurrentColor = col;
-            if (shadow == null) return;
-            float baseOpacity = col.A / 255f;
-            shadow.Color = Color.FromArgb(255, col.R, col.G, col.B);
-            shadow.Opacity = isPressed ? baseOpacity * 0.35f : baseOpacity;
-            shadow.BlurRadius = isPressed ? MathF.Max(8f, blurRadius * 0.45f) : blurRadius;
-            shadow.Offset = new Vector3(offsetX, isPressed ? MathF.Min(2f, offsetY) : offsetY, 0f);
+            var t = EffectiveTokens(tinted);
+            CurrentColor = ShadowColor(tinted);
+            double depth = pebble ? 1.6 : 1;
+            var edge = (TranslateTransform)shadowHost.RenderTransform;
+            if (lease == null)
+            {
+                edge.Y = isPressed ? 0 : 2 * depth;
+                shadowHost.BorderThickness = new(Rim);
+                shadowHost.BorderBrush = Gradient(true, (0, Colors.Transparent), (.45, Colors.Transparent), (1, CurrentColor));
+            }
+            else
+            {
+                edge.Y = 0;
+                shadowHost.BorderThickness = new(0);
+                shadowHost.BorderBrush = null;
+            }
+            if (layers != null) layers.IsVisible = !isPressed;
+
+            void Paint(DropShadow shadow, Color color, double blur, double x, double y)
+            {
+                shadow.Color = WithAlpha(color, 255);
+                shadow.Opacity = color.A / 255f;
+                shadow.BlurRadius = (float)(blur * depth);
+                shadow.Offset = new((float)x, (float)(y * depth), 0);
+            }
+            if (drops.Count == 0) return;
+            Paint(drops[0].Shadow!, Drop(t.DropAmbient, tinted), blurRadius, offsetX, offsetY);
+            Paint(drops[1].Shadow!, CurrentColor, 3, 0, 2);
+            if (pebble) Paint(drops[2].Shadow!, ArtistThemes.Color(t.Pebble.Bounce), 15, 0, 6);
         }
 
         public void Sync()
         {
-            if (Disposed || syncing) return;
-            syncing = true;
+            if (Disposed) return;
+            bool visible = target.IsLoaded && target.Visibility == Visibility.Visible && !debossed
+                && (!pebble || target is Control { IsEnabled: true });
+            shadowHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (!visible)
+            {
+                StopWaiting();
+                ReleaseVisuals();
+                return;
+            }
+            double width = target.ActualWidth, height = target.ActualHeight;
+            if (width <= 1 || height <= 1)
+            {
+                StopWaiting();
+                ReleaseVisuals();
+                return;
+            }
+            shadowHost.HorizontalAlignment = target.HorizontalAlignment;
+            shadowHost.VerticalAlignment = target.VerticalAlignment;
+            shadowHost.Margin = target.Margin;
+            shadowHost.Width = width;
+            shadowHost.Height = height;
+            shadowHost.CornerRadius = new(Math.Min(cornerRadius, Math.Min(width, height) / 2));
+
             try
             {
-                UpdateVisibility();
-                double aw = target.ActualWidth > 0 ? target.ActualWidth : double.IsFinite(target.Width) ? target.Width : 0;
-                double ah = target.ActualHeight > 0 ? target.ActualHeight : double.IsFinite(target.Height) ? target.Height : 0;
-                if (aw <= 1 || ah <= 1) return;
-
-                shadowHost.HorizontalAlignment = target.HorizontalAlignment;
-                shadowHost.VerticalAlignment = target.VerticalAlignment;
-                shadowHost.Margin = target.Margin;
-                shadowHost.Width = aw;
-                shadowHost.Height = ah;
-
-                EnsureInitialized();
-                if (sprite == null) return;
-                var size = new Vector2((float)aw, (float)ah);
-                sprite.Size = size;
-                if (cornerRadius > 0.25f && rectGeo != null && shapeVisual != null && visualSurface != null)
-                {
-                    float r = MathF.Min(cornerRadius, MathF.Min(size.X, size.Y) * 0.5f);
-                    rectGeo.Size = size;
-                    rectGeo.CornerRadius = new Vector2(r, r);
-                    shapeVisual.Size = size;
-                    visualSurface.SourceSize = size;
-                }
+                EnsureVisuals();
+                ApplyShadowAppearance();
+                if (rectGeo == null || shapeVisual == null || visualSurface == null) return;
+                var size = new Vector2((float)width, (float)height);
+                float radius = MathF.Min(cornerRadius, MathF.Min(size.X, size.Y) * .5f);
+                rectGeo.Size = size;
+                rectGeo.CornerRadius = new(radius);
+                shapeVisual.Size = size;
+                visualSurface.SourceSize = size;
+                foreach (var (sprite, _) in drops) sprite.Size = size;
             }
-            finally { syncing = false; }
+            catch (Exception error) when (lease != null)
+            {
+                compositionFailed = true;
+                ReleaseVisuals();
+                ApplyShadowAppearance();
+                SessionLog.Write("clay.shadow", "fallback", error: error);
+            }
+        }
+
+        private void ReleaseVisuals()
+        {
+            if (lease is not { } owned) return;
+            lease = null;
+            // Teardown can also fail when the compositor has lost its device. Return the slot regardless.
+            static void Clean(Action action) { try { action(); } catch { } }
+            static void Close(CompositionObject? item) { if (item != null) Clean(item.Dispose); }
+            Clean(() => ElementCompositionPreview.SetElementChildVisual(shadowHost, null));
+            if (layers != null) Clean(() => layers.Children.RemoveAll());
+            foreach (var (sprite, shadow) in drops)
+            {
+                Clean(() => sprite.Shadow = null);
+                if (shadow != null) Clean(() => shadow.Mask = null);
+                Close(sprite);
+                Close(shadow);
+            }
+            drops.Clear();
+            Close(layers); layers = null;
+            Close(maskBrush); maskBrush = null;
+            Close(visualSurface); visualSurface = null;
+            Close(shapeVisual); shapeVisual = null;
+            Close(shape); shape = null;
+            Close(rectGeo); rectGeo = null;
+            Close(maskColorBrush); maskColorBrush = null;
+            owned.Dispose();
         }
 
         public void Dispose()
@@ -553,21 +956,10 @@ internal static class ClayVisuals
             target.Loaded -= loadedHandler;
             target.Unloaded -= unloadedHandler;
             target.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, visToken);
-
-            try
-            {
-                ElementCompositionPreview.SetElementChildVisual(shadowHost, null);
-                if (sprite != null) { sprite.Shadow = null; sprite.Dispose(); sprite = null; }
-                if (shadow != null) { shadow.Mask = null; shadow.Dispose(); shadow = null; }
-                if (maskBrush != null) { maskBrush.Surface = null; maskBrush.Dispose(); maskBrush = null; }
-                if (visualSurface != null) { visualSurface.SourceVisual = null; visualSurface.Dispose(); visualSurface = null; }
-                if (shapeVisual != null) { shapeVisual.Shapes.Clear(); shapeVisual.Dispose(); shapeVisual = null; }
-                if (shape != null) { shape.Geometry = null; shape.FillBrush = null; shape.Dispose(); shape = null; }
-                rectGeo?.Dispose(); rectGeo = null;
-                maskColorBrush?.Dispose(); maskColorBrush = null;
-                if (removeHostOnDispose && shadowHost.Parent is Panel panel) panel.Children.Remove(shadowHost);
-            }
-            catch { }
+            if (pebble) target.UnregisterPropertyChangedCallback(Control.IsEnabledProperty, enabledToken);
+            StopWaiting();
+            ReleaseVisuals();
+            if (removeHostOnDispose && shadowHost.Parent is Panel panel) panel.Children.Remove(shadowHost);
         }
     }
 }

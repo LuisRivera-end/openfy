@@ -39,6 +39,23 @@ function clayCss(clay, raised) {
   ]
 }
 
+// Dark-family values for fixed-dark zones (tinted pages, expanded player) rendered while the page is in light mode.
+// Emitted in both mode blocks of a clay theme; lilac-clay.css maps its --lc-dark-* aliases onto these names.
+function clayDarkCss(theme) {
+  const d = theme.tokens.dark
+  const c = theme.clay.dark
+  const hex = v => v.toLowerCase()
+  const pairs = [
+    ['surface', d.surface], ['surface-alt', d.surfaceAlt], ['raised', d.raised], ['raised-alt', d.raisedAlt],
+    ['text', d.text], ['text-strong', d.textStrong], ['text-muted', d.textMuted],
+    ['accent', d.accent], ['accent-hover', d.accentHover], ['accent-pressed', d.accentPressed], ['accent-soft', d.accentSoft], ['on-accent', d.onAccent],
+    ['focus', d.focus], ['overlay', d.overlay],
+    ['well', c.well], ['boundary', c.boundary], ['highlight', c.highlight], ['shade', c.shade], ['pressed', c.pressed],
+    ['pebble-fill', c.pebble.fill], ['pebble-gloss', c.pebble.gloss], ['pebble-bounce', c.pebble.bounce],
+  ]
+  return pairs.map(([name, value]) => `  --clay-dark-${name}: ${hex(value)};`)
+}
+
 function css() {
   const blocks = []
   for (const theme of themes) for (const mode of theme.modes) {
@@ -46,7 +63,7 @@ function css() {
     const values = tokens(theme, mode, 'web')
     const lines = Object.entries(values).map(([k, v]) => `  --${kebab(k)}: ${v.toLowerCase()};`)
     const clay = theme.clay?.[mode]
-    if (clay) lines.push(...clayCss(clay, values.raised))
+    if (clay) lines.push(...clayCss(clay, values.raised), ...clayDarkCss(theme))
     blocks.push(`:root[data-theme="${theme.id}"][data-mode="${mode}"] {\n  color-scheme: ${mode};\n${lines.join('\n')}\n}`)
   }
   return `/* ${header} */\n${blocks.join('\n')}\n`
