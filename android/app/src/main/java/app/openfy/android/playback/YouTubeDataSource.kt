@@ -14,7 +14,7 @@ import java.io.IOException
 
 /** Bounded GoogleVideo ranges, including seek and a single URL renewal at the same byte. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: DataSource.Factory,private val cache: Cache) : DataSource {
+class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: DataSource.Factory,private val cache: Cache,private val onLoudness: (String, Double) -> Unit = { _, _ -> }) : DataSource {
     private var upstream: DataSource? = null
     private var uri: Uri? = null
     private var position = 0L
@@ -30,6 +30,7 @@ class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: 
         uri = spec.uri; id = spec.uri.lastPathSegment ?: throw IOException("Missing video ID")
         position = spec.position; renewed = false
         audio = resolve(false)
+        audio!!["loudnessDb"]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() }?.let { runCatching { onLoudness(id, it) } }
         val key=spec.key ?: "youtube:$id"
         val resource=audio!!["resource"]?.jsonPrimitive?.contentOrNull
         val prior=cache.getContentMetadata(key).get("openfy.resource",null as String?)
@@ -82,8 +83,8 @@ class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: 
     override fun getResponseHeaders(): Map<String,List<String>> = upstream?.responseHeaders ?: emptyMap()
     override fun close() { upstream?.close(); upstream=null }
 
-    class Factory(private val provider: YouTubeRuntime, client: OkHttpClient,private val cache: Cache) : DataSource.Factory {
+    class Factory(private val provider: YouTubeRuntime, client: OkHttpClient,private val cache: Cache,private val onLoudness: (String, Double) -> Unit = { _, _ -> }) : DataSource.Factory {
         private val http = OkHttpDataSource.Factory(client).setUserAgent("Openfy/Android")
-        override fun createDataSource(): DataSource = YouTubeDataSource(provider,http,cache)
+        override fun createDataSource(): DataSource = YouTubeDataSource(provider,http,cache,onLoudness)
     }
 }

@@ -31,6 +31,7 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
             artwork=previous?.artwork?.takeIf { !it.startsWith("https:") && File(it).exists() } ?: value["artwork"]?.jsonPrimitive?.contentOrNull,
             metadata=value.toString(),favorite=previous?.favorite ?: false,addedAt=previous?.addedAt ?: System.currentTimeMillis(),
             offlineReady=previous?.offlineReady ?: false,
+            loudnessLufs=previous?.loudnessLufs,truePeakDb=previous?.truePeakDb,loudnessScanned=previous?.loudnessScanned ?: 0,
             artistId=value["artistRefs"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull,
             albumId=value["albumId"]?.jsonPrimitive?.contentOrNull,saved=previous?.saved ?: false)
         dao.putSong(song)
@@ -137,7 +138,10 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
                     File(context.filesDir,"artwork/$hash.jpg").also { it.writeBytes(bytes) }.absolutePath
                 }
                 destination = File(directory,"$id.$extension")
-                Song(id=id,title=tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: name.substringBeforeLast('.'),
+                val gain = app.openfy.android.playback.ReplayGainTags.read(temporary)?.takeIf { it.hasGain }
+                Song(loudnessLufs=gain?.let { app.openfy.android.playback.replayGainToLufs(it.trackGainDb!!) },
+                    truePeakDb=gain?.trackPeak?.let { app.openfy.android.playback.replayGainPeakToDb(it) },
+                    loudnessScanned=if(gain!=null) 1 else 0,id=id,title=tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: name.substringBeforeLast('.'),
                     artist=tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty(),album=tag(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty(),
                     duration=tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0,
                     artwork=artwork,source="local",path=destination!!.absolutePath,hash=hash,offlineReady=true,saved=true,
@@ -145,6 +149,7 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
             } finally { retriever.release() }
             check(temporary.renameTo(destination!!)) { "No se pudo completar la importación" }
             try { dao.putSong(song) } catch(error: Throwable) { destination?.delete(); throw error }
+            if(song.loudnessScanned==0) app.openfy.android.playback.LoudnessScanWorker.schedule(context)
         } finally { temporary.delete() }
     }
 }

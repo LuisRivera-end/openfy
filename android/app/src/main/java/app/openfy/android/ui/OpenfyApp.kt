@@ -184,6 +184,7 @@ import kotlin.math.roundToInt
         val page=detail
         val snack=remember { SnackbarHostState() }
         var settings by rememberSaveable { mutableStateOf(false) }
+        var playerEqualizer by rememberSaveable { mutableStateOf(false) }
         var expanded by rememberSaveable { mutableStateOf(false) }
         var actions by remember { mutableStateOf<Song?>(null) }
         var playlistPicker by remember { mutableStateOf<Song?>(null) }
@@ -219,7 +220,7 @@ import kotlin.math.roundToInt
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
         val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
-        PredictiveBackHandler(enabled = page != null && !expanded && !settings && !hasSheetOrDialog) { progress ->
+        PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
             try {
                 progress.collect { event -> detailBackProgress = event.progress }
                 detailBackProgress = 0f
@@ -394,6 +395,7 @@ import kotlin.math.roundToInt
         val isTintedPage = isAlbumPage || isArtistPage
         // Tinted album/artist pages stay dark in light mode, so system bar icons stay light over them.
         val effectiveDarkBars = when {
+            playerEqualizer -> dark
             expanded && current != null -> true
             settings -> dark
             else -> dark || isTintedPage
@@ -778,7 +780,7 @@ import kotlin.math.roundToInt
         ) {
             val sync=vm.app.sync
             val status by sync.status.collectAsStateWithLifecycle()
-            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded)
+            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded && !playerEqualizer)
         }
         AnimatedVisibility(
             visible = expanded && current != null,
@@ -790,7 +792,7 @@ import kotlin.math.roundToInt
                 val playerContent: @Composable () -> Unit = {
                     FullPlayer(vm,song,player,library,effects,motion,{ expanded=false },{ actions=song },
                         contextTitle=player.context,upcomingIndices=player.upcoming,
-                        overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null,
+                        overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null || playerEqualizer,
                         sharedTransition=shared)
                 }
                 if (theme.material || theme.style == OpenfyThemeStyle.Clay) {
@@ -803,10 +805,19 @@ import kotlin.math.roundToInt
                 } else playerContent()
             }
         }
+        AnimatedVisibility(
+            visible = playerEqualizer,
+            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 },
+            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+        ) {
+            EqualizerScreen(vm) { playerEqualizer = false }
+        }
         actions?.let { selected ->
             SongActionsSheet(vm,songMap[selected.id] ?: selected,playlist,dismiss={ actions=null },onDownload=::download,
                 onRemoveDownload={ removeDownload=it },onOpenRemote={ kind,id,title -> expanded=false; vm.openRemote(kind,id,title) },
-                onPlaylistPicker={ playlistPicker=it })
+                onPlaylistPicker={ playlistPicker=it },
+                // Only the full player (and its Big Picture) offers the equalizer entry.
+                onOpenEqualizer=if(expanded) ({ playerEqualizer=true }) else null)
         }
         playlistPicker?.let { song ->
             PlaylistPickerSheet(library.playlists,dismiss={ playlistPicker=null },onSelect={ row ->

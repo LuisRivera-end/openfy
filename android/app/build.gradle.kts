@@ -48,6 +48,7 @@ android {
     providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
+    sourceSets["test"].resources.directories.add("../../shared/locales")
     sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 }
 

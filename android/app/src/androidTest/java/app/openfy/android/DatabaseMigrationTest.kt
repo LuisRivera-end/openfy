@@ -50,4 +50,28 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate3To4AddsLoudnessColumnsAndKeepsSongs() {
+        val dbName = "migration-3-to-4-test"
+        helper.createDatabase(dbName, 3).apply {
+            execSQL(
+                """
+                INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved)
+                VALUES ('youtube:legacyTrack2', 'Cancion', 'Artista', 'Album', 180000, 'youtube', '{}', 0, 1000, 1, 1)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 4, true, LibraryDatabase.MIGRATION_3_4)
+        migrated.query("SELECT title, loudnessLufs, truePeakDb, loudnessScanned FROM songs WHERE id = 'youtube:legacyTrack2'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Cancion", cursor.getString(0))
+            assertTrue(cursor.isNull(1))
+            assertTrue(cursor.isNull(2))
+            assertEquals(0, cursor.getInt(3))
+        }
+        migrated.close()
+    }
 }

@@ -30,6 +30,15 @@ export interface Track {
   conversionProgress: number
   favorite: boolean
   addedAt: number
+  /** EBU R128 measurement of the original file; absent until measured. */
+  loudness?: TrackLoudness
+}
+
+export interface TrackLoudness {
+  /** Integrated loudness in LUFS. */
+  integrated: number
+  /** True peak in dBTP, when the measurement provided it. */
+  truePeak: number | null
 }
 
 export interface Playlist {

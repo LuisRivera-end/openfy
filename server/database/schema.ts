@@ -3,7 +3,7 @@ import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCol
 import type { LyricsContent, LyricsResult } from '../../shared/types/lyrics'
 import type { ListeningSession } from '../../shared/types/telemetry'
 
-type Metadata = Omit<Track, 'original' | 'mobile' | 'favorite' | 'conversion' | 'conversionError' | 'conversionProgress'>
+type Metadata = Omit<Track, 'original' | 'mobile' | 'favorite' | 'conversion' | 'conversionError' | 'conversionProgress' | 'loudness'>
 
 export const tracks = sqliteTable('tracks', {
   id: text('id').primaryKey(),
@@ -18,6 +18,10 @@ export const tracks = sqliteTable('tracks', {
   embeddedLyrics: text('embedded_lyrics', { mode: 'json' }).$type<LyricsContent>(),
   lyricsScanned: integer('lyrics_scanned', { mode: 'boolean' }).notNull().default(false),
   genresScanned: integer('genres_scanned', { mode: 'boolean' }).notNull().default(false),
+  loudnessLufs: real('loudness_lufs'),
+  truePeakDb: real('true_peak_db'),
+  /** 0 pending, 1 measured, 2 unmeasurable (silence or unreadable file). */
+  loudnessScanned: integer('loudness_scanned').notNull().default(0),
 })
 
 export const lyrics = sqliteTable('lyrics', {

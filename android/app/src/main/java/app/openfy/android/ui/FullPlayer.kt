@@ -350,6 +350,7 @@ private fun PlayerHeader(
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val colors = OpenfyTheme.colors
+    val strings = LocalStrings.current
     val primaryTint = if (isClay) colors.text else PlayerText
     val secondaryTint = if (isClay) colors.textMuted else PlayerSecondaryText
     Row(

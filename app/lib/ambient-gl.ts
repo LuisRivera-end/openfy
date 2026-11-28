@@ -1,6 +1,6 @@
 import { AMBIENT, ambientFade, ambientMeanLuma, ambientScrim } from '../../shared/utils/ambient'
 import { BIG_PICTURE } from '../../shared/utils/immersive'
-import { audioBands } from './audio-reactivity'
+import { audioBands } from './audio-graph'
 
 /**
  * Fluid-artwork background. GLSL twin of the HLSL in desktop/Openfy.Windows/Graphics/ReactiveSurface.cs:

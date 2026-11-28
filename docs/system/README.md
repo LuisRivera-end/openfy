@@ -10,7 +10,7 @@ Documentación de la arquitectura compartida, el servidor central Node/Nitro, la
 
 | Pieza | Ubicación | Función en el sistema |
 |---|---|---|
-| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 6`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
+| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 7`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
 | **Control de acceso** | `server/middleware/private.ts` | Única barrera de acceso: restringe a loopback (`127.0.0.1`) o al origen privado explícito `OPENFY_ORIGIN` (Tailscale Serve); verifica origen en mutaciones |
 | **Plugins y diagnóstico** | `server/plugins/library.ts`, `diagnostics.ts` | Inicia worker serial y puente de escritorio, emite `libraryChanged` y registra `backend.jsonl` |
 | **Worker serial** | `server/utils/workers.ts` | Cola dirigida por eventos (`wakeWorkers()`): importaciones → descargas YouTube → conversiones FLAC→AAC (pausadas durante reproducción activa vía `POST /api/activity`) → escaneo de géneros/letras/motion |

@@ -107,6 +107,7 @@ public sealed partial class MainWindow
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.compactLyrics"), I18n.T("desktop.settings.compactLyricsDesc"), compactLyrics));
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.miniPlayer"), I18n.T("desktop.settings.miniPlayerDesc"), Ui.Button(I18n.T("desktop.settings.openMini"), () => openPlayer("mini"))));
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.widget"), I18n.T("desktop.settings.widgetDesc"), Ui.Button(I18n.T("desktop.settings.openWidget"), () => openPlayer("widget"))));
+        EqualizerSettings();
         ShortcutSettings();
         var conversions = SettingsSection(I18n.T("settings.conversions.title"));
         int pending = model.Library.Tracks.Count(track => track.Conversion != "ready");

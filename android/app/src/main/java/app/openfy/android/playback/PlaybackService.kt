@@ -115,7 +115,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player=ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(app.audioFactory))
+        player=ExoPlayer.Builder(this,EffectsRenderersFactory(this,app.effects)).setMediaSourceFactory(DefaultMediaSourceFactory(app.audioFactory))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
         val activityIntent = android.app.PendingIntent.getActivity(this,0,
@@ -139,8 +139,11 @@ class PlaybackService : MediaSessionService() {
                 return future
             }
         }).build()
+        scope.launch { app.effectsSettings.state.collect { app.effects.applySettings(it) } }
         player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) { publishEffectsTimeline(timeline) }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                app.effects.onItemTransition(item?.mediaId)
                 recordListening(forceFlush = true)
                 songId=item?.mediaId; listening=ListeningClock(); lastDuration=0; recordedRecent=false
                 playbackContext=item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty(); resetClock()
@@ -182,6 +185,29 @@ class PlaybackService : MediaSessionService() {
                 delay(1000)
                 recordListening()
                 if(++ticks%5==0) persist()
+            }
+        }
+    }
+    /** Maps every period of the queue to its song so the renderer's stream boundaries can pick the right gain. */
+    private fun publishEffectsTimeline(timeline: Timeline) {
+        val map = HashMap<Any, String>()
+        val window = Timeline.Window()
+        val ids = ArrayList<String>()
+        for (w in 0 until timeline.windowCount) {
+            timeline.getWindow(w, window)
+            val id = window.mediaItem.mediaId
+            ids += id
+            for (p in window.firstPeriodIndex..window.lastPeriodIndex) map[timeline.getUidOfPeriod(p)] = id
+        }
+        app.effects.onTimeline(map)
+        val unknown = app.effects.missing(ids.distinct())
+        if (unknown.isNotEmpty()) app.scope.launch {
+            runCatching {
+                unknown.chunked(500).forEach { chunk ->
+                    val found = app.database.library().loudnessOf(chunk).associateBy { it.id }
+                    // Songs without a measurement are remembered as unknown so the queue is not queried again.
+                    chunk.forEach { id -> found[id]?.let { app.effects.setLoudness(id, LoudnessInfo(it.loudnessLufs, it.truePeakDb)) } ?: app.effects.setLoudnessIfAbsent(id, LoudnessInfo(null, null)) }
+                }
             }
         }
     }
