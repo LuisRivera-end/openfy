@@ -22,6 +22,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -49,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -347,18 +350,34 @@ internal fun MobileBigPicture(
                     ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
                 }
             }
-            if (scenesController != null && (scenesLines != null || !lyricsLoaded)) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (scenesLines != null) {
-                        BigPictureScenesStack(
-                            controller = scenesController,
-                            stageHeightPx = rootSize.height.toFloat(),
-                            rootOrigin = rootOrigin,
-                            rootWidthPx = rootSize.width.toFloat(),
-                            rootHeightPx = rootSize.height.toFloat(),
-                            modifier = Modifier.fillMaxSize()
-                        )
+            val scenesWithLyrics = scenesController != null && (scenesLines != null || !lyricsLoaded)
+            if (scenesWithLyrics) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (scenesLines != null) {
+                            BigPictureScenesStack(
+                                controller = scenesController,
+                                stageHeightPx = rootSize.height.toFloat(),
+                                rootOrigin = rootOrigin,
+                                rootWidthPx = rootSize.width.toFloat(),
+                                rootHeightPx = rootSize.height.toFloat(),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
+                    ScenesCompactSongBlock(
+                        vm = vm,
+                        song = displayed,
+                        duration = state.duration,
+                        idle = idle,
+                        reduced = reduced,
+                        fadeSpec = fadeSpec,
+                        slideSpec = slideSpec,
+                        expandSpec = expandSpec,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (idle) 0.dp else 2.dp)
+                    )
                 }
             } else {
                 val split = !isScenes && (synced == null || synced.isNotEmpty())
@@ -411,7 +430,10 @@ internal fun MobileBigPicture(
                 }
             }
             val dockHeight by animateDpAsState(
-                if (!idle) (if (OpenfyTheme.style == OpenfyThemeStyle.Clay) 114.dp else 91.dp) else if (card == null) 24.dp else 58.dp,
+                if (!idle) (if (OpenfyTheme.style == OpenfyThemeStyle.Clay) 114.dp else 91.dp)
+                else if (scenesWithLyrics) 12.dp
+                else if (card == null) 24.dp
+                else 58.dp,
                 if (animate) tween(CompactMillis) else snap(),
                 label = "Big Picture controls"
             )
@@ -466,9 +488,119 @@ internal fun MobileBigPicture(
 }
 
 @Composable
-private fun PictureProgress(vm: OpenfyViewModel, duration: Long) {
+private fun ScenesCompactSongBlock(
+    vm: OpenfyViewModel,
+    song: Song,
+    duration: Long,
+    idle: Boolean,
+    reduced: Boolean,
+    fadeSpec: FiniteAnimationSpec<Float>,
+    slideSpec: FiniteAnimationSpec<IntOffset>,
+    expandSpec: FiniteAnimationSpec<IntSize>,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    BoxWithConstraints(modifier, contentAlignment = Alignment.BottomStart) {
+        val available = (maxWidth - ScenesBoxInset).coerceAtLeast(0.dp)
+        val blockWidth = minOf(available * 0.48f, 460.dp)
+            .coerceAtLeast(minOf(available, 240.dp))
+        Column(
+            Modifier
+                .padding(start = ScenesBoxInset)
+                .width(blockWidth)
+                .drawBehind {
+                    // Soft elliptical backdrop keeping title, artist, heart, and idle mini timeline legible over bright scenes.
+                    val padX = 32.dp.toPx()
+                    val padY = 18.dp.toPx()
+                    val w = size.width + padX * 2f
+                    val h = (size.height + padY * 2f).coerceAtLeast(1f)
+                    val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    val radiusY = h * 0.5f
+                    scale(scaleX = (w / h).coerceAtLeast(1f), scaleY = 1f, pivot = center) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.0f to ScenesVoid.copy(alpha = 0.74f),
+                                0.68f to ScenesVoid.copy(alpha = 0.50f),
+                                1.0f to Color.Transparent,
+                                center = center,
+                                radius = radiusY
+                            ),
+                            radius = radiusY,
+                            center = center
+                        )
+                    }
+                }
+                .semantics { testTag = "scenes-song-info" }
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp)
+                ) {
+                    val marquee = if (reduced) Modifier else Modifier.basicMarquee()
+                    Text(
+                        text = song.title,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(marquee)
+                            .semantics { testTag = "scenes-song-title" },
+                        color = PlayerText,
+                        fontSize = 17.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = song.artist,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { testTag = "scenes-song-artist" },
+                        color = PlayerSecondaryText,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val favLabel = strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")
+                IconButton(
+                    onClick = { vm.favorite(song) },
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .motionPressScale(MotionPressTier.Row)
+                        .semantics {
+                            testTag = "scenes-song-favorite"
+                            contentDescription = favLabel
+                        }
+                ) {
+                    MotionFavoriteIcon(
+                        favorite = song.favorite,
+                        activeTint = PlayerAccent,
+                        inactiveTint = PlayerText,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = idle,
+                enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 } + expandVertically(expandSpec),
+                exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 } + shrinkVertically(expandSpec)
+            ) {
+                PictureProgress(vm, duration, Modifier.semantics { testTag = "scenes-mini-progress" })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PictureProgress(vm: OpenfyViewModel, duration: Long, modifier: Modifier = Modifier) {
     val positionState = vm.position.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = 4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(2.dp)) {
             drawRect(Color.White.copy(alpha = .22f))
             val fraction = if (duration > 0) (positionState.value.toFloat() / duration).coerceIn(0f, 1f) else 0f

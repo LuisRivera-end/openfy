@@ -147,7 +147,8 @@ private val VideoColors: Map<SceneName, VideoSceneColors> = mapOf(
 )
 
 internal val ScenesBoxInk = Color(0xFF09080E)
-private val ScenesVoid = Color(0xFF050508)
+internal val ScenesVoid = Color(0xFF050508)
+internal val ScenesBoxInset = 14.dp
 private val ScenesPlainInk = Color(0xFFF6F7FB)
 // Raised to 90% alpha (matching app/assets/main.css) so small ~15 dp neighbors pass WCAG AA 4.5:1 over the 0.36 scrim ceiling.
 private val ScenesNeighborInk = Color(0xFFEAF3F7).copy(alpha = 0.90f)
@@ -734,13 +735,18 @@ internal fun BigPictureScenesStack(
             val areaWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val areaHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             val effectiveStageHeight = if (stageHeightPx > 1f) stageHeightPx else areaHeightPx
-            val boxInsetPx = with(density) { 14.dp.toPx() }
+            val boxInsetPx = with(density) { ScenesBoxInset.toPx() }
             val availableWidthPx = (areaWidthPx - boxInsetPx * 2f).coerceAtLeast(1f)
+            val rowGapDp = with(density) { (effectiveStageHeight * 0.014f).toDp() }.coerceIn(6.dp, 16.dp)
+            val rowGapPx = with(density) { rowGapDp.toPx() }
 
-            // Target ~22% of landscape height, capped so the 3-row stack fits vertically without clipping.
+            // Target ~22% of landscape height, capped so the 3-row stack (including box padding and gaps)
+            // fits cleanly above the compact song line and dock without clipping or overlapping.
             val targetCurrentPx = minOf(
                 effectiveStageHeight * 0.22f,
-                areaHeightPx * 0.48f
+                // Three rows take about 1.87× the current size with line height and 0.28× neighbours; 0.42 keeps them inside
+                // the area above the compact song line even with the dock visible (0.52 overflowed onto the title).
+                ((areaHeightPx - rowGapPx * 2f) * 0.42f).coerceAtLeast(0f)
             ).coerceAtLeast(with(density) { 26.dp.toPx() })
 
             val current = stack.current
@@ -826,7 +832,6 @@ internal fun BigPictureScenesStack(
                 }
             }
 
-            val rowGapDp = with(density) { (effectiveStageHeight * 0.014f).toDp() }.coerceIn(6.dp, 16.dp)
             val neighborSlotHeight = with(density) { (neighborTargetPx * 1.12f).toDp() }
             val hasAnyWord = prev != null || current != null || next != null
 

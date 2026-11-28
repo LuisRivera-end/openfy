@@ -238,3 +238,8 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - Orden: Lila Minimal 0.7.4 (con Clay v2) → ecualizador → Big Picture.
   - Antes de entregar, fusionar `integracion/dev-local` (`E:\openfy-integracion`) en la rama después del commit de Clay v2, y resolver aquí los conflictos: `app/pages/[[...view]].vue`, `ImmersivePlayer.vue`, `Contracts.cs`, `MainWindow.Settings.cs`, `SettingsScreen.kt`, `scripts/build-android-provider.mjs` y locales.
   - Entregar con la Puerta 2 aprobada, el hash y los tests. Sin push, PR ni release.
+- **B5 (2026-11-28), línea compacta y QA en Android:**
+  - **Gemini Neon** implementó la línea compacta (`ScenesCompactSongBlock` en `MobileBigPicture.kt`). Agotó su hora porque los emuladores estaban ocupados por scripts de QA de otras sesiones (`m3-android.ps1`, `i4-android-run.ps1`).
+  - **Capturas** en `qa/android/` (Pixel 7 Pro, API 37, AGSL): fila de Ajustes, Escenas aurora con dock y en reposo con mini progreso.
+  - **Solape detectado por el Orquestador:** la palabra siguiente quedaba sobre el título con el dock visible. Se baja el límite de la palabra actual del 52 % al 42 % del área. Gradle 78/78 y `assembleDebug`; **sin nueva captura en dispositivo**, porque el emulador se apagó y el otro estaba en uso.
+  - **Pendiente:** Gemini no devolvió el estilo a Clásico en `emulator-5558` antes de que se apagara. El APK de depuración de esta rama quedó instalado allí con `bigPictureStyle=scenes`. Tampoco hay capturas en API 29 (sin AGSL).
