@@ -515,8 +515,14 @@ public sealed partial class MainWindow
         button.Foreground = albumPrimary;
         if (Ui.IsClay)
         {
-            ClayVisuals.StyleButton(button, tinted: true);
-            button.MinHeight = 48;
+            void Paint()
+            {
+                ClayVisuals.StyleButton(button, tinted: true);
+                button.MinHeight = 48;
+                RefreshCollectionButtonContent(button);
+            }
+            Paint();
+            RegisterClayTintRepaint(button, Paint);
             return;
         }
         button.Background = albumTrackSurface;
@@ -652,7 +658,12 @@ public sealed partial class MainWindow
         heading.Children.Add(text);
         if (actionLabel != null && action != null) {
             var button = Ui.Button(actionLabel, action); button.FontSize = 11; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0x00)); button.BorderThickness = new Thickness(0);
-            if (Ui.IsClay) ClayVisuals.StyleTertiary(button, ArtistSurfacePage || AlbumSurfacePage);
+            if (Ui.IsClay)
+            {
+                bool tinted = ArtistSurfacePage || AlbumSurfacePage;
+                ClayVisuals.StyleTertiary(button, tinted);
+                if (tinted) RegisterClayTintRepaint(button, () => ClayVisuals.StyleTertiary(button, ArtistSurfacePage || AlbumSurfacePage));
+            }
             else if (ArtistSurfacePage) StyleArtistCatalogButton(button);
             Grid.SetColumn(button, 1); heading.Children.Add(button);
         }
@@ -704,6 +715,20 @@ public sealed partial class MainWindow
         button.Margin = new(6, 4, 6, 10);
         var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: tinted, blurRadius: 18f, offsetY: 6f);
         ClayVisuals.AttachPressed(button, clayHighlight, tinted: tinted);
+        if (tinted)
+        {
+            void PaintCard()
+            {
+                ClayVisuals.StyleButton(button, ArtistSurfacePage, radius: ClayVisuals.ContainerRadius);
+                ClayVisuals.AttachPressed(button, clayHighlight, tinted: ArtistSurfacePage);
+                var p = ClayVisuals.EffectivePalette(ArtistSurfacePage);
+                heading.Foreground = Ui.Brush(p.Text);
+                detail.Foreground = Ui.Brush(p.TextMuted);
+                clayHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted: ArtistSurfacePage);
+            }
+            PaintCard();
+            RegisterClayTintRepaint(button, PaintCard);
+        }
         return wrapped;
     }
 

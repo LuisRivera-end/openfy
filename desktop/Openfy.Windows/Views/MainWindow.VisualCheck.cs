@@ -420,9 +420,10 @@ public sealed partial class MainWindow
             if (Ui.IsClay && model.Library.Tracks.FirstOrDefault() is { } artistTrack)
             {
                 await model.NavigateLocalArtistAsync(artistTrack.Artist);
+                for (int wait = 0; wait < 20 && model.CatalogArtwork != null && CurrentArtistTheme == null; wait++) await Task.Delay(100);
                 await Capture("05-clay-artist");
                 Require(createPlaylistButton?.Foreground is SolidColorBrush createInk &&
-                    createInk.Color == ArtistThemes.Color(ClayVisuals.DarkPalette.Text),
+                    createInk.Color == ArtistThemes.Color(ClayVisuals.EffectivePalette(true).Text),
                     "Crear playlist perdió el estilo de Clay oscuro sobre la ficha teñida.");
                 model.ShowLocal("library");
             }
@@ -682,14 +683,14 @@ public sealed partial class MainWindow
     [DllImport("user32.dll")]
     private static extern bool SetCursorPos(int x, int y);
 
-    internal static void VerifyDisabledClayPebble(Button button, bool tinted)
+    internal static void VerifyDisabledClayPebble(Button button, bool tinted, bool fixedDark = false)
     {
         const string Background = "ButtonBackgroundDisabled", Foreground = "ButtonForegroundDisabled", Border = "ButtonBorderBrushDisabled";
-        var host = ArtistThemes.Color(ClayVisuals.ChromeFill(tinted));
-        var accent = ArtistThemes.Color(ClayVisuals.EffectiveTokens(tinted).Pebble.Fill);
+        var host = ArtistThemes.Color(ClayVisuals.ChromeFill(tinted, fixedDark));
+        var accent = ArtistThemes.Color(ClayVisuals.EffectiveTokens(tinted, fixedDark).Pebble.Fill);
         byte Mix(byte under, byte over) => (byte)Math.Round(under + (over - under) * .45);
         var expected = Color.FromArgb(255, Mix(host.R, accent.R), Mix(host.G, accent.G), Mix(host.B, accent.B));
-        var ink = ArtistThemes.Color(ClayVisuals.EffectivePalette(tinted).OnAccent);
+        var ink = ArtistThemes.Color(ClayVisuals.EffectivePalette(tinted, fixedDark).OnAccent);
         var presenter = Ui.Find<ContentPresenter>(button);
         if (button.IsEnabled || ClayVisuals.HasDropShadow(button) ||
             button.Resources[Background] is not SolidColorBrush fill || fill.Color != expected ||

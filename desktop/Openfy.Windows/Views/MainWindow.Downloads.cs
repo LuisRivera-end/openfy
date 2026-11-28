@@ -16,7 +16,15 @@ public sealed partial class MainWindow
     private void PrepareDownloadIndicator(ContentControl indicator, SongRow song)
     {
         Ui.ReleaseTree(indicator);
-        var icon = Ui.Icon("downloaded", 16); Ui.Tint(icon, Ui.Brush(Ui.P.AccentSoft)); indicator.Content = icon;
+        var icon = Ui.Icon("downloaded", 16);
+        void PaintIndicator()
+        {
+            var hex = Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage).AccentSoft : Ui.P.AccentSoft;
+            Ui.Tint(icon, Ui.Brush(hex));
+        }
+        PaintIndicator();
+        if (Ui.IsClay) RegisterClayTintRepaint(indicator, PaintIndicator);
+        indicator.Content = icon;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(indicator, "Descargada en este PC");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(indicator, "Disponible sin conexión");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(indicator, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Content);

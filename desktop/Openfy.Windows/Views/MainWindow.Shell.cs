@@ -156,7 +156,7 @@ public sealed partial class MainWindow
             ArtistFocus(topbarArtistPlay);
         }
         topbarArtistName = Ui.Text("", 15, true);
-        topbarArtistName.Foreground = Ui.IsMinimal ? frameText : Ui.Brush("#FFFFFF");
+        topbarArtistName.Foreground = Ui.IsMinimal || Ui.IsClay ? frameText : Ui.Brush("#FFFFFF");
         topbarArtistName.TextWrapping = TextWrapping.NoWrap;
         topbarArtistName.TextTrimming = TextTrimming.CharacterEllipsis;
         topbarArtistName.MaxWidth = 220;
@@ -283,23 +283,32 @@ public sealed partial class MainWindow
         if (Ui.IsClay)
         {
             updateClayFrame = tinted => {
-                if (createPlaylistButton != null && createPlaylistTinted != tinted)
+                var targetPlaylistTint = (tinted, ClayVisuals.ActiveTint);
+                if (createPlaylistButton != null && createPlaylistTint != targetPlaylistTint)
                 {
-                    createPlaylistTinted = tinted;
+                    createPlaylistTint = targetPlaylistTint;
                     ClayVisuals.StyleButton(createPlaylistButton, tinted);
                 }
                 sidebarShadow?.SetTinted(tinted);
                 topbarShadow?.SetTinted(tinted);
                 if (clayTopbar != null)
                 {
-                    clayTopbar.Background = ClayVisuals.MoldedFill(ClayVisuals.ChromeFill(tinted), tinted);
+                    clayTopbar.Background = ClayVisuals.MoldedFill(ClayVisuals.TopbarFill(tinted), tinted);
                     clayTopbar.BorderBrush = ClayVisuals.HighlightBorder(tinted);
                 }
+                if (topbarArtistPlay != null)
+                {
+                    ClayVisuals.StyleButton(topbarArtistPlay, tinted, accent: true);
+                    if (topbarArtistPlay.Content is FrameworkElement playIcon) Ui.Tint(playIcon, topbarArtistPlay.Foreground);
+                }
+                if (topbarArtistName != null)
+                    topbarArtistName.Foreground = ArtistSurfacePage ? Ui.Brush(ClayVisuals.EffectivePalette(tinted).Text) : frameText;
                 navShell.BorderBrush = ClayVisuals.HighlightBorder(tinted);
                 sideShadow?.SetTinted(tinted);
                 playerPillShadow?.SetTinted(tinted);
                 if (sideHighlight != null) sideHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted);
                 if (playerPillHighlight != null) playerPillHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted);
+                updateClayNavigationTint?.Invoke(tinted);
             };
         }
         Canvas.SetZIndex(flightOverlay, 50); root.Children.Add(flightOverlay);
@@ -446,6 +455,9 @@ public sealed partial class MainWindow
         cover.Source = null;
         updateEmptyPlayerBrushes = null;
         updateClayFrame = null;
+        updateClayNavigationTint = null;
+        clayTintRepaints.Clear();
+        ClayVisuals.SetActiveTint(null);
         playerPillShadow = null;
         playerPillHighlight = null;
         toggleLyricsPanel = null;
@@ -530,6 +542,18 @@ public sealed partial class MainWindow
     /// <summary>Sidebar buttons register their hover and pressed brushes when created; selection only recolours them.</summary>
     private static StateBrushes RegisterNavigationStates(Button button)
         => StateBrushes.Register(button, NavigationStateKeys).Set(NavigationHover, "ButtonBackgroundPointerOver").Set(NavigationPressed, "ButtonBackgroundPressed");
+
+    private void RefreshClayNavigation(bool tinted)
+    {
+        if (!Ui.IsClay) return;
+        foreach (var (key, button) in navButtons)
+        {
+            bool selected = key == model.Page || key == "library" && model.Page is "localalbum" or "localartist";
+            StyleNavigationSelection(button, selected);
+        }
+        foreach (var button in playlists.Children.OfType<Button>())
+            StyleNavigationSelection(button, model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
+    }
 
     private void StyleNavigationSelection(Button button, bool selected)
     {
@@ -635,7 +659,9 @@ public sealed partial class MainWindow
         if (Ui.IsClay) AutomationProperties.SetName(grid, "Navegación");
         grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var logo = brandLogoImage = Ui.Image(34); Branding.SetLogoImage(logo, ThemeStartup.Logo.PngPath);
-        var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[1]).Foreground = frameText; ((TextBlock)brand.Children[2]).Foreground = Ui.Brush(Ui.P.Accent); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
+        var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[1]).Foreground = frameText;
+        var brandDot = (TextBlock)brand.Children[2];
+        brandDot.Foreground = Ui.Brush(Ui.P.Accent); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
         var nav = new StackPanel { Spacing = 3, Padding = new(12, 0, 12, 22) };
         void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; navPrimaryButtons.Add(button); }
         Add("home", "home", I18n.T("nav.home"), () => NavigateLocal("home")); Add("library", "library", I18n.T("library.title"), () => NavigateLocal("library")); Add("downloads", "download", I18n.T("nav.downloads"), () => NavigateLocal("downloads")); Add("most-played", "headphones", I18n.T("nav.mostPlayed"), () => _ = model.RunAsync(model.ShowMostPlayedAsync));
@@ -647,8 +673,34 @@ public sealed partial class MainWindow
         // Ajustes is a navigation destination like the others: same box, same hover, same selected state.
         var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
         var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush(Ui.P.StatusOffline), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
-        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? I18n.T("connection.pcConnected") : model.Status; dot.Background = Ui.Brush(model.Host.Connected ? Ui.P.Accent : Ui.P.StatusOffline); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
+        void PaintConnectionDot(bool tinted)
+        {
+            var palette = Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : Ui.P;
+            dot.Background = Ui.Brush(model.Host.Connected ? palette.Accent : palette.StatusOffline);
+        }
+        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? I18n.T("connection.pcConnected") : model.Status; PaintConnectionDot(AlbumSurfacePage || ArtistSurfacePage); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
         var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
+        if (Ui.IsClay)
+        {
+            updateClayNavigationTint = tinted => {
+                var p = ClayVisuals.EffectivePalette(tinted);
+                brandDot.Foreground = Ui.Brush(p.Accent);
+                PaintConnectionDot(tinted);
+                var lineBrush = Ui.Brush(tinted ? p.Line : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
+                navBorder.BorderBrush = lineBrush;
+                footerBorder.BorderBrush = lineBrush;
+                if (NavigationCollectionContent(favorites) is { } favRow && favRow.Children[0] is Border favTile)
+                {
+                    favTile.Background = tinted ? Ui.Gradient(p.AccentHover, p.AccentSoft) : Ui.Gradient("#5142A4", "#A7BFB6");
+                    if (favTile.Child is Grid favGrid && favGrid.Children.FirstOrDefault() is Viewbox favBox && favBox.Child is Panel favShapes)
+                    {
+                        var heartBrush = Ui.Brush(tinted ? p.OnAccent : "#FFFFFF");
+                        foreach (var shape in favShapes.Children.OfType<Microsoft.UI.Xaml.Shapes.Shape>())
+                            shape.Fill = shape.Stroke = heartBrush;
+                    }
+                }
+            };
+        }
         if (Ui.IsMinimal)
         {
             ((TextBlock)brand.Children[2]).Foreground = frameText;
@@ -811,13 +863,16 @@ public sealed partial class MainWindow
             Ui.ReleaseTree(button); bool favorite = Grid.GetColumn(button) == 6; button.Foreground = Ui.Brush(Ui.P.TextMuted); Ui.SetIcon(button, favorite ? "heart" : "more", 17); button.Visibility = Visibility.Visible;
             void TintAction()
             {
-                if (favorite) Ui.SetActive(button, model.Library.IsFavorite(song.Entry));
+                bool fav = favorite && model.Library.IsFavorite(song.Entry);
+                if (favorite) Ui.SetActive(button, fav,
+                    Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage) : null);
                 if (button.Content is FrameworkElement icon) {
-                    if (ArtistSurfacePage) Ui.Tint(icon, artistTrackText);
-                    else if (AlbumSurfacePage && (!favorite || !model.Library.IsFavorite(song.Entry))) Ui.Tint(icon, albumMuted);
+                    if (ArtistSurfacePage && (!Ui.IsClay || !fav)) Ui.Tint(icon, artistTrackText);
+                    else if (AlbumSurfacePage && !fav) Ui.Tint(icon, albumMuted);
                 }
             }
             TintAction();
+            if (Ui.IsClay) RegisterClayTintRepaint(button, TintAction);
             AutomationProperties.SetName(button, favorite ? "Marcar favorito: " + song.Title : "Opciones de " + song.Title); ToolTipService.SetToolTip(button, favorite ? "Favorito" : "Opciones");
             RoutedEventHandler handler = (_, _) => { if (favorite) _ = model.RunAsync(async () => { await model.FavoriteAsync(song); TintAction(); }); else SongMenu(song).ShowAt(button); }; button.Click += handler; Ui.OnRelease(button, () => button.Click -= handler);
         }

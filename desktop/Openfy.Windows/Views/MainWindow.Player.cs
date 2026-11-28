@@ -319,6 +319,14 @@ public sealed partial class MainWindow
             copy.Visibility = hasPlayback && width >= 310 ? Visibility.Visible : Visibility.Collapsed;
             now.ColumnSpacing = copy.Visibility == Visibility.Visible ? 12 : 0;
         }
+        void PaintToggle(Button toggle, bool active)
+        {
+            var brush = active ? queueAccent : frameMuted;
+            toggle.Foreground = brush;
+            if (Ui.IsClay) ClayVisuals.StyleButton(toggle, AlbumSurfacePage || ArtistSurfacePage,
+                selected: active, flat: !active);
+            Ui.Tint((FrameworkElement)toggle.Content, Ui.IsClay ? toggle.Foreground : brush);
+        }
         void UpdatePlayback()
         {
             bool enabled = model.Current != null;
@@ -340,14 +348,6 @@ public sealed partial class MainWindow
             Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? 26 : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
             Ui.SetActive(shuffle, model.ShuffleEnabled); Ui.SetActive(repeat, model.RepeatMode != "off"); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 17);
-            void PaintToggle(Button toggle, bool active)
-            {
-                var brush = active ? queueAccent : frameMuted;
-                toggle.Foreground = brush;
-                if (Ui.IsClay) ClayVisuals.StyleButton(toggle, AlbumSurfacePage || ArtistSurfacePage,
-                    selected: active, flat: !active);
-                Ui.Tint((FrameworkElement)toggle.Content, Ui.IsClay ? toggle.Foreground : brush);
-            }
             PaintToggle(shuffle, model.ShuffleEnabled);
             PaintToggle(repeat, model.RepeatMode != "off");
             string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción");
@@ -359,7 +359,7 @@ public sealed partial class MainWindow
             else if (dockedTime != null && args.PropertyName is nameof(model.PositionText) or nameof(model.DurationText))
                 dockedTime.Text = model.PositionText + " / " + model.DurationText;
         };
-        bool? volumeStyledTint = null;
+        (bool Tinted, ClayTint? Tint)? volumeStyledTint = null;
         updateEmptyPlayerBrushes = tinted => {
             updateTimelineBrushes(tinted);
             if (minimal)
@@ -373,17 +373,21 @@ public sealed partial class MainWindow
             if (Ui.IsClay)
             {
                 ClayVisuals.StylePebble(play, tinted);
-                if (volumeStyledTint != tinted)
+                var currentTint = (tinted, ClayVisuals.ActiveTint);
+                if (volumeStyledTint != currentTint)
                 {
-                    volumeStyledTint = tinted;
+                    volumeStyledTint = currentTint;
                     PlayerControls.StyleClaySlider(volumePopup, tinted);
                     volumeFlyout.FlyoutPresenterStyle = ClayVisuals.FlyoutSurface(tinted);
                 }
+                PaintToggle(shuffle, model.ShuffleEnabled);
+                PaintToggle(repeat, model.RepeatMode != "off");
+                UpdatePanels();
             }
             if (!Ui.CustomPalette) return;
-            var darkClay = Ui.IsClay && tinted ? ClayVisuals.DarkPalette : null;
-            emptyPictureStart.Color = Ui.Brush(darkClay != null ? darkClay.Raised : tinted ? "#28483E" : Ui.P.Raised).Color;
-            emptyPictureEnd.Color = Ui.Brush(darkClay != null ? darkClay.Tile : tinted ? "#151B23" : Ui.P.Tile).Color;
+            var clayPalette = Ui.IsClay && tinted ? ClayVisuals.EffectivePalette(true) : null;
+            emptyPictureStart.Color = Ui.Brush(clayPalette != null ? clayPalette.Raised : tinted ? "#28483E" : Ui.P.Raised).Color;
+            emptyPictureEnd.Color = Ui.Brush(clayPalette != null ? clayPalette.Surface : tinted ? "#151B23" : Ui.P.Tile).Color;
             if (playStates != null)
             {
                 emptyPlayDisabledColor = ArtistThemes.Color(tinted ? "#FFFFFF20" : Ui.P.Raised);
@@ -756,7 +760,14 @@ public sealed partial class MainWindow
             {
                 if (trackRect != null) trackRect.Fill = ClayVisuals.WellFill(tinted);
                 ClayVisuals.StyleFocus(seek, tinted);
+                var p = ClayVisuals.EffectivePalette(tinted);
                 trackBrush.Color = ArtistThemes.Color(ClayVisuals.EffectiveTokens(tinted).Boundary);
+                focusBrush.Color = ArtistThemes.Color(tinted ? p.Focus : ThemeStartup.Light ? ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3) : p.Focus);
+                timeInk.Color = ArtistThemes.Color(tinted ? ThemePalette.WithAlpha(p.Overlay, 0xE6) : ThemeStartup.Light ? ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6) : ThemePalette.WithAlpha(p.Overlay, 0xE6));
+                fillRest = ArtistThemes.Color(p.Accent);
+                fillLit = ArtistThemes.Color(p.AccentHover);
+                fill.Set(scrubActive ? fillLit : fillRest, 0);
+                return;
             }
             if (!ThemeStartup.Light) return;
             focusBrush.Color = ArtistThemes.Color(tinted ? "#FFFFFFB3" : ThemePalette.WithAlpha(Ui.P.Overlay, 0xB3));

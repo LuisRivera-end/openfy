@@ -70,7 +70,7 @@ public sealed partial class PlayerWindow : Window
     public string Layout => layout;
     private ClayVisuals.ShadowBinding? pebbleShadow;
 
-    internal void VerifyDisabledClayPebble() => MainWindow.VerifyDisabledClayPebble(play, tinted: true);
+    internal void VerifyDisabledClayPebble() => MainWindow.VerifyDisabledClayPebble(play, tinted: true, fixedDark: true);
 
     internal void UpdateLogoIcon()
     {
@@ -85,10 +85,10 @@ public sealed partial class PlayerWindow : Window
     {
         if (Ui.IsClay)
         {
-            ClayVisuals.StylePebble(play, tinted: true);
+            ClayVisuals.StylePebble(play, tinted: true, fixedDark: true);
             if (pebbleShadow == null && (transport ?? play.Parent as Grid) is { } grid)
                 pebbleShadow = ClayVisuals.AttachSiblingShadow(grid, play, (float)(play.Width / 2), isChrome: true,
-                    tinted: true, blurRadius: 24f, offsetY: 10f, removeHostOnDispose: true, pebble: true);
+                    tinted: true, blurRadius: 24f, offsetY: 10f, removeHostOnDispose: true, pebble: true, fixedDark: true);
         }
         else if (pebbleShadow != null)
         {

@@ -30,7 +30,13 @@ public sealed partial class MainWindow
     private readonly Action<string> openPlayer;
     private readonly StackPanel playlists = new() { Spacing = 4 };
     private Button? createPlaylistButton;
-    private bool createPlaylistTinted;
+    private (bool Tinted, ClayTint? Tint)? createPlaylistTint;
+    private readonly List<Action> clayTintRepaints = [];
+    private void RegisterClayTintRepaint(FrameworkElement? owner, Action repaint)
+    {
+        clayTintRepaints.Add(repaint);
+        if (owner != null) Ui.OnRelease(owner, () => clayTintRepaints.Remove(repaint));
+    }
     private readonly StackPanel catalog = new() { Spacing = 12 };
     private readonly Grid side = new() { RowSpacing = 12, Padding = new Thickness(20) };
     private ListView tracks;
@@ -54,10 +60,10 @@ public sealed partial class MainWindow
     private int activeLyricsIndex = -1;
     private bool lyricsSweeping;
     private global::Windows.UI.Color LyricsLitColor => frameWhite.Color;
-    private bool LightSideLyrics => !Ui.P.Overlay.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase);
+    private bool LightSideLyrics => !(Ui.IsClay && (AlbumSurfacePage || ArtistSurfacePage)) && !Ui.P.Overlay.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase);
     private global::Windows.UI.Color LyricsGlowColor => LightSideLyrics
         ? ArtistThemes.Color(Ui.P.Accent)
-        : Ui.Themed ? ArtistThemes.Mix(global::Windows.UI.Color.FromArgb(255, 255, 255, 255), ArtistThemes.Color(Ui.P.AccentSoft), .35)
+        : Ui.Themed ? ArtistThemes.Mix(global::Windows.UI.Color.FromArgb(255, 255, 255, 255), ArtistThemes.Color(Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage).AccentSoft : Ui.P.AccentSoft), .35)
         : LyricsLitColor;
     private void UpdateLyricsWordColors() => activeLyricsWords?.SetColors(LyricsLitColor, panelMuted.Color, LyricsGlowColor, PageEffects);
     private void RefreshSideLyricsEffects()
@@ -103,9 +109,10 @@ public sealed partial class MainWindow
             create.FontSize = 11;
             if (Ui.IsClay)
             {
+                bool tinted = AlbumSurfacePage || ArtistSurfacePage;
                 createPlaylistButton = create;
-                createPlaylistTinted = AlbumSurfacePage || ArtistSurfacePage;
-                ClayVisuals.StyleButton(create, createPlaylistTinted);
+                createPlaylistTint = (tinted, ClayVisuals.ActiveTint);
+                ClayVisuals.StyleButton(create, tinted);
             }
             else if (Ui.CustomPalette)
             {

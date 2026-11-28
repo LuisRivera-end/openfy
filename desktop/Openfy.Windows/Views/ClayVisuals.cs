@@ -30,11 +30,16 @@ internal static class ClayVisuals
     private static readonly ConditionalWeakTable<FrameworkElement, ShadowBinding> Bindings = new();
     private static readonly ConditionalWeakTable<ButtonBase, PressedBinding> PressedBindings = new();
     private static readonly ConditionalWeakTable<FrameworkElement, PillGeometry> Pills = new();
-    private sealed record PebbleStyle(bool Tinted, double Diameter);
+    private sealed record PebbleStyle(bool Tinted, double Diameter, ClayTint? Tint, bool FixedDark);
     private static readonly ConditionalWeakTable<Button, PebbleStyle> Pebbles = new();
     [ThreadStatic] private static ClayShadowBudget? budget;
     private static ClayShadowBudget Budget => budget ??= new();
     public static int ActiveDropShadowCount => Budget.InUse;
+    private static ClayTint? activeTint;
+    private static ThemePalette? activeTintPalette;
+    private static ClayTokens? activeTintTokens;
+
+    public static ClayTint? ActiveTint => activeTint;
 
     public static ClayTokens Tokens =>
         Themes.Clay(ThemeStartup.Theme, ThemeStartup.Resolved) ?? DarkTokens;
@@ -42,20 +47,121 @@ internal static class ClayVisuals
     public static ThemePalette DarkPalette => Themes.Get("lilac-clay", "dark");
     public static ClayTokens DarkTokens => Themes.Clay("lilac-clay", "dark")!;
 
-    public static ThemePalette EffectivePalette(bool tinted) => tinted ? DarkPalette : Ui.P;
-    public static ClayTokens EffectiveTokens(bool tinted) => tinted ? DarkTokens : Tokens;
-    public static string ChromeFill(bool tinted) =>
-        tinted ? DarkPalette.Raised : ThemeStartup.Light ? Ui.P.Surface : Ui.P.Raised;
+    /// <summary>Updates the active Clay tint used across chrome and controls on album/artist pages.</summary>
+    public static bool SetActiveTint(ClayTint? tint)
+    {
+        if (Equals(activeTint, tint)) return false;
+        activeTint = tint;
+        if (tint is null)
+        {
+            activeTintPalette = null;
+            activeTintTokens = null;
+        }
+        else
+        {
+            activeTintPalette = BuildTintedPalette(tint);
+            activeTintTokens = BuildTintedTokens(tint);
+        }
+        return true;
+    }
+
+    private static string MixHex(string a, string b, double t)
+    {
+        var color = ArtistThemes.Mix(ArtistThemes.Color(a), ArtistThemes.Color(b), t);
+        return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+    }
+
+    private static ThemePalette BuildTintedPalette(ClayTint tint)
+    {
+        var d = DarkPalette;
+        string focus = MixHex(tint.Text, "#FFFFFF", .25);
+        return new(
+            Bg: tint.Slab,
+            Surface: tint.Surface,
+            SurfaceAlt: MixHex(tint.Slab, tint.Surface, .50),
+            Raised: tint.Raised,
+            RaisedAlt: MixHex(tint.Surface, tint.Raised, .60),
+            Text: tint.Text,
+            TextStrong: MixHex(tint.Text, "#FFFFFF", .60),
+            TextMuted: tint.TextMuted,
+            TextSubtle: tint.TextMuted,
+            Accent: tint.Accent,
+            AccentHover: MixHex(tint.Accent, "#FFFFFF", .18),
+            AccentPressed: MixHex(tint.Accent, tint.Slab, .16),
+            OnAccent: tint.OnAccent,
+            Focus: focus,
+            Line: "#FFFFFF26",
+            Overlay: tint.Text,
+            Scrim: "#000000",
+            Glass: d.Glass,
+            GlassSolid: d.GlassSolid,
+            FrameBackground: tint.Slab,
+            FrameSurface: tint.Surface,
+            FrameMuted: tint.TextMuted,
+            FrameEdge: tint.Boundary,
+            SidebarGlass: d.SidebarGlass,
+            PlayerGlass: d.PlayerGlass,
+            PanelMuted: tint.TextMuted,
+            TextSoft: tint.Text,
+            TextBody: tint.Text,
+            TextSecondary: tint.TextMuted,
+            TextMeta: tint.TextMuted,
+            TextFaint: MixHex(tint.TextMuted, tint.Slab, .15),
+            ChipSelected: tint.Text,
+            OnChipSelected: tint.OnAccent,
+            Tile: tint.Raised,
+            ArtworkFallback: tint.Surface,
+            Skeleton: tint.Surface,
+            DragSurface: MixHex(tint.Raised, "#FFFFFF", .08),
+            FocusSoft: MixHex(tint.Accent, "#FFFFFF", .35),
+            AccentSoft: MixHex(tint.Accent, tint.Slab, .28),
+            StatusOffline: tint.TextMuted,
+            AvatarFill: tint.Raised,
+            AvatarInk: tint.Text,
+            OnText: tint.OnAccent,
+            GlassBorder: ThemePalette.WithAlpha(tint.Text, 0x73),
+            Danger: "#FF8A9A");
+    }
+
+    private static ClayTokens BuildTintedTokens(ClayTint tint) => new(
+        DarkTokens.Radii,
+        tint.Well,
+        tint.Boundary,
+        tint.DropContact,
+        tint.DropAmbient,
+        tint.Highlight,
+        tint.Shade,
+        "#0000008C",
+        new(tint.Accent, "#FFFFFF40", ThemePalette.WithAlpha(tint.Accent, 0x40)))
+    {
+        Raised = tint.Raised
+    };
+
+    public static ThemePalette EffectivePalette(bool tinted, bool fixedDark = false) =>
+        tinted ? (!fixedDark && activeTintPalette != null ? activeTintPalette : DarkPalette) : Ui.P;
+
+    public static ClayTokens EffectiveTokens(bool tinted, bool fixedDark = false) =>
+        tinted ? (!fixedDark && activeTintTokens != null ? activeTintTokens : DarkTokens) : Tokens;
+
+    public static string ChromeFill(bool tinted, bool fixedDark = false) =>
+        tinted ? EffectivePalette(true, fixedDark).Raised : ThemeStartup.Light ? Ui.P.Surface : Ui.P.Raised;
+
+    public static string TopbarFill(bool tinted) =>
+        tinted && activeTint != null ? activeTint.Surface : ChromeFill(tinted);
 
     private static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
 
-    private static Color Drop(string token, bool tinted)
+    private static Color Drop(string token, bool tinted, bool fixedDark = false)
     {
         var color = ArtistThemes.Color(token);
-        return tinted ? WithAlpha(ArtistThemes.Color(DarkTokens.Shade), color.A) : color;
+        if (!tinted) return color;
+        return fixedDark || activeTint is null
+            ? WithAlpha(ArtistThemes.Color(DarkTokens.Shade), color.A)
+            : color;
     }
 
-    public static Color ShadowColor(bool tinted = false) => Drop(EffectiveTokens(tinted).DropContact, tinted);
+    public static Color ShadowColor(bool tinted = false, bool fixedDark = false) =>
+        Drop(EffectiveTokens(tinted, fixedDark).DropContact, tinted, fixedDark);
 
     private static LinearGradientBrush Gradient(bool vertical, params (double Offset, Color Color)[] stops)
     {
@@ -64,17 +170,17 @@ internal static class ClayVisuals
         return brush;
     }
 
-    public static LinearGradientBrush HighlightBorder(bool tinted = false)
+    public static LinearGradientBrush HighlightBorder(bool tinted = false, bool fixedDark = false)
     {
-        var t = EffectiveTokens(tinted);
+        var t = EffectiveTokens(tinted, fixedDark);
         var light = ArtistThemes.Color(t.Highlight);
         var shade = ArtistThemes.Color(t.Shade);
         return Gradient(false, (0, light), (.50, WithAlpha(light, 0)), (1, shade));
     }
 
-    public static LinearGradientBrush InsetBorder(bool tinted = false)
+    public static LinearGradientBrush InsetBorder(bool tinted = false, bool fixedDark = false)
     {
-        var t = EffectiveTokens(tinted);
+        var t = EffectiveTokens(tinted, fixedDark);
         var dark = ArtistThemes.Color(t.Pressed);
         var light = ArtistThemes.Color(t.Highlight);
         return Gradient(false, (0, dark), (.52, WithAlpha(dark, 0)), (1, light));
@@ -89,9 +195,9 @@ internal static class ClayVisuals
 
     // The opaque fill carries the two inset gradients. WinUI clips a control background to its
     // CornerRadius; putting the shading in the background also keeps it beneath text and icons.
-    public static Brush MoldedFill(string fill, bool tinted = false, bool pebble = false, bool accent = false)
+    public static Brush MoldedFill(string fill, bool tinted = false, bool pebble = false, bool accent = false, bool fixedDark = false)
     {
-        var t = EffectiveTokens(tinted);
+        var t = EffectiveTokens(tinted, fixedDark);
         var color = ArtistThemes.Color(fill);
         var light = ArtistThemes.Color(pebble ? t.Pebble.Gloss : t.Highlight);
         var shade = ArtistThemes.Color(t.Shade);
@@ -99,9 +205,9 @@ internal static class ClayVisuals
             (.72, color), (1, Blend(color, shade, .82)));
     }
 
-    public static Brush WellFill(bool tinted = false, bool pressed = false, string? fill = null)
+    public static Brush WellFill(bool tinted = false, bool pressed = false, string? fill = null, bool fixedDark = false)
     {
-        var t = EffectiveTokens(tinted);
+        var t = EffectiveTokens(tinted, fixedDark);
         var color = ArtistThemes.Color(fill ?? t.Well);
         var shade = ArtistThemes.Color(pressed ? t.Pressed : t.DropContact);
         var light = ArtistThemes.Color(t.Highlight);
@@ -109,9 +215,9 @@ internal static class ClayVisuals
             (1, Blend(color, light, .26)));
     }
 
-    private static Brush ContactEdge(bool tinted) =>
-        Gradient(false, (0, ArtistThemes.Color(EffectiveTokens(tinted).Highlight)),
-            (.48, Colors.Transparent), (1, ShadowColor(tinted)));
+    private static Brush ContactEdge(bool tinted, bool fixedDark = false) =>
+        Gradient(false, (0, ArtistThemes.Color(EffectiveTokens(tinted, fixedDark).Highlight)),
+            (.48, Colors.Transparent), (1, ShadowColor(tinted, fixedDark)));
 
     public static void StyleInput(Control input, bool tinted = false)
     {
@@ -228,26 +334,26 @@ internal static class ClayVisuals
     }
 
     public static void StyleButton(ButtonBase button, bool tinted = false, bool accent = false,
-        bool selected = false, bool flat = false, bool pebble = false, double? radius = null)
+        bool selected = false, bool flat = false, bool pebble = false, double? radius = null, bool fixedDark = false)
     {
         if (!Ui.IsClay) return;
-        var p = EffectivePalette(tinted);
-        var t = EffectiveTokens(tinted);
+        var p = EffectivePalette(tinted, fixedDark);
+        var t = EffectiveTokens(tinted, fixedDark);
         string fill = pebble ? t.Pebble.Fill : accent ? p.Accent : p.Raised;
         string ink = accent || pebble ? p.OnAccent : selected ? p.Accent : p.Text;
         string prefix = button is ToggleButton ? "ToggleButton" : "Button";
         SetPill(button, radius ?? PillRadius);
-        button.Background = selected ? WellFill(tinted) : flat ? Ui.Brush(ThemePalette.WithAlpha(p.Overlay, 0)) : MoldedFill(fill, tinted, pebble, accent);
+        button.Background = selected ? WellFill(tinted, fixedDark: fixedDark) : flat ? Ui.Brush(ThemePalette.WithAlpha(p.Overlay, 0)) : MoldedFill(fill, tinted, pebble, accent, fixedDark);
         button.Foreground = Ui.Brush(ink);
         button.BorderThickness = new(selected ? Rim : flat || pebble ? 0 : 1);
-        button.BorderBrush = selected ? Ui.Brush(t.Boundary) : ContactEdge(tinted);
+        button.BorderBrush = selected ? Ui.Brush(t.Boundary) : ContactEdge(tinted, fixedDark);
         foreach (string state in button is ToggleButton ? new[] { "", "Checked" } : new[] { "" })
         {
             if (state != "") button.Resources[prefix + "Background" + state] = button.Background;
             button.Resources[prefix + "Background" + state + "PointerOver"] =
-                flat && !selected ? MoldedFill(p.Surface, tinted) : button.Background;
+                flat && !selected ? MoldedFill(p.Surface, tinted, fixedDark: fixedDark) : button.Background;
             button.Resources[prefix + "Background" + state + "Pressed"] = WellFill(tinted, pressed: true,
-                fill: accent || pebble ? fill : null);
+                fill: accent || pebble ? fill : null, fixedDark: fixedDark);
             if (state != "")
             {
                 button.Resources[prefix + "BorderBrush" + state] = button.BorderBrush;
@@ -259,8 +365,8 @@ internal static class ClayVisuals
                 button.Resources[prefix + "Foreground" + state + interaction] = button.Foreground;
             }
         }
-        StyleFocus(button, tinted);
-        AttachPressed(button, tinted: tinted);
+        StyleFocus(button, tinted, fixedDark);
+        AttachPressed(button, tinted: tinted, fixedDark: fixedDark);
         if (Bindings.TryGetValue(button, out var shadow))
         {
             shadow.SetTinted(tinted);
@@ -381,25 +487,25 @@ internal static class ClayVisuals
         }
     }
 
-    public static string PressedHex(string baseHex, bool tinted = false)
+    public static string PressedHex(string baseHex, bool tinted = false, bool fixedDark = false)
     {
-        var c = PressedColor(baseHex, tinted);
+        var c = PressedColor(baseHex, tinted, fixedDark);
         return $"#{c.R:X2}{c.G:X2}{c.B:X2}{c.A:X2}";
     }
 
-    public static Color PressedColor(string baseHex, bool tinted = false)
+    public static Color PressedColor(string baseHex, bool tinted = false, bool fixedDark = false)
     {
         var b = ArtistThemes.Color(baseHex);
-        var over = ArtistThemes.Color(EffectiveTokens(tinted).Pressed);
+        var over = ArtistThemes.Color(EffectiveTokens(tinted, fixedDark).Pressed);
         double alpha = over.A / 255.0;
         byte Blend(byte under, byte top) => (byte)Math.Clamp(Math.Round(under * (1 - alpha) + top * alpha), 0, 255);
         return Color.FromArgb(0xFF, Blend(b.R, over.R), Blend(b.G, over.G), Blend(b.B, over.B));
     }
 
-    public static void StyleFocus(FrameworkElement control, bool tinted = false)
+    public static void StyleFocus(FrameworkElement control, bool tinted = false, bool fixedDark = false)
     {
         if (!Ui.IsClay) return;
-        control.FocusVisualPrimaryBrush = Ui.Brush(EffectivePalette(tinted).Focus);
+        control.FocusVisualPrimaryBrush = Ui.Brush(EffectivePalette(tinted, fixedDark).Focus);
         control.FocusVisualPrimaryThickness = new(2);
         control.FocusVisualSecondaryThickness = new(0);
         control.FocusVisualMargin = new(-5);
@@ -411,15 +517,17 @@ internal static class ClayVisuals
         Ui.SetIcon(play, "play", iconSize);
     }
 
-    public static void StylePebble(Button play, bool tinted)
+    public static void StylePebble(Button play, bool tinted, bool fixedDark = false)
     {
         double diameter = double.IsFinite(play.Width) ? play.Width : play.MinWidth;
-        if (Pebbles.TryGetValue(play, out var previous) && previous.Tinted == tinted && previous.Diameter == diameter) return;
+        var currentTint = tinted && !fixedDark ? activeTint : null;
+        if (Pebbles.TryGetValue(play, out var previous) && previous.Tinted == tinted
+            && previous.Diameter == diameter && Equals(previous.Tint, currentTint) && previous.FixedDark == fixedDark) return;
         Pebbles.Remove(play);
-        Pebbles.Add(play, new(tinted, diameter));
-        StyleButton(play, tinted, pebble: true, radius: diameter / 2);
-        var palette = EffectivePalette(tinted);
-        var disabled = Blend(ArtistThemes.Color(ChromeFill(tinted)), ArtistThemes.Color(EffectiveTokens(tinted).Pebble.Fill), .45);
+        Pebbles.Add(play, new(tinted, diameter, currentTint, fixedDark));
+        StyleButton(play, tinted, pebble: true, radius: diameter / 2, fixedDark: fixedDark);
+        var palette = EffectivePalette(tinted, fixedDark);
+        var disabled = Blend(ArtistThemes.Color(ChromeFill(tinted, fixedDark)), ArtistThemes.Color(EffectiveTokens(tinted, fixedDark).Pebble.Fill), .45);
         StateBrushes.Register(play, "ButtonBackgroundDisabled", "ButtonForegroundDisabled", "ButtonBorderBrushDisabled")
             .Set(disabled, "ButtonBackgroundDisabled")
             .Set(ArtistThemes.Color(palette.OnAccent), "ButtonForegroundDisabled")
@@ -459,19 +567,21 @@ internal static class ClayVisuals
     }
 
     public static void AttachPressed(ButtonBase button, Border? highlightOverlay = null, string? restHex = null,
-        string? hoverHex = null, bool tinted = false)
+        string? hoverHex = null, bool tinted = false, bool fixedDark = false)
     {
         if (!Ui.IsClay) return;
         if (restHex != null)
         {
-            button.Background = MoldedFill(restHex, tinted);
-            button.Resources["ButtonBackgroundPointerOver"] = MoldedFill(hoverHex ?? restHex, tinted);
-            button.Resources["ButtonBackgroundPressed"] = WellFill(tinted, pressed: true);
+            button.Background = MoldedFill(restHex, tinted, fixedDark: fixedDark);
+            button.Resources["ButtonBackgroundPointerOver"] = MoldedFill(hoverHex ?? restHex, tinted, fixedDark: fixedDark);
+            button.Resources["ButtonBackgroundPressed"] = WellFill(tinted, pressed: true, fixedDark: fixedDark);
         }
 
         var binding = PressedBindings.GetValue(button, key => new PressedBinding(key));
         binding.Tinted = tinted;
+        binding.FixedDark = fixedDark;
         if (highlightOverlay != null) binding.Highlight = highlightOverlay;
+        if (Bindings.TryGetValue(button, out var shadow)) shadow.SetTinted(tinted);
         binding.Sync();
     }
 
@@ -490,6 +600,7 @@ internal static class ClayVisuals
         private bool disposed;
         public Border? Highlight { get; set; }
         public bool Tinted { get; set; }
+        public bool FixedDark { get; set; }
 
         public PressedBinding(ButtonBase button)
         {
@@ -514,7 +625,7 @@ internal static class ClayVisuals
             bool pressed = button.IsPressed;
             scale.ScaleX = scale.ScaleY = pressed && WindowsIntegration.AnimationsEnabled ? .97 : 1;
             if (Highlight != null)
-                Highlight.BorderBrush = pressed ? InsetBorder(Tinted) : HighlightBorder(Tinted);
+                Highlight.BorderBrush = pressed ? InsetBorder(Tinted, FixedDark) : HighlightBorder(Tinted, FixedDark);
             if (Bindings.TryGetValue(button, out var shadow)) shadow.SetPressed(pressed);
         }
     }
@@ -525,7 +636,8 @@ internal static class ClayVisuals
     /// </summary>
     public static ShadowBinding? AttachSiblingShadow(Panel hostPanel, FrameworkElement target, float cornerRadius,
         bool isChrome, bool tinted = false, float blurRadius = 22f, float offsetX = 0f, float offsetY = 8f,
-        int? shadowZIndex = null, bool syncGridPosition = true, bool removeHostOnDispose = false, bool pebble = false)
+        int? shadowZIndex = null, bool syncGridPosition = true, bool removeHostOnDispose = false, bool pebble = false,
+        bool fixedDark = false)
     {
         if (!Ui.IsClay) return null;
         if (Bindings.TryGetValue(target, out var existing)) return existing;
@@ -553,14 +665,15 @@ internal static class ClayVisuals
         if (idx >= 0) hostPanel.Children.Insert(idx, shadowHost);
         else hostPanel.Children.Add(shadowHost);
 
-        var binding = new ShadowBinding(shadowHost, target, cornerRadius, tinted, blurRadius, offsetX, offsetY, removeHostOnDispose, isChrome, pebble);
+        var binding = new ShadowBinding(shadowHost, target, cornerRadius, tinted, blurRadius, offsetX, offsetY, removeHostOnDispose, isChrome, pebble, fixedDark);
         Bindings.AddOrUpdate(target, binding);
         return binding;
     }
 
     /// <summary>Wraps a card/control in a non-clipping Grid containing a behind-the-element DropShadow host.</summary>
     public static Grid WrapCardWithShadow(FrameworkElement card, float cornerRadius = -1,
-        bool isChrome = false, bool tinted = false, float blurRadius = 18f, float offsetY = 7f, bool pebble = false)
+        bool isChrome = false, bool tinted = false, float blurRadius = 18f, float offsetY = 7f, bool pebble = false,
+        bool fixedDark = false)
     {
         if (cornerRadius < 0) cornerRadius = (float)ContainerRadius;
         var wrapper = new Grid
@@ -573,7 +686,7 @@ internal static class ClayVisuals
         if (!double.IsNaN(card.Height)) { wrapper.Height = card.Height; card.Height = double.NaN; card.VerticalAlignment = VerticalAlignment.Stretch; }
         card.Margin = new(0);
         wrapper.Children.Add(card);
-        AttachSiblingShadow(wrapper, card, cornerRadius, isChrome, tinted, blurRadius, 0f, offsetY, syncGridPosition: false, pebble: pebble);
+        AttachSiblingShadow(wrapper, card, cornerRadius, isChrome, tinted, blurRadius, 0f, offsetY, syncGridPosition: false, pebble: pebble, fixedDark: fixedDark);
         if (card is ButtonBase button && PressedBindings.TryGetValue(button, out var pressed)) pressed.Sync();
         return wrapper;
     }
@@ -689,8 +802,9 @@ internal static class ClayVisuals
         private readonly FrameworkElement target;
         private readonly float blurRadius, offsetX, offsetY;
         private readonly bool removeHostOnDispose;
-        private readonly bool isChrome, pebble;
+        private readonly bool isChrome, pebble, fixedDark;
         private float cornerRadius;
+        private ClayTint? tintSnapshot;
         private bool tinted, isPressed, debossed;
         private bool waitingForSlot, retryQueued, compositionFailed;
         private IDisposable? lease;
@@ -712,12 +826,14 @@ internal static class ClayVisuals
         public Color CurrentColor { get; private set; }
 
         public ShadowBinding(Border shadowHost, FrameworkElement target, float cornerRadius, bool tinted,
-            float blurRadius, float offsetX, float offsetY, bool removeHostOnDispose, bool isChrome, bool pebble)
+            float blurRadius, float offsetX, float offsetY, bool removeHostOnDispose, bool isChrome, bool pebble, bool fixedDark = false)
         {
             this.shadowHost = shadowHost;
             this.target = target;
             this.cornerRadius = cornerRadius;
             this.tinted = tinted;
+            this.fixedDark = fixedDark;
+            tintSnapshot = tinted && !fixedDark ? activeTint : null;
             this.blurRadius = blurRadius;
             this.offsetX = offsetX;
             this.offsetY = offsetY;
@@ -750,8 +866,10 @@ internal static class ClayVisuals
 
         public void SetTinted(bool nextTinted)
         {
-            if (Disposed || tinted == nextTinted) return;
+            var nextTint = nextTinted && !fixedDark ? activeTint : null;
+            if (Disposed || (tinted == nextTinted && Equals(tintSnapshot, nextTint))) return;
             tinted = nextTinted;
+            tintSnapshot = nextTint;
             Sync();
         }
 
@@ -841,8 +959,8 @@ internal static class ClayVisuals
 
         private void ApplyShadowAppearance()
         {
-            var t = EffectiveTokens(tinted);
-            CurrentColor = ShadowColor(tinted);
+            var t = EffectiveTokens(tinted, fixedDark);
+            CurrentColor = ShadowColor(tinted, fixedDark);
             double depth = pebble ? 1.6 : 1;
             var edge = (TranslateTransform)shadowHost.RenderTransform;
             if (lease == null)
@@ -867,7 +985,7 @@ internal static class ClayVisuals
                 shadow.Offset = new((float)x, (float)(y * depth), 0);
             }
             if (drops.Count == 0) return;
-            Paint(drops[0].Shadow!, Drop(t.DropAmbient, tinted), blurRadius, offsetX, offsetY);
+            Paint(drops[0].Shadow!, Drop(t.DropAmbient, tinted, fixedDark), blurRadius, offsetX, offsetY);
             Paint(drops[1].Shadow!, CurrentColor, 3, 0, 2);
             if (pebble) Paint(drops[2].Shadow!, ArtistThemes.Color(t.Pebble.Bounce), 15, 0, 6);
         }

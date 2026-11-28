@@ -170,7 +170,7 @@ public sealed partial class MainWindow
     {
         bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
         bool tinted = album || artist;
-        string accentHex = tinted && ThemeStartup.Light ? ClayVisuals.DarkPalette.Accent : Ui.P.Accent;
+        string accentHex = ClayVisuals.EffectivePalette(tinted).Accent;
         if (!album)
         {
             grid.Background = current
@@ -229,7 +229,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
         if (Ui.IsClay) StyleClayTrackState(item, grid, album: true, artist: false);
         bool eqActive = !Ui.IsMinimal && current && MotionUi.RichMotion;
-        var albumAccentHex = Ui.IsClay && ThemeStartup.Light ? ClayVisuals.DarkPalette.Accent : Ui.P.Accent;
+        var albumAccentHex = Ui.IsClay ? ClayVisuals.EffectivePalette(true).Accent : Ui.P.Accent;
         if (grid.FindName("TrackActiveIcon") is FontIcon icon)
         {
             icon.Visibility = !Ui.IsMinimal && current && !eqActive ? Visibility.Visible : Visibility.Collapsed;

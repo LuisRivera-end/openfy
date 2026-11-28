@@ -27,6 +27,16 @@ public sealed partial class MainWindow
         button.Padding = new(16, 0, 16, 0); button.MinHeight = 44;
     }
 
+    private static void RefreshCollectionButtonContent(Button button)
+    {
+        if (button.Content is StackPanel row)
+        {
+            var foreground = button.Foreground ?? Ui.Brush(Ui.P.Text);
+            Ui.Tint(row, foreground);
+            foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = foreground;
+        }
+    }
+
     private Panel CollectionPlaybackControls(out Action refresh)
     {
         if (model.Page == "localartist") {
@@ -35,6 +45,7 @@ public sealed partial class MainWindow
             var shuffle = Ui.Button("Aleatorio", () => _ = model.RunAsync(() => model.PlayCollectionAsync(model.Songs.ToArray(), true, model.PageContext)), "Reproducir esta colección en aleatorio");
             ArtistGlass(shuffle);
             SetCollectionButtonContent(shuffle, "shuffle", "Aleatorio");
+            if (Ui.IsClay) RegisterClayTintRepaint(shuffle, () => { ClayVisuals.StyleButton(shuffle, tinted: true); shuffle.MinHeight = 44; RefreshCollectionButtonContent(shuffle); });
             refresh = () => { record.IsEnabled = model.Songs.Count > 0; shuffle.IsEnabled = model.Songs.Count > 1; };
             refresh();
             if (!Ui.IsClay) return Ui.Wrap(record, shuffle);
@@ -66,7 +77,12 @@ public sealed partial class MainWindow
         }
         SetCollectionButtonContent(play, "play", "Reproducir");
         SetCollectionButtonContent(mix, "shuffle", "Aleatorio");
-        if (AlbumSurfacePage) play.MinHeight = mix.MinHeight = 48;
+        if (AlbumSurfacePage)
+        {
+            play.MinHeight = mix.MinHeight = 48;
+            if (Ui.IsClay)
+                RegisterClayTintRepaint(play, () => { ClayVisuals.StyleButton(play, tinted: true, accent: true); play.MinHeight = 48; RefreshCollectionButtonContent(play); });
+        }
         refresh = () => { play.IsEnabled = mix.IsEnabled = model.Songs.Count > 0; };
         refresh();
         if (!Ui.IsClay) return Ui.Wrap(play, mix);
@@ -245,6 +261,7 @@ public sealed partial class MainWindow
             input.Width = Math.Max(0, narrow ? args.NewSize.Width : Math.Min(400, args.NewSize.Width - tools.DesiredSize.Width - 12));
         };
         toolbar.SizeChanged += resize; Ui.OnRelease(toolbar, () => toolbar.SizeChanged -= resize);
+        if (Ui.IsClay && (artist || album)) RegisterClayTintRepaint(downloaded, refresh);
         refresh(); return toolbar;
     }
 
