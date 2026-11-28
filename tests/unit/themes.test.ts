@@ -126,11 +126,11 @@ describe('theme contract', () => {
       const match = css.match(new RegExp(`:root\\[data-theme="lilac-clay"\\]\\[data-mode="${mode}"\\] \\{([\\s\\S]*?)\\}`))
       expect(match, `CSS block for lilac-clay ${mode}`).not.toBeNull()
       const block = match![1]!
-      expect(block).toContain('--clay-drop:')
+      expect(block).toContain('--clay-drop-contact:')
       expect(block).toContain('--clay-highlight:')
-      expect(block).toContain('--clay-radius: 22px;')
+      expect(block).toContain('--clay-radius-card: 22px;')
       expect(block).toContain('--clay-pressed:')
-      expect(block).toContain('--clay-fill:')
+      expect(block).toContain('--clay-dark-raised:')
     }
     const nonClayBlocks = [...css.matchAll(/:root\[data-theme="(classic|lilac-glass)"\][^{]*\{([\s\S]*?)\}/g)]
     expect(nonClayBlocks.length).toBe(3)

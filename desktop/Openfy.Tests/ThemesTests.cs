@@ -48,13 +48,12 @@ public sealed class ThemesTests
         Assert.NotNull(lightClay);
         Assert.Equal(new ClayRadius(28, 22, 14, 999), darkClay!.Radii);
         Assert.Equal(new ClayRadius(28, 22, 14, 999), lightClay!.Radii);
-        Assert.Equal(22, darkClay.Radius);
+        Assert.Equal(22, darkClay.Radii.Card);
         Assert.Equal("#15101F", darkClay.Well);
-        Assert.Equal(Themes.Get("lilac-clay", "dark").Raised, darkClay.Fill);
-        Assert.Equal(Themes.Get("lilac-clay", "light").Raised, lightClay.Fill);
+        Assert.Equal(Themes.Get("lilac-clay", "dark").Raised, darkClay.Raised);
+        Assert.Equal(Themes.Get("lilac-clay", "light").Raised, lightClay.Raised);
         Assert.Equal("#8E82AA", darkClay.Boundary);
         Assert.Equal("#0B0714B3", darkClay.DropContact);
-        Assert.Equal("#0B0714B3", darkClay.Drop);
         Assert.Equal("#0B071473", darkClay.DropAmbient);
         Assert.Equal("#FFFFFF1A", darkClay.Highlight);
         Assert.Equal("#00000059", darkClay.Shade);

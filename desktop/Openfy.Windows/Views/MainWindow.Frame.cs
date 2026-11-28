@@ -196,7 +196,7 @@ public sealed partial class MainWindow
         panelHairline.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : sideDark != null ? "#FFFFFF1F" : Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F));
         playerHairline.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : sideDark != null ? "#FFFFFF2E" : Ui.CustomPalette && Ui.IsLiquid ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x2E));
         sidePanelButtonBg.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.Raised : sideDark != null ? "#FFFFFF12" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B));
-        sidePanelButtonHover.Color = ArtistThemes.Color(Ui.IsClay ? (tinted ? ClayVisuals.DarkTokens : ClayVisuals.Tokens).Fill : sideDark != null ? "#FFFFFF20" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x16));
+        sidePanelButtonHover.Color = ArtistThemes.Color(Ui.IsClay ? (tinted ? ClayVisuals.DarkTokens : ClayVisuals.Tokens).Raised : sideDark != null ? "#FFFFFF20" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x16));
         sidePanelButtonPressed.Color = ArtistThemes.Color(Ui.IsClay ? ClayVisuals.PressedHex(sidePalette.Raised, tinted) : sideDark != null ? "#FFFFFF2B" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x20));
         sidePanelButtonBorder.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : sideDark != null ? "#FFFFFF24" : ThemePalette.WithAlpha(Ui.P.Overlay, Ui.P.Overlay != "#FFFFFF" ? (byte)0x1A : (byte)0x10));
         topbarControlBorder.Color = ArtistThemes.Color(Ui.IsClay ? sidePalette.GlassBorder : tint.Edge);

@@ -103,9 +103,9 @@ class ThemesTest {
         assertEquals(22, LilacClayClayDark.radiusCard)
         assertEquals(14, LilacClayClayDark.radiusArt)
         assertEquals(999, LilacClayClayDark.radiusControl)
-        assertEquals(22.dp, LilacClayClayDark.radius)
+        assertEquals(22.dp, LilacClayClayDark.radiusCard.dp)
         assertEquals(Color(0xff15101f), LilacClayClayDark.well)
-        assertEquals(Color(0xff3a2f55), LilacClayClayDark.fill)
+        assertEquals(Color(0xff3a2f55), LilacClayClayDark.raised)
         assertEquals(Color(0xff8e82aa), LilacClayClayDark.boundary)
         assertEquals(Color(0xb30b0714), LilacClayClayDark.dropContact)
         assertEquals(Color(0x730b0714), LilacClayClayDark.dropAmbient)
@@ -116,7 +116,7 @@ class ThemesTest {
         assertEquals(Color(0x40ffffff), LilacClayClayDark.pebbleGloss)
         assertEquals(Color(0x40b9a6f0), LilacClayClayDark.pebbleBounce)
         assertEquals(28, LilacClayClayLight.radiusShell)
-        assertEquals(22.dp, LilacClayClayLight.radius)
+        assertEquals(22.dp, LilacClayClayLight.radiusCard.dp)
         assertEquals(Color(0xffddd3ee), LilacClayClayLight.well)
         assertEquals(Color(0xff8072a1), LilacClayClayLight.boundary)
         assertEquals(Color(0x474b3a7a), LilacClayClayLight.dropContact)
@@ -139,12 +139,12 @@ class ThemesTest {
                 "surface" to palette.surface,
                 "raised" to palette.raised,
                 "glassSolid" to palette.glassSolid,
-                "clayFill" to clay.fill
+                "clayFill" to clay.raised
             )) {
                 assertTrue("$mode text on $surfaceName", contrastRatio(palette.text, surface) >= 4.5)
                 assertTrue("$mode textMuted on $surfaceName", contrastRatio(palette.textMuted, surface) >= 4.5)
             }
-            for ((surfaceName, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "clayFill" to clay.fill)) {
+            for ((surfaceName, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "clayFill" to clay.raised)) {
                 assertTrue("$mode accent on $surfaceName", contrastRatio(palette.accent, surface) >= 3.0)
                 assertTrue("$mode focus on $surfaceName", contrastRatio(palette.focus, surface) >= 3.0)
             }
@@ -466,7 +466,7 @@ class ThemesTest {
 
             for ((surfaceName, surface) in listOf(
                 "surface" to palette.surface,
-                "clayFill" to clay.fill,
+                "clayFill" to clay.raised,
                 "playerSurface" to playerSurface,
                 "switchOffTrack" to offTrack
             )) {

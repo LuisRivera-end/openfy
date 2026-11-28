@@ -565,7 +565,7 @@ public sealed partial class MainWindow
         var tiles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
         bool isClay = Themes.IsClay(id);
         var clay = isClay ? Themes.Clay(id, resolved) : null;
-        string clayStroke = resolved == "light" ? clay?.Drop ?? palette.FrameEdge : clay?.Highlight ?? palette.FrameEdge;
+        string clayStroke = resolved == "light" ? clay?.DropContact ?? palette.FrameEdge : clay?.Highlight ?? palette.FrameEdge;
         for (int i = 0; i < 3; i++) tiles.Children.Add(new Border
         {
             Width = 26, Height = 30, CornerRadius = new(isClay ? 7 : 5),
