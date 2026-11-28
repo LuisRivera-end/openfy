@@ -69,18 +69,20 @@ public sealed partial class MainWindow
 
         void Choose(string id) { if (switching) return; model.Settings.Theme = id; _ = model.RunAsync(ApplyChoiceAsync); }
 
-        var items = Themes.Ids.Select(ThemeCardItem).Append(ComingSoonCard()).ToArray();
+        // The row holds four cards: the «Próximamente» placeholder only fills a free slot.
+        var items = Themes.Ids.Select(ThemeCardItem).Concat(Themes.Ids.Count < 4 ? [ComingSoonCard()] : Array.Empty<FrameworkElement>()).ToArray();
         FrameworkElement ThemeCardItem(string id) => ThemeCard(id, () => Choose(id));
         for (int i = 0; i < items.Length; i++) cards.Children.Add(items[i]);
         if (Ui.IsClay) ClayVisuals.StyleFocus(mode);
         void Layout(double width)
         {
-            int columns = width < 560 ? 2 : 4;
+            int columns = Ui.IsMinimal ? MinimalPickerColumns(width, cards.ColumnSpacing) : width < 560 ? 2 : 4;
             cards.ColumnDefinitions.Clear(); cards.RowDefinitions.Clear();
             for (int c = 0; c < columns; c++) cards.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             for (int r = 0; r < (items.Length + columns - 1) / columns; r++) cards.RowDefinitions.Add(new() { Height = GridLength.Auto });
             for (int i = 0; i < items.Length; i++) { Grid.SetColumn(items[i], i % columns); Grid.SetRow(items[i], i / columns); }
-            if (Ui.IsClay) mode.MaxColumns = width < 460 ? 1 : 3;
+            if (Ui.IsMinimal) mode.MaxColumns = width < 460 || transparencySettings.TextScaleFactor > 1.3 ? 1 : 3;
+            else if (Ui.IsClay) mode.MaxColumns = width < 460 ? 1 : 3;
         }
         Layout(900);
         SizeChangedEventHandler resized = (_, args) => Layout(args.NewSize.Width);
@@ -180,7 +182,8 @@ public sealed partial class MainWindow
                     BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12))),
                     BorderThickness = new(2),
                 };
-                if (Ui.IsClay) ClayVisuals.StyleFocus(card);
+                if (Ui.IsMinimal) MinimalPickerCard(card, selected, check);
+                else if (Ui.IsClay) ClayVisuals.StyleFocus(card);
                 string aria = selected
                     ? I18n.T("settings.personalization.logo.cardSelectedAria", ("name", item.Title))
                     : I18n.T("settings.personalization.logo.cardAria", ("name", item.Title));
@@ -517,6 +520,7 @@ public sealed partial class MainWindow
         player.Child = new Border { Width = 34, Height = 3, CornerRadius = new(2), Background = Ui.Brush(palette.Accent), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         Grid.SetRow(player, 1); body.Children.Add(player);
         preview.Children.Add(body);
+        if (Themes.IsMinimal(id)) preview = MinimalPreview(palette);
 
         var name = Ui.Text(Themes.Name(id), 14, true);
         var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = "theme-check" };
@@ -560,9 +564,30 @@ public sealed partial class MainWindow
         return wrapped;
     }
 
+    /// <summary>Lila Minimal miniature: flat rows split by hairlines and one 2 px ink bar, no filled tiles or shadows.</summary>
+    private static Grid MinimalPreview(ThemePalette palette)
+    {
+        var preview = new Grid { Height = 92, CornerRadius = new(4), Background = Ui.Brush(palette.Bg), BorderBrush = Ui.Brush(palette.Line), BorderThickness = new(1), Padding = new(12, 8, 12, 8) };
+        var rows = new StackPanel();
+        double[] widths = [0.62, 0.48, 0.54];
+        for (int i = 0; i < widths.Length; i++)
+        {
+            var row = new Grid { Height = 24 };
+            if (i == 0) row.Children.Add(new Border { Width = 2, Height = 14, Background = Ui.Brush(palette.Text), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
+            var line = new Border { Height = 2, Margin = new(i == 0 ? 10 : 0, 0, 0, 0), Background = Ui.Brush(i == 0 ? palette.Text : palette.TextMuted), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            double fraction = widths[i];
+            row.SizeChanged += (_, e) => line.Width = Math.Max(0, e.NewSize.Width * fraction);
+            row.Children.Add(line);
+            rows.Children.Add(row);
+            if (i < widths.Length - 1) rows.Children.Add(new Border { Height = 1, Background = Ui.Brush(palette.Line) });
+        }
+        preview.Children.Add(rows);
+        return preview;
+    }
+
     private static void PaintThemeCard(Button card, bool selected)
     {
-        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)));
+        card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : (Ui.IsClay || Ui.IsMinimal ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)));
         if (Ui.IsClay)
         {
             var borderBrush = card.BorderBrush;
@@ -572,10 +597,24 @@ public sealed partial class MainWindow
         Border? check = card.Content is StackPanel { Children: [_, StackPanel { Children: [Grid heading, ..] }] }
             ? heading.Children.OfType<Border>().FirstOrDefault()
             : Ui.Find<StackPanel>(card)?.Children.OfType<StackPanel>().FirstOrDefault()?.Children.OfType<Grid>().FirstOrDefault()?.Children.OfType<Border>().FirstOrDefault(b => Equals(b.Tag, "theme-check"));
+        if (Ui.IsMinimal) MinimalPickerCard(card, selected, check);
         if (check != null) check.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetItemStatus(card, selected ? "Seleccionado" : "");
         // Narrator does not reliably read ItemStatus on a button, so the name carries the state too.
         if (card.Tag is string id) AutomationProperties.SetName(card, $"Tema {Themes.Name(id)}, {Themes.Philosophy(id)}{(selected ? ", seleccionado" : "")}");
+    }
+
+    private static int MinimalPickerColumns(double width, double gap)
+        => transparencySettings.TextScaleFactor > 1.3 || width < 320 + gap ? 1 : width < 640 + 3 * gap ? 2 : 4;
+
+    private static void MinimalPickerCard(Button card, bool selected, Border? check)
+    {
+        MinimalVisuals.Chip(card, selected);
+        card.CornerRadius = new(MinimalVisuals.PanelRadius);
+        if (check == null) return;
+        check.CornerRadius = new(MinimalVisuals.ControlRadius);
+        check.Background = Ui.Brush(Ui.P.Text);
+        if (check.Child is FrameworkElement icon) Ui.Tint(icon, Ui.Brush(Ui.P.OnText));
     }
 
     private static FrameworkElement ComingSoonCard()

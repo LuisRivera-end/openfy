@@ -11,8 +11,8 @@ const modes = computed<{ value: ThemeMode; label: string; icon: typeof Sun }[]>(
   { value: 'dark', label: t('settings.personalization.modes.dark'), icon: Moon },
   { value: 'system', label: t('settings.personalization.modes.system'), icon: Monitor },
 ])
-/** One future theme shown as a disabled card. */
-const placeholders = [0]
+/** Future theme cards fill the grid up to four cards; none show once four themes exist. */
+const placeholders = Array.from({ length: Math.max(0, 4 - THEMES.length) }, (_, i) => i)
 const modeLocked = computed(() => (THEMES.find(theme => theme.id === appearance.theme)?.modes.length ?? 2) < 2)
 /** A single-mode theme shows the mode it really uses (Clásico: Oscuro), not the stored preference. */
 const checkedMode = computed<ThemeMode>(() => modeLocked.value ? 'dark' : appearance.themeMode)
@@ -34,6 +34,10 @@ function previewStyle(id: ThemeId): Record<string, string> {
       '--pv-clay-drop': clay.dropContact,
       '--pv-clay-highlight': clay.highlight,
       '--pv-clay-border': tokens.line,
+    } : {}),
+    ...(theme.surface === 'minimal' ? {
+      '--pv-line': tokens.line,
+      '--pv-ink': tokens.text,
     } : {}),
   }
 }
@@ -63,7 +67,7 @@ function onModeKey(event: KeyboardEvent, index: number) {
   <div class="theme-picker">
     <div class="theme-grid">
       <button v-for="theme in THEMES" :key="theme.id" v-specular type="button" class="theme-card" :aria-pressed="appearance.theme === theme.id" @click="appearance.theme = theme.id">
-        <span class="theme-preview" :class="{ 'is-clay': theme.surface === 'clay' }" :style="previewStyle(theme.id)" aria-hidden="true">
+        <span class="theme-preview" :class="{ 'is-clay': theme.surface === 'clay', 'is-minimal': theme.surface === 'minimal' }" :style="previewStyle(theme.id)" aria-hidden="true">
           <span class="theme-preview-rail"><i class="pv-dot"></i><i></i><i></i><i></i></span>
           <span class="theme-preview-main">
             <span class="theme-preview-tiles"><i></i><i></i><i></i></span>
@@ -126,5 +130,53 @@ function onModeKey(event: KeyboardEvent, index: number) {
 .theme-preview.is-clay .theme-preview-player {
   border-radius: 999px;
   box-shadow: 0 2px 5px var(--pv-clay-drop), inset 0 1px 0 var(--pv-clay-highlight);
+}
+
+/* Lila Minimal: hairline rows and one ink bar on a flat ground, with no fills or shadows. */
+.theme-preview.is-minimal {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  border-radius: 4px;
+}
+
+.theme-preview.is-minimal .theme-preview-rail {
+  display: flex;
+  padding: 14% 0 14% 16%;
+  background: none;
+}
+
+.theme-preview.is-minimal .theme-preview-rail::before {
+  content: '';
+  align-self: stretch;
+  width: 2px;
+  background: var(--pv-ink);
+}
+
+.theme-preview.is-minimal .theme-preview-rail i {
+  display: none;
+}
+
+.theme-preview.is-minimal .theme-preview-main {
+  align-content: center;
+  gap: 0;
+  padding: 12% 12% 12% 10%;
+}
+
+.theme-preview.is-minimal .theme-preview-tiles {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.theme-preview.is-minimal .theme-preview-tiles i {
+  aspect-ratio: 6 / 1;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-bottom: 1px solid var(--pv-line);
+}
+
+.theme-preview.is-minimal .theme-preview-player {
+  display: none;
 }
 </style>

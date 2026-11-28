@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,7 +62,9 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
 
     SectionTitle(strings.t("android.wallpaper.title"))
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
     val rowModifier = when {
+        isMinimal -> Modifier.fillMaxWidth()
         isClay -> Modifier.fillMaxWidth()
             .clay(RoundedCornerShape(ClaySurfaceRadius), colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
             .padding(16.dp)
@@ -72,24 +75,29 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean) {
         WallpaperPreview(song?.artwork, player.playing, effects)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(strings.t("android.wallpaper.description"),
-                color = colors.textMuted, style = typography.bodyMedium)
+                color = colors.textMuted, style = if (isMinimal) typography.bodyMedium.minimalWrapping(strings.locale) else typography.bodyMedium)
             Text(strings.t("android.wallpaper.motionNote"),
-                color = colors.textMuted, style = typography.bodySmall)
+                color = colors.textMuted, style = if (isMinimal) typography.bodySmall.minimalWrapping(strings.locale) else typography.bodySmall)
             Text(strings.t(status.labelKey), color = if (status == LiveWallpaperStatus.INACTIVE) colors.textMuted else colors.accent, style = typography.bodyMedium)
             if (!supported) {
                 Text(strings.t("android.wallpaper.unsupported"), color = colors.textMuted, style = typography.bodySmall)
             } else {
                 val open = { failed = !openWallpaperPicker(context) }
                 if (status == LiveWallpaperStatus.INACTIVE) {
-                    if (isClay) ClayPrimaryButton(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
+                    if (isMinimal) MinimalPrimaryButton(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
+                    else if (isClay) ClayPrimaryButton(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
                     else Button(onClick = open) { Text(strings.t("android.wallpaper.chooseAction")) }
                 } else {
-                    if (isClay) ClaySecondaryButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
+                    if (isMinimal) MinimalSecondaryButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
+                    else if (isClay) ClaySecondaryButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
                     else OutlinedButton(onClick = open) { Text(strings.t("android.wallpaper.changeAction")) }
                 }
                 if (failed) Text(strings.t("android.wallpaper.openFailed"), color = colors.textMuted, style = typography.bodySmall)
             }
         }
+    }
+    if (isMinimal) {
+        MinimalHairlineDivider(colors.line)
     }
 }
 
@@ -143,11 +151,14 @@ internal fun openWallpaperPicker(context: Context): Boolean {
 private fun WallpaperPreview(artwork: String?, playing: Boolean, effects: Boolean) {
     val strings = LocalStrings.current
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val shape = RoundedCornerShape(if (isClay) ClaySurfaceRadius else 18.dp)
-    val previewMod = if (isClay) {
-        Modifier.size(PreviewWidth, PreviewHeight)
+    val isMinimal = OpenfyTheme.isMinimal
+    val shape = RoundedCornerShape(if (isMinimal) MinimalPanelRadius else if (isClay) ClaySurfaceRadius else 18.dp)
+    val previewMod = when {
+        isMinimal -> Modifier.size(PreviewWidth, PreviewHeight).clip(shape).border(1.dp, minimalControlBorderColor(OpenfyTheme.colors), shape)
+        isClay -> Modifier.size(PreviewWidth, PreviewHeight)
             .clay(shape, OpenfyTheme.colors, OpenfyTheme.clay, backgroundColor = OpenfyTheme.colors.surface, borderColor = OpenfyTheme.colors.line, elevation = 6.dp)
-    } else Modifier.size(PreviewWidth, PreviewHeight).clip(shape)
+        else -> Modifier.size(PreviewWidth, PreviewHeight).clip(shape)
+    }
     BoxWithConstraints(previewMod
         .semantics { contentDescription = strings.t("android.wallpaper.previewAria") }) {
         AmbientBackground(artwork, playing, Modifier.fillMaxSize(), enabled = effects, playerBands = false)

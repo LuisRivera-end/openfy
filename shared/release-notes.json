@@ -11,6 +11,18 @@
       ]
     },
     {
+      "version": "0.7.4",
+      "date": "2026-11-27",
+      "summary": "Lila Minimal: un tema plano de líneas finas, claro y oscuro, en Web/PWA, Windows y Android.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización añade Lila Minimal en modos Claro, Oscuro y Sistema para Web/PWA, Windows y Android, con el logotipo lila oficial." },
+        { "type": "new", "text": "Un solo plano opaco: sin cristal, desenfoque ni sombras. Las zonas se separan con líneas finas, los controles se dibujan con contorno y el lila solo marca lo activo: la canción que suena, la pestaña elegida, el progreso y el foco." },
+        { "type": "new", "text": "Composición anclada: en la computadora el reproductor ocupa todo el ancho abajo y la cola o la letra se abren como una columna que empuja el contenido; en el teléfono el minirreproductor queda justo encima de las pestañas." },
+        { "type": "improved", "text": "En las páginas de álbum y artista, la barra lateral, la barra superior y las barras inferiores toman el color de la página, también en modo claro." },
+        { "type": "improved", "text": "Accesibilidad: contornos de controles con contraste de al menos 3:1, anillos de foco visibles sin sombra y estados que no dependen solo del color." }
+      ]
+    },
+    {
       "version": "0.7.3",
       "date": "2026-11-26",
       "summary": "Lila Clay: un tema de arcilla lila, claro y oscuro, en Web/PWA, Windows y Android.",

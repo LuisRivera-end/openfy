@@ -22,6 +22,9 @@ import app.openfy.android.ui.LilacGlassDark
 import app.openfy.android.ui.LilacGlassLight
 import app.openfy.android.ui.LilacMaterialDark
 import app.openfy.android.ui.LilacMaterialLight
+import app.openfy.android.ui.LilacMinimalDark
+import app.openfy.android.ui.LilacMinimalLight
+import app.openfy.android.ui.minimalControlBorderColor
 import app.openfy.android.ui.MotionUi
 import app.openfy.android.ui.OpenfyClayTokens
 import app.openfy.android.ui.OpenfyThemeStyle
@@ -37,6 +40,7 @@ import app.openfy.android.ui.TintedPageSurface
 import app.openfy.android.ui.TintedPageText
 import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacMaterial
+import app.openfy.android.ui.ThemeLilacMinimal
 import app.openfy.android.ui.clayBorderColor
 import app.openfy.android.ui.clayControlBorderColor
 import app.openfy.android.ui.clayDockFillColor
@@ -73,7 +77,7 @@ class ThemesTest {
 
     @Test
     fun normalizesThemeAndMode() {
-        for (id in listOf("classic", "lilac-glass", "lilac-clay", "lilac-material")) assertEquals(id, normalizeTheme(id))
+        for (id in listOf("classic", "lilac-glass", "lilac-clay", "lilac-material", "lilac-minimal")) assertEquals(id, normalizeTheme(id))
         for (id in listOf(null, "", "unknown")) assertEquals("classic", normalizeTheme(id))
         for (mode in listOf("light", "dark", "system")) assertEquals(mode, normalizeThemeMode(mode))
         for (mode in listOf(null, "", "unknown")) assertEquals("system", normalizeThemeMode(mode))
@@ -163,6 +167,45 @@ class ThemesTest {
             assertTrue("$mode boundary on surface", contrastRatio(clay.boundary, palette.surface) >= 3.0)
             assertTrue("$mode accent on well", contrastRatio(palette.accent, clay.well) >= 4.5)
             assertTrue("$mode text on well", contrastRatio(palette.text, clay.well) >= 4.5)
+        }
+    }
+
+    @Test
+    fun lilacMinimalResolvesToFlatNonLiquidStyleAndMeetsContrast() {
+        assertEquals("lilac-minimal", ThemeLilacMinimal)
+        assertEquals(ThemeLilacMinimal, normalizeTheme("lilac-minimal"))
+        assertEquals("dark", resolveMode(ThemeLilacMinimal, "system", true))
+        assertEquals("light", resolveMode(ThemeLilacMinimal, "system", false))
+        val dark = resolveTheme(ThemeLilacMinimal, "dark", false, dynamic = true, sdkInt = 31) { error("Material only") }
+        val light = resolveTheme(ThemeLilacMinimal, "light", true, dynamic = true, sdkInt = 31) { error("Material only") }
+        assertEquals(LilacMinimalDark, dark.colors)
+        assertEquals(LilacMinimalLight, light.colors)
+        for (resolved in listOf(dark, light)) {
+            assertFalse(resolved.liquid)
+            assertFalse(resolved.material)
+            assertEquals(OpenfyThemeStyle.Minimal, resolved.style)
+            assertFalse(isLilacGlass(resolved.colors))
+        }
+        for (id in listOf("classic", "lilac-glass")) {
+            assertTrue(resolveTheme(id, "dark", true, dynamic = false, sdkInt = 31) { null }.liquid)
+        }
+
+        fun contrastRatio(foreground: Color, background: Color): Double {
+            val a = foreground.luminance().toDouble()
+            val b = background.luminance().toDouble()
+            return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+        }
+        for ((mode, palette) in listOf("dark" to LilacMinimalDark, "light" to LilacMinimalLight)) {
+            val border = minimalControlBorderColor(palette)
+            for ((name, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "raised" to palette.raised)) {
+                assertTrue("$mode text on $name", contrastRatio(palette.text, surface) >= 4.5)
+                assertTrue("$mode textMuted on $name", contrastRatio(palette.textMuted, surface) >= 4.5)
+                assertTrue("$mode control border on $name", contrastRatio(border, surface) >= 3.0)
+            }
+            for ((name, surface) in listOf("bg" to palette.bg, "surface" to palette.surface)) {
+                assertTrue("$mode focus on $name", contrastRatio(palette.focus, surface) >= 3.0)
+            }
+            assertTrue("$mode onAccent on accent", contrastRatio(palette.onAccent, palette.accent) >= 4.5)
         }
     }
 

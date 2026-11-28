@@ -38,18 +38,19 @@ internal const val ThemeClassic = "classic"
 internal const val ThemeLilacGlass = "lilac-glass"
 internal const val ThemeLilacClay = "lilac-clay"
 internal const val ThemeLilacMaterial = "lilac-material"
+internal const val ThemeLilacMinimal = "lilac-minimal"
 internal const val ModeSystem = "system"
 internal const val ModeLight = "light"
 internal const val ModeDark = "dark"
 
-internal enum class OpenfyThemeStyle { Plain, Glass, Clay, Material }
+internal enum class OpenfyThemeStyle { Plain, Glass, Clay, Material, Minimal }
 
 internal val ThemePref = stringPreferencesKey("theme")
 internal val ThemeModePref = stringPreferencesKey("themeMode")
 internal val ThemeDynamicPref = booleanPreferencesKey("themeDynamic")
 
 internal fun normalizeTheme(theme: String?): String = when (theme) {
-    ThemeClassic, ThemeLilacGlass, ThemeLilacClay, ThemeLilacMaterial -> theme
+    ThemeClassic, ThemeLilacGlass, ThemeLilacClay, ThemeLilacMaterial, ThemeLilacMinimal -> theme
     else -> ThemeClassic
 }
 
@@ -108,6 +109,17 @@ internal fun resolveTheme(
             clay = clay
         )
     }
+    if (normalized == ThemeLilacMinimal) {
+        val colors = if (dark) LilacMinimalDark else LilacMinimalLight
+        return ResolvedTheme(
+            colors = colors,
+            scheme = openfyColorScheme(colors, dark),
+            dark = dark,
+            material = false,
+            liquid = false,
+            style = OpenfyThemeStyle.Minimal
+        )
+    }
     val isGlass = normalized == ThemeLilacGlass
     val colors = if (isGlass) {
         if (dark) LilacGlassDark else LilacGlassLight
@@ -147,6 +159,12 @@ internal val ClassicColors = OpenfyColors(
     glass = Color(0xd9202024), glassSolid = Color(0xff202024)
 )
 
+// Control-outline tokens for Lila Minimal (spec: 3.4:1 light, 3.6:1 dark on bg); the generated palettes carry only the decorative line.
+internal val LilacMinimalControlBorderLight = Color(0xff8c8698)
+internal val LilacMinimalControlBorderDark = Color(0xff6e697a)
+internal fun minimalControlBorderColor(colors: OpenfyColors): Color =
+    if (colors == LilacMinimalDark) LilacMinimalControlBorderDark else LilacMinimalControlBorderLight
+
 internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
 internal val LocalOpenfyDark = staticCompositionLocalOf { true }
 internal val LocalOpenfyEffects = staticCompositionLocalOf { true }
@@ -171,6 +189,8 @@ internal object OpenfyTheme {
         @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current
     val clay: OpenfyClayTokens
         @Composable @ReadOnlyComposable get() = LocalOpenfyClay.current
+    val isMinimal: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current == OpenfyThemeStyle.Minimal
     val motionUi: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyMotionUi.current
 }
@@ -194,6 +214,34 @@ internal val classicTheme = ResolvedTheme(ClassicColors, classicColorScheme, dar
 
 internal fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme = when {
     colors == ClassicColors && dark -> classicColorScheme
+    colors == LilacMinimalDark || colors == LilacMinimalLight -> {
+        val controlBorder = minimalControlBorderColor(colors)
+        if (dark) darkColorScheme(
+            primary = colors.accent, onPrimary = colors.onAccent,
+            secondary = colors.accent, onSecondary = colors.onAccent,
+            tertiary = colors.accent, onTertiary = colors.onAccent,
+            secondaryContainer = colors.raised, onSecondaryContainer = colors.text,
+            surfaceTint = Color.Transparent, outline = controlBorder, outlineVariant = colors.line,
+            background = colors.bg, onBackground = colors.text,
+            surface = colors.surface, onSurface = colors.text,
+            surfaceVariant = colors.raised, onSurfaceVariant = colors.textMuted,
+            surfaceContainerLowest = colors.bg, surfaceContainerLow = colors.surface,
+            surfaceContainer = colors.surface, surfaceContainerHigh = colors.surface,
+            surfaceContainerHighest = colors.raised, scrim = colors.scrim
+        ) else lightColorScheme(
+            primary = colors.accent, onPrimary = colors.onAccent,
+            secondary = colors.accent, onSecondary = colors.onAccent,
+            tertiary = colors.accent, onTertiary = colors.onAccent,
+            secondaryContainer = colors.raised, onSecondaryContainer = colors.text,
+            surfaceTint = Color.Transparent, outline = controlBorder, outlineVariant = colors.line,
+            background = colors.bg, onBackground = colors.text,
+            surface = colors.surface, onSurface = colors.text,
+            surfaceVariant = colors.raised, onSurfaceVariant = colors.textMuted,
+            surfaceContainerLowest = colors.surface, surfaceContainerLow = colors.bg,
+            surfaceContainer = colors.surface, surfaceContainerHigh = colors.surface,
+            surfaceContainerHighest = colors.raised, scrim = colors.scrim
+        )
+    }
     dark -> darkColorScheme(
         primary = colors.accent, onPrimary = colors.onAccent,
         secondary = colors.accent, onSecondary = colors.onAccent,
@@ -270,16 +318,31 @@ private fun Typography.withFontFamily(family:FontFamily)=Typography(
     labelSmall=labelSmall.copy(fontFamily=family)
 )
 
-internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typography().withFontFamily(fontFamily).run {
-    copy(
-        headlineMedium=headlineMedium.copy(fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp),
-        titleLarge=titleLarge.copy(fontSize=22.sp,fontWeight=FontWeight.SemiBold),
-        titleMedium=titleMedium.copy(fontSize=20.sp,fontWeight=FontWeight.SemiBold,lineHeight=26.sp),
-        titleSmall=titleSmall.copy(fontSize=15.sp,fontWeight=FontWeight.Medium),
-        bodyMedium=bodyMedium.copy(fontSize=14.sp),
-        bodySmall=bodySmall.copy(fontSize=12.sp),
-        labelSmall=labelSmall.copy(fontSize=11.sp)
-    )
+internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily, minimal: Boolean = false)=Typography().withFontFamily(fontFamily).run {
+    if (minimal) {
+        copy(
+            headlineMedium=headlineMedium.copy(fontSize=28.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.5).sp),
+            titleLarge=titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.SemiBold),
+            titleMedium=titleMedium.copy(fontSize=18.sp,fontWeight=FontWeight.SemiBold,lineHeight=24.sp),
+            titleSmall=titleSmall.copy(fontSize=15.sp,fontWeight=FontWeight.SemiBold),
+            bodyLarge=bodyLarge.copy(fontSize=16.sp,fontWeight=FontWeight.Normal),
+            bodyMedium=bodyMedium.copy(fontSize=14.sp,fontWeight=FontWeight.Normal),
+            bodySmall=bodySmall.copy(fontSize=12.sp,fontWeight=FontWeight.Normal),
+            labelLarge=labelLarge.copy(fontSize=14.sp,fontWeight=FontWeight.SemiBold),
+            labelMedium=labelMedium.copy(fontSize=13.sp,fontWeight=FontWeight.Normal),
+            labelSmall=labelSmall.copy(fontSize=11.sp,fontWeight=FontWeight.Normal)
+        )
+    } else {
+        copy(
+            headlineMedium=headlineMedium.copy(fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp),
+            titleLarge=titleLarge.copy(fontSize=22.sp,fontWeight=FontWeight.SemiBold),
+            titleMedium=titleMedium.copy(fontSize=20.sp,fontWeight=FontWeight.SemiBold,lineHeight=26.sp),
+            titleSmall=titleSmall.copy(fontSize=15.sp,fontWeight=FontWeight.Medium),
+            bodyMedium=bodyMedium.copy(fontSize=14.sp),
+            bodySmall=bodySmall.copy(fontSize=12.sp),
+            labelSmall=labelSmall.copy(fontSize=11.sp)
+        )
+    }
 }
 
 @Composable internal fun OpenfyTheme(
@@ -294,6 +357,7 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
     val style = when {
         isLilacGlass(colors) -> OpenfyThemeStyle.Glass
         colors == LilacClayDark || colors == LilacClayLight -> OpenfyThemeStyle.Clay
+        colors == LilacMinimalDark || colors == LilacMinimalLight -> OpenfyThemeStyle.Minimal
         else -> OpenfyThemeStyle.Plain
     }
     val clay = if (dark) LilacClayClayDark else LilacClayClayLight
@@ -303,7 +367,7 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
             scheme = scheme,
             dark = dark,
             material = false,
-            liquid = style != OpenfyThemeStyle.Clay,
+            liquid = style == OpenfyThemeStyle.Plain || style == OpenfyThemeStyle.Glass,
             style = style,
             clay = clay
         ),
@@ -321,7 +385,9 @@ internal fun openfyTypography(fontFamily: FontFamily = InterFontFamily)=Typograp
     fontFamily: FontFamily = InterFontFamily,
     content: @Composable () -> Unit
 ) {
-    val typography = remember(fontFamily) { openfyTypography(fontFamily) }
+    val typography = remember(fontFamily, theme.style) {
+        openfyTypography(fontFamily, minimal = theme.style == OpenfyThemeStyle.Minimal)
+    }
     CompositionLocalProvider(
         LocalOpenfyColors provides theme.colors,
         LocalOpenfyDark provides theme.dark,

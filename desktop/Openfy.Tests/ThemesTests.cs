@@ -70,6 +70,38 @@ public sealed class ThemesTests
         Assert.Null(Themes.Clay("lilac-glass", "light"));
     }
 
+    [Theory]
+    [InlineData("dark", "#121117", "#C3B2EE", "#6E697A")]
+    [InlineData("light", "#FBFAFD", "#5B45A0", "#8C8698")]
+    public void Lilac_minimal_is_flat_opaque_and_meets_AA(string mode, string bg, string accent, string border)
+    {
+        var p = Themes.Get("lilac-minimal", mode);
+        Assert.Equal(bg, p.Bg);
+        Assert.Equal(accent, p.Accent);
+        Assert.Equal(border, p.GlassBorder);
+        foreach (var surface in new[] { p.Bg, p.Surface, p.SurfaceAlt, p.Raised, p.RaisedAlt, p.Glass, p.GlassSolid, p.SidebarGlass, p.PlayerGlass })
+            Assert.Equal(7, surface.Length);
+        foreach (var ground in new[] { p.Bg, p.Surface, p.Raised })
+        {
+            Assert.True(Contrast(p.Text, ground) >= 4.5);
+            Assert.True(Contrast(p.TextMuted, ground) >= 4.5);
+            Assert.True(Contrast(p.GlassBorder, ground) >= 3.0);
+            Assert.True(Contrast(p.Focus, ground) >= 3.0);
+        }
+        Assert.True(Contrast(p.OnAccent, p.Accent) >= 4.5);
+    }
+
+    private static double Contrast(string a, string b)
+    {
+        static double L(string hex)
+        {
+            double C(int i) { double s = Convert.ToInt32(hex.Substring(i, 2), 16) / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return 0.2126 * C(1) + 0.7152 * C(3) + 0.0722 * C(5);
+        }
+        double x = L(a), y = L(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
     [Fact]
     public void Unknown_themes_fall_back_to_classic()
     {
@@ -88,13 +120,16 @@ public sealed class ThemesTests
     [InlineData("lilac-clay", "system", true, "dark")]
     [InlineData("lilac-clay", "system", false, "light")]
     [InlineData("lilac-clay", "light", true, "light")]
+    [InlineData("lilac-minimal", "system", true, "dark")]
+    [InlineData("lilac-minimal", "system", false, "light")]
+    [InlineData("lilac-minimal", "dark", false, "dark")]
     [InlineData("pink", "light", false, "light")]
     [InlineData("pink", "dark", false, "dark")]
     public void Resolves_modes_like_the_web(string theme, string mode, bool systemDark, string expected) =>
         Assert.Equal(expected, Themes.ResolveMode(theme, mode, systemDark));
 
     [Fact]
-    public void Lists_the_shared_themes() => Assert.Equal(["classic", "lilac-clay", "lilac-glass"], Themes.Ids);
+    public void Lists_the_shared_themes() => Assert.Equal(["classic", "lilac-clay", "lilac-glass", "lilac-minimal"], Themes.Ids);
 
     [Fact]
     public void Reports_liquid_surface_capability()
@@ -111,6 +146,16 @@ public sealed class ThemesTests
         Assert.Equal("clay", Themes.Surface("lilac-clay"));
         Assert.Null(Themes.Style("classic"));
         Assert.Null(Themes.Style("lilac-glass"));
+        Assert.False(Themes.IsLiquid("lilac-minimal"));
+        Assert.False(Themes.IsClay("lilac-minimal"));
+        Assert.True(Themes.IsMinimal("lilac-minimal"));
+        Assert.False(Themes.IsMinimal("classic"));
+        Assert.False(Themes.IsMinimal("lilac-glass"));
+        Assert.False(Themes.IsMinimal("lilac-clay"));
+        Assert.False(Themes.IsMinimal("unknown"));
+        Assert.Equal("minimal", Themes.Surface("lilac-minimal"));
+        Assert.Equal("minimal", Themes.Style("lilac-minimal"));
+        Assert.Null(Themes.Clay("lilac-minimal", "dark"));
     }
 
     [Theory]

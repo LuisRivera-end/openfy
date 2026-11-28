@@ -24,6 +24,8 @@ public static partial class Ui
     public static bool IsGlass => ThemeStartup.Theme == "lilac-glass";
     /// <summary>Lila Clay (opaque claymorphic surface) is active.</summary>
     public static bool IsClay => Themes.IsClay(ThemeStartup.Theme);
+    /// <summary>Lila Minimal (flat, opaque, hairline surface) is active: no atmosphere, glass, shadows or blur.</summary>
+    public static bool IsMinimal => Themes.IsMinimal(ThemeStartup.Theme);
     /// <summary>Active palette differs from App.xaml's compiled Clásico Dark baseline (Clásico Light, Lila Glass Dark/Light, Lila Clay Dark/Light).</summary>
     public static bool CustomPalette => P != ThemePalette.Classic;
     public static SolidColorBrush Brush(byte r, byte g, byte b) => new(global::Windows.UI.Color.FromArgb(255, r, g, b));
@@ -90,15 +92,18 @@ public static partial class Ui
             button.Resources["ButtonForegroundPressed"] = Brush(p.TextStrong);
             ClayVisuals.StyleFocus(button);
         }
+        if (IsMinimal && palette == null) MinimalVisuals.Outline(button);
         RoutedEventHandler handler = (_, _) => action();
         AutomationProperties.SetName(button, name ?? label); button.Click += handler;
         OnRelease(button, () => button.Click -= handler);
-        MotionUi.AttachTactile(button, TactileKind.Button);
+        if (!IsMinimal) MotionUi.AttachTactile(button, TactileKind.Button);
         return button;
     }
     public static Button PrimaryButton(string label, Action action)
     {
-        var button = Button(label, action); button.Background = Brush(P.Accent); button.Foreground = Brush(P.OnAccent); button.BorderThickness = new(0);
+        var button = Button(label, action);
+        if (IsMinimal) { MinimalVisuals.Play(button, P); return button; }
+        button.Background = Brush(P.Accent); button.Foreground = Brush(P.OnAccent); button.BorderThickness = new(0);
         button.Resources["ButtonBackgroundPointerOver"] = Brush(P.AccentHover); button.Resources["ButtonForegroundPointerOver"] = Brush(P.OnAccent);
         button.Resources["ButtonBackgroundPressed"] = Brush(P.AccentPressed); button.Resources["ButtonForegroundPressed"] = Brush(P.OnAccent);
         if (IsClay) ClayVisuals.StyleFocus(button, secondaryHalo: true);
@@ -123,6 +128,7 @@ public static partial class Ui
     {
         var p = palette ?? P;
         var button = Button(label, action, label, p); button.Width = size; button.Height = size; button.MinHeight = size; button.MinWidth = size; button.Padding = new(0); button.CornerRadius = new(size / 2); button.Background = Brush(ThemePalette.WithAlpha(p.Overlay, 0)); button.Foreground = Brush(p.TextMuted); button.BorderThickness = new(0); SetIcon(button, icon);
+        if (IsMinimal && palette == null) MinimalVisuals.Flat(button);
         ToolTipService.SetToolTip(button, label); return button;
     }
     public static Button PlayButton(Action action, double size = 44, bool green = false, ThemePalette? palette = null)
@@ -132,6 +138,7 @@ public static partial class Ui
         button.Resources["ButtonBackgroundPointerOver"] = Brush(green ? p.AccentHover : p.TextStrong); button.Resources["ButtonForegroundPointerOver"] = Brush(green ? p.OnAccent : p.OnText);
         button.Resources["ButtonBackgroundPressed"] = Brush(green ? p.AccentPressed : p.TextSoft); button.Resources["ButtonForegroundPressed"] = Brush(green ? p.OnAccent : p.OnText);
         SetIcon(button, "play", size > 50 ? 28 : 22);
+        if (IsMinimal && palette == null) { MinimalVisuals.Play(button, P); return button; }
         MotionUi.AttachTactile(button, TactileKind.Primary);
         return button;
     }

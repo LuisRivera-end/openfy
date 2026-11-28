@@ -488,6 +488,10 @@
           "name": "Lila Clay",
           "philosophy": "Arcilla opaca con relieve táctil"
         },
+        "lilac-minimal": {
+          "name": "Lila Minimal",
+          "philosophy": "Líneas finas, superficies planas y espacio"
+        },
         "lilac-material": {
           "name": "Lila Material 3",
           "philosophy": "Material You"

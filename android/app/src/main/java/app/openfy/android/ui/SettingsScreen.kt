@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +56,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     val colors=OpenfyTheme.colors
     val material=OpenfyTheme.material
     val clay=OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val minimal=OpenfyTheme.isMinimal
     val lilac=isLilacGlass(colors)
     val translucent=isGlassTranslucent()
     val reduced=LocalReducedMotion.current
@@ -91,26 +94,38 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         scaleY = s
                     }
                 },
-            color=colors.bg
+            color=colors.bg,
+            tonalElevation=if (minimal) 0.dp else 0.dp,
+            shadowElevation=0.dp
         ) {
             Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding().padding(Gutter).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac || clay) 8.dp else 0.dp)) {
-                    if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),dismiss)
+                Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lilac || clay || minimal) 8.dp else 0.dp)) {
+                    if (minimal) MinimalIconButton(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),onClick=dismiss,outlined=true)
+                    else if (material) MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),dismiss)
                     else if (clay) TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack,strings.t("common.back"),onClick=dismiss)
                     else if (lilac) TopBarGlassAction(Icons.Default.ArrowBack,strings.t("common.back"),colors,translucent,dismiss)
                     else ActionIcon(Icons.Default.ArrowBack,strings.t("common.back"),action=dismiss)
                     Text(strings.t("settings.title"),style=typography.headlineMedium)
                 }
+                if (minimal) MinimalHairlineDivider(colors.line)
                 Text("Openfy ${BuildConfig.VERSION_NAME} · ${BuildConfig.VERSION_CODE}",color=colors.textMuted,style=typography.bodyMedium)
                 SectionTitle(strings.t("settings.updates.githubTitle"))
                 SettingsSectionCard(colors) {
                     Text(update.message,color=colors.textMuted,style=typography.bodyMedium)
-                    update.progress?.let { LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth()); Text("$it %",color=colors.textMuted,style=typography.bodySmall) }
+                    update.progress?.let {
+                        if (minimal) {
+                            LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth().height(2.dp),color=colors.accent,trackColor=minimalControlBorderColor(colors),strokeCap=StrokeCap.Butt,gapSize=0.dp,drawStopIndicator={})
+                        } else {
+                            LinearProgressIndicator(progress={ it/100f },modifier=Modifier.fillMaxWidth())
+                        }
+                        Text("$it %",color=colors.textMuted,style=typography.bodySmall)
+                    }
                     SettingsSecondaryButton(onClick={ vm.run { vm.app.updates.check() } },enabled=!update.busy) { Text(strings.t("settings.updates.check")) }
                     if(update.release!=null) {
                         val actionLabel = strings.t(if(update.ready) "settings.updates.installUpdate" else "settings.updates.downloadApk")
                         val actionClick: () -> Unit = { vm.run { if(update.ready) vm.app.updates.install(context) else vm.app.updates.download() } }
-                        if (clay) ClayPrimaryButton(onClick=actionClick,enabled=!update.busy) { Text(actionLabel) }
+                        if (minimal) MinimalPrimaryButton(onClick=actionClick,enabled=!update.busy) { Text(actionLabel) }
+                        else if (clay) ClayPrimaryButton(onClick=actionClick,enabled=!update.busy) { Text(actionLabel) }
                         else Button(onClick=actionClick,enabled=!update.busy) { Text(actionLabel) }
                         Text(strings.t("settings.updates.androidConfirmHint"),color=colors.textMuted,style=typography.bodySmall)
                     }
@@ -150,7 +165,7 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                         LocaleEsMx to strings.t("locale.esMX"),
                         LocaleEnUs to strings.t("locale.enUS")
                     )
-                    if (clay) {
+                    if (clay || minimal) {
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             localeChoices.forEach { (code, label) ->
                                 PillChip(label, language == code) {
@@ -204,18 +219,28 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
                     if(linked) {
                         Text(origin,color=colors.textMuted,style=typography.bodyMedium)
                         val refreshClick: () -> Unit = { vm.run { busy=true; try { vm.app.sync.exchange() } finally { busy=false } } }
-                        if (clay) ClayPrimaryButton(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
+                        if (minimal) MinimalPrimaryButton(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
+                        else if (clay) ClayPrimaryButton(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
                         else Button(onClick=refreshClick,enabled=!busy) { Text(strings.t("common.refresh")) }
                         TextButton(onClick={ vm.app.sync.unlink() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(strings.t("android.settings.syncUnlink")) }
                     } else {
-                        val fieldShape = if (clay) RoundedCornerShape(18.dp) else OutlinedTextFieldDefaults.shape
-                        val fieldColors = if (clay) clayTextFieldColors(colors) else OutlinedTextFieldDefaults.colors()
+                        val fieldShape = when {
+                            minimal -> MinimalControlShape
+                            clay -> RoundedCornerShape(18.dp)
+                            else -> OutlinedTextFieldDefaults.shape
+                        }
+                        val fieldColors = when {
+                            minimal -> minimalTextFieldColors(colors)
+                            clay -> clayTextFieldColors(colors)
+                            else -> OutlinedTextFieldDefaults.colors()
+                        }
                         OutlinedTextField(address,{ address=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncAddress")) },singleLine=true,shape=fieldShape,colors=fieldColors)
                         OutlinedTextField(code,{ code=it },Modifier.fillMaxWidth(),label={ Text(strings.t("android.settings.syncCode")) },singleLine=true,shape=fieldShape,colors=fieldColors)
                         val pairClick: () -> Unit = { vm.run { busy=true; try { vm.app.sync.pair(address,code); code="" } finally { busy=false } } }
                         val pairEnabled = !busy && address.isNotBlank() && code.isNotBlank()
                         val pairLabel = if(busy) strings.t("common.loading") else strings.t("android.settings.syncConnect")
-                        if (clay) ClayPrimaryButton(onClick=pairClick,enabled=pairEnabled) { Text(pairLabel) }
+                        if (minimal) MinimalPrimaryButton(onClick=pairClick,enabled=pairEnabled) { Text(pairLabel) }
+                        else if (clay) ClayPrimaryButton(onClick=pairClick,enabled=pairEnabled) { Text(pairLabel) }
                         else Button(onClick=pairClick,enabled=pairEnabled) { Text(pairLabel) }
                     }
                 }
@@ -247,14 +272,21 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
     }
     if(licenses) AlertDialog(
         onDismissRequest={ licenses=false },
-        shape = if (clay) clayDialogShape() else AlertDialogDefaults.shape,
+        modifier = if (minimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+        shape = when {
+            minimal -> MinimalDialogShape
+            clay -> clayDialogShape()
+            else -> AlertDialogDefaults.shape
+        },
+        tonalElevation = if (minimal) 0.dp else AlertDialogDefaults.TonalElevation,
         containerColor=when {
+            minimal -> colors.surface
             clay -> colors.surface
             lilac -> colors.glassSolid
             else -> AlertDialogDefaults.containerColor
         },
-        titleContentColor = if (clay) colors.text else AlertDialogDefaults.titleContentColor,
-        textContentColor = if (clay) colors.textMuted else AlertDialogDefaults.textContentColor,
+        titleContentColor = if (clay || minimal) colors.text else AlertDialogDefaults.titleContentColor,
+        textContentColor = if (clay || minimal) colors.textMuted else AlertDialogDefaults.textContentColor,
         title={ Text(strings.t("android.settings.licensesTitle")) },
         text={
             val text=remember { vm.app.assets.open("provider/NOTICE.txt").bufferedReader().use { it.readText() } }
@@ -265,6 +297,14 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
 }
 
 @Composable internal fun SettingsSectionCard(colors: OpenfyColors, content: @Composable ColumnScope.() -> Unit) {
+    if (OpenfyTheme.isMinimal) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            content()
+            Spacer(Modifier.height(4.dp))
+            MinimalHairlineDivider(colors.line)
+        }
+        return
+    }
     if (OpenfyTheme.material) {
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -295,7 +335,8 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
 }
 
 @Composable private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, subtitle: String? = null) {
-    if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange, subtitle)
+    if (OpenfyTheme.isMinimal) MinimalSwitchRow(title, checked, onCheckedChange, subtitle)
+    else if (OpenfyTheme.material) MaterialSwitchRow(title, checked, onCheckedChange, subtitle)
     else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) ClaySwitchRow(title, checked, onCheckedChange, subtitle)
     else Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(2.dp)) {

@@ -10,6 +10,7 @@ import app.openfy.android.ui.ThemeClassic
 import app.openfy.android.ui.ThemeDynamicPref
 import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacMaterial
+import app.openfy.android.ui.ThemeLilacMinimal
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
 import androidx.lifecycle.ViewModelProvider
@@ -338,7 +339,7 @@ class DesignQaTest {
             }
         }
         val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
-        if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic || activeTheme == ThemeLilacClay)) captureSettings()
+        if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic || activeTheme == ThemeLilacClay || activeTheme == ThemeLilacMinimal)) captureSettings()
         } finally {
             runBlocking {
                 app.themePreferences.edit {

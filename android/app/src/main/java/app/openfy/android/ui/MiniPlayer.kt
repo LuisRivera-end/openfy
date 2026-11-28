@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.IconButton
@@ -20,6 +21,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -35,7 +37,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -84,10 +90,28 @@ internal fun MiniPlayer(
     cornerFraction: (() -> Float)? = null,
     glassColorProvider: (() -> Color)? = null,
     tintedClay: Boolean = false,
+    minimalChromeSurface: State<Color>? = null,
+    minimalChromeMuted: State<Color>? = null,
+    isTintedMinimal: Boolean = false,
     sharedTransition: PlayerSharedTransition? = null,
     expand: () -> Unit
 ) {
     val colors = OpenfyTheme.colors
+    if (OpenfyTheme.isMinimal) {
+        MinimalMiniPlayer(
+            song = song,
+            state = state,
+            toggle = toggle,
+            next = next,
+            modifier = modifier,
+            chromeSurface = minimalChromeSurface,
+            chromeMuted = minimalChromeMuted,
+            isTintedPage = isTintedMinimal,
+            sharedTransition = sharedTransition,
+            expand = expand
+        )
+        return
+    }
     val motion = LocalMotionUiConfig.current
     val lilacGlass = glassColor == null && glassColorProvider == null && isLilacGlass(colors)
     val clay = glassColor == null && glassColorProvider == null && OpenfyTheme.style == OpenfyThemeStyle.Clay
@@ -348,7 +372,8 @@ private fun MiniProgress(
     trackColor: Color,
     fillColor: Color,
     modifier: Modifier,
-    horizontalPadding: () -> Dp = { 14.dp }
+    horizontalPadding: () -> Dp = { 14.dp },
+    flatCaps: Boolean = false
 ) {
     val vm: OpenfyViewModel = viewModel()
     val position = vm.position.collectAsStateWithLifecycle()
@@ -356,13 +381,160 @@ private fun MiniProgress(
         val padPx = horizontalPadding().toPx().coerceAtMost(size.width / 2f)
         val barWidth = (size.width - padPx * 2f).coerceAtLeast(0f)
         if (barWidth <= 0f) return@Canvas
-        val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+        val cornerRadius = if (flatCaps) CornerRadius.Zero else CornerRadius(size.height / 2f, size.height / 2f)
         val fraction = if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
         val progress = barWidth * fraction
         val from = if (layoutDirection == LayoutDirection.Rtl) padPx + barWidth - progress else padPx
         drawRoundRect(trackColor, topLeft = Offset(padPx, 0f), size = Size(barWidth, size.height), cornerRadius = cornerRadius)
         if (progress > 0f) {
             drawRoundRect(fillColor, topLeft = Offset(from, 0f), size = Size(progress, size.height), cornerRadius = cornerRadius)
+        }
+    }
+}
+
+/**
+ * Full-width docked Lila Minimal mini player: zero radius, margin, shadow or cover tinting;
+ * 2 dp progress rail sits on the TOP edge in glassBorder (or #FFFFFF73 on tints) with accent fill.
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun MinimalMiniPlayer(
+    song: Song,
+    state: PlayerState,
+    toggle: () -> Unit,
+    next: () -> Unit,
+    modifier: Modifier,
+    chromeSurface: State<Color>?,
+    chromeMuted: State<Color>?,
+    isTintedPage: Boolean,
+    sharedTransition: PlayerSharedTransition?,
+    expand: () -> Unit
+) {
+    val colors = OpenfyTheme.colors
+    val motion = LocalMotionUiConfig.current
+    val swipeOffset = remember { Animatable(0f) }
+    val swipeShiftModifier = Modifier.graphicsLayer {
+        translationY = swipeOffset.value
+    }
+    val sharedCoverModifier = if (sharedTransition != null && motion.active) {
+        with(sharedTransition.scope) {
+            Modifier.sharedElement(
+                rememberSharedContentState("player-cover-${song.id}"),
+                animatedVisibilityScope = sharedTransition.visibility,
+                boundsTransform = { _, _ -> motion.specs.defaultSpatial() }
+            )
+        }
+    } else Modifier
+    val titleColor = if (isTintedPage) TintedPageText else colors.text
+    val artistColorProducer = remember(isTintedPage, chromeMuted, colors.textMuted) {
+        ColorProducer {
+            if (isTintedPage && chromeMuted != null) chromeMuted.value else colors.textMuted
+        }
+    }
+    val artistStyle = LocalTextStyle.current.copy(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Normal
+    )
+    val coverBg = if (isTintedPage) MinimalTintedLine else minimalArtworkFallbackColor(colors)
+    val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
+    val progressTrack = if (isTintedPage) MinimalTintedControlBorder else minimalControlBorderColor(colors)
+    val progressFill = minimalAccentColor(colors, isTintedPage)
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .then(swipeShiftModifier)
+            .drawBehind {
+                drawRect(if (isTintedPage && chromeSurface != null) chromeSurface.value else colors.surface)
+            }
+            .minimalFocusRing(RectangleShape, inward = true, tinted = isTintedPage)
+            .semantics { contentDescription = "Abrir reproductor" }
+            .clickable(
+                interactionSource = null,
+                indication = minimalPressIndication(RectangleShape, tinted = isTintedPage),
+                role = Role.Button,
+                onClick = expand
+            )
+            .playerSwipe(down = false, onSwipe = expand, offset = swipeOffset)
+    ) {
+        MiniProgress(
+            duration = state.duration,
+            trackColor = progressTrack,
+            fillColor = progressFill,
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp),
+            horizontalPadding = { 0.dp },
+            flatCaps = true
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Cover(
+                song.artwork,
+                Modifier.size(42.dp).then(sharedCoverModifier).clip(MinimalPanelShape),
+                42.dp,
+                background = coverBg
+            )
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                Text(
+                    song.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = titleColor,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                BasicText(
+                    text = song.artist,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = artistStyle,
+                    color = artistColorProducer
+                )
+            }
+            MinimalIconButton(
+                icon = Icons.Default.SkipNext,
+                label = "Siguiente",
+                onClick = next,
+                tinted = isTintedPage,
+                outlined = false
+            )
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val reduced = LocalReducedMotion.current
+            val playBg by animateColorAsState(
+                if (playPressed) minimalPressedBackground(colors, isTintedPage) else Color.Transparent,
+                if (reduced) snap() else tween(MinimalQuietMotionMs),
+                label = "minimalMiniPlayBg"
+            )
+            Box(
+                Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .minimalFocusRing(MinimalControlShape, inward = false, tinted = isTintedPage)
+                    .semantics { contentDescription = playPauseLabel }
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = toggle
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(MinimalControlShape)
+                        .background(playBg, MinimalControlShape)
+                        .border(1.dp, minimalControlBorder(colors, tinted = isTintedPage, pressed = playPressed), MinimalControlShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MotionPlayPauseIcon(state.playing, titleColor, Modifier.size(20.dp))
+                }
+            }
         }
     }
 }

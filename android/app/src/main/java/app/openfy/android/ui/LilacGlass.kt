@@ -77,6 +77,7 @@ internal fun dockFillColor(
 ): Color = when {
     isTintedPage -> tintedGlassBg
     colors == ClassicLight -> ClassicLightDockBackground
+    colors == LilacMinimalDark || colors == LilacMinimalLight -> colors.surface
     !isLilacGlass(colors) -> ClassicDockBackground
     else -> glassFillColor(colors, blurCapable)
 }

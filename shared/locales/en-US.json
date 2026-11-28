@@ -488,6 +488,10 @@
           "name": "Lilac Clay",
           "philosophy": "Opaque clay with tactile relief"
         },
+        "lilac-minimal": {
+          "name": "Lilac Minimal",
+          "philosophy": "Hairlines, flat surfaces and space"
+        },
         "lilac-material": {
           "name": "Lilac Material 3",
           "philosophy": "Material You"

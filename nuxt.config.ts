@@ -49,7 +49,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.
-  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/lilac-glass.css', '~/assets/themes/lilac-clay.css', '~/assets/themes/lilac-clay-font.css'],
+  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/lilac-glass.css', '~/assets/themes/lilac-clay.css', '~/assets/themes/lilac-clay-font.css', '~/assets/themes/lilac-minimal.css'],
   vite: { plugins: [tailwindcss()] },
   app: {
     // Page transitions; main.css limits the visible animation to the phone layout (iOS-style push and tab fade).

@@ -1,14 +1,15 @@
 # Temas (Colorful Openfy)
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.3) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.4) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
 
-Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You y arcilla opaca (`0.7.3`):
+Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You, arcilla opaca (`0.7.3`) y minimalismo de líneas finas (`0.7.4`):
 
 | Tema | Filosofía | Modos | Plataformas |
 |---|---|---|---|
 | **Clásico** (predeterminado) | Minimalista: zinc y verde (`#1ED760` en oscuro, `#117A37` en claro) | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Glass** | Cristal lila | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Clay** | Arcilla opaca con relieve táctil (`Clay`) | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
+| **Lila Minimal** | Líneas finas, superficies planas y espacio (`Minimal`) | Claro, Oscuro, Sistema | Web/PWA, Windows, Android |
 | **Lila Material 3** | Material You con semilla `#B5A6D6` | Claro, Oscuro, Sistema | Solo Android |
 
 En Android, **Colores del sistema** (Android 12 o posterior) es un interruptor de Lila Material 3 que usa el esquema de tu fondo de pantalla. En Android 10 y 11 el interruptor no aparece.
@@ -34,6 +35,7 @@ Además del color y modo, desde la 0.7.1 cada tema declara su familia de superfi
 
 - `shared/themes/classic.json` y `shared/themes/lilac-glass.json` fijan `"surface": "liquid"`.
 - `shared/themes/lilac-clay.json` fija `"surface": "clay"`, `"style": "clay"` y `"clay"` por modo (`drop`, `highlight`, `radius`, `pressed`, `fill`).
+- `shared/themes/lilac-minimal.json` (0.7.4) fija `"surface": "minimal"` y `"style": "minimal"`; sus superficies son opacas y `glassShadow` es `none`. Predicados propios: `isMinimalTheme()` en web, `Themes.IsMinimal()` / `Ui.IsMinimal` en Windows y `OpenfyThemeStyle.Minimal` / `OpenfyTheme.isMinimal` en Android (`liquid = false`, `material = false`). Capas: `app/assets/themes/lilac-minimal.css`, `desktop/Openfy.Windows/Views/MinimalVisuals.cs` y `android/.../ui/LilacMinimal.kt`.
 - **Web/PWA:** `isLiquidTheme()` en `shared/utils/themes.ts` y `<html data-surface="liquid">` gestionado por `app/stores/appearance.ts` (y restaurado antes de pintar en `nuxt.config.ts`); se retira el atributo cuando `surface !== 'liquid'` (como en `lilac-clay`).
 - **Windows:** `Themes.IsLiquid()` en `desktop/Openfy.Core/Themes.cs` (consultado por `MotionUi.IsLiquid` y `Ui.IsLiquid`) devuelve `false` en `lilac-clay`, mientras `Themes.IsClay()` / `Ui.IsClay` habilitan el estilo clay y `Ui.IsGlass` distingue a Lila Glass.
 - **Android:** `ResolvedTheme` y `OpenfyTheme` (`android/.../ui/Theme.kt`) exponen `isLiquid` (`LocalOpenfyLiquid`), `style: OpenfyThemeStyle` (`Plain`, `Glass`, `Clay`, `Material` vía `LocalOpenfyStyle`) y `clay: OpenfyClayTokens` (`LocalOpenfyClay`). Para `lilac-clay`, `liquid = false`, `material = false` y `style = OpenfyThemeStyle.Clay`. Asimismo, `applySquircle` en `MotionModifiers.kt` queda acotado a `LocalOpenfyMaterial`.
@@ -43,6 +45,8 @@ Esta separación reserva la gota arrastrable Liquid Glass y los reflejos especul
 ## Qué conserva sus colores
 
 Las páginas de álbum y artista teñidas, el reproductor ampliado, Big Picture, las ventanas de reproductor de Windows (mini, widget, pantalla completa) y los fondos ambientales mantienen sus colores oscuros en todos los temas. Solo el marco y los controles del tema que las rodean se adaptan: en Clásico claro y Lila claro esas páginas siguen oscuras; en **Lila Clay** claro utilizan la familia de **arcilla oscura** (`Themes.Get("lilac-clay", "dark")` / `lilacClayDarkTheme`, texto `#F4F4F5` y sombras tipo *scrim* en lugar de sombra ciruela clara).
+
+En **Lila Minimal** (0.7.4) el marco completo de esas páginas —barra lateral, barra superior, barra del reproductor anclada y, en el teléfono, minirreproductor y barra de pestañas— toma siempre el tinte de la página, liso y opaco, también en modo claro. Usa texto `#F4F4F5`, líneas `#FFFFFF1F`, contornos `#FFFFFF73` y la familia de acento oscura (`Themes.Get("lilac-minimal", "dark")` / `lilacMinimalDarkTheme`). En la web, dentro del shell teñido, `--focus` pasa a `#CDB8FF`.
 
 ## Por plataforma
 

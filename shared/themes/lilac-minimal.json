@@ -1,0 +1,39 @@
+{
+  "id": "lilac-minimal",
+  "name": "Lila Minimal",
+  "philosophy": "Minimal",
+  "modes": ["dark", "light"],
+  "surface": "minimal",
+  "style": "minimal",
+  "seed": "#B5A6D6",
+  "tokens": {
+    "dark": {
+      "bg": "#121117", "surface": "#17161D", "surfaceAlt": "#1A1920", "raised": "#211F28", "raisedAlt": "#1D1B24",
+      "text": "#EEECF3", "textStrong": "#FFFFFF", "textMuted": "#A9A4B5", "textSubtle": "#A19CAD",
+      "textSoft": "#E2DFE9", "textBody": "#D9D5E1", "textSecondary": "#BDB8C8", "textMeta": "#A19CAD", "textFaint": "#9893A4",
+      "accent": "#C3B2EE", "accentHover": "#D3C6F5", "accentPressed": "#BBAAEA", "accentSoft": "#B5A6D6",
+      "onAccent": "#1B1430", "onAccentAlt": "#1B1430", "onText": "#1B1430", "focus": "#CDB8FF", "focusSoft": "#CBBCF5",
+      "line": "#353240", "overlay": "#FFFFFF", "scrim": "#000000",
+      "glass": "#17161D", "glassSolid": "#17161D", "glassBorder": "#6E697A", "glassShadow": "none",
+      "frameBackground": "#121117", "frameSurface": "#211F28", "frameMuted": "#A9A4B5", "frameEdge": "#353240",
+      "sidebarGlass": "#121117", "playerGlass": "#17161D", "panelMuted": "#C9C5D3",
+      "chipSelected": "#EEECF3", "onChipSelected": "#121117", "tile": "#1D1B24", "artworkFallback": "#24222C",
+      "skeleton": "#211F28", "dragSurface": "#2A2832", "statusOffline": "#8E899A",
+      "avatarFill": "#2A2832", "avatarInk": "#E2DFE9", "danger": "#FF8A9A"
+    },
+    "light": {
+      "bg": "#FBFAFD", "surface": "#FFFFFF", "surfaceAlt": "#F8F7FB", "raised": "#F1EFF5", "raisedAlt": "#F5F3F8",
+      "text": "#1D1A24", "textStrong": "#121017", "textMuted": "#5D5868", "textSubtle": "#5F5A6B",
+      "textSoft": "#2A2632", "textBody": "#34303D", "textSecondary": "#4F4A5A", "textMeta": "#5F5A6B", "textFaint": "#625D6E",
+      "accent": "#5B45A0", "accentHover": "#4E3A8E", "accentPressed": "#43317C", "accentSoft": "#6A53B0",
+      "onAccent": "#FFFFFF", "onAccentAlt": "#FFFFFF", "onText": "#FFFFFF", "focus": "#5B45A0", "focusSoft": "#6A53B0",
+      "line": "#DEDAE6", "overlay": "#1D1A24", "scrim": "#1D1A24",
+      "glass": "#FFFFFF", "glassSolid": "#FFFFFF", "glassBorder": "#8C8698", "glassShadow": "none",
+      "frameBackground": "#FBFAFD", "frameSurface": "#F1EFF5", "frameMuted": "#5D5868", "frameEdge": "#DEDAE6",
+      "sidebarGlass": "#FBFAFD", "playerGlass": "#FFFFFF", "panelMuted": "#4F4A5A",
+      "chipSelected": "#1D1A24", "onChipSelected": "#FFFFFF", "tile": "#F1EFF5", "artworkFallback": "#ECE9F2",
+      "skeleton": "#F1EFF5", "dragSurface": "#E7E4EE", "statusOffline": "#6E697A",
+      "avatarFill": "#ECE9F2", "avatarInk": "#2A2632", "danger": "#B3261E"
+    }
+  }
+}

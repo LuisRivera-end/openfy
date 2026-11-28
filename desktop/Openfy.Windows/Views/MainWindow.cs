@@ -193,6 +193,12 @@ public sealed partial class MainWindow
         activeLyrics = null;
     }
 
+    private void LayoutSidePanel()
+    {
+        double available = Ui.IsMinimal ? root.ActualWidth * .30 : root.ActualWidth - 40;
+        sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(Ui.IsMinimal ? 208 : 240, available));
+    }
+
     private void BuildSide()
     {
         bool wantOpen = queueVisible || lyricsVisible;
@@ -211,7 +217,7 @@ public sealed partial class MainWindow
             if (sidePanelClosing) return;
             int own = ++sidePanelGeneration;
             CancelSidePanelBatch();
-            if (!PageEffects || released)
+            if (Ui.IsMinimal || !PageEffects || released)
             {
                 CollapseSidePanel();
                 return;
@@ -256,8 +262,13 @@ public sealed partial class MainWindow
         // The queue view is kept and reused (QueueView); release everything else.
         foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
         side.Children.Clear(); sidePanel.Visibility = Visibility.Visible; sidePanel.IsHitTestVisible = true;
-        sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(240, root.ActualWidth - 40));
-        if (wasClosed)
+        LayoutSidePanel();
+        if (Ui.IsMinimal && wasClosed && PageEffects)
+        {
+            MotionUi.SetOpacity(sidePanel, 0, durationMs: 0);
+            MotionUi.SetOpacity(sidePanel, 1, durationMs: 140);
+        }
+        if (!Ui.IsMinimal && wasClosed)
         {
             var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
             sidePanelTranslationEnabled = true;
@@ -317,7 +328,7 @@ public sealed partial class MainWindow
                 batch.End();
             }
         }
-        else if (modeChanged)
+        else if (!Ui.IsMinimal && modeChanged)
         {
             MotionUi.SlideSwap(side, targetIsQueue ? -14f : 14f);
         }
