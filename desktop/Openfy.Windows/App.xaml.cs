@@ -613,6 +613,12 @@ public partial class App : Application
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }
+            if (arguments.Contains("--scenes-check")) {
+                OpenPlayer("fullscreen");
+                steps["scenes"] = await fullscreen!.VerifyScenesAsync(directory);
+                await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
+                return;
+            }
             if (arguments.Contains("--big-picture-check")) {
                 OpenPlayer("fullscreen");
                 steps["bigPicture"] = await fullscreen!.VerifyBigPictureAsync(directory);

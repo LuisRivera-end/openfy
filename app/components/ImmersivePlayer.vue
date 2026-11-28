@@ -51,7 +51,13 @@ const lyricsPane = ref(true)
 const layoutSlides = ref(false)
 let lyricsAnswered = false
 const wide = computed(() => mobile.value || immersiveLayout(viewport.value.width, viewport.value.height, true) === 'split')
-const showLyrics = computed(() => (wide.value || appearance.immersiveLyrics) && (!bigPicture.value || lyricsPane.value))
+/**
+ * «Escenas» Big Picture: a generative scene replaces the ambient background. With synced lyrics the song is sung
+ * word by word over it, so the cover, title and lyrics column give way to the kinetic stack over the docked controls.
+ */
+const scenes = computed(() => bigPicture.value && appearance.bigPictureStyle === 'scenes')
+const scenesLines = computed(() => scenes.value && lyricsPane.value && lyrics.result?.status === 'synced' ? lyrics.result.lines : null)
+const showLyrics = computed(() => (wide.value || appearance.immersiveLyrics) && (!bigPicture.value || lyricsPane.value) && !scenesLines.value)
 const layout = computed(() => mobile.value ? (showLyrics.value ? 'split' : 'cover') : immersiveLayout(viewport.value.width, viewport.value.height, showLyrics.value))
 const docked = computed(() => bigPicture.value && wide.value && layout.value === 'cover')
 const menu = ref<LibraryItem | null>(null)
@@ -93,6 +99,7 @@ function openQueue() {
   if (wide.value && !mobile.value) { player.expanded = false; player.queueOpen = true }
   else queueSheet.value = true
 }
+function toggleBigPictureStyle() { appearance.bigPictureStyle = appearance.bigPictureStyle === 'scenes' ? 'classic' : 'scenes' }
 function openMenu() { if (entry.value) menu.value = { ...current.value, entry: entry.value } }
 function close() { player.expanded = false }
 function onNativeClose() { if (!dialog.value?.open) close() }
@@ -207,19 +214,21 @@ onBeforeUnmount(() => {
 <template>
   <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
   <div ref="stage" class="picture-stage">
-    <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
-    <div class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing }]" :data-layout="layout">
+    <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
+    <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
+    <div class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
       <header v-bind="mobile ? {} : drag">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
         <button v-else class="icon-button picture-toggle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
         <span class="immersive-handle" aria-hidden="true" />
         <div class="immersive-header-tools">
+          <button v-if="bigPicture" class="icon-button toggle big-picture-style-toggle" :class="{ active: scenes }" :aria-label="t('player.toggleBigPictureStyle')" :aria-pressed="scenes" @click="toggleBigPictureStyle"><OIcon name="scenes" /></button>
           <button v-if="mobileAvailable && !mobile" class="icon-button picture-toggle" :aria-label="t('player.enterBigPicture')" @click="enter"><OIcon name="expand" /></button>
           <button v-else-if="!mobileAvailable && fullscreenAvailable" class="icon-button fullscreen-button" :aria-label="t('player.fullscreen')" @click="fullscreen"><OIcon name="expand" /></button>
           <button class="icon-button" :aria-label="t('player.expandedSongOptions')" @click="openMenu"><OIcon name="more" :size="24" /></button>
         </div>
       </header>
-      <div ref="artworkSlotRef" class="immersive-artwork-slot"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
+      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
         <MotionArt v-if="motion.url.value" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
       </AlbumCover></div>
       <div ref="infoSlotRef" class="immersive-info-slot" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>

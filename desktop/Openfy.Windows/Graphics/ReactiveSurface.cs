@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Openfy.Core;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
@@ -21,7 +22,17 @@ public sealed class ReactiveSurface : IDisposable
     private static ID3D11DeviceContext? context;
     private static ID3D11VertexShader? vertex;
     private static ID3D11PixelShader? pixel;
+    private static ID3D11PixelShader? scenePixel;
+    private static string? sceneFailure;
     private readonly SwapChainPanel panel;
+    // «Escenas» Big Picture: the same swap chain draws SceneShader instead of the ambient artwork (app/lib/scenes-gl.ts).
+    private static readonly Dictionary<string, float> SceneStillTime = new() { ["aurora"] = 11.4f, ["relief"] = 16.2f, ["contours"] = 29.8f };
+    private ID3D11Buffer? sceneConstants;
+    private volatile bool sceneMode;
+    private int sceneFrom, sceneTo = -1;
+    private double sceneFadeStart = double.NegativeInfinity, lastDrawTime;
+    private float scenePhase = 11.4f;
+    private Vector3 sceneVignette = new(.22f, .68f, .5f), sceneScrim;
     private readonly Window window;
     private readonly MainViewModel model;
     private IDXGISwapChain2? swap;
@@ -81,6 +92,38 @@ public sealed class ReactiveSurface : IDisposable
         if (t >= 1) { scrimStart = 0; return lyricsScrim; }
         return scrimFrom + (lyricsScrim - scrimFrom) * t * t * (3 - 2 * t);
     }
+    /// <summary>False when the scene shader did not compile; the player then keeps the ambient artwork behind the stack.</summary>
+    public static bool ScenesAvailable => scenePixel != null;
+    public static string? ScenesFailure => sceneFailure;
+    public bool SceneMode => sceneMode;
+    public void SetSceneMode(bool value)
+    {
+        lock (GraphicsGate) { if (sceneMode == value) return; sceneMode = value; dirty = true; }
+        wake.Set();
+    }
+    /// <summary>Cross-fades to the scene over Kinetic.SceneFadeMs unless instant (seeks within a fade start from the dominant scene).</summary>
+    public void SetScene(string name, bool instant)
+    {
+        int next = Math.Max(0, Array.IndexOf(Kinetic.Scenes, name));
+        lock (GraphicsGate)
+        {
+            if (instant || sceneTo < 0) { sceneFrom = sceneTo = next; sceneFadeStart = double.NegativeInfinity; scenePhase = SceneStillTime[Kinetic.Scenes[next]]; }
+            else if (sceneTo != next)
+            {
+                if (SceneMix(lastDrawTime) >= .5f) sceneFrom = sceneTo;
+                sceneTo = next; sceneFadeStart = lastDrawTime;
+            }
+            dirty = true;
+        }
+        wake.Set();
+    }
+    /// <summary>Vignette colour and the local darkening behind the kinetic stack (vertical centre, right edge, highlight ceiling), 0–1.</summary>
+    public void SetSceneLook(Vector3 vignette, Vector3 scrim)
+    {
+        lock (GraphicsGate) { if (sceneVignette == vignette && sceneScrim == scrim) return; sceneVignette = vignette; sceneScrim = scrim; dirty = true; }
+        wake.Set();
+    }
+    private float SceneMix(double time) => (float)Math.Clamp((time - sceneFadeStart) * 1000 / Kinetic.SceneFadeMs, 0, 1);
     public void SetPreview(byte[] pixels)
     {
         lock (GraphicsGate) { previewOwnerId ??= model.Current?.Entry.QueueId; previewPixels = pixels; previewPending = true; previewScrim = Openfy.Core.Ambient.Scrim(Openfy.Core.Ambient.MeanLuma(pixels)); previewOpacity = 1; dirty = true; }
@@ -155,7 +198,10 @@ public sealed class ReactiveSurface : IDisposable
                 var ps = Vortice.D3DCompiler.Compiler.Compile(Shader, "PS", "openfy.hlsl", "ps_5_0");
                 vertex = device.CreateVertexShader(vs.Span); pixel = device.CreatePixelShader(ps.Span);
                 sampler = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Mirror, TextureAddressMode.Mirror, TextureAddressMode.Mirror));
+                try { var scene = Vortice.D3DCompiler.Compiler.Compile(SceneShader.Source, "PS", "openfy-scenes.hlsl", "ps_5_0"); scenePixel = device.CreatePixelShader(scene.Span); }
+                catch (Exception error) { sceneFailure = error.Message; Debug.WriteLine("Scenes shader: " + error); }
             }
+            sceneConstants = device.CreateBuffer((uint)Marshal.SizeOf<SceneConstants>(), BindFlags.ConstantBuffer, ResourceUsage.Default);
             for (int i = 0; i < 3; i++)
             {
                 artTextures[i] = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, Openfy.Core.Ambient.TextureSize, Openfy.Core.Ambient.TextureSize, 1, 0,
@@ -245,7 +291,9 @@ public sealed class ReactiveSurface : IDisposable
         lock (GraphicsGate)
         {
             if (swap == null || device == null || context == null) return;
-            float scale = Math.Min(1, Math.Min(1280 / width, 720 / height));
+            bool scenes = DrawsScene;
+            // The ambient image is soft by design; scene strokes need the sharper 1080p cap of the web renderer.
+            float scale = scenes ? Math.Min(1, Math.Min(1920 / width, 1080 / height)) : Math.Min(1, Math.Min(1280 / width, 720 / height));
             int w = Math.Max(1, (int)(width * scale)), h = Math.Max(1, (int)(height * scale));
             if (w != renderedWidth || h != renderedHeight)
             {
@@ -296,6 +344,16 @@ public sealed class ReactiveSurface : IDisposable
                 Grading = new(Openfy.Core.Ambient.LumaFloor, Openfy.Core.Ambient.LumaCeiling, Openfy.Core.Ambient.Saturation, Openfy.Core.Ambient.TextureSize),
                 PreviewRect = previewRect, PreviewLook = new(width, height, previewRadius, previewScrim), PreviewExtra = new(previewOpacity, 0, 0, 0) };
             context.UpdateSubresource(data, constants!);
+            lastDrawTime = time;
+            if (scenes)
+            {
+                if (reactive) scenePhase += step;
+                float sceneMix = SceneMix(time);
+                if (sceneMix < 1) dirty = true;
+                context.UpdateSubresource(new SceneConstants {
+                    A = new(scenePhase, bass, mid, high), B = new(w, h, sceneMix, sceneFrom),
+                    C = new(sceneVignette, Math.Max(0, sceneTo)), D = new(sceneScrim, 0) }, sceneConstants!);
+            }
             Bind(target!, w, h);
             context.Draw(3, 0);
         }
@@ -304,10 +362,13 @@ public sealed class ReactiveSurface : IDisposable
         if (!cancellation.IsCancellationRequested) swap?.Present(1, PresentFlags.None).CheckError();
     }
     // Caller holds GraphicsGate.
+    private bool DrawsScene => sceneMode && scenePixel != null && sceneConstants != null;
+    // Caller holds GraphicsGate.
     private void Bind(ID3D11RenderTargetView view, int w, int h)
     {
         context!.OMSetRenderTargets(view); context.RSSetViewport(new Viewport(0, 0, w, h));
         context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        if (DrawsScene) { context.VSSetShader(vertex); context.PSSetShader(scenePixel); context.PSSetConstantBuffer(0, sceneConstants); return; }
         context.VSSetShader(vertex); context.PSSetShader(pixel); context.PSSetConstantBuffer(0, constants);
         context.PSSetShaderResources(0, [artViews[currentArt ^ 1]!, artViews[currentArt]!, artViews[2]!]); context.PSSetSampler(0, sampler);
     }
@@ -343,6 +404,8 @@ public sealed class ReactiveSurface : IDisposable
         context.GenerateMips(artViews[slot]!);
     }
     [StructLayout(LayoutKind.Sequential)] private struct Constants { public Vector4 Values, Look, Grading, PreviewRect, PreviewLook, PreviewExtra; }
+    // SceneShader cbuffer: A=(time,bass,mid,high) B=(width,height,mix,from) C=(vignette.rgb,to) D=(scrim centre,right,ceiling,0).
+    [StructLayout(LayoutKind.Sequential)] private struct SceneConstants { public Vector4 A, B, C, D; }
     private sealed class NativeWaitHandle : WaitHandle { public NativeWaitHandle(Microsoft.Win32.SafeHandles.SafeWaitHandle handle) { SafeWaitHandle = handle; } }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern Microsoft.Win32.SafeHandles.SafeWaitHandle CreateWaitableTimerEx(nint attributes, string? name, uint flags, uint access);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWaitableTimer(Microsoft.Win32.SafeHandles.SafeWaitHandle timer, ref long due, int period, nint completion, nint argument, bool resume);
@@ -356,7 +419,7 @@ public sealed class ReactiveSurface : IDisposable
         rendering?.GetAwaiter().GetResult();
         if (swap != null) Attach(0);
         lock (GraphicsGate) {
-            context?.ClearState(); target?.Dispose(); constants?.Dispose();
+            context?.ClearState(); target?.Dispose(); constants?.Dispose(); sceneConstants?.Dispose();
             foreach (var view in artViews) view?.Dispose();
             foreach (var texture in artTextures) texture?.Dispose();
             context?.Flush();

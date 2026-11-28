@@ -77,6 +77,14 @@ public sealed class DesktopSettings
     public bool CompactLyrics { get; set; } = true;
     /// <summary>Fullscreen replaces the cover with the album's looping video when it has one.</summary>
     public bool MotionArt { get; set; } = true;
+    private string bigPictureStyle = "classic";
+    /// <summary>Big Picture type ("classic" or "scenes", shared/utils/kinetic.ts); unknown or missing values mean classic.</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string BigPictureStyle
+    {
+        get => bigPictureStyle;
+        set => bigPictureStyle = Kinetic.BigPictureStyle(value);
+    }
     /// <summary>Screen transitions, control motion, and micro-interactions (respects OS animations setting).</summary>
     public bool MotionUi { get; set; } = true;
     private string transparency = "default";

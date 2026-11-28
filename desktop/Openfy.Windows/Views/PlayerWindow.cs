@@ -257,7 +257,7 @@ public sealed partial class PlayerWindow : Window
                 double side = Math.Clamp(Math.Min(rootElement.ActualWidth - 56, rootElement.ActualHeight * (model.Settings.CompactLyrics ? .3 : .36)), 110, 250);
                 artwork.Width = artwork.Height = side;
             }
-            if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); }
+            if (Full) { RefreshMotion(); UpdateLyricsEmphasis(snap: !PictureMotion); RefreshScenes(); }
             else if (model.Lyrics is { Status: "synced" } compactSynced) UpdateCompact(compactSynced);
             UpdateSweep();
             if (activeWords != null) { activeWords.SetColors(Lit, Full ? BigPictureDim : Dim, Lit, PictureMotion); PaintWords(model.Position); }
@@ -320,7 +320,9 @@ public sealed partial class PlayerWindow : Window
     {
         if (stage == null || header == null || info == null || seekBlock == null || transportRow == null || footerRow == null || lyricsHost == null) return false;
         layoutWidth = width; layoutHeight = height;
-        string next = Immersive.Layout(width, height, lyricsPane);
+        // «Escenas» with synced lyrics keeps the docked cover rows, with the kinetic stack in place of the song.
+        bool scenesLyrics = ScenesLyrics;
+        string next = Immersive.Layout(width, height, lyricsPane && !scenesLyrics);
         bool changed = next != layout; layout = next;
         bool slide = layoutSlide && PictureMotion;
         FrameworkElement artPlace = pictureArtworkSlot ?? (FrameworkElement)artworkFrame, infoPlace = pictureInfoSlot ?? info, lyricsPlace = pictureLyricsSlot ?? (FrameworkElement)lyricsHost;
@@ -388,8 +390,20 @@ public sealed partial class PlayerWindow : Window
             seekBlock.Margin = new Thickness(0);
             transportRow.Width = double.NaN; transportRow.HorizontalAlignment = HorizontalAlignment.Stretch; transportRow.Margin = new Thickness(0, 12, 0, 17);
         }
+        // «Escenas» with synced lyrics (Puerta 2): the cover gives way and the song stays as a compact line (title, artist,
+        // favourite) just above the seek bar, left-aligned under the stack; the presentation layer follows the moved slot
+        // and keeps the idle mini timeline under it.
+        if (pictureArtView != null) pictureArtView.Visibility = scenesLyrics ? Visibility.Collapsed : Visibility.Visible;
+        if (scenesLyrics && cover)
+        {
+            At(infoPlace, 4); infoPlace.HorizontalAlignment = HorizontalAlignment.Left; infoPlace.VerticalAlignment = VerticalAlignment.Bottom;
+            infoPlace.Width = Math.Min(460, stage.Width * .46); infoPlace.Height = 56; infoPlace.Margin = new Thickness(0, 0, 0, 6);
+            title.FontSize = 17; artist.FontSize = 13;
+        }
+        else infoPlace.VerticalAlignment = VerticalAlignment.Stretch;
         if (changed) { ShowLyricsPane(!cover, slide); if (!cover) BuildLyrics(); RefreshMotion(); }
         else layoutSlide = false;
+        if (scenesLyrics) LayoutScenesStack();
         QueuePresentation();
         return changed;
     }
@@ -500,7 +514,7 @@ public sealed partial class PlayerWindow : Window
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) { if (!destroying) { args.Cancel = true; Close(); } }
     public new void Close()
     {
-        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true;
+        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering();
         CancelWindowVisibilityBatch();
         int own = ++windowVisibilityGeneration;
         var visual = ElementCompositionPreview.GetElementVisual(rootElement);
@@ -542,7 +556,7 @@ public sealed partial class PlayerWindow : Window
             if (lyricsStale) { lyricsStale = false; BuildLyrics(); }
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
         } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
-        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); }
+        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); }
         AnimateWindowReveal();
     }
     internal void SeekLyricsForCheck() { active = null; PositionChanged(null, new(nameof(model.Position))); }

@@ -79,6 +79,22 @@ public sealed partial class MainWindow
         var motionArt = new ToggleSwitch { IsOn = model.Settings.MotionArt, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(motionArt, I18n.T("settings.playbackAndAppearance.motionArtAria"));
         motionArt.Toggled += (_, _) => { model.Settings.MotionArt = motionArt.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.motionArt"), I18n.T("desktop.settings.motionArtDesc"), motionArt));
+        var bigPictureStyle = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.bigPictureStyleClassic"), I18n.T("settings.playbackAndAppearance.bigPictureStyleScenes") },
+            SelectedIndex = Array.IndexOf(Kinetic.Styles, model.Settings.BigPictureStyle)
+        };
+        if (Ui.IsClay) { bigPictureStyle.CornerRadius = new(14); ClayVisuals.StyleFocus(bigPictureStyle); }
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bigPictureStyle, I18n.T("settings.playbackAndAppearance.bigPictureStyle"));
+        SelectionChangedEventHandler bigPictureStyleChanged = (_, _) => {
+            if (bigPictureStyle.SelectedIndex < 0) return;
+            model.Settings.BigPictureStyle = Kinetic.Styles[bigPictureStyle.SelectedIndex];
+            model.NotifySettingsChanged();
+            _ = model.RunAsync(model.PersistAsync);
+        };
+        bigPictureStyle.SelectionChanged += bigPictureStyleChanged;
+        Ui.OnRelease(bigPictureStyle, () => bigPictureStyle.SelectionChanged -= bigPictureStyleChanged);
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.bigPictureStyle"), I18n.T("settings.playbackAndAppearance.bigPictureStyleDesc"), bigPictureStyle));
         var motionUi = new ToggleSwitch { IsOn = model.Settings.MotionUi, OffContent = "", OnContent = "", MinWidth = 48 }; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(motionUi, I18n.T("settings.playbackAndAppearance.uiMotionAria"));
         motionUi.Toggled += (_, _) => { model.Settings.MotionUi = motionUi.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.uiMotion"), I18n.T("settings.playbackAndAppearance.uiMotionDesc"), motionUi));

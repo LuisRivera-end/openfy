@@ -351,6 +351,7 @@
     "fullscreenUnavailable": "La pantalla completa no está disponible en este navegador.",
     "exitBigPicture": "Salir de Big Picture",
     "enterBigPicture": "Abrir Big Picture",
+    "toggleBigPictureStyle": "Cambiar estilo de Big Picture",
     "expandedSongOptions": "Opciones de la canción en reproductor ampliado"
   },
   "lyrics": {
@@ -563,6 +564,10 @@
       "motionArt": "Portadas animadas",
       "motionArtDesc": "Muestra vídeos en las cabeceras de artistas y en el reproductor compatible. El ahorro de datos mantiene la imagen fija cuando el navegador lo indica.",
       "motionArtAria": "Activar portadas animadas",
+      "bigPictureStyle": "Estilo de Big Picture",
+      "bigPictureStyleDesc": "Clásico muestra la portada y la letra. Escenas muestra la letra palabra a palabra sobre escenas animadas que cambian con la canción.",
+      "bigPictureStyleClassic": "Clásico",
+      "bigPictureStyleScenes": "Escenas",
       "uiMotion": "Animaciones de interfaz",
       "uiMotionDesc": "Activa transiciones de pantallas, controles y microinteracciones. Respeta la configuración de movimiento reducido del sistema.",
       "uiMotionAria": "Activar animaciones de interfaz",
