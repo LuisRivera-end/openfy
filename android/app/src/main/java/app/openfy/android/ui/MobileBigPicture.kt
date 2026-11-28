@@ -500,13 +500,14 @@ private fun ScenesCompactSongBlock(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    BoxWithConstraints(modifier, contentAlignment = Alignment.BottomStart) {
+    // Puerta 2: the block is centred over the dock on every platform (web and Windows align it with the cover slot).
+    BoxWithConstraints(modifier, contentAlignment = Alignment.BottomCenter) {
         val available = (maxWidth - ScenesBoxInset).coerceAtLeast(0.dp)
         val blockWidth = minOf(available * 0.48f, 460.dp)
             .coerceAtLeast(minOf(available, 240.dp))
         Column(
             Modifier
-                .padding(start = ScenesBoxInset)
+                .padding(horizontal = ScenesBoxInset)
                 .width(blockWidth)
                 .drawBehind {
                     // Soft elliptical backdrop keeping title, artist, heart, and idle mini timeline legible over bright scenes.

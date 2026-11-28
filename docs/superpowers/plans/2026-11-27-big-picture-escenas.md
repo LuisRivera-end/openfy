@@ -243,3 +243,4 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
   - **Capturas** en `qa/android/` (Pixel 7 Pro, API 37, AGSL): fila de Ajustes, Escenas aurora con dock y en reposo con mini progreso.
   - **Solape detectado por el Orquestador:** la palabra siguiente quedaba sobre el título con el dock visible. Se baja el límite de la palabra actual del 52 % al 42 % del área. Gradle 78/78 y `assembleDebug`; **sin nueva captura en dispositivo**, porque el emulador se apagó y el otro estaba en uso.
   - **Pendiente:** Gemini no devolvió el estilo a Clásico en `emulator-5558` antes de que se apagara. El APK de depuración de esta rama quedó instalado allí con `bigPictureStyle=scenes`. Tampoco hay capturas en API 29 (sin AGSL).
+- **Puerta 2 (2026-11-28):** el dueño decidió la línea compacta **centrada en las tres plataformas**. Android cambia de `BottomStart` a `BottomCenter` en `ScenesCompactSongBlock` (Gradle 78/78, sin captura en dispositivo).
