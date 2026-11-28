@@ -2140,27 +2140,26 @@
   color: var(--text);
 }
 
-:root[data-theme="lilac-clay"][data-mode] .library-shortcuts {
-  background-color: var(--surface);
-  border: 0;
-  border-radius: var(--clay-radius-card);
-  box-shadow: var(--lc-molded);
-  overflow: visible;
-}
+/* Phone library shortcuts sit directly on the slab. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-clay"][data-mode] .library-shortcuts {
+    background-color: transparent;
+    border-radius: 0;
+    overflow: visible;
+  }
 
-:root[data-theme="lilac-clay"] .library-shortcuts > .settings-entry:first-child {
-  border-top-left-radius: var(--clay-radius-card);
-  border-top-right-radius: var(--clay-radius-card);
-}
+  :root[data-theme="lilac-clay"] .library-shortcuts > .settings-entry {
+    border-radius: var(--clay-radius-art);
+  }
 
-:root[data-theme="lilac-clay"] .library-shortcuts > .settings-entry:last-child {
-  border-bottom-left-radius: var(--clay-radius-card);
-  border-bottom-right-radius: var(--clay-radius-card);
-}
+  :root[data-theme="lilac-clay"] .library-shortcuts > .settings-entry + .settings-entry {
+    border-top: 0;
+  }
 
-:root[data-theme="lilac-clay"] .library-shortcuts > .settings-entry:focus-visible {
-  position: relative;
-  z-index: 1;
+  :root[data-theme="lilac-clay"] .library-shortcuts > .settings-entry:focus-visible {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 :root[data-theme="lilac-clay"][data-mode] .storage-panel,
