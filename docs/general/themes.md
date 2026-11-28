@@ -44,7 +44,18 @@ Esta separación reserva la gota arrastrable Liquid Glass y los reflejos especul
 
 ## Qué conserva sus colores
 
-Las páginas de álbum y artista teñidas, el reproductor ampliado, Big Picture, las ventanas de reproductor de Windows (mini, widget, pantalla completa) y los fondos ambientales mantienen sus colores oscuros en todos los temas. Solo el marco y los controles del tema que las rodean se adaptan: en Clásico claro y Lila claro esas páginas siguen oscuras; en **Lila Clay** claro utilizan la familia de **arcilla oscura** (`Themes.Get("lilac-clay", "dark")` / `lilacClayDarkTheme`, texto `#F4F4F5` y sombras tipo *scrim* en lugar de sombra ciruela clara).
+Las páginas de álbum y artista teñidas, el reproductor ampliado, Big Picture, las ventanas de reproductor de Windows (mini, widget, pantalla completa) y los fondos ambientales mantienen sus colores oscuros en todos los temas. Solo el marco y los controles del tema que las rodean se adaptan: en Clásico claro y Lila claro esas páginas siguen oscuras; en **Lila Clay** (claro y oscuro), el tinte de la página genera toda la familia de arcilla del cromo que la rodea.
+
+- **Qué toma el tinte:** barra lateral, barra superior, botones, huecos, cápsula, dock, minirreproductor, paneles laterales y márgenes del marco.
+- **Cómo se calcula:** una única función pura, `clayTint(tinte)` (`shared/utils/clay-tint.ts` ↔ `Openfy.Core/ClayTint.cs` ↔ `ui/ClayTint.kt`), fijada por `tests/fixtures/clay-tint-contract.json`. Devuelve:
+  - `slab`, oscurecido hasta luminancia 0,08 como máximo;
+  - `surface`, `raised` y `well`;
+  - un `boundary` de al menos 3:1;
+  - textos de al menos 4,5:1;
+  - un `accent` con el tono del tinte y su tinta `onAccent`;
+  - sombras *scrim*.
+- **Niveles:** no cambian. El guijarro sigue siendo solo el play.
+- **Respaldo:** mientras el tinte se resuelve, en errores y en las ventanas de reproductor se usa la arcilla oscura fija (`--clay-dark-*` / `DarkTokens` / `LilacClayDark`).
 
 En **Lila Minimal** (0.7.4) el marco completo de esas páginas —barra lateral, barra superior, barra del reproductor anclada y, en el teléfono, minirreproductor y barra de pestañas— toma siempre el tinte de la página, liso y opaco, también en modo claro. Usa texto `#F4F4F5`, líneas `#FFFFFF1F`, contornos `#FFFFFF73` y la familia de acento oscura (`Themes.Get("lilac-minimal", "dark")` / `lilacMinimalDarkTheme`). En la web, dentro del shell teñido, `--focus` pasa a `#CDB8FF`.
 
