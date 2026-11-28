@@ -14,7 +14,7 @@ import {
   parseEbur128Summary, resetLoudnessScanState, scanDependencies, scanTrackLoudness,
 } from '../../server/utils/loudness-scan'
 import { desktopEvents } from '../../server/utils/desktop-events'
-import { setPlaybackActivity, startWorkers, stopWorkers, workerBusy } from '../../server/utils/workers'
+import { setPlaybackActivity, startWorkers, stopWorkers, wakeWorkers, workerBusy } from '../../server/utils/workers'
 import { readLibrary, readTracks } from '../../server/utils/library'
 import { resetYouTubeLoudnessCache, youtubeLoudness } from '../../server/utils/youtube-loudness'
 import { loudnessField } from '../../server/utils/youtube-music'
@@ -311,6 +311,28 @@ describe('worker-level loudness scan', () => {
       setPlaybackActivity('phone', true)
       expect(events).toEqual([{ trackIds: [first] }])
     } finally { desktopEvents.off('change', listener) }
+  })
+
+  it('interrupts a running measurement when an import arrives, imports first and measures again later', async () => {
+    getDatabase().update(tracks).set({ loudnessScanned: 1 }).where(eq(tracks.id, second)).run()
+    const running = fakeChild()
+    // Later measurements (the interrupted track and the new import) finish at once.
+    const later = Array.from({ length: 6 }, () => fakeChild(child => finishWith(child as ReturnType<typeof fakeChild>, LOUD)))
+    const spawnMock = spawnWith(running, ...later)
+    try {
+      startWorkers()
+      await until(() => spawnMock.mock.calls.length === 1)
+      const source = join(root, 'tres.mp3')
+      generateAudio(source, { tags: true, frequency: 700 })
+      const id = randomUUID(), stagingPath = join(dataPaths().staging, id + 'tres.mp3')
+      await copyFile(source, stagingPath)
+      getDatabase().insert(imports).values({ id, filename: 'tres.mp3', stagingPath, state: 'processing', createdAt: Date.now() }).run()
+      wakeWorkers()
+      expect(running.kill).toHaveBeenCalled()
+      await until(() => getDatabase().select().from(imports).where(eq(imports.id, id)).get()?.state !== 'processing')
+      await until(() => row(first).loudnessScanned === 1)
+      expect(getDatabase().select().from(imports).where(eq(imports.id, id)).get()?.trackId).toBeTruthy()
+    } finally { await stopWorkers() }
   })
 
   it('does not count the scan as busy work for updates and flushes when the loop runs dry', async () => {

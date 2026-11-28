@@ -152,7 +152,7 @@ test('preset selection updates the playing audio graph', async ({ page, request 
   const directory = await mkdtemp(join(tmpdir(), 'openfy-eq-ui-'))
   try {
     const file = join(directory, 'EQ UI.m4a')
-    generateAudio(file, { duration: 20, format: 'aac', frequency: 440 })
+    generateAudio(file, { duration: 20, format: 'aac', frequency: 523 }) // unlike equalizer-engine.spec (440 Hz): the importer drops identical files as duplicates
     expect((await request.post('/api/imports?filename=EQ%20UI.m4a', { data: await readFile(file), headers: { 'Content-Type': 'application/octet-stream' } })).status()).toBe(202)
     let id = ''
     await expect.poll(async () => { const library = await (await request.get('/api/library')).json(); id = library.tracks.find((t: { title: string }) => t.title === 'EQ UI')?.id; return !!id }).toBe(true)

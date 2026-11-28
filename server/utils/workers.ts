@@ -160,6 +160,9 @@ export function startWorkers() {
 }
 
 export function wakeWorkers() {
+  // A loudness measurement can take minutes on a long file; imports and downloads must not wait for it.
+  // The interrupted track stays pending and is measured again later.
+  if (measuring && !stopped && hasPriorityWork()) interruptLoudnessScan()
   if (stopped || scheduled || running) return
   scheduled = true
   queueMicrotask(() => {
@@ -179,6 +182,10 @@ export function wakeWorkers() {
       flushMeasured()
     })().catch(error => console.error('[Openfy] Worker failed', error)).finally(() => { running = undefined })
   })
+}
+
+function hasPriorityWork() {
+  return !!getDatabase().select().from(imports).where(eq(imports.state, 'processing')).get() || hasQueuedDownloads()
 }
 
 /** After a failed measurement the pass backs off; wait on a timer instead of polling. */
