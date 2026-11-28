@@ -194,3 +194,38 @@ Contraste AA por script en F1 y por tests en F2; tests unitarios de las 3 plataf
   - `--visual-check` de Lila Minimal y Clay: pasa.
   - Gradle (test, assemble y androidTest): correcto.
 - **Para F3:** la miniatura de Minimal en Android apenas se ve en oscuro (solo la barra de tinta). Ver también «Pendientes de F2 para F3».
+
+### F3 (2026-11-27), commits 621ae8c (Windows), 842dff4 (Web) y 1184886 (Android)
+- **Modelos:**
+  - Web y Android: Gemini 4 Neon, con cuota disponible.
+  - Windows: empezó GPT 6.2 Sol, que llegó a su límite de uso con unas 940 líneas sin compilar. Lo terminó y corrigió Claude Sonnet.
+  - QA visual: GPT terra. Revisión en frío: Opus.
+  - Correcciones: Windows con Sonnet, Android con Gemini y Web con el Orquestador.
+- **Hallazgos corregidos:**
+  - Foco con 3:1 en páginas teñidas en claro: `--focus` se redefine en el shell teñido.
+  - Escala al pulsar en los botones de icono de Windows.
+  - Pulsado de Android fijo o heredado por la fila padre: ahora usa `PressInteraction`.
+  - Recomposición por fotograma del color del marco en Android.
+  - Segmento «Modo» con relleno.
+  - Hueco inferior para las barras ancladas.
+  - Pinceles de estado de Windows huérfanos.
+  - Mojibake en `VisualCheck`.
+  - Pulgar del deslizador demasiado pesado.
+  - Prueba e2e dependiente del orden (interruptores por nombre accesible y transparencia restaurada).
+  - Nueva prueba del marco teñido en `album-page.spec.ts`.
+- **Falso positivo de QA:** «Importar música» en la búsqueda de Windows Clásico también está en la base 0.7.3.
+- **Verificación:**
+  - Vitest: 381/381.
+  - typecheck: correcto.
+  - e2e `personalization` + `album-page`: 48 pasan y 2 se omiten, en Chromium y WebKit.
+  - `Openfy.Tests`: 207/207.
+  - `--visual-check` de Minimal (claro y oscuro), Clásico claro y Clay oscuro: pasa.
+  - `--smoke-test` (con `-WorkingDirectory` en el worktree): pasa.
+  - Gradle (test, assemble y androidTest): correcto.
+  - Capturas de Android en claro y oscuro. El emulador quedó en Clásico.
+- **Regresión:** solo ruido conocido y la tarjeta nueva en Ajustes, en las tres plataformas.
+- **Pendientes (deuda):**
+  - Generar `accentPressed`/`artworkFallback` y el borde de control en `ThemesGenerated.kt`, en lugar de las constantes de `LilacMinimal.kt`/`Theme.kt`.
+  - Capturas automáticas de la hoja, de 360 dp a 1,5× y de Windows al 125–150 %, que irán en F6.
+  - Unificar los textos i18n de las tarjetas de tema en Windows (todos los temas).
+- **Entorno:** el puerto e2e 4175 puede estar ocupado por otra sesión (worktree `audio-effects`); hay que esperar a que quede libre y no cerrar su proceso.
