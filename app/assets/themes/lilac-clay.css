@@ -169,6 +169,7 @@
   --lc-seg-active: var(--lc-molded-light);
   --lc-shell-fill: var(--surface);
   --lc-control-light-fill: var(--raised);
+  --lc-control-hover-fill: var(--raised);
   --lc-sidebar-hover: var(--raised);
   --lc-sidebar-tile-fill: var(--raised);
   --lc-row-hover: var(--surface-alt);
@@ -326,6 +327,7 @@
     inset -2.5px -2.5px 5px var(--clay-shade);
   --lc-shell-fill: var(--raised);
   --lc-control-light-fill: var(--raised-alt);
+  --lc-control-hover-fill: var(--raised);
   --lc-sidebar-hover: color-mix(in srgb, var(--raised) 82%, var(--accent));
   --lc-sidebar-tile-fill: color-mix(in srgb, var(--raised) 82%, var(--accent));
   --lc-row-hover: var(--surface-alt);
@@ -363,11 +365,16 @@
 }
 
 :root[data-theme="lilac-clay"],
-:root[data-theme="lilac-clay"] body,
-:root[data-theme="lilac-clay"].page-chrome,
-:root[data-theme="lilac-clay"].page-chrome body {
+:root[data-theme="lilac-clay"] body {
   background-color: var(--bg);
   color: var(--text);
+}
+
+:root[data-theme="lilac-clay"].page-chrome,
+:root[data-theme="lilac-clay"].page-chrome body {
+  background-color: var(--clay-tint-slab, var(--chrome-background, var(--lc-dark-surface)));
+  color: var(--clay-tint-text, var(--lc-dark-text));
+  transition: background-color 240ms var(--chrome-ease);
 }
 
 /* Reserve scroll-padding so keyboard focus never scrolls under the floating player/dock. */
@@ -375,11 +382,16 @@
   scroll-padding-bottom: 124px;
 }
 
-:root[data-theme="lilac-clay"] .app-shell,
-:root[data-theme="lilac-clay"].page-chrome .app-shell {
+:root[data-theme="lilac-clay"] .app-shell {
   background-color: var(--bg);
   background-image: none;
   isolation: isolate;
+}
+
+:root[data-theme="lilac-clay"].page-chrome .app-shell,
+:root[data-theme="lilac-clay"] .app-shell.artist-chrome {
+  background-color: var(--clay-tint-slab, var(--chrome-background, var(--artist-base, var(--lc-dark-surface))));
+  transition: background-color 240ms var(--chrome-ease);
 }
 
 /* Slab canvas is clean opaque clay: no decorative radial gradient washes. */
@@ -395,7 +407,8 @@
 }
 
 :root[data-theme="lilac-clay"].page-chrome .main-column:not(.artist-tinted) {
-  background-color: var(--chrome-background);
+  background-color: var(--clay-tint-slab, var(--chrome-background, var(--lc-dark-surface)));
+  transition: background-color 240ms var(--chrome-ease);
 }
 
 :root[data-theme="lilac-clay"] :is(
@@ -576,6 +589,7 @@
     box-shadow: var(--lc-molded-shell);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    transition: background-color 240ms var(--chrome-ease), border-color 240ms var(--chrome-ease);
   }
 
   /* Opaque clay sidebar replaces blurred banner bleed behind column 1. */
@@ -747,7 +761,7 @@
       background-color: var(--lc-sidebar-hover);
     }
     :root[data-theme="lilac-clay"][data-mode] .app-shell > .sidebar .sidebar-empty button:hover:not(:disabled) {
-      background-color: var(--raised);
+      background-color: var(--lc-control-hover-fill);
       box-shadow: var(--lc-molded-light-hover);
       transform: var(--lc-hover-lift-sm);
     }
@@ -776,16 +790,13 @@
     box-shadow: var(--lc-molded);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    transition: background-color 240ms var(--chrome-ease);
   }
 
   /* Over tinted album pages, drop black-scrim shadow under the floating topbar instead of plum. */
   :root[data-theme="lilac-clay"][data-mode].page-chrome .app-shell:not(.artist-chrome) .topbar,
   :root[data-theme="lilac-clay"][data-mode].page-chrome.transparency-off .app-shell:not(.artist-chrome) .topbar {
-    box-shadow:
-      0 3px 6px color-mix(in srgb, black 50%, transparent),
-      0 12px 28px color-mix(in srgb, black 35%, transparent),
-      inset 2px 2px 3px var(--clay-highlight),
-      inset -3px -3px 6px var(--clay-shade);
+    box-shadow: var(--lc-molded);
   }
 
   :root[data-theme="lilac-clay"][data-mode] .app-shell .search-active > .topbar {
@@ -815,7 +826,7 @@
 
 :root[data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome .topbar.topbar-scrolled,
 :root[data-theme="lilac-clay"][data-mode].transparency-off .app-shell.artist-chrome .topbar.topbar-scrolled {
-  background-color: var(--artist-base);
+  background-color: var(--clay-tint-slab, var(--artist-base));
   border-bottom: 1px solid color-mix(in srgb, white 15%, transparent);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -881,7 +892,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] .app-shell:not(.artist-chrome) .topbar :is(.import-top, .avatar, .topbar-back):hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     box-shadow: var(--lc-molded-light-hover);
     color: var(--text-strong);
     transform: var(--lc-hover-lift-sm);
@@ -1148,14 +1159,15 @@
 
   :root[data-theme="lilac-clay"][data-mode] .status-backdrop {
     background-color: var(--bg);
+    transition: background-color 240ms var(--chrome-ease);
   }
 
   :root[data-theme="lilac-clay"][data-mode].page-chrome .status-backdrop {
-    background-color: var(--chrome-background);
+    background-color: var(--clay-tint-slab, var(--chrome-background, var(--lc-dark-surface)));
   }
 
   :root[data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome .status-backdrop {
-    background-color: var(--artist-base);
+    background-color: var(--clay-tint-slab, var(--artist-base, var(--lc-dark-surface)));
   }
 
   /* Phone topbar sits cleanly on the slab canvas (no grey hairline bar). */
@@ -1213,6 +1225,7 @@
     box-shadow: var(--lc-molded-shell);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    transition: left .3s cubic-bezier(.32, .72, 0, 1), right .3s cubic-bezier(.32, .72, 0, 1), bottom .3s cubic-bezier(.32, .72, 0, 1), height .3s, border-radius .3s, background-color 240ms var(--chrome-ease);
   }
 
   :root[data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav {
@@ -1282,6 +1295,7 @@
     border-radius: var(--clay-radius-card);
     box-shadow: var(--lc-molded-shell);
     overflow: visible;
+    transition: left .3s cubic-bezier(.32, .72, 0, 1), right .3s cubic-bezier(.32, .72, 0, 1), bottom .3s cubic-bezier(.32, .72, 0, 1), height .3s, border-radius .3s, background-color 240ms var(--chrome-ease);
   }
 
   :root[data-theme="lilac-clay"][data-mode] .app-shell > .player-bar .now-playing {
@@ -1459,14 +1473,11 @@
   box-shadow: var(--lc-molded-shell);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  transition: background-color 240ms var(--chrome-ease);
 }
 
 :root[data-theme="lilac-clay"][data-mode].page-chrome :is(.queue-panel, .queue-panel.glass, .lyrics-panel, .lyrics-panel.glass) {
-  box-shadow:
-    0 4px 8px var(--lc-scrim-contact),
-    0 18px 38px var(--lc-scrim-ambient),
-    inset 2px 2px 3px var(--clay-highlight),
-    inset -3.5px -3.5px 7px var(--clay-shade);
+  box-shadow: var(--lc-molded-shell);
 }
 
 :root[data-theme="lilac-clay"][data-mode] .queue-panel > header,
@@ -1972,7 +1983,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"] .shelf-tools > button:hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     color: var(--text-strong);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
@@ -2224,178 +2235,208 @@
 }
 
 /* ==========================================================================
-   9. Fixed-colour tinted zones (Album, Artist, Library-Artist) & floating
-      chrome over tinted pages: dark clay family + black-scrim drops
+   9. Tinted zones (Album, Artist, Library-Artist) & chrome over tinted pages:
+      derived clay family (--clay-tint-* with --lc-dark-* fallback) + black scrims
    ========================================================================== */
 
-/* Both dark and light modes adopt the v2 dark clay family (--lc-dark-* aliases)
-   with pure black-scrim drops (never plum) over tinted album/artist zones. */
-:root[data-theme="lilac-clay"][data-mode] :is(
-  .album-page,
-  .artist-page,
-  .library-artist-page,
-  .app-shell.artist-chrome .topbar
-),
-:root[data-theme="lilac-clay"][data-mode].page-chrome .app-shell > :is(.player-bar, .mobile-nav),
-:root[data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome > :is(.player-bar, .mobile-nav),
-:root[data-theme="lilac-clay"][data-mode] .app-shell:has(.album-page, .artist-page, .library-artist-page) > :is(.player-bar, .mobile-nav) {
-  --surface: var(--lc-dark-surface);
-  --surface-alt: var(--lc-dark-surface-alt);
-  --raised: var(--lc-dark-raised);
-  --raised-alt: var(--lc-dark-raised-alt);
-  --text: var(--lc-dark-text);
-  --text-strong: var(--lc-dark-text-strong);
-  --text-soft: var(--lc-dark-text);
-  --text-muted: var(--lc-dark-text-muted);
-  --muted: var(--lc-dark-text-muted);
-  --panel-muted: var(--lc-dark-text-muted);
-  --accent: var(--lc-dark-accent);
-  --accent-hover: var(--lc-dark-accent-hover);
-  --accent-pressed: var(--lc-dark-accent-pressed);
-  --accent-soft: var(--lc-dark-accent-soft);
-  --on-accent: var(--lc-dark-on-accent);
-  --on-accent-alt: var(--lc-dark-on-accent);
-  --focus: var(--lc-dark-focus);
-  --overlay: var(--lc-dark-overlay);
+/* Both dark and light modes adopt the page-tint clay family (--clay-tint-* exposed by app.vue,
+   falling back to --lc-dark-* when no tint is active) with pure black-scrim drops. */
+:root[data-theme="lilac-clay"][data-mode].page-chrome .app-shell,
+:root[data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome,
+:root[data-theme="lilac-clay"][data-mode] .app-shell:has(.album-page, .artist-page, .library-artist-page),
+:root[data-theme="lilac-clay"][data-mode] :is(.album-page, .artist-page, .library-artist-page),
+:root[data-theme="lilac-clay"][data-mode].page-chrome .volume-popover.volume-popover-floating,
+:root[data-theme="lilac-clay"][data-mode]:has(.app-shell.artist-chrome) .volume-popover.volume-popover-floating {
+  --_ct-slab: var(--clay-tint-slab, var(--lc-dark-surface));
+  --_ct-surface: var(--clay-tint-surface, var(--lc-dark-surface));
+  --_ct-raised: var(--clay-tint-raised, var(--lc-dark-raised));
+  --_ct-well: var(--clay-tint-well, var(--lc-dark-well));
+  --_ct-boundary: var(--clay-tint-boundary, var(--lc-dark-boundary));
+  --_ct-text: var(--clay-tint-text, var(--lc-dark-text));
+  --_ct-text-muted: var(--clay-tint-text-muted, var(--lc-dark-text-muted));
+  --_ct-accent: var(--clay-tint-accent, var(--lc-dark-accent));
+  --_ct-on-accent: var(--clay-tint-on-accent, var(--lc-dark-on-accent));
+  --_ct-drop-contact: var(--clay-tint-drop-contact, var(--lc-scrim-contact));
+  --_ct-drop-ambient: var(--clay-tint-drop-ambient, var(--lc-scrim-ambient));
+  --_ct-highlight: var(--clay-tint-highlight, var(--lc-dark-highlight));
+  --_ct-shade: var(--clay-tint-shade, var(--lc-dark-shade));
+  --surface: var(--_ct-surface);
+  --surface-alt: color-mix(in srgb, var(--_ct-slab) 50%, var(--_ct-surface));
+  --raised: var(--_ct-raised);
+  --raised-alt: color-mix(in srgb, var(--_ct-surface) 40%, var(--_ct-raised));
+  --text: var(--_ct-text);
+  --text-strong: color-mix(in srgb, white 60%, var(--_ct-text));
+  --text-soft: var(--_ct-text);
+  --text-body: var(--_ct-text);
+  --text-muted: var(--_ct-text-muted);
+  --text-subtle: var(--_ct-text-muted);
+  --text-meta: var(--_ct-text-muted);
+  --text-faint: color-mix(in srgb, var(--_ct-text-muted) 85%, var(--_ct-slab));
+  --muted: var(--_ct-text-muted);
+  --panel-muted: var(--_ct-text-muted);
+  --accent: var(--_ct-accent);
+  --accent-hover: color-mix(in srgb, white 18%, var(--_ct-accent));
+  --accent-pressed: color-mix(in srgb, var(--_ct-accent) 84%, var(--_ct-slab));
+  --accent-soft: color-mix(in srgb, var(--_ct-accent) 72%, var(--_ct-slab));
+  --on-accent: var(--_ct-on-accent);
+  --on-accent-alt: var(--_ct-on-accent);
+  --focus: color-mix(in srgb, white 25%, var(--_ct-text));
+  --overlay: var(--_ct-text);
   --scrim: black;
   --line: color-mix(in srgb, white 15%, transparent);
-  --clay-well: var(--lc-dark-well);
-  --clay-boundary: var(--lc-dark-boundary);
-  --clay-drop-contact: var(--lc-scrim-contact);
-  --clay-drop-ambient: var(--lc-scrim-ambient);
-  --clay-highlight: var(--lc-dark-highlight);
-  --clay-shade: var(--lc-dark-shade);
-  --clay-pressed: var(--lc-dark-pressed);
-  --clay-pebble-fill: var(--lc-dark-pebble-fill);
-  --clay-pebble-gloss: var(--lc-dark-pebble-gloss);
-  --clay-pebble-bounce: var(--lc-dark-pebble-bounce);
-  --lc-shell-fill: var(--lc-dark-raised);
-  --lc-control-light-fill: var(--lc-dark-raised-alt);
+  --danger: #ff8a9a;
+  --tile: var(--_ct-raised);
+  --artwork-fallback: var(--_ct-surface);
+  --skeleton: var(--_ct-surface);
+  --drag-surface: color-mix(in srgb, white 8%, var(--_ct-raised));
+  --status-offline: var(--_ct-text-muted);
+  --clay-well: var(--_ct-well);
+  --clay-boundary: var(--_ct-boundary);
+  --clay-drop-contact: var(--_ct-drop-contact);
+  --clay-drop-ambient: var(--_ct-drop-ambient);
+  --clay-highlight: var(--_ct-highlight);
+  --clay-shade: var(--_ct-shade);
+  --clay-pressed: color-mix(in srgb, black 55%, transparent);
+  --clay-pebble-fill: var(--_ct-accent);
+  --clay-pebble-gloss: color-mix(in srgb, white 25%, transparent);
+  --clay-pebble-bounce: color-mix(in srgb, var(--_ct-accent) 25%, transparent);
+  --lc-rim: inset 0 0 0 1.5px var(--_ct-boundary);
+  --lc-shell-fill: var(--_ct-raised);
+  --lc-control-light-fill: var(--_ct-raised);
+  --lc-control-hover-fill: color-mix(in srgb, white 4%, var(--_ct-raised));
+  --lc-sidebar-hover: color-mix(in srgb, var(--_ct-raised) 82%, var(--_ct-accent));
+  --lc-sidebar-tile-fill: color-mix(in srgb, var(--_ct-raised) 82%, var(--_ct-accent));
+  --lc-row-hover: color-mix(in srgb, white 8%, transparent);
+  --lc-row-active: color-mix(in srgb, white 11%, transparent);
   --lc-hover: color-mix(in srgb, white 8%, transparent);
-  --lc-active-tint: color-mix(in srgb, var(--lc-dark-accent) 16%, transparent);
+  --lc-active-tint: color-mix(in srgb, var(--_ct-accent) 16%, transparent);
+  --seg-active-bg: var(--_ct-raised);
+  --nav-active-bg: var(--_ct-well);
   --lc-molded:
-    0 2px 4px var(--lc-scrim-contact),
-    0 12px 26px var(--lc-scrim-ambient),
+    0 2px 4px var(--_ct-drop-contact),
+    0 12px 26px var(--_ct-drop-ambient),
     inset 0 1px 0 color-mix(in srgb, white 14%, transparent),
-    inset 2px 2px 3px var(--lc-dark-highlight),
-    inset -3px -3px 6px var(--lc-dark-shade);
+    inset 2px 2px 3px var(--_ct-highlight),
+    inset -3px -3px 6px var(--_ct-shade);
+  --lc-molded-hover:
+    0 4px 7px var(--_ct-drop-contact),
+    0 14px 30px var(--_ct-drop-ambient),
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    inset 2.5px 2.5px 4px color-mix(in srgb, white 14%, transparent),
+    inset -3px -3px 6px var(--_ct-shade);
   --lc-molded-shell:
-    0 4px 8px var(--lc-scrim-contact),
-    0 16px 34px var(--lc-scrim-ambient),
+    0 4px 8px var(--_ct-drop-contact),
+    0 16px 34px var(--_ct-drop-ambient),
     inset 0 1.5px 0 color-mix(in srgb, white 20%, transparent),
     inset 2px 2.5px 4px color-mix(in srgb, white 12%, transparent),
-    inset -3.5px -3.5px 7px var(--lc-dark-shade);
+    inset -3.5px -3.5px 7px var(--_ct-shade);
   --lc-molded-card-light:
-    0 1.5px 3px var(--lc-scrim-contact),
-    0 6px 13px var(--lc-scrim-ambient),
-    inset 0 1px 0 var(--lc-dark-highlight),
-    inset 1.5px 1.5px 3px var(--lc-dark-highlight),
-    inset -2.5px -2.5px 5px var(--lc-dark-shade);
+    0 1.5px 3px var(--_ct-drop-contact),
+    0 6px 13px var(--_ct-drop-ambient),
+    inset 0 1px 0 var(--_ct-highlight),
+    inset 1.5px 1.5px 3px var(--_ct-highlight),
+    inset -2.5px -2.5px 5px var(--_ct-shade);
   --lc-molded-card-light-hover:
-    0 2.5px 5px var(--lc-scrim-contact),
-    0 9px 18px var(--lc-scrim-ambient),
+    0 2.5px 5px var(--_ct-drop-contact),
+    0 9px 18px var(--_ct-drop-ambient),
     inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
     inset 2px 2px 4px color-mix(in srgb, white 13%, transparent),
-    inset -2.5px -2.5px 5px var(--lc-dark-shade);
+    inset -2.5px -2.5px 5px var(--_ct-shade);
   --lc-molded-light:
-    0 1px 2px var(--lc-scrim-contact),
-    0 4px 9px var(--lc-scrim-ambient),
-    inset 1px 1px 0 var(--lc-dark-highlight),
-    inset 2px 2px 3px var(--lc-dark-highlight),
-    inset -2.5px -2.5px 5px var(--lc-dark-shade);
+    0 1px 2px var(--_ct-drop-contact),
+    0 4px 9px var(--_ct-drop-ambient),
+    inset 1px 1px 0 var(--_ct-highlight),
+    inset 2px 2px 3px var(--_ct-highlight),
+    inset -2.5px -2.5px 5px var(--_ct-shade);
   --lc-molded-light-hover:
-    0 2px 4px var(--lc-scrim-contact),
-    0 6px 13px var(--lc-scrim-ambient),
+    0 2px 4px var(--_ct-drop-contact),
+    0 6px 13px var(--_ct-drop-ambient),
     inset 1px 1px 0 color-mix(in srgb, white 17%, transparent),
     inset 2.5px 2.5px 4px color-mix(in srgb, white 14%, transparent),
-    inset -2.5px -2.5px 5px var(--lc-dark-shade);
+    inset -2.5px -2.5px 5px var(--_ct-shade);
+  --lc-molded-control:
+    0 2px 4px var(--_ct-drop-contact),
+    0 8px 18px var(--_ct-drop-ambient),
+    inset 1px 1px 0 var(--_ct-highlight),
+    inset 2px 2px 3px var(--_ct-highlight),
+    inset -2.5px -2.5px 5px var(--_ct-shade);
+  --lc-molded-control-hover:
+    0 3px 6px var(--_ct-drop-contact),
+    0 10px 22px var(--_ct-drop-ambient),
+    inset 1px 1px 0 color-mix(in srgb, white 17%, transparent),
+    inset 2.5px 2.5px 4px color-mix(in srgb, white 14%, transparent),
+    inset -2.5px -2.5px 5px var(--_ct-shade);
   --lc-molded-accent:
-    0 2px 4px var(--lc-scrim-contact),
-    0 8px 18px var(--lc-scrim-ambient),
+    0 2px 4px var(--_ct-drop-contact),
+    0 8px 18px var(--_ct-drop-ambient),
     inset 1.5px 1.5px 3px color-mix(in srgb, white 19%, transparent),
-    inset -2.5px -2.5px 5px color-mix(in srgb, var(--lc-dark-on-accent) 30%, transparent);
+    inset -2.5px -2.5px 5px color-mix(in srgb, var(--_ct-on-accent) 30%, transparent);
   --lc-molded-accent-hover:
-    0 3px 6px var(--lc-scrim-contact),
-    0 10px 22px var(--lc-scrim-ambient),
+    0 3px 6px var(--_ct-drop-contact),
+    0 10px 22px var(--_ct-drop-ambient),
     inset 2px 2px 4px color-mix(in srgb, white 26%, transparent),
-    inset -2.5px -2.5px 5px color-mix(in srgb, var(--lc-dark-on-accent) 30%, transparent);
+    inset -2.5px -2.5px 5px color-mix(in srgb, var(--_ct-on-accent) 30%, transparent);
   --lc-molded-accent-pressed:
-    inset 0 0 0 1.5px color-mix(in srgb, var(--lc-dark-on-accent) 42%, var(--lc-dark-accent-pressed)),
-    inset 4px 5px 10px color-mix(in srgb, var(--lc-dark-on-accent) 52%, transparent),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--_ct-on-accent) 42%, var(--accent-pressed)),
+    inset 4px 5px 10px color-mix(in srgb, var(--_ct-on-accent) 52%, transparent),
     inset -2px -2px 4px color-mix(in srgb, white 14%, transparent);
   --lc-pebble:
-    0 3px 6px var(--lc-scrim-contact),
-    0 16px 36px var(--lc-scrim-ambient),
-    0 10px 24px -2px var(--lc-dark-pebble-bounce),
-    inset 3px 3px 5px var(--lc-dark-pebble-gloss),
-    inset -4px -4px 8px var(--lc-dark-shade);
+    0 3px 6px var(--_ct-drop-contact),
+    0 16px 36px var(--_ct-drop-ambient),
+    0 10px 24px -2px var(--clay-pebble-bounce),
+    inset 3px 3px 5px var(--clay-pebble-gloss),
+    inset -4px -4px 8px var(--_ct-shade);
   --lc-pebble-hover:
-    0 4px 8px var(--lc-scrim-contact),
-    0 18px 40px var(--lc-scrim-ambient),
-    0 12px 28px -2px var(--lc-dark-pebble-bounce),
+    0 4px 8px var(--_ct-drop-contact),
+    0 18px 40px var(--_ct-drop-ambient),
+    0 12px 28px -2px var(--clay-pebble-bounce),
     inset 3.5px 3.5px 6px color-mix(in srgb, white 35%, transparent),
-    inset -4px -4px 8px var(--lc-dark-shade);
+    inset -4px -4px 8px var(--_ct-shade);
   --lc-pebble-pressed:
-    inset 3.5px 4.5px 9px color-mix(in srgb, var(--lc-dark-on-accent) 55%, transparent),
-    inset -2px -2px 4px var(--lc-dark-pebble-gloss);
+    inset 3.5px 4.5px 9px color-mix(in srgb, var(--_ct-on-accent) 55%, transparent),
+    inset -2px -2px 4px var(--clay-pebble-gloss);
   --lc-well:
-    inset 0 0 0 1.5px var(--lc-dark-boundary),
+    inset 0 0 0 1.5px var(--_ct-boundary),
     inset 5px 7px 16px color-mix(in srgb, black 92%, transparent),
     inset 2.5px 3.5px 6px color-mix(in srgb, black 85%, transparent),
-    inset -3px -4px 8px color-mix(in srgb, var(--lc-dark-accent) 16%, transparent),
-    inset -1.5px -2px 2.5px var(--lc-dark-highlight),
+    inset -3px -4px 8px color-mix(in srgb, var(--_ct-accent) 16%, transparent),
+    inset -1.5px -2px 2.5px var(--_ct-highlight),
     1px 1.5px 1px color-mix(in srgb, white 9%, transparent);
   --lc-well-slim:
-    inset 0 0 0 1.5px var(--lc-dark-boundary),
+    inset 0 0 0 1.5px var(--_ct-boundary),
     inset 4px 5px 12px color-mix(in srgb, black 88%, transparent),
     inset 2px 2.5px 4.5px color-mix(in srgb, black 80%, transparent),
-    inset -2.5px -3px 6px color-mix(in srgb, var(--lc-dark-accent) 15%, transparent),
+    inset -2.5px -3px 6px color-mix(in srgb, var(--_ct-accent) 15%, transparent),
     inset -1px -1.5px 2px color-mix(in srgb, white 9%, transparent),
     1px 1px 1px color-mix(in srgb, white 8%, transparent);
   --lc-well-hover:
-    inset 0 0 0 1.5px var(--lc-dark-accent),
+    inset 0 0 0 1.5px var(--_ct-accent),
     inset 5px 7px 16px color-mix(in srgb, black 92%, transparent),
     inset 2.5px 3.5px 6px color-mix(in srgb, black 85%, transparent),
-    inset -3px -4px 8px color-mix(in srgb, var(--lc-dark-accent) 16%, transparent);
+    inset -3px -4px 8px color-mix(in srgb, var(--_ct-accent) 16%, transparent);
+  --lc-well-selected-card:
+    inset 0 0 0 2px var(--_ct-accent),
+    inset 5px 7px 14px color-mix(in srgb, black 94%, transparent),
+    inset -3px -4px 8px color-mix(in srgb, var(--_ct-accent) 15%, transparent);
+  --lc-switch-well-on:
+    inset 0 0 0 1.5px var(--_ct-accent),
+    inset 4px 5px 10px color-mix(in srgb, black 94%, transparent),
+    inset -2px -3px 5px color-mix(in srgb, var(--_ct-accent) 15%, transparent);
   --lc-pressed:
-    inset 0 0 0 1.5px var(--lc-dark-boundary),
+    inset 0 0 0 1.5px var(--_ct-boundary),
     inset 6px 7px 14px color-mix(in srgb, black 95%, transparent),
-    inset -2px -2px 4px color-mix(in srgb, var(--lc-dark-accent) 10%, transparent);
+    inset -2px -2px 4px color-mix(in srgb, var(--_ct-accent) 10%, transparent);
   --lc-well-pressed: var(--lc-pressed);
-  color: var(--lc-dark-text);
+  --lc-seg-active:
+    0 2px 5px var(--_ct-drop-contact),
+    0 8px 18px var(--_ct-drop-ambient),
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    inset 2px 2px 3px color-mix(in srgb, white 13%, transparent),
+    inset -2.5px -2.5px 5px var(--_ct-shade);
+  color: var(--_ct-text);
 }
 
-/* Phone topbar on tinted album pages also adopts the dark clay family so there is no light-strip mismatch. */
-@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
-  :root[data-theme="lilac-clay"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar {
-    --surface: var(--lc-dark-surface);
-    --raised: var(--lc-dark-raised);
-    --raised-alt: var(--lc-dark-raised-alt);
-    --text: var(--lc-dark-text);
-    --text-strong: var(--lc-dark-text-strong);
-    --text-muted: var(--lc-dark-text-muted);
-    --accent: var(--lc-dark-accent);
-    --focus: var(--lc-dark-focus);
-    --clay-well: var(--lc-dark-well);
-    --clay-boundary: var(--lc-dark-boundary);
-    --lc-control-light-fill: var(--lc-dark-raised-alt);
-    --lc-molded-light:
-      0 1px 2px var(--lc-scrim-contact),
-      0 4px 9px var(--lc-scrim-ambient),
-      inset 1px 1px 0 var(--lc-dark-highlight),
-      inset 2px 2px 3px var(--lc-dark-highlight),
-      inset -2.5px -2.5px 5px var(--lc-dark-shade);
-    --lc-well:
-      inset 0 0 0 1.5px var(--lc-dark-boundary),
-      inset 5px 7px 16px color-mix(in srgb, black 92%, transparent),
-      inset 2.5px 3.5px 6px color-mix(in srgb, black 85%, transparent),
-      inset -3px -4px 8px color-mix(in srgb, var(--lc-dark-accent) 16%, transparent),
-      inset -1.5px -2px 2.5px var(--lc-dark-highlight),
-      1px 1.5px 1px color-mix(in srgb, white 9%, transparent);
-  }
-}
-
-/* Artist topbar controls over dark photography: opaque dark clay with black-scrim drops. */
+/* Artist topbar controls over dark photography: opaque tinted clay with black-scrim drops. */
 :root[data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome .topbar .mobile-brand {
   color: var(--text-strong);
 }
@@ -2438,7 +2479,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome .topbar :is(.import-top, .avatar, .topbar-back):hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
   }
@@ -2507,7 +2548,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.detail-back, .catalog-back):hover {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     color: var(--text-strong);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
@@ -2556,13 +2597,14 @@
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.button.subtle, .collection-heading-actions .icon-button):hover:not(:disabled),
   :root[data-theme="lilac-clay"][data-mode] .artist-page .artist-shelf-arrow:hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
   }
 }
 
-:root[data-theme="lilac-clay"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.button.subtle, .collection-heading-actions .icon-button):active:not(:disabled) {
+:root[data-theme="lilac-clay"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.button.subtle, .collection-heading-actions .icon-button):active:not(:disabled),
+:root[data-theme="lilac-clay"][data-mode] .artist-page .artist-shelf-arrow:active:not(:disabled) {
   background-color: var(--clay-well);
   box-shadow: var(--lc-pressed);
   transform: var(--lc-press-scale);
@@ -2624,7 +2666,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] .artist-page .artist-glass-button:hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
   }
@@ -2794,7 +2836,7 @@
   :root[data-theme="lilac-clay"][data-mode] .app-dialog:not(.artist-bio-dialog) .button.subtle:hover:not(:disabled),
   :root[data-theme="lilac-clay"][data-mode] .lyrics-panel .button.subtle:hover:not(:disabled),
   :root[data-theme="lilac-clay"][data-mode] .startup-screen .button.subtle:hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
   }
@@ -2875,7 +2917,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) :is(.collection-heading-actions, .library-heading-actions) .icon-button:hover:not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     color: var(--text-strong);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
@@ -2908,7 +2950,7 @@
 
 @media (hover: hover) {
   :root[data-theme="lilac-clay"][data-mode] .filter-chips button:hover:not(.chosen):not([aria-selected="true"]):not([aria-pressed="true"]):not(:disabled) {
-    background-color: var(--raised);
+    background-color: var(--lc-control-hover-fill);
     color: var(--text-strong);
     box-shadow: var(--lc-molded-light-hover);
     transform: var(--lc-hover-lift-sm);
@@ -3529,7 +3571,11 @@
   --lc-dur-med: 0ms;
 }
 
+:root[data-theme="lilac-clay"].reduce-motion,
+:root[data-theme="lilac-clay"].reduce-motion body,
 :root[data-theme="lilac-clay"].reduce-motion :is(
+  .app-shell, .main-column, .status-backdrop, .sidebar, .topbar, .queue-panel, .lyrics-panel,
+  .volume-popover-floating, .notice,
   .album-card, .home-collection, .home-song-play, .track-row, .cover-play-icon,
   .switch span, .switch span::before, input[type="checkbox"]:not([switch]),
   .button, .icon-button, .play-button, .theme-card, .theme-segmented button,
@@ -3572,7 +3618,11 @@
     --lc-dur-med: 0ms;
   }
 
+  :root[data-theme="lilac-clay"],
+  :root[data-theme="lilac-clay"] body,
   :root[data-theme="lilac-clay"] :is(
+    .app-shell, .main-column, .status-backdrop, .sidebar, .topbar, .queue-panel, .lyrics-panel,
+    .volume-popover-floating, .notice,
     .album-card, .home-collection, .home-song-play, .track-row, .cover-play-icon,
     .switch span, .switch span::before, input[type="checkbox"]:not([switch]),
     .button, .icon-button, .play-button, .theme-card, .theme-segmented button,

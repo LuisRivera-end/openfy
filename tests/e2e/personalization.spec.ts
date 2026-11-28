@@ -1,4 +1,6 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
+import { albumTint } from '../../shared/utils/album-tint'
+import { clayTint } from '../../shared/utils/clay-tint'
 import session from '../fixtures/appearance-session.json' with { type: 'json' }
 
 // Clásico dark phone stylesheet paints html and body with --surface (main.css); Clásico light, Lila Glass,
@@ -586,4 +588,64 @@ test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other
   } finally {
     await ctx.close()
   }
+})
+
+test.describe('Lila Clay tinted album chrome', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('Lila Clay album page chrome follows the album tint instead of fixed purple', async ({ page }, info) => {
+    const hexToRgb = (hex: string) => {
+      const n = Number.parseInt(hex.slice(1), 16)
+      return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
+    }
+    const expected = clayTint(albumTint('#00FF00').background)
+    const expectedRaised = hexToRgb(expected.raised)
+    const expectedSurface = hexToRgb(expected.surface)
+    const expectedWell = hexToRgb(expected.well)
+
+    await page.route('**/api/music/recommendations**', route => route.fulfill({ json: { songs: [], generatedAt: 0, stale: false, error: null } }))
+    await page.route('**/api/music/albums/MPREclaygreen1*', route => route.fulfill({
+      json: {
+        id: 'MPREclaygreen1',
+        title: 'Álbum Verde',
+        artists: [{ id: 'UCgreen', name: 'Artista Verde' }],
+        artwork: null,
+        year: 2024,
+        songs: [
+          { videoId: 'green1', title: 'Pista Verde', artists: ['Artista Verde'], album: 'Álbum Verde', albumId: 'MPREclaygreen1', artwork: null, duration: 180 },
+        ],
+      },
+    }))
+    await page.route('**/api/albums/presentation', route => route.fulfill({
+      json: {
+        colors: { background: '#00FF00', text1: null, text2: null, text3: null, text4: null },
+        motion: { status: 'none' },
+      },
+    }))
+
+    await openSettings(page)
+    await clay(page).click()
+
+    for (const modeLabel of ['Oscuro', 'Claro'] as const) {
+      await openSettings(page)
+      await mode(page, modeLabel).click()
+      await page.goto('/music/album/MPREclaygreen1')
+      await expect(page.locator('.album-page')).toBeVisible()
+      await expect(page.locator('html')).toHaveClass(/\bpage-chrome\b/)
+
+      if (info.project.name === 'chromium') {
+        const sidebar = page.locator('.sidebar')
+        const topbar = page.locator('.topbar')
+        await expect.poll(() => sidebar.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(expectedRaised)
+        await expect.poll(() => topbar.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(expectedSurface)
+        expect(await sidebar.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(58, 47, 85)')
+      } else {
+        const dock = page.locator('.mobile-nav')
+        const search = page.locator('.topbar .search-field')
+        await expect.poll(() => dock.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(expectedRaised)
+        await expect.poll(() => search.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(expectedWell)
+        expect(await dock.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(58, 47, 85)')
+      }
+    }
+  })
 })

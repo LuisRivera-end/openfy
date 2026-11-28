@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reconnectDelay } from '../shared/utils/startup'
+import { clayTint } from '../shared/utils/clay-tint'
 import type { PageChromeColors } from './composables/usePageChrome'
 import './assets/artist-chrome.css'
 import './assets/page-chrome.css'
@@ -47,13 +48,33 @@ const pageChrome = computed<PageChromeColors | undefined>(() => {
   const theme = artistChrome.value
   return theme && { background: theme.base, surface: theme.surface, muted: '#EDEDF0', edge: theme.deep }
 })
-watch(pageChrome, colors => {
+const CLAY_TINT_VARS = {
+  slab: '--clay-tint-slab',
+  surface: '--clay-tint-surface',
+  raised: '--clay-tint-raised',
+  well: '--clay-tint-well',
+  boundary: '--clay-tint-boundary',
+  text: '--clay-tint-text',
+  textMuted: '--clay-tint-text-muted',
+  accent: '--clay-tint-accent',
+  onAccent: '--clay-tint-on-accent',
+  dropContact: '--clay-tint-drop-contact',
+  dropAmbient: '--clay-tint-drop-ambient',
+  highlight: '--clay-tint-highlight',
+  shade: '--clay-tint-shade',
+} as const
+watch([pageChrome, () => appearance.theme], ([colors, theme]) => {
   if (!import.meta.client) return
   const root = document.documentElement
   root.classList.toggle('page-chrome', !!colors)
   for (const key of ['background', 'surface', 'muted', 'edge'] as const) {
     if (colors) root.style.setProperty(`--chrome-${key}`, colors[key])
     else root.style.removeProperty(`--chrome-${key}`)
+  }
+  const tinted = theme === 'lilac-clay' && colors ? clayTint(colors.background) : undefined
+  for (const [key, cssVar] of Object.entries(CLAY_TINT_VARS) as [keyof typeof CLAY_TINT_VARS, string][]) {
+    if (tinted) root.style.setProperty(cssVar, tinted[key])
+    else root.style.removeProperty(cssVar)
   }
 }, { immediate: true })
 const importOpen = useState('importOpen', () => false)
