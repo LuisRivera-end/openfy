@@ -229,3 +229,21 @@ Contraste AA por script en F1 y por tests en F2; tests unitarios de las 3 plataf
   - Capturas automáticas de la hoja, de 360 dp a 1,5× y de Windows al 125–150 %, que irán en F6.
   - Unificar los textos i18n de las tarjetas de tema en Windows (todos los temas).
 - **Entorno:** el puerto e2e 4175 puede estar ocupado por otra sesión (worktree `audio-effects`); hay que esperar a que quede libre y no cerrar su proceso.
+
+### F5–F6 (2026-11-27), commits 073b585 (fusión de `dev` con Clay iteración 2 hasta I2) y 56c4b50 (0.7.4, Novedades y docs)
+- **Fusión de `dev`:**
+  - Conflictos resueltos en `nuxt.config.ts` (las dos capas CSS), `spa-loading-template.html` (colores de Clay v2 y de Minimal) y las expectativas de `themes.test.ts` y `personalization.spec.ts`.
+  - Clay sigue en 0.7.3, sin conflicto de versión.
+- **Verificación a 0.7.4:**
+  - Vitest: 385/385.
+  - typecheck: correcto.
+  - Windows: `Openfy.Tests` 207/207.
+  - Gradle (test, assemble y androidTest): correcto.
+  - e2e completo: 322 pasan, 60 se omiten y 4 fallan (`catalog.spec.ts:41` y `recent-context.spec.ts:46`, en los dos navegadores). Los mismos 4 fallan en una compilación limpia de `dev` (9c00bd0) en un worktree temporal, así que son previos al tema.
+- **Capturas finales:**
+  - Web y Windows: 4 temas en claro y oscuro.
+  - Android: 5 temas en claro y oscuro, más Minimal con `font_scale` 1,5, que se devolvió a 1,0 con el emulador en Clásico.
+  - `--visual-check` de Glass oscuro falló una vez («La pista no volvió al reposo al perder el foco») y pasó 2 de 2 al repetirlo.
+- **Regresión de Clásico, Glass y Material 3** frente a 0.7.3: solo la tarjeta de Ajustes y el ruido conocido.
+- **Página de la Puerta 2:** https://claude.ai/artifact/RKwvzkUEdyp6v7ZDuj9UZz (privada).
+- **Sin verificar:** iPhone físico, Windows al 125–150 % y la letra grande del sistema en la web.
