@@ -1,5 +1,6 @@
 package app.openfy.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
@@ -22,7 +23,9 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
             Column(Modifier.padding(top=SectionGap),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("Aún no tienes descargas",style=MaterialTheme.typography.titleLarge)
                 Text("Descarga canciones para escucharlas sin conexión.",color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium)
-                if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                if (OpenfyTheme.isMinimal) {
+                    MinimalPrimaryButton(onClick={ vm.selectTab(2) }) { Text("Ir a biblioteca") }
+                } else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
                     ClayPrimaryButton(onClick={ vm.selectTab(2) }) { Text("Ir a biblioteca") }
                 } else {
                     Button(onClick={ vm.selectTab(2) },modifier=Modifier.heightIn(min=48.dp)) { Text("Ir a biblioteca") }
@@ -52,7 +55,20 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
             },
             menu={
                 val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-                DropdownMenu(expanded=menuOpen,onDismissRequest={ menuOpen=false },containerColor=if(isClay) OpenfyTheme.colors.glassSolid else MenuDefaults.containerColor) {
+                val isMinimal = OpenfyTheme.isMinimal
+                DropdownMenu(
+                    expanded=menuOpen,
+                    onDismissRequest={ menuOpen=false },
+                    shape=if (isMinimal) MinimalControlShape else MenuDefaults.shape,
+                    tonalElevation=if (isMinimal) 0.dp else MenuDefaults.TonalElevation,
+                    shadowElevation=if (isMinimal) 0.dp else MenuDefaults.ShadowElevation,
+                    border=if (isMinimal) BorderStroke(1.dp, minimalControlBorderColor(OpenfyTheme.colors)) else null,
+                    containerColor=when {
+                        isMinimal -> OpenfyTheme.colors.surface
+                        isClay -> OpenfyTheme.colors.glassSolid
+                        else -> MenuDefaults.containerColor
+                    }
+                ) {
                     DropdownMenuItem(text={ Text(if(row.state=="ready") "Eliminar descarga" else "Cancelar descarga") },
                         onClick={ menuOpen=false; onRemove(song) })
                     DropdownMenuItem(text={ Text("Opciones de la canción") },
@@ -74,13 +90,16 @@ private fun DownloadStatus(row: DownloadRow) {
         else -> "En cola"
     }
     Text(status,color=colors.textMuted,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
-    val progressModifier=Modifier.fillMaxWidth().padding(top=4.dp,end=8.dp).height(3.dp)
+    val isMinimal = OpenfyTheme.isMinimal
+    val progressModifier=Modifier.fillMaxWidth().padding(top=4.dp,end=8.dp).height(if (isMinimal) 2.dp else 3.dp)
+    val trackColor = if (isMinimal) minimalControlBorderColor(colors) else colors.raised
+    val cap = if (isMinimal) StrokeCap.Butt else StrokeCap.Round
     if(row.total>0 && (row.state=="downloading" || row.state=="paused")) {
         LinearProgressIndicator(
             progress={ (row.bytes.toFloat()/row.total).coerceIn(0f,1f) },modifier=progressModifier,
-            color=colors.accent,trackColor=colors.raised,strokeCap=StrokeCap.Round,gapSize=0.dp,drawStopIndicator={}
+            color=colors.accent,trackColor=trackColor,strokeCap=cap,gapSize=0.dp,drawStopIndicator={}
         )
     } else if(row.state=="downloading" || row.state=="verifying") {
-        LinearProgressIndicator(modifier=progressModifier,color=colors.accent,trackColor=colors.raised,strokeCap=StrokeCap.Round)
+        LinearProgressIndicator(modifier=progressModifier,color=colors.accent,trackColor=trackColor,strokeCap=cap)
     }
 }

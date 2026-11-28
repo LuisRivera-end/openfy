@@ -43,15 +43,16 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
     stickyHeader(key="search:controls") {
         val colors = OpenfyTheme.colors
         val lilac = isLilacGlass(colors)
+        val minimal = OpenfyTheme.isMinimal
         // Read only inside the atmosphere's draw block: scrolling redraws the header without recomposing it.
         val topY = remember { mutableFloatStateOf(0f) }
-        val headerBg = if (lilac) {
-            Modifier.onGloballyPositioned { topY.floatValue = it.positionInRoot().y }
+        val headerBg = when {
+            minimal -> Modifier.background(colors.bg).openfyHairline(colors.line, HairlineEdge.Bottom)
+            lilac -> Modifier.onGloballyPositioned { topY.floatValue = it.positionInRoot().y }
                 .background(colors.bg).lilacAtmosphere(colors, yOffsetPx = { topY.floatValue })
-        } else {
-            Modifier.background(colors.bg)
+            else -> Modifier.background(colors.bg)
         }
-        Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=4.dp)) {
+        Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
             SearchPill(search.query,{ vm.query(it) },"¿Qué quieres escuchar?",Modifier.fillMaxWidth(),
                 height=52.dp,clearLabel="Borrar búsqueda")
             Row(
@@ -160,9 +161,11 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
 private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
     val colors=OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
     val clay = OpenfyTheme.clay
     val lilac=isLilacGlass(colors)
-    val shape=if(kind=="artist") CircleShape else RoundedCornerShape(if (isClay) ClayInnerArtRadius else Radii.card)
+    val locale = LocalStrings.current.locale
+    val shape=if(kind=="artist") CircleShape else RoundedCornerShape(if (isMinimal) MinimalPanelRadius else if (isClay) ClayInnerArtRadius else Radii.card)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap=if(lilac || isClay) 12.dp else 16.dp
         val size=((maxWidth-gap)/2).coerceAtLeast(1.dp)
@@ -170,7 +173,23 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
             cards.forEach { card ->
                 val id=card.getValue("id").jsonPrimitive.content
                 val name=(card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
-                if (isClay) {
+                if (isMinimal) {
+                    Column(
+                        Modifier.weight(1f).padding(bottom = 16.dp)
+                            .minimalFocusRing(MinimalPanelShape, inward = true)
+                            .clickable(
+                                interactionSource = null,
+                                indication = minimalPressIndication(MinimalPanelShape),
+                                onClick = { open(kind, id, name) }
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape), size, background = minimalArtworkFallbackColor(colors))
+                        Text(name, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale))
+                    }
+                } else if (isClay) {
                     val cardShape = RoundedCornerShape(ClaySurfaceRadius)
                     Column(
                         Modifier.weight(1f).padding(bottom=12.dp)
@@ -219,6 +238,73 @@ private fun FeaturedCard(
     onClick: () -> Unit,
     onPlay: () -> Unit
 ) {
+    val appColors = OpenfyTheme.colors
+    if (OpenfyTheme.isMinimal) {
+        val locale = LocalStrings.current.locale
+        val imageShape = if (featured.isArtist) CircleShape else MinimalPanelShape
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .minimalFocusRing(MinimalPanelShape, inward = true)
+                    .clickable(
+                        interactionSource = null,
+                        indication = minimalPressIndication(MinimalPanelShape),
+                        onClickLabel = "Abrir ${featured.title}",
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${featured.subtitle}: ${featured.title}"
+                    }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Cover(featured.artwork, Modifier.size(88.dp).clip(imageShape), 88.dp, background = minimalArtworkFallbackColor(appColors))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        featured.title,
+                        color = appColors.text,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        featured.subtitle,
+                        color = appColors.textMuted,
+                        style = MaterialTheme.typography.bodyMedium.minimalWrapping(locale),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .minimalFocusRing(MinimalControlShape, inward = false)
+                        .clip(MinimalControlShape)
+                        .background(appColors.accent, MinimalControlShape)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onPlay
+                        )
+                        .semantics { contentDescription = "Reproducir ${featured.title}" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = appColors.onAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            MinimalHairlineDivider(appColors.line)
+        }
+        return
+    }
     val context = LocalContext.current
     val artistId = (featured as? FeaturedSearchResult.Artist)?.id
     val theme = (if (artistId != null) vm.artistThemes["youtube:$artistId"] else null)
@@ -228,7 +314,6 @@ private fun FeaturedCard(
         vm.loadSearchTheme(context, artistId, featured.artwork)
     }
     val colors = remember(theme) { ArtistPageColors(theme) }
-    val appColors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val clay = OpenfyTheme.clay
     val reduced = LocalReducedMotion.current

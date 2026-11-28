@@ -495,7 +495,24 @@ import kotlin.math.roundToInt
             modifier = Modifier.drawBehind { drawRect(animatedChromeBg.value) },
             containerColor = Color.Transparent,
             contentColor = if (isTintedPage) TintedPageText else MaterialTheme.colorScheme.onBackground,
-            snackbarHost = { SnackbarHost(snack) },
+            snackbarHost = {
+                if (theme.style == OpenfyThemeStyle.Minimal) {
+                    SnackbarHost(snack) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .border(1.dp, minimalControlBorderColor(colors), MinimalControlShape),
+                            shape = MinimalControlShape,
+                            containerColor = colors.surface,
+                            contentColor = colors.text,
+                            actionColor = colors.accent
+                        )
+                    }
+                } else {
+                    SnackbarHost(snack)
+                }
+            },
             topBar = {
             val title=playlist?.name ?: page?.title ?: when(tab) {
                 0 -> strings.t("home.greeting")
@@ -525,6 +542,38 @@ import kotlin.math.roundToInt
                         }
                     }
                     MaterialDock(tab, vm::selectTab, dockDestinations)
+                }
+                return@bottom
+            }
+            if (theme.style == OpenfyThemeStyle.Minimal) {
+                Column(Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(
+                        visible = current != null && !expanded,
+                        enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(MinimalQuietMotionMs)),
+                        exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(MinimalQuietMotionMs))
+                    ) {
+                        lastMiniSong?.let { song ->
+                            MiniPlayer(
+                                song = song,
+                                state = player,
+                                toggle = vm::toggle,
+                                next = vm::next,
+                                modifier = Modifier.fillMaxWidth(),
+                                minimalChromeSurface = if (isTintedPage) animatedChromeSurface else null,
+                                minimalChromeMuted = if (isTintedPage) animatedChromeMuted else null,
+                                isTintedMinimal = isTintedPage,
+                                sharedTransition = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
+                            ) { expanded = true }
+                        }
+                    }
+                    MinimalBottomBar(
+                        tab = tab,
+                        selectTab = vm::selectTab,
+                        destinations = dockDestinations,
+                        chromeSurface = animatedChromeSurface,
+                        chromeMuted = animatedChromeMuted,
+                        isTintedPage = isTintedPage
+                    )
                 }
                 return@bottom
             }
@@ -621,15 +670,22 @@ import kotlin.math.roundToInt
             val heroTopPadding=if(page==null) 0.dp else padding.calculateTopPadding()
             val heroTopPaddingPx=with(LocalDensity.current) { heroTopPadding.roundToPx() }
             val layoutDirection=LocalLayoutDirection.current
+            val minimalDocked = theme.style == OpenfyThemeStyle.Minimal
             val listPadding=if(page==null) PaddingValues(
                 start=padding.calculateStartPadding(layoutDirection),
                 top=padding.calculateTopPadding(),
-                end=padding.calculateEndPadding(layoutDirection)
+                end=padding.calculateEndPadding(layoutDirection),
+                bottom=if (minimalDocked) padding.calculateBottomPadding() else 0.dp
             ) else PaddingValues(
                 start=padding.calculateStartPadding(layoutDirection),
-                end=padding.calculateEndPadding(layoutDirection)
+                end=padding.calculateEndPadding(layoutDirection),
+                bottom=if (minimalDocked) padding.calculateBottomPadding() else 0.dp
             )
-            val listBottomPadding = if (theme.material && !isTintedPage) padding.calculateBottomPadding() else expandedDockHeight
+            val listBottomPadding = when {
+                minimalDocked -> 0.dp
+                theme.material && !isTintedPage -> padding.calculateBottomPadding()
+                else -> expandedDockHeight
+            }
             val release=availableRelease
             val updateNotice: (@Composable ()->Unit)?=if(release==null) null else {{ UpdateNotice(release.version) { settings=true } }}
             val artistBackdrop = artistColors?.run { Modifier.backdrop(scroll) } ?: Modifier
@@ -654,7 +710,11 @@ import kotlin.math.roundToInt
             // Album and artist pages stay dark and tinted in every theme, so everything on them (skeletons, retry,
             // placeholders, buttons) takes the Clásico palette instead of a light theme's colours.
             val pageTheme = if (isTintedPage) {
-                if (theme.style == OpenfyThemeStyle.Clay) lilacClayDarkTheme else classicTheme.copy(liquid = theme.liquid)
+                when (theme.style) {
+                    OpenfyThemeStyle.Clay -> lilacClayDarkTheme
+                    OpenfyThemeStyle.Minimal -> lilacMinimalDarkTheme
+                    else -> classicTheme.copy(liquid = theme.liquid)
+                }
             } else theme
             val pageMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, pageTheme.liquid)
             val motionUi = LocalMotionUiConfig.current
@@ -667,6 +727,8 @@ import kotlin.math.roundToInt
                     transitionSpec = {
                         when {
                             !motionUi.active -> fadeIn(snap()) togetherWith fadeOut(snap())
+                            theme.style == OpenfyThemeStyle.Minimal ->
+                                fadeIn(tween(MinimalQuietMotionMs)) togetherWith fadeOut(tween(MinimalQuietMotionMs))
                             targetState.depth > initialState.depth -> {
                                 (slideInHorizontally(motionUi.specs.defaultSpatial()) { (it * 0.14f).toInt() } +
                                     scaleIn(motionUi.specs.defaultSpatial(), initialScale = 0.96f) +
@@ -773,8 +835,16 @@ import kotlin.math.roundToInt
 
         AnimatedVisibility(
             visible = settings,
-            enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 },
-            exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+            enter = when {
+                reducedMotion -> fadeIn(snap())
+                theme.style == OpenfyThemeStyle.Minimal -> fadeIn(tween(MinimalQuietMotionMs))
+                else -> fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 4 }
+            },
+            exit = when {
+                reducedMotion -> fadeOut(snap())
+                theme.style == OpenfyThemeStyle.Minimal -> fadeOut(tween(MinimalQuietMotionMs))
+                else -> fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
+            }
         ) {
             val sync=vm.app.sync
             val status by sync.status.collectAsStateWithLifecycle()
@@ -793,8 +863,8 @@ import kotlin.math.roundToInt
                         overlayOpen=actions!=null || playlistPicker!=null || create || removeDownload!=null,
                         sharedTransition=shared)
                 }
-                if (theme.material || theme.style == OpenfyThemeStyle.Clay) {
-                    // Clay keeps its own dark family (opaque canvas, no blur); Material falls back to Clasico.
+                if (theme.material || theme.style == OpenfyThemeStyle.Clay || theme.style == OpenfyThemeStyle.Minimal) {
+                    // Clay keeps its own dark family (opaque canvas, no blur); Material and Minimal keep FullPlayer on the fixed dark Clásico zone.
                     val playerTheme = if (theme.style == OpenfyThemeStyle.Clay) lilacClayDarkTheme else classicTheme
                     val classicMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, playerTheme.liquid)
                     CompositionLocalProvider(LocalMotionUiConfig provides classicMotionConfig) {
@@ -851,7 +921,9 @@ import kotlin.math.roundToInt
     val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
     val clayBar = !isTintedPage && isClay
+    val minimalBar = !isTintedPage && isMinimal
     val lilacBar = !isTintedPage && isLilacGlass(colors)
     val materialBar = !isTintedPage && OpenfyTheme.material
     val translucent = isGlassTranslucent()
@@ -863,11 +935,16 @@ import kotlin.math.roundToInt
         if (reducedMotion) snap() else tween(180), label = "artistBar"
     )
     val detailBar = when {
+        minimalBar -> Modifier.background(colors.bg).openfyHairline(colors.line, HairlineEdge.Bottom)
+        isMinimal && isTintedPage && isArtistPage && showCompactTitle ->
+            Modifier.drawBehind { drawRect(barFillState.value) }.openfyHairline(MinimalTintedLine, HairlineEdge.Bottom)
+        isMinimal && isTintedPage && !isArtistPage && showCompactTitle ->
+            Modifier.openfyHairline(MinimalTintedLine, HairlineEdge.Bottom)
         materialBar -> Modifier.background(colors.bg)
         back == null -> Modifier
         else -> Modifier.drawBehind { drawRect(barFillState.value) }
     }
-    val height = if (back == null) Modifier else Modifier.height(56.dp)
+    val height = if (isMinimal) Modifier.heightIn(min = 56.dp) else if (back == null) Modifier else Modifier.height(56.dp)
     val glassBg = if (isArtistPage) Color(0xFF0E0F13).copy(alpha = 0.52f) else Color.White.copy(alpha = 0.12f)
     val glassModifier = Modifier
         .size(44.dp)
@@ -880,7 +957,7 @@ import kotlin.math.roundToInt
         else -> Modifier
     }
     val lightThemeBar = !isTintedPage && !OpenfyTheme.isDark
-    val detailInk = if (lightThemeBar || materialBar || clayBar) colors.text else TintedPageText
+    val detailInk = if (lightThemeBar || materialBar || clayBar || minimalBar) colors.text else TintedPageText
     Row(
         Modifier.fillMaxWidth().then(detailBar).statusBarsPadding().then(height)
             .padding(start = if (back == null) Gutter else 12.dp, end = 12.dp),
@@ -892,7 +969,15 @@ import kotlin.math.roundToInt
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         } else {
-            if (materialBar) {
+            if (isMinimal) {
+                MinimalIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    label = strings.t("common.back"),
+                    onClick = back,
+                    tinted = isTintedPage,
+                    outlined = true
+                )
+            } else if (materialBar) {
                 MaterialIconAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), back)
             } else if (clayBar) {
                 TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), onClick = back)
@@ -903,15 +988,32 @@ import kotlin.math.roundToInt
             } else {
                 ActionIcon(Icons.Default.ArrowBack, strings.t("common.back"), tint = detailInk, modifier = backModifier, action = back)
             }
-            Box(Modifier.weight(1f).padding(start = if (lilacBar || isClay) 4.dp else 8.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.weight(1f).padding(start = if (lilacBar || isClay || isMinimal) 4.dp else 8.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showCompactTitle,
-                    enter = fadeIn(if (reducedMotion) snap() else tween(150)),
-                    exit = fadeOut(if (reducedMotion) snap() else tween(150))
+                    enter = fadeIn(if (reducedMotion) snap() else tween(if (isMinimal) MinimalQuietMotionMs else 150)),
+                    exit = fadeOut(if (reducedMotion) snap() else tween(if (isMinimal) MinimalQuietMotionMs else 150))
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (compactPlay != null && isArtistPage) {
-                            if (isClay) {
+                            if (isMinimal) {
+                                IconButton(
+                                    onClick = compactPlay,
+                                    modifier = Modifier.size(48.dp).minimalFocusRing(MinimalControlShape, inward = false, tinted = true)
+                                ) {
+                                    Box(
+                                        Modifier.size(34.dp).background(LilacMinimalDark.accent, MinimalControlShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.PlayArrow,
+                                            contentDescription = "Reproducir $title",
+                                            tint = LilacMinimalDark.onAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            } else if (isClay) {
                                 val compactClay = OpenfyTheme.clay
                                 IconButton(
                                     onClick = compactPlay,
@@ -962,7 +1064,15 @@ import kotlin.math.roundToInt
                 }
             }
         }
-        if (materialBar) {
+        if (isMinimal) {
+            MinimalIconButton(
+                icon = Icons.Default.Settings,
+                label = strings.t("nav.settings"),
+                onClick = settings,
+                tinted = isTintedPage,
+                outlined = true
+            )
+        } else if (materialBar) {
             MaterialIconAction(Icons.Default.Settings, strings.t("nav.settings"), settings)
         } else if (clayBar) {
             TopBarClayAction(Icons.Default.Settings, strings.t("nav.settings"), onClick = settings)

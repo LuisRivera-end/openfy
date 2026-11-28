@@ -69,8 +69,11 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
     val colors = OpenfyTheme.colors
     val lilac = isLilacGlass(colors)
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val minimal = OpenfyTheme.isMinimal
     val material = OpenfyTheme.material
+    val locale = LocalStrings.current.locale
     val tileShape = when {
+        minimal -> MinimalPanelShape
         material -> MaterialTheme.shapes.medium
         clay -> RoundedCornerShape(ClaySurfaceRadius)
         lilac -> RoundedCornerShape(Radii.card)
@@ -78,18 +81,20 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
     }
     Column(
         Modifier.padding(start = Gutter, end = Gutter, top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (minimal) 10.dp else 8.dp),
     ) {
         tiles.chunked(2).forEachIndexed { pairIndex, pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (minimal) 12.dp else 8.dp)) {
                 pair.forEachIndexed { colIndex, tile ->
                     val tileIndex = pairIndex * 2 + colIndex
                     key(tile.homeKey) {
                         val entranceMod = Modifier
                             .weight(1f)
                             .height(quickTileSize)
-                            .motionStaggeredEntrance(tileIndex, "home:quick")
+                            .then(if (minimal) Modifier else Modifier.motionStaggeredEntrance(tileIndex, "home:quick"))
                         val tileSurface = when {
+                            minimal -> entranceMod
+                                .minimalFocusRing(tileShape, inward = true)
                             clay -> {
                                 val clayTokens = OpenfyTheme.clay
                                 entranceMod
@@ -107,28 +112,39 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                                 .clip(tileShape)
                                 .background(if (material) colors.surface else colors.raised)
                         }
+                        val clickMod = if (minimal) {
+                            Modifier.clickable(
+                                interactionSource = null,
+                                indication = minimalPressIndication(tileShape),
+                                role = Role.Button,
+                                onClick = { open(tile) }
+                            )
+                        } else Modifier.clickable(role = Role.Button) { open(tile) }
                         Row(
-                            tileSurface.clickable(role = Role.Button) { open(tile) },
+                            tileSurface.then(clickMod),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val cover = when {
+                                minimal -> Modifier.size(48.dp).clip(MinimalPanelShape)
                                 clay -> Modifier.padding(start = 6.dp).size(44.dp).clip(RoundedCornerShape(ClayInnerArtRadius))
                                 lilac -> Modifier.padding(start = 6.dp).size(44.dp).clip(RoundedCornerShape(8.dp))
                                 else -> Modifier.size(quickTileSize)
                             }
-                            val coverSize = if (lilac || clay) 44.dp else quickTileSize
+                            val coverSize = if (minimal) 48.dp else if (lilac || clay) 44.dp else quickTileSize
                             val coverBg = when {
+                                minimal -> minimalArtworkFallbackColor(colors)
                                 clay -> OpenfyTheme.clay.fill
                                 lilac -> lilacTileColor(colors)
                                 else -> colors.raised
                             }
                             if (tile.kind == "favorites") FavoritesCover(cover, coverSize)
                             else Cover(tile.artwork, cover, coverSize, background = coverBg)
+                            val titleStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 tile.title,
-                                Modifier.weight(1f).padding(horizontal = 10.dp),
+                                Modifier.weight(1f).padding(start = 10.dp, end = if (minimal) 4.dp else 10.dp),
                                 color = colors.text,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                style = if (minimal) titleStyle.minimalWrapping(locale) else titleStyle,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -158,6 +174,65 @@ internal fun HomeSuggestionsLoading() {
 @Composable
 internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, more: () -> Unit) {
     val colors = OpenfyTheme.colors
+    val minimal = OpenfyTheme.isMinimal
+    val motion = LocalMotionUiConfig.current
+    val view = LocalView.current
+    if (minimal) {
+        val coverPixels = with(LocalDensity.current) { featureWidth.roundToPx().coerceAtLeast(780) }
+        val locale = LocalStrings.current.locale
+        Column(
+            Modifier
+                .width(featureWidth)
+                .minimalFocusRing(MinimalPanelShape, inward = true)
+                .combinedClickable(
+                    interactionSource = null,
+                    indication = minimalPressIndication(MinimalPanelShape),
+                    role = Role.Button,
+                    onClick = play,
+                    onLongClick = { MotionHaptics.longPress(view, motion); more() },
+                    onLongClickLabel = "Opciones de canción"
+                )
+                .semantics { if (current) stateDescription = "Canción actual" },
+        ) {
+            Box(Modifier.size(featureWidth)) {
+                Cover(
+                    song.artwork,
+                    Modifier.matchParentSize().clip(MinimalPanelShape),
+                    coverPixels,
+                    background = minimalArtworkFallbackColor(colors)
+                )
+                if (current) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .background(colors.accent, MinimalControlShape)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MinimalEqualizerStatic(color = colors.onAccent, modifier = Modifier.size(10.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                song.title,
+                color = if (current) colors.accent else colors.text,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                song.artist,
+                color = colors.textMuted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        return
+    }
     val material = OpenfyTheme.material
     val context = LocalContext.current
     val coverPixels = with(LocalDensity.current) { featureWidth.roundToPx().coerceAtLeast(780) }
@@ -201,8 +276,6 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
         else -> Modifier.size(featureWidth, featureHeight)
             .then(if (material) Modifier.openfyFocusRing(cardShape) else Modifier).clip(cardShape)
     }
-    val motion = LocalMotionUiConfig.current
-    val view = LocalView.current
     Column(
         cardFrame
             .then(if (clay) Modifier else Modifier.motionPressScale(MotionPressTier.Card))
@@ -279,14 +352,54 @@ internal fun HomeCollectionCard(
     val view = LocalView.current
     val lilac = isLilacGlass(colors)
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val shape = if (artist) CircleShape else RoundedCornerShape(if (clay) ClayInnerArtRadius else Radii.card)
-    val interaction = if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
+    val minimal = OpenfyTheme.isMinimal
+    val shape = if (artist) CircleShape else RoundedCornerShape(if (minimal) MinimalPanelRadius else if (clay) ClayInnerArtRadius else Radii.card)
+    val interaction = if (minimal) {
+        if (more == null) Modifier.clickable(
+            interactionSource = null,
+            indication = minimalPressIndication(MinimalPanelShape),
+            role = Role.Button,
+            onClick = open
+        ) else Modifier.combinedClickable(
+            interactionSource = null,
+            indication = minimalPressIndication(MinimalPanelShape),
+            role = Role.Button,
+            onClick = open,
+            onLongClick = { MotionHaptics.longPress(view, motion); more() },
+            onLongClickLabel = "Opciones de canción"
+        )
+    } else if (more == null) Modifier.clickable(role = Role.Button, onClick = open)
         else Modifier.combinedClickable(
             role = Role.Button,
             onClick = open,
             onLongClick = { MotionHaptics.longPress(view, motion); more() },
             onLongClickLabel = "Opciones de canción"
         )
+    if (minimal) {
+        val locale = LocalStrings.current.locale
+        Column(
+            Modifier
+                .width(collectionSize)
+                .minimalFocusRing(MinimalPanelShape, inward = true)
+                .then(interaction)
+        ) {
+            val cover = Modifier.size(collectionSize).clip(shape)
+            if (favorite) FavoritesCover(cover, collectionSize)
+            else Cover(artwork, cover, collectionSize, background = minimalArtworkFallbackColor(colors))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                title,
+                color = colors.text,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold).minimalWrapping(locale),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, color = colors.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        return
+    }
     if (clay) {
         val clayTokens = OpenfyTheme.clay
         val cardShape = RoundedCornerShape(ClaySurfaceRadius)
