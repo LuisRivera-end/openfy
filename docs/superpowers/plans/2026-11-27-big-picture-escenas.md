@@ -233,3 +233,8 @@ El trabajo se hace en esta worktree (`claude/big-picture-agent-orchestration-2ef
     - **Notas sin corregir:** reglas de movimiento distintas por plataforma; la fixture no cubre espacios Unicode ni letras astrales; etiqueta y `aria-pressed` del botón web.
   - **QA visual de GPT terra:** bloqueada por su entorno (`helper_unknown_error`), sin capturas. Los emuladores 5554 y 5558 ya estaban encendidos y no se tocaron: pueden ser de otra sesión.
   - **Teléfono PWA:** `big-picture-scenes.spec.ts` añade horizontal y girado en vertical (WebKit, 2/2). En el WebKit headless de Playwright la escena `relief` no dibuja el terreno; en Chromium con viewport de teléfono sí. Queda pendiente comprobarlo en un iPhone físico.
+- **Coordinación de merges (2026-11-28, sesión «Coordinación de merges a Dev»):**
+  - Big Picture Escenas comparte la **0.8.0** con el ecualizador, en una sola entrada de Novedades que añade el coordinador. Esta rama no hace bump ni toca `shared/release-notes.json`.
+  - Orden: Lila Minimal 0.7.4 (con Clay v2) → ecualizador → Big Picture.
+  - Antes de entregar, fusionar `integracion/dev-local` (`E:\openfy-integracion`) en la rama después del commit de Clay v2, y resolver aquí los conflictos: `app/pages/[[...view]].vue`, `ImmersivePlayer.vue`, `Contracts.cs`, `MainWindow.Settings.cs`, `SettingsScreen.kt`, `scripts/build-android-provider.mjs` y locales.
+  - Entregar con la Puerta 2 aprobada, el hash y los tests. Sin push, PR ni release.
