@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -171,13 +170,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent().changes.forEach { it.consume() }
-                    }
-                }
-            }
+            .blockUnderlyingTouches()
     ) {
         SystemBarAppearance(dark = OpenfyTheme.isDark, bg = colors.bg)
         Surface(

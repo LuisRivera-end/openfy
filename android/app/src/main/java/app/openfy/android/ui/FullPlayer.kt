@@ -202,13 +202,7 @@ internal fun FullPlayer(
                     drawRect(Color.Black.copy(alpha = ((1f - p * 0.65f) * 0.55f).coerceIn(0f, 1f)))
                 }
             }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent().changes.forEach { it.consume() }
-                    }
-                }
-            }
+            .blockUnderlyingTouches()
     ) {
         SystemBarAppearance(dark = true, bg = AmbientVeil, transparentDialogBars = true)
         ExpandedMotionArtworkScope {

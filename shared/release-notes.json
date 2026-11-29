@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.8.4",
+      "date": "2026-11-29",
+      "summary": "Ajustes, el reproductor y el ecualizador en Android ya responden con normalidad a los toques y deslizamientos.",
+      "items": [
+        { "type": "fixed", "text": "Android: se corrigió el bloqueo que impedía desplazarse o pulsar opciones dentro de Ajustes, el reproductor expandido, el ecualizador y la importación desde Spotify al tocar o deslizar el dedo." }
+      ]
+    },
+    {
       "version": "0.8.3",
       "date": "2026-11-29",
       "summary": "Ajustes paginado en Android y reproducción sin cortes al entrar en él.",

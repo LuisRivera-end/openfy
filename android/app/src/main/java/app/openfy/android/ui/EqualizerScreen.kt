@@ -365,13 +365,7 @@ internal fun EqualizerScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent().changes.forEach { it.consume() }
-                    }
-                }
-            }
+            .blockUnderlyingTouches()
     ) {
         SystemBarAppearance(dark = OpenfyTheme.isDark, bg = colors.bg)
         Surface(

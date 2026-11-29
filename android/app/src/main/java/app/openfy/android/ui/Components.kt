@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +73,13 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.serialization.json.*
 import java.io.File
+
+/**
+ * Prevents pointer hit-testing from reaching siblings behind a full-screen overlay without
+ * consuming child pointer changes on Main/Final passes (which would cancel child taps and
+ * sub-slop drags).
+ */
+internal fun Modifier.blockUnderlyingTouches(): Modifier = pointerInput(Unit) {}
 
 private fun Modifier.withGutter()=padding(horizontal=Gutter)
 
