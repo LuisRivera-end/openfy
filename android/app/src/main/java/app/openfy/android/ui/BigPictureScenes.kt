@@ -486,11 +486,14 @@ internal fun rememberBigPictureScenesController(
         staticScene = staticScene,
         reducedWords = reducedWords
     )
+    // Applied synchronously during composition once per key change; the returned key only satisfies lint.
     remember(controller, trackId) {
         controller.positionMs = vm.livePositionMs()
+        trackId
     }
     remember(controller, artwork) {
         controller.sampledTint = null
+        artwork
     }
 
     // Sync coarse playback position (pause/seek recovery) inside an effect so the host screen never observes position ticks.
