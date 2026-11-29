@@ -841,9 +841,17 @@
       "wallpaper": "Live wallpaper",
       "wallpaperSettings": "Live wallpaper settings",
       "storageTitle": "Storage",
+      "storageCategoryTitle": "Storage & info",
       "storageDesc": "Downloads stay on this device until you remove them. Android may pause background work; it resumes when the system allows.",
       "openSourceLicenses": "Open-source licenses",
-      "licensesTitle": "Licenses"
+      "licensesTitle": "Licenses",
+      "personalizationDesc": "Theme, logo, font, and language.",
+      "playbackDesc": "Ambient motion, animated artwork, Big Picture, and interface.",
+      "wallpaperDesc": "Artwork and motion on lock and home screens.",
+      "tabTheme": "Theme",
+      "tabLogo": "Logo",
+      "tabFont": "Font",
+      "tabLanguage": "Language"
     },
     "wallpaper": {
       "title": "Openfy live wallpaper",

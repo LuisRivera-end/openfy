@@ -8,7 +8,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1288,7 +1288,7 @@ internal fun Modifier.activeTrackAccentBar(
  * Caches both vertical gradients in `drawWithCache` so scrolling performs zero per-frame allocations.
  */
 internal fun Modifier.clayScrollEdgeFade(
-    scrollState: ScrollState,
+    scrollState: ScrollableState,
     bgColor: Color,
     fadeHeight: Dp = 28.dp
 ): Modifier = this.drawWithCache {

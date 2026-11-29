@@ -20,12 +20,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -59,18 +61,22 @@ internal fun ThemePicker(
     onDynamicChange: (Boolean) -> Unit
 ) {
     val strings = LocalStrings.current
-    val themeOptions = listOf(
-        ThemeOption(ThemeClassic, strings.t("settings.personalization.themes.classic.name"), strings.t("settings.personalization.themes.classic.philosophy"), null, style = OpenfyThemeStyle.Plain),
-        ThemeOption(ThemeLilacGlass, strings.t("settings.personalization.themes.lilac-glass.name"), strings.t("settings.personalization.themes.lilac-glass.philosophy"), null, style = OpenfyThemeStyle.Glass),
-        ThemeOption(ThemeLilacMaterial, strings.t("settings.personalization.themes.lilac-material.name"), strings.t("settings.personalization.themes.lilac-material.philosophy"), null, style = OpenfyThemeStyle.Material),
-        ThemeOption(ThemeLilacClay, strings.t("settings.personalization.themes.lilac-clay.name"), strings.t("settings.personalization.themes.lilac-clay.philosophy"), null, style = OpenfyThemeStyle.Clay),
-        ThemeOption(ThemeLilacMinimal, strings.t("settings.personalization.themes.lilac-minimal.name"), strings.t("settings.personalization.themes.lilac-minimal.philosophy"), null, style = OpenfyThemeStyle.Minimal)
-    )
-    val modeOptions = listOf(
-        ModeLight to strings.t("settings.personalization.modes.light"),
-        ModeDark to strings.t("settings.personalization.modes.dark"),
-        ModeSystem to strings.t("settings.personalization.modes.system")
-    )
+    val themeOptions = remember(strings) {
+        listOf(
+            ThemeOption(ThemeClassic, strings.t("settings.personalization.themes.classic.name"), strings.t("settings.personalization.themes.classic.philosophy"), null, style = OpenfyThemeStyle.Plain),
+            ThemeOption(ThemeLilacGlass, strings.t("settings.personalization.themes.lilac-glass.name"), strings.t("settings.personalization.themes.lilac-glass.philosophy"), null, style = OpenfyThemeStyle.Glass),
+            ThemeOption(ThemeLilacMaterial, strings.t("settings.personalization.themes.lilac-material.name"), strings.t("settings.personalization.themes.lilac-material.philosophy"), null, style = OpenfyThemeStyle.Material),
+            ThemeOption(ThemeLilacClay, strings.t("settings.personalization.themes.lilac-clay.name"), strings.t("settings.personalization.themes.lilac-clay.philosophy"), null, style = OpenfyThemeStyle.Clay),
+            ThemeOption(ThemeLilacMinimal, strings.t("settings.personalization.themes.lilac-minimal.name"), strings.t("settings.personalization.themes.lilac-minimal.philosophy"), null, style = OpenfyThemeStyle.Minimal)
+        )
+    }
+    val modeOptions = remember(strings) {
+        listOf(
+            ModeLight to strings.t("settings.personalization.modes.light"),
+            ModeDark to strings.t("settings.personalization.modes.dark"),
+            ModeSystem to strings.t("settings.personalization.modes.system")
+        )
+    }
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
@@ -82,45 +88,65 @@ internal fun ThemePicker(
     val activeMode = mode
     val clayPreviewTokens = if (dark) LilacClayClayDark else LilacClayClayLight
 
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
     // Minimal grid rule: 2x2 only when each card is at least 160 dp wide and the font scale is 1.3 or less;
     // the mode selector becomes a vertical list under the same rule.
-    val singleColumn = minimal && minimalSingleColumn(maxWidth, fontScale)
-    val columns = if (singleColumn) 1 else 2
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val availableWidth = (LocalConfiguration.current.screenWidthDp.dp - Gutter * 2 - if (clay) 32.dp else 0.dp).coerceAtLeast(240.dp)
+    val singleColumn = minimal && minimalSingleColumn(availableWidth, fontScale)
+    val claySingleColumn = clay && fontScale >= 1.5f
+    val columns = if (singleColumn || claySingleColumn) 1 else 2
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             strings.t("android.settings.themePickerSubtitle"),
             color = colors.textMuted,
             style = typography.bodyMedium
         )
-        val claySingleColumn = clay && LocalDensity.current.fontScale >= 1.5f
-        val themeRows = if (claySingleColumn) themeOptions.chunked(1) else themeOptions.chunked(columns)
+        val themeRows = remember(themeOptions, columns) { themeOptions.chunked(columns) }
         Column(
             Modifier.fillMaxWidth().selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             for (rowOptions in themeRows) {
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    for (option in rowOptions) {
-                        val preview = when (option.id) {
-                            ThemeLilacGlass -> if (!dark) LilacGlassLight else LilacGlassDark
-                            ThemeLilacClay -> if (!dark) LilacClayLight else LilacClayDark
-                            ThemeLilacMinimal -> if (!dark) LilacMinimalLight else LilacMinimalDark
-                            ThemeLilacMaterial -> materialOpenfyColors(if (dark) LilacMaterialDark else LilacMaterialLight, dark)
-                            else -> if (!dark) ClassicLight else ClassicColors
+                if (columns == 1) {
+                    val option = rowOptions.first()
+                    val preview = when (option.id) {
+                        ThemeLilacGlass -> if (!dark) LilacGlassLight else LilacGlassDark
+                        ThemeLilacClay -> if (!dark) LilacClayLight else LilacClayDark
+                        ThemeLilacMinimal -> if (!dark) LilacMinimalLight else LilacMinimalDark
+                        ThemeLilacMaterial -> materialOpenfyColors(if (dark) LilacMaterialDark else LilacMaterialLight, dark)
+                        else -> if (!dark) ClassicLight else ClassicColors
+                    }
+                    ThemeOptionCard(
+                        option = option,
+                        preview = preview,
+                        clayPreview = clayPreviewTokens,
+                        selected = theme == option.id,
+                        lightSurface = light,
+                        onClick = { onSelectTheme(option.id) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        for (option in rowOptions) {
+                            val preview = when (option.id) {
+                                ThemeLilacGlass -> if (!dark) LilacGlassLight else LilacGlassDark
+                                ThemeLilacClay -> if (!dark) LilacClayLight else LilacClayDark
+                                ThemeLilacMinimal -> if (!dark) LilacMinimalLight else LilacMinimalDark
+                                ThemeLilacMaterial -> materialOpenfyColors(if (dark) LilacMaterialDark else LilacMaterialLight, dark)
+                                else -> if (!dark) ClassicLight else ClassicColors
+                            }
+                            ThemeOptionCard(
+                                option = option,
+                                preview = preview,
+                                clayPreview = clayPreviewTokens,
+                                selected = theme == option.id,
+                                lightSurface = light,
+                                onClick = { onSelectTheme(option.id) },
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
                         }
-                        ThemeOptionCard(
-                            option = option,
-                            preview = preview,
-                            clayPreview = clayPreviewTokens,
-                            selected = theme == option.id,
-                            lightSurface = light,
-                            onClick = { onSelectTheme(option.id) },
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
                     }
                 }
             }
@@ -398,7 +424,6 @@ internal fun ThemePicker(
                 }
             }
         }
-    }
     }
 }
 

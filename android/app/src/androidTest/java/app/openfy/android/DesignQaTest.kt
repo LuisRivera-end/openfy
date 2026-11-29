@@ -180,26 +180,41 @@ class DesignQaTest {
             compose.waitUntil(5000) {
                 compose.onAllNodesWithText("Personalización", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
-            settle(400)
+            settle(300)
+            capture("15-settings-hub")
+            compose.onNodeWithText("Personalización", useUnmergedTree = true).performScrollTo().performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("Lila Clay", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            settle(300)
             compose.onNodeWithText("Material You", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Lila Clay", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Arcilla opaca con relieve táctil", useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed()
-            settle(800)
+            settle(600)
             capture("16-settings-themes")
             if (activeTheme == ThemeLilacMaterial && android.os.Build.VERSION.SDK_INT >= 31) {
                 compose.onNodeWithText("Usa los colores de tu fondo de pantalla", useUnmergedTree = true)
                     .performScrollTo().assertIsDisplayed()
             }
-            // Scroll past Modo to the Logotipo subtitle right below it so the Mode pills and Clay spacing are unclipped.
-            compose.onNodeWithText("Cambia el icono dentro y fuera de Openfy.", useUnmergedTree = true)
-                .performScrollTo()
             compose.onNodeWithText("Modo", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Claro", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Oscuro", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().performScrollTo().assertIsDisplayed()
-            settle(800)
+            settle(600)
             capture("17-settings-mode")
+            compose.onNodeWithText("Logotipo", useUnmergedTree = true).performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("Cambia el icono dentro y fuera de Openfy.", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Fuente", useUnmergedTree = true).performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("Del sistema", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("Sincronizar con tu PC", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithContentDescription("Volver").performClick()
             settle(400)
         }

@@ -86,6 +86,14 @@ class OpenfyApplication : Application() {
         scope.launch { delay(1500); runCatching { audioProvider.warm() } }
         // The neutral ambient texture is shared by the player and the wallpaper preview in Ajustes.
         scope.launch { runCatching { app.openfy.android.ui.neutralLightTexture() } }
+        // Pre-warm branding catalogs and system font typefaces off Main after audio warm-up.
+        scope.launch {
+            delay(2500)
+            runCatching {
+                app.openfy.android.ui.BrandingCatalog.warm(this@OpenfyApplication)
+                app.openfy.android.ui.FontStore.warmSystemPresets(this@OpenfyApplication)
+            }
+        }
         // Songs imported without ReplayGain tags get measured on the device when nothing is playing.
         scope.launch { delay(8000); runCatching { app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication) } }
     }

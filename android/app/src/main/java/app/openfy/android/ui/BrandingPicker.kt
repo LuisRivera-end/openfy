@@ -10,7 +10,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,10 +42,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +57,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -89,17 +90,32 @@ internal fun BrandLogoPicker(
     val colors = OpenfyTheme.colors
     val typography = MaterialTheme.typography
     val scope = rememberCoroutineScope()
-    val variants = remember(context) { BrandingCatalog.logos(context) }
     val logoRevision by CustomLogoStore.revision.collectAsStateWithLifecycle()
-    var customBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var customImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    val initialVariants = remember { BrandingCatalog.cachedLogosOrNull() }
+    val initialCustom = remember(context) { CustomLogoStore.cachedOrNull(context) }
+    var variants by remember { mutableStateOf(initialVariants) }
+    var customLoaded by remember { mutableStateOf(initialCustom?.first == true) }
+    var customBitmap by remember { mutableStateOf(initialCustom?.second) }
+    var customImage by remember(customBitmap) { mutableStateOf(customBitmap?.asImageBitmap()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(logoRevision) {
-        val loaded = withContext(Dispatchers.IO) { CustomLogoStore.loadBitmap(context) }
-        customBitmap = loaded
-        customImage = loaded?.asImageBitmap()
+        if (variants == null || !customLoaded) {
+            withFrameNanos { }
+        }
+        val (loadedVariants, loadedBitmap) = withContext(Dispatchers.IO) {
+            BrandingCatalog.logos(context) to CustomLogoStore.loadBitmap(context)
+        }
+        variants = loadedVariants
+        customBitmap = loadedBitmap
+        customLoaded = true
+    }
+
+    val activeVariants = variants
+    if (activeVariants == null || !customLoaded) {
+        LogoPickerSkeleton()
+        return
     }
 
     val handleLogoUri: (Uri) -> Unit = { uri ->
@@ -130,8 +146,8 @@ internal fun BrandLogoPicker(
         if (!launched) fallbackImagePicker.launch(arrayOf("image/*"))
     }
 
-    val autoTargetId = BrandingCatalog.launcherVariant(LogoAuto, themeId, variants)
-    val autoVariant = variants.firstOrNull { it.id == autoTargetId } ?: variants.first()
+    val autoTargetId = BrandingCatalog.launcherVariant(LogoAuto, themeId, activeVariants)
+    val autoVariant = activeVariants.firstOrNull { it.id == autoTargetId } ?: activeVariants.first()
 
     data class LogoCardEntry(
         val id: String,
@@ -154,7 +170,7 @@ internal fun BrandLogoPicker(
                 accent = autoAccent,
             ),
         )
-        for (variant in variants) {
+        for (variant in activeVariants) {
             val (bg, accent) = BrandingCatalog.logoColors(variant, dark)
             val descKey = if (variant.id == "lilac") "settings.personalization.logo.lilacDesc" else "settings.personalization.logo.classicDesc"
             add(
@@ -189,8 +205,9 @@ internal fun BrandLogoPicker(
 
             val isMinimal = OpenfyTheme.isMinimal
             val fontScale = LocalDensity.current.fontScale
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val singleColumn = if (isMinimal) minimalSingleColumn(maxWidth, fontScale, spacing = 10.dp) else fontScale >= 1.5f
+            val availableWidth = (LocalConfiguration.current.screenWidthDp.dp - Gutter * 2 - if (isMinimal) 0.dp else 32.dp)
+                .coerceAtLeast(240.dp)
+            val singleColumn = if (isMinimal) minimalSingleColumn(availableWidth, fontScale, spacing = 10.dp) else fontScale >= 1.5f
             val rows = if (singleColumn) cards.chunked(1) else cards.chunked(2)
             Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (rowItems in rows) {
@@ -222,7 +239,6 @@ internal fun BrandLogoPicker(
                         }
                     }
                 }
-            }
             }
 
             if (logoChoice == LogoCustom || customBitmap != null) {
@@ -521,6 +537,12 @@ private fun OpenfyGlyphMark(bg: Color, accent: Color, modifier: Modifier = Modif
     }
 }
 
+private data class FontPickerSnapshot(
+    val ready: Boolean,
+    val customItems: List<CustomFontItemState> = emptyList(),
+    val systemItems: List<SystemFontPresetState> = emptyList(),
+)
+
 @Composable
 internal fun BrandFontPicker(
     fontChoice: String,
@@ -534,13 +556,37 @@ internal fun BrandFontPicker(
     val typography = MaterialTheme.typography
     val scope = rememberCoroutineScope()
     val fontRevision by FontStore.revision.collectAsStateWithLifecycle()
-    val systemPresets = remember(context) { BrandingCatalog.androidFonts(context) }
-    var customFonts by remember { mutableStateOf<List<CustomFontMeta>>(emptyList()) }
+    val cachedSystems = remember { FontStore.cachedSystemPresets() }
+    val cachedCustoms = remember(context) { FontStore.cachedCustomFontItems(context) }
+    var snapshot by remember {
+        mutableStateOf(
+            if (cachedSystems != null && cachedCustoms != null) {
+                FontPickerSnapshot(ready = true, customItems = cachedCustoms, systemItems = cachedSystems)
+            } else {
+                FontPickerSnapshot(ready = false)
+            },
+        )
+    }
     var importError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(fontRevision) {
-        customFonts = withContext(Dispatchers.IO) { FontStore.listCustomFonts(context) }
+        if (!snapshot.ready) {
+            withFrameNanos { }
+            delay(180)
+        }
+        val (custom, system) = withContext(Dispatchers.IO) {
+            FontStore.loadCustomFontItems(context) to FontStore.loadAllSystemPresets(context)
+        }
+        snapshot = FontPickerSnapshot(ready = true, customItems = custom, systemItems = system)
     }
+
+    if (!snapshot.ready) {
+        FontPickerSkeleton()
+        return
+    }
+
+    val customItems = snapshot.customItems
+    val systemItems = snapshot.systemItems
 
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -562,12 +608,12 @@ internal fun BrandFontPicker(
         }
     }
 
-    val activeLabel = remember(fontChoice, customFonts, systemPresets, strings.locale) {
+    val activeLabel = remember(fontChoice, customItems, systemItems, strings.locale) {
         if (fontChoice.startsWith(UserFontPrefix)) {
             val id = fontChoice.removePrefix(UserFontPrefix)
-            customFonts.firstOrNull { it.id == id }?.family ?: strings.t("settings.personalization.font.presets.openfy")
+            customItems.firstOrNull { it.meta.id == id }?.meta?.family ?: strings.t("settings.personalization.font.presets.openfy")
         } else {
-            val preset = systemPresets.firstOrNull { it.id == fontChoice }
+            val preset = systemItems.firstOrNull { it.preset.id == fontChoice }?.preset
             preset?.labelKey?.let { strings.t(it) } ?: preset?.name ?: strings.t("settings.personalization.font.presets.openfy")
         }
     }
@@ -645,20 +691,17 @@ internal fun BrandFontPicker(
                 )
             }
 
-            if (customFonts.isNotEmpty()) {
+            if (customItems.isNotEmpty()) {
                 Text(strings.t("settings.personalization.font.importedGroup"), color = colors.textMuted, style = typography.labelSmall)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (meta in customFonts) {
+                    for (item in customItems) {
+                        val meta = item.meta
                         val choiceId = "$UserFontPrefix${meta.id}"
                         val selected = fontChoice == choiceId
-                        // Reading and validating font files stays off the main thread; Inter shows until it resolves.
-                        val family by produceState(InterFontFamily, choiceId, fontRevision) {
-                            value = withContext(Dispatchers.IO) { FontStore.resolveFontFamily(context, choiceId) }
-                        }
                         FontChoiceRow(
                             label = meta.family,
                             badge = meta.format.uppercase(),
-                            fontFamily = family,
+                            fontFamily = item.family,
                             selected = selected,
                             enabled = true,
                             onSelect = { onSelectFont(choiceId) },
@@ -675,28 +718,26 @@ internal fun BrandFontPicker(
 
             Text(strings.t("settings.personalization.font.systemGroup"), color = colors.textMuted, style = typography.labelSmall)
             val fontScale = LocalDensity.current.fontScale
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val singleColumn = if (minimal) minimalSingleColumn(maxWidth, fontScale, spacing = 8.dp) else fontScale >= 1.5f
-            val rows = if (singleColumn) systemPresets.chunked(1) else systemPresets.chunked(2)
+            val availableWidth = (LocalConfiguration.current.screenWidthDp.dp - Gutter * 2 - if (minimal) 0.dp else 32.dp)
+                .coerceAtLeast(240.dp)
+            val singleColumn = if (minimal) minimalSingleColumn(availableWidth, fontScale, spacing = 8.dp) else fontScale >= 1.5f
+            val rows = remember(systemItems, singleColumn) {
+                if (singleColumn) systemItems.chunked(1) else systemItems.chunked(2)
+            }
             Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (rowItems in rows) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (preset in rowItems) {
+                        for (item in rowItems) {
+                            val preset = item.preset
                             val selected = fontChoice == preset.id
-                            val supported by produceState(true, preset.android) {
-                                value = withContext(Dispatchers.IO) { FontStore.isSystemAliasSupported(preset.android) }
-                            }
-                            val family by produceState(InterFontFamily, preset.id) {
-                                value = withContext(Dispatchers.IO) { FontStore.resolveFontFamily(context, preset.id) }
-                            }
                             val label = preset.labelKey?.let { strings.t(it) } ?: preset.name
                             FontPresetCard(
                                 label = label,
-                                supported = supported,
-                                fontFamily = family,
+                                supported = item.supported,
+                                fontFamily = item.family,
                                 selected = selected,
                                 modifier = Modifier.weight(1f),
-                                onClick = { if (supported) onSelectFont(preset.id) },
+                                onClick = { if (item.supported) onSelectFont(preset.id) },
                             )
                         }
                         if (rowItems.size == 1 && !singleColumn) {
@@ -704,7 +745,6 @@ internal fun BrandFontPicker(
                         }
                     }
                 }
-            }
             }
         }
     }

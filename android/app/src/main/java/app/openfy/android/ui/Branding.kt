@@ -140,6 +140,15 @@ internal object BrandingCatalog {
     @Volatile private var cachedLogos: List<LogoVariant>? = null
     @Volatile private var cachedFonts: List<FontPresetCatalog>? = null
 
+    fun cachedLogosOrNull(): List<LogoVariant>? = cachedLogos
+
+    fun cachedFontsOrNull(): List<FontPresetCatalog>? = cachedFonts
+
+    fun warm(context: Context) {
+        logos(context)
+        androidFonts(context)
+    }
+
     fun logos(context: Context? = null): List<LogoVariant> {
         cachedLogos?.let { return it }
         val loaded = if (context == null) {
@@ -273,10 +282,25 @@ internal object LauncherIcon {
     }
 }
 
+internal data class SystemFontPresetState(
+    val preset: FontPresetCatalog,
+    val supported: Boolean,
+    val family: FontFamily,
+)
+
+internal data class CustomFontItemState(
+    val meta: CustomFontMeta,
+    val family: FontFamily,
+)
+
 internal object FontStore {
     val revision = MutableStateFlow(0)
     private val cache = ConcurrentHashMap<String, FontFamily>()
     private val aliasSupportCache = ConcurrentHashMap<String, Boolean>()
+    @Volatile private var systemPresetsCache: List<SystemFontPresetState>? = null
+    @Volatile private var customFontsCachePath: String? = null
+    @Volatile private var customFontsCacheLoaded: Boolean = false
+    @Volatile private var customFontsCache: List<CustomFontItemState> = emptyList()
     private val lock = Any()
 
     private fun rootDir(context: Context) = File(context.filesDir, "branding")
@@ -308,9 +332,75 @@ internal object FontStore {
             runCatching {
                 val base = Typeface.create("sans-serif", Typeface.NORMAL)
                 val candidate = Typeface.create(androidAlias, Typeface.NORMAL)
-                candidate != base
+                candidate != null && candidate != base
             }.getOrDefault(true)
         }
+    }
+
+    private fun resolveSystemPreset(preset: FontPresetCatalog): SystemFontPresetState {
+        val alias = preset.android
+        if (alias.isNullOrBlank() || alias == "inter") {
+            cache[preset.id] = InterFontFamily
+            return SystemFontPresetState(preset, supported = true, family = InterFontFamily)
+        }
+        if (alias == "sans-serif") {
+            aliasSupportCache[alias] = true
+            cache[preset.id] = FontFamily.SansSerif
+            return SystemFontPresetState(preset, supported = true, family = FontFamily.SansSerif)
+        }
+        val cachedFamily = cache[preset.id]
+        val cachedSupport = aliasSupportCache[alias]
+        if (cachedFamily != null && cachedSupport != null) {
+            return SystemFontPresetState(preset, supported = cachedSupport, family = cachedFamily)
+        }
+        val (supported, family) = runCatching {
+            val base = Typeface.create("sans-serif", Typeface.NORMAL)
+            val typeface = Typeface.create(alias, Typeface.NORMAL)
+            val isSupported = typeface != null && typeface != base
+            val resolvedFamily = when (alias) {
+                "serif" -> FontFamily.Serif
+                "monospace" -> FontFamily.Monospace
+                "cursive" -> FontFamily.Cursive
+                else -> if (typeface != null) FontFamily(typeface) else InterFontFamily
+            }
+            isSupported to resolvedFamily
+        }.getOrElse { true to InterFontFamily }
+        aliasSupportCache[alias] = supported
+        cache[preset.id] = family
+        return SystemFontPresetState(preset, supported = supported, family = family)
+    }
+
+    fun cachedSystemPresets(): List<SystemFontPresetState>? = systemPresetsCache
+
+    fun loadAllSystemPresets(context: Context): List<SystemFontPresetState> {
+        systemPresetsCache?.let { return it }
+        val resolved = BrandingCatalog.androidFonts(context).map(::resolveSystemPreset)
+        systemPresetsCache = resolved
+        return resolved
+    }
+
+    fun warmSystemPresets(context: Context) {
+        loadAllSystemPresets(context)
+        loadCustomFontItems(context)
+    }
+
+    fun cachedCustomFontItems(context: Context): List<CustomFontItemState>? {
+        val path = metaFile(context).absolutePath
+        return if (customFontsCacheLoaded && customFontsCachePath == path) customFontsCache else null
+    }
+
+    fun loadCustomFontItems(context: Context): List<CustomFontItemState> {
+        val path = metaFile(context).absolutePath
+        if (customFontsCacheLoaded && customFontsCachePath == path) return customFontsCache
+        val items = listCustomFonts(context).map { meta ->
+            CustomFontItemState(meta, resolveFontFamily(context, "$UserFontPrefix${meta.id}"))
+        }
+        synchronized(lock) {
+            customFontsCachePath = path
+            customFontsCache = items
+            customFontsCacheLoaded = true
+        }
+        return items
     }
 
     fun importFromUri(context: Context, uri: Uri): Result<CustomFontMeta> = runCatching {
@@ -359,6 +449,7 @@ internal object FontStore {
             current.add(0, meta)
             saveMeta(context, current)
             cache.remove("$UserFontPrefix$hash")
+            customFontsCacheLoaded = false
             revision.value += 1
             meta
         }
@@ -375,6 +466,7 @@ internal object FontStore {
             current.removeAll { it.id == id }
             saveMeta(context, current)
             cache.remove("$UserFontPrefix$id")
+            customFontsCacheLoaded = false
             revision.value += 1
         }
     }
@@ -419,15 +511,28 @@ internal object FontStore {
 internal object CustomLogoStore {
     val revision = MutableStateFlow(0)
     private val lock = Any()
+    @Volatile private var cachedPath: String? = null
+    @Volatile private var cachedLoaded: Boolean = false
+    @Volatile private var cachedBitmap: Bitmap? = null
 
     fun file(context: Context): File = File(File(context.filesDir, "branding"), "custom-logo.png")
 
     fun exists(context: Context): Boolean = file(context).let { it.isFile && it.length() > 0L }
 
+    fun cachedOrNull(context: Context): Pair<Boolean, Bitmap?>? {
+        val path = file(context).absolutePath
+        return if (cachedLoaded && cachedPath == path) true to cachedBitmap else null
+    }
+
     fun loadBitmap(context: Context): Bitmap? = synchronized(lock) {
         val target = file(context)
-        if (!target.isFile) return@synchronized null
-        runCatching { BitmapFactory.decodeFile(target.absolutePath) }.getOrNull()
+        val path = target.absolutePath
+        if (cachedLoaded && cachedPath == path) return@synchronized cachedBitmap
+        val loaded = if (!target.isFile) null else runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+        cachedPath = path
+        cachedBitmap = loaded
+        cachedLoaded = true
+        loaded
     }
 
     fun importFromUri(context: Context, uri: Uri): Result<Bitmap> = runCatching {
@@ -483,6 +588,9 @@ internal object CustomLogoStore {
                 tmp.copyTo(target, overwrite = true)
                 tmp.delete()
             }
+            cachedPath = target.absolutePath
+            cachedBitmap = out
+            cachedLoaded = true
             revision.value += 1
         }
         out
@@ -492,6 +600,9 @@ internal object CustomLogoStore {
         synchronized(lock) {
             val target = file(context)
             if (target.exists()) target.delete()
+            cachedPath = target.absolutePath
+            cachedBitmap = null
+            cachedLoaded = true
             revision.value += 1
         }
     }

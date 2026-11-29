@@ -16,6 +16,8 @@ import app.openfy.android.data.*
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -112,6 +114,15 @@ class PlaybackService : MediaSessionService() {
     private var playbackContext=""
     private var lastSnapshot: QueueSnapshotState? = null
     private var lastContextsJson: JsonArray? = null
+    private val persistMutex = Mutex()
+
+    private class RestoredPlayback(
+        val queue: List<MediaItem>,
+        val index: Int,
+        val position: Long,
+        val repeat: Int,
+        val shuffle: Boolean
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -161,20 +172,29 @@ class PlaybackService : MediaSessionService() {
             }
         })
         restore=scope.launch {
-            val saved=preferences.data.first()[SNAPSHOT] ?: return@launch
-            runCatching {
-                val data=Json.parseToJsonElement(saved).jsonObject
-                val queue=data.getValue("queue").jsonArray.mapIndexedNotNull { index,key -> app.database.library().song(key.jsonPrimitive.content)?.let { song ->
-                    val item=mediaItem(song)
-                    val context=data["contexts"]?.jsonArray?.getOrNull(index)?.takeIf { it is JsonObject }?.jsonObject
-                    if(context==null) item else withContext(item,context)
-                } }
-                if(queue.isNotEmpty()) {
-                    player.setMediaItems(queue,(data["index"]?.jsonPrimitive?.int ?: 0).coerceIn(queue.indices),data["position"]?.jsonPrimitive?.long ?: 0)
-                    player.repeatMode=data["repeat"]?.jsonPrimitive?.int ?: Player.REPEAT_MODE_OFF
-                    player.shuffleModeEnabled=data["shuffle"]?.jsonPrimitive?.boolean ?: false
-                    player.playWhenReady=false
-                }
+            val restored = withContext(Dispatchers.IO) {
+                val saved=preferences.data.first()[SNAPSHOT] ?: return@withContext null
+                runCatching {
+                    val data=Json.parseToJsonElement(saved).jsonObject
+                    val contextsArray=data["contexts"]?.jsonArray
+                    val queue=data.getValue("queue").jsonArray.mapIndexedNotNull { index,key -> app.database.library().song(key.jsonPrimitive.content)?.let { song ->
+                        val contextObj=contextsArray?.getOrNull(index)?.takeIf { it is JsonObject }?.jsonObject
+                        if(contextObj==null) mediaItem(song) else mediaItem(song, contextOverrideJson = contextObj.toString())
+                    } }
+                    if(queue.isEmpty()) null else RestoredPlayback(
+                        queue = queue,
+                        index = (data["index"]?.jsonPrimitive?.int ?: 0).coerceIn(queue.indices),
+                        position = data["position"]?.jsonPrimitive?.long ?: 0L,
+                        repeat = data["repeat"]?.jsonPrimitive?.int ?: Player.REPEAT_MODE_OFF,
+                        shuffle = data["shuffle"]?.jsonPrimitive?.boolean ?: false
+                    )
+                }.getOrNull()
+            }
+            if(restored!=null) {
+                player.setMediaItems(restored.queue,restored.index,restored.position)
+                player.repeatMode=restored.repeat
+                player.shuffleModeEnabled=restored.shuffle
+                player.playWhenReady=false
             }
             publish()
         }
@@ -276,25 +296,30 @@ class PlaybackService : MediaSessionService() {
         val queueIds=(0 until count).map { player.getMediaItemAt(it).mediaId }
         val contextRaws=(0 until count).map { player.getMediaItemAt(it).mediaMetadata.extras?.getString("openfy.context") }
         val current=QueueSnapshotState(count,index,pos,repeat,shuffle,queueIds,contextRaws)
-        val prior=lastSnapshot
-        if(prior!=null && current.isIdentical(prior)) return
+        persistMutex.withLock {
+            val snapshot = withContext(Dispatchers.Default) {
+                val prior=lastSnapshot
+                if(prior!=null && current.isIdentical(prior)) return@withContext null
 
-        val contextsJson=if(prior!=null && current.hasSameQueueAndContexts(prior) && lastContextsJson!=null) {
-            lastContextsJson!!
-        } else {
-            JsonArray(contextRaws.map { raw ->
-                runCatching { Json.parseToJsonElement(raw ?: "{}") }.getOrDefault(JsonObject(emptyMap()))
-            })
+                val contextsJson=if(prior!=null && current.hasSameQueueAndContexts(prior) && lastContextsJson!=null) {
+                    lastContextsJson!!
+                } else {
+                    JsonArray(contextRaws.map { raw ->
+                        runCatching { Json.parseToJsonElement(raw ?: "{}") }.getOrDefault(JsonObject(emptyMap()))
+                    })
+                }
+                val encoded=buildJsonObject {
+                    put("version",3); put("queue",JsonArray(queueIds.map { JsonPrimitive(it) }))
+                    put("index",index); put("position",pos)
+                    put("repeat",repeat); put("shuffle",shuffle)
+                    put("contexts",contextsJson)
+                }.toString()
+                lastSnapshot=current
+                lastContextsJson=contextsJson
+                encoded
+            } ?: return@withLock
+            preferences.edit { it[SNAPSHOT]=snapshot }
         }
-        val snapshot=buildJsonObject {
-            put("version",3); put("queue",JsonArray(queueIds.map { JsonPrimitive(it) }))
-            put("index",index); put("position",pos)
-            put("repeat",repeat); put("shuffle",shuffle)
-            put("contexts",contextsJson)
-        }.toString()
-        lastSnapshot=current
-        lastContextsJson=contextsJson
-        preferences.edit { it[SNAPSHOT]=snapshot }
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
     override fun onTaskRemoved(rootIntent: Intent?) { if(!player.playWhenReady) stopSelf() }
@@ -306,11 +331,13 @@ class PlaybackService : MediaSessionService() {
     }
     companion object {
         val SNAPSHOT=stringPreferencesKey("playback.v3")
-        fun mediaItem(song: Song): MediaItem = MediaItem.Builder().setMediaId(song.id)
+        fun mediaItem(song: Song, contextOverrideJson: String? = null): MediaItem = MediaItem.Builder().setMediaId(song.id)
             .setUri(if(song.source=="local") Uri.fromFile(File(requireNotNull(song.path))) else Uri.parse("openfy://youtube/${song.id.removePrefix("youtube:")}"))
             .setCustomCacheKey(song.id)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album)
-                .setExtras(android.os.Bundle().apply { putString("openfy.context",Json.encodeToString(RecentContext("song",song.id,song.title,song.artist,song.artwork))) })
+                .setExtras(android.os.Bundle().apply {
+                    putString("openfy.context", contextOverrideJson ?: Json.encodeToString(RecentContext("song",song.id,song.title,song.artist,song.artwork)))
+                })
                 .setArtworkUri(song.artwork?.let {
                     if(it.startsWith("https:")) Uri.parse(app.openfy.android.ui.ArtworkUrls.large(it)) else Uri.fromFile(File(it))
                 }).build()).build()

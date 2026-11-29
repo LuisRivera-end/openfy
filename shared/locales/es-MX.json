@@ -841,9 +841,17 @@
       "wallpaper": "Fondo animado",
       "wallpaperSettings": "Configurar fondo animado",
       "storageTitle": "Almacenamiento",
+      "storageCategoryTitle": "Almacenamiento e información",
       "storageDesc": "Las descargas se conservan hasta que las elimines. Android puede pausar los trabajos en segundo plano; se reanudan al permitirlo el sistema.",
       "openSourceLicenses": "Licencias de código abierto",
-      "licensesTitle": "Licencias"
+      "licensesTitle": "Licencias",
+      "personalizationDesc": "Tema, logotipo, fuente e idioma.",
+      "playbackDesc": "Movimiento ambiental, portadas animadas, Big Picture e interfaz.",
+      "wallpaperDesc": "Portada y movimiento en el bloqueo e inicio.",
+      "tabTheme": "Tema",
+      "tabLogo": "Logotipo",
+      "tabFont": "Fuente",
+      "tabLanguage": "Idioma"
     },
     "wallpaper": {
       "title": "Fondo animado de Openfy",

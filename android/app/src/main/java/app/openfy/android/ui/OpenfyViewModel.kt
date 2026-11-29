@@ -392,17 +392,37 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
         val c=controller ?: error("El reproductor se está preparando")
-        val playable=songs.filter { it.source=="youtube" || it.path!=null }
-        app.database.withTransaction { for(row in playable) if(row.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(row.metadata).jsonObject) }
-        if(playable.isEmpty()) return@run
         val source=detail.value
-        val context=explicitContext ?: source?.let { page ->
-            val kind=when(page.kind) { "playlist","favorites" -> page.kind; "album","localalbum" -> "album"; "artist","localartist" -> "artist"; else -> "song" }
-            if(kind=="song") null else RecentContext(kind,if(page.kind in setOf("album","artist")) "youtube:${page.id}" else if(page.kind.startsWith("local")) "local:${page.id}" else page.id,
-                library.value.playlists.find { it.id==page.id }?.name ?: page.title,page.subtitle,page.artwork ?: playable.firstOrNull()?.artwork)
+        val playlistsSnapshot=library.value.playlists
+        val prepared = withContext(Dispatchers.Default) {
+            val playable=songs.filter { it.source=="youtube" || it.path!=null }
+            if(playable.isEmpty()) return@withContext null
+            val contextJson=(explicitContext ?: source?.let { page ->
+                val kind=when(page.kind) { "playlist","favorites" -> page.kind; "album","localalbum" -> "album"; "artist","localartist" -> "artist"; else -> "song" }
+                if(kind=="song") null else RecentContext(kind,if(page.kind in setOf("album","artist")) "youtube:${page.id}" else if(page.kind.startsWith("local")) "local:${page.id}" else page.id,
+                    playlistsSnapshot.find { it.id==page.id }?.name ?: page.title,page.subtitle,page.artwork ?: playable.firstOrNull()?.artwork)
+            })?.let { Json.encodeToString(it) }
+            val youtubeObjects = playable.mapNotNull { row ->
+                if (row.source == "youtube") Json.parseToJsonElement(row.metadata).jsonObject else null
+            }
+            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
+            val startIndex = playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0)
+            Triple(youtubeObjects, items, startIndex)
+        } ?: return@run
+        val (youtubeObjects, items, startIndex) = prepared
+        if (youtubeObjects.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                app.database.withTransaction { for(obj in youtubeObjects) app.repository.saveRemote(obj) }
+            }
         }
-        c.setMediaItems(playable.map { value -> val item=PlaybackService.mediaItem(value); if(context==null) item else PlaybackService.withContext(item,Json.parseToJsonElement(Json.encodeToString(context)).jsonObject) },playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0),0)
+        c.setMediaItems(items,startIndex,0)
         c.shuffleModeEnabled=shuffled; c.prepare(); c.play()
+    }
+
+    internal suspend fun artworkFor(songId: String?): String? {
+        if (songId == null) return null
+        library.value.songs.firstOrNull { it.id == songId }?.artwork?.let { return it }
+        return withContext(Dispatchers.IO) { dao.song(songId)?.artwork }
     }
 
     private var featuredPlayJob: Job? = null

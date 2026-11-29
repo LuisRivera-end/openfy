@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.8.3",
+      "date": "2026-11-29",
+      "summary": "Ajustes paginado en Android y reproducción sin cortes al entrar en él.",
+      "items": [
+        { "type": "improved", "text": "Android: Ajustes se divide en una pantalla principal ligera con categorías independientes y Personalización en cuatro pestañas (Tema, Logotipo, Fuente e Idioma) para abrir y desplazarse sin tirones." },
+        { "type": "improved", "text": "Android: las fuentes, los iconos personalizados, la vista previa del fondo animado y las licencias se preparan en segundo plano con indicadores visuales (skeletons) mientras están listos." },
+        { "type": "fixed", "text": "Android: la música sigue reproduciéndose con normalidad mientras abres Ajustes o cambias entre sus secciones." }
+      ]
+    },
+    {
       "version": "0.8.2",
       "date": "2026-11-28",
       "summary": "Ajustes abre más rápido en Android y responde al instante.",

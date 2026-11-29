@@ -906,9 +906,7 @@ import kotlin.math.abs
                 else -> fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
             }
         ) {
-            val sync=vm.app.sync
-            val status by sync.status.collectAsStateWithLifecycle()
-            SettingsScreen(vm,update,status,sync.linked,sync.origin,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded && !playerEqualizer)
+            SettingsScreen(vm,update,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded && !playerEqualizer)
         }
         AnimatedVisibility(
             visible = expanded && current != null,

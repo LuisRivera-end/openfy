@@ -51,8 +51,15 @@ class UiSmokeTest {
             compose.onNodeWithText("Descargas",useUnmergedTree=true).performClick()
             capture("downloads")
             compose.onNodeWithContentDescription("Ajustes").performClick()
-            compose.onNodeWithText("Sincronizar con tu PC").assertExists()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Personalización", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Sincronizar con tu PC").performScrollTo().assertExists()
             capture("settings")
+            compose.onNodeWithText("Personalización").performScrollTo().performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Lila Clay", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Fuente").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Del sistema", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Sincronizar con tu PC", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Volver").performClick()
         } finally {
             runBlocking {
