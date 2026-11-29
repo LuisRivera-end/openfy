@@ -80,13 +80,16 @@ internal static class MinimalVisuals
         button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     }
 
-    internal static void Tab(Button button, bool selected)
+    internal static void Tab(Button button, bool selected, bool showStaticUnderline = true)
     {
         Flat(button);
         button.CornerRadius = new(0);
-        button.BorderBrush = Ui.Brush(Ui.P.Accent);
-        button.BorderThickness = new(0, 0, 0, selected ? 2 : 0);
-        ButtonStates(button, Ui.Brush(Ui.P.Raised), Ui.Brush(Ui.P.Raised), (SolidColorBrush)button.BorderBrush);
+        var accent = Ui.Brush(Ui.P.Accent);
+        var ink = selected ? accent : Ui.Brush(Ui.P.Text);
+        button.Foreground = ink;
+        button.BorderBrush = accent;
+        button.BorderThickness = new(0, 0, 0, selected && showStaticUnderline ? 2 : 0);
+        ButtonStates(button, Ui.Brush(Ui.P.Raised), Ui.Brush(Ui.P.Raised), accent, text: ink);
         button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     }
 

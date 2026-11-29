@@ -52,6 +52,7 @@ public sealed partial class MainWindow
     private bool? lastSideWasQueue;
     private Microsoft.UI.Composition.CompositionScopedBatch? sidePanelBatch;
     private global::Windows.Foundation.TypedEventHandler<object, Microsoft.UI.Composition.CompositionBatchCompletedEventArgs>? sidePanelBatchCompleted;
+    private ClayVisuals.ShadowBinding? sidePanelShadow;
     private LyricWords? activeLyricsWords;
     private Button? activeLyricsButton;
     private LyricSlot? activeLyricsLabel;
@@ -190,12 +191,10 @@ public sealed partial class MainWindow
         sidePanelBatch = null;
     }
 
-    private void CollapseSidePanel()
+    private static void ResetSidePanelVisual(UIElement target, bool translationEnabled)
     {
-        sidePanelClosing = false;
-        lastSideWasQueue = null;
-        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(sidePanel);
-        if (sidePanelTranslationEnabled)
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(target);
+        if (translationEnabled)
         {
             visual.StopAnimation("Translation.X");
             visual.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
@@ -204,6 +203,18 @@ public sealed partial class MainWindow
         visual.StopAnimation("Opacity");
         visual.Scale = System.Numerics.Vector3.One;
         visual.Opacity = 1f;
+    }
+
+    private void CollapseSidePanel()
+    {
+        sidePanelClosing = false;
+        lastSideWasQueue = null;
+        ResetSidePanelVisual(sidePanel, sidePanelTranslationEnabled);
+        if (sidePanelShadow?.ShadowHost is { } shadowHost)
+        {
+            ResetSidePanelVisual(shadowHost, sidePanelTranslationEnabled);
+            shadowHost.Visibility = Visibility.Collapsed;
+        }
         sidePanel.Visibility = Visibility.Collapsed;
         sidePanel.IsHitTestVisible = true;
         ClearSideLyrics();
@@ -261,6 +272,8 @@ public sealed partial class MainWindow
             sidePanelClosing = true;
             sidePanel.IsHitTestVisible = false;
             var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
+            var shadowHost = sidePanelShadow?.ShadowHost as FrameworkElement;
+            var shadowVisual = shadowHost != null ? MotionUi.EnsureVisual(shadowHost, MotionUi.GetOrCreate(shadowHost), translation: true, center: true) : null;
             sidePanelTranslationEnabled = true;
             var compositor = visual.Compositor;
             using var ease = MotionTokens.EaseExit(compositor);
@@ -283,6 +296,12 @@ public sealed partial class MainWindow
             visual.StartAnimation("Translation.X", slide);
             visual.StartAnimation("Opacity", fade);
             if (MotionUi.RichMotion) visual.StartAnimation("Scale", shrink);
+            if (shadowVisual != null)
+            {
+                shadowVisual.StartAnimation("Translation.X", slide);
+                shadowVisual.StartAnimation("Opacity", fade);
+                if (MotionUi.RichMotion) shadowVisual.StartAnimation("Scale", shrink);
+            }
             batch.End();
             return;
         }
@@ -307,23 +326,45 @@ public sealed partial class MainWindow
         if (!Ui.IsMinimal && wasClosed)
         {
             var visual = MotionUi.EnsureVisual(sidePanel, MotionUi.GetOrCreate(sidePanel), translation: true, center: true);
+            var shadowHost = sidePanelShadow?.ShadowHost as FrameworkElement;
+            var shadowVisual = shadowHost != null ? MotionUi.EnsureVisual(shadowHost, MotionUi.GetOrCreate(shadowHost), translation: true, center: true) : null;
+            if (shadowHost != null) shadowHost.Visibility = sidePanel.Visibility;
             sidePanelTranslationEnabled = true;
-            visual.StopAnimation("Translation.X");
-            visual.StopAnimation("Scale");
-            visual.StopAnimation("Opacity");
+            static void Stop(Microsoft.UI.Composition.Visual target)
+            {
+                target.StopAnimation("Translation.X");
+                target.StopAnimation("Scale");
+                target.StopAnimation("Opacity");
+            }
+            static void Reset(Microsoft.UI.Composition.Visual target)
+            {
+                Stop(target);
+                target.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
+                target.Scale = System.Numerics.Vector3.One;
+                target.Opacity = 1f;
+            }
+            Stop(visual);
+            if (shadowVisual != null) Stop(shadowVisual);
             if (!PageEffects)
             {
-                visual.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
-                visual.Scale = System.Numerics.Vector3.One;
-                visual.Opacity = 1f;
+                Reset(visual);
+                if (shadowVisual != null) Reset(shadowVisual);
             }
             else
             {
                 if (fromCollapsed)
                 {
-                    visual.Properties.InsertVector3("Translation", new System.Numerics.Vector3(32f, 0f, 0f));
-                    visual.Scale = MotionUi.RichMotion ? new System.Numerics.Vector3(0.985f, 0.985f, 1f) : System.Numerics.Vector3.One;
+                    var startTranslation = new System.Numerics.Vector3(32f, 0f, 0f);
+                    var startScale = MotionUi.RichMotion ? new System.Numerics.Vector3(0.985f, 0.985f, 1f) : System.Numerics.Vector3.One;
+                    visual.Properties.InsertVector3("Translation", startTranslation);
+                    visual.Scale = startScale;
                     visual.Opacity = 0f;
+                    if (shadowVisual != null)
+                    {
+                        shadowVisual.Properties.InsertVector3("Translation", startTranslation);
+                        shadowVisual.Scale = startScale;
+                        shadowVisual.Opacity = 0f;
+                    }
                 }
                 var compositor = visual.Compositor;
                 using var ease = MotionTokens.EaseStandard(compositor);
@@ -331,12 +372,8 @@ public sealed partial class MainWindow
                 sidePanelBatchCompleted = (_, _) => {
                     CancelSidePanelBatch();
                     if (released || openGen != sidePanelGeneration || sidePanelClosing) return;
-                    visual.StopAnimation("Translation.X");
-                    visual.StopAnimation("Scale");
-                    visual.StopAnimation("Opacity");
-                    visual.Properties.InsertVector3("Translation", System.Numerics.Vector3.Zero);
-                    visual.Scale = System.Numerics.Vector3.One;
-                    visual.Opacity = 1f;
+                    Reset(visual);
+                    if (shadowVisual != null) Reset(shadowVisual);
                 };
                 batch.Completed += sidePanelBatchCompleted;
                 if (MotionUi.RichMotion)
@@ -349,6 +386,14 @@ public sealed partial class MainWindow
                     visual.StartAnimation("Translation.X", slide);
                     visual.StartAnimation("Scale", scale);
                     visual.StartAnimation("Opacity", fade);
+                    if (shadowVisual != null)
+                    {
+                        using var shadowSlide = MotionTokens.SpringResponsiveScalar(compositor, 0f);
+                        using var shadowScale = MotionTokens.SpringResponsiveVector3(compositor, System.Numerics.Vector3.One);
+                        shadowVisual.StartAnimation("Translation.X", shadowSlide);
+                        shadowVisual.StartAnimation("Scale", shadowScale);
+                        shadowVisual.StartAnimation("Opacity", fade);
+                    }
                 }
                 else
                 {
@@ -360,6 +405,11 @@ public sealed partial class MainWindow
                     fade.Duration = TimeSpan.FromMilliseconds(220);
                     visual.StartAnimation("Translation.X", slide);
                     visual.StartAnimation("Opacity", fade);
+                    if (shadowVisual != null)
+                    {
+                        shadowVisual.StartAnimation("Translation.X", slide);
+                        shadowVisual.StartAnimation("Opacity", fade);
+                    }
                 }
                 batch.End();
             }
@@ -417,7 +467,7 @@ public sealed partial class MainWindow
             string label = line.Text.Length > 0 ? line.Text : "···";
             var button = Ui.AsyncButton(label, model, () => model.SeekAsync(line.Time));
             button.Tag = i; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0);
-            button.CornerRadius = new(6); button.Padding = new(0, 9, 0, 9);
+            ClayVisuals.SetPill(button, 6); button.Padding = new(0, 9, 0, 9);
             button.HorizontalContentAlignment = HorizontalAlignment.Left; button.FontSize = 22;
             StateBrushes.Register(button, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
                 .Follow(queueHover, "ButtonBackgroundPointerOver")

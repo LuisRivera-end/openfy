@@ -261,13 +261,29 @@ internal static class ClayVisuals
         // tracks and the knob so the template can continue to own its input and state changes.
         var well = new Border
         {
-            Background = WellFill(),
-            BorderBrush = Ui.Brush(Tokens.Boundary),
             BorderThickness = new(Rim),
             IsHitTestVisible = false
         };
+        void SyncWell()
+        {
+            if (toggle.IsOn)
+            {
+                var accent = ArtistThemes.Color(Ui.P.Accent);
+                var rimTop = ArtistThemes.Mix(accent, Colors.Black, 0.24);
+                var rimMid = ArtistThemes.Mix(accent, Colors.Black, 0.14);
+                var rimBottom = ArtistThemes.Mix(accent, Colors.Black, 0.08);
+                well.Background = Ui.Brush(Ui.P.Accent);
+                well.BorderBrush = Gradient(true, (0, rimTop), (0.55, rimMid), (1, rimBottom));
+            }
+            else
+            {
+                well.Background = WellFill();
+                well.BorderBrush = Ui.Brush(Tokens.Boundary);
+            }
+        }
         void ApplyWell()
         {
+            SyncWell();
             if (well.Parent != null) return;
             if (FindNamed<Microsoft.UI.Xaml.Shapes.Rectangle>(toggle, "SwitchKnobBounds") is not { Parent: Grid host } track) return;
             well.Width = track.Width;
@@ -278,11 +294,25 @@ internal static class ClayVisuals
             host.Children.Insert(host.Children.IndexOf(track) + 1, well);
         }
         RoutedEventHandler loaded = (_, _) => ApplyWell();
+        RoutedEventHandler toggled = (_, _) => SyncWell();
         toggle.Loaded += loaded;
-        Ui.OnRelease(toggle, () => toggle.Loaded -= loaded);
+        toggle.Toggled += toggled;
+        Ui.OnRelease(toggle, () =>
+        {
+            toggle.Loaded -= loaded;
+            toggle.Toggled -= toggled;
+        });
         if (toggle.IsLoaded) ApplyWell();
-        toggle.Resources["ToggleSwitchKnobFillOff"] = Ui.Brush(Ui.P.TextMuted);
-        toggle.Resources["ToggleSwitchKnobFillOn"] = Ui.Brush(Ui.P.Accent);
+        var offKnob = Ui.Brush(Ui.P.TextMuted);
+        var onKnob = Ui.Brush(Ui.P.Raised);
+        var onTrack = Ui.Brush(Ui.P.Accent);
+        foreach (string state in new[] { "", "PointerOver", "Pressed" })
+        {
+            toggle.Resources["ToggleSwitchKnobFillOff" + state] = offKnob;
+            toggle.Resources["ToggleSwitchKnobFillOn" + state] = onKnob;
+            toggle.Resources["ToggleSwitchFillOn" + state] = onTrack;
+            toggle.Resources["ToggleSwitchStrokeOn" + state] = onTrack;
+        }
         StyleFocus(toggle);
     }
 
@@ -292,6 +322,8 @@ internal static class ClayVisuals
         {
             if (Pills.TryGetValue(element, out var old)) old.Dispose();
             SetRadius(element, radius);
+            if (Bindings.TryGetValue(element, out var binding))
+                binding.SetCornerRadius((float)radius);
             return;
         }
         Pills.GetValue(element, control => new PillGeometry(control)).Sync();
@@ -787,6 +819,9 @@ internal static class ClayVisuals
     public static bool IsShadowBehindTarget(FrameworkElement? element) =>
         element != null && Bindings.TryGetValue(element, out var b) && !b.Disposed && b.IsBehindTarget();
 
+    public static UIElement? TryGetShadowHost(FrameworkElement? element) =>
+        element != null && Bindings.TryGetValue(element, out var b) && !b.Disposed ? b.ShadowHost : null;
+
     public static bool HasAnyDropShadowInSubtree(DependencyObject? node)
     {
         if (node == null) return false;
@@ -824,6 +859,7 @@ internal static class ClayVisuals
         public bool Disposed { get; private set; }
         public bool HasVisualShadow => lease != null && !debossed;
         public Color CurrentColor { get; private set; }
+        public UIElement ShadowHost => shadowHost;
 
         public ShadowBinding(Border shadowHost, FrameworkElement target, float cornerRadius, bool tinted,
             float blurRadius, float offsetX, float offsetY, bool removeHostOnDispose, bool isChrome, bool pebble, bool fixedDark = false)
@@ -1014,6 +1050,17 @@ internal static class ClayVisuals
             shadowHost.Margin = target.Margin;
             shadowHost.Width = width;
             shadowHost.Height = height;
+            if (!pebble)
+            {
+                double explicitRadius = target switch
+                {
+                    Control { CornerRadius.TopLeft: > 0 and var r } when r < PillRadius => r,
+                    Border { CornerRadius.TopLeft: > 0 and var r } when r < PillRadius => r,
+                    _ => 0
+                };
+                if (explicitRadius > 0)
+                    cornerRadius = (float)explicitRadius;
+            }
             shadowHost.CornerRadius = new(Math.Min(cornerRadius, Math.Min(width, height) / 2));
 
             try

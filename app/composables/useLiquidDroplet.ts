@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import type { DropletVariant } from '../stores/appearance'
 
 export interface DropletTabItem {
   to: string
@@ -25,9 +26,10 @@ export function consumeTabDragNavigation(): boolean {
 }
 
 /**
- * 60/120fps Pointer Events + semi-implicit Euler spring controller for the iOS Liquid Glass bottom-nav droplet.
+ * 60/120fps Pointer Events + semi-implicit Euler spring controller for the bottom-nav sliding indicator
+ * (`liquid` glass droplet, `clay` carved well, or `minimal` 2px accent bar).
  * Zero DOM layout reads occur inside `pointermove` or `rAF`; tab geometry is cached on mount, resize,
- * orientation changes, dock expansion, and `pointerdown`.
+ * orientation changes, dock expansion, variant switches, and `pointerdown`.
  */
 export function useLiquidDroplet(options: {
   navRef: Ref<HTMLElement | undefined>
@@ -36,8 +38,10 @@ export function useLiquidDroplet(options: {
   activeIndex: Readonly<Ref<number>>
   enabled: Readonly<Ref<boolean>>
   compact: Readonly<Ref<boolean>>
+  variant?: Readonly<Ref<DropletVariant | null>>
   onNavigate: (to: string) => void
 }) {
+  const variant = options.variant ?? computed<DropletVariant | null>(() => (options.enabled.value ? 'liquid' : null))
   const isDragging = ref(false)
   const hoveredIndex = ref<number | null>(null)
   const ready = ref(false)
@@ -101,7 +105,11 @@ export function useLiquidDroplet(options: {
     if (!el || curW <= 0) return
     el.style.width = `${curW.toFixed(2)}px`
     el.style.transform = `translate3d(${curX.toFixed(2)}px, 0, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`
-    el.style.setProperty('--spec-x', `${specX.toFixed(1)}%`)
+    if (variant.value === 'liquid') {
+      el.style.setProperty('--spec-x', `${specX.toFixed(1)}%`)
+    } else {
+      el.style.removeProperty('--spec-x')
+    }
   }
 
   function snapToIndex(index: number) {
@@ -281,7 +289,9 @@ export function useLiquidDroplet(options: {
 
     targetW = desiredW
     targetX = rubberBand(rawLeft, minLeft, maxLeft)
-    specX = clamp(((localX - x) / Math.max(1, w)) * 100, 8, 92)
+    if (variant.value === 'liquid') {
+      specX = clamp(((localX - x) / Math.max(1, w)) * 100, 8, 92)
+    }
     startLoop()
   }
 
@@ -380,11 +390,12 @@ export function useLiquidDroplet(options: {
     startLoop()
   }, { flush: 'post' })
 
-  watch([() => options.enabled.value, () => options.compact.value], ([isEnabled, isCompact]) => {
-    if (!isEnabled || isCompact) {
+  watch([() => options.enabled.value, () => options.compact.value, variant], ([isEnabled, isCompact, nextVariant]) => {
+    if (!isEnabled || isCompact || !nextVariant) {
       phase = 'idle'
       pointerId = null
       isDragging.value = false
+      ready.value = false
       updateHovered(null)
       stopLoop()
       return

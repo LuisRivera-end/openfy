@@ -181,12 +181,18 @@ public sealed partial class MainWindow
             var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
             var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             MotionSelectionPill? libraryPill = null;
-            FrameworkElement tabsHost = Ui.IsMinimal ? tabs : MotionSelectionPill.Wrap(tabs, out libraryPill, chipBg, cornerRadius: 20f, groupKey: "libraryTabs");
+            FrameworkElement tabsHost = Ui.IsMinimal
+                ? MotionSelectionPill.Wrap(tabs, out libraryPill, ArtistThemes.Color(Ui.P.Accent), cornerRadius: 0f, groupKey: "libraryTabs", underlineHeight: 2f)
+                : MotionSelectionPill.Wrap(tabs, out libraryPill, chipBg, cornerRadius: 20f, groupKey: "libraryTabs");
             foreach (var (key, name) in new[] { ("songs", "Canciones"), ("albums", "Álbumes"), ("artists", "Artistas") })
             {
                 var tab = Ui.Button(name, () => { if (libraryTab == key) return; libraryTab = key; _ = model.RunAsync(() => model.NavigateLocalAsync("library", force: true)); });
                 var tabStates = StateBrushes.Register(tab, TrackHeadingStateKeys);
-                if (Ui.IsMinimal) MinimalVisuals.Tab(tab, libraryTab == key);
+                if (Ui.IsMinimal)
+                {
+                    if (libraryTab == key) selectedTab = tab;
+                    MinimalVisuals.Tab(tab, libraryTab == key, showStaticUnderline: !(libraryPill?.IsActive == true));
+                }
                 else if (libraryTab == key)
                 {
                     selectedTab = tab;
@@ -202,8 +208,15 @@ public sealed partial class MainWindow
             syncLibraryTab = () =>
             {
                 if (selectedTab == null || libraryPill == null) return;
-                selectedTab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
-                StateBrushes.Of(selectedTab)?.Set(libraryPill.IsActive ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
+                if (Ui.IsMinimal)
+                {
+                    selectedTab.BorderThickness = new(0, 0, 0, libraryPill.IsActive ? 0 : 2);
+                }
+                else
+                {
+                    selectedTab.Background = new SolidColorBrush(libraryPill.IsActive ? transparentColor : chipBg);
+                    StateBrushes.Of(selectedTab)?.Set(libraryPill.IsActive ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
+                }
                 libraryPill.Select(selectedTab);
             };
             if (libraryPill != null)
@@ -237,7 +250,7 @@ public sealed partial class MainWindow
         };
         refreshCatalogFilter();
         renderedLibraryView = new([], [], refreshCatalogFilter, model.Library, model.Statistics, LibraryFilterKey()); renderedLibraryTab = libraryTab;
-        if (!Ui.IsMinimal) MotionUi.StaggerChildren(catalog, maxItems: 6, stepMs: 22, offsetY: 10f);
+        MotionUi.StaggerChildren(catalog, maxItems: 6, stepMs: 22, offsetY: 10f);
     }
 
     private FrameworkElement CatalogFilterInput()

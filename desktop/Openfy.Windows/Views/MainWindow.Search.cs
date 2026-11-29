@@ -43,8 +43,12 @@ public sealed partial class MainWindow
             button.KeyDown += tabKeyDown;
             Ui.OnRelease(button, () => button.KeyDown -= tabKeyDown);
         }
-        FrameworkElement tabsHost = Ui.IsMinimal ? tabs : MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: Ui.IsClay ? 22f : 20f);
+        FrameworkElement tabsHost = Ui.IsMinimal
+            ? MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.Accent), cornerRadius: 0f, underlineHeight: 2f)
+            : MotionSelectionPill.Wrap(tabs, out searchSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: Ui.IsClay ? 22f : 20f);
         searchSurface.Children.Add(tabsHost);
+        Action searchMotionChanged = () => { if (model.Page == "search") UpdateSearchSurface(); };
+        MotionUi.Changed += searchMotionChanged;
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (Ui.IsMinimal) searchOverviewScroll.Margin = new(0);
         else if (Ui.IsClay) searchOverviewScroll.Margin = new(0, 0, 0, PlayerInset);
@@ -64,6 +68,7 @@ public sealed partial class MainWindow
         searchOverviewScroll.ViewChanged += overviewScrolled;
         searchSurface.SizeChanged += surfaceSized;
         detach.Add(() => {
+            MotionUi.Changed -= searchMotionChanged;
             searchSongRows.ContainerContentChanging -= prepareSearchSong;
             searchOverviewScroll.ViewChanged -= overviewScrolled;
             searchSurface.SizeChanged -= surfaceSized;
@@ -133,7 +138,7 @@ public sealed partial class MainWindow
         foreach (var width in widths) row.ColumnDefinitions.Add(new() { Width = width });
         if (!compact) { var index = Ui.Muted(number.ToString(), 12); index.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(index); }
         Action play = () => _ = model.RunAsync(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
-        var artwork = Ui.Button("", play, "Reproducir " + song.Title); artwork.Content = CatalogArtworkView(song.Artwork, 44); artwork.Padding = new(0); artwork.Width = artwork.Height = 44; artwork.CornerRadius = new(5); artwork.BorderThickness = new(0); Grid.SetColumn(artwork, compact ? 0 : 1); row.Children.Add(artwork);
+        var artwork = Ui.Button("", play, "Reproducir " + song.Title); artwork.Content = CatalogArtworkView(song.Artwork, 44); artwork.Padding = new(0); artwork.Width = artwork.Height = 44; ClayVisuals.SetPill(artwork, Ui.IsClay ? ClayVisuals.ArtRadius : 5); artwork.BorderThickness = new(0); Grid.SetColumn(artwork, compact ? 0 : 1); row.Children.Add(artwork);
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 3 };
         var title = Ui.Button(song.Title, play); title.Content = CatalogTruncatedText(song.Title, 14, true); title.MinHeight = 24; title.Padding = new(0); title.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); title.BorderThickness = new(0); title.HorizontalContentAlignment = HorizontalAlignment.Left; title.HorizontalAlignment = HorizontalAlignment.Stretch;
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) title.Resources[key] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
@@ -202,14 +207,14 @@ public sealed partial class MainWindow
         var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
         var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
         var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-        searchSelectionPill?.SetColor(chipBg);
+        searchSelectionPill?.SetColor(Ui.IsMinimal ? ArtistThemes.Color(Ui.P.Accent) : chipBg);
         Button? selectedTab = null;
         foreach (var pair in searchTabs) {
             bool selected = pair.Key == searchCategory;
             if (selected) selectedTab = pair.Value;
             if (Ui.IsMinimal)
             {
-                MinimalVisuals.Chip(pair.Value, selected);
+                MinimalVisuals.Tab(pair.Value, selected, showStaticUnderline: !(searchSelectionPill?.IsActive == true));
                 pair.Value.IsTabStop = selected;
                 AutomationProperties.SetHelpText(pair.Value, selected ? "Seleccionado" : "");
                 continue;

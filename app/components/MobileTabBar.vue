@@ -13,12 +13,14 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const appearance = useAppearanceStore()
 
 const navRef = ref<HTMLElement>()
 const dropletRef = ref<HTMLElement>()
 
-const dropletEnabled = computed(() => appearance.effectiveMotionUi && appearance.isLiquid)
+const dropletVariant = useDropletVariant()
+const dropletEnabled = computed(() => dropletVariant.value !== null)
+const effectiveCompact = computed(() => props.compact && dropletVariant.value !== 'minimal')
+const dropletActive = computed(() => dropletEnabled.value && !effectiveCompact.value)
 const activeIndex = computed(() => {
   const index = props.items.findIndex(item => item.to === props.activeTab)
   return index >= 0 ? index : 0
@@ -30,7 +32,8 @@ const droplet = useLiquidDroplet({
   items: toRef(props, 'items'),
   activeIndex,
   enabled: dropletEnabled,
-  compact: toRef(props, 'compact'),
+  compact: effectiveCompact,
+  variant: dropletVariant,
   onNavigate(to) {
     void navigateTo(to)
   },
@@ -47,9 +50,12 @@ function onClickCapture(event: MouseEvent) {
   <nav
     ref="navRef"
     class="mobile-nav glass"
+    :data-droplet-variant="dropletActive ? dropletVariant : undefined"
     :class="{
-      'has-droplet': dropletEnabled && !compact,
-      'is-droplet-ready': dropletEnabled && !compact && droplet.ready.value,
+      'has-droplet': dropletActive,
+      'has-motion-droplet': dropletActive,
+      'has-liquid-droplet': dropletActive && dropletVariant === 'liquid',
+      'is-droplet-ready': dropletActive && droplet.ready.value,
       'is-droplet-dragging': droplet.isDragging.value,
     }"
     :aria-label="t('nav.mobileLabel')"
@@ -59,8 +65,9 @@ function onClickCapture(event: MouseEvent) {
     <div
       ref="dropletRef"
       class="nav-droplet"
+      :data-variant="dropletActive ? dropletVariant : undefined"
       :class="{
-        'is-ready': dropletEnabled && !compact && droplet.ready.value,
+        'is-ready': dropletActive && droplet.ready.value,
         'is-dragging': droplet.isDragging.value,
       }"
       aria-hidden="true"

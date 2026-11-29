@@ -65,7 +65,7 @@ public sealed partial class MainWindow
         {
             card.Padding = new(0);
             card.Content = ClayVisuals.WrapWithHighlight(content, new(ClayVisuals.ContainerRadius), new(22, 22, 22, 20), out clayHighlight, tinted: true);
-            card.CornerRadius = new(ClayVisuals.ContainerRadius);
+            ClayVisuals.SetPill(card, ClayVisuals.ContainerRadius);
             card.BorderThickness = new(1);
             card.BorderBrush = Ui.Brush(ClayVisuals.DarkPalette.GlassBorder);
         }

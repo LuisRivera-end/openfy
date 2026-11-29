@@ -345,8 +345,17 @@ internal static class MotionUi
         });
     }
 
+    private static (MotionAttachment Att, Visual Visual)? EnsureShadowVisual(
+        FrameworkElement element, bool translation = false, bool center = false)
+    {
+        if (ClayVisuals.TryGetShadowHost(element) is not FrameworkElement host) return null;
+        var att = GetOrCreate(host);
+        return (att, EnsureVisual(host, att, translation, center));
+    }
+
     private static void ApplyTactile(FrameworkElement element, MotionAttachment att)
     {
+        // PressedBinding owns Clay tactile press depth and avoids scaling the inner button independently of its sibling shadow host.
         if (!RichMotion || Ui.IsClay && element is ButtonBase button && ClayVisuals.HandlesPress(button))
         {
             if (att.Visual != null)
@@ -463,13 +472,31 @@ internal static class MotionUi
             {
                 element.Opacity = opacity;
             }
+            if (ClayVisuals.TryGetShadowHost(element) is FrameworkElement shadowHost)
+            {
+                if (GetAttachment(shadowHost)?.Visual is { } sv)
+                {
+                    sv.StopAnimation("Opacity");
+                    sv.Opacity = opacity;
+                }
+                else
+                {
+                    shadowHost.Opacity = opacity;
+                }
+            }
             return;
         }
 
         var visual = EnsureVisual(element, att);
+        var shadow = EnsureShadowVisual(element);
         if (Math.Abs(visual.Opacity - opacity) < 0.005f && att.OpacityBatch == null)
         {
             visual.Opacity = opacity;
+            if (shadow is { } s)
+            {
+                s.Visual.StopAnimation("Opacity");
+                s.Visual.Opacity = opacity;
+            }
             return;
         }
 
@@ -486,9 +513,15 @@ internal static class MotionUi
             if (gen != att.OpacityGeneration || att.Visual == null) return;
             att.Visual.StopAnimation("Opacity");
             att.Visual.Opacity = opacity;
+            if (shadow is { } s)
+            {
+                s.Visual.StopAnimation("Opacity");
+                s.Visual.Opacity = opacity;
+            }
         };
         batch.Completed += att.OpacityCompleted;
         visual.StartAnimation("Opacity", anim);
+        shadow?.Visual.StartAnimation("Opacity", anim);
         batch.End();
     }
 
@@ -499,20 +532,28 @@ internal static class MotionUi
         int gen = ++att.VisibilityGeneration;
         att.CancelVisibilityBatch();
 
+        static void ResetVisual(MotionAttachment targetAtt, bool translation, bool scale)
+        {
+            if (targetAtt.Visual == null) return;
+            targetAtt.Visual.StopAnimation("Opacity");
+            targetAtt.Visual.Opacity = 1f;
+            if (translation || targetAtt.TranslationEnabled)
+            {
+                targetAtt.Visual.StopAnimation("Translation.Y");
+                targetAtt.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            }
+            if (scale)
+            {
+                targetAtt.Visual.StopAnimation("Scale");
+                targetAtt.Visual.Scale = Vector3.One;
+            }
+        }
+
         if (!animate)
         {
-            if (att.Visual != null)
-            {
-                att.Visual.StopAnimation("Opacity");
-                att.Visual.Opacity = 1f;
-                if (att.TranslationEnabled)
-                {
-                    att.Visual.StopAnimation("Translation.Y");
-                    att.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
-                }
-                att.Visual.StopAnimation("Scale");
-                att.Visual.Scale = Vector3.One;
-            }
+            ResetVisual(att, att.TranslationEnabled, scale: true);
+            if (ClayVisuals.TryGetShadowHost(element) is FrameworkElement shadowHost && GetAttachment(shadowHost) is { } shadowAtt)
+                ResetVisual(shadowAtt, shadowAtt.TranslationEnabled, scale: true);
             element.IsHitTestVisible = visible;
             element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             return;
@@ -521,28 +562,35 @@ internal static class MotionUi
         bool useTranslation = Math.Abs(slideY) > 0.01f;
         bool useScale = Math.Abs(scaleFrom - 1f) > 0.005f;
         var visual = EnsureVisual(element, att, translation: useTranslation, center: useScale);
+        var shadow = EnsureShadowVisual(element, translation: useTranslation, center: useScale);
         var compositor = visual.Compositor;
+
+        void PrimeHidden(Visual targetVisual)
+        {
+            targetVisual.StopAnimation("Opacity");
+            targetVisual.Opacity = 0f;
+            if (useTranslation)
+            {
+                targetVisual.StopAnimation("Translation.Y");
+                targetVisual.Properties.InsertVector3("Translation", new Vector3(0f, slideY, 0f));
+            }
+            if (useScale)
+            {
+                targetVisual.StopAnimation("Scale");
+                targetVisual.Scale = new Vector3(scaleFrom, scaleFrom, 1f);
+            }
+        }
 
         if (visible)
         {
             bool fromCollapsed = element.Visibility == Visibility.Collapsed;
-            element.Visibility = Visibility.Visible;
-            element.IsHitTestVisible = true;
             if (fromCollapsed)
             {
-                visual.StopAnimation("Opacity");
-                visual.Opacity = 0f;
-                if (useTranslation)
-                {
-                    visual.StopAnimation("Translation.Y");
-                    visual.Properties.InsertVector3("Translation", new Vector3(0f, slideY, 0f));
-                }
-                if (useScale)
-                {
-                    visual.StopAnimation("Scale");
-                    visual.Scale = new Vector3(scaleFrom, scaleFrom, 1f);
-                }
+                PrimeHidden(visual);
+                if (shadow is { } s) PrimeHidden(s.Visual);
             }
+            element.Visibility = Visibility.Visible;
+            element.IsHitTestVisible = true;
 
             using var ease = MotionTokens.EaseStandard(compositor);
             using var fade = compositor.CreateScalarKeyFrameAnimation();
@@ -554,21 +602,12 @@ internal static class MotionUi
             {
                 att.CancelVisibilityBatch();
                 if (gen != att.VisibilityGeneration || att.Visual == null) return;
-                att.Visual.StopAnimation("Opacity");
-                att.Visual.Opacity = 1f;
-                if (useTranslation)
-                {
-                    att.Visual.StopAnimation("Translation.Y");
-                    att.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
-                }
-                if (useScale)
-                {
-                    att.Visual.StopAnimation("Scale");
-                    att.Visual.Scale = Vector3.One;
-                }
+                ResetVisual(att, useTranslation, useScale);
+                if (shadow is { } s) ResetVisual(s.Att, useTranslation, useScale);
             };
             batch.Completed += att.VisibilityCompleted;
             visual.StartAnimation("Opacity", fade);
+            shadow?.Visual.StartAnimation("Opacity", fade);
 
             if (useTranslation)
             {
@@ -576,6 +615,7 @@ internal static class MotionUi
                 slide.InsertKeyFrame(1f, 0f, ease);
                 slide.Duration = TimeSpan.FromMilliseconds(durationMs);
                 visual.StartAnimation("Translation.Y", slide);
+                shadow?.Visual.StartAnimation("Translation.Y", slide);
             }
             if (useScale)
             {
@@ -583,6 +623,7 @@ internal static class MotionUi
                 scale.InsertKeyFrame(1f, Vector3.One, ease);
                 scale.Duration = TimeSpan.FromMilliseconds(durationMs);
                 visual.StartAnimation("Scale", scale);
+                shadow?.Visual.StartAnimation("Scale", scale);
             }
             batch.End();
         }
@@ -603,21 +644,12 @@ internal static class MotionUi
                 if (gen != att.VisibilityGeneration || att.Visual == null) return;
                 element.Visibility = Visibility.Collapsed;
                 element.IsHitTestVisible = true;
-                att.Visual.StopAnimation("Opacity");
-                att.Visual.Opacity = 1f;
-                if (useTranslation)
-                {
-                    att.Visual.StopAnimation("Translation.Y");
-                    att.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
-                }
-                if (useScale)
-                {
-                    att.Visual.StopAnimation("Scale");
-                    att.Visual.Scale = Vector3.One;
-                }
+                ResetVisual(att, useTranslation, useScale);
+                if (shadow is { } s) ResetVisual(s.Att, useTranslation, useScale);
             };
             batch.Completed += att.VisibilityCompleted;
             visual.StartAnimation("Opacity", fade);
+            shadow?.Visual.StartAnimation("Opacity", fade);
 
             if (useTranslation)
             {
@@ -625,6 +657,7 @@ internal static class MotionUi
                 slide.InsertKeyFrame(1f, slideY, ease);
                 slide.Duration = TimeSpan.FromMilliseconds(durationMs);
                 visual.StartAnimation("Translation.Y", slide);
+                shadow?.Visual.StartAnimation("Translation.Y", slide);
             }
             if (useScale)
             {
@@ -632,6 +665,7 @@ internal static class MotionUi
                 scale.InsertKeyFrame(1f, new Vector3(scaleFrom, scaleFrom, 1f), ease);
                 scale.Duration = TimeSpan.FromMilliseconds(durationMs);
                 visual.StartAnimation("Scale", scale);
+                shadow?.Visual.StartAnimation("Scale", scale);
             }
             batch.End();
         }
@@ -643,31 +677,42 @@ internal static class MotionUi
         int gen = ++att.EntranceGeneration;
         att.CancelEntranceBatch();
 
-        if (!RichMotion || Ui.IsClay && element is ButtonBase button && ClayVisuals.HandlesPress(button))
+        static void ResetEntrance(MotionAttachment targetAtt)
         {
-            if (att.Visual != null)
+            if (targetAtt.Visual == null) return;
+            targetAtt.Visual.StopAnimation("Opacity");
+            targetAtt.Visual.Opacity = 1f;
+            if (targetAtt.TranslationEnabled)
             {
-                att.Visual.StopAnimation("Opacity");
-                att.Visual.Opacity = 1f;
-                if (att.TranslationEnabled)
-                {
-                    att.Visual.StopAnimation("Translation.X");
-                    att.Visual.StopAnimation("Translation.Y");
-                    att.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
-                }
+                targetAtt.Visual.StopAnimation("Translation.X");
+                targetAtt.Visual.StopAnimation("Translation.Y");
+                targetAtt.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
             }
+        }
+
+        if (!RichMotion)
+        {
+            ResetEntrance(att);
+            if (ClayVisuals.TryGetShadowHost(element) is FrameworkElement shadowHost && GetAttachment(shadowHost) is { } shadowAtt)
+                ResetEntrance(shadowAtt);
             return;
         }
 
         var visual = EnsureVisual(element, att, translation: true);
+        var shadow = EnsureShadowVisual(element, translation: true);
         var compositor = visual.Compositor;
         using var ease = MotionTokens.EaseStandard(compositor);
 
-        visual.StopAnimation("Opacity");
-        visual.StopAnimation("Translation.X");
-        visual.StopAnimation("Translation.Y");
-        visual.Properties.InsertVector3("Translation", new Vector3(horizontalNudge, 12f, 0f));
-        visual.Opacity = 0f;
+        void PrimeEntrance(Visual targetVisual)
+        {
+            targetVisual.StopAnimation("Opacity");
+            targetVisual.StopAnimation("Translation.X");
+            targetVisual.StopAnimation("Translation.Y");
+            targetVisual.Properties.InsertVector3("Translation", new Vector3(horizontalNudge, 12f, 0f));
+            targetVisual.Opacity = 0f;
+        }
+        PrimeEntrance(visual);
+        if (shadow is { } s) PrimeEntrance(s.Visual);
 
         using var fade = compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(1f, 1f, ease);
@@ -682,15 +727,17 @@ internal static class MotionUi
         {
             att.CancelEntranceBatch();
             if (gen != att.EntranceGeneration || att.Visual == null) return;
-            att.Visual.StopAnimation("Opacity");
-            att.Visual.StopAnimation("Translation.X");
-            att.Visual.StopAnimation("Translation.Y");
-            att.Visual.Properties.InsertVector3("Translation", Vector3.Zero);
-            att.Visual.Opacity = 1f;
+            ResetEntrance(att);
+            if (shadow is { } completedShadow) ResetEntrance(completedShadow.Att);
         };
         batch.Completed += att.EntranceCompleted;
         visual.StartAnimation("Opacity", fade);
         visual.StartAnimation("Translation.Y", slideY);
+        if (shadow is { } startedShadow)
+        {
+            startedShadow.Visual.StartAnimation("Opacity", fade);
+            startedShadow.Visual.StartAnimation("Translation.Y", slideY);
+        }
 
         if (Math.Abs(horizontalNudge) > 0.5f)
         {
@@ -698,6 +745,7 @@ internal static class MotionUi
             slideX.InsertKeyFrame(1f, 0f, ease);
             slideX.Duration = TimeSpan.FromMilliseconds(220);
             visual.StartAnimation("Translation.X", slideX);
+            shadow?.Visual.StartAnimation("Translation.X", slideX);
         }
 
         batch.End();

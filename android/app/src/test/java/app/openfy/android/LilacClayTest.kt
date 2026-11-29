@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,6 +18,8 @@ import app.openfy.android.ui.LilacClayClayDark
 import app.openfy.android.ui.LilacClayClayLight
 import app.openfy.android.ui.LilacClayDark
 import app.openfy.android.ui.LilacClayLight
+import app.openfy.android.ui.MotionIndicatorVariant
+import app.openfy.android.ui.MotionUiConfig
 import app.openfy.android.ui.OpenfyThemeStyle
 import app.openfy.android.ui.RubikFontFamily
 import app.openfy.android.ui.clayArtShape
@@ -33,8 +36,11 @@ import app.openfy.android.ui.clayPlayerSurfaceColor
 import app.openfy.android.ui.claySearchFieldMetrics
 import app.openfy.android.ui.claySheetShape
 import app.openfy.android.ui.clayShellShape
+import app.openfy.android.ui.clayTint
+import app.openfy.android.ui.clayTintedPalette
 import app.openfy.android.ui.openfyTypography
 import app.openfy.android.ui.resolveDisplayFontFamily
+import app.openfy.android.ui.resolveDraggedTabIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -247,5 +253,67 @@ class LilacClayTest {
         assertEquals(8.dp, largeSearch.iconGap)
         assertEquals(2, largeSearch.placeholderMaxLines)
         assertEquals(largeSearch, claySearchFieldMetrics(1.3f))
+    }
+
+    @Test
+    fun claySwitchOnTrackAndThumbContrastMeetWcagFloorAcrossPalettes() {
+        for ((mode, palette) in listOf("dark" to LilacClayDark, "light" to LilacClayLight)) {
+            assertTrue(
+                "$mode ClaySwitch ON track (accent) vs thumb (raised) >= 3.0",
+                contrastRatio(palette.accent, palette.raised) >= 3.0
+            )
+            assertTrue(
+                "$mode ClaySwitch ON track (accent) vs surface >= 3.0",
+                contrastRatio(palette.accent, palette.surface) >= 3.0
+            )
+        }
+
+        val tintedHexes = listOf(
+            "#C91A2B", "#1A5EC9", "#E6A817", "#1E8C4F",
+            "#FFFFFF", "#000000", "#F2E9D8", "#8A2BE2", null
+        )
+        for (hex in tintedHexes) {
+            val tinted = clayTintedPalette(clayTint(hex))
+            assertTrue(
+                "tinted($hex) ClaySwitch ON track (accent) vs thumb (raised) >= 3.0",
+                contrastRatio(tinted.colors.accent, tinted.colors.raised) >= 3.0
+            )
+            assertTrue(
+                "tinted($hex) ClaySwitch ON track (accent) vs surface >= 3.0",
+                contrastRatio(tinted.colors.accent, tinted.colors.surface) >= 3.0
+            )
+        }
+    }
+
+    @Test
+    fun motionIndicatorVariantCoversClayAndLiquidAndRespectsOffState() {
+        val glass = MotionUiConfig(userEnabled = true, reducedMotion = false, isLiquid = true, style = OpenfyThemeStyle.Glass)
+        assertTrue(glass.active)
+        assertTrue(glass.liquidDropletActive)
+        assertEquals(MotionIndicatorVariant.Liquid, glass.indicatorVariant)
+
+        val plain = MotionUiConfig(userEnabled = true, reducedMotion = false, isLiquid = true, style = OpenfyThemeStyle.Plain)
+        assertEquals(MotionIndicatorVariant.Liquid, plain.indicatorVariant)
+
+        val clayActive = MotionUiConfig(userEnabled = true, reducedMotion = false, isLiquid = false, style = OpenfyThemeStyle.Clay)
+        assertTrue(clayActive.active)
+        assertFalse(clayActive.liquidDropletActive)
+        assertEquals(MotionIndicatorVariant.Clay, clayActive.indicatorVariant)
+
+        val clayDisabled = MotionUiConfig(userEnabled = false, reducedMotion = false, isLiquid = false, style = OpenfyThemeStyle.Clay)
+        assertFalse(clayDisabled.active)
+        assertEquals(MotionIndicatorVariant.None, clayDisabled.indicatorVariant)
+
+        val clayReduced = MotionUiConfig(userEnabled = true, reducedMotion = true, isLiquid = false, style = OpenfyThemeStyle.Clay)
+        assertFalse(clayReduced.active)
+        assertEquals(MotionIndicatorVariant.None, clayReduced.indicatorVariant)
+
+        val material = MotionUiConfig(userEnabled = true, reducedMotion = false, isLiquid = false, style = OpenfyThemeStyle.Material)
+        assertTrue(material.active)
+        assertEquals(MotionIndicatorVariant.None, material.indicatorVariant)
+
+        assertEquals(0f, resolveDraggedTabIndex(10f, 400f, 0f, 4, LayoutDirection.Ltr), 0.001f)
+        assertEquals(3f, resolveDraggedTabIndex(390f, 400f, 0f, 4, LayoutDirection.Ltr), 0.001f)
+        assertEquals(3f, resolveDraggedTabIndex(10f, 400f, 0f, 4, LayoutDirection.Rtl), 0.001f)
     }
 }

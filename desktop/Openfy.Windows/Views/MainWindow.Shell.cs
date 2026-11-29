@@ -266,7 +266,7 @@ public sealed partial class MainWindow
         }
         else Grid.SetColumnSpan(sidePanel, 2);
         body.Children.Add(sidePanel); Canvas.SetZIndex(sidePanel, 10);
-        var sideShadow = Ui.IsClay ? ClayVisuals.AttachSiblingShadow(body, sidePanel, cornerRadius: (float)ClayVisuals.ContainerRadius, isChrome: true, tinted: false, blurRadius: 26f, offsetX: -2f, offsetY: 10f, shadowZIndex: 9) : null;
+        sidePanelShadow = Ui.IsClay ? ClayVisuals.AttachSiblingShadow(body, sidePanel, cornerRadius: (float)ClayVisuals.ContainerRadius, isChrome: true, tinted: false, blurRadius: 26f, offsetX: -2f, offsetY: 10f, shadowZIndex: 9) : null;
         playerPill = PlayerBar(Ui.IsMinimal ? root : main);
         if (Ui.IsMinimal)
         {
@@ -304,7 +304,7 @@ public sealed partial class MainWindow
                 if (topbarArtistName != null)
                     topbarArtistName.Foreground = ArtistSurfacePage ? Ui.Brush(ClayVisuals.EffectivePalette(tinted).Text) : frameText;
                 navShell.BorderBrush = ClayVisuals.HighlightBorder(tinted);
-                sideShadow?.SetTinted(tinted);
+                sidePanelShadow?.SetTinted(tinted);
                 playerPillShadow?.SetTinted(tinted);
                 if (sideHighlight != null) sideHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted);
                 if (playerPillHighlight != null) playerPillHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted);

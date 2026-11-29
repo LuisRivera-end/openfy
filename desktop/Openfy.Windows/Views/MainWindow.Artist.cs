@@ -779,7 +779,7 @@ public sealed partial class MainWindow
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
 
         var cover = CatalogArtworkView(album.Artwork, 112);
-        cover.CornerRadius = new(10);
+        cover.CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius - 12 : 10);
         AutomationProperties.SetAutomationId(cover, "ArtistLatestReleaseCover");
         row.Children.Add(cover);
 
@@ -844,7 +844,7 @@ public sealed partial class MainWindow
         layoutCard = wide =>
         {
             cover.Width = cover.Height = wide ? 112 : 72;
-            cover.CornerRadius = new(wide ? 10 : 8);
+            cover.CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius - 12 : (wide ? 10 : 8));
             chevron.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
         };
         return section;
@@ -1264,7 +1264,7 @@ public sealed partial class MainWindow
         bool responsive = double.IsNaN(fixedWidth);
         bool clay = Ui.IsClay;
         var artwork = CatalogArtworkView(album.Artwork, responsive ? 160 : fixedWidth - (clay ? 20 : 16));
-        artwork.CornerRadius = new(clay ? 14 : 10);
+        artwork.CornerRadius = new(clay ? ClayVisuals.ContainerRadius - 10 : 10);
         artwork.BorderBrush = Ui.Brush("#FFFFFF14");
         artwork.BorderThickness = new(1);
         if (responsive) { artwork.Width = double.NaN; artwork.HorizontalAlignment = HorizontalAlignment.Stretch; }
@@ -1315,7 +1315,7 @@ public sealed partial class MainWindow
     {
         button.Padding = new(0);
         button.Content = ClayVisuals.WrapWithHighlight(content, new(radius), new(padding), out var hl, tinted: true);
-        button.CornerRadius = new(radius);
+        ClayVisuals.SetPill(button, radius);
         button.BorderThickness = new(1);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;

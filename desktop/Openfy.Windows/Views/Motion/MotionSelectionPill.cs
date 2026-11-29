@@ -19,6 +19,7 @@ internal sealed class MotionSelectionPill : IDisposable
     private readonly Grid host;
     private readonly Border pillLayer;
     private readonly float cornerRadius;
+    private readonly float underlineHeight;
     private readonly string? groupKey;
 
     private SpriteVisual? visual;
@@ -33,13 +34,14 @@ internal sealed class MotionSelectionPill : IDisposable
 
     public bool IsActive => !disposed && MotionUi.RichMotion;
 
-    private MotionSelectionPill(Grid host, Border pillLayer, Color color, float cornerRadius, string? groupKey)
+    private MotionSelectionPill(Grid host, Border pillLayer, Color color, float cornerRadius, string? groupKey, float underlineHeight)
     {
         this.host = host;
         this.pillLayer = pillLayer;
         this.currentColor = color;
         this.cornerRadius = cornerRadius;
         this.groupKey = groupKey;
+        this.underlineHeight = underlineHeight;
 
         SizeChangedEventHandler hostSized = (_, _) => Place(snap: true);
         RoutedEventHandler hostLoaded = (_, _) => Place(snap: true);
@@ -63,11 +65,13 @@ internal sealed class MotionSelectionPill : IDisposable
         });
     }
 
-    public static Grid Wrap(Panel itemsPanel, out MotionSelectionPill pill, Color color, float cornerRadius = 8f, string? groupKey = null)
+    public static Grid Wrap(Panel itemsPanel, out MotionSelectionPill pill, Color color, float cornerRadius = 8f, string? groupKey = null, float underlineHeight = 0f)
     {
         var layer = new Border { IsHitTestVisible = false };
-        var host = new Grid { Children = { layer, itemsPanel } };
-        pill = new MotionSelectionPill(host, layer, color, cornerRadius, groupKey);
+        var host = underlineHeight > 0f
+            ? new Grid { Children = { itemsPanel, layer } }
+            : new Grid { Children = { layer, itemsPanel } };
+        pill = new MotionSelectionPill(host, layer, color, cornerRadius, groupKey, underlineHeight);
         return host;
     }
 
@@ -170,8 +174,20 @@ internal sealed class MotionSelectionPill : IDisposable
         EnsureVisual();
         if (visual == null) return;
 
-        var targetOffset = new Vector3((float)bounds.X, (float)bounds.Y, 0f);
-        var targetSize = new Vector2((float)bounds.Width, (float)bounds.Height);
+        Vector3 targetOffset;
+        Vector2 targetSize;
+        if (underlineHeight > 0f)
+        {
+            float barHeight = MathF.Min(underlineHeight, (float)bounds.Height);
+            targetOffset = new Vector3((float)bounds.X, (float)(bounds.Y + bounds.Height - barHeight), 0f);
+            targetSize = new Vector2((float)bounds.Width, barHeight);
+        }
+        else
+        {
+            targetOffset = new Vector3((float)bounds.X, (float)bounds.Y, 0f);
+            targetSize = new Vector2((float)bounds.Width, (float)bounds.Height);
+        }
+        var targetRect = new Rect(targetOffset.X, targetOffset.Y, targetSize.X, targetSize.Y);
 
         if (clipGeo != null)
         {
@@ -181,7 +197,8 @@ internal sealed class MotionSelectionPill : IDisposable
 
         if (!hasPlacement)
         {
-            if (groupKey != null && GroupRects.TryGetValue(groupKey, out var previous) && previous.Width > 0 && previous.Height > 0)
+            if (groupKey != null && GroupRects.TryGetValue(groupKey, out var previous) && previous.Width > 0 && previous.Height > 0
+                && (underlineHeight <= 0f || Math.Abs(previous.Height - targetSize.Y) <= 4))
             {
                 visual.Offset = new Vector3((float)previous.X, (float)previous.Y, 0f);
                 visual.Size = new Vector2((float)previous.Width, (float)previous.Height);
@@ -194,12 +211,12 @@ internal sealed class MotionSelectionPill : IDisposable
                 visual.Size = targetSize;
                 visual.Opacity = 1f;
                 hasPlacement = true;
-                if (groupKey != null) GroupRects[groupKey] = bounds;
+                if (groupKey != null) GroupRects[groupKey] = targetRect;
                 return;
             }
         }
 
-        if (groupKey != null) GroupRects[groupKey] = bounds;
+        if (groupKey != null) GroupRects[groupKey] = targetRect;
 
         if (snap)
         {

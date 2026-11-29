@@ -182,9 +182,9 @@ public sealed partial class MainWindow
             Require(bitmap.PixelWidth > 0 && bitmap.PixelHeight > 0, "La vista no produjo píxeles.");
             steps[name] = new { width = bitmap.PixelWidth, height = bitmap.PixelHeight, page = model.Page, songs = model.Songs.Count };
         }
-        async Task CaptureComposedWindow(string name)
+        async Task CaptureComposedWindow(string name, int settleDelayMs = 450)
         {
-            await Task.Delay(450);
+            if (settleDelayMs > 0) await Task.Delay(settleDelayMs);
             root.UpdateLayout();
             var hwnd = WindowsIntegration.Handle(this);
             if (!GraphicsCaptureSession.IsSupported() || hwnd == IntPtr.Zero)
@@ -252,11 +252,14 @@ public sealed partial class MainWindow
                 await Task.Delay(450);
                 var dialogElements = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
                     .SelectMany(popup => popup.Child is { } child ? Elements(child) : []).ToArray();
+                var deepColor = ArtistThemes.Color((artistTheme ?? PendingArtistTheme).Deep);
+                var expectedClose = Ui.IsClay ? ArtistThemes.Color(ClayVisuals.EffectivePalette(true).Text) : frameWhite.Color;
                 var dialog = dialogElements.OfType<Border>().FirstOrDefault(view => view.Name == "BackgroundElement"
-                    && view.Background is SolidColorBrush brush && brush.Color == ArtistThemes.Color((artistTheme ?? PendingArtistTheme).Deep));
+                    && (view.Background is SolidColorBrush brush && brush.Color == deepColor
+                        || view.Background is LinearGradientBrush gradient && gradient.GradientStops.Any(stop => stop.Color == deepColor)));
                 var close = dialogElements.OfType<Button>().FirstOrDefault(button => button.Name == "CloseButton");
-                Require(dialog != null && close != null, $"Falta el diálogo de artista con su color profundo ({dialogElements.Length} elementos).");
-                Require(close!.Foreground is SolidColorBrush ink && ink.Color == frameWhite.Color, "El botón Cerrar no usa texto blanco.");
+                Require(dialog != null && close != null, $"Falta el diálogo de artista con su color profundo {deepColor} ({dialogElements.Length} elementos).");
+                Require(close!.Foreground is SolidColorBrush ink && (ink.Color == expectedClose || ink.Color == frameWhite.Color), "El botón Cerrar no usa la tinta esperada.");
                 Require(dialogElements.OfType<TextBlock>().Any(text => text.Text == model.Description), "El diálogo no muestra la biografía completa.");
                 await CaptureElement(slug + "-about", dialog!);
                 Invoke(close);
@@ -268,16 +271,52 @@ public sealed partial class MainWindow
                 var overview = Elements(catalog).OfType<Grid>().FirstOrDefault(g => AutomationProperties.GetAutomationId(g) == "ArtistOverviewGrid");
                 Require(overview != null && cover.ActualWidth == 112 && trackSection.Visibility == Visibility.Collapsed,
                     $"El bloque editorial de artista no está bien distribuido en vista ancha (portada={cover.ActualWidth}).");
+                if (Ui.IsClay)
+                {
+                    Button? latestButton = null;
+                    for (DependencyObject? p = VisualTreeHelper.GetParent(cover); p != null; p = VisualTreeHelper.GetParent(p))
+                        if (p is Button b) { latestButton = b; break; }
+                    Require(latestButton != null && latestButton.CornerRadius.TopLeft == ClayVisuals.ContainerRadius,
+                        $"La tarjeta de último lanzamiento Clay no mantiene el radio {ClayVisuals.ContainerRadius} (actual={latestButton?.CornerRadius.TopLeft}).");
+                    Require(cover is Border coverBorder && coverBorder.CornerRadius.TopLeft == ClayVisuals.ContainerRadius - 12,
+                        $"La portada ancha de último lanzamiento Clay debe tener radio concéntrico {ClayVisuals.ContainerRadius - 12}.");
+                }
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 860, 850));
                 await Task.Delay(450);
                 Require(cover.ActualWidth == 72,
                     $"El último lanzamiento compacto no mide 72 px (portada={cover.ActualWidth}, ancho de página={pageScroll.ActualWidth}).");
+                if (Ui.IsClay)
+                    Require(cover is Border compactCover && compactCover.CornerRadius.TopLeft == ClayVisuals.ContainerRadius - 12,
+                        $"La portada compacta de último lanzamiento Clay debe mantener radio concéntrico {ClayVisuals.ContainerRadius - 12}.");
                 double offset = cover.TransformToVisual(pagePanel).TransformPoint(new(0, 0)).Y;
                 pageScroll.ChangeView(null, Math.Max(0, offset - 200), null, true);
                 await Capture(slug + "-compact-release");
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940));
                 pageScroll.ChangeView(null, 0, null, true);
                 await Task.Delay(450);
+            }
+            if (Ui.IsClay)
+            {
+                foreach (var shelf in Elements(catalogTail).OfType<StackPanel>())
+                {
+                    string shelfName = AutomationProperties.GetName(shelf);
+                    if (shelfName is not ("Álbumes" or "Singles y EPs" or "Fans también escuchan")) continue;
+                    var rowPanel = shelf.Children.OfType<ScrollViewer>().FirstOrDefault()?.Content as Panel;
+                    if (rowPanel == null) continue;
+                    foreach (var cardHost in rowPanel.Children.OfType<FrameworkElement>())
+                    {
+                        var cardButton = cardHost as Button ?? Elements(cardHost).OfType<Button>().FirstOrDefault();
+                        Require(cardButton != null && cardButton.CornerRadius.TopLeft == ClayVisuals.ContainerRadius,
+                            $"La tarjeta Clay en «{shelfName}» se volvió ovalada o perdió el radio {ClayVisuals.ContainerRadius} (actual={cardButton?.CornerRadius.TopLeft}).");
+                        if (shelfName is "Álbumes" or "Singles y EPs")
+                        {
+                            var artBorder = Elements(cardButton!).OfType<Border>()
+                                .FirstOrDefault(b => !Equals(b.Tag, ClayVisuals.KeepGeometryTag) && b.Child is Grid);
+                            Require(artBorder != null && artBorder.CornerRadius.TopLeft == ClayVisuals.ContainerRadius - 10,
+                                $"La portada de lanzamiento Clay debe tener radio concéntrico {ClayVisuals.ContainerRadius - 10} (actual={artBorder?.CornerRadius.TopLeft}).");
+                        }
+                    }
+                }
             }
             if (Elements(catalogTail).OfType<Button>().LastOrDefault(button => button.IsTabStop && button.ActualHeight > 0) is { } last)
             {
@@ -572,6 +611,16 @@ public sealed partial class MainWindow
                 queueVisible = false; lyricsVisible = true; model.LyricsVisible = true; await model.LoadLyricsAsync(); BuildSide();
                 CheckPlaybackBrushes(true);
                 await Capture("11-lyrics");
+                if (Ui.IsClay)
+                {
+                    lyricsVisible = model.LyricsVisible = false; BuildSide();
+                    await Task.Delay(320);
+                    model.ShowLocal("settings");
+                    await Task.Delay(120);
+                    lyricsVisible = true; model.LyricsVisible = true; BuildSide();
+                    await CaptureComposedWindow("11-clay-lyrics-mid", settleDelayMs: 65);
+                    await Task.Delay(320);
+                }
                 lyricsVisible = model.LyricsVisible = false; BuildSide();
             }
             model.Settings.Transparency = originalTransparency;
@@ -976,6 +1025,27 @@ public sealed partial class MainWindow
 
         if (checkSettings)
         {
+            var expectedAccent = ArtistThemes.Color(Ui.P.Accent);
+            var expectedRaised = ArtistThemes.Color(Ui.P.Raised);
+            Require(root.Resources.TryGetValue("ToggleSwitchKnobFillOn", out var rootKnobObj) && rootKnobObj is SolidColorBrush rootKnob && rootKnob.Color == expectedRaised,
+                "ToggleSwitchKnobFillOn debe usar Raised en Lila Clay.");
+            var onSwitches = WalkElements(catalog).OfType<ToggleSwitch>().Where(sw => sw.IsOn).ToArray();
+            Require(onSwitches.Length > 0, "Falta al menos un interruptor activado en Ajustes para verificar Lila Clay.");
+            foreach (var sw in onSwitches)
+            {
+                foreach (string key in new[] { "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed" })
+                    Require(sw.Resources.TryGetValue(key, out var knobObj) && knobObj is SolidColorBrush knob && knob.Color == expectedRaised,
+                        $"El botón del interruptor Clay ({key}) debe usar Raised.");
+                var knobBounds = WalkElements(sw).OfType<Rectangle>().FirstOrDefault(r => r.Name == "SwitchKnobBounds");
+                if (knobBounds?.Parent is Grid switchHost)
+                {
+                    int wellIndex = switchHost.Children.IndexOf(knobBounds) + 1;
+                    var well = wellIndex > 0 && wellIndex < switchHost.Children.Count ? switchHost.Children[wellIndex] as Border : null;
+                    Require(well?.Background is SolidColorBrush wellBg && wellBg.Color == expectedAccent,
+                        "La pista del interruptor Clay activado debe usar Accent sólido.");
+                }
+            }
+
             var themeCards = WalkElements(catalog).OfType<Button>().Where(b => b.Tag is string).ToArray();
             Require(themeCards.Length == Themes.Ids.Count, "Faltan tarjetas de tema en Personalización.");
             foreach (var card in themeCards)

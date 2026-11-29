@@ -1529,6 +1529,42 @@ internal fun ClaySecondaryButton(
     }
 }
 
+private fun Modifier.claySwitchOnTrack(
+    shape: Shape,
+    accentColor: Color,
+    scrimColor: Color
+): Modifier = this
+    .clip(shape)
+    .drawWithCache {
+        if (size.width <= 0f || size.height <= 0f) {
+            return@drawWithCache onDrawWithContent { drawContent() }
+        }
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val composePath = Path().apply { addOutline(outline) }
+        val androidShape = android.graphics.Path(composePath.asAndroidPath())
+        val margin = 24.dp.toPx()
+        val inversePath = android.graphics.Path().apply {
+            fillType = android.graphics.Path.FillType.EVEN_ODD
+            addRect(-margin, -margin, size.width + margin, size.height + margin, android.graphics.Path.Direction.CW)
+            addPath(androidShape)
+        }
+        val innerShadowPaint = clayBlurPaint(scrimColor.copy(alpha = 0.24f), 3.dp.toPx())
+        val shadowDxPx = 1.5.dp.toPx()
+        val shadowDyPx = 2.dp.toPx()
+        onDrawWithContent {
+            drawOutline(outline, color = accentColor)
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                native.save()
+                native.clipPath(androidShape)
+                native.translate(shadowDxPx, shadowDyPx)
+                native.drawPath(inversePath, innerShadowPaint)
+                native.restore()
+            }
+            drawContent()
+        }
+    }
+
 /**
  * Carved well switch track + molded ceramic bead thumb, matching `mockups/lib/styles.mjs` `.clay-switch`.
  */
@@ -1547,23 +1583,41 @@ internal fun ClaySwitch(
         label = "claySwitchThumb"
     )
     val trackShape = clayControlShape(clay)
+    val trackModifier = if (checked) {
+        Modifier.claySwitchOnTrack(
+            shape = trackShape,
+            accentColor = colors.accent,
+            scrimColor = colors.scrim
+        )
+    } else {
+        Modifier.clay(
+            tier = ClayTier.Well,
+            shape = trackShape,
+            colors = colors,
+            clay = clay,
+            slimWell = true,
+            accentRim = false,
+            enabled = enabled
+        )
+    }
     Box(
         modifier = modifier
             .size(width = 54.dp, height = 30.dp)
             .alpha(if (enabled) 1f else 0.45f)
-            .clay(
-                tier = ClayTier.Well,
-                shape = trackShape,
-                colors = colors,
-                clay = clay,
-                slimWell = true,
-                accentRim = checked,
-                enabled = enabled
-            ),
+            .then(trackModifier),
         contentAlignment = Alignment.CenterStart
     ) {
-        val rimColor = if (checked) colors.accent else clay.boundary
-        val rimWidth = if (checked) 2.5.dp else 1.5.dp
+        val offRimMod = if (!checked) {
+            Modifier.drawWithContent {
+                drawContent()
+                val rimWidth = 1.5.dp.toPx()
+                drawCircle(
+                    color = clay.boundary,
+                    radius = size.minDimension / 2f - rimWidth / 2f,
+                    style = Stroke(width = rimWidth)
+                )
+            }
+        } else Modifier
         Box(
             Modifier
                 .offset(x = thumbOffset)
@@ -1577,14 +1631,7 @@ internal fun ClaySwitch(
                     backgroundColor = colors.raised,
                     enabled = enabled
                 )
-                .drawWithContent {
-                    drawContent()
-                    drawCircle(
-                        color = rimColor,
-                        radius = size.minDimension / 2f - rimWidth.toPx() / 2f,
-                        style = Stroke(width = rimWidth.toPx())
-                    )
-                }
+                .then(offRimMod)
         )
     }
 }

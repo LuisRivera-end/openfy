@@ -227,6 +227,66 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
     await expect(droplet).toBeHidden()
   })
 
+  test('disables active well shadow/fill on compact dock in Lila Clay', async ({ page }) => {
+    await waitForReady(page, '/settings')
+    await page.getByRole('button', { name: /^Lila Clay/ }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+    await expect(page.locator('html')).not.toHaveAttribute('data-surface')
+
+    await waitForReady(page, '/library')
+    await page.evaluate(() => document.querySelector('.app-shell')?.classList.add('dock-compact'))
+    const currentTab = page.locator('.app-shell.dock-compact > .mobile-nav a.current')
+    await expect(currentTab).toBeVisible()
+    const styles = await currentTab.evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { boxShadow: s.boxShadow, backgroundColor: s.backgroundColor }
+    })
+    expect(styles.boxShadow).toBe('none')
+    expect(styles.backgroundColor).toBe('rgba(0, 0, 0, 0)')
+  })
+
+  for (const { label, themeId, variant } of [
+    { label: /^Lila Clay/, themeId: 'lilac-clay', variant: 'clay' },
+    { label: /^Lila Minimal/, themeId: 'lilac-minimal', variant: 'minimal' },
+  ] as const) {
+    test(`adapts sliding bottom-bar indicator for ${themeId} without data-surface="liquid"`, async ({ page }) => {
+      await waitForReady(page, '/settings')
+      await page.getByRole('button', { name: label }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', themeId)
+      await expect(page.locator('html')).not.toHaveAttribute('data-surface')
+      await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'on')
+
+      await waitForReady(page, '/library')
+      await expect(page.locator('.app-shell')).not.toHaveClass(/dock-compact/)
+      const nav = page.locator('.mobile-nav')
+      const droplet = nav.locator('.nav-droplet')
+      await expect(nav).toHaveAttribute('data-droplet-variant', variant)
+      await expect(nav).toHaveClass(/has-droplet/)
+      await expect(droplet).toBeVisible()
+      await expect(droplet.locator('.nav-droplet-rim')).toBeHidden()
+      await expect(droplet.locator('.nav-droplet-specular')).toBeHidden()
+
+      const beforeBox = (await droplet.boundingBox())!
+      const searchLink = nav.getByRole('link', { name: 'Buscar' })
+      await searchLink.click()
+      await expect(page).toHaveURL(/\/search$/)
+      await expect(searchLink).toHaveClass(/current/)
+      await expect.poll(async () => {
+        const box = await droplet.boundingBox()
+        return box ? Math.abs(box.x - beforeBox.x) : 0
+      }).toBeGreaterThan(20)
+
+      await waitForReady(page, '/settings')
+      await clickMotionSwitch(page)
+      await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'off')
+      await expect(nav).not.toHaveClass(/has-droplet/)
+      await expect(droplet).toBeHidden()
+
+      await clickMotionSwitch(page)
+      await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'on')
+    })
+  }
+
   test('animates mobile AppDialog bottom-sheet exit, top-of-scroll body drag, and ImmersivePlayer breath/seek/exit', async ({ page }) => {
     await waitForReady(page, '/library')
 
@@ -311,5 +371,66 @@ test.describe('desktop Motion UI exit animations', () => {
     await expect(immersive).toBeVisible()
     await immersive.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true }).click()
     await expect(immersive).toBeHidden()
+  })
+
+  test('verifies Lila Clay solid-accent toggle contrast and side-panel transitions', async ({ page }) => {
+    await waitForReady(page, '/settings')
+    await page.getByRole('button', { name: /^Lila Clay/ }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+
+    const toggleInfo = await page.evaluate(() => {
+      const input = document.querySelector('input[aria-label="Activar animaciones de interfaz"]') as HTMLInputElement | null
+      const track = input?.nextElementSibling as HTMLElement | null
+      if (!input || !track) return null
+
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = 'var(--accent)'
+      document.body.appendChild(probe)
+      const accentRgb = getComputedStyle(probe).backgroundColor
+      probe.remove()
+
+      const trackStyle = getComputedStyle(track)
+      const thumbStyle = getComputedStyle(track, '::before')
+      return {
+        checked: input.checked,
+        accentRgb,
+        trackBg: trackStyle.backgroundColor,
+        thumbBg: thumbStyle.backgroundColor,
+        thumbBoxShadow: thumbStyle.boxShadow,
+      }
+    })
+
+    expect(toggleInfo).not.toBeNull()
+    expect(toggleInfo!.checked).toBe(true)
+    expect(toggleInfo!.trackBg).toBe(toggleInfo!.accentRgb)
+    expect(toggleInfo!.thumbBg).not.toBe(toggleInfo!.trackBg)
+    expect(toggleInfo!.thumbBoxShadow).not.toContain('rgb(187, 168, 240)')
+
+    const parseRgb = (value: string) => {
+      const m = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0]
+    }
+    const luminance = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((c) => {
+        const s = c / 255
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    const la = luminance(parseRgb(toggleInfo!.trackBg))
+    const lb = luminance(parseRgb(toggleInfo!.thumbBg))
+    const contrast = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    expect(contrast).toBeGreaterThanOrEqual(3)
+
+    const sidePanelTransition = await page.evaluate(() => {
+      const el = document.createElement('aside')
+      el.className = 'side-panel lyrics-panel side-panel-enter-active'
+      document.body.appendChild(el)
+      const props = getComputedStyle(el).transitionProperty.split(',').map(p => p.trim())
+      el.remove()
+      return props
+    })
+    expect(sidePanelTransition).toContain('opacity')
+    expect(sidePanelTransition).toContain('transform')
   })
 })

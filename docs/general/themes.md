@@ -1,6 +1,6 @@
 # Temas (Colorful Openfy)
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.4) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.8.1) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
 
 Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You, arcilla opaca (`0.7.3`) y minimalismo de líneas finas (`0.7.4`):
 
@@ -40,7 +40,7 @@ Además del color y modo, desde la 0.7.1 cada tema declara su familia de superfi
 - **Windows:** `Themes.IsLiquid()` en `desktop/Openfy.Core/Themes.cs` (consultado por `MotionUi.IsLiquid` y `Ui.IsLiquid`) devuelve `false` en `lilac-clay`, mientras `Themes.IsClay()` / `Ui.IsClay` habilitan el estilo clay y `Ui.IsGlass` distingue a Lila Glass.
 - **Android:** `ResolvedTheme` y `OpenfyTheme` (`android/.../ui/Theme.kt`) exponen `isLiquid` (`LocalOpenfyLiquid`), `style: OpenfyThemeStyle` (`Plain`, `Glass`, `Clay`, `Material` vía `LocalOpenfyStyle`) y `clay: OpenfyClayTokens` (`LocalOpenfyClay`). Para `lilac-clay`, `liquid = false`, `material = false` y `style = OpenfyThemeStyle.Clay`. Asimismo, `applySquircle` en `MotionModifiers.kt` queda acotado a `LocalOpenfyMaterial`.
 
-Esta separación reserva la gota arrastrable Liquid Glass y los reflejos especulares líquidos descritos en [Animaciones de interfaz (Motion UI)](motion-ui.md) exclusivamente a los temas `"liquid"`, y los *squircles* a Material 3, de modo que los temas `clay` (`brutalist`, `minimal`) no hereden cristal líquido ni deformaciones ajenas por accidente.
+Esta separación reserva `<html data-surface="liquid">`, la lente y los reflejos especulares Liquid Glass descritos en [Animaciones de interfaz (Motion UI)](motion-ui.md) exclusivamente a los temas `"liquid"`, y los *squircles* a Material 3, de modo que los temas `clay` y `minimal` no hereden cristal líquido ni deformaciones ajenas por accidente. Al mismo tiempo, el indicador deslizante de la barra inferior de Motion UI se adapta a cada superficie en Web/PWA, Windows (`MotionSelectionPill` / entrada escalonada) y Android: cápsula de cristal con lente y destello en `liquid`, hueco de arcilla deslizante (`--lc-well-slim` / `ClayTier.Well`) sin lente ni especular en `clay`, y barra de acento deslizante de `2 px` (`underline`) en `minimal` (conservando sus supresiones estáticas intencionales en tarjetas y corazón y eliminando omisiones artificiales de Motion UI entre plataformas).
 
 ## Qué conserva sus colores
 

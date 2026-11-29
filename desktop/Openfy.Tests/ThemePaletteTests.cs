@@ -41,4 +41,27 @@ public sealed class ThemePaletteTests
     [InlineData("#000000", 0x66, "#00000066")]
     public void WithAlpha_replaces_the_alpha_channel(string color, byte alpha, string expected) =>
         Assert.Equal(expected, ThemePalette.WithAlpha(color, alpha));
+
+    [Theory]
+    [InlineData("dark")]
+    [InlineData("light")]
+    public void Clay_switch_on_thumb_meets_contrast_against_accent_track(string mode)
+    {
+        var palette = Themes.Get("lilac-clay", mode);
+        double ratio = Contrast(palette.Raised, palette.Accent);
+        Assert.True(ratio >= 3.0, $"Clay {mode} switch thumb ({palette.Raised}) on track ({palette.Accent}) contrast {ratio:F2} < 3.0");
+    }
+
+    private static double Contrast(string foreground, string background)
+    {
+        static double Channel(string h, int offset)
+        {
+            var c = Convert.ToInt32(h.Substring(offset, 2), 16) / 255.0;
+            return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        static double Luminance(string hex) =>
+            0.2126 * Channel(hex, 1) + 0.7152 * Channel(hex, 3) + 0.0722 * Channel(hex, 5);
+        double a = Luminance(foreground), b = Luminance(background);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
 }

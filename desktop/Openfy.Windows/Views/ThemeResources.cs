@@ -90,9 +90,9 @@ public static class ThemeResources
         // Switches otherwise take the Windows accent colour; themes give them their own accent and on-accent knob.
         foreach (var (state, color) in new[] { ("", palette.Accent), ("PointerOver", palette.AccentHover), ("Pressed", palette.AccentPressed) })
         {
-            rootResources["ToggleSwitchFillOn" + state] = Ui.Brush(color);
-            rootResources["ToggleSwitchStrokeOn" + state] = Ui.Brush(color);
-            rootResources["ToggleSwitchKnobFillOn" + state] = Ui.Brush(palette.OnAccent);
+            rootResources["ToggleSwitchFillOn" + state] = Ui.Brush(Ui.IsClay ? palette.Accent : color);
+            rootResources["ToggleSwitchStrokeOn" + state] = Ui.Brush(Ui.IsClay ? palette.Accent : color);
+            rootResources["ToggleSwitchKnobFillOn" + state] = Ui.Brush(Ui.IsClay ? palette.Raised : palette.OnAccent);
         }
         if (Ui.IsMinimal) MinimalVisuals.Scope(rootResources, palette);
         if (Ui.IsClay)

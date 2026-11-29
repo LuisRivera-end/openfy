@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import type { ResolvedMode, ThemeId, ThemeMode } from '../../shared/types/theme'
 import type { FontChoice, LogoChoice } from '../../shared/types/branding'
-import { DEFAULT_THEME, DEFAULT_THEME_MODE, isLiquidTheme, isThemeId, isThemeMode, resolveMode, themeColor } from '../../shared/utils/themes'
+import { DEFAULT_THEME, DEFAULT_THEME_MODE, isLiquidTheme, isThemeId, isThemeMode, resolveMode, themeById, themeColor } from '../../shared/utils/themes'
 import {
   DEFAULT_FONT,
   DEFAULT_LOGO,
@@ -16,6 +16,7 @@ import { bigPictureStyle as normalizeBigPictureStyle, type BigPictureStyle } fro
 
 /** Glass surfaces: `default` follows the system's reduced-transparency preference; `on` and `off` override it. */
 export type TransparencyMode = 'default' | 'on' | 'off'
+export type DropletVariant = 'liquid' | 'clay' | 'minimal'
 const transparencyModes: readonly TransparencyMode[] = ['default', 'on', 'off']
 const APPLE_ICON_SIZES = [120, 152, 167, 180] as const
 
@@ -64,6 +65,12 @@ export const useAppearanceStore = defineStore('appearance', () => {
 
   const effectiveMotionUi = computed(() => motionUi.value && !systemReducedMotion.value)
   const isLiquid = computed(() => isLiquidTheme(theme.value))
+  const themeSurface = computed(() => themeById(theme.value).surface ?? 'liquid')
+  const dropletVariant = computed<DropletVariant | null>(() => {
+    if (!effectiveMotionUi.value) return null
+    const surface = themeSurface.value
+    return surface === 'liquid' || surface === 'clay' || surface === 'minimal' ? surface : null
+  })
   const resolvedMode = computed<ResolvedMode>(() => resolveMode(theme.value, themeMode.value, systemDark.value))
   const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value))
   const logoUrl = computed(() => resolvedLogo.value.logoUrl)
@@ -178,6 +185,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     systemDark,
     resolvedMode,
     isLiquid,
+    themeSurface,
+    dropletVariant,
     logo,
     customLogoDataUrl,
     resolvedLogo,

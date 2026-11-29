@@ -46,10 +46,12 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +83,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -440,7 +443,7 @@ private class MinimalPressNode(
 
     private fun animateTo(target: Float) {
         if (!isAttached) return
-        val reduced = currentValueOf(LocalReducedMotion)
+        val reduced = currentValueOf(LocalReducedMotion) || !currentValueOf(LocalMotionUiConfig).active
         pressJob?.cancel()
         pressJob = coroutineScope.launch {
             if (reduced) {
@@ -491,7 +494,7 @@ internal fun MinimalPrimaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = OpenfyTheme.colors
-    val reduced = LocalReducedMotion.current
+    val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val targetBg = when {
@@ -539,7 +542,7 @@ internal fun MinimalSecondaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = OpenfyTheme.colors
-    val reduced = LocalReducedMotion.current
+    val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val targetBg = if (pressed && enabled) minimalPressedBackground(colors, tinted) else Color.Transparent
@@ -593,7 +596,7 @@ internal fun MinimalIconButton(
     tintOverride: Color? = null
 ) {
     val colors = OpenfyTheme.colors
-    val reduced = LocalReducedMotion.current
+    val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val bg by animateColorAsState(
@@ -648,7 +651,7 @@ internal fun MinimalChip(
 ) {
     val colors = OpenfyTheme.colors
     val strings = LocalStrings.current
-    val reduced = LocalReducedMotion.current
+    val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val bg by animateColorAsState(
@@ -709,7 +712,7 @@ internal fun MinimalSwitchRow(
 ) {
     val colors = OpenfyTheme.colors
     val strings = LocalStrings.current
-    val reduced = LocalReducedMotion.current
+    val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val rowBg by animateColorAsState(
@@ -814,10 +817,55 @@ internal fun MinimalBottomBar(
     val colors = OpenfyTheme.colors
     val motion = LocalMotionUiConfig.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val layoutDirection = LocalLayoutDirection.current
     val topLine = minimalRegionLineColor(colors, isTintedPage)
     val accent = minimalAccentColor(colors, isTintedPage)
     val activeInk = if (isTintedPage) TintedPageText else colors.text
     val baseTextStyle = LocalTextStyle.current
+    val slidingIndicator = motion.indicatorVariant == MotionIndicatorVariant.Minimal
+    val barPosition = remember { Animatable(tab.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tab, slidingIndicator) {
+        if (isDragging) return@LaunchedEffect
+        if (slidingIndicator) {
+            barPosition.animateTo(tab.toFloat(), motion.specs.defaultSpatial<Float>())
+        } else {
+            barPosition.snapTo(tab.toFloat())
+        }
+    }
+
+    val dragModifier = Modifier.motionDockTabDrag(
+        enabled = slidingIndicator,
+        tab = tab,
+        tabCount = destinations.size,
+        horizontalPadding = 0.dp,
+        layoutDirection = layoutDirection,
+        position = barPosition,
+        motion = motion,
+        view = view,
+        scope = scope,
+        onDraggingChange = { isDragging = it },
+        onSelectTab = selectTab
+    )
+
+    val slidingBarModifier = if (slidingIndicator && destinations.isNotEmpty()) {
+        Modifier.drawWithContent {
+            drawContent()
+            val count = destinations.size
+            val slotWidth = size.width / count.toFloat()
+            val pos = barPosition.value.coerceIn(0f, (count - 1).toFloat())
+            val visualPos = if (this.layoutDirection == LayoutDirection.Rtl) (count - 1).toFloat() - pos else pos
+            val barWidth = slotWidth * 0.72f
+            val leftX = visualPos * slotWidth + (slotWidth - barWidth) / 2f
+            drawRect(
+                color = accent,
+                topLeft = Offset(leftX, 0f),
+                size = Size(barWidth, 2.dp.toPx())
+            )
+        }
+    } else Modifier
 
     Box(
         Modifier
@@ -832,7 +880,9 @@ internal fun MinimalBottomBar(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .selectableGroup(),
+                .then(dragModifier)
+                .selectableGroup()
+                .then(slidingBarModifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
             destinations.forEachIndexed { index, (label, icon) ->
@@ -864,7 +914,7 @@ internal fun MinimalBottomBar(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (selected) {
+                    if (selected && !slidingIndicator) {
                         Box(
                             Modifier
                                 .align(Alignment.TopCenter)

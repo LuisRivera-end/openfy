@@ -1,5 +1,12 @@
 import type { Directive } from 'vue'
 import { flipIndicatorPill, measureOffsetBox, type RectBox } from '../lib/motion'
+import type { DropletVariant } from '../stores/appearance'
+
+/** Resolves the active mobile bottom-nav droplet variant (`'liquid' | 'clay' | 'minimal' | null`). */
+export function useDropletVariant() {
+  const appearance = useAppearanceStore()
+  return computed<DropletVariant | null>(() => appearance.dropletVariant)
+}
 
 /**
  * WAAPI FLIP sliding pill indicator for nav rails, segmented controls, and filter chip bars.

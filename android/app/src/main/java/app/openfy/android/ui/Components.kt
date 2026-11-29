@@ -150,7 +150,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
             val colors=OpenfyTheme.colors
             val isMinimal = OpenfyTheme.isMinimal
             val motion = LocalMotionUiConfig.current
-            val shimmer = if (isMinimal) Modifier else Modifier.motionShimmer(
+            val shimmer = Modifier.motionShimmer(
                 active = motion.active,
                 baseColor = colors.raised,
                 highlightColor = colors.overlay.copy(alpha = 0.08f)
@@ -347,7 +347,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
         }
         else -> Modifier
     }
-    val pressMod = if (isMinimal) Modifier else Modifier.motionPressScale(MotionPressTier.Row)
+    val pressMod = Modifier.motionPressScale(MotionPressTier.Row)
     val clickMod = if (isMinimal) {
         Modifier.combinedClickable(
             interactionSource = null,
@@ -1162,7 +1162,7 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
         val saved=songMap[song.id]
         val isMinimal = OpenfyTheme.isMinimal
         val isTinted = albumTint != null || artistColors != null
-        val entranceMod = if (isMinimal) Modifier else Modifier.motionStaggeredEntrance(index, keyPrefix)
+        val entranceMod = Modifier.motionStaggeredEntrance(index, keyPrefix)
         Column(Modifier.fillMaxWidth().withGutter().then(entranceMod)) {
             SongRow(
                 song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady),

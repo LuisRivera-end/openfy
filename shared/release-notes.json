@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.8.1",
+      "date": "2026-11-28",
+      "summary": "Indicador deslizante de Motion UI adaptado a Lila Clay y Lila Minimal, y ajustes visuales en tarjetas, interruptores y paneles de Lila Clay.",
+      "items": [
+        { "type": "new", "text": "La barra inferior móvil adapta su indicador deslizante de Motion UI a cada superficie: hueco de arcilla deslizante en Lila Clay y barra de acento de 2 px en Lila Minimal, además de paridad de Motion UI en Lila Minimal entre Web/PWA, Windows y Android." },
+        { "type": "fixed", "text": "Lila Clay: corrección de tarjetas y portadas en páginas de artista en Windows y Web/PWA, y alineación de botones en el dock compacto." },
+        { "type": "improved", "text": "Lila Clay: interruptores activados con pista en color de acento sólido y perilla clara de alto contraste, y transiciones suaves al abrir o cerrar los paneles laterales de Letras y Cola sin destello oscuro." }
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-11-28",
       "summary": "Ecualizador de diez bandas, «Ajustar volumen» y el nuevo estilo Escenas de Big Picture en Web/PWA, Windows y Android.",

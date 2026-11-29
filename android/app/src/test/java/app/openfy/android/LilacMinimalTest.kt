@@ -7,6 +7,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.openfy.android.ui.ClassicColors
 import app.openfy.android.ui.ClassicLight
@@ -29,6 +30,8 @@ import app.openfy.android.ui.MinimalTintedControlBorder
 import app.openfy.android.ui.MinimalTintedLine
 import app.openfy.android.ui.MinimalTintedPressedBorder
 import app.openfy.android.ui.MinimalTintedPressedFill
+import app.openfy.android.ui.MotionIndicatorVariant
+import app.openfy.android.ui.MotionUiConfig
 import app.openfy.android.ui.OpenfyThemeStyle
 import app.openfy.android.ui.TintedPageText
 import app.openfy.android.ui.albumTint
@@ -52,6 +55,7 @@ import app.openfy.android.ui.minimalSingleColumn
 import app.openfy.android.ui.minimalWrapping
 import app.openfy.android.ui.openfyColorScheme
 import app.openfy.android.ui.openfyTypography
+import app.openfy.android.ui.resolveDraggedTabIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -239,5 +243,35 @@ class LilacMinimalTest {
         assertEquals(minimalPressIndication(), minimalPressIndication())
         assertEquals(minimalPressIndication(tinted = true, outlined = true), minimalPressIndication(tinted = true, outlined = true))
         assertFalse(minimalPressIndication(tinted = false) == minimalPressIndication(tinted = true))
+    }
+
+    @Test
+    fun minimalMotionIndicatorVariantRespectsMotionUiAndReducedMotion() {
+        val active = MotionUiConfig(
+            userEnabled = true,
+            reducedMotion = false,
+            isLiquid = false,
+            style = OpenfyThemeStyle.Minimal
+        )
+        assertTrue(active.active)
+        assertTrue(active.hapticsActive)
+        assertFalse(active.liquidDropletActive)
+        assertEquals(MotionIndicatorVariant.Minimal, active.indicatorVariant)
+
+        val userOff = active.copy(userEnabled = false)
+        assertFalse(userOff.active)
+        assertFalse(userOff.hapticsActive)
+        assertEquals(MotionIndicatorVariant.None, userOff.indicatorVariant)
+
+        val reduced = active.copy(reducedMotion = true)
+        assertFalse(reduced.active)
+        assertFalse(reduced.hapticsActive)
+        assertEquals(MotionIndicatorVariant.None, reduced.indicatorVariant)
+
+        // Mid-bar drag in LTR and RTL resolves continuously between tab centers.
+        assertEquals(1.5f, resolveDraggedTabIndex(200f, 400f, 0f, 4, LayoutDirection.Ltr), 0.001f)
+        assertEquals(1.5f, resolveDraggedTabIndex(200f, 400f, 0f, 4, LayoutDirection.Rtl), 0.001f)
+        assertEquals(1.0f, resolveDraggedTabIndex(150f, 400f, 0f, 4, LayoutDirection.Ltr), 0.001f)
+        assertEquals(2.0f, resolveDraggedTabIndex(150f, 400f, 0f, 4, LayoutDirection.Rtl), 0.001f)
     }
 }
