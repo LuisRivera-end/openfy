@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.8.2",
+      "date": "2026-11-28",
+      "summary": "Ajustes abre más rápido en Android y responde al instante.",
+      "items": [
+        { "type": "fixed", "text": "Android: Ajustes ya no se queda congelado unos segundos la primera vez que se abre. La parte visible aparece al instante y el resto se carga enseguida, así que puedes desplazarte hasta Personalización sin esperar." },
+        { "type": "improved", "text": "Android: la vista previa del fondo de pantalla animado y las fuentes del selector de tipografía se preparan en segundo plano, y la aplicación precompila sus pantallas al instalarse para que abran más fluidas." }
+      ]
+    },
+    {
       "version": "0.8.1",
       "date": "2026-11-28",
       "summary": "Indicador deslizante de Motion UI adaptado a Lila Clay y Lila Minimal, y ajustes visuales en tarjetas, interruptores y paneles de Lila Clay.",

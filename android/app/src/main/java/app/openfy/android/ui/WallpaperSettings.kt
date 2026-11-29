@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +150,8 @@ internal fun openWallpaperPicker(context: Context): Boolean {
     }
 }
 
+private const val AmbientPreviewDelayMs = 450L
+
 /** Phone-shaped twin of the wallpaper's lock screen: the same light, veil and cover proportions. */
 @Composable
 private fun WallpaperPreview(artwork: String?, playing: Boolean, effects: Boolean) {
@@ -161,7 +167,19 @@ private fun WallpaperPreview(artwork: String?, playing: Boolean, effects: Boolea
     }
     BoxWithConstraints(previewMod
         .semantics { contentDescription = strings.t("android.wallpaper.previewAria") }) {
-        AmbientBackground(artwork, playing, Modifier.fillMaxSize(), enabled = effects, playerBands = false)
+        // The ambient light compiles a GPU shader on its first draw, which froze Ajustes for seconds on some
+        // phones right after opening. Let the page settle and accept scrolling first; the veil stands in.
+        var ambientReady by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            delay(AmbientPreviewDelayMs)
+            ambientReady = true
+        }
+        if (ambientReady) {
+            AmbientBackground(artwork, playing, Modifier.fillMaxSize(), enabled = effects, playerBands = false)
+        } else {
+            Box(Modifier.fillMaxSize().background(AmbientVeil))
+        }
         // Same geometry as WallpaperScene.coverBounds, scaled from a 412 × 892 dp phone.
         val scale = maxWidth.value / 412f
         val bounds = WallpaperScene.coverBounds((maxWidth.value / scale).toInt(), (maxHeight.value / scale).toInt(), 1f)

@@ -84,6 +84,8 @@ class OpenfyApplication : Application() {
         // Parsing the ~2 MB provider bundle dominated the first tap-to-play; do it before the user asks.
         // It stays local: YouTube is still contacted only when playback is requested.
         scope.launch { delay(1500); runCatching { audioProvider.warm() } }
+        // The neutral ambient texture is shared by the player and the wallpaper preview in Ajustes.
+        scope.launch { runCatching { app.openfy.android.ui.neutralLightTexture() } }
         // Songs imported without ReplayGain tags get measured on the device when nothing is playing.
         scope.launch { delay(8000); runCatching { app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication) } }
     }

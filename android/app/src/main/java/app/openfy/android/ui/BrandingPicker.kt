@@ -43,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -650,7 +651,10 @@ internal fun BrandFontPicker(
                     for (meta in customFonts) {
                         val choiceId = "$UserFontPrefix${meta.id}"
                         val selected = fontChoice == choiceId
-                        val family = remember(choiceId, fontRevision) { FontStore.resolveFontFamily(context, choiceId) }
+                        // Reading and validating font files stays off the main thread; Inter shows until it resolves.
+                        val family by produceState(InterFontFamily, choiceId, fontRevision) {
+                            value = withContext(Dispatchers.IO) { FontStore.resolveFontFamily(context, choiceId) }
+                        }
                         FontChoiceRow(
                             label = meta.family,
                             badge = meta.format.uppercase(),
@@ -679,8 +683,12 @@ internal fun BrandFontPicker(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (preset in rowItems) {
                             val selected = fontChoice == preset.id
-                            val supported = remember(preset.android) { FontStore.isSystemAliasSupported(preset.android) }
-                            val family = remember(preset.id) { FontStore.resolveFontFamily(context, preset.id) }
+                            val supported by produceState(true, preset.android) {
+                                value = withContext(Dispatchers.IO) { FontStore.isSystemAliasSupported(preset.android) }
+                            }
+                            val family by produceState(InterFontFamily, preset.id) {
+                                value = withContext(Dispatchers.IO) { FontStore.resolveFontFamily(context, preset.id) }
+                            }
                             val label = preset.labelKey?.let { strings.t(it) } ?: preset.name
                             FontPresetCard(
                                 label = label,

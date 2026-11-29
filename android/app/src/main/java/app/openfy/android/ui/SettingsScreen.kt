@@ -51,6 +51,8 @@ internal val MotionUi=booleanPreferencesKey("motionUi")
 internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
 
 @OptIn(ExperimentalLayoutApi::class)
+
+private const val SettingsLastStage = 3
 @Composable internal fun SettingsScreen(vm: OpenfyViewModel,update: UpdateState,status: String,linked: Boolean,origin: String,
     effects: Boolean,motion: Boolean,motionUi: Boolean = true,theme: String = ThemeClassic,themeMode: String = ModeSystem,dark: Boolean = true,dynamic: Boolean = false,
     logo: String = LogoAuto,font: String = FontOpenfy,language: String = LocaleSystem,dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,notice: String?,backEnabled: Boolean = true) {
@@ -71,6 +73,15 @@ internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
     val translucent=isGlassTranslucent()
     val reduced=LocalReducedMotion.current
     var backProgress by remember { mutableFloatStateOf(0f) }
+    // Composing the whole page in one frame froze Ajustes on first open (seconds on some phones, with no
+    // feedback). The first screenful composes at once; the sections below the fold follow one per frame.
+    var stage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (stage < SettingsLastStage) {
+            withFrameNanos { }
+            stage++
+        }
+    }
     PredictiveBackHandler(enabled = backEnabled && !spotify && !equalizer && !licenses) { progress ->
         try {
             progress.collect { event -> backProgress = event.progress }
@@ -176,6 +187,7 @@ internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
                     )
                 }
                 if (clay) SettingsSectionCard(colors) { renderThemePicker() } else renderThemePicker()
+                if (stage >= 1) {
                 BrandLogoPicker(
                     logoChoice = logo,
                     themeId = theme,
@@ -215,6 +227,8 @@ internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
                         }
                     }
                 }
+                }
+                if (stage >= 2) {
                 SectionTitle(strings.t("settings.playbackAndAppearance.title"))
                 SettingsSectionCard(colors) {
                     val devicePrefs by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
@@ -250,6 +264,8 @@ internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
                 }
                 EqualizerSettingsSection(vm) { equalizer = true }
                 LiveWallpaperSettings(vm,effects)
+                }
+                if (stage >= SettingsLastStage) {
                 SectionTitle(strings.t("android.settings.syncWithPc"))
                 SettingsSectionCard(colors) {
                     Text(strings.t("android.settings.syncDesc"),color=colors.textMuted,style=typography.bodyMedium)
@@ -288,6 +304,7 @@ internal val BigPictureStylePref=stringPreferencesKey("bigPictureStyle")
                     Text(strings.t("android.settings.storageDesc"),color=colors.textMuted,style=typography.bodyMedium)
                     Text("YouTube.js · QuickJS-KT · AndroidX Media3",style=typography.bodySmall,color=colors.textMuted)
                     TextButton(onClick={ licenses=true }) { Text(strings.t("android.settings.openSourceLicenses")) }
+                }
                 }
             }
         }

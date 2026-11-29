@@ -37,7 +37,11 @@ internal class LightTexture(val first: Bitmap, val second: Bitmap, val meanLuma:
 
 internal val NeutralAmbientPalette = listOf("#18181b", "#141416", "#18181b")
 
-internal fun neutralLightTexture(): LightTexture = lightTexture(ambientPaletteTexture(NeutralAmbientPalette))
+// Grading the neutral texture costs tens of milliseconds; computing it once per process (and warming it off
+// the main thread at startup) keeps it out of the first composition of every ambient surface.
+private val neutralTexture by lazy { lightTexture(ambientPaletteTexture(NeutralAmbientPalette)) }
+
+internal fun neutralLightTexture(): LightTexture = neutralTexture
 
 /**
  * Loads [source] through the shared image loader and grades it. With [offline], only local files and
