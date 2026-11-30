@@ -59,6 +59,13 @@ describe('persistent YouTube downloads', () => {
     closeDatabase()
     const outside = vi.fn(async () => { throw new Error('Unexpected external request') })
     vi.stubGlobal('fetch', outside)
+    // localOnly stays offline even on an older format; expired current-format downloads also skip network.
+    const localOnlyResult = await resolveLyrics({ entry: { source: 'youtube', song: { ...downloadedSong, title: 'Stale queue' } }, duration: 999, localOnly: true },
+      { lrc: outside, youtube: outside })
+    expect(localOnlyResult.plainText).toBe('Letra descargada')
+    expect(localOnlyResult.expiresAt).toBe(1)
+    getDatabase().update(lyrics).set({ result: { ...saved, expiresAt: 1 } }).where(eq(lyrics.key, key)).run()
+    closeDatabase()
     const result = await resolveLyrics({ entry: { source: 'youtube', song: { ...downloadedSong, title: 'Stale queue' } }, duration: 999 },
       { lrc: outside, youtube: outside })
     expect(result.plainText).toBe('Letra descargada')

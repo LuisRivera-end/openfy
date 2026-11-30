@@ -1,5 +1,7 @@
 # Identidad visual de artista
 
+> **Categoría:** Spec de diseño · General (Diseño UI) | **Plataformas:** Windows, Web/PWA, Android | **Estado:** Implementado
+
 Fecha: 19 de noviembre de 2026. Alcance: Windows nativo, web/PWA y Android nativo.
 
 ## Problema
@@ -60,7 +62,7 @@ La regla `artistTheme` (más abajo) devuelve:
 
 ## Vídeo de la cabecera
 
-- Fuente: el vídeo editorial del artista en Apple Music (`motionArtistWide16x9`, y si no existe `motionArtistFullscreen16x9`). Se usa el mismo endpoint no oficial que las portadas animadas (`docs/motion-art.md`).
+- Fuente: el vídeo editorial del artista en Apple Music (`motionArtistWide16x9`, y si no existe `motionArtistFullscreen16x9`). Se usa el mismo endpoint no oficial que las portadas animadas (`docs/system/motion-art.md`).
 - Se resuelve en el servidor (web y Windows) con `POST /api/motion/resolve` y `{ entry: { source: 'artist', artistId, name, albums } }`. Android lo resuelve en el teléfono con `MotionRepository`.
 - Coincidencia estricta: el mismo nombre de artista (`metadataKey`) y al menos uno de los títulos de álbumes o singles que ofrece YouTube Music en el catálogo de ese artista en Apple. Si hay duda, no se muestra vídeo.
 - Se reproduce silenciado y en bucle, con un fundido al primer fotograma, y se pausa al salir de la vista o al ocultar la ventana.
@@ -106,6 +108,16 @@ Entrada: una muestra de 16 × 16 píxeles RGB de la imagen (256 píxeles). Cada 
 10. Las salidas son `#rrggbb` en minúsculas, con cada canal redondeado (`Math.round`, *round half away from zero* en C# y Kotlin, `MidpointRounding.AwayFromZero`).
 
 La luminancia relativa WCAG: cada canal sRGB se linealiza con `c ≤ 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ^ 2.4`, y luego `0.2126 R + 0.7152 G + 0.0722 B`.
+
+## Revisión editorial v2 (25 de noviembre de 2026)
+
+Para equiparar la calidad visual de escritorio (web y Windows nativo) con la experiencia móvil y el estándar editorial de Apple Music —llevando las mejoras también a PWA y Android— se aplicaron los siguientes ajustes transversales:
+
+- **Paleta profunda `artistTheme` v2:** el techo de luminancia baja de `0.14` a `0.040` (`0.032` para `secondary`, `0.068` para `surface`), la saturación se acota a `[0.28, 0.58]` y la luminosidad base a `[0.12, 0.20]`. El tema neutro pasa de gris azulado lavado (`#3f4a5a`) a carbón profundo (`#1c1e21` / `#18191b` / `#101012` / `#2c2e31`). El texto secundario usa `#D4D4DC` (contraste ≥ 7:1 sobre cualquier superficie).
+- **Hero editorial alto y centrado:** en escritorio y móvil, el banner o vídeo se encuadra estrictamente dentro del área de contenido (sin invadir la barra lateral), con recorte superior al `22 %`, altura generosa (`420–600 px` en escritorio), título display centrado sin etiqueta «Artista» en perfiles remotos y controles simétricos `[i] (▶) [🔀]` integrados dentro del degradado inferior. En Windows, la detección de bitmaps cacheados ya decodificados garantiza que los scrims siempre se dibujen y el contenedor exterior recortado 1:1 al scroll impide cualquier fuga del banner detrás de la barra superior o la lista al desplazarse.
+- **Barra superior de alto contraste y estado compacto al hacer scroll:** controles en cristal oscuro legible sobre fotografías claras y barra superior reactiva con fondo profundo + título compacto + botón rápido de reproducción al superar el título del hero.
+- **Bloque «Último lanzamiento» + «Canciones populares»:** tarjeta horizontal compacta de «Último lanzamiento» a la **izquierda** en escritorio (arriba en móvil/Android) y «Canciones populares ›» a la **derecha** en rejilla limpia de 2–3 columnas (hasta 9 canciones sin cabeceras de tabla, sin repetir el nombre del artista ni scrollbars anidados en Windows; se rellenan hasta 9 desde la playlist suplementaria cuando ya se consulta).
+- **Carruseles horizontales limpios:** «Álbumes ›», «Singles y EPs ›» (expandibles desde el encabezado, con hasta 12 lanzamientos iniciales y solo el año como subtítulo) y «Fans también escuchan» en una sola fila horizontal con retratos circulares centrados sin texto «Artista».
 
 ## Calidad mínima
 

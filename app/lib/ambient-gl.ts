@@ -1,6 +1,6 @@
 import { AMBIENT, ambientFade, ambientMeanLuma, ambientScrim } from '../../shared/utils/ambient'
 import { BIG_PICTURE } from '../../shared/utils/immersive'
-import { audioBands } from './audio-reactivity'
+import { audioBands } from './audio-graph'
 
 /**
  * Fluid-artwork background. GLSL twin of the HLSL in desktop/Openfy.Windows/Graphics/ReactiveSurface.cs:
@@ -98,8 +98,9 @@ export function createAmbientRenderer(canvas: HTMLCanvasElement, onLost: () => v
   let scrimFrom = 0, scrimTo = 0, scrimStart = -Infinity
   let previewRect: AmbientRect | null = null, previewScrim = -1, previewRadius = 16
   let phase = 0, speed = 0, last = 0, frame = 0, disposed = false, lost = false
-  // A small tolerance keeps 30 FPS on a 60 Hz display at exactly every other refresh.
-  const interval = budget.maxFps ? 1000 / budget.maxFps - 2 : 0, motion = budget.motion ?? 1
+  // Cap desktop at 60 FPS (phone budget caps at 30 FPS); the small tolerance keeps 60 Hz displays steady.
+  const maxFps = budget.maxFps ?? 60
+  const interval = maxFps > 0 ? 1000 / maxFps - 2 : 0, motion = budget.motion ?? 1
   function draw(now: number) {
     frame = 0
     if (disposed || lost) return

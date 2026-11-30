@@ -1,0 +1,1152 @@
+/*
+ * Clásico Light Mode layer for Openfy web/PWA.
+ * Strictly scoped to :root[data-theme="classic"][data-mode="light"] so Clásico Dark and Lila Glass stay untouched.
+ * Preserves Clásico's minimalist zinc + Openfy green identity without lilac atmosphere or glass sheen.
+ * Album/artist tinted interiors and the expanded / Big Picture player keep their fixed dark colours;
+ * only the surrounding frame (sidebar, top bar, floating pill, dock, side panels) follows Clásico Light.
+ */
+
+:root[data-theme="classic"][data-mode="light"] {
+  --cl-hover: color-mix(in srgb, var(--overlay) 5%, transparent);
+  --cl-pressed: color-mix(in srgb, var(--overlay) 9%, transparent);
+  --cl-nav-current: color-mix(in srgb, var(--overlay) 8%, transparent);
+  --cl-nav-current-hover: color-mix(in srgb, var(--overlay) 11%, transparent);
+  --cl-active-tint: color-mix(in srgb, var(--accent) 12%, transparent);
+  --cl-rail-track: color-mix(in srgb, var(--overlay) 18%, transparent);
+  --cl-card-shadow: 0 4px 16px color-mix(in srgb, var(--scrim) 7%, transparent);
+  --cl-sidebar-bg: color-mix(in srgb, var(--sidebar-glass) 88%, transparent);
+  --cl-topbar-bg: color-mix(in srgb, var(--bg) 88%, transparent);
+}
+
+/* ==========================================================================
+   1. Base canvas, focus rings & core controls
+   ========================================================================== */
+
+:root[data-theme="classic"][data-mode="light"] :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+:root[data-theme="classic"][data-mode="light"] #main:focus-visible {
+  outline: none;
+}
+
+:root[data-theme="classic"][data-mode="light"],
+:root[data-theme="classic"][data-mode="light"] body,
+:root[data-theme="classic"][data-mode="light"].page-chrome,
+:root[data-theme="classic"][data-mode="light"].page-chrome body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell {
+  background-color: var(--bg);
+}
+
+:root[data-theme="classic"][data-mode="light"] .main-column:not(.artist-tinted) {
+  background: transparent;
+  border-color: var(--line);
+}
+
+:root[data-theme="classic"][data-mode="light"].page-chrome .main-column:not(.artist-tinted) {
+  background-color: var(--chrome-background);
+}
+
+:root[data-theme="classic"][data-mode="light"] .skip-link {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .play-button {
+  color: var(--on-text);
+  background: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .play-button.green {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .button.primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .button.danger {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .button.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 88%, #ffffff);
+  }
+}
+:root[data-theme="classic"][data-mode="light"] .button.danger:active:not(:disabled) {
+  transform: scale(.97);
+}
+
+:root[data-theme="classic"][data-mode="light"] .brand,
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .mobile-brand {
+  color: var(--text-strong);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome .mobile-brand {
+  color: #ffffff;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome .mobile-brand .brand-dot {
+  color: #1ed760;
+}
+
+:root[data-theme="classic"][data-mode="light"] .brand-dot {
+  color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .greeting,
+:root[data-theme="classic"][data-mode="light"] .local-label {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .section-heading > a {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .section-heading > a:hover {
+    color: var(--text-strong);
+    text-decoration: underline;
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .download-cover {
+  color: var(--accent);
+  background: #dff4e7;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .download-indicator,
+:root[data-theme="classic"][data-mode="light"] .heading-icon {
+  color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.sidebar, .player-bar, .app-dialog, .queue-panel) .album-cover:not(.favorite-cover),
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-cover:not(.favorite-cover) {
+  background: linear-gradient(145deg, var(--artwork-fallback), var(--raised));
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.album-page, .artist-page, .library-artist-page) .album-cover:not(.favorite-cover) {
+  background: linear-gradient(145deg, #28483e, #151b23);
+  color: #a1a1aa;
+}
+
+:root[data-theme="classic"][data-mode="light"] .artist-page .artist-backdrop:not(.has-artwork) .album-cover {
+  background: transparent;
+}
+
+:root[data-theme="classic"][data-mode="light"] .album-cover.favorite-cover {
+  background: #dff4e7;
+  color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .favorite-cover svg {
+  fill: currentColor;
+}
+
+/* ==========================================================================
+   2. Desktop frame: sidebar & top bar (also on tinted album/artist pages)
+   ========================================================================== */
+
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar {
+    color: var(--text);
+    background: var(--cl-sidebar-bg);
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    backdrop-filter: blur(20px) saturate(1.25);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span),
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span) {
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .collection-link,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .track-copy strong {
+    color: var(--text);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current),
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current) {
+    color: var(--text-strong);
+    background: var(--cl-nav-current);
+    font-weight: 600;
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .collection-link):hover,
+    :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a, footer a, .collection-link):hover {
+      color: var(--text-strong);
+      background: var(--cl-hover);
+    }
+
+    :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover,
+    :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar :is(nav a.current, footer a.current, .collection-link.current):hover {
+      background: var(--cl-nav-current-hover);
+    }
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .sidebar-empty p {
+    color: var(--text);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .sidebar-empty span {
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .sidebar-empty button {
+    background: var(--raised);
+    color: var(--text);
+    border: 1px solid var(--glass-border);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .icon-button {
+    color: var(--text-muted);
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar .icon-button:hover:not(:disabled) {
+      color: var(--text-strong);
+      background: var(--cl-hover);
+    }
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .brand,
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .sidebar-empty p {
+    color: #fff;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .sidebar-empty button {
+    background: #ffffff12;
+    color: #fff;
+    border: 1px solid #ffffff22;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar .download-cover {
+    color: #fff;
+    background: color-mix(in srgb, var(--chrome-surface, #2c2e31) 72%, #ffffff10);
+    border-color: #ffffff1a;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell > .sidebar :focus-visible,
+  :root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .sidebar :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar {
+    position: relative;
+    z-index: 5;
+    background-color: var(--cl-topbar-bg);
+    border-bottom: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    backdrop-filter: blur(20px) saturate(1.25);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell .search-active > .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .artist-page .artist-backdrop {
+    inset-inline-start: 0;
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .connection {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .connection i {
+  background: var(--status-offline);
+}
+
+:root[data-theme="classic"][data-mode="light"] .connection.connected i {
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+/* Topbar controls */
+:root[data-theme="classic"][data-mode="light"] .search-shortcut {
+  color: var(--text-muted);
+  border-color: var(--glass-border);
+  background: var(--surface);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .search-field {
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
+  color: var(--text-muted);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field input,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .search-field input {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field input::placeholder,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .search-field input::placeholder,
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field :is(svg, .icon-button),
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .search-field :is(svg, .icon-button) {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .search-field:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .import-top,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .import-top {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .avatar,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .avatar {
+  background-color: var(--avatar-fill);
+  color: var(--avatar-ink);
+  border: 1px solid var(--glass-border);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .topbar-back {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar :is(.import-top, .avatar, .topbar-back):hover:not(:disabled) {
+    background-color: var(--raised);
+    border-color: color-mix(in srgb, var(--overlay) 24%, transparent);
+    color: var(--text-strong);
+  }
+}
+
+/* ==========================================================================
+   3. Floating player capsule & phone dock / mini player
+   ========================================================================== */
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar,
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar.glass,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar.glass {
+  color: var(--text);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  backdrop-filter: blur(24px) saturate(1.3);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .play-button,
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .now-playing-open > strong {
+  color: var(--text-strong);
+  background: transparent;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar .play-button,
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar .now-playing-open > strong {
+  color: #fff;
+  background: transparent;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar :is(.now-playing-artist, .player-tools, .seek-row),
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar :is(.now-playing-artist, .player-tools, .seek-row) {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .icon-button,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar .icon-button {
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar :is(.transport .icon-button, .play-button, .player-tools .icon-button):hover:not(:disabled):not(.active) {
+    color: var(--text-strong);
+    background: var(--cl-hover);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .icon-button.active,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar .icon-button.active {
+  color: var(--accent);
+  background: var(--cl-active-tint);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .seek-track {
+  background: var(--cl-rail-track);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar .seek-fill {
+  background: color-mix(in srgb, var(--text) 82%, transparent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled)) .seek-fill {
+  background: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar .seek-row:has(input:focus-visible) .seek-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell > .player-bar :focus-visible,
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome > .player-bar :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Volume popover (<=960px desktop, teleported to body) */
+:root[data-theme="classic"][data-mode="light"] .volume-popover.volume-popover-floating {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  backdrop-filter: blur(28px) saturate(1.3);
+}
+
+/* Range sliders inside .app-shell and teleported volume popover (never touch teleported .immersive) */
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-runnable-track {
+  background: var(--cl-rail-track);
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-thumb {
+  background: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-track {
+  background: var(--cl-rail-track);
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-thumb {
+  background: var(--text);
+}
+
+/* Phone shell */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .status-backdrop,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .status-backdrop {
+    background: var(--bg);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar {
+    background-color: var(--cl-topbar-bg);
+    border-bottom: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    backdrop-filter: blur(20px) saturate(1.25);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar .avatar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar .avatar {
+    background-color: var(--avatar-fill);
+    color: var(--avatar-ink);
+    border: 6px solid transparent;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--glass-border);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    backdrop-filter: blur(24px) saturate(1.3);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav a,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav a {
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav a.current,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav a.current {
+    color: var(--text-strong);
+    background: var(--cl-nav-current);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .mini-progress {
+    background: var(--cl-rail-track);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .mini-progress::after {
+    background: var(--text);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+    --detail-bar-bg: var(--cl-topbar-bg);
+    background: var(--cl-topbar-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(1.25);
+    backdrop-filter: blur(18px) saturate(1.25);
+  }
+  @supports (animation-timeline: scroll()) {
+    :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+      background: transparent;
+    }
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .album-page .detail-back,
+  :root[data-theme="classic"][data-mode="light"] .album-page .detail-bar-title,
+  :root[data-theme="classic"][data-mode="light"] .artist-page .detail-back,
+  :root[data-theme="classic"][data-mode="light"] .artist-page .detail-bar-title,
+  :root[data-theme="classic"][data-mode="light"] .library-artist-page .detail-back,
+  :root[data-theme="classic"][data-mode="light"] .library-artist-page .detail-bar-title {
+    color: #f4f4f5;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .search-categories {
+    background: var(--cl-topbar-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(1.25);
+    backdrop-filter: blur(18px) saturate(1.25);
+  }
+}
+
+/* ==========================================================================
+   4. Side panels (Queue & Lyrics), dialogs, bottom sheets & notices
+   ========================================================================== */
+
+:root[data-theme="classic"][data-mode="light"] .queue-panel,
+:root[data-theme="classic"][data-mode="light"] .queue-panel.glass,
+:root[data-theme="classic"][data-mode="light"]:not(.transparency-off) .queue-panel.glass,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel.glass,
+:root[data-theme="classic"][data-mode="light"]:not(.transparency-off) .lyrics-panel.glass {
+  color: var(--text);
+  background: color-mix(in srgb, var(--player-glass) 64%, transparent);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, var(--surface) 75%, transparent);
+  -webkit-backdrop-filter: blur(36px) saturate(1.8);
+  backdrop-filter: blur(36px) saturate(1.8);
+}
+
+:root[data-theme="classic"][data-mode="light"].page-chrome:not(.transparency-off) :is(.queue-panel, .lyrics-panel).glass {
+  background: color-mix(in srgb, var(--player-glass) 74%, transparent);
+  -webkit-backdrop-filter: blur(36px) saturate(1.6);
+  backdrop-filter: blur(36px) saturate(1.6);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-panel > header,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel > header {
+  border-bottom: 1px solid var(--line);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-panel .queue-count,
+:root[data-theme="classic"][data-mode="light"] .queue-panel .queue-empty,
+:root[data-theme="classic"][data-mode="light"] .queue-panel .queue-duration,
+:root[data-theme="classic"][data-mode="light"] .queue-panel .queue-song .track-copy > span,
+:root[data-theme="classic"][data-mode="light"] .queue-sheet .queue-count,
+:root[data-theme="classic"][data-mode="light"] .queue-sheet .queue-empty,
+:root[data-theme="classic"][data-mode="light"] .queue-sheet .queue-duration,
+:root[data-theme="classic"][data-mode="light"] .queue-sheet .queue-song .track-copy > span,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel > header p {
+  color: var(--panel-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-song strong {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-lifted {
+  background: var(--drag-surface);
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--glass-border);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-options {
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-options button {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-now {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-now small,
+:root[data-theme="classic"][data-mode="light"] .queue-now .track-copy > span {
+  color: var(--panel-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .queue-now strong {
+  color: var(--accent);
+}
+
+/* Side-panel lyrics only (never restyle .lyrics-immersive or .lyrics-picture). */
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-view.lyrics-panel {
+  --lyric-on: var(--text-strong);
+  --lyric-off: var(--panel-muted);
+  --lyric-glow-soft: color-mix(in srgb, var(--accent) 26%, transparent);
+  --lyric-glow-word: color-mix(in srgb, var(--accent) 34%, transparent);
+  --lyric-glow-peak: color-mix(in srgb, var(--accent) 62%, transparent);
+  --lyric-glow-bloom: color-mix(in srgb, var(--accent) 36%, transparent);
+  background: none;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-mode,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-attribution,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-message > span {
+  color: var(--panel-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-scroll {
+  scrollbar-color: color-mix(in srgb, var(--overlay) 24%, transparent) transparent;
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-line {
+  color: var(--panel-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-line.past {
+  color: var(--text-subtle);
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-line.current {
+  color: var(--text-strong);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-line:hover {
+    color: var(--accent);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-gap {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-plain,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-message {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .lyrics-storage {
+  color: var(--danger);
+}
+
+/* Dialogs & bottom sheets */
+:root[data-theme="classic"][data-mode="light"] .app-dialog,
+:root[data-theme="classic"][data-mode="light"] .app-dialog.release-notes-dialog {
+  color: var(--text);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  backdrop-filter: blur(28px) saturate(1.3);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 36%, transparent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-dialog-subtitle {
+  color: var(--panel-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-dialog input:not([type="checkbox"]) {
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-dialog input:not([type="checkbox"])::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+:root[data-theme="classic"][data-mode="light"] .menu-action {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .menu-action svg {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .release-notes-section > p {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .release-notes-section li {
+  color: var(--text-body);
+}
+
+:root[data-theme="classic"][data-mode="light"] .release-tag[data-type="new"] {
+  color: var(--accent);
+  background: var(--cl-active-tint);
+}
+
+:root[data-theme="classic"][data-mode="light"] .release-tag[data-type="improved"] {
+  color: #1d4ed8;
+  background: #1d4ed81a;
+}
+
+:root[data-theme="classic"][data-mode="light"] .release-tag[data-type="fixed"] {
+  color: #9a5b00;
+  background: #b4690e1a;
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="classic"][data-mode="light"] .app-dialog,
+  :root[data-theme="classic"][data-mode="light"] .app-dialog.release-notes-dialog {
+    background: var(--surface);
+    border-color: var(--glass-border);
+    box-shadow: 0 -12px 44px color-mix(in srgb, var(--scrim) 18%, transparent);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-dialog .sheet-handle {
+    background: transparent;
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-dialog .sheet-handle span {
+    background: color-mix(in srgb, var(--overlay) 24%, transparent);
+  }
+}
+
+/* Notices inside .app-shell */
+:root[data-theme="classic"][data-mode="light"] .app-shell .notice {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  box-shadow: var(--cl-card-shadow);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell .notice > button:not(.icon-button) {
+  color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell .notice.error {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .app-shell .offline-notice {
+  background: var(--raised);
+  border-color: var(--glass-border);
+  color: var(--text);
+}
+
+/* ==========================================================================
+   5. Content: track lists, cards, search, settings, switches & downloads
+   ========================================================================== */
+
+:root[data-theme="classic"][data-mode="light"] .collection-header > .album-cover {
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--scrim) 14%, transparent);
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="classic"][data-mode="light"] .collection-heading > .album-cover,
+  :root[data-theme="classic"][data-mode="light"] .collection-heading.has-long-title > .album-cover {
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--scrim) 16%, transparent);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .collection-heading-actions .icon-button {
+    background: var(--raised);
+    border: 1px solid var(--glass-border);
+    color: var(--text);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:not(.chosen),
+:root[data-theme="classic"][data-mode="light"] .app-dialog .button.subtle,
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .button.subtle,
+:root[data-theme="classic"][data-mode="light"] .startup-screen .button.subtle {
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:not(.chosen):hover:not(:disabled),
+  :root[data-theme="classic"][data-mode="light"] .app-dialog .button.subtle:hover:not(:disabled),
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel .button.subtle:hover:not(:disabled),
+  :root[data-theme="classic"][data-mode="light"] .startup-screen .button.subtle:hover:not(:disabled) {
+    background: var(--frame-surface);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:not(.chosen):active:not(:disabled),
+:root[data-theme="classic"][data-mode="light"] .app-dialog .button.subtle:active:not(:disabled),
+:root[data-theme="classic"][data-mode="light"] .lyrics-panel .button.subtle:active:not(:disabled),
+:root[data-theme="classic"][data-mode="light"] .startup-screen .button.subtle:active:not(:disabled) {
+  background: var(--drag-surface);
+}
+
+:root[data-theme="classic"][data-mode="light"] .collection-toolbar .collection-download-filter.chosen {
+  color: var(--accent);
+  background: var(--cl-active-tint);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .filter-chips button.chosen {
+  color: var(--on-chip-selected);
+  background: var(--chip-selected);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .filter-chips button:hover:not(:disabled):not(.chosen) {
+    background: var(--cl-hover);
+    color: var(--text-strong);
+  }
+  :root[data-theme="classic"][data-mode="light"] .filter-chips button.chosen:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--chip-selected) 88%, var(--overlay));
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field {
+  background: var(--surface);
+  border-color: var(--glass-border);
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field input {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+:root[data-theme="classic"][data-mode="light"] .search-field:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+:root[data-theme="classic"][data-mode="light"] .search-field input:focus-visible {
+  outline: none;
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-list-heading {
+  color: var(--text-muted);
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row.selected .track-title {
+  color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) :is(.track-number, .track-copy a, .track-album, .track-duration) {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .cover-play-icon {
+  color: #ffffff;
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .empty-state {
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .empty-state > svg {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .empty-state p {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .home-placeholder {
+  color: var(--text-muted);
+  background: var(--skeleton);
+}
+
+:root[data-theme="classic"][data-mode="light"] .shelf-tools > button {
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] .shelf-tools > button:hover:not(:disabled) {
+    color: var(--text-strong);
+    background: var(--cl-hover);
+  }
+}
+
+:root[data-theme="classic"][data-mode="light"] .entry-chevron,
+:root[data-theme="classic"][data-mode="light"] .download-copy span,
+:root[data-theme="classic"][data-mode="light"] .download-size,
+:root[data-theme="classic"][data-mode="light"] .validation-panel > p,
+:root[data-theme="classic"][data-mode="light"] .conversion-row span {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .storage-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+:root[data-theme="classic"][data-mode="light"] .storage-panel p {
+  color: var(--text-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .storage-panel > svg {
+  color: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .shortcut-guide kbd {
+  background: var(--raised);
+  border-color: var(--glass-border);
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .switch span {
+  background: #c8c8d0;
+}
+
+:root[data-theme="classic"][data-mode="light"] .switch span::before {
+  background: #ffffff;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 22%, transparent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .switch input:checked + span {
+  background: var(--accent);
+}
+
+:root[data-theme="classic"][data-mode="light"] .switch input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.collection-filter-controls select, .ranking-order select, .period-select, .setting-select) {
+  background: var(--surface);
+  border-color: var(--glass-border);
+  color: var(--text);
+}
+
+:root[data-theme="classic"][data-mode="light"] .search-categories {
+  background: var(--cl-topbar-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+}
+
+/* ==========================================================================
+   6. Solid fallbacks (.transparency-off and no backdrop-filter)
+   ========================================================================== */
+
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) > .sidebar,
+:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome) > .sidebar {
+  background: var(--sidebar-glass);
+  border-right: 1px solid var(--line);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) .topbar,
+:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome) .topbar,
+:root[data-theme="classic"][data-mode="light"].transparency-off .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+:root[data-theme="classic"][data-mode="light"].transparency-off .search-categories {
+  --detail-bar-bg: var(--bg);
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) > .player-bar,
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome) > .player-bar.glass,
+:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome) > .player-bar.glass {
+  background: var(--player-glass);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav,
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
+:root[data-theme="classic"][data-mode="light"].transparency-off.page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
+:root[data-theme="classic"][data-mode="light"].transparency-off .volume-popover.volume-popover-floating,
+:root[data-theme="classic"][data-mode="light"].transparency-off .queue-panel,
+:root[data-theme="classic"][data-mode="light"].transparency-off .queue-panel.glass,
+:root[data-theme="classic"][data-mode="light"].transparency-off .lyrics-panel,
+:root[data-theme="classic"][data-mode="light"].transparency-off .lyrics-panel.glass,
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-dialog,
+:root[data-theme="classic"][data-mode="light"].transparency-off .app-dialog.release-notes-dialog {
+  background: var(--glass-solid);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .sidebar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .sidebar {
+    background: var(--sidebar-glass);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) .topbar,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) .topbar,
+  :root[data-theme="classic"][data-mode="light"] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+  :root[data-theme="classic"][data-mode="light"] .search-categories {
+    --detail-bar-bg: var(--bg);
+    background: var(--bg);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome) > .player-bar.glass,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome) > .player-bar.glass {
+    background: var(--player-glass);
+  }
+
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav,
+  :root[data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
+  :root[data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.glass,
+  :root[data-theme="classic"][data-mode="light"] .volume-popover.volume-popover-floating,
+  :root[data-theme="classic"][data-mode="light"] .queue-panel,
+  :root[data-theme="classic"][data-mode="light"] .queue-panel.glass,
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel,
+  :root[data-theme="classic"][data-mode="light"] .lyrics-panel.glass,
+  :root[data-theme="classic"][data-mode="light"] .app-dialog,
+  :root[data-theme="classic"][data-mode="light"] .app-dialog.release-notes-dialog {
+    background: var(--glass-solid);
+  }
+}
+
+/* ==========================================================================
+   7. Dark-fixed surfaces protection (expanded / Big Picture & tinted pages)
+   ========================================================================== */
+
+:root[data-theme="classic"][data-mode="light"] .immersive-content {
+  --text: #ffffff;
+  --text-strong: #ffffff;
+  --overlay: #ffffff;
+  --accent: #1ed760;
+  --accent-hover: #4ae37f;
+  --accent-pressed: #19bd54;
+  --on-accent: #07160b;
+  --focus: #6ded9a;
+}
+
+:root[data-theme="classic"][data-mode="light"] .immersive .play-button {
+  color: #111111;
+  background: #f4f4f5;
+}
+
+:root[data-theme="classic"][data-mode="light"] .immersive input[type="range"]::-webkit-slider-thumb {
+  background: #eeeeee;
+}
+
+:root[data-theme="classic"][data-mode="light"] .immersive input[type="range"]::-moz-range-thumb {
+  background: #eeeeee;
+}
+
+:root[data-theme="classic"][data-mode="light"] .immersive :focus-visible,
+:root[data-theme="classic"][data-mode="light"] .album-page :focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.album-page, .artist-page, .library-artist-page) {
+  --accent: #1ed760;
+  --green: #1ed760;
+  --accent-hover: #4ae37f;
+  --accent-pressed: #19bd54;
+  --on-accent: #07160b;
+  --focus: #6ded9a;
+}
+
+:root[data-theme="classic"][data-mode="light"] .album-page .search-field {
+  background: var(--album-surface);
+  border-color: color-mix(in srgb, var(--album-muted) 26%, transparent);
+  color: var(--album-muted);
+}
+
+:root[data-theme="classic"][data-mode="light"] .album-page .search-field input {
+  color: #f4f4f5;
+}
+
+:root[data-theme="classic"][data-mode="light"] .album-page .search-field input::placeholder {
+  color: var(--album-muted);
+  opacity: 1;
+}
+
+:root[data-theme="classic"][data-mode="light"] .library-artist-page {
+  min-height: 100%;
+  background: linear-gradient(180deg, var(--artist-base), var(--artist-deep) min(55%, 520px), var(--chrome-background, var(--artist-deep)) min(100%, 940px));
+}
+
+:root[data-theme="classic"][data-mode="light"] .library-artist-page .search-field {
+  background: color-mix(in srgb, #ffffff 10%, var(--artist-deep));
+  border-color: color-mix(in srgb, #ffffff 22%, transparent);
+  color: #ededf0;
+}
+
+:root[data-theme="classic"][data-mode="light"] .library-artist-page .search-field input {
+  color: #ffffff;
+}
+
+:root[data-theme="classic"][data-mode="light"] .library-artist-page .search-field input::placeholder {
+  color: #ededf0;
+  opacity: 1;
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.album-page, .artist-page, .library-artist-page) .collection-heading-actions .icon-button {
+  background: color-mix(in srgb, #ffffff 10%, transparent);
+  border: 1px solid color-mix(in srgb, #ffffff 18%, transparent);
+  color: #f4f4f5;
+}
+
+:root[data-theme="classic"][data-mode="light"] :is(.artist-page, .library-artist-page) .button.subtle {
+  color: #ffffff;
+  background: color-mix(in srgb, #ffffff 12%, transparent);
+  border: 1px solid color-mix(in srgb, #ffffff 22%, transparent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="classic"][data-mode="light"] :is(.artist-page, .library-artist-page) .button.subtle:hover:not(:disabled) {
+    background: color-mix(in srgb, #ffffff 18%, transparent);
+  }
+}

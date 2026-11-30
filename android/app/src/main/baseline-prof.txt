@@ -1,0 +1,6 @@
+# Openfy's own UI code, precompiled on install so the first open of a screen (Ajustes above all) does not
+# run interpreted. Library profiles (Compose, Activity) already ship through profileinstaller.
+HSPLapp/openfy/android/ui/**;->**(**)**
+HSPLapp/openfy/android/MainActivity;->**(**)**
+HSPLapp/openfy/android/OpenfyApplication;->**(**)**
+Lapp/openfy/android/ui/**;

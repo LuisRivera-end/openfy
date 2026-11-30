@@ -5,7 +5,9 @@ export const ARTIST_THEME_SAMPLE = 16
 
 const PIXEL_COUNT = ARTIST_THEME_SAMPLE ** 2
 const BUCKET_COUNT = 12
-const MAX_LUMINANCE = 0.14
+const MAX_LUMINANCE = 0.040
+const SECONDARY_MAX_LUMINANCE = 0.032
+const SURFACE_MAX_LUMINANCE = 0.068
 
 type Rgb = [r: number, g: number, b: number]
 type Hsl = [h: number, s: number, l: number]
@@ -33,13 +35,13 @@ function luminance([r, g, b]: Rgb): number {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
 
-function fitContrast(color: Hsl): Hsl {
-  if (luminance(toRgb(color)) <= MAX_LUMINANCE) return color
+function fitContrast(color: Hsl, maxLuminance = MAX_LUMINANCE): Hsl {
+  if (luminance(toRgb(color)) <= maxLuminance) return color
   const [h, s, l] = color
   let low = 0, high = l
   for (let i = 0; i < 24; i++) {
     const mid = (low + high) / 2
-    if (luminance(toRgb([h, s, mid])) <= MAX_LUMINANCE) low = mid
+    if (luminance(toRgb([h, s, mid])) <= maxLuminance) low = mid
     else high = mid
   }
   return [h, s, low]
@@ -47,7 +49,7 @@ function fitContrast(color: Hsl): Hsl {
 
 function bucketColor({ r, g, b, weight }: Bucket): Hsl {
   const [h, s, l] = toHsl(r / weight, g / weight, b / weight)
-  return [h, Math.min(0.85, Math.max(0.45, s)), Math.min(0.60, Math.max(0.22, l))]
+  return [h, Math.min(0.58, Math.max(0.28, s)), Math.min(0.20, Math.max(0.12, l))]
 }
 
 function hex(rgb: Rgb): string {
@@ -55,22 +57,24 @@ function hex(rgb: Rgb): string {
 }
 
 function theme(base: Hsl, secondary: Hsl, neutral: boolean): ArtistTheme {
-  const [h, s, l] = fitContrast(base)
+  const [h, s, l] = fitContrast(base, MAX_LUMINANCE)
   const [r, g, b] = toRgb([h, s, l])
-  // Keep the same contrast headroom for secondary text on hover and selection.
-  const lighter: Rgb = [r + (1 - r) * 0.10, g + (1 - g) * 0.10, b + (1 - b) * 0.10]
-  const surface: Rgb = luminance(lighter) <= MAX_LUMINANCE ? lighter : [r * 0.82, g * 0.82, b * 0.82]
+  // Subtle elevated surface for hover, active rows and cards while preserving deep editorial contrast.
+  const lighter: Rgb = [r + (1 - r) * 0.07, g + (1 - g) * 0.07, b + (1 - b) * 0.07]
+  const surface: Rgb = luminance(lighter) <= SURFACE_MAX_LUMINANCE
+    ? lighter
+    : [Math.min(1, r * 1.18), Math.min(1, g * 1.18), Math.min(1, b * 1.18)]
   return {
     base: hex([r, g, b]),
-    secondary: hex(toRgb(fitContrast(secondary))),
-    deep: hex(toRgb([h, s, l * 0.45])),
+    secondary: hex(toRgb(fitContrast(secondary, SECONDARY_MAX_LUMINANCE))),
+    deep: hex(toRgb([h, s * 0.85, l * 0.55])),
     surface: hex(surface),
     neutral,
   }
 }
 
-/** Neutral slate used without artwork or for artwork with too little chroma. */
-export const NEUTRAL_ARTIST_THEME = theme([215, 0.18, 0.30], [230, 0.14, 0.26], true)
+/** Deep obsidian charcoal used without artwork or for monochrome artwork with too little chroma. */
+export const NEUTRAL_ARTIST_THEME = theme([220, 0.08, 0.12], [225, 0.06, 0.10], true)
 
 /** Page colours from a 16×16 RGB(A) sample; `channels` is 3 (RGB) or 4 (RGBA). */
 export function artistTheme(pixels: ArrayLike<number> | null | undefined, channels: 3 | 4 = 4): ArtistTheme {

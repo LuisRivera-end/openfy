@@ -1,0 +1,26 @@
+{
+  "logos": [
+    {
+      "id": "classic",
+      "labelKey": "settings.personalization.logo.classic",
+      "themeIds": ["classic"],
+      "bg": "#09090b",
+      "accent": "#1ed760",
+      "windowsPrefix": "Openfy",
+      "androidDrawable": "ic_openfy",
+      "androidAlias": ".LauncherClassic"
+    },
+    {
+      "id": "lilac",
+      "labelKey": "settings.personalization.logo.lilac",
+      "themeIds": ["lilac-glass", "lilac-material", "lilac-clay", "lilac-minimal"],
+      "bg": "#09090b",
+      "accent": "#c3b2ee",
+      "lightBg": "#e9e1f7",
+      "lightAccent": "#6e54b5",
+      "windowsPrefix": "Openfy-lilac",
+      "androidDrawable": "ic_openfy_lilac",
+      "androidAlias": ".LauncherLilac"
+    }
+  ]
+}

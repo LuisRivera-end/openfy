@@ -23,6 +23,8 @@ function otherModalOpen() {
  */
 export default defineNuxtPlugin(() => {
   const player = usePlayerStore(), library = useLibraryStore(), lyrics = useLyricsStore(), startup = useStartupStore()
+  const { t } = useI18n()
+  const { showToast } = useMotionToast()
   let unmuted = 1
 
   function run(command: ShortcutCommand, key: string): boolean {
@@ -92,6 +94,15 @@ export default defineNuxtPlugin(() => {
         : command === 'repeat' ? ({ off: 'Repetición desactivada', all: 'Repetir toda la cola', one: 'Repetir una canción' }[player.repeat] ?? '')
           : ''
     if (text) status.textContent = text
+    if (command === 'volume-up' || command === 'volume-down' || command === 'mute') {
+      showToast(text, player.volume <= 0 ? 'volumeMute' : player.volume < 0.5 ? 'volumeLow' : 'volume')
+    } else if (command === 'shuffle') {
+      showToast(text, 'shuffle')
+    } else if (command === 'repeat') {
+      showToast(text, player.repeat === 'one' ? 'repeatOne' : 'repeat')
+    } else if (command === 'favorite' && player.current) {
+      showToast(t(!player.current.favorite ? 'player.favorite' : 'player.unfavorite'), 'heart')
+    }
   }
 
   // Chromium navigates on the side button's mouseup; cancelling it there keeps the page while the player closes.

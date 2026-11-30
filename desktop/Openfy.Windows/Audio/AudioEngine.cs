@@ -12,6 +12,10 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     private CancellationTokenSource? cancellation;
     private Task? producer;
     private Task? monitor;
+    private EffectsProvider? effects;
+    private AudioEffectsSettings effectSettings = Equalizer.Default();
+    private double normalizationDb;
+    private readonly object effectsLock = new();
     private double offset;
     private double pausedPosition;
     private volatile bool eof;
@@ -50,19 +54,21 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     public event Action? Changed;
     // Media Foundation seeks and WASAPI initialization can block even when opening
     // a local file. Keep the entire transition (including disposal) off the UI.
-    public Task OpenAsync(string source, bool remote, double position, bool autoplay, long generation = 0)
+    // normalizationDb is the loudness gain of the track being opened; it is applied from the first sample.
+    public Task OpenAsync(string source, bool remote, double position, bool autoplay, long generation = 0, double? normalizationDb = null)
     {
         if (generation == 0) generation = Interlocked.Increment(ref requestedGeneration);
         else InvalidateSelection(generation);
-        return Task.Run(() => OpenCoreAsync(source, remote, position, autoplay, generation));
+        return Task.Run(() => OpenCoreAsync(source, remote, position, autoplay, generation, normalizationDb));
     }
-    private async Task OpenCoreAsync(string source, bool remote, double position, bool autoplay, long generation)
+    private async Task OpenCoreAsync(string source, bool remote, double position, bool autoplay, long generation, double? trackNormalizationDb)
     {
         await transition.WaitAsync();
         try
         {
             if (generation != Volatile.Read(ref requestedGeneration)) return;
             await StopCoreAsync();
+            if (trackNormalizationDb is { } trackGain) lock (effectsLock) normalizationDb = trackGain;
             activeGeneration = generation;
             cancellation = new(); var token = cancellation.Token;
             Buffering = true; Report(PlaybackPresenceState.Loading);
@@ -79,7 +85,9 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
             if (offset > 0) decoder.CurrentTime = TimeSpan.FromSeconds(offset);
             buffer = new BufferedWaveProvider(decoder.WaveFormat, TimeSpan.FromSeconds(2)) { ReadFully = true };
             output = await new WasapiPlayerBuilder().WithSharedMode().WithDefaultDeviceStreamRouting().WithLatency(100).WithMmcssThreadPriority("Audio").BuildAsync();
-            output.Init(new AnalysisProvider(buffer, Analyzer));
+            var processed = new EffectsProvider(buffer);
+            lock (effectsLock) { processed.SetEffects(effectSettings); processed.SetNormalizationGain(normalizationDb); effects = processed; }
+            output.Init(new AnalysisProvider(processed, Analyzer));
             output.Volume = (float)Volume;
             output.PlaybackStopped += (_, args) => { if (args.Exception != null && !token.IsCancellationRequested) Fail(args.Exception.Message, generation); };
             eof = false; reportedEnd = false;
@@ -157,6 +165,16 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         var state = Volatile.Read(ref presence).State;
         Report(state is PlaybackPresenceState.Ended or PlaybackPresenceState.Failed or PlaybackPresenceState.Idle ? state : PlaybackPresenceState.Paused);
     }
+    /// <summary>Equalizer and normalization switch of this device; applies to the playing track with a short ramp.</summary>
+    public void SetEffects(AudioEffectsSettings settings)
+    {
+        lock (effectsLock) { effectSettings = Equalizer.Sanitize(settings); effects?.SetEffects(effectSettings); }
+    }
+    /// <summary>Loudness gain (dB) of the current track; 0 when normalization is off or unknown.</summary>
+    public void SetNormalizationGain(double db)
+    {
+        lock (effectsLock) { normalizationDb = double.IsFinite(db) ? db : 0; effects?.SetNormalizationGain(normalizationDb); }
+    }
     public void SetVolume(double value) { Volume = Math.Clamp(value, 0, 1); if (output != null) output.Volume = (float)Volume; }
     private async Task StopCoreAsync()
     {
@@ -167,11 +185,12 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         if (producer != null) { try { await producer; } catch (OperationCanceledException) { } producer = null; }
         decoder?.Dispose(); decoder = null;
         network?.Dispose(); network = null;
+        lock (effectsLock) effects = null;
         buffer = null; cancellation?.Dispose(); cancellation = null;
         Duration = 0; pausedPosition = 0;
     }
     public async ValueTask DisposeAsync() { await transition.WaitAsync(); try { await StopCoreAsync(); Analyzer.Dispose(); } finally { transition.Release(); } }
-    private sealed class AnalysisProvider(BufferedWaveProvider source, AudioAnalyzer analyzer) : IWaveProvider
+    private sealed class AnalysisProvider(IWaveProvider source, AudioAnalyzer analyzer) : IWaveProvider
     {
         public WaveFormat WaveFormat => source.WaveFormat;
         public int Read(Span<byte> data) { int count = source.Read(data); analyzer.Add(data[..count], WaveFormat.Channels, WaveFormat.SampleRate); return count; }

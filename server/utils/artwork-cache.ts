@@ -20,7 +20,12 @@ export function validArtwork(value: unknown): string {
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !/(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$/.test(url.hostname)) throw new Error('Proveedor de portada no válido.')
   return value
 }
-export const artworkKey = (source: string) => createHash('sha256').update(artworkIdentity(source)).digest('hex')
+const isWideArtwork = (source: string) => {
+  const box = /=w(\d+)-h(\d+)(?=-|$)/.exec(source)
+  return !!box && Number(box[1]) >= Number(box[2]) * 1.5
+}
+export const artworkKey = (source: string) =>
+  createHash('sha256').update(artworkIdentity(source) + (isWideArtwork(source) ? ':wide' : '')).digest('hex')
 
 /** One writer per source, atomic files, and serialized best-effort eviction. */
 export class ArtworkCache {

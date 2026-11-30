@@ -1,5 +1,7 @@
 # "Escuchado recientemente" por contexto — plan de implementación
 
+> **Categoría:** Plan de implementación · Sistema general (Telemetría) | **Plataformas:** Backend, Windows, Web/PWA | **Estado:** Implementado
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** La fila "Escuchado recientemente" muestra tarjetas por origen (canción suelta, favoritas, playlist, álbum, artista) en lugar de cada canción escuchada.

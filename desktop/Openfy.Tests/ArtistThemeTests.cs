@@ -27,7 +27,10 @@ public sealed class ArtistThemeTests
             }
 
             foreach (var background in new[] { actual.Base, actual.Secondary, actual.Deep, actual.Surface })
-                Assert.True((Luminance("#EDEDF0") + 0.05) / (Luminance(background) + 0.05) >= 4.5, $"{name}: {background}");
+                Assert.True((Luminance("#EDEDF0") + 0.05) / (Luminance(background) + 0.05) >= 7.0, $"{name}: {background}");
+            Assert.True(Luminance(actual.Base) <= 0.044, $"{name}: base {actual.Base}");
+            Assert.True(Luminance(actual.Secondary) <= 0.036, $"{name}: secondary {actual.Secondary}");
+            Assert.True(Luminance(actual.Surface) <= 0.072, $"{name}: surface {actual.Surface}");
 
             var bgra = new byte[ArtistTheme.Sample * ArtistTheme.Sample * 4];
             for (var i = 0; i < ArtistTheme.Sample * ArtistTheme.Sample; i++)

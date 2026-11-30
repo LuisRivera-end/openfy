@@ -227,15 +227,20 @@ function onCardClick(event: MouseEvent) {
   .search-featured-card:focus-within .search-featured-play {
     opacity: 1;
   }
-  .search-featured-play:hover {
+  .search-featured-play:hover:not(:disabled) {
     transform: scale(1.06);
   }
+}
+.search-featured-play:active:not(:disabled) {
+  transform: scale(0.95);
 }
 @media (any-pointer: coarse), (hover: none) {
   .search-featured-play {
     opacity: 1;
   }
 }
+:global(:root.reduce-motion) .search-featured-card,
+:global(:root.reduce-motion) .search-featured-play { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .search-featured-card, .search-featured-play { transition: none; }
 }

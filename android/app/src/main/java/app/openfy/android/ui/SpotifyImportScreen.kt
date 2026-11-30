@@ -3,9 +3,12 @@ package app.openfy.android.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +19,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
@@ -151,16 +154,58 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
         }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = Ink) {
-            Column(Modifier.safeDrawingPadding()) {
+    val colors = OpenfyTheme.colors
+    val lilac = isLilacGlass(colors)
+    val reduced = LocalReducedMotion.current
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { event -> backProgress = event.progress }
+            backProgress = 0f
+            onClose()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .blockUnderlyingTouches()
+    ) {
+        SystemBarAppearance(dark = OpenfyTheme.isDark, bg = colors.bg)
+        Surface(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = backProgress
+                    if (!reduced && p > 0f) {
+                        translationX = p * 36.dp.toPx()
+                        val s = 1f - p * 0.04f
+                        scaleX = s
+                        scaleY = s
+                    }
+                },
+            color = colors.bg,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            val isMinimal = OpenfyTheme.isMinimal
+            Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (OpenfyTheme.style == OpenfyThemeStyle.Clay || isMinimal) 8.dp else 0.dp)
                 ) {
-                    ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", action = onClose)
+                    if (isMinimal) {
+                        MinimalIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Volver", onClick = onClose, outlined = true)
+                    } else if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                        TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, "Volver", onClick = onClose)
+                    } else {
+                        ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, "Volver", action = onClose)
+                    }
                     Text("Importar desde Spotify", style = MaterialTheme.typography.headlineMedium)
                 }
+                if (isMinimal) MinimalHairlineDivider(colors.line)
                 LazyColumn(
                     Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(start = Gutter, end = Gutter, top = 12.dp, bottom = 24.dp),
@@ -183,22 +228,24 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
                             activeWork != null -> item { ImportProgress(activeWork, currentPlan.library.tracks.size) }
                             currentReport?.complete == false -> item {
                                 Text("La importación está en pausa. Se conservaron las coincidencias.")
-                                OutlinedButton(enabled = !disabled, onClick = {
+                                val resumeClick: () -> Unit = {
                                     runAction("No se pudo reanudar la importación. Reintenta.") {
                                         SpotifyImportWork.resume(app, currentPlan)
                                     }
-                                }) { Text("Reanudar") }
+                                }
+                                if (isMinimal) MinimalSecondaryButton(enabled = !disabled, onClick = resumeClick) { Text("Reanudar") }
+                                else OutlinedButton(enabled = !disabled, onClick = resumeClick) { Text("Reanudar") }
                             }
                             groups != null -> {
                                 item {
-                                    Text(currentPlan.library.summary(), color = Muted)
+                                    Text(currentPlan.library.summary(), color = colors.textMuted)
                                     ImportResultTabs(groups, tab, onSelect = { tab = it })
                                     if (groups.omitted > 0) {
-                                        Text("Omitidas: ${groups.omitted}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        Text("Omitidas: ${groups.omitted}", color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 val rows = groups.sections[tab]
-                                if (rows.isEmpty()) item { Text(groups.emptyMessage(tab), color = Muted) }
+                                if (rows.isEmpty()) item { Text(groups.emptyMessage(tab), color = colors.textMuted) }
                                 items(rows, key = { it.key }) { (index, outcome) ->
                                     val track = currentPlan.library.tracks[index]
                                     ImportResultRow(track, outcome, enabled = !disabled,
@@ -224,19 +271,44 @@ private fun ImportInstructions(enabled: Boolean, onPrivacy: () -> Unit, onPick: 
         Text("2. En «Descargar tus datos», solicita «Datos de la cuenta».")
         Text("3. Cuando llegue el correo, descarga el ZIP y elígelo aquí.")
         TextButton(onClick = onPrivacy) { Text("Abrir privacidad de Spotify") }
-        OutlinedButton(onClick = onPick, enabled = enabled) { Text("Elegir archivo de Spotify") }
+        if (OpenfyTheme.isMinimal) MinimalSecondaryButton(onClick = onPick, enabled = enabled) { Text("Elegir archivo de Spotify") }
+        else OutlinedButton(onClick = onPick, enabled = enabled) { Text("Elegir archivo de Spotify") }
     }
 }
 
 @Composable
 private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: () -> Unit) {
-    Surface(color = Raised, shape = RoundedCornerShape(Radii.card)) {
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val shape = RoundedCornerShape(if (isMinimal) MinimalPanelRadius else if (isClay) ClaySurfaceRadius else Radii.card)
+    val cardMod = when {
+        isMinimal -> Modifier
+        isClay -> Modifier.clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
+        isLilacGlass(colors) -> Modifier.openfyGlass(shape, colors, GlassLevel.Surface)
+        else -> Modifier
+    }
+    Surface(
+        modifier = cardMod,
+        color = when {
+            isMinimal -> colors.surface
+            isClay -> Color.Transparent
+            isLilacGlass(colors) -> colors.surface
+            else -> colors.raised
+        },
+        shape = shape,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = if (isMinimal) BorderStroke(1.dp, colors.line) else null
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(library.summary(), style = MaterialTheme.typography.titleSmall)
             if (library.tracks.isEmpty() && library.playlists.isEmpty()) {
-                Text("El archivo no contiene canciones ni playlists para importar.", color = Muted)
+                Text("El archivo no contiene canciones ni playlists para importar.", color = colors.textMuted)
             } else {
-                Button(onClick = onImport, enabled = enabled) { Text("Importar") }
+                if (isMinimal) MinimalPrimaryButton(onClick = onImport, enabled = enabled) { Text("Importar") }
+                else if (isClay) ClayPrimaryButton(onClick = onImport, enabled = enabled) { Text("Importar") }
+                else Button(onClick = onImport, enabled = enabled) { Text("Importar") }
             }
         }
     }
@@ -244,6 +316,8 @@ private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: (
 
 @Composable
 private fun ImportProgress(work: WorkInfo, total: Int) {
+    val colors = OpenfyTheme.colors
+    val isMinimal = OpenfyTheme.isMinimal
     val processed = work.progress.getInt(SpotifyImportWork.Processed, 0).coerceIn(0, total)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(when {
@@ -251,9 +325,14 @@ private fun ImportProgress(work: WorkInfo, total: Int) {
             work.runAttemptCount > 0 -> "Esperando para reintentar"
             else -> "Esperando para iniciar"
         }, style = MaterialTheme.typography.titleSmall)
-        if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
-        Text("$processed de $total canciones procesadas", color = Muted)
+        if (isMinimal) {
+            if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(colors), strokeCap = StrokeCap.Butt)
+            else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(colors), strokeCap = StrokeCap.Butt, gapSize = 0.dp, drawStopIndicator = {})
+        } else {
+            if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+        }
+        Text("$processed de $total canciones procesadas", color = colors.textMuted)
     }
 }
 
@@ -268,9 +347,13 @@ private class ImportGroups(results: Map<Int, SpotifyTrackResult>) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportResultTabs(groups: ImportGroups, selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Importadas", "Por revisar", "No encontradas").forEachIndexed { index, label ->
-            FilterChip(selected == index, onClick = { onSelect(index) }, label = { Text("$label · ${groups.sections[index].size}") })
+            val text = "$label · ${groups.sections[index].size}"
+            if (isClay || isMinimal) PillChip(text, selected == index) { onSelect(index) }
+            else FilterChip(selected == index, onClick = { onSelect(index) }, label = { Text(text) })
         }
     }
 }
@@ -283,14 +366,35 @@ private fun ImportResultRow(
     onReview: (JsonObject?) -> Unit,
     onSearch: () -> Unit
 ) {
-    Surface(color = Raised, shape = RoundedCornerShape(Radii.row)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val shape = RoundedCornerShape(if (isMinimal) MinimalPanelRadius else if (isClay) ClaySurfaceRadius else Radii.row)
+    val cardMod = when {
+        isMinimal -> Modifier
+        isClay -> Modifier.clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
+        isLilacGlass(colors) -> Modifier.openfyGlass(shape, colors, GlassLevel.Surface)
+        else -> Modifier
+    }
+    Surface(
+        modifier = cardMod,
+        color = when {
+            isMinimal -> Color.Transparent
+            isClay -> Color.Transparent
+            isLilacGlass(colors) -> colors.surface
+            else -> colors.raised
+        },
+        shape = shape,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = if (isMinimal) 0.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(listOf(track.title, track.artists.joinToString(", ")).filter(String::isNotBlank).joinToString(" – "),
                 style = MaterialTheme.typography.titleSmall)
             if (result.status == SpotifyTrackStatus.REVIEW) {
-                track.album?.let { Text(it, color = Muted, style = MaterialTheme.typography.bodySmall) }
+                track.album?.let { Text(it, color = colors.textMuted, style = MaterialTheme.typography.bodySmall) }
                 result.candidates.forEach { candidate ->
-                    OutlinedButton(onClick = { onReview(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    val candidateContent: @Composable RowScope.() -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                             Text((candidate["title"] as? JsonPrimitive)?.contentOrNull ?: "Canción de YouTube Music")
                             val artists = (candidate["artists"] as? JsonArray).orEmpty()
@@ -300,13 +404,19 @@ private fun ImportResultRow(
                                 "${it / 60}:${(it % 60).toString().padStart(2, '0')}"
                             }
                             val details = listOfNotNull(artists.takeIf(String::isNotBlank), album, duration).joinToString(" · ")
-                            if (details.isNotEmpty()) Text(details, color = Muted, style = MaterialTheme.typography.bodySmall)
+                            if (details.isNotEmpty()) Text(details, color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                    if (isMinimal) MinimalSecondaryButton(onClick = { onReview(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), content = candidateContent)
+                    else OutlinedButton(onClick = { onReview(candidate) }, enabled = enabled, modifier = Modifier.fillMaxWidth(), content = candidateContent)
                 }
                 TextButton(onClick = { onReview(null) }, enabled = enabled) { Text("Omitir") }
             } else if (result.status == SpotifyTrackStatus.MISSING) {
                 TextButton(onClick = onSearch, enabled = enabled) { Text("Buscar manualmente") }
+            }
+            if (isMinimal) {
+                Spacer(Modifier.height(6.dp))
+                MinimalHairlineDivider(colors.line)
             }
         }
     }

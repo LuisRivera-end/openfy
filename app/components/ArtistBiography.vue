@@ -13,7 +13,7 @@ defineEmits<{ close: [] }>()
     :style="{ '--bio-deep': theme.deep, '--bio-base': theme.base }"
     @close="$emit('close')"
   >
-    <div v-if="open" class="artist-bio-content">
+    <div class="artist-bio-content">
       <div class="artist-bio-hero" :class="{ 'has-art': artwork }">
         <AlbumCover v-if="artwork" :src="artwork" :size="1024" aria-hidden="true" />
         <p aria-hidden="true">{{ name }}</p>

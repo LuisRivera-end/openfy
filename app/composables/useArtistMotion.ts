@@ -1,5 +1,5 @@
 import type { ArtistMotionEntry, MotionArtResult } from '../../shared/types/music'
-import { useMeteredNetwork } from './useMeteredNetwork'
+import { useMotionAllowed } from './useMotionArt'
 
 /** Positive answers are kept for the session; negative answers and failures have a deadline. */
 const known = new Map<string, { url?: string; retryAt: number }>()
@@ -14,10 +14,8 @@ export function useArtistMotion(
   name: () => string | undefined,
   albums: () => string[],
 ) {
-  const appearance = useAppearanceStore(), library = useLibraryStore()
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
-  const metered = useMeteredNetwork()
-  const active = computed(() => appearance.motionArt && appearance.effects && !reduced.value && !metered.value)
+  const library = useLibraryStore()
+  const active = useMotionAllowed()
 
   const artistName = computed(() => name()?.trim())
   const artistAlbums = computed(() => [...new Set(albums().map(title => title.trim()).filter(Boolean))].sort().slice(0, 40))

@@ -35,8 +35,11 @@ class ArtistThemeContractTest {
                 rgb(hex).forEachIndexed { i, value -> assertTrue("$name / $key: $hex", abs(value - channels[i]) <= 2) }
             }
 
-            for (background in listOf(actual.base, actual.secondary, actual.deep)) {
-                assertTrue("$name: $background", luminance(background) <= 0.18 + 0.002) // Allow 8-bit rounding.
+            assertTrue("$name: base ${actual.base}", luminance(actual.base) <= 0.044)
+            assertTrue("$name: secondary ${actual.secondary}", luminance(actual.secondary) <= 0.036)
+            assertTrue("$name: surface ${actual.surface}", luminance(actual.surface) <= 0.072)
+            for (background in listOf(actual.base, actual.secondary, actual.deep, actual.surface)) {
+                assertTrue("$name: contrast $background", (luminance("#ededf0") + 0.05) / (luminance(background) + 0.05) >= 7.0)
             }
         }
     }

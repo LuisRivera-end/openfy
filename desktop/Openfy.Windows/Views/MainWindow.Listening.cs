@@ -43,6 +43,7 @@ public sealed partial class MainWindow
         void Select(string label, IEnumerable<(string Key, string Label)> options, string selected, Action<string> apply)
         {
             var control = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 100, FontSize = 12 };
+            if (Ui.IsClay) ClayVisuals.StyleFocus(control);
             var choices = options.Select(option => new FacetChoice(option.Key, option.Label)).ToList();
             if (!choices.Any(item => item.Key == selected) && selected.Length > 0) choices.Add(new(selected, selected));
             control.ItemsSource = choices; control.DisplayMemberPath = nameof(FacetChoice.Label);
@@ -59,9 +60,11 @@ public sealed partial class MainWindow
         panel.Children.Add(fields);
         var controls = Ui.Row();
         var favorite = new CheckBox { Content = "Solo favoritas", IsChecked = model.Filters.Favorite, FontSize = 12 };
+        if (Ui.IsClay) ClayVisuals.StyleFocus(favorite);
         RoutedEventHandler toggle = (_, _) => model.UpdateFilters(filter => filter.Favorite = favorite.IsChecked == true); favorite.Checked += toggle; favorite.Unchecked += toggle; Ui.OnRelease(favorite, () => { favorite.Checked -= toggle; favorite.Unchecked -= toggle; }); controls.Children.Add(favorite);
         if (!ranking) {
             var downloaded = new CheckBox { Content = "Solo descargadas", IsChecked = model.Filters.Downloaded, FontSize = 12 };
+            if (Ui.IsClay) ClayVisuals.StyleFocus(downloaded);
             RoutedEventHandler toggleDownloads = (_, _) => model.UpdateFilters(filter => filter.Downloaded = downloaded.IsChecked == true);
             downloaded.Checked += toggleDownloads; downloaded.Unchecked += toggleDownloads;
             Ui.OnRelease(downloaded, () => { downloaded.Checked -= toggleDownloads; downloaded.Unchecked -= toggleDownloads; }); controls.Children.Add(downloaded);

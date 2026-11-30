@@ -1,10 +1,10 @@
 package app.openfy.android.ui
 
+import android.animation.ValueAnimator
 import android.database.ContentObserver
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
@@ -36,11 +36,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-internal const val AmbientFrameIntervalMs = 34L
+internal const val AmbientFrameIntervalNs = 33_000_000L
 internal const val AmbientPhoneMotion = 0.7
+// Fixed artwork/player colors: they stay dark-optimized regardless of the active app theme.
+internal val AmbientVeil = Color(0xff09090b)
+internal val PlayerSurface = Color(0xff151518)
+internal val PlayerText = Color(0xfff4f4f5)
+internal val PlayerMuted = Color(0xffa1a1aa)
+internal val PlayerAccent = Color(0xff1ed760)
 internal val PlayerSecondaryText = Color(0xffd4d4d8)
 internal val PlayerProgressTrack = Color(0xffb4b4be)
 internal val InactiveLyricsColor = Color.White.copy(alpha = 0.5f)
@@ -56,7 +61,7 @@ internal fun AmbientBackground(
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val reducedMotion = rememberReducedMotion()
+    val reducedMotion = LocalReducedMotion.current
     // Neutral dark until the cover decodes, so the first frame never flashes the green palette default.
     val fallback = remember { neutralLightTexture() }
     // Keep the last texture on screen while Coil decodes the incoming cover.
@@ -86,17 +91,23 @@ internal fun AmbientBackground(
         }
         if (!allowed || !playing) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var last = SystemClock.uptimeMillis()
+            var lastFrameNanos = 0L
             while (isActive && (animation.current !== fallback || animation.mix < 1f)) {
-                delay(AmbientFrameIntervalMs)
-                val now = SystemClock.uptimeMillis()
-                val seconds = (now - last) / 1000.0
-                last = now
-                animation.phase += (seconds.coerceAtMost(0.1) * AMBIENT.motionSpeed * AmbientPhoneMotion).toFloat()
-                if (animation.mix < 1f) {
-                    animation.elapsed += seconds
-                    animation.mix = ambientFade(animation.elapsed).toFloat()
-                    if (animation.mix >= 1f) animation.previous = animation.current
+                withFrameNanos { frameTimeNanos ->
+                    if (lastFrameNanos == 0L) {
+                        lastFrameNanos = frameTimeNanos
+                        return@withFrameNanos
+                    }
+                    val deltaNanos = frameTimeNanos - lastFrameNanos
+                    if (deltaNanos < AmbientFrameIntervalNs) return@withFrameNanos
+                    lastFrameNanos = frameTimeNanos
+                    val seconds = (deltaNanos / 1_000_000_000.0).coerceAtMost(0.1)
+                    animation.phase += (seconds * AMBIENT.motionSpeed * AmbientPhoneMotion).toFloat()
+                    if (animation.mix < 1f) {
+                        animation.elapsed += seconds
+                        animation.mix = ambientFade(animation.elapsed).toFloat()
+                        if (animation.mix >= 1f) animation.previous = animation.current
+                    }
                 }
             }
         }
@@ -118,21 +129,21 @@ internal fun AmbientBackground(
             if (previous !== current) AmbientLayers(previous, animation, fadeIn = false)
             AmbientLayers(current, animation, fadeIn = previous !== current)
         }
-        Box(Modifier.fillMaxSize().ambientScrims(animation, playerBands))
+        Box(Modifier.fillMaxSize().ambientScrims(animation, playerBands, AmbientVeil))
     }
 }
 
-private fun Modifier.ambientScrims(animation: AmbientAnimation, bands: Boolean): Modifier = drawWithCache {
-    val clear = Ink.copy(alpha = 0f)
-    val topBand = Brush.verticalGradient(0f to Ink.copy(alpha = 0.50f), 0.65f to Ink.copy(alpha = 0.45f),
+private fun Modifier.ambientScrims(animation: AmbientAnimation, bands: Boolean, bg: Color): Modifier = drawWithCache {
+    val clear = bg.copy(alpha = 0f)
+    val topBand = Brush.verticalGradient(0f to bg.copy(alpha = 0.50f), 0.65f to bg.copy(alpha = 0.45f),
         1f to clear, endY = 190.dp.toPx())
-    val bottomBand = Brush.verticalGradient(listOf(clear, Ink.copy(alpha = 0.60f)),
+    val bottomBand = Brush.verticalGradient(listOf(clear, bg.copy(alpha = 0.60f)),
         startY = size.height - 320.dp.toPx(), endY = size.height)
     onDrawBehind {
         val previous = animation.previous
         val current = animation.current
         val mix = animation.mix
-        drawRect(Ink.copy(alpha = ambientVeil(previous, current, mix)))
+        drawRect(bg.copy(alpha = ambientVeil(previous, current, mix)))
         if (bands) {
             drawRect(topBand)
             drawRect(bottomBand)
@@ -161,11 +172,13 @@ private fun Modifier.ambientResolution(): Modifier = layout { measurable, constr
     }
 }
 
+internal val LocalReducedMotion = staticCompositionLocalOf { false }
+
 @Composable
 internal fun rememberReducedMotion(): Boolean {
     val resolver = LocalContext.current.contentResolver
     val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-    fun reduced() = Settings.Global.getFloat(resolver, setting, 1f) == 0f
+    fun reduced() = Settings.Global.getFloat(resolver, setting, 1f) == 0f || !ValueAnimator.areAnimatorsEnabled()
     var value by remember(resolver) { mutableStateOf(reduced()) }
     DisposableEffect(resolver) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {

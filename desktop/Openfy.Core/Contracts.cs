@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Openfy.Core;
@@ -8,10 +8,11 @@ public static class Contracts
     public const int Protocol = 1;
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
 }
+public record TrackLoudness(double Integrated, double? TruePeak);
 public record Asset(string Id, string Mime, long Bytes, string Hash, string Variant);
 public record TrackInfo(string Id, string Title, string Artist, string AlbumArtist, string Album, string AlbumId,
     double Duration, int TrackNumber, int Disc, int? Year, string Format, string? Artwork, string[] Palette,
-    Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null);
+    Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null);
 public record Playlist(string Id, string Name, List<string> TrackIds, int Revision, long UpdatedAt);
 public record StoredYouTubeAudio(Asset Asset, double Duration, string? Artwork, string[] Palette, long DownloadedAt);
 public record SavedYouTubeSong(YouTubeSong Song, bool Favorite, long AddedAt, StoredYouTubeAudio? LocalAudio = null);
@@ -55,12 +56,13 @@ public record PlaybackSnapshot(int Version, List<PlaybackEntry> Queue, int Index
     public static PlaybackSnapshot Empty => new(2, [], 0, 0, "off", false, .75);
 }
 /// <summary>A timed fragment of a line; fragments concatenate to the line text (shared/types/lyrics.ts).</summary>
-public record LyricsWord(double Time, string Text);
+public record LyricsWord(double Time, string Text, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? End = null);
 /// <summary>Words exist only when the source carries real per-word timing; End is the source's explicit end of the last word.</summary>
 public record LyricsLine(double Time, string Text, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LyricsWord[]? Words = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? End = null);
 public record LyricsSignature(string Title, string[] Artists, string? Album, double? Duration);
 public record LyricsResult(string Key, LyricsSignature Signature, string Status, string? Source,
-    string? Attribution, string? SourceUrl, long FetchedAt, long ExpiresAt, string PlainText, LyricsLine[] Lines);
+    string? Attribution, string? SourceUrl, long FetchedAt, long ExpiresAt, string PlainText, LyricsLine[] Lines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Format = null);
 // Width and Height are physical pixels at Dpi; 0 marks placements saved before Dpi was recorded.
 public record WindowPlacement(int X, int Y, int Width, int Height, string Monitor = "", int Dpi = 0);
 public sealed class DesktopSettings
@@ -75,12 +77,69 @@ public sealed class DesktopSettings
     public bool CompactLyrics { get; set; } = true;
     /// <summary>Fullscreen replaces the cover with the album's looping video when it has one.</summary>
     public bool MotionArt { get; set; } = true;
+    private string bigPictureStyle = "classic";
+    /// <summary>Big Picture type ("classic" or "scenes", shared/utils/kinetic.ts); unknown or missing values mean classic.</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string BigPictureStyle
+    {
+        get => bigPictureStyle;
+        set => bigPictureStyle = Kinetic.BigPictureStyle(value);
+    }
+    /// <summary>Screen transitions, control motion, and micro-interactions (respects OS animations setting).</summary>
+    public bool MotionUi { get; set; } = true;
     private string transparency = "default";
     [JsonConverter(typeof(TransparencyValueConverter))]
     public string Transparency
     {
         get => transparency;
         set => transparency = value is "on" or "off" ? value : "default";
+    }
+    private string theme = Themes.ClassicId;
+    /// <summary>Personalización theme id (shared/themes); unknown or missing values fall back to Clásico.</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Theme
+    {
+        get => theme;
+        set => theme = Themes.IsKnown(value) ? value : Themes.ClassicId;
+    }
+    private string themeMode = Themes.SystemMode;
+    /// <summary>"system", "light" or "dark"; anything else means "system".</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string ThemeMode
+    {
+        get => themeMode;
+        set => themeMode = value is "light" or "dark" ? value : Themes.SystemMode;
+    }
+    private string language = Locales.SystemPreference;
+    /// <summary>"system", "es-MX" or "en-US"; anything else means "system".</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Language
+    {
+        get => language;
+        set => language = Locales.IsKnownPreference(value) ? value : Locales.SystemPreference;
+    }
+    private string logo = BrandingCatalog.AutoLogo;
+    /// <summary>Personalización logo id ("auto", "custom", or shared/branding/logos.json id).</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Logo
+    {
+        get => logo;
+        set => logo = BrandingCatalog.NormalizeLogoChoice(value);
+    }
+    private string font = BrandingCatalog.DefaultFont;
+    /// <summary>Personalización font id (shared/fonts/catalog.json id, "system:...", or "custom:...").</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string Font
+    {
+        get => font;
+        set => font = BrandingCatalog.NormalizeWindowsFontChoice(value);
+    }
+    private AudioEffectsSettings audioEffects = new();
+    /// <summary>Equalizer and loudness normalization of this device; invalid stored values fall back to defaults.</summary>
+    public AudioEffectsSettings AudioEffects
+    {
+        get => audioEffects;
+        set => audioEffects = Equalizer.Sanitize(value);
     }
     public Dictionary<string, WindowPlacement> Windows { get; set; } = [];
     public Dictionary<string, LibraryFilters> LibraryFilters { get; set; } = [];

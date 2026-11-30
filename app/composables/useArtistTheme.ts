@@ -20,6 +20,18 @@ export function useArtistShellPalette() {
   return useState<{ path: string; theme: ArtistTheme } | null>('artist-shell-palette', () => null)
 }
 
+export interface ArtistHeaderState {
+  path: string
+  name: string
+  scrolled: boolean
+  canPlay: boolean
+  play: () => void
+}
+
+export function useArtistHeaderState() {
+  return useState<ArtistHeaderState | null>('artist-header-state', () => null)
+}
+
 export function useArtistShellTheme(theme: () => ArtistTheme | undefined) {
   const route = useRoute(), palette = useArtistShellPalette()
   let currentPath: string | undefined

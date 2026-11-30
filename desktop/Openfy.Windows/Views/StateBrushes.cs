@@ -57,6 +57,14 @@ internal sealed class StateBrushes
 
     public static StateBrushes? Of(FrameworkElement element) => element.GetValue(OwnedProperty) as StateBrushes;
 
+    public static void Release(FrameworkElement element)
+    {
+        if (Of(element) is not { } owned) return;
+        owned.sources.Clear();
+        owned.brushes.Clear();
+        element.ClearValue(OwnedProperty);
+    }
+
     private static StateBrushes Owned(FrameworkElement element)
     {
         if (Of(element) is { } owned) return owned;

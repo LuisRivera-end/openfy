@@ -13,6 +13,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import app.openfy.android.ui.LanguagePref
+import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.Motion
 import app.openfy.android.ui.OpenfyViewModel
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +54,7 @@ class ArtistExitQaTest {
     private val pageList = hasScrollToIndexAction() and
         SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
 
-    @Test fun artistExitsKeepTheAppResponsive() = withMotionEnabled {
+    @Test fun artistExitsKeepTheAppResponsive() = withSpanishLocale { withMotionEnabled {
         openArtist(checkMotion = true)
         selectTab("Inicio")
         settled("Inicio", 75_000) {
@@ -111,9 +113,9 @@ class ArtistExitQaTest {
                 visible(back) && (visible(hasText("Último lanzamiento")) || visible(hasText("Canciones populares")))
         }
         capture("test-artista-restaurado")
-    }
+    } }
 
-    @Test fun artistPaginationRecoversAfterOpeningAnAlbum() {
+    @Test fun artistPaginationRecoversAfterOpeningAnAlbum() = withSpanishLocale {
         val fixture = InstrumentationRegistry.getArguments().getString("artistExitPaginationFixture") == "true"
         if (fixture) assertEquals("artist-exit-pagination", fixtureProbe())
         openArtist()
@@ -149,7 +151,7 @@ class ArtistExitQaTest {
     }
 
     /** Run this case with the timeout fixture bundled into an isolated debug APK. */
-    @Test fun albumLeavesLoadingAfterProviderTimeout() {
+    @Test fun albumLeavesLoadingAfterProviderTimeout() = withSpanishLocale {
         assumeTrue(InstrumentationRegistry.getArguments().getString("artistExitTimeoutFixture") == "true")
         assertEquals("artist-exit-timeout", fixtureProbe())
         openArtist()
@@ -180,6 +182,21 @@ class ArtistExitQaTest {
             }
             checkProcess()
             Log.i(TAG, "Volver después del timeout respondió, pid=$process, transcurridos=${SystemClock.elapsedRealtime() - start} ms")
+        }
+    }
+
+    private fun withSpanishLocale(block: () -> Unit) {
+        val previous = runBlocking { app.themePreferences.data.first()[LanguagePref] }
+        runBlocking { app.themePreferences.edit { it[LanguagePref] = LocaleEsMx } }
+        compose.waitForIdle()
+        try {
+            block()
+        } finally {
+            runBlocking {
+                app.themePreferences.edit {
+                    if (previous == null) it.remove(LanguagePref) else it[LanguagePref] = previous
+                }
+            }
         }
     }
 

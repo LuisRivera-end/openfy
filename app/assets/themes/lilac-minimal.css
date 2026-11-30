@@ -1,0 +1,3741 @@
+/*
+ * Lila Minimal visual layer for Openfy web/PWA (dark and light modes).
+ * Strictly scoped to :root[data-theme="lilac-minimal"] so Clasico, Lila Glass and Lila Clay stay pixel-identical.
+ * Architectural hairline minimalism: one opaque plane, docked full-width bars, full-height columns separated
+ * by 1 px vertical lines, zero glass/blur/shadows/elevation/gradients on chrome, 4 px control / 8 px artwork
+ * & panel radii (0 px on docked bars and mobile sheets), two weights (400 / 600), quiet opacity/surface motion,
+ * outward +2 px focus on standalone controls / inward -2 px focus on rows, grid cells and nav items,
+ * and flat opaque tinted frame on album/artist pages in both modes.
+ */
+
+/* ==========================================================================
+   1. Derived variables, global no-blur isolation & base canvas
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] {
+  --lm-radius-control: 4px;
+  --lm-radius-panel: 8px;
+  --lm-radius-art: 8px;
+  --lm-dur: 140ms;
+  --lm-ease: ease-out;
+  --lm-player-h: 76px;
+  --lm-panel-w: 344px;
+  --lm-tabbar-h: 58px;
+  --lm-mini-h: 62px;
+
+  /* Fixed tinted-zone constants (spec principles 7 & 9 — identical in light and dark modes). */
+  --lm-tint-text: #f4f4f5;
+  --lm-tint-strong: #ffffff;
+  --lm-tint-line: #ffffff1f;
+  --lm-tint-outline: #ffffff73;
+  --lm-tint-accent: #c3b2ee;
+  --lm-tint-accent-hover: #d3c6f5;
+  --lm-tint-accent-pressed: #bbaaea;
+  --lm-tint-on-accent: #1b1430;
+  --lm-tint-focus: #cdb8ff;
+  --lm-tint-hover: color-mix(in srgb, #ffffff 8%, var(--chrome-background, var(--album-bg, var(--artist-base, #121117))));
+  --lm-tint-pressed: color-mix(in srgb, #ffffff 14%, var(--chrome-background, var(--album-bg, var(--artist-base, #121117))));
+  --lm-tint-surface-hover: color-mix(in srgb, #ffffff 8%, var(--chrome-surface, var(--album-surface, var(--artist-surface, #17161d))));
+  --lm-tint-surface-pressed: color-mix(in srgb, #ffffff 14%, var(--chrome-surface, var(--album-surface, var(--artist-surface, #17161d))));
+}
+
+/* One opaque plane: nothing in the document (including teleported dialogs, popovers, toasts) may blur behind it. */
+:root[data-theme="lilac-minimal"] body,
+:root[data-theme="lilac-minimal"] body *,
+:root[data-theme="lilac-minimal"] body *::before,
+:root[data-theme="lilac-minimal"] body *::after,
+:root[data-theme="lilac-minimal"] body *::backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Zero decorative box-shadow across all theme chrome (never touches fixed-colour .immersive or theme preview swatches). */
+:root[data-theme="lilac-minimal"] .app-shell,
+:root[data-theme="lilac-minimal"] .app-shell *:not(.immersive):not(.immersive *):not(.theme-preview):not(.theme-preview *),
+:root[data-theme="lilac-minimal"] .app-dialog:not(.immersive),
+:root[data-theme="lilac-minimal"] .app-dialog:not(.immersive) *,
+:root[data-theme="lilac-minimal"] .volume-popover-floating,
+:root[data-theme="lilac-minimal"] .volume-popover-floating *,
+:root[data-theme="lilac-minimal"] .motion-toast,
+:root[data-theme="lilac-minimal"] .startup-screen,
+:root[data-theme="lilac-minimal"] .startup-screen * {
+  box-shadow: none !important;
+}
+
+/* The page paints --bg on neutral routes so browser chrome / status bar match theme-color. */
+:root[data-theme="lilac-minimal"]:not(.page-chrome),
+:root[data-theme="lilac-minimal"]:not(.page-chrome) body {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"].page-chrome,
+:root[data-theme="lilac-minimal"].page-chrome body {
+  background-color: var(--chrome-background);
+  color: var(--lm-tint-text);
+  transition: background-color 240ms var(--chrome-ease);
+}
+
+:root[data-theme="lilac-minimal"] .app-shell {
+  background-color: var(--bg);
+  color: var(--text);
+  isolation: isolate;
+}
+
+:root[data-theme="lilac-minimal"].page-chrome .app-shell,
+:root[data-theme="lilac-minimal"] .app-shell.artist-chrome {
+  background-color: var(--chrome-background, var(--artist-base));
+  color: var(--lm-tint-text);
+  transition: background-color 240ms var(--chrome-ease);
+}
+
+:root[data-theme="lilac-minimal"] .main-column:not(.artist-tinted) {
+  background-color: var(--bg);
+  border: 0;
+  border-radius: 0;
+}
+
+:root[data-theme="lilac-minimal"].page-chrome .main-column:not(.artist-tinted) {
+  background-color: var(--chrome-background);
+  transition: background-color 240ms var(--chrome-ease);
+}
+
+/* Keep the fixed-colour expanded/immersive player on white-on-dark tokens in light mode without restyling it. */
+:root[data-theme="lilac-minimal"][data-mode="light"] .immersive-content {
+  --text: #ffffff;
+  --text-strong: #ffffff;
+  --overlay: #ffffff;
+  --focus: #cdb8ff;
+}
+
+:root[data-theme="lilac-minimal"][data-mode="light"] .immersive :focus-visible {
+  outline: 2px solid #cdb8ff;
+  outline-offset: 2px;
+}
+
+/* Hyphenation for narrow & 1.5x text viewports. */
+:root[data-theme="lilac-minimal"] :is(
+  .page-content,
+  .settings-panel,
+  .theme-picker,
+  .theme-card,
+  .album-card,
+  .home-collection,
+  .home-song-copy,
+  .track-title,
+  .collection-heading,
+  .detail-bar-title,
+  .now-playing-open > strong
+) {
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+/* ==========================================================================
+   2. Focus rings: solid 2 px --focus, outward (+2 px) on standalone controls,
+      inward (-2 px) on rows, grid cells, nav items, cards and menu actions
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+:root[data-theme="lilac-minimal"] #main:focus-visible {
+  outline: none;
+}
+
+:root[data-theme="lilac-minimal"] :is(
+  .sidebar nav a,
+  .sidebar footer a,
+  .sidebar .collection-link,
+  .mobile-nav a,
+  .track-row,
+  .track-row :is(.cover-play, .track-title, .track-album, .track-copy a, .icon-button, a),
+  .queue-item,
+  .queue-item :is(.queue-grip, .queue-song, .icon-button),
+  .album-card,
+  .home-collection,
+  .home-song-play,
+  .artist-release-card,
+  .artist-similar-card,
+  .artist-latest-card,
+  .theme-card,
+  .logo-card,
+  .font-option,
+  .lyrics-panel .lyrics-line,
+  .menu-action,
+  .settings-entry,
+  .now-playing-open
+):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+:root[data-theme="lilac-minimal"].page-chrome .app-shell :focus-visible,
+:root[data-theme="lilac-minimal"] .app-shell.artist-chrome :focus-visible,
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) :focus-visible {
+  outline-color: var(--lm-tint-focus);
+  box-shadow: none;
+}
+
+/* The whole tinted shell (frame, columns and docked bars) is dark in both modes: every ring that reads --focus
+   (search wrapper via :has, seek track, switches) must use the dark-family focus there, not the light #5B45A0. */
+:root[data-theme="lilac-minimal"].page-chrome .app-shell,
+:root[data-theme="lilac-minimal"] .app-shell.artist-chrome,
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) {
+  --focus: var(--lm-tint-focus);
+}
+
+:root[data-theme="lilac-minimal"] .skip-link {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--lm-radius-control);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   3. Quiet typography (400 / 600 only), quiet motion & neutral media fallbacks
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] .app-shell :is(h1, h2, h3, h4, strong, b),
+:root[data-theme="lilac-minimal"] .app-dialog :is(h1, h2, h3, h4, strong, b) {
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .page-heading h1,
+:root[data-theme="lilac-minimal"] .home-page h1 {
+  font-size: 32px;
+  line-height: 1.12;
+  letter-spacing: -0.028em;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+:root[data-theme="lilac-minimal"] .home-page h1 {
+  margin-bottom: 28px;
+}
+
+:root[data-theme="lilac-minimal"] .section-heading h2,
+:root[data-theme="lilac-minimal"] .home-shelf h2,
+:root[data-theme="lilac-minimal"] .settings-panel > h2,
+:root[data-theme="lilac-minimal"] .queue-panel h2,
+:root[data-theme="lilac-minimal"] .lyrics-panel h2,
+:root[data-theme="lilac-minimal"] .app-dialog h2,
+:root[data-theme="lilac-minimal"] .empty-state h2 {
+  font-size: 20px;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+:root[data-theme="lilac-minimal"] .collection-heading h1,
+:root[data-theme="lilac-minimal"] .collection-header h1,
+:root[data-theme="lilac-minimal"] .album-page :is(.collection-heading.is-album, .catalog-album-hero) h1 {
+  font-weight: 600;
+  letter-spacing: -0.028em;
+}
+
+:root[data-theme="lilac-minimal"] .artist-page .catalog-artist-copy h1 {
+  font-weight: 600;
+  letter-spacing: -0.028em;
+  text-shadow: none;
+}
+
+:root[data-theme="lilac-minimal"] .artist-page :is(.artist-latest-heading h2, .artist-popular-title, .artist-popular-title-button h2, .artist-shelf-title, .artist-shelf-title-button h2) {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme="lilac-minimal"] .greeting,
+:root[data-theme="lilac-minimal"] .local-label,
+:root[data-theme="lilac-minimal"] .collection-kind {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .section-heading > a,
+:root[data-theme="lilac-minimal"] .home-search-link,
+:root[data-theme="lilac-minimal"] .search-see-all,
+:root[data-theme="lilac-minimal"] .catalog-text-button {
+  color: var(--text-muted);
+  font-weight: 400;
+  border-radius: var(--lm-radius-control);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :is(.section-heading > a, .home-search-link, .search-see-all, .catalog-text-button):hover {
+    color: var(--text);
+    background-color: var(--raised);
+    text-decoration: underline;
+  }
+}
+
+/* Neutralise bounce/scale/glow/floating motion-pills from motion-ui.css & main.css (quiet 140 ms surface/opacity only). */
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] :is(.sidebar nav, .filter-chips, .theme-segmented) > .motion-pill {
+  display: none !important;
+}
+
+:root[data-theme="lilac-minimal"] :is(
+  .button,
+  .icon-button,
+  .play-button,
+  .artist-play,
+  .artist-glass-button,
+  .home-refresh,
+  .theme-card,
+  .album-card,
+  .home-collection,
+  .home-song,
+  .home-song-play,
+  .search-featured-card,
+  .artist-latest-card,
+  .filter-chips button,
+  .mobile-nav a,
+  .track-row,
+  .settings-entry,
+  .menu-action,
+  .topbar .avatar,
+  .topbar .import-top,
+  .topbar-back
+) {
+  transition:
+    background-color var(--lm-dur) var(--lm-ease),
+    border-color var(--lm-dur) var(--lm-ease),
+    color var(--lm-dur) var(--lm-ease),
+    opacity var(--lm-dur) var(--lm-ease);
+}
+
+:root[data-theme="lilac-minimal"] :is(
+  .button,
+  .icon-button,
+  .play-button,
+  .artist-play,
+  .artist-glass-button,
+  .home-refresh,
+  .theme-card,
+  .album-card,
+  .home-collection,
+  .home-song,
+  .home-song-play,
+  .search-featured-card,
+  .artist-latest-card,
+  .filter-chips button,
+  .mobile-nav a,
+  .track-row,
+  .topbar .avatar,
+  .topbar .import-top,
+  .topbar-back,
+  .home-song-play-icon,
+  .search-featured-play
+):is(:hover, :active, .is-pressing) {
+  transform: none;
+}
+
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] :is(
+  .album-card,
+  .home-collection,
+  .home-song,
+  .search-featured-card,
+  .artist-latest-card
+):hover .album-cover img {
+  transform: none;
+}
+
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] :is(.play-button, .artist-play)::after,
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .is-heart-popping::before {
+  content: none;
+  display: none;
+}
+
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .is-heart-popping svg,
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .is-repeat-pulsing svg {
+  animation: none;
+}
+
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .switch:active span::before {
+  scale: none;
+}
+
+:root[data-theme="lilac-minimal"] .side-panel-enter-active,
+:root[data-theme="lilac-minimal"] .side-panel-leave-active {
+  transition: opacity var(--lm-dur) var(--lm-ease);
+}
+
+:root[data-theme="lilac-minimal"] .side-panel-enter-from,
+:root[data-theme="lilac-minimal"] .side-panel-leave-to {
+  opacity: 0;
+  transform: none;
+}
+
+/* Flat artwork fallbacks & neutral icon tiles (zero gradients, zero decorative lilac). */
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel) .album-cover:not(.favorite-cover) {
+  background: var(--artwork-fallback);
+  color: var(--text-muted);
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] .album-cover.favorite-cover {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] .favorite-cover svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+:root[data-theme="lilac-minimal"] .download-cover {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .download-indicator,
+:root[data-theme="lilac-minimal"] .heading-icon {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .brand,
+:root[data-theme="lilac-minimal"] .mobile-brand {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .brand-dot {
+  color: inherit;
+}
+
+/* ==========================================================================
+   4. Desktop docked architecture:
+      Full-height sidebar | pushing content column | optional queue/lyrics column
+      + full-width docked bottom player bar with 2 px progress rail on top edge
+   ========================================================================== */
+
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
+  :root[data-theme="lilac-minimal"] .app-shell {
+    --sidebar-w: 248px;
+    --pill-h: var(--lm-player-h);
+    --pill-gap: 0px;
+    --pill-clearance: var(--lm-player-h);
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+  }
+
+  /* Queue / lyrics column pushes content instead of overlaying it. */
+  :root[data-theme="lilac-minimal"] .app-shell:has(> .queue-panel, > .lyrics-panel) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--lm-panel-w);
+  }
+
+  :root[data-theme="lilac-minimal"] .main-column {
+    grid-column: 2;
+    min-width: 0;
+    min-height: 100dvh;
+    padding-bottom: var(--lm-player-h);
+    border: 0;
+    border-radius: 0;
+  }
+
+  :root[data-theme="lilac-minimal"] main {
+    padding-inline: 0;
+  }
+
+  :root[data-theme="lilac-minimal"] .page-content {
+    padding: 32px 44px 48px;
+  }
+
+  :root[data-theme="lilac-minimal"] .app-shell:has(> .queue-panel, > .lyrics-panel) .page-content {
+    padding: 28px 36px 40px;
+  }
+
+  /* Sidebar: flat opaque full-height column above bottom player bar, 1 px right line. */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .sidebar {
+    position: fixed;
+    z-index: 10;
+    inset: 0 auto var(--lm-player-h) 0;
+    width: var(--sidebar-w);
+    padding: 0;
+    color: var(--text);
+    background-color: var(--sidebar-glass);
+    background-image: none;
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .brand {
+    padding: 20px 20px 20px;
+    gap: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-strong);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .brand img {
+    width: 32px;
+    height: 32px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar nav {
+    padding: 0 16px 16px;
+    gap: 4px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a, footer a) {
+    position: relative;
+    height: 40px;
+    gap: 12px;
+    padding: 0 12px;
+    border-radius: var(--lm-radius-control);
+    border: 1px solid transparent;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--text-muted);
+    background-color: transparent;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a, footer a) svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current) {
+    color: var(--text-strong);
+    background-color: transparent;
+    font-weight: 600;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    background-color: var(--accent);
+    pointer-events: none;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a.current, footer a.current) svg {
+    color: var(--text-strong);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .collection-link.current .track-copy strong {
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a, footer a, .collection-link):hover {
+      color: var(--text);
+      background-color: var(--raised);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar :is(nav a, footer a, .collection-link):active {
+    color: var(--text-strong);
+    background-color: var(--raised);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-library {
+    padding: 16px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-library header {
+    padding: 0 4px 8px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-library header .icon-button {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border-radius: var(--lm-radius-control);
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .collection-link {
+    position: relative;
+    padding: 6px 8px;
+    gap: 10px;
+    border-radius: var(--lm-radius-control);
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .collection-link :is(.album-cover, .download-cover) {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--lm-radius-control);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .collection-link :is(.album-cover, .download-cover) svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .track-copy {
+    gap: 2px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .track-copy strong {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .track-copy > span {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-empty {
+    margin: 16px 8px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-empty p {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-empty span {
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar .sidebar-empty button {
+    min-height: 36px;
+    font-size: 12px;
+    padding: 0 12px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar footer {
+    padding: 12px 16px 16px;
+    gap: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .sidebar footer .connection {
+    padding-left: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Topbar: flat opaque frame bar with 1 px bottom line. */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell .topbar {
+    position: relative;
+    z-index: 15;
+    height: 64px;
+    padding: 0 44px;
+    background-color: var(--frame-background);
+    border-bottom: 1px solid var(--line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:has(> .queue-panel, > .lyrics-panel) .topbar {
+    padding: 0 36px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .search-active > .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar .search-field {
+    height: 40px;
+    min-height: 40px;
+    border-radius: var(--lm-radius-control);
+    background-color: var(--surface);
+    border: 1px solid var(--glass-border);
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar .search-field input {
+    color: var(--text);
+    font-size: 14px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar .search-field input::placeholder,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar .search-field :is(svg, .icon-button) {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar .search-field:hover {
+      background-color: var(--raised);
+      border-color: var(--text);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar :is(.import-top, .avatar, .topbar-back) {
+    height: 40px;
+    min-height: 40px;
+    border-radius: var(--lm-radius-control);
+    background-color: transparent;
+    color: var(--text);
+    border: 1px solid var(--glass-border);
+    font-weight: 400;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar .import-top {
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar :is(.avatar, .topbar-back) {
+    width: 40px;
+    min-width: 40px;
+    flex: 0 0 40px;
+    padding: 0;
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar :is(.import-top, .avatar, .topbar-back):hover:not(:disabled) {
+      background-color: var(--raised);
+      color: var(--text-strong);
+      border-color: var(--glass-border);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell .topbar :is(.import-top, .avatar, .topbar-back):active:not(:disabled) {
+    background-color: var(--raised);
+  }
+
+  /* Docked full-width bottom player bar (both playing & idle — NEVER collapses into a floating pill). */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar.glass,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .player-bar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .player-bar.glass,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.has-mini) > .player-bar,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.has-mini) > .player-bar.glass {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    height: var(--lm-player-h);
+    min-height: var(--lm-player-h);
+    margin: 0;
+    padding: 0 24px;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    grid-template-rows: 1fr;
+    grid-template-areas: "now transport tools";
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 0;
+    overflow: visible;
+    color: var(--text);
+    background-color: var(--surface);
+    background-image: none;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.has-mini) > .player-bar :is(.player-tools > :not(.queue-toggle), .transport .toggle) {
+    display: inline-flex;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.has-mini) > .player-bar .player-tools > .player-volume {
+    display: flex;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .player-center {
+    display: contents;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing {
+    grid-area: now;
+    align-self: center;
+    width: auto;
+    min-width: 0;
+    grid-template-columns: 44px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 2px;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing-open > .album-cover {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--lm-radius-art);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing-open > strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing-artist {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .transport {
+    grid-area: transport;
+    gap: 8px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .play-button {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    border-radius: var(--lm-radius-control);
+    background-color: var(--accent);
+    color: var(--on-accent);
+    border: 1px solid var(--accent);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .play-button svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .play-button:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .play-button:active:not(:disabled) {
+    background-color: var(--accent-pressed);
+    border-color: var(--accent-pressed);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .player-tools {
+    grid-area: tools;
+    justify-content: flex-end;
+    width: auto;
+    gap: 6px;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar :is(.transport, .player-tools) .icon-button {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: var(--lm-radius-control);
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .icon-button.toggle::after {
+    content: none;
+    display: none;
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar :is(.transport, .player-tools) .icon-button:hover:not(:disabled) {
+      background-color: var(--raised);
+      color: var(--text);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar :is(.transport, .player-tools) .icon-button:active:not(:disabled) {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar :is(.transport, .player-tools) .icon-button.active {
+    background-color: transparent;
+    color: var(--text-strong);
+    border-color: var(--chip-selected);
+    font-weight: 600;
+  }
+
+  /* 2 px full-width progress rail on the TOP EDGE of the docked desktop player bar. */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -6px;
+    height: 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    z-index: 4;
+    overflow: visible;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.has-mini) > .player-bar .seek-row {
+    display: none;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-track {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 5px;
+    height: 2px;
+    border-radius: 0;
+    background-color: var(--glass-border);
+    transform: none !important;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-fill {
+    width: 100%;
+    height: 100%;
+    transform-origin: left center;
+    transform: scaleX(var(--progress, 0));
+    background-color: var(--accent) !important;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 12px;
+    min-height: 0;
+    margin: 0;
+    opacity: 0;
+    z-index: 2;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled)) .seek-track {
+    height: 4px;
+    top: 4px;
+    background-color: var(--glass-border);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row:has(input:focus-visible) .seek-track {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row > span {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    padding: 2px 6px;
+    border-radius: var(--lm-radius-control);
+    background-color: var(--surface);
+    border: 1px solid var(--glass-border);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--lm-dur) var(--lm-ease);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row > .seek-elapsed {
+    display: block;
+    left: 16px;
+    text-align: left;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row > .seek-remaining {
+    display: block;
+    right: 16px;
+    text-align: right;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row > .seek-total {
+    display: none;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.has-mini > .player-bar .seek-row:is(:hover, :has(input:focus-visible), :has(input:active)):not(:has(input:disabled)) > span {
+    opacity: 1;
+  }
+
+  :root[data-theme="lilac-minimal"][data-motion-ui="on"] .app-shell > .player-bar .seek-tooltip {
+    bottom: calc(100% + 6px);
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--lm-radius-control);
+    font-weight: 600;
+  }
+
+  /* Docked right-hand column for Queue and Lyrics (full height above player bar, 1 px left line, 0 radius). */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .queue-panel,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .queue-panel.glass,
+  :root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell > .queue-panel.glass,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .queue-panel.glass,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .lyrics-panel,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .lyrics-panel.glass,
+  :root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell > .lyrics-panel.glass,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .lyrics-panel.glass {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: var(--lm-player-h);
+    left: auto;
+    width: var(--lm-panel-w);
+    margin: 0;
+    padding: 20px 20px 16px;
+    z-index: 25;
+    color: var(--text);
+    background-color: var(--surface);
+    background-image: none;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  :root[data-theme="lilac-minimal"] .app-shell {
+    --sidebar-w: 210px;
+    --lm-panel-w: min(300px, 34vw);
+  }
+
+  :root[data-theme="lilac-minimal"] .page-content,
+  :root[data-theme="lilac-minimal"] .app-shell .topbar {
+    padding-inline: 28px;
+  }
+}
+
+/* Connection status dot (quiet square, zero halo). */
+:root[data-theme="lilac-minimal"] .connection {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .connection i {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background-color: var(--status-offline);
+}
+
+:root[data-theme="lilac-minimal"] .connection.connected i {
+  background-color: var(--text-muted);
+}
+
+/* Floating volume popover (<= 960 px desktop, teleported to body). */
+:root[data-theme="lilac-minimal"][data-mode] .volume-popover.volume-popover-floating,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .volume-popover.volume-popover-floating {
+  background-color: var(--surface);
+  background-image: none;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-panel);
+  padding: 10px 14px;
+}
+
+/* ==========================================================================
+   5. Queue & Lyrics panel internals (hairline rows, 2 px active bar)
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] :is(.queue-panel, .lyrics-panel) > header {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+:root[data-theme="lilac-minimal"] :is(.queue-panel, .lyrics-panel) > header .icon-button {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: var(--lm-radius-control);
+  border: 1px solid var(--glass-border);
+  color: var(--text);
+  background-color: transparent;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :is(.queue-panel, .lyrics-panel) > header .icon-button:hover:not(:disabled) {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+}
+
+:root[data-theme="lilac-minimal"] :is(.queue-panel, .queue-sheet) :is(.queue-count, .queue-empty, .queue-duration, .queue-song .track-copy > span),
+:root[data-theme="lilac-minimal"] .lyrics-panel > header p {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .queue-song strong {
+  color: var(--text);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .queue-song .album-cover {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .queue-item {
+  border-radius: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  padding: 8px 4px;
+  transition: background-color var(--lm-dur) var(--lm-ease);
+}
+
+:root[data-theme="lilac-minimal"] .queue-item:last-child {
+  border-bottom-color: transparent;
+}
+
+/* Never put line dividers on raised. */
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .queue-scroll:not(.queue-dragging) .queue-item:hover,
+  :root[data-theme="lilac-minimal"] .queue-panel.glass .queue-scroll:not(.queue-dragging) .queue-item:hover {
+    background-color: var(--raised);
+    border-bottom-color: transparent;
+    border-radius: var(--lm-radius-control);
+  }
+
+  :root[data-theme="lilac-minimal"] .queue-scroll:not(.queue-dragging) .queue-item:has(+ .queue-item:hover) {
+    border-bottom-color: transparent;
+  }
+}
+
+:root[data-theme="lilac-minimal"] .queue-item:has(.queue-song:active),
+:root[data-theme="lilac-minimal"] .queue-panel.glass .queue-scroll .queue-item:has(.queue-song:active) {
+  background-color: var(--raised);
+  border-bottom-color: transparent;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .queue-lifted {
+  background-color: var(--drag-surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  transform: none;
+}
+
+:root[data-theme="lilac-minimal"] .queue-moved {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"] .queue-insertion,
+:root[data-theme="lilac-minimal"] .queue-end-marker {
+  border-top: 2px solid var(--accent);
+}
+
+:root[data-theme="lilac-minimal"] .queue-insertion::before,
+:root[data-theme="lilac-minimal"] .queue-end-marker::before {
+  background-color: var(--accent);
+  border-radius: 1px;
+}
+
+:root[data-theme="lilac-minimal"] .queue-options {
+  background-color: var(--bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .queue-options button {
+  color: var(--text);
+  border-radius: var(--lm-radius-control);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .queue-options button:hover:not(:disabled) {
+    background-color: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .queue-now {
+  position: relative;
+  background-color: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 10px 8px 10px 14px;
+  margin-bottom: 12px;
+}
+
+:root[data-theme="lilac-minimal"] .queue-now::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background-color: var(--accent);
+}
+
+:root[data-theme="lilac-minimal"] .queue-now .album-cover {
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .queue-now strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .queue-now :is(small, .track-copy > span) {
+  color: var(--text-muted);
+}
+
+/* Side-panel lyrics only (never restyle .lyrics-immersive or .lyrics-picture). */
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-view.lyrics-panel {
+  --lyric-on: var(--text-strong);
+  --lyric-off: var(--text-muted);
+  --lyric-glow-soft: transparent;
+  --lyric-glow-word: transparent;
+  --lyric-glow-peak: transparent;
+  --lyric-glow-bloom: transparent;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel :is(.lyrics-mode, .lyrics-attribution, .lyrics-message > span) {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-scroll {
+  padding: 8px 4px 36%;
+  scrollbar-color: var(--glass-border) transparent;
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-line {
+  position: relative;
+  padding: 6px 12px;
+  border-radius: var(--lm-radius-control);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  background-color: transparent;
+  transform: none !important;
+  text-shadow: none !important;
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-line.past {
+  color: var(--text-faint);
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-line.current {
+  padding: 8px 12px 8px 16px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-strong);
+  background-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-line.current::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background-color: var(--accent);
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-line.current .lyrics-word.singing {
+  filter: none;
+  text-shadow: none;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-line:hover {
+    background-color: var(--raised);
+    color: var(--text);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-gap {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel :is(.lyrics-plain, .lyrics-message) {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-message > svg {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .lyrics-panel .lyrics-storage {
+  color: var(--danger);
+}
+
+/* ==========================================================================
+   6. Phone docked shell: full-width mini player directly above full-width tab bar
+      with 2 px progress rail on mini player TOP edge, selected tab 2 px accent bar
+   ========================================================================== */
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-minimal"] .app-shell {
+    --gutter: 20px;
+    --tabbar-h: var(--lm-tabbar-h);
+    --tabbar-bottom: 0px;
+    --mini-h: 0px;
+    --dock-height: calc(var(--lm-tabbar-h) + var(--safe-bottom) + var(--mini-h));
+    padding: 0;
+  }
+
+  :root[data-theme="lilac-minimal"] .app-shell.has-mini {
+    --mini-h: var(--lm-mini-h);
+  }
+
+  :root[data-theme="lilac-minimal"] .main-column {
+    padding-bottom: calc(var(--dock-height) + 18px);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode]:not(.page-chrome) .app-shell:not(.artist-chrome) .status-backdrop {
+    background-color: var(--bg);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.artist-chrome) .topbar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell:not(.artist-chrome) .topbar {
+    background-color: var(--frame-background);
+    border-bottom: 1px solid var(--line);
+    padding: max(8px, var(--safe-top)) calc(var(--gutter) + var(--safe-right)) 10px calc(var(--gutter) + var(--safe-left));
+  }
+
+  :root[data-theme="lilac-minimal"] .topbar .mobile-brand {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--text-strong);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.artist-chrome) .topbar .avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--lm-radius-control);
+    background-color: transparent;
+    background-clip: border-box;
+    border: 1px solid var(--glass-border);
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell:not(.artist-chrome) .topbar .avatar:active {
+    background-color: var(--raised);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode]:not(.page-chrome) .app-shell:not(.artist-chrome) .topbar .search-field {
+    height: 44px;
+    min-height: 44px;
+    border-radius: var(--lm-radius-control);
+    background-color: var(--surface);
+    border: 1px solid var(--glass-border);
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode]:not(.page-chrome) .app-shell:not(.artist-chrome) .topbar .search-field input {
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode]:not(.page-chrome) .app-shell:not(.artist-chrome) .topbar .search-field input::placeholder,
+  :root[data-theme="lilac-minimal"][data-mode]:not(.page-chrome) .app-shell:not(.artist-chrome) .topbar .search-field :is(svg, .icon-button) {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
+  :root[data-theme="lilac-minimal"] .page-heading h1,
+  :root[data-theme="lilac-minimal"] .home-page h1 {
+    font-size: 26px;
+    line-height: 1.16;
+  }
+
+  /* Docked full-width mobile tab bar (never floats, never shrinks into a floating pill). */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav.glass,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .mobile-nav.glass,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.dock-compact > .mobile-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: auto;
+    min-height: calc(var(--lm-tabbar-h) + var(--safe-bottom));
+    padding: 0 calc(8px + var(--safe-right)) var(--safe-bottom) calc(8px + var(--safe-left));
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 4px;
+    overflow: visible;
+    background-color: var(--sidebar-glass);
+    background-image: none;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav a,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.dock-compact > .mobile-nav a:not(.current) {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    min-height: 54px;
+    padding: 6px 4px 4px;
+    gap: 3px;
+    opacity: 1;
+    pointer-events: auto;
+    border-radius: var(--lm-radius-control);
+    background-color: transparent;
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav a span,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.dock-compact > .mobile-nav a span {
+    font-size: 11px;
+    font-weight: 400;
+    opacity: 1;
+    max-height: none;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav a:active {
+    background-color: var(--raised);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav a.current {
+    background-color: transparent;
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav a.current span {
+    font-weight: 600;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav a.current::before {
+    content: "";
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    top: -1px;
+    height: 2px;
+    background-color: var(--accent);
+    pointer-events: none;
+  }
+
+  /* Docked full-width phone mini player directly above the tab bar; 2 px progress rail on its TOP edge. */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar.glass,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .player-bar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell > .player-bar.glass,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.dock-compact.has-mini > .player-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--lm-tabbar-h) + var(--safe-bottom));
+    width: 100%;
+    max-width: none;
+    height: var(--lm-mini-h);
+    min-height: var(--lm-mini-h);
+    margin: 0;
+    padding: 2px calc(12px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+    gap: 8px;
+    z-index: 31;
+    overflow: visible;
+    color: var(--text);
+    background-color: var(--surface);
+    background-image: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  :root[data-theme="lilac-minimal"] .mini-progress {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    height: 2px;
+    border-radius: 0;
+    background-color: var(--glass-border);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  :root[data-theme="lilac-minimal"] .mini-progress::after {
+    background-color: var(--accent);
+    border-radius: 0;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing-open > .album-cover {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--lm-radius-art);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing-open > strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .now-playing-artist {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .transport {
+    gap: 6px;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .play-button {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--lm-radius-control);
+    background-color: transparent;
+    border: 1px solid var(--glass-border);
+    color: var(--text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .play-button:active:not(:disabled) {
+    background-color: var(--raised);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .player-bar .transport .icon-button {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--lm-radius-control);
+    border: 1px solid transparent;
+    color: var(--text);
+    background-color: transparent;
+  }
+
+  /* Phone detail bar (opaque plane, 1 px bottom line). */
+  :root[data-theme="lilac-minimal"][data-mode] .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .page-content:not(.album-page, .artist-page, .library-artist-page) .detail-bar {
+    --detail-bar-bg: var(--frame-background);
+    background-color: var(--frame-background);
+    border-bottom: 1px solid var(--line);
+  }
+
+  :root[data-theme="lilac-minimal"] .detail-back,
+  :root[data-theme="lilac-minimal"] .detail-bar-title {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* Mobile queue panel (if opened directly). */
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .queue-panel,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell > .queue-panel.glass {
+    inset: var(--safe-top) 0 var(--dock-height) 0;
+    width: 100%;
+    max-height: none;
+    border: 0;
+    border-top: 1px solid var(--glass-border);
+    border-radius: 0;
+    background-color: var(--surface);
+  }
+
+  /* Phone collection heading actions: 4 px square controls, never circular pills. */
+  :root[data-theme="lilac-minimal"] .collection-heading-actions .button,
+  :root[data-theme="lilac-minimal"] .collection-heading-actions .button.primary,
+  :root[data-theme="lilac-minimal"] .collection-heading-actions .icon-button,
+  :root[data-theme="lilac-minimal"] .library-create {
+    border-radius: var(--lm-radius-control);
+  }
+
+  :root[data-theme="lilac-minimal"] .collection-heading-actions .button.primary {
+    height: 44px;
+    width: auto;
+    min-width: 44px;
+    flex: 0 0 auto;
+    padding: 0 16px;
+  }
+
+  :root[data-theme="lilac-minimal"] .collection-heading-actions .button.primary .button-label {
+    display: inline;
+  }
+}
+
+/* ==========================================================================
+   7. Dialogs, bottom sheets, notices & MotionToast (glassBorder edge, zero blur)
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"][data-mode] .app-dialog:not(.artist-bio-dialog),
+:root[data-theme="lilac-minimal"][data-mode] .app-dialog.release-notes-dialog,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-dialog:not(.artist-bio-dialog),
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-dialog.release-notes-dialog {
+  color: var(--text);
+  background-color: var(--surface);
+  background-image: none;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-panel);
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog.artist-bio-dialog {
+  border-radius: var(--lm-radius-panel);
+  border: 1px solid var(--lm-tint-outline);
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog::backdrop,
+:root[data-theme="lilac-minimal"].transparency-off .app-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 52%, transparent);
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog > header {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog > header .icon-button {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: var(--lm-radius-control);
+  border: 1px solid var(--glass-border);
+  color: var(--text);
+  background-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog-subtitle {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog input:not([type="checkbox"]) {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .app-dialog input:not([type="checkbox"])::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+:root[data-theme="lilac-minimal"] .song-sheet-cover {
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] .song-sheet-label {
+  color: var(--text-muted);
+  font-weight: 600;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+:root[data-theme="lilac-minimal"] .menu-action {
+  color: var(--text);
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  min-height: 46px;
+}
+
+:root[data-theme="lilac-minimal"] .menu-action:last-child {
+  border-bottom-color: transparent;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .menu-action:hover:not(:disabled) {
+    background-color: var(--raised);
+    border-bottom-color: transparent;
+    border-radius: var(--lm-radius-control);
+    color: var(--text-strong);
+  }
+
+  :root[data-theme="lilac-minimal"] .menu-action:has(+ .menu-action:hover) {
+    border-bottom-color: transparent;
+  }
+}
+
+:root[data-theme="lilac-minimal"] .menu-action:active:not(:disabled) {
+  background-color: var(--raised);
+  border-bottom-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"] .menu-action svg {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .sort-option[aria-pressed="true"],
+:root[data-theme="lilac-minimal"] .sort-option[aria-pressed="true"] svg {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .release-notes-section > p {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .release-notes-section li {
+  color: var(--text-body);
+}
+
+:root[data-theme="lilac-minimal"] .release-tag {
+  border-radius: var(--lm-radius-control);
+  background-color: transparent;
+  border: 1px solid var(--glass-border);
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .release-tag[data-type="new"] {
+  border-color: var(--chip-selected);
+  color: var(--text-strong);
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-minimal"][data-mode] .app-dialog:not(.artist-bio-dialog),
+  :root[data-theme="lilac-minimal"][data-mode] .app-dialog.release-notes-dialog,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-dialog:not(.artist-bio-dialog) {
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--glass-border);
+    background-color: var(--surface);
+    background-image: none;
+  }
+
+  :root[data-theme="lilac-minimal"] .app-dialog.artist-bio-dialog {
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--lm-tint-outline);
+  }
+
+  :root[data-theme="lilac-minimal"] .app-dialog .sheet-handle span {
+    width: 36px;
+    height: 2px;
+    border-radius: 0;
+    background-color: var(--glass-border);
+  }
+
+  :root[data-theme="lilac-minimal"] .app-dialog > header .icon-button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode] .app-shell .notice,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell .notice {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .app-shell .notice > button:not(.icon-button) {
+  color: var(--accent);
+  font-weight: 600;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .app-shell .notice.error {
+  background-color: var(--surface);
+  border-color: var(--danger);
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .app-shell .offline-notice {
+  background-color: var(--surface);
+  border-color: var(--glass-border);
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .motion-toast,
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .motion-toast.glass {
+  color: var(--text);
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   8. Content cards (NO background, NO border), shelves & flat hairline track lists
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-card,
+:root[data-theme="lilac-minimal"] .home-collection,
+:root[data-theme="lilac-minimal"] .home-song .home-song-play {
+  background-color: transparent;
+  background-image: none;
+  border: 0;
+  border-radius: var(--lm-radius-panel);
+  padding: 4px;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-card .album-cover,
+:root[data-theme="lilac-minimal"] .home-collection .album-cover,
+:root[data-theme="lilac-minimal"] .home-song .album-cover {
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .artist-card .album-cover {
+  border-radius: 50%;
+}
+
+/* Home featured suggestions: flat borderless artwork + clean copy (zero gradient fade box). */
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-play {
+  aspect-ratio: auto;
+  overflow: visible;
+  background-color: transparent;
+  border: 0;
+  border-radius: var(--lm-radius-panel);
+  padding: 4px;
+}
+
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-play .album-cover {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-copy {
+  position: static;
+  inset: auto;
+  min-height: 0;
+  padding: 10px 36px 0 0;
+  background: none;
+}
+
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-copy strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding-bottom: 0;
+}
+
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-copy > span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-menu {
+  right: 0;
+  bottom: 10px;
+  color: var(--text-muted);
+  background-color: transparent;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .home-song .home-song-menu {
+  border-radius: var(--lm-radius-control);
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .home-song .home-song-menu:hover {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .home-song .home-song-play-icon {
+  border-radius: var(--lm-radius-control);
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+:root[data-theme="lilac-minimal"] .home-song-featured .home-song-play-icon {
+  top: calc(100cqi - 44px);
+  right: 12px;
+  width: 36px;
+  height: 36px;
+}
+
+:root[data-theme="lilac-minimal"] .home-shelf-featured .home-rail > * {
+  flex-basis: 196px;
+}
+
+:root[data-theme="lilac-minimal"] .home-shelf {
+  margin-bottom: 36px;
+  padding-bottom: 8px;
+}
+
+:root[data-theme="lilac-minimal"] .home-shelf + .home-shelf {
+  border-top: 1px solid var(--line);
+  padding-top: 28px;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-card strong,
+:root[data-theme="lilac-minimal"] .home-collection strong,
+:root[data-theme="lilac-minimal"] .home-song .home-song-copy strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-card span,
+:root[data-theme="lilac-minimal"] .home-collection > span,
+:root[data-theme="lilac-minimal"] .home-song .home-song-copy > span {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-card:hover,
+  :root[data-theme="lilac-minimal"] .home-collection:hover,
+  :root[data-theme="lilac-minimal"] .home-song .home-song-play:hover {
+    background-color: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .album-card:active,
+:root[data-theme="lilac-minimal"] .home-collection:active,
+:root[data-theme="lilac-minimal"] .home-song .home-song-play:active {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"] .home-placeholder {
+  background-color: var(--skeleton);
+  color: var(--text-muted);
+  border: 1px solid var(--line);
+  border-radius: var(--lm-radius-panel);
+  height: 220px;
+}
+
+:root[data-theme="lilac-minimal"] .home-placeholder::after {
+  display: none;
+}
+
+:root[data-theme="lilac-minimal"] .shelf-tools > button,
+:root[data-theme="lilac-minimal"] .home-refresh {
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .home-refresh {
+  border-color: var(--glass-border);
+  color: var(--text);
+  padding: 0 12px;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :is(.shelf-tools > button, .home-refresh):hover:not(:disabled) {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+}
+
+/* Search featured card: flat opaque panel, zero gradient or elevation. */
+:root[data-theme="lilac-minimal"] .search-featured-card {
+  background: var(--surface) !important;
+  border: 1px solid var(--line);
+  border-radius: var(--lm-radius-panel);
+  min-height: 200px;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .search-featured-card:hover {
+    background: var(--raised) !important;
+  }
+}
+
+:root[data-theme="lilac-minimal"] .search-featured-cover {
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] .search-featured-title {
+  color: var(--text-strong);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .search-featured-type {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .search-featured-play {
+  border-radius: var(--lm-radius-control);
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+:root[data-theme="lilac-minimal"] .search-categories,
+:root[data-theme="lilac-minimal"].transparency-off .search-categories {
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Track lists: flat directly on canvas, 1 px line dividers, NEVER line on raised. */
+:root[data-theme="lilac-minimal"] .track-list {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-list-heading {
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin-bottom: 0;
+  padding: 0 12px 10px;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-list-heading > button[aria-pressed="true"] {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row {
+  position: relative;
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row:last-of-type {
+  border-bottom-color: transparent;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row:hover {
+    background-color: var(--raised);
+    border-bottom-color: transparent;
+    border-radius: var(--lm-radius-control);
+  }
+
+  :root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row:has(+ .track-row:hover) {
+    border-bottom-color: transparent;
+  }
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row:active {
+  background-color: var(--raised);
+  border-bottom-color: transparent;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .track-row .cover-play .album-cover {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .track-row .cover-play .cover-play-icon {
+  border-radius: var(--lm-radius-control);
+  color: #ffffff;
+}
+
+/* Hide dark thumbnail overlay equalizer; draw crisp 3-bar accent equalizer in the row itself. */
+:root[data-theme="lilac-minimal"] .track-row .cover-play .now-eq {
+  display: none;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) :is(
+  .track-number,
+  .track-copy a,
+  .track-album,
+  .track-duration,
+  .song-duration-cell,
+  .song-artist-cell,
+  .song-album-cell,
+  .song-genre-cell,
+  .song-plays-cell,
+  .song-minutes-cell
+) {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* Active track row: 2 px accent left bar + accent title + weight 600 + 3-bar accent equalizer icon. */
+:root[data-theme="lilac-minimal"] .track-row.selected {
+  position: relative;
+  background-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"] .track-row.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background-color: var(--accent);
+  pointer-events: none;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .track-row.selected .track-title {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .track-row.selected .track-number {
+  position: relative;
+  font-size: 0;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 14px;
+}
+
+:root[data-theme="lilac-minimal"] .track-row.selected .track-number::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background-color: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='1' y='5' width='2' height='7'/%3E%3Crect x='5' y='1' width='2' height='11'/%3E%3Crect x='9' y='3' width='2' height='9'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='1' y='5' width='2' height='7'/%3E%3Crect x='5' y='1' width='2' height='11'/%3E%3Crect x='9' y='3' width='2' height='9'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-minimal"] .track-row {
+    padding: 9px 0 9px 10px;
+  }
+
+  :root[data-theme="lilac-minimal"] .track-row .cover-play .album-cover {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--lm-radius-art);
+  }
+
+  :root[data-theme="lilac-minimal"] .track-row.selected .track-title-cell::after {
+    content: "";
+    flex: 0 0 12px;
+    width: 12px;
+    height: 12px;
+    margin-left: auto;
+    background-color: var(--accent);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='1' y='5' width='2' height='7'/%3E%3Crect x='5' y='1' width='2' height='11'/%3E%3Crect x='9' y='3' width='2' height='9'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='1' y='5' width='2' height='7'/%3E%3Crect x='5' y='1' width='2' height='11'/%3E%3Crect x='9' y='3' width='2' height='9'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+}
+
+/* Favorite heart in track rows: crisp ink fill when active (never decorative lilac). */
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .favorite-action.active {
+  color: var(--text);
+}
+
+/* ==========================================================================
+   9. Controls: buttons, chips (chipSelected = BORDER never fill), inputs,
+      selects, checkboxes, architectural 4 px switches & 2 px sliders
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel, .lyrics-panel, .startup-screen) .button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: var(--lm-radius-control);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  :root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel, .lyrics-panel, .startup-screen) .button {
+    min-height: 44px;
+  }
+}
+
+/* Primary CTA — one of the 5 allowed accent roles. */
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel, .lyrics-panel, .startup-screen) .button.primary {
+  background-color: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent);
+  font-weight: 600;
+  padding: 0 20px;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel, .lyrics-panel, .startup-screen) .button.primary:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+}
+
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel, .lyrics-panel, .startup-screen) .button.primary:active:not(:disabled) {
+  background-color: var(--accent-pressed);
+  border-color: var(--accent-pressed);
+}
+
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive), .queue-panel, .lyrics-panel, .startup-screen) .button:disabled {
+  opacity: 0.44;
+}
+
+/* Secondary outline buttons: 1 px glassBorder at rest, raised on hover/active, chipSelected border when selected. */
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle,
+:root[data-theme="lilac-minimal"] .app-dialog:not(.artist-bio-dialog) .button.subtle,
+:root[data-theme="lilac-minimal"] .lyrics-panel .button.subtle,
+:root[data-theme="lilac-minimal"] .startup-screen .button.subtle,
+:root[data-theme="lilac-minimal"] .sidebar-empty .button.subtle {
+  background-color: transparent;
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+  font-weight: 400;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:hover:not(:disabled),
+  :root[data-theme="lilac-minimal"] .app-dialog:not(.artist-bio-dialog) .button.subtle:hover:not(:disabled),
+  :root[data-theme="lilac-minimal"] .lyrics-panel .button.subtle:hover:not(:disabled),
+  :root[data-theme="lilac-minimal"] .startup-screen .button.subtle:hover:not(:disabled),
+  :root[data-theme="lilac-minimal"] .sidebar-empty .button.subtle:hover:not(:disabled) {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:active:not(:disabled),
+:root[data-theme="lilac-minimal"] .app-dialog:not(.artist-bio-dialog) .button.subtle:active:not(:disabled),
+:root[data-theme="lilac-minimal"] .lyrics-panel .button.subtle:active:not(:disabled),
+:root[data-theme="lilac-minimal"] .startup-screen .button.subtle:active:not(:disabled) {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .button.subtle:is([aria-pressed="true"], .chosen) {
+  background-color: transparent;
+  border-color: var(--chip-selected);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive)) .button.danger {
+  background-color: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.immersive)) .button.danger:hover:not(:disabled) {
+    background-color: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.artist-bio-dialog):not(.immersive), .queue-panel, .lyrics-panel) .icon-button {
+  border-radius: var(--lm-radius-control);
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.artist-bio-dialog):not(.immersive), .queue-panel, .lyrics-panel) .icon-button:hover:not(:disabled) {
+    color: var(--text-strong);
+    background-color: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-minimal"] :where(.app-shell, .app-dialog:not(.artist-bio-dialog):not(.immersive), .queue-panel, .lyrics-panel) .icon-button:active:not(:disabled) {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) :is(.collection-heading-actions .icon-button, .library-heading-actions .icon-button) {
+  background-color: transparent;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) :is(.collection-heading-actions .icon-button, .library-heading-actions .icon-button):hover:not(:disabled) {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+}
+
+/* Filter chips: 1 px glassBorder outline at rest; selected = chipSelected as BORDER color (NEVER fill) + 600 + square cue. */
+:root[data-theme="lilac-minimal"] .filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:root[data-theme="lilac-minimal"] .filter-chips button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  hyphens: none;
+  -webkit-hyphens: none;
+  border-radius: var(--lm-radius-control);
+  background-color: transparent;
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  :root[data-theme="lilac-minimal"] .filter-chips {
+    gap: 6px;
+  }
+
+  :root[data-theme="lilac-minimal"] .filter-chips button {
+    min-height: 44px;
+    padding: 0 11px;
+    gap: 6px;
+    font-size: 13px;
+  }
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .filter-chips button:hover:not(:disabled) {
+    background-color: var(--raised);
+    color: var(--text-strong);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .filter-chips button:active:not(:disabled) {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"] .filter-chips button:is(.chosen, [aria-selected="true"], [aria-pressed="true"]),
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .filter-chips > button:is(.chosen, [aria-selected="true"], [aria-pressed="true"]) {
+  background-color: transparent;
+  border-color: var(--chip-selected);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .filter-chips button:is(.chosen, [aria-selected="true"], [aria-pressed="true"])::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background-color: var(--chip-selected);
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .filter-chips button:is(.chosen, [aria-selected="true"], [aria-pressed="true"]):hover:not(:disabled) {
+    background-color: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .collection-toolbar .collection-download-filter {
+  border-radius: var(--lm-radius-control);
+  background-color: transparent;
+  border: 1px solid var(--glass-border);
+  color: var(--text);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .collection-toolbar .collection-download-filter.chosen {
+  background-color: transparent;
+  border-color: var(--chip-selected);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+/* Search fields & inputs: 4 px radius, 1 px glassBorder, opaque surface. */
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field input {
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .search-field:hover {
+    background-color: var(--raised);
+    border-color: var(--text);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .search-field:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+:root[data-theme="lilac-minimal"] .search-field input:focus-visible {
+  outline: none;
+}
+
+/* Selects: 4 px radius, 1 px glassBorder, opaque surface. */
+:root[data-theme="lilac-minimal"] :is(.collection-filter-controls select, .ranking-order select, .period-select, .setting-select) {
+  min-height: 40px;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  padding: 0 12px;
+  font-weight: 400;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  :root[data-theme="lilac-minimal"] :is(.collection-filter-controls select, .ranking-order select, .period-select, .setting-select) {
+    min-height: 44px;
+  }
+}
+
+:root[data-theme="lilac-minimal"] :is(.collection-filter-controls select, .ranking-order select, .period-select, .setting-select) option {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :is(.collection-filter-controls select, .ranking-order select, .period-select, .setting-select):hover {
+    background-color: var(--raised);
+    border-color: var(--text);
+  }
+}
+
+/* Checkboxes outside .switch: 4 px outline box, solid ink checked. */
+:root[data-theme="lilac-minimal"] :is(.collection-filter-summary label, .download-filter) {
+  min-height: 44px;
+  gap: 10px;
+  cursor: pointer;
+}
+
+:root[data-theme="lilac-minimal"] :is(.app-shell, .app-dialog:not(.immersive)) input[type="checkbox"]:not([switch]) {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: var(--lm-radius-control);
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  transition: background-color var(--lm-dur) var(--lm-ease), border-color var(--lm-dur) var(--lm-ease);
+}
+
+:root[data-theme="lilac-minimal"] :is(.app-shell, .app-dialog:not(.immersive)) input[type="checkbox"]:not([switch]):checked {
+  background-color: var(--text);
+  border-color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] :is(.app-shell, .app-dialog:not(.immersive)) input[type="checkbox"]:not([switch]):checked::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--on-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+
+/* Switches: 4 px architectural rectangle (NO pill), hollow surface OFF vs solid ink ON. */
+:root[data-theme="lilac-minimal"] .switch {
+  min-width: 48px;
+  min-height: 44px;
+  justify-content: center;
+}
+
+:root[data-theme="lilac-minimal"] .switch span {
+  width: 44px;
+  height: 24px;
+  padding: 3px;
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  transition: background-color var(--lm-dur) var(--lm-ease), border-color var(--lm-dur) var(--lm-ease);
+}
+
+:root[data-theme="lilac-minimal"] .switch span::before {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  background-color: var(--text-muted);
+  transform: translateX(0);
+  transition: transform var(--lm-dur) var(--lm-ease), background-color var(--lm-dur) var(--lm-ease);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .switch:hover span {
+    background-color: var(--raised);
+    border-color: var(--text);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .switch input:checked + span {
+  background-color: var(--text);
+  border-color: var(--text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .switch:hover input:checked + span {
+    background-color: var(--text-strong);
+    border-color: var(--text-strong);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .switch input:checked + span::before {
+  transform: translateX(20px);
+  background-color: var(--on-text);
+}
+
+:root[data-theme="lilac-minimal"] .switch input:disabled + span {
+  opacity: 0.44;
+  cursor: not-allowed;
+}
+
+:root[data-theme="lilac-minimal"] .switch input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Range sliders inside .app-shell & floating volume popover (2 px glassBorder rail, square 2 px-radius accent thumb). */
+:root[data-theme="lilac-minimal"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background-color: var(--glass-border);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border-radius: 2px;
+  background-color: var(--surface);
+  border: 2px solid var(--accent);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background-color: var(--glass-border);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-progress {
+  height: 2px;
+  border-radius: 1px;
+  background-color: var(--accent);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.app-shell, .volume-popover-floating) input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background-color: var(--surface);
+  border: 2px solid var(--accent);
+}
+
+/* Native <progress> elements. */
+:root[data-theme="lilac-minimal"] :is(.storage-panel, .download-copy) progress {
+  height: 2px;
+  border-radius: 1px;
+  background-color: var(--glass-border);
+}
+
+:root[data-theme="lilac-minimal"] :is(.storage-panel, .download-copy) progress::-webkit-progress-bar {
+  background-color: var(--glass-border);
+  border-radius: 1px;
+}
+
+:root[data-theme="lilac-minimal"] :is(.storage-panel, .download-copy) progress::-webkit-progress-value {
+  background-color: var(--accent);
+  border-radius: 1px;
+}
+
+:root[data-theme="lilac-minimal"] :is(.storage-panel, .download-copy) progress::-moz-progress-bar {
+  background-color: var(--accent);
+  border-radius: 1px;
+}
+
+/* ==========================================================================
+   10. Settings sections, Personalizacion (ThemePicker, LogoPicker, FontPicker),
+       storage panel, shortcuts & library shortcuts
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"] .settings-panel {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 28px 0;
+  margin-bottom: 0;
+}
+
+:root[data-theme="lilac-minimal"] .settings-panel:last-of-type {
+  border-bottom: 0;
+}
+
+:root[data-theme="lilac-minimal"] .settings-panel > h2 {
+  margin-bottom: 8px;
+}
+
+:root[data-theme="lilac-minimal"] .settings-panel > p.muted {
+  margin-bottom: 20px;
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .setting-row {
+  padding: 16px 0;
+}
+
+:root[data-theme="lilac-minimal"] .setting-row + .setting-row {
+  border-top: 1px solid var(--line);
+}
+
+:root[data-theme="lilac-minimal"] .setting-row h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] :is(
+  .setting-row p,
+  .validation-panel > p,
+  .conversion-row span,
+  .download-copy span,
+  .download-size,
+  .entry-chevron,
+  .shortcut-guide .shortcut-note,
+  .shortcut-guide dd
+) {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .shortcut-guide kbd {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-bottom-width: 1px;
+  border-radius: var(--lm-radius-control);
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .library-shortcuts {
+  background-color: transparent;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  overflow: visible;
+}
+
+:root[data-theme="lilac-minimal"] .settings-entry {
+  border-radius: 0;
+}
+
+:root[data-theme="lilac-minimal"] .settings-entry:active {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"] .settings-entry > :is(.album-cover, .download-cover) {
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .storage-panel,
+:root[data-theme="lilac-minimal"].transparency-off .storage-panel {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-panel);
+}
+
+:root[data-theme="lilac-minimal"] .storage-panel p {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .storage-panel > svg {
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .empty-state {
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .empty-state > svg {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .empty-state p {
+  color: var(--text-muted);
+}
+
+/* Personalizacion: container-aware 4-col / 2x2 / 1-col grid rule (spec: 2x2 when card >= 160 px & scale <= 1.3). */
+:root[data-theme="lilac-minimal"] .theme-picker,
+:root[data-theme="lilac-minimal"] .branding-block {
+  container-type: inline-size;
+}
+
+:root[data-theme="lilac-minimal"] .theme-grid,
+:root[data-theme="lilac-minimal"] .logo-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@container (max-width: 679px) {
+  :root[data-theme="lilac-minimal"] .theme-grid,
+  :root[data-theme="lilac-minimal"] .logo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@container (max-width: 331px) {
+  :root[data-theme="lilac-minimal"] .theme-grid,
+  :root[data-theme="lilac-minimal"] .logo-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  :root[data-theme="lilac-minimal"] .theme-segmented {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  :root[data-theme="lilac-minimal"] .theme-segmented button {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode] .theme-card,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .theme-card {
+  background-color: var(--surface);
+  background-image: none;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-panel);
+  padding: 12px;
+  gap: 8px;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"][data-mode] .theme-card:not(.is-soon):hover {
+    background-color: var(--raised);
+    border-color: var(--glass-border);
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode] .theme-card:not(.is-soon):active {
+  background-color: var(--raised);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] .theme-card[aria-pressed="true"] {
+  background-color: var(--surface);
+  border: 1px solid var(--chip-selected);
+}
+
+:root[data-theme="lilac-minimal"] .theme-card-name {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .theme-card[aria-pressed="true"] .theme-card-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+:root[data-theme="lilac-minimal"] .theme-card-philosophy {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+:root[data-theme="lilac-minimal"] .theme-preview {
+  border-radius: var(--lm-radius-control);
+  border: 1px solid var(--line);
+}
+
+:root[data-theme="lilac-minimal"] .theme-badge {
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .theme-check,
+:root[data-theme="lilac-minimal"] .font-check {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--lm-radius-control);
+  background-color: var(--text);
+  color: var(--on-text);
+}
+
+:root[data-theme="lilac-minimal"] .theme-mode {
+  border-top-color: var(--line);
+}
+
+:root[data-theme="lilac-minimal"] .theme-mode-copy h3,
+:root[data-theme="lilac-minimal"] .branding-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+:root[data-theme="lilac-minimal"] .theme-segmented {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+  padding: 4px;
+  gap: 4px;
+}
+
+:root[data-theme="lilac-minimal"] .theme-segmented button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--lm-radius-control);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  :root[data-theme="lilac-minimal"] .theme-segmented button {
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .theme-segmented button:not(:disabled):not([aria-checked="true"]):hover {
+    background-color: var(--raised);
+    color: var(--text);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .theme-segmented button[aria-checked="true"],
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .theme-segmented > button[aria-checked="true"] {
+  background-color: var(--raised);
+  border-color: var(--chip-selected);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .logo-card-preview {
+  height: 60px;
+  border-radius: var(--lm-radius-control);
+  background-color: var(--bg);
+  border: 1px solid var(--line);
+}
+
+:root[data-theme="lilac-minimal"] .logo-card-preview img:not(.is-custom) {
+  border-radius: 50%;
+}
+
+:root[data-theme="lilac-minimal"] .font-row {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .font-row:hover {
+    background-color: var(--raised);
+    border-color: var(--glass-border);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .font-row.is-selected {
+  background-color: var(--surface);
+  border-color: var(--chip-selected);
+}
+
+:root[data-theme="lilac-minimal"] .font-option {
+  border-radius: var(--lm-radius-control);
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+:root[data-theme="lilac-minimal"] .font-option-meta {
+  margin-right: auto;
+}
+
+:root[data-theme="lilac-minimal"] .font-option-name {
+  font-weight: 400;
+  color: var(--text);
+}
+
+:root[data-theme="lilac-minimal"] .font-row.is-selected .font-option-name {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+:root[data-theme="lilac-minimal"] .font-option-sample {
+  color: var(--text-muted);
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-minimal"] .font-option {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 12px;
+  }
+
+  :root[data-theme="lilac-minimal"] .font-option-meta {
+    grid-column: 1;
+    grid-row: 1;
+    margin-right: 0;
+  }
+
+  :root[data-theme="lilac-minimal"] .font-option-sample {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 13px;
+  }
+
+  :root[data-theme="lilac-minimal"] .font-check {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* ==========================================================================
+   11. Tinted album & artist pages (Spec Principle 9 — BOTH light and dark modes)
+       Whole frame takes flat opaque page tint:
+       sidebar & topbar = --chrome-background, player/mini/tabbar/panels = --chrome-surface,
+       lines = #FFFFFF1F, outlines = #FFFFFF73 (:active -> #F4F4F5),
+       text = #F4F4F5, secondary = --chrome-muted, state = dark accent family (#C3B2EE / #1B1430).
+   ========================================================================== */
+
+/* Disable artist hero bleed under opaque sidebar and topbar. */
+:root[data-theme="lilac-minimal"] .artist-page {
+  --artist-cover-offset: 0px !important;
+}
+
+:root[data-theme="lilac-minimal"] .artist-page .artist-sidebar-bleed {
+  display: none !important;
+}
+
+:root[data-theme="lilac-minimal"] .artist-page .artist-backdrop {
+  inset-block-start: 0 !important;
+}
+
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
+  :root[data-theme="lilac-minimal"] .artist-page .catalog-artist-hero {
+    --artist-bleed: 44px;
+  }
+
+  :root[data-theme="lilac-minimal"] .app-shell:has(> .queue-panel, > .lyrics-panel) .artist-page .catalog-artist-hero {
+    --artist-bleed: 36px;
+  }
+}
+
+@media (max-width: 1100px) and (min-width: 761px) {
+  :root[data-theme="lilac-minimal"] .artist-page .catalog-artist-hero {
+    --artist-bleed: 28px;
+  }
+}
+
+/* Tinted desktop sidebar (flat chrome-background, #FFFFFF1F right line, 2 px #C3B2EE selected bar). */
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell > .sidebar,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell.artist-chrome > .sidebar,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome > .sidebar,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell.artist-chrome > .sidebar {
+    background-color: var(--chrome-background, var(--artist-base));
+    background-image: none;
+    color: var(--lm-tint-text);
+    border: 0;
+    border-right: 1px solid var(--lm-tint-line);
+    transition: background-color 240ms var(--chrome-ease), border-color 240ms var(--chrome-ease);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar nav,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar nav {
+    border-bottom-color: var(--lm-tint-line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar footer,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar footer {
+    border-top-color: var(--lm-tint-line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .brand,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .brand,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .track-copy strong,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .track-copy strong,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .sidebar-empty p,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .sidebar-empty p {
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a, footer a, .sidebar-library header, .sidebar-empty span, .connection, .track-copy > span) {
+    color: var(--chrome-muted, #d2d0dc);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a svg, footer a svg, .sidebar-library header .icon-button),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a svg, footer a svg, .sidebar-library header .icon-button) {
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(.download-cover, .album-cover.favorite-cover),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(.download-cover, .album-cover.favorite-cover) {
+    background-color: var(--chrome-surface, var(--artist-surface));
+    border-color: var(--lm-tint-outline);
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .sidebar-empty button,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .sidebar-empty button {
+    background-color: transparent;
+    color: var(--lm-tint-text);
+    border: 1px solid var(--lm-tint-outline);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .sidebar-empty button:active:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .sidebar-empty button:active:not(:disabled) {
+    background-color: var(--lm-tint-pressed);
+    border-color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .connection i,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .connection i {
+    background-color: var(--chrome-muted, #d2d0dc);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a.current, footer a.current, .collection-link.current),
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell.artist-chrome > .sidebar :is(nav a.current, footer a.current, .collection-link.current) {
+    background-color: transparent;
+    color: var(--lm-tint-strong);
+    font-weight: 600;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a.current, footer a.current, .collection-link.current)::before,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a.current, footer a.current, .collection-link.current)::before {
+    background-color: var(--lm-tint-accent);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a.current, footer a.current) svg,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a.current, footer a.current) svg,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar .collection-link.current .track-copy strong,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar .collection-link.current .track-copy strong {
+    color: var(--lm-tint-strong);
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a, footer a, .collection-link, .icon-button):hover,
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a, footer a, .collection-link, .icon-button):hover {
+      background-color: var(--lm-tint-hover);
+      color: var(--lm-tint-strong);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .sidebar :is(nav a, footer a, .collection-link):active,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .sidebar :is(nav a, footer a, .collection-link):active {
+    background-color: var(--lm-tint-pressed);
+    color: var(--lm-tint-strong);
+  }
+}
+
+/* Tinted topbar (desktop & phone: flat opaque chrome-background, #FFFFFF1F bottom line, #FFFFFF73 outlines). */
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell .topbar,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar.topbar-scrolled,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome .topbar,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome .topbar.topbar-scrolled {
+  position: relative;
+  z-index: 20;
+  background-color: var(--chrome-background, var(--artist-base));
+  border-bottom: 1px solid var(--lm-tint-line);
+  transition: background-color 240ms var(--chrome-ease), border-color 240ms var(--chrome-ease);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar {
+  position: sticky;
+  top: 0;
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar .mobile-brand,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .mobile-brand,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .topbar-artist-name {
+  color: var(--lm-tint-text);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar .search-field,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .search-field,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome .topbar .search-field {
+  background-color: var(--chrome-surface, var(--artist-surface));
+  border: 1px solid var(--lm-tint-outline);
+  border-radius: var(--lm-radius-control);
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar .search-field input,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .search-field input {
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar .search-field input::placeholder,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .search-field input::placeholder {
+  color: var(--chrome-muted, #d2d0dc);
+  opacity: 1;
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar .search-field :is(svg, .icon-button),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .search-field :is(svg, .icon-button) {
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar :is(.import-top, .avatar, .topbar-back),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar :is(.import-top, .avatar, .topbar-back),
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome .topbar :is(.import-top, .avatar, .topbar-back) {
+  background-color: transparent;
+  border: 1px solid var(--lm-tint-outline);
+  border-radius: var(--lm-radius-control);
+  color: var(--lm-tint-text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar :is(.search-field, .import-top, .avatar, .topbar-back):hover:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar :is(.search-field, .import-top, .avatar, .topbar-back):hover:not(:disabled) {
+    background-color: var(--lm-tint-hover);
+    color: var(--lm-tint-strong);
+    border-color: var(--lm-tint-outline);
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell .topbar :is(.search-field, .import-top, .avatar, .topbar-back):active:not(:disabled),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar :is(.search-field, .import-top, .avatar, .topbar-back):active:not(:disabled) {
+  background-color: var(--lm-tint-pressed);
+  border-color: var(--lm-tint-text);
+  color: var(--lm-tint-strong);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .topbar .topbar-artist-play {
+  border-radius: var(--lm-radius-control);
+  background-color: var(--lm-tint-accent);
+  color: var(--lm-tint-on-accent);
+}
+
+/* Tinted docked player bar (desktop & phone mini player): flat opaque chrome-surface, dark accent family. */
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar.glass,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell > .player-bar,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell > .player-bar.glass,
+:root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell.artist-chrome > .player-bar,
+:root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell.artist-chrome > .player-bar.glass,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome > .player-bar,
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome > .player-bar.glass,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell:not(.has-mini) > .player-bar,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome:not(.has-mini) > .player-bar {
+  background-color: var(--chrome-surface, var(--artist-surface));
+  background-image: none;
+  color: var(--lm-tint-text);
+  border-top: 1px solid var(--lm-tint-line);
+  transition: background-color 240ms var(--chrome-ease), border-color 240ms var(--chrome-ease);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .now-playing-open > strong,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .now-playing-open > strong {
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar :is(.now-playing-artist, .seek-row),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar :is(.now-playing-artist, .seek-row) {
+  color: var(--chrome-muted, #d2d0dc);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar :is(.icon-button, .player-tools),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar :is(.icon-button, .player-tools) {
+  color: var(--lm-tint-text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .icon-button:hover:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .icon-button:hover:not(:disabled) {
+    background-color: var(--lm-tint-surface-hover);
+    color: var(--lm-tint-strong);
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .icon-button:active:not(:disabled),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .icon-button:active:not(:disabled) {
+  background-color: var(--lm-tint-surface-pressed);
+  color: var(--lm-tint-strong);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .icon-button.active,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .icon-button.active {
+  background-color: transparent;
+  color: var(--lm-tint-strong);
+  border-color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar :is(.seek-track, .mini-progress),
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar :is(.seek-track, .mini-progress) {
+  background-color: var(--lm-tint-outline);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .seek-fill,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .seek-fill,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .mini-progress::after,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .mini-progress::after {
+  background-color: var(--lm-tint-accent) !important;
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .seek-row > span,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .seek-row > span,
+:root[data-theme="lilac-minimal"][data-motion-ui="on"].page-chrome .app-shell > .player-bar .seek-tooltip,
+:root[data-theme="lilac-minimal"][data-motion-ui="on"] .app-shell.artist-chrome > .player-bar .seek-tooltip {
+  background-color: var(--chrome-surface, var(--artist-surface));
+  border-color: var(--lm-tint-outline);
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar input[type="range"]::-webkit-slider-runnable-track,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar input[type="range"]::-webkit-slider-runnable-track,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar input[type="range"]::-moz-range-track,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar input[type="range"]::-moz-range-track {
+  background-color: var(--lm-tint-outline);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar input[type="range"]::-moz-range-progress,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar input[type="range"]::-moz-range-progress {
+  background-color: var(--lm-tint-accent);
+}
+
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar input[type="range"]::-webkit-slider-thumb,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar input[type="range"]::-webkit-slider-thumb,
+:root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar input[type="range"]::-moz-range-thumb,
+:root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar input[type="range"]::-moz-range-thumb {
+  background-color: var(--chrome-surface, var(--artist-surface));
+  border-color: var(--lm-tint-accent);
+}
+
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .play-button,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .play-button {
+    background-color: var(--lm-tint-accent);
+    border-color: var(--lm-tint-accent);
+    color: var(--lm-tint-on-accent);
+  }
+
+  @media (hover: hover) {
+    :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .play-button:hover:not(:disabled),
+    :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .play-button:hover:not(:disabled) {
+      background-color: var(--lm-tint-accent-hover);
+      border-color: var(--lm-tint-accent-hover);
+    }
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .play-button:active:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .play-button:active:not(:disabled) {
+    background-color: var(--lm-tint-accent-pressed);
+    border-color: var(--lm-tint-accent-pressed);
+  }
+
+  /* Tinted docked Queue & Lyrics columns when open on an album/artist page. */
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > :is(.queue-panel, .lyrics-panel),
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > :is(.queue-panel, .lyrics-panel).glass,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell > :is(.queue-panel, .lyrics-panel).glass,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > :is(.queue-panel, .lyrics-panel),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > :is(.queue-panel, .lyrics-panel).glass {
+    background-color: var(--chrome-surface, var(--artist-surface));
+    color: var(--lm-tint-text);
+    border-left: 1px solid var(--lm-tint-line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > :is(.queue-panel, .lyrics-panel) > header,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > :is(.queue-panel, .lyrics-panel) > header {
+    border-bottom-color: var(--lm-tint-line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > :is(.queue-panel, .lyrics-panel) :is(h2, .queue-song strong, .lyrics-line.current, .lyrics-plain, .lyrics-message),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > :is(.queue-panel, .lyrics-panel) :is(h2, .queue-song strong, .lyrics-line.current, .lyrics-plain, .lyrics-message) {
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > :is(.queue-panel, .lyrics-panel) :is(header p, .queue-count, .queue-empty, .queue-duration, .queue-song .track-copy > span, .lyrics-mode, .lyrics-attribution, .lyrics-line),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > :is(.queue-panel, .lyrics-panel) :is(header p, .queue-count, .queue-empty, .queue-duration, .queue-song .track-copy > span, .lyrics-mode, .lyrics-attribution, .lyrics-line) {
+    color: var(--chrome-muted, #d2d0dc);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > :is(.queue-panel, .lyrics-panel) > header .icon-button,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > :is(.queue-panel, .lyrics-panel) > header .icon-button {
+    border-color: var(--lm-tint-outline);
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .queue-panel .queue-item,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .queue-panel .queue-item {
+    border-bottom-color: var(--lm-tint-line);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .lyrics-panel .lyrics-line.current::before,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .lyrics-panel .lyrics-line.current::before {
+    background-color: var(--lm-tint-accent);
+  }
+}
+
+/* Tinted phone status-backdrop, mini player buttons, detail bar & docked tab bar (100 % opaque chrome-surface). */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .status-backdrop,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome .status-backdrop,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome:has(.artist-page) .status-backdrop {
+    background-color: var(--chrome-background, var(--artist-base));
+    animation: none;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .play-button,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .play-button {
+    background-color: transparent;
+    border: 1px solid var(--lm-tint-outline);
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .player-bar .play-button:active:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .player-bar .play-button:active:not(:disabled) {
+    background-color: var(--lm-tint-surface-pressed);
+    border-color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav.glass,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome.transparency-off .app-shell > .mobile-nav.glass,
+  :root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell:has(.artist-tinted, .library-artist-page) > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell:has(.artist-tinted, .library-artist-page) > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell.artist-chrome > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode]:not(.transparency-off) .app-shell.artist-chrome > .mobile-nav.glass,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome > .mobile-nav,
+  :root[data-theme="lilac-minimal"][data-mode].transparency-off .app-shell.artist-chrome > .mobile-nav.glass {
+    background-color: var(--chrome-surface, var(--artist-surface));
+    background-image: none;
+    border-top: 1px solid var(--lm-tint-line);
+    transition: background-color 240ms var(--chrome-ease), border-color 240ms var(--chrome-ease);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav a,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav a {
+    color: var(--chrome-muted, #d2d0dc);
+    background-color: transparent;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav a svg,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav a svg {
+    color: var(--lm-tint-text);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav a:active,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav a:active {
+    background-color: var(--lm-tint-surface-pressed);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav a.current,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav a.current {
+    background-color: transparent;
+    color: var(--lm-tint-strong);
+    font-weight: 600;
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav a.current svg,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav a.current svg {
+    color: var(--lm-tint-strong);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav a.current::before,
+  :root[data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav a.current::before {
+    background-color: var(--lm-tint-accent);
+  }
+
+  :root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .detail-bar {
+    --detail-bar-bg: var(--album-bg, var(--artist-base));
+    background-color: var(--album-bg, var(--artist-base));
+    border-bottom: 1px solid var(--lm-tint-line);
+  }
+
+  :root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) :is(.detail-back, .detail-bar-title) {
+    color: var(--lm-tint-text);
+  }
+}
+
+/* Tinted page interiors (.album-page, .artist-page, .library-artist-page):
+   dark accent family (#C3B2EE / #1B1430), #F4F4F5 text, #FFFFFF1F hairlines, #FFFFFF73 outlines (:active -> #F4F4F5). */
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) {
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) :is(.collection-header, .collection-heading, .catalog-album-hero) > .album-cover {
+  border-radius: var(--lm-radius-art);
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .collection-heading.is-artist > .album-cover {
+  border-radius: 50%;
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) :is(.detail-back, .catalog-back, .album-description-more) {
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .button.primary,
+:root[data-theme="lilac-minimal"][data-mode] .library-artist-page .collection-playback-actions .button.primary,
+:root[data-theme="lilac-minimal"][data-mode] .artist-page .artist-play {
+  background-color: var(--lm-tint-accent);
+  border: 1px solid var(--lm-tint-accent);
+  border-radius: var(--lm-radius-control);
+  color: var(--lm-tint-on-accent);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .button.primary:hover:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .artist-page .artist-play:hover:not(:disabled) {
+    background-color: var(--lm-tint-accent-hover);
+    border-color: var(--lm-tint-accent-hover);
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .button.primary:active:not(:disabled),
+:root[data-theme="lilac-minimal"][data-mode] .artist-page .artist-play:active:not(:disabled) {
+  background-color: var(--lm-tint-accent-pressed);
+  border-color: var(--lm-tint-accent-pressed);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.button.subtle, .collection-heading-actions .icon-button),
+:root[data-theme="lilac-minimal"][data-mode] .artist-page :is(.artist-glass-button, .artist-shelf-arrow),
+:root[data-theme="lilac-minimal"][data-mode].transparency-off .artist-page .artist-glass-button {
+  background-color: transparent;
+  background-image: none;
+  border: 1px solid var(--lm-tint-outline);
+  border-radius: var(--lm-radius-control);
+  color: var(--lm-tint-text);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"] .artist-page .artist-glass-button::before {
+  content: none;
+}
+
+:root[data-theme="lilac-minimal"] .artist-page .artist-glass-button > svg {
+  filter: none;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.button.subtle, .collection-heading-actions .icon-button):hover:not(:disabled),
+  :root[data-theme="lilac-minimal"][data-mode] .artist-page :is(.artist-glass-button, .artist-shelf-arrow):hover:not(:disabled) {
+    background-color: var(--lm-tint-hover);
+    border-color: var(--lm-tint-outline);
+    color: var(--lm-tint-strong);
+  }
+}
+
+/* Spec Principle 9: pressed outline on tinted surfaces steps to #F4F4F5 to stay >= 3:1 over +14% white press fill. */
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.button.subtle, .collection-heading-actions .icon-button):active:not(:disabled),
+:root[data-theme="lilac-minimal"][data-mode] .artist-page :is(.artist-glass-button, .artist-shelf-arrow):active:not(:disabled) {
+  background-color: var(--lm-tint-pressed);
+  border-color: var(--lm-tint-text);
+  color: var(--lm-tint-strong);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) :is(.collection-download[aria-pressed="true"], .collection-download-filter.chosen) {
+  background-color: transparent;
+  border-color: var(--lm-tint-text);
+  color: var(--lm-tint-strong);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .search-field {
+  background-color: var(--chrome-surface, var(--album-surface, var(--artist-surface)));
+  border: 1px solid var(--lm-tint-outline);
+  border-radius: var(--lm-radius-control);
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .search-field input {
+  color: var(--lm-tint-text);
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .search-field input::placeholder,
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .search-field :is(svg, .icon-button) {
+  color: var(--chrome-muted, var(--album-muted, #d2d0dc));
+  opacity: 1;
+}
+
+/* Tinted cards (no background, no border, 8 px artwork). */
+:root[data-theme="lilac-minimal"] .artist-page :is(.artist-latest-card, .artist-release-card, .artist-similar-card) {
+  background-color: transparent;
+  border: 0;
+  border-radius: var(--lm-radius-panel);
+}
+
+:root[data-theme="lilac-minimal"] .artist-page :is(.artist-latest-card, .artist-release-card) .album-cover {
+  border-radius: var(--lm-radius-art);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .artist-page :is(.artist-latest-card, .artist-release-card, .artist-similar-card):hover {
+    background-color: var(--lm-tint-hover);
+  }
+}
+
+/* Tinted track lists: flat on page tint, #FFFFFF1F dividers, dark accent active row. */
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .track-list-heading {
+  border-bottom: 1px solid var(--lm-tint-line);
+  color: var(--chrome-muted, var(--album-muted, #d2d0dc));
+  margin-bottom: 0;
+  padding: 0 12px 10px;
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row {
+  position: relative;
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--lm-tint-line);
+  border-radius: 0;
+  background-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row:last-of-type {
+  border-bottom-color: transparent;
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row:hover {
+    background-color: var(--lm-tint-hover);
+    border-bottom-color: transparent;
+    border-radius: var(--lm-radius-control);
+  }
+
+  :root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row:has(+ .track-row:hover) {
+    border-bottom-color: transparent;
+  }
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row:active {
+  background-color: var(--lm-tint-pressed);
+  border-bottom-color: transparent;
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row.selected {
+  background-color: transparent;
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row.selected::before {
+  background-color: var(--lm-tint-accent);
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row .track-title {
+  color: var(--lm-tint-text);
+  font-weight: 400;
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row.selected .track-title {
+  color: var(--lm-tint-accent);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row.selected .track-number::after,
+:root[data-theme="lilac-minimal"][data-mode] :is(.album-page, .artist-page, .library-artist-page) .track-row.selected .track-title-cell::after {
+  background-color: var(--lm-tint-accent);
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .track-row :is(
+  .track-copy a,
+  .music-artist-names,
+  .music-artist-names a,
+  .artist-link,
+  .artist-link a,
+  .track-number,
+  .track-album,
+  .track-duration,
+  .song-duration-cell,
+  .song-artist-cell,
+  .song-album-cell,
+  .song-genre-cell,
+  .song-plays-cell,
+  .song-minutes-cell
+) {
+  color: var(--chrome-muted, var(--album-muted, #d2d0dc));
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .track-row .icon-button {
+  color: var(--chrome-muted, var(--album-muted, #d2d0dc));
+}
+
+:root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .track-row .favorite-action.active {
+  color: var(--lm-tint-text);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] :is(.album-page, .artist-page, .library-artist-page) .track-row .icon-button:hover:not(:disabled) {
+    background-color: var(--lm-tint-hover);
+    color: var(--lm-tint-strong);
+  }
+}
+
+/* ==========================================================================
+   12. 360 px & 1.5x large-font mobile accessibility adaptations
+   ========================================================================== */
+
+@media (max-width: 23rem) {
+  :root[data-theme="lilac-minimal"] .theme-grid,
+  :root[data-theme="lilac-minimal"] .logo-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  :root[data-theme="lilac-minimal"] .theme-card-head {
+    flex-wrap: wrap;
+  }
+
+  :root[data-theme="lilac-minimal"] .theme-mode {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  :root[data-theme="lilac-minimal"] .theme-segmented {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  :root[data-theme="lilac-minimal"] .theme-segmented button {
+    flex: none;
+    width: 100%;
+    min-height: 48px;
+    justify-content: flex-start;
+    padding: 10px 14px;
+  }
+
+  :root[data-theme="lilac-minimal"] .setting-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  :root[data-theme="lilac-minimal"] .setting-row > div:first-child {
+    flex: none;
+    width: 100%;
+  }
+
+  :root[data-theme="lilac-minimal"] :is(.setting-select, .period-select) {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  :root[data-theme="lilac-minimal"] .filter-chips {
+    flex-wrap: wrap;
+  }
+
+  :root[data-theme="lilac-minimal"] :is(
+    .album-card strong,
+    .album-card span,
+    .home-collection strong,
+    .home-collection > span,
+    .home-song-copy strong,
+    .home-song-copy > span,
+    .track-title,
+    .track-copy a,
+    .now-playing-open > strong,
+    .now-playing-artist
+  ) {
+    white-space: normal;
+  }
+}
+
+/* ==========================================================================
+   13. Reduced motion (disable transitions, preserve checked switch translateX)
+   ========================================================================== */
+
+:root[data-theme="lilac-minimal"].reduce-motion :is(
+  .app-shell,
+  .main-column,
+  .sidebar,
+  .topbar,
+  .player-bar,
+  .mobile-nav,
+  .mobile-nav a,
+  .album-card,
+  .home-collection,
+  .home-song-play,
+  .track-row,
+  .queue-item,
+  .switch span,
+  .switch span::before,
+  input[type="checkbox"]:not([switch]),
+  .button,
+  .icon-button,
+  .play-button,
+  .theme-card,
+  .theme-segmented button,
+  .filter-chips button,
+  .artist-play,
+  .artist-glass-button,
+  .settings-entry,
+  .menu-action
+) {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="lilac-minimal"] :is(
+    .app-shell,
+    .main-column,
+    .sidebar,
+    .topbar,
+    .player-bar,
+    .mobile-nav,
+    .mobile-nav a,
+    .album-card,
+    .home-collection,
+    .home-song-play,
+    .track-row,
+    .queue-item,
+    .switch span,
+    .switch span::before,
+    input[type="checkbox"]:not([switch]),
+    .button,
+    .icon-button,
+    .play-button,
+    .theme-card,
+    .theme-segmented button,
+    .filter-chips button,
+    .artist-play,
+    .artist-glass-button,
+    .settings-entry,
+    .menu-action
+  ) {
+    transition: none !important;
+  }
+}

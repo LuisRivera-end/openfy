@@ -37,7 +37,11 @@ internal class LightTexture(val first: Bitmap, val second: Bitmap, val meanLuma:
 
 internal val NeutralAmbientPalette = listOf("#18181b", "#141416", "#18181b")
 
-internal fun neutralLightTexture(): LightTexture = lightTexture(ambientPaletteTexture(NeutralAmbientPalette))
+// Grading the neutral texture costs tens of milliseconds; computing it once per process (and warming it off
+// the main thread at startup) keeps it out of the first composition of every ambient surface.
+private val neutralTexture by lazy { lightTexture(ambientPaletteTexture(NeutralAmbientPalette)) }
+
+internal fun neutralLightTexture(): LightTexture = neutralTexture
 
 /**
  * Loads [source] through the shared image loader and grades it. With [offline], only local files and
@@ -122,7 +126,7 @@ internal fun ambientVeil(previous: LightTexture, current: LightTexture, mix: Flo
 private val PlayerSurfaceLumaLimit = minOf(
     (PlayerSecondaryText.luminance() + 0.05f) / 4.5f,
     (PlayerProgressTrack.luminance() + 0.05f) / 3f,
-    (Green.luminance() + 0.05f) / 3f
+    (PlayerAccent.luminance() + 0.05f) / 3f
 ) - 0.052f
 
 private fun supportsPlayerContrast(sample: Color, veil: Color): Boolean {
@@ -134,21 +138,21 @@ private fun supportsPlayerContrast(sample: Color, veil: Color): Boolean {
 
 // Compress only ambient highlights that would exceed the veil's opacity budget.
 private fun limitAmbientHighlight(sample: Color): Int {
-    val maxVeil = Ink.copy(alpha = MaxPlayerScrim)
+    val maxVeil = AmbientVeil.copy(alpha = MaxPlayerScrim)
     if (supportsPlayerContrast(sample, maxVeil)) return sample.toArgb()
     var low = 0f
     var high = 1f
     repeat(9) {
         val middle = (low + high) / 2f
-        val dimmed = Ink.copy(alpha = 1f - middle).compositeOver(sample)
+        val dimmed = AmbientVeil.copy(alpha = 1f - middle).compositeOver(sample)
         if (supportsPlayerContrast(dimmed, maxVeil)) low = middle else high = middle
     }
-    return Ink.copy(alpha = 1f - low).compositeOver(sample).toArgb()
+    return AmbientVeil.copy(alpha = 1f - low).compositeOver(sample).toArgb()
 }
 
 private fun contrastScrim(vararg mipLevels: IntArray): Float {
     fun meetsContrast(alpha: Float): Boolean {
-        val veil = Ink.copy(alpha = alpha)
+        val veil = AmbientVeil.copy(alpha = alpha)
         return mipLevels.all { level -> level.all { supportsPlayerContrast(Color(it), veil) } }
     }
     if (meetsContrast(0f)) return 0f

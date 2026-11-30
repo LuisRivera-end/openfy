@@ -31,4 +31,4 @@ Solo puede haber un servidor de Openfy por carpeta de biblioteca.
 Para actualizar, detén el servicio, extrae la versión nueva y vuelve a ejecutar
 "openfy install-service" desde la carpeta nueva. La biblioteca no se mueve.
 
-Guía completa: https://github.com/LuisRivera-end/openfy/blob/main/docs/linux.md
+Guía completa: https://github.com/LuisRivera-end/openfy/blob/main/docs/platforms/linux/linux.md

@@ -1,5 +1,7 @@
 # "Escuchado recientemente" por contexto — diseño
 
+> **Categoría:** Spec de diseño · Sistema general (Telemetría) | **Plataformas:** Backend, Windows, Web/PWA | **Estado:** Implementado
+
 Fecha: 2026-11-15 · Tamaño: cambio pequeño-mediano (servidor, PWA, app de Windows y contrato compartido)
 
 ## Intención

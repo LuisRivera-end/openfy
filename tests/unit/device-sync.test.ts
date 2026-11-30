@@ -22,7 +22,7 @@ afterAll(async()=>{ closeDatabase(); if(originalData===undefined) delete process
 
 describe('Android private synchronization',()=>{
   it('migrates additively and pairs with an expiring single-use code',()=>{
-    expect(librarySchema()).toBe(6)
+    expect(librarySchema()).toBe(7)
     const pairing=createPairing(1000)
     expect(()=>pairDevice(pairing.code,randomUUID(),'Caducado',pairing.expiresAt)).toThrow(/caducado/)
     const fresh=createPairing()

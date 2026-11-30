@@ -123,7 +123,10 @@ private fun HomeShelf(title: String, content: LazyListScope.() -> Unit) {
 
 @Composable
 private fun HomeHeading(title: String, modifier: Modifier = Modifier) {
-    Text(title, modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+    val style = if (OpenfyTheme.isMinimal) {
+        MaterialTheme.typography.titleLarge.minimalWrapping(LocalStrings.current.locale)
+    } else MaterialTheme.typography.titleLarge
+    Text(title, modifier.semantics { heading() }, style = style,
         maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
@@ -153,7 +156,13 @@ private fun HomeSuggestions(
                         strokeWidth = 2.dp,
                     )
                 }
-                failed -> TextButton(onClick = refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reintentar") }
+                failed -> if (OpenfyTheme.isMinimal) {
+                    MinimalSecondaryButton(onClick = refresh) { Text("Reintentar") }
+                } else {
+                    TextButton(onClick = refresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reintentar") }
+                }
+                OpenfyTheme.style == OpenfyThemeStyle.Clay -> ClayIconPillButton(Icons.Default.Refresh, "Actualizar sugerencias", onClick = refresh)
+                OpenfyTheme.isMinimal -> MinimalIconButton(Icons.Default.Refresh, "Actualizar sugerencias", onClick = refresh, outlined = true)
                 else -> ActionIcon(Icons.Default.Refresh, "Actualizar sugerencias", action = refresh)
             }
         }
@@ -173,13 +182,31 @@ private fun HomeSuggestions(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeEmpty(search: () -> Unit, importFiles: () -> Unit) {
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     Column(Modifier.padding(horizontal = Gutter).padding(top = SectionGap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HomeHeading("Empieza con tu música")
-        Text("Busca canciones o importa tus archivos.", color = Muted, style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = search, modifier = Modifier.heightIn(min = 48.dp)) { Text("Buscar música") }
-            OutlinedButton(onClick = importFiles, modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, Muted)) {
-                Text("Importar archivos")
+        Text("Busca canciones o importa tus archivos.", color = colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+        if (isClay) {
+            FlowRow(
+                Modifier.padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ClayPrimaryButton(onClick = search) { Text("Buscar música") }
+                ClaySecondaryButton(onClick = importFiles) { Text("Importar archivos") }
+            }
+        } else if (OpenfyTheme.isMinimal) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MinimalPrimaryButton(onClick = search) { Text("Buscar música") }
+                MinimalSecondaryButton(onClick = importFiles) { Text("Importar archivos") }
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = search, modifier = Modifier.heightIn(min = 48.dp)) { Text("Buscar música") }
+                OutlinedButton(onClick = importFiles, modifier = Modifier.heightIn(min = 48.dp), border = BorderStroke(1.dp, colors.textMuted)) {
+                    Text("Importar archivos")
+                }
             }
         }
     }

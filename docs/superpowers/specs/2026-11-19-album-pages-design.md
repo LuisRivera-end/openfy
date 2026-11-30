@@ -1,5 +1,7 @@
 # Openfy · Detalle de álbum
 
+> **Categoría:** Spec de diseño · General (Diseño UI) | **Plataformas:** Windows, Web/PWA, Android | **Estado:** Implementado
+
 Esta especificación cubre álbumes locales y de YouTube Music en Windows nativo, web, PWA instalada en iPhone y Android nativo. La referencia visual para las implementaciones nativas es el detalle web de Openfy.
 
 ## Principios
@@ -225,7 +227,7 @@ type AlbumPresentation = {
 - En `DetailScreen.kt`, aplicar la composición a `album` y `localalbum`. Usar `ExpandableBiography` para medir el desbordamiento. Para álbumes locales, identificar presentación por artista de álbum y título. Si la agrupación por título de una vista local antigua reúne artistas incompatibles, usar el dominante y omitir el enriquecimiento ambiguo.
 - Cambiar `artworkTint` y `collectionBackdrop` en la rama de álbum para que el fondo plano viva en el contenedor del `LazyColumn` de `OpenfyApp.kt`. `CoverPalette.kt` reutiliza la carga de portada e incorpora el muestreo de álbum. `Theme.kt` expone los cuatro tokens a cabecera, controles y filas.
 - `MotionArtwork.kt` conserva el arrendamiento de un solo decodificador y el primer fotograma de Media3. Para la cabecera, intersectar con el viewport y reevaluar al cambiar el ciclo de vida. Bloquear vídeo al detectar medición, transporte celular o ahorro de datos activo, incluida la reproducción desde caché. Usar `ConnectivityManager` y observar tanto capacidades como cambios de ahorro. [Android Developers · Data Saver](https://developer.android.com/develop/connectivity/network-ops/data-saver)
-- Registrar la paridad en `docs/native-design-parity.md` y la integración sin servidor en `docs/android-native.md`. Documentar en `docs/motion-art.md` la elegibilidad de cabecera y en `docs/design.md` la composición y el contrato de color.
+- Registrar la paridad en `docs/platforms/windows/native-design-parity.md` y la integración sin servidor en `docs/platforms/android/android-native.md`. Documentar en `docs/system/motion-art.md` la elegibilidad de cabecera y en `docs/general/design.md` la composición y el contrato de color.
 
 ## Criterios de aceptación
 

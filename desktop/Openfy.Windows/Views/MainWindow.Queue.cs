@@ -1,10 +1,11 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Openfy.Windows.ViewModels;
+using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
@@ -30,12 +31,13 @@ public sealed partial class MainWindow
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem"><Setter Property="Padding" Value="8,0,4,0"/><Setter Property="Margin" Value="0,1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="MinHeight" Value="64"/></Style>
         """);
         rows.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
-        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><Grid Padding="0,8" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
-        <TextBlock Text="⠿" Foreground="{{PanelMutedColor}}" Opacity="0.45" VerticalAlignment="Center" FontSize="20"/>
+        <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Grid Padding="0,8" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="30"/><ColumnDefinition Width="30"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="QueueGrip" Text="⠿" Foreground="{{Ui.Xaml(PanelMutedColor)}}" Opacity="0.45" VerticalAlignment="Center" FontSize="20"/>
+        {{(Ui.IsClay ? """<Border x:Name="QueueSelectionBar" Width="3" Height="32" CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-4,0,0,0" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>""" : "")}}
         <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource TrackCoverTemplate}" IsTabStop="False"/>
-        <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Artist}" FontSize="11" Foreground="{{PanelMutedColor}}" TextTrimming="CharacterEllipsis"/></StackPanel>
-        <TextBlock Grid.Column="3" Text="{Binding Length}" FontSize="10" Foreground="{{PanelMutedColor}}" VerticalAlignment="Center"/>
-        <Button Grid.Column="4" Content="⋯" Width="30" Height="44" MinWidth="0" Padding="0" Background="Transparent" BorderThickness="0"/>
+        <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center"><TextBlock x:Name="QueueTitle" Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="QueueArtist" Text="{Binding Artist}" FontSize="11" Foreground="{{Ui.Xaml(PanelMutedColor)}}" TextTrimming="CharacterEllipsis"/></StackPanel>
+        <TextBlock x:Name="QueueLength" Grid.Column="3" Text="{Binding Length}" FontSize="10" Foreground="{{Ui.Xaml(PanelMutedColor)}}" VerticalAlignment="Center"/>
+        <Button x:Name="QueueOptions" Grid.Column="4" Content="⋯" Width="30" Height="44" MinWidth="0" Padding="0" Background="Transparent" BorderThickness="0"><Button.Resources><SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent"/><SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent"/><SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFF"/><SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFFFFF"/></Button.Resources></Button>
         </Grid></DataTemplate>
         """);
         void Menu(SongRow row, FrameworkElement anchor) {
@@ -51,10 +53,32 @@ public sealed partial class MainWindow
             if (args.ItemContainer.ContentTemplateRoot is not Grid template) return;
             if (args.InRecycleQueue) { Ui.ReleaseTree(template); return; }
             if (args.Item is not SongRow song) return;
-            if (Ui.Find<ListViewItemPresenter>(args.ItemContainer) is { } presenter) presenter.CornerRadius = new(8);
-            if (template.Children[0] is TextBlock grip) StyleQueueGrip(args.ItemContainer, grip);
-            if (template.Children.OfType<Button>().FirstOrDefault() is { } options) {
+            if (Ui.Find<ListViewItemPresenter>(args.ItemContainer) is { } presenter)
+            {
+                presenter.CornerRadius = new(8);
+                if (Ui.IsClay) presenter.SelectionIndicatorVisualEnabled = false;
+            }
+            if (template.FindName("QueueGrip") is TextBlock grip) { grip.Foreground = panelMuted; StyleQueueGrip(args.ItemContainer, grip); }
+            if (Ui.IsClay && template.FindName("QueueSelectionBar") is Border bar)
+            {
+                Ui.ReleaseTree(bar);
+                var container = args.ItemContainer;
+                void UpdateBar() => bar.Visibility = container.IsSelected ? Visibility.Visible : Visibility.Collapsed;
+                bar.Background = queueAccent;
+                long token = container.RegisterPropertyChangedCallback(SelectorItem.IsSelectedProperty, (_, _) => UpdateBar());
+                Ui.OnRelease(bar, () => container.UnregisterPropertyChangedCallback(SelectorItem.IsSelectedProperty, token));
+                UpdateBar();
+            }
+            if (template.FindName("QueueTitle") is TextBlock title) title.Foreground = frameText;
+            if (template.FindName("QueueArtist") is TextBlock artist) artist.Foreground = panelMuted;
+            if (template.FindName("QueueLength") is TextBlock length) length.Foreground = panelMuted;
+            if (template.FindName("QueueOptions") is Button options) {
                 Ui.ReleaseTree(options); AutomationProperties.SetName(options, "Opciones de " + song.Title);
+                options.Foreground = panelMuted;
+                StateBrushes.Adopt(options, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonForegroundPointerOver", "ButtonForegroundPressed")
+                    .Follow(queueHover, "ButtonBackgroundPointerOver")
+                    .Follow(queuePressed, "ButtonBackgroundPressed")
+                    .Follow(frameWhite, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
                 RoutedEventHandler click = (_, _) => Menu(song, options); options.Click += click; Ui.OnRelease(options, () => options.Click -= click);
             }
 
@@ -75,7 +99,8 @@ public sealed partial class MainWindow
             if (alt && rows.SelectedItem is SongRow row && args.Key is global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down) { model.MoveUpcoming(row.Entry.QueueId!, args.Key == global::Windows.System.VirtualKey.Up ? -1 : 1); args.Handled = true; }
         };
         void Refresh() { if (draggedId != null) return; count.Text = model.Upcoming.Count == 0 ? "No hay más canciones en la cola." : model.Upcoming.Count + " canciones pendientes"; }
-        model.QueueChanged += Refresh; Refresh();
+        Subscribe(() => model.QueueChanged += Refresh, () => model.QueueChanged -= Refresh);
+        Refresh();
         Grid.SetRow(rows, 1); panel.Children.Add(rows);
         queuePanel = panel; queueRefresh = Refresh;
         return panel;
@@ -109,16 +134,21 @@ public sealed partial class MainWindow
     /// Queue row states: a quiet box on hover, a firmer one while pressed, the brand tint for the selected or
     /// just-moved row, an elevated card while dragging and a green gap where it will land.
     /// </summary>
-    private static void QueueStates(ListView rows)
+    private void QueueStates(ListView rows)
     {
-        var states = new Dictionary<string, string> {
-            ["ListViewItemBackgroundPointerOver"] = "#FFFFFF0F", ["ListViewItemBackgroundPressed"] = "#FFFFFF17",
-            ["ListViewItemBackgroundSelected"] = "#1ED7601C", ["ListViewItemBackgroundSelectedPointerOver"] = "#1ED76026", ["ListViewItemBackgroundSelectedPressed"] = "#1ED76033",
-            ["ListViewItemSelectionIndicatorBrush"] = "#1ED760", ["ListViewItemSelectionIndicatorPointerOverBrush"] = "#1ED760", ["ListViewItemSelectionIndicatorPressedBrush"] = "#1ED760",
-            ["ListViewItemForegroundSelected"] = "#F4F4F5", ["ListViewItemDragBackground"] = "#2C2C33", ["ListViewItemDragForeground"] = "#F4F4F5",
-            ["ListViewItemPlaceholderBackground"] = "#1ED7601A", ["ListViewItemFocusBorderBrush"] = "#8AE9AA",
-        };
-        foreach (var (key, color) in states) rows.Resources[key] = Ui.Brush(color);
+        rows.Resources["ListViewItemBackgroundPointerOver"] = queueHover;
+        rows.Resources["ListViewItemBackgroundPressed"] = queuePressed;
+        rows.Resources["ListViewItemBackgroundSelected"] = queueSelected;
+        rows.Resources["ListViewItemBackgroundSelectedPointerOver"] = queueSelectedHover;
+        rows.Resources["ListViewItemBackgroundSelectedPressed"] = queueSelectedPressed;
+        rows.Resources["ListViewItemSelectionIndicatorBrush"] = queueAccent;
+        rows.Resources["ListViewItemSelectionIndicatorPointerOverBrush"] = queueAccent;
+        rows.Resources["ListViewItemSelectionIndicatorPressedBrush"] = queueAccent;
+        rows.Resources["ListViewItemForegroundSelected"] = frameText;
+        rows.Resources["ListViewItemDragBackground"] = queueDragSurface;
+        rows.Resources["ListViewItemDragForeground"] = frameText;
+        rows.Resources["ListViewItemPlaceholderBackground"] = queueSelected;
+        rows.Resources["ListViewItemFocusBorderBrush"] = queueFocus;
         rows.Resources["ListViewItemCornerRadius"] = new CornerRadius(8);
         rows.Resources["ListViewItemSelectionIndicatorCornerRadius"] = new CornerRadius(2);
         rows.Resources["ListViewItemDragThemeOpacity"] = 1d;

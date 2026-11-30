@@ -1,6 +1,12 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 package app.openfy.android.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,8 +21,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.platform.LocalContext
@@ -34,15 +44,38 @@ import kotlinx.serialization.json.*
 internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,tracks: List<Song>,songMap: Map<String,Song>,
     currentId: String?,onSongActions: (Song)->Unit) {
     stickyHeader(key="search:controls") {
-        Column(Modifier.fillMaxWidth().background(Ink).padding(horizontal=Gutter).padding(top=4.dp)) {
+        val colors = OpenfyTheme.colors
+        val lilac = isLilacGlass(colors)
+        val minimal = OpenfyTheme.isMinimal
+        // Read only inside the atmosphere's draw block: scrolling redraws the header without recomposing it.
+        val topY = remember { mutableFloatStateOf(0f) }
+        val headerBg = when {
+            minimal -> Modifier.background(colors.bg).openfyHairline(colors.line, HairlineEdge.Bottom)
+            lilac -> Modifier.onGloballyPositioned { topY.floatValue = it.positionInRoot().y }
+                .background(colors.bg).lilacAtmosphere(colors, yOffsetPx = { topY.floatValue })
+            else -> Modifier.background(colors.bg)
+        }
+        Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
             SearchPill(search.query,{ vm.query(it) },"¿Qué quieres escuchar?",Modifier.fillMaxWidth(),
                 height=52.dp,clearLabel="Borrar búsqueda")
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement=Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
-                    PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
+            if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
+                        PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
+                        PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
+                    }
                 }
             }
         }
@@ -52,7 +85,7 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
             Text(
                 if(search.query.isBlank()) "Escribe el nombre de una canción, artista o álbum."
                 else "Escribe al menos dos caracteres.",
-                Modifier.padding(top=16.dp),color=Muted,style=MaterialTheme.typography.bodyMedium
+                Modifier.padding(top=16.dp),color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium
             )
         }
         return
@@ -141,21 +174,77 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
 
 @Composable
 private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,String,String)->Unit) {
-    val shape=if(kind=="artist") CircleShape else RoundedCornerShape(Radii.card)
+    val colors=OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val clay = OpenfyTheme.clay
+    val lilac=isLilacGlass(colors)
+    val locale = LocalStrings.current.locale
+    val shape=if(kind=="artist") CircleShape else if (isMinimal) RoundedCornerShape(MinimalPanelRadius) else if (isClay) clayArtShape(clay) else RoundedCornerShape(Radii.card)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap=16.dp
+        val gap=if(lilac || isClay) 12.dp else 16.dp
         val size=((maxWidth-gap)/2).coerceAtLeast(1.dp)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap)) {
             cards.forEach { card ->
                 val id=card.getValue("id").jsonPrimitive.content
                 val name=(card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
-                Column(
-                    Modifier.weight(1f).padding(bottom=16.dp).clickable { open(kind,id,name) },
-                    verticalArrangement=Arrangement.spacedBy(8.dp)
-                ) {
-                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=Raised)
-                    Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                if (isMinimal) {
+                    Column(
+                        Modifier.weight(1f).padding(bottom = 16.dp)
+                            .minimalFocusRing(MinimalPanelShape, inward = true)
+                            .clickable(
+                                interactionSource = null,
+                                indication = minimalPressIndication(MinimalPanelShape),
+                                onClick = { open(kind, id, name) }
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape), size, background = minimalArtworkFallbackColor(colors))
+                        Text(name, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale))
+                    }
+                } else if (isClay) {
+                    val cardShape = clayCardShape(clay)
+                    Column(
+                        Modifier.weight(1f).padding(bottom=12.dp)
+                            .clayPressFeedback(clay, cardShape, scaleTarget = 0.97f)
+                            .clay(
+                                tier = ClayTier.Molded,
+                                shape = cardShape,
+                                colors = colors,
+                                clay = clay,
+                                moldedVariant = ClayMoldedVariant.CardLight,
+                                focusable = true
+                            )
+                            .clickable { open(kind,id,name) }.padding(8.dp),
+                        verticalArrangement=Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=clayArtworkFallbackColor(colors, clay))
+                        Text(name,color=colors.text,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium.copy(fontWeight=FontWeight.SemiBold))
+                    }
+                } else if (lilac) {
+                    val cardShape = RoundedCornerShape(Radii.feature)
+                    Column(
+                        Modifier.weight(1f).padding(bottom=12.dp).openfyFocusRing(cardShape)
+                            .openfyGlass(cardShape, colors, GlassLevel.Surface)
+                            .clickable { open(kind,id,name) }.padding(8.dp),
+                        verticalArrangement=Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=lilacTileColor(colors))
+                        Text(name,color=colors.text,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                    }
+                } else {
+                    Column(
+                        Modifier.weight(1f).padding(bottom=16.dp).clickable { open(kind,id,name) },
+                        verticalArrangement=Arrangement.spacedBy(8.dp)
+                    ) {
+                        Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=colors.raised)
+                        Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
             if(cards.size==1) Spacer(Modifier.weight(1f))
@@ -170,6 +259,73 @@ private fun FeaturedCard(
     onClick: () -> Unit,
     onPlay: () -> Unit
 ) {
+    val appColors = OpenfyTheme.colors
+    if (OpenfyTheme.isMinimal) {
+        val locale = LocalStrings.current.locale
+        val imageShape = if (featured.isArtist) CircleShape else MinimalPanelShape
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .minimalFocusRing(MinimalPanelShape, inward = true)
+                    .clickable(
+                        interactionSource = null,
+                        indication = minimalPressIndication(MinimalPanelShape),
+                        onClickLabel = "Abrir ${featured.title}",
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${featured.subtitle}: ${featured.title}"
+                    }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Cover(featured.artwork, Modifier.size(88.dp).clip(imageShape), 88.dp, background = minimalArtworkFallbackColor(appColors))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        featured.title,
+                        color = appColors.text,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        featured.subtitle,
+                        color = appColors.textMuted,
+                        style = MaterialTheme.typography.bodyMedium.minimalWrapping(locale),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .minimalFocusRing(MinimalControlShape, inward = false)
+                        .clip(MinimalControlShape)
+                        .background(appColors.accent, MinimalControlShape)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onPlay
+                        )
+                        .semantics { contentDescription = "Reproducir ${featured.title}" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = appColors.onAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            MinimalHairlineDivider(appColors.line)
+        }
+        return
+    }
     val context = LocalContext.current
     val artistId = (featured as? FeaturedSearchResult.Artist)?.id
     val theme = (if (artistId != null) vm.artistThemes["youtube:$artistId"] else null)
@@ -179,13 +335,44 @@ private fun FeaturedCard(
         vm.loadSearchTheme(context, artistId, featured.artwork)
     }
     val colors = remember(theme) { ArtistPageColors(theme) }
-    val shape = RoundedCornerShape(Radii.feature)
-
-    Box(
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val clay = OpenfyTheme.clay
+    val reduced = LocalReducedMotion.current
+    val tintSpec = if (reduced) snap<Color>() else tween<Color>(280)
+    val animatedBase = animateColorAsState(colors.base, tintSpec, label = "featuredBase")
+    val animatedDeep = animateColorAsState(colors.deep, tintSpec, label = "featuredDeep")
+    val shape = if (isClay) clayCardShape(clay) else RoundedCornerShape(Radii.feature)
+    val cardModifier = if (isClay) {
+        val eff = clayEffectivePalette(appColors, clay, tinted = true)
         Modifier
             .fillMaxWidth()
+            .clayPressFeedback(eff.clay, shape, scaleTarget = 0.97f)
+            .clay(
+                tier = ClayTier.Molded,
+                shape = shape,
+                colors = eff.colors,
+                clay = eff.clay,
+                moldedVariant = ClayMoldedVariant.Surface,
+                backgroundColor = Color.Transparent,
+                backgroundBrush = { Brush.verticalGradient(listOf(animatedBase.value, animatedDeep.value)) },
+                tinted = true,
+                focusable = true
+            )
+    } else {
+        val shadowMod = if (isLilacGlass(appColors) && isLightGlass(appColors)) {
+            val shadowTint = glassShadowColor(appColors)
+            Modifier.shadow(6.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
+        } else Modifier
+        Modifier
+            .fillMaxWidth()
+            .openfyFocusRing(shape)
+            .then(shadowMod)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(colors.base, colors.deep)))
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(animatedBase.value, animatedDeep.value))) }
+    }
+
+    Box(
+        cardModifier
             .clickable(onClickLabel = "Abrir ${featured.title}", role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${featured.subtitle}: ${featured.title}"
@@ -193,7 +380,7 @@ private fun FeaturedCard(
             .padding(20.dp)
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            val imageShape = if (featured.isArtist) CircleShape else RoundedCornerShape(Radii.card)
+            val imageShape = if (featured.isArtist) CircleShape else if (isClay) clayArtShape(clay) else RoundedCornerShape(Radii.card)
             Cover(featured.artwork, Modifier.size(120.dp).clip(imageShape), 120.dp, background = colors.surface)
 
             Row(
@@ -204,7 +391,7 @@ private fun FeaturedCard(
                 Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         featured.title,
-                        color = Color.White,
+                        color = if (isClay) TintedPageText else Color.White,
                         style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -216,19 +403,50 @@ private fun FeaturedCard(
                     )
                 }
 
-                IconButton(
-                    onClick = onPlay,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .background(Color.White, CircleShape)
-                        .semantics { contentDescription = "Reproducir ${featured.title}" }
-                ) {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = colors.deep,
-                        modifier = Modifier.size(32.dp)
-                    )
+                if (isClay) {
+                    val eff = clayEffectivePalette(appColors, clay, tinted = true)
+                    // Page-level primary "Reproducir": accent-filled molded circle (NO gloss, NO bounce glow).
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clayPressFeedback(eff.clay, CircleShape, scaleTarget = 0.97f)
+                            .clay(
+                                tier = ClayTier.Molded,
+                                shape = CircleShape,
+                                colors = eff.colors,
+                                clay = eff.clay,
+                                moldedVariant = ClayMoldedVariant.Accent,
+                                tinted = true,
+                                focusable = true
+                            )
+                            .clickable(role = Role.Button, onClick = onPlay)
+                            .semantics { contentDescription = "Reproducir ${featured.title}" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = eff.colors.onAccent,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                } else {
+                    val playBg = Color.White
+                    val playInk = colors.deep
+                    IconButton(
+                        onClick = onPlay,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .background(playBg, CircleShape)
+                            .semantics { contentDescription = "Reproducir ${featured.title}" }
+                    ) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = playInk,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
             }
         }

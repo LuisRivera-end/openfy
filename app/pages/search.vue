@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { searchCategories, type SearchCategory } from '../stores/search'
 definePageMeta({ keepalive: true })
+const { t } = useI18n()
 const search = useSearchStore()
+const categoryLabels = computed<Record<SearchCategory, string>>(() => ({
+  all: t('search.catAll'),
+  song: t('search.songs'),
+  artist: t('search.artists'),
+  album: t('search.albums'),
+}))
 const library = useLibraryStore()
 const loadMoreTrigger = ref<HTMLElement>()
 let observer: IntersectionObserver | undefined, resizeObserver: ResizeObserver | undefined
@@ -51,25 +58,25 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-content music-search">
-    <h1 class="sr-only">Buscar música</h1>
-    <div class="filter-chips search-categories" role="tablist" aria-label="Categorías de búsqueda" @keydown="moveCategory">
-      <button v-for="tab in searchCategories" :id="`search-tab-${tab.key}`" :key="tab.key" role="tab" aria-controls="youtube-results" :aria-selected="search.category === tab.key" :tabindex="search.category === tab.key ? 0 : -1" :class="{ chosen: search.category === tab.key }" @click="selectCategory(tab.key)">{{ tab.label }}</button>
+    <h1 class="sr-only">{{ t('search.label') }}</h1>
+    <div class="filter-chips search-categories" role="tablist" :aria-label="t('search.categoriesLabel')" @keydown="moveCategory">
+      <button v-for="tab in searchCategories" :id="`search-tab-${tab.key}`" :key="tab.key" role="tab" aria-controls="youtube-results" :aria-selected="search.category === tab.key" :tabindex="search.category === tab.key ? 0 : -1" :class="{ chosen: search.category === tab.key }" @click="selectCategory(tab.key)">{{ categoryLabels[tab.key] }}</button>
     </div>
     <section id="youtube-results" role="tabpanel" :aria-labelledby="`search-tab-${search.category}`">
-      <div v-if="search.disconnected" class="empty-state" role="status"><OIcon name="offline" :size="44" /><h2>Conecta para descubrir música.</h2><p>Necesitas conexión con tu PC e Internet. Tus descargas siguen en tu biblioteca.</p><button class="button subtle" @click="library.refresh">Reintentar conexión</button></div>
-      <div v-else-if="!search.valid" class="empty-state"><OIcon name="search" :size="44" /><h2>¿Qué quieres escuchar?</h2><p>Escribe al menos dos caracteres para encontrar canciones, artistas o álbumes.</p></div>
+      <div v-if="search.disconnected" class="empty-state" role="status"><OIcon name="offline" :size="44" /><h2>{{ t('search.offlineTitle') }}</h2><p>{{ t('search.offlineSubtitle') }}</p><button class="button subtle" @click="library.refresh">{{ t('search.retryConnection') }}</button></div>
+      <div v-else-if="!search.valid" class="empty-state"><OIcon name="search" :size="44" /><h2>{{ t('home.welcomeTitle') }}</h2><p>{{ t('search.minChars') }}</p></div>
       <template v-else-if="search.category === 'all'">
         <div class="search-overview">
           <section class="search-featured" aria-labelledby="search-featured-title">
-            <div class="section-heading"><h2 id="search-featured-title">Resultado más relevante</h2></div>
-            <p v-if="!search.settled" class="muted" role="status">Buscando coincidencias…</p>
+            <div class="section-heading"><h2 id="search-featured-title">{{ t('search.featured') }}</h2></div>
+            <p v-if="!search.settled" class="muted" role="status">{{ t('search.searchingMatches') }}</p>
             <SearchFeatured v-else-if="search.featured" :featured="search.featured" />
-            <p v-else class="muted">No hay coincidencias disponibles. Prueba con otra búsqueda.</p>
+            <p v-else class="muted">{{ t('search.noMatches') }}</p>
           </section>
-          <section aria-labelledby="search-songs-title"><div class="section-heading"><h2 id="search-songs-title">Canciones</h2><button class="search-see-all" @click="selectCategory('song')">Ver todas</button></div><YouTubeTrackList v-if="search.songs.length" :songs="search.songs" :end="4" compact label="Canciones principales de YouTube Music" /><SearchResultStatus kind="song" /></section>
+          <section aria-labelledby="search-songs-title"><div class="section-heading"><h2 id="search-songs-title">{{ t('search.songs') }}</h2><button class="search-see-all" @click="selectCategory('song')">{{ t('search.seeAllFem') }}</button></div><YouTubeTrackList v-if="search.songs.length" :songs="search.songs" :end="4" compact :label="t('search.topYouTubeSongs')" /><SearchResultStatus kind="song" /></section>
         </div>
-        <section class="search-preview" aria-labelledby="search-artists-title"><div class="section-heading"><h2 id="search-artists-title">Artistas</h2><button class="search-see-all" @click="selectCategory('artist')">Ver todos</button></div><SearchArtistGrid :artists="search.artists.slice(0, 6)" class="search-rail" /><SearchResultStatus kind="artist" /></section>
-        <section class="search-preview" aria-labelledby="search-albums-title"><div class="section-heading"><h2 id="search-albums-title">Álbumes</h2><button class="search-see-all" @click="selectCategory('album')">Ver todos</button></div><MusicReleaseGrid :albums="search.albums.slice(0, 6)" show-artist class="search-rail" /><SearchResultStatus kind="album" /></section>
+        <section class="search-preview" aria-labelledby="search-artists-title"><div class="section-heading"><h2 id="search-artists-title">{{ t('search.artists') }}</h2><button class="search-see-all" @click="selectCategory('artist')">{{ t('search.seeAll') }}</button></div><SearchArtistGrid :artists="search.artists.slice(0, 6)" class="search-rail" /><SearchResultStatus kind="artist" /></section>
+        <section class="search-preview" aria-labelledby="search-albums-title"><div class="section-heading"><h2 id="search-albums-title">{{ t('search.albums') }}</h2><button class="search-see-all" @click="selectCategory('album')">{{ t('search.seeAll') }}</button></div><MusicReleaseGrid :albums="search.albums.slice(0, 6)" show-artist class="search-rail" /><SearchResultStatus kind="album" /></section>
       </template>
       <template v-else>
         <YouTubeTrackList v-if="search.category === 'song' && search.songs.length" :songs="search.songs" />
@@ -83,19 +90,22 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .music-search { container-type: inline-size; }
-.search-categories { position: sticky; top: var(--search-header-height, 80px); z-index: 25; padding-block: 12px; margin: -12px 0 24px; background: var(--surface); overflow-x: auto; }
+.search-categories { position: sticky; top: var(--search-header-height, 80px); z-index: 25; padding-block: 12px; margin: -12px 0 24px; background: var(--surface); overflow-x: auto; scrollbar-width: none; }
+.search-categories::-webkit-scrollbar { display: none; }
 .search-categories button { flex: 0 0 auto; }
 .search-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-bottom: 32px; }
 @container (min-width: 800px) { .search-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
 .search-preview { margin-block: 32px; }
 .search-see-all { color: var(--muted); min-height: 44px; padding-inline: 8px; font-size: 13px; }
-.search-see-all:hover { color: #f4f4f5; text-decoration: underline; }
-.search-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 165px; overflow-x: auto; padding-block: 4px 12px; gap: 20px; }
+.search-see-all:hover { color: var(--text); text-decoration: underline; }
+.search-rail { display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 165px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding-block: 4px 12px; gap: 20px; }
+.search-rail::-webkit-scrollbar { display: none; }
+.search-rail :deep(> *) { scroll-snap-align: start; }
 .search-more { min-height: 1px; padding-block: 12px; }
 :deep(.search-status p) { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 :deep(.search-status button) { margin-top: 12px; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
-  .search-categories { margin-bottom: 16px; gap: 6px; }
+  .search-categories { margin: -12px calc(-1 * (var(--gutter, 20px) + var(--safe-right))) 16px calc(-1 * (var(--gutter, 20px) + var(--safe-left))); padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right)); gap: 6px; background: color-mix(in srgb, var(--surface) 86%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
   .search-categories button { flex: 0 0 auto; padding-inline: 14px; }
   .search-rail { grid-auto-columns: 145px; gap: 12px; }
 }

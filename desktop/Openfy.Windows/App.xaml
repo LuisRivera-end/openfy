@@ -13,7 +13,10 @@
     <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#20FFFFFF"/>
     <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#10FFFFFF"/>
     <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#10FFFFFF"/>
+    <SolidColorBrush x:Key="ButtonForeground" Color="#F4F4F5"/>
     <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#F4F4F5"/>
+    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#F4F4F5"/>
+    <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#66F4F4F5"/>
     <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#08FFFFFF"/>
     <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#10FFFFFF"/>
     <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#0AFFFFFF"/>

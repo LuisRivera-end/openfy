@@ -3,6 +3,7 @@ import { BIG_PICTURE, nextCardBounds } from '../../shared/utils/immersive'
 /** Keep the dock slots stationary: the next-song card is anchored to them, not to the enlarged scene. */
 export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefined>, enabled: Ref<boolean>, idle: Ref<boolean>, hasCard: Ref<boolean>, morphing: Ref<boolean>, viewLayout: Ref<string>, slides: Ref<boolean>, avoid: Ref<{ right: number, bottom: number } | null> = ref(null)) {
   const appearance = useAppearanceStore()
+  const lyricsAnchorOffset = ref<number>()
   const animations = new Map<HTMLElement, Animation>()
   const positioned = new Set<HTMLElement>()
   let observer: ResizeObserver | undefined, queued = 0
@@ -31,6 +32,7 @@ export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefine
       }
       positioned.clear()
       avoid.value = null
+      lyricsAnchorOffset.value = undefined
       return
     }
     const art = dialog.querySelector<HTMLElement>('.immersive-artwork'), info = dialog.querySelector<HTMLElement>('.immersive-info')
@@ -42,6 +44,9 @@ export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefine
     const header = dialog.querySelector('header')?.getBoundingClientRect()
     const dockElement = dialog.querySelector<HTMLElement>('.immersive-seek')
     const dock = dockElement?.getBoundingClientRect()
+    // The slots can settle after the layout change that placed the song (the stacked cover at entry measures 56 px),
+    // so their own size changes re-place it too. observe() ignores elements it already watches.
+    for (const slot of dialog.querySelectorAll<HTMLElement>('.immersive-artwork-slot, .immersive-info-slot, .immersive-lyrics-slot, .immersive-content')) observer?.observe(slot)
     if (!art || !info || !artSlot?.width || !infoSlot || !content || !header || !dock) {
       avoid.value = null
       return
@@ -78,8 +83,10 @@ export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefine
       // Docked above the controls or in the compact corner, the lyrics end 16 px before the card.
       const cardTop = hasCard.value ? nextCardBounds(innerWidth, innerHeight, content.right, content.width, dockTop, idle.value, avoid.value).y - 16 : Infinity
       const bottom = Math.min(idle.value ? innerHeight - 24 : dockTop - 20, cardTop)
+      const height = Math.max(48, bottom - top)
+      lyricsAnchorOffset.value = (split ? Math.min(y + side / 2 - top, height / 2) : height / 2) / scale
       // A column that has just appeared is placed directly; its own fade reveals it once the song has moved aside.
-      place(lyrics, left, top, Math.max(1, right - left) / scale, Math.max(48, bottom - top) / scale, scale, motion && duration === BIG_PICTURE.compactMs, duration)
+      place(lyrics, left, top, Math.max(1, right - left) / scale, height / scale, scale, motion && duration === BIG_PICTURE.compactMs, duration)
     }
     dialog.style.setProperty('--picture-scale', String(scale))
   }
@@ -95,5 +102,5 @@ export function useBigPicturePresentation(root: Ref<HTMLDialogElement | undefine
   watch(() => appearance.effects, () => { for (const animation of animations.values()) animation.cancel(); layout() })
   onMounted(() => { observer = new ResizeObserver(schedule); if (root.value) observer.observe(root.value); root.value?.addEventListener('picture-settle', settle); schedule() })
   onBeforeUnmount(() => { cancelAnimationFrame(queued); observer?.disconnect(); root.value?.removeEventListener('picture-settle', settle); for (const animation of animations.values()) animation.cancel(); avoid.value = null })
-  return avoid
+  return lyricsAnchorOffset
 }

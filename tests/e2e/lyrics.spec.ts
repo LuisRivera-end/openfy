@@ -5,7 +5,7 @@ import { join, resolve, sep } from 'node:path'
 import { generateAudio } from '../helpers/audio'
 import { lyricsSignature, parseLrc } from '../../shared/utils/lyrics'
 import type { Library, PlaybackEntry, Track, YouTubeSong } from '../../shared/types/music'
-import type { LyricsResult } from '../../shared/types/lyrics'
+import { LYRICS_FORMAT, type LyricsResult } from '../../shared/types/lyrics'
 import { importButton } from '../helpers/ui'
 
 let directory: string, first: Track, second: Track, audio: Buffer
@@ -60,7 +60,7 @@ function fixture(entry: PlaybackEntry, duration?: number, status: LyricsResult['
   const text = entry.source === 'local' && entry.trackId === second.id ? '[00:00]Letra de otra canción\n[00:10]Un segundo verso' : originalLyrics
   const content = parseLrc(text)
   const now = Date.now()
-  return { ...content, key: entry.source === 'local' ? entry.trackId : `youtube:${entry.song.videoId}`,
+  return { ...content, format: LYRICS_FORMAT, key: entry.source === 'local' ? entry.trackId : `youtube:${entry.song.videoId}`,
     signature: lyricsSignature(entry, track, duration), status, source: 'lrclib', attribution: 'Letras de prueba', sourceUrl: 'https://lrclib.net',
     lines: status === 'synced' ? content.lines : [], plainText: status === 'plain' || status === 'synced' ? content.plainText : '',
     fetchedAt: now, expiresAt: now + 86400000 }
@@ -126,7 +126,7 @@ test.describe('lyrics player', () => {
     await page.getByRole('button', { name: 'Reproducir esta colección', exact: true }).click()
     const panel = await openLyrics(page)
     await expect.poll(() => started).toBe(true)
-    const next = page.getByRole('button', { name: 'Siguiente en reproductor ampliado', exact: true })
+    const next = page.getByRole('dialog').getByRole('button', { name: 'Siguiente en reproductor ampliado', exact: true })
     if (await next.isVisible()) await next.click()
     else await page.getByRole('button', { name: 'Siguiente canción', exact: true }).click()
     await expect(panel.getByText('Letra de otra canción', { exact: true })).toBeVisible()
@@ -188,6 +188,64 @@ test.describe('lyrics player', () => {
     await panel.getByRole('button', { name: 'Reintentar letras', exact: true }).click()
     await expect(panel.getByText('Empieza el camino', { exact: true })).toBeVisible()
     expect(measured).toBeGreaterThan(34); expect(measured).toBeLessThan(36)
+    await expect(panel.getByRole('button', { name: 'Reintentar letras', exact: true })).toHaveCount(0)
+  })
+
+  test('renders word-synced timing, hides retry on success, and auto-recovers when online returns', async ({ page, request }) => {
+    let failFirst = true
+    await page.route('**/api/lyrics/resolve', async route => {
+      const body = route.request().postDataJSON()
+      if (failFirst) {
+        failFirst = false
+        await route.fulfill({ status: 503, json: { message: 'Sin conexión a Internet.' } })
+        return
+      }
+      const now = Date.now()
+      await route.fulfill({
+        json: {
+          key: body.entry.trackId,
+          signature: lyricsSignature(body.entry, first, body.duration),
+          status: 'synced',
+          source: 'lrclib',
+          attribution: 'Letras de LRCLIB',
+          sourceUrl: 'https://lrclib.net/api/get/390',
+          fetchedAt: now,
+          expiresAt: now + 86400000,
+          format: LYRICS_FORMAT,
+          plainText: 'Uno dos tres',
+          lines: [
+            {
+              time: 0,
+              text: 'Uno dos tres',
+              words: [
+                { time: 0, text: 'Uno ', end: 2 },
+                { time: 2, text: 'dos ', end: 6 },
+                { time: 6, text: 'tres', end: 10 },
+              ],
+              end: 10,
+            },
+          ],
+        },
+      })
+    })
+    await boot(page, await playlist(request))
+    await page.getByRole('button', { name: 'Reproducir esta colección', exact: true }).click()
+    await page.getByRole('button', { name: 'Pausar', exact: true }).click()
+    const panel = await openLyrics(page)
+    await expect(panel.getByRole('button', { name: 'Reintentar letras', exact: true })).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(panel.getByText('Letra sincronizada por palabra', { exact: true })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Reintentar letras', exact: true })).toHaveCount(0)
+    await expect(panel.locator('.lyrics-word')).toHaveCount(3)
+    await page.evaluate(() => {
+      const audio = document.querySelector<HTMLAudioElement>('[data-testid="audio-engine"]')!
+      audio.currentTime = 3
+    })
+    await expect(panel.locator('.lyrics-word.sung')).toHaveCount(1)
+    await expect(panel.locator('.lyrics-word.singing')).toHaveText('dos ')
+    await expect(panel.locator('.lyrics-word.singing')).toHaveClass(/word-active/)
+    await expect(panel.locator('.lyrics-word.singing')).toHaveCSS('filter', /drop-shadow/)
+    await expect(panel.locator('.lyrics-word.sung')).toHaveCSS('text-shadow', /0px 0px/)
   })
 
   for (const status of ['plain', 'instrumental', 'not_found'] as const) {

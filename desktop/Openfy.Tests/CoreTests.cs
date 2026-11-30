@@ -27,6 +27,9 @@ public class CoreTests
         Assert.True(JsonSerializer.Deserialize<DesktopSettings>("{\"effects\":false}", Contracts.Json)!.MotionArt);
         var off = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(new DesktopSettings { MotionArt = false }, Contracts.Json), Contracts.Json)!;
         Assert.False(off.MotionArt);
+        Assert.True(JsonSerializer.Deserialize<DesktopSettings>("{\"effects\":false}", Contracts.Json)!.MotionUi);
+        var motionUiOff = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(new DesktopSettings { MotionUi = false }, Contracts.Json), Contracts.Json)!;
+        Assert.False(motionUiOff.MotionUi);
         var ready = JsonSerializer.Deserialize<MotionArtResult>("{\"status\":\"ready\",\"url\":\"/api/motion/a.mp4\",\"width\":1080,\"height\":1080}", Contracts.Json)!;
         Assert.Equal(("ready", "/api/motion/a.mp4", 1080), (ready.Status, ready.Url, ready.Width));
         Assert.Null(JsonSerializer.Deserialize<MotionArtResult>("{\"status\":\"none\"}", Contracts.Json)!.Url);
@@ -52,6 +55,22 @@ public class CoreTests
         Assert.Equal(expected, settings.Transparency);
         var saved = JsonSerializer.SerializeToNode(settings, Contracts.Json)!;
         Assert.Equal(expected, saved["transparency"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(null, null, "classic", "system")]
+    [InlineData("42", "null", "classic", "system")]
+    [InlineData("\"pink\"", "\"auto\"", "classic", "system")]
+    [InlineData("\"lilac-glass\"", "\"light\"", "lilac-glass", "light")]
+    [InlineData("\"classic\"", "\"light\"", "classic", "light")]
+    [InlineData("\"classic\"", "\"dark\"", "classic", "dark")]
+    public void ThemeSettingsNormalizeAndRoundTrip(string? themeJson, string? modeJson, string theme, string mode)
+    {
+        var json = themeJson == null ? """{"effects":false}""" : $$"""{"theme":{{themeJson}},"themeMode":{{modeJson}},"effects":false}""";
+        var settings = JsonSerializer.Deserialize<DesktopSettings>(json, Contracts.Json)!;
+        Assert.Equal((theme, mode), (settings.Theme, settings.ThemeMode));
+        var saved = JsonSerializer.SerializeToNode(settings, Contracts.Json)!;
+        Assert.Equal((theme, mode), (saved["theme"]!.GetValue<string>(), saved["themeMode"]!.GetValue<string>()));
     }
 
     [Fact]

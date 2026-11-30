@@ -29,6 +29,45 @@
       "lines": [{ "time": 5, "text": "Uno dos" }, { "time": 6, "text": "Tres" }]
     }
   ],
+  "lyricsfile": [
+    {
+      "name": "word-synced YAML with word.end_ms, syllables, quotes and overlapping choruses",
+      "yaml": "version: '1.0'\nmetadata:\n  title: Test\n  artist: Openfy\n  instrumental: false\nlines:\n- text: 'I''ve been enough '\n  start_ms: 10000\n  end_ms: 13000\n  words:\n  - text: 'I''ve '\n    start_ms: 10000\n    end_ms: 10500\n  - text: 'been '\n    start_ms: 10800\n    end_ms: 11200\n  - text: e\n    start_ms: 11500\n    end_ms: 11800\n  - text: 'nough '\n    start_ms: 11800\n    end_ms: 12900\n- text: '(Ooh)'\n  start_ms: 12300\n  end_ms: 13500\n  words:\n  - text: '(Ooh)'\n    start_ms: 12300\n",
+      "lines": [
+        {
+          "time": 10,
+          "text": "I've been enough",
+          "words": [
+            { "time": 10, "text": "I've ", "end": 10.5 },
+            { "time": 10.8, "text": "been ", "end": 11.2 },
+            { "time": 11.5, "text": "e", "end": 11.8 },
+            { "time": 11.8, "text": "nough", "end": 12.9 }
+          ],
+          "end": 13
+        },
+        {
+          "time": 12.3,
+          "text": "(Ooh)",
+          "words": [
+            { "time": 12.3, "text": "(Ooh)" }
+          ],
+          "end": 13.5
+        }
+      ]
+    },
+    {
+      "name": "decreasing words inside lyricsfile drop only that line's word timing",
+      "yaml": "version: '1.0'\nmetadata:\n  title: BadWords\n  artist: Openfy\nlines:\n- text: 'Uno dos'\n  start_ms: 5000\n  end_ms: 7000\n  words:\n  - text: 'Uno '\n    start_ms: 5000\n  - text: 'dos'\n    start_ms: 4000\n",
+      "lines": [
+        { "time": 5, "text": "Uno dos" }
+      ]
+    },
+    {
+      "name": "unknown lyricsfile version is rejected",
+      "yaml": "version: '2.0'\nmetadata:\n  title: Future\n  artist: Openfy\nlines:\n- text: 'Hola'\n  start_ms: 1000\n",
+      "lines": null
+    }
+  ],
   "active": [
     { "line": "timed", "next": 15, "position": 9.75, "expected": { "index": -1, "progress": 0 } },
     { "line": "timed", "next": 15, "position": 10, "expected": { "index": 0, "progress": 0 } },
@@ -37,11 +76,130 @@
     { "line": "timed", "next": 15, "position": 13, "expected": { "index": 2, "progress": 1 } },
     { "line": "open", "next": 15, "position": 13.125, "expected": { "index": 2, "progress": 0.5 } },
     { "line": "open", "next": null, "position": 11.75, "expected": { "index": 2, "progress": 0.5 } },
+    { "line": "paused", "next": 15, "position": 10.25, "expected": { "index": 0, "progress": 0.5 } },
+    { "line": "paused", "next": 15, "position": 10.65, "expected": { "index": 0, "progress": 1 } },
+    { "line": "paused", "next": 15, "position": 11.1, "expected": { "index": 1, "progress": 0.75 } },
+    { "line": "paused", "next": 15, "position": 11.8, "expected": { "index": 2, "progress": 0.5 } },
     { "line": "plain", "next": 15, "position": 11, "expected": null }
   ],
   "lines": {
     "timed": { "time": 10, "text": "Hola mundo bonito", "words": [{ "time": 10, "text": "Hola " }, { "time": 10.5, "text": "mundo " }, { "time": 11.25, "text": "bonito" }], "end": 12 },
     "open": { "time": 10, "text": "Hola mundo bonito", "words": [{ "time": 10, "text": "Hola " }, { "time": 10.5, "text": "mundo " }, { "time": 11.25, "text": "bonito" }] },
+    "paused": { "time": 10, "text": "Uno dos tres", "words": [{ "time": 10, "text": "Uno ", "end": 10.5 }, { "time": 10.8, "text": "dos ", "end": 11.4 }, { "time": 11.2, "text": "tres", "end": 12.4 }] },
     "plain": { "time": 10, "text": "Hola mundo bonito" }
+  },
+  "matching": {
+    "titleParsing": [
+      {
+        "title": "The Neighbourhood - Reflections (Official Audio)",
+        "artists": ["The Neighbourhood"],
+        "expected": { "base": "reflections", "searchTitle": "Reflections", "versions": [], "feats": [] }
+      },
+      {
+        "title": "Reflections (Official Video) [Explicit]",
+        "artists": ["The Neighbourhood"],
+        "expected": { "base": "reflections", "searchTitle": "Reflections", "versions": [], "feats": [] }
+      },
+      {
+        "title": "Horizonte (Remix) (Official Audio)",
+        "artists": ["Openfy"],
+        "expected": { "base": "horizonte", "searchTitle": "Horizonte (Remix)", "versions": ["remix"], "feats": [] }
+      },
+      {
+        "title": "Despacito (feat. Daddy Yankee)",
+        "artists": ["Luis Fonsi"],
+        "expected": { "base": "despacito", "searchTitle": "Despacito", "versions": [], "feats": ["daddy yankee"] }
+      },
+      {
+        "title": "Good Riddance (Time of Your Life) (Official Audio)",
+        "artists": ["Green Day"],
+        "expected": { "base": "good riddance time of your life", "searchTitle": "Good Riddance (Time of Your Life)", "versions": [], "feats": [] }
+      },
+      {
+        "title": "Reflections - Live",
+        "artists": ["The Neighbourhood"],
+        "expected": { "base": "reflections", "searchTitle": "Reflections (Live)", "versions": ["live"], "feats": [] }
+      }
+    ],
+    "candidateMatching": [
+      {
+        "name": "matches exact album plain record",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 1406934, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "expected": true
+      },
+      {
+        "name": "matches artist-prefixed official audio title with same artist and duration",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 7076517, "trackName": "The Neighbourhood - Reflections (Official Audio)", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood", "duration": 244 },
+        "expected": true
+      },
+      {
+        "name": "matches explicit-badged album edition",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 25153124, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing 🅴", "duration": 244.013 },
+        "expected": true
+      },
+      {
+        "name": "rejects duration mismatch greater than 2s",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 30092885, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard To Imagine The Neighbourhood Ever Changing", "duration": 170 },
+        "expected": false
+      },
+      {
+        "name": "rejects null duration when signature duration is known",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 36564868, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard To Imagine The Neighbourhood Ever Changing", "duration": null },
+        "expected": false
+      },
+      {
+        "name": "rejects remix version mismatch",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 990001, "trackName": "Reflections (Remix)", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "expected": false
+      },
+      {
+        "name": "rejects live version mismatch",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "record": { "id": 990002, "trackName": "Reflections (Live)", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "expected": false
+      },
+      {
+        "name": "folds accents and splits multi-artist strings",
+        "signature": { "title": "Súbeme la Radio", "artists": ["Enrique Iglesias", "Descemer Bueno"], "album": null, "duration": 208 },
+        "record": { "id": 3442726, "trackName": "SUBEME LA RADIO", "artistName": "Enrique Iglesias, Descemer Bueno", "albumName": "SUBEME LA RADIO", "duration": 208 },
+        "expected": true
+      },
+      {
+        "name": "rejects conflicting featuring guest credits",
+        "signature": { "title": "Súbeme la Radio (feat. Descemer Bueno)", "artists": ["Enrique Iglesias"], "album": null, "duration": 208 },
+        "record": { "id": 990004, "trackName": "Subeme la Radio (feat. Otro)", "artistName": "Enrique Iglesias", "albumName": "", "duration": 208 },
+        "expected": false
+      }
+    ],
+    "candidateRanking": [
+      {
+        "name": "prefers word-synced matching album edition over exact-album plain record",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "records": [
+          { "id": 1406934, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244, "tier": 2 },
+          { "id": 31455512, "trackName": "The Neighbourhood - Reflections (Official Audio)", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood - Reflections (Official Audio)", "duration": 246, "tier": 3 },
+          { "id": 7076517, "trackName": "The Neighbourhood - Reflections (Official Audio)", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood", "duration": 244, "tier": 4 },
+          { "id": 1406933, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood", "duration": 244, "tier": 4 },
+          { "id": 25153124, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing 🅴", "duration": 244.013, "tier": 4 }
+        ],
+        "expectedId": 25153124
+      },
+      {
+        "name": "prefers word-synced artist-prefixed official audio over exact-album plain or line-synced",
+        "signature": { "title": "Reflections", "artists": ["The Neighbourhood"], "album": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244 },
+        "records": [
+          { "id": 1406934, "trackName": "Reflections", "artistName": "The Neighbourhood", "albumName": "Hard to Imagine the Neighbourhood Ever Changing", "duration": 244, "tier": 2 },
+          { "id": 31455512, "trackName": "The Neighbourhood - Reflections (Official Audio)", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood - Reflections (Official Audio)", "duration": 246, "tier": 3 },
+          { "id": 7076517, "trackName": "The Neighbourhood - Reflections (Official Audio)", "artistName": "The Neighbourhood", "albumName": "The Neighbourhood", "duration": 244, "tier": 4 }
+        ],
+        "expectedId": 7076517
+      }
+    ]
   }
 }

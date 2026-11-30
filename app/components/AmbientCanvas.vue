@@ -6,8 +6,10 @@ const appearance = useAppearanceStore()
 const reduced = ref(false)
 const reducedQuery = import.meta.client ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
 const onReduced = () => { reduced.value = !!reducedQuery?.matches }
-/** Same gate as the audio analysis in the player store: motion only while playing with effects on. */
-const active = computed(() => props.playing && appearance.effects && !reduced.value)
+const pageHidden = ref(import.meta.client ? document.hidden : false)
+const onVisibility = () => { pageHidden.value = document.hidden }
+/** Same gate as the audio analysis in the player store: motion only while playing with effects on and tab visible. */
+const active = computed(() => props.playing && appearance.effects && !reduced.value && !pageHidden.value)
 const instant = computed(() => !appearance.effects || reduced.value)
 const canvas = ref<HTMLCanvasElement>()
 const surface = ref<HTMLElement>()
@@ -80,8 +82,8 @@ function start() {
   observer = new ResizeObserver(() => renderer?.resize()); observer.observe(canvas.value)
   renderer.resize(); renderer.setLyricsScrim(props.lyricsScrim, true); renderer.setActive(active.value)
 }
-onMounted(() => { onReduced(); reducedQuery?.addEventListener('change', onReduced); start(); void refresh() })
-onBeforeUnmount(() => { reducedQuery?.removeEventListener('change', onReduced); generation++; previewGeneration++; observer?.disconnect(); renderer?.dispose(); renderer = null })
+onMounted(() => { onReduced(); onVisibility(); reducedQuery?.addEventListener('change', onReduced); document.addEventListener('visibilitychange', onVisibility); start(); void refresh() })
+onBeforeUnmount(() => { reducedQuery?.removeEventListener('change', onReduced); document.removeEventListener('visibilitychange', onVisibility); generation++; previewGeneration++; observer?.disconnect(); renderer?.dispose(); renderer = null })
 watch(() => [props.artwork, props.palette.join()], () => void refresh())
 watch(active, value => renderer?.setActive(value))
 watch(() => props.lyricsScrim, value => renderer?.setLyricsScrim(value, instant.value || !props.scrimEases))

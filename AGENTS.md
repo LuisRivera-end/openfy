@@ -1,6 +1,15 @@
+# Documentación del proyecto
+
+La documentación está organizada por categoría en [docs/README.md](docs/README.md):
+
+- [docs/platforms/](docs/platforms/README.md): documentación específica por plataforma (`windows`, `android`, `web-pwa`, `linux`, `site`).
+- [docs/system/](docs/system/README.md): sistema general (servidor Node/Nitro, SQLite, arranque, diagnóstico, YouTube Music, descargas, letras, motion art y telemetría).
+- [docs/general/](docs/general/README.md): elementos generales transversales (dirección visual, temas, pantallas comunes, iconos, novedades, auditorías e historial).
+- [docs/superpowers/](docs/superpowers/README.md): especificaciones de diseño (`specs/`) y planes de implementación (`plans/`).
+
 # Diagnóstico de Openfy
 
-Para investigar errores de peticiones, portadas, comunicación con Node o arranque, lee primero [docs/session-diagnostics.md](docs/session-diagnostics.md).
+Para investigar errores de peticiones, portadas, comunicación con Node o arranque, lee primero [docs/system/session-diagnostics.md](docs/system/session-diagnostics.md).
 
 Los logs adicionales contienen solo la sesión actual y se vacían al siguiente arranque real. Antes de reiniciar durante una investigación, conserva una copia de los dos archivos si necesitas esa evidencia. La guía explica su ubicación, eventos, campos y límites; no atribuyas una causa que los registros no demuestren.
 
@@ -13,7 +22,7 @@ Antes de indicar cómo aplicar cambios, distingue la instalación de Windows del
 - La instalación usa su propio `backend/.output`. No indiques que reiniciar la app instalada después de `npm run build` incorpora los cambios del repositorio.
 - Para paquetes de prueba utiliza un `-FeedRoot` aislado junto con `-NoInstall`. Conserva la separación entre las salidas de compilaciones concurrentes; no elimines las de otro proceso ni atribuyas su eliminación sin evidencia.
 
-Consulta [docs/performance-and-builds.md](docs/performance-and-builds.md) para el flujo de empaquetado, limpieza y verificaciones.
+Consulta [docs/platforms/windows/performance-and-builds.md](docs/platforms/windows/performance-and-builds.md) para el flujo de empaquetado, limpieza y verificaciones.
 
 # Ramas y pull requests
 
@@ -23,3 +32,7 @@ El repositorio de GitHub (`LuisRivera-end/openfy`, público) usa dos ramas perma
 - `main` solo recibe las versiones aceptadas, mediante un pull request de `dev` hacia `main` que fusiona el propietario. Nadie hace push directo, tampoco el administrador, y no se puede borrar ni forzar el push. El check obligatorio `Solo dev hacia main` lo produce [.github/workflows/pr-base.yml](.github/workflows/pr-base.yml): un workflow `pull_request_target` que nunca descarga el código del PR y cierra, con un comentario, cualquier PR a `main` que no venga de la rama `dev` de este repositorio.
 
 Trabaja localmente en `dev` (siguiendo `origin/dev`) y nunca hagas push a `main`. Para publicar una versión usa `gh pr create --base main --head dev`. No modifiques los rulesets, la rama por defecto ni ese workflow salvo que el usuario lo pida.
+
+# Emuladores Android
+
+Antes de usar o declarar inaccesible un emulador Android, sigue [docs/platforms/android/android-emulators.md](docs/platforms/android/android-emulators.md): rutas del SDK (`D:\SDK`), los tres AVD (API 29 y 37), cómo lanzarlos desacoplados, esperar a `sys.boot_completed`, capturas e interacción por adb y el diagnóstico paso a paso. No informes de que «el emulador no se conectó» sin la salida del paso que falló.

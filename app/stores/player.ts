@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
-import { connectAudioAnalysis, ambientAnalysis } from '../lib/audio-reactivity'
+import { connectAudioAnalysis, ambientAnalysis, setNormalizationGain } from '../lib/audio-graph'
+import { normalizationGain, youtubeLoudnessToLufs } from '../../shared/utils/loudness'
+import { parseLoudness, rememberLoudness, serializeLoudness } from '../../shared/utils/loudness-cache'
 import { identifyQueue, restoreQueue, reorderPending, orderPending, mixNextRound, repeatShuffleRecoveryMatches } from '../../shared/utils/queue'
 import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
@@ -7,12 +9,14 @@ import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, restorePlayback, youtubeStreamUrl } from '../../shared/utils/playback'
 import type { PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, YouTubeSong } from '../../shared/types/music'
 import type { ListeningContext } from '../../shared/types/telemetry'
+import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 
 export const usePlayerStore = defineStore('player', () => {
   const appearance = useAppearanceStore()
   const library = useLibraryStore()
   const downloads = useDownloadsStore()
   const telemetry = useTelemetryStore()
+  const effects = useAudioEffectsStore()
   const queue = ref<PlaybackEntry[]>([])
   const index = ref(0)
   const position = ref(0)
@@ -216,8 +220,38 @@ export const usePlayerStore = defineStore('player', () => {
     return Object.values(downloads.records).some(record => record.state === 'ready' && record.assetId === id) ? assetUrl(id) : streamingAssetUrl(id)
   }
 
+  /**
+   * "Ajustar volumen": per-track gain for the audio graph. YouTube's value comes from the server and is cached in memory and
+   * in IndexedDB (so downloaded songs normalize offline); it never delays playback: the track starts with the cached value
+   * or 0 dB and ramps when the answer arrives, only if that track is still the current one.
+   */
+  const youtubeLoudness = new Map<string, number>(), youtubeLoudnessMisses = new Map<string, number>()
+  let youtubeLoudnessSave: ReturnType<typeof setTimeout> | undefined
+  const youtubeGain = (loudnessDb: number | undefined) => loudnessDb === undefined ? 0 : normalizationGain({ integrated: youtubeLoudnessToLufs(loudnessDb), truePeak: null })
+  function applyNormalization() {
+    try {
+      const entry = currentEntry.value
+      if (!entry || !effects.normalize) { setNormalizationGain(0, false); return }
+      if (entry.source === 'local') { setNormalizationGain(normalizationGain(library.trackMap.get(entry.trackId)?.loudness), true); return }
+      const videoId = entry.song.videoId, known = youtubeLoudness.get(videoId)
+      setNormalizationGain(youtubeGain(known), true)
+      // Retry unknown values at most every 5 minutes.
+      if (known !== undefined || !library.connected || !navigator.onLine || Date.now() - (youtubeLoudnessMisses.get(videoId) ?? 0) < 300_000) return
+      youtubeLoudnessMisses.set(videoId, Date.now())
+      void $fetch<{ loudnessDb: number | null }>(`/api/music/youtube/${encodeURIComponent(videoId)}/loudness`, { retry: 0 }).then(reply => {
+        if (typeof reply?.loudnessDb !== 'number' || !Number.isFinite(reply.loudnessDb)) return
+        rememberLoudness(youtubeLoudness, videoId, reply.loudnessDb)
+        clearTimeout(youtubeLoudnessSave)
+        youtubeLoudnessSave = setTimeout(() => { void writeLocal('youtube-loudness', serializeLoudness(youtubeLoudness)).catch(() => {}) }, 1000)
+        const now = currentEntry.value
+        if (now?.source === 'youtube' && now.song.videoId === videoId && effects.normalize) setNormalizationGain(youtubeGain(reply.loudnessDb), true)
+      }).catch(() => {})
+    } catch { /* Normalization is optional; playback goes on at 0 dB. */ }
+  }
+
   function loadCurrent(autoplay: boolean, restorePosition = 0) {
     if (!audio || !current.value) return
+    applyNormalization()
     if (autoplay) connectAudioAnalysis(audio)
     telemetry.reset(restorePosition)
     wantsPlayback = autoplay
@@ -395,6 +429,10 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function initialize() {
     if (audio) return
+    const effectsReady = effects.initialize()
+    for (const [id, db] of await readLocal<unknown>('youtube-loudness').then(parseLoudness).catch(() => new Map<string, number>())) rememberLoudness(youtubeLoudness, id, db)
+    // The toggle and the local track's measurement (it arrives after a scan) both change the current gain.
+    watch([() => effects.normalize, () => library.trackMap.get((currentEntry.value as { trackId?: string } | undefined)?.trackId ?? '')?.loudness], applyNormalization)
     clientId = await readLocal<string>('clientId') || crypto.randomUUID()
     await writeLocal('clientId', clientId)
     await telemetry.initialize(clientId)
@@ -505,6 +543,7 @@ export const usePlayerStore = defineStore('player', () => {
     try { const value = sessionStorage.getItem(tabResumeKey); if (value) tabSnapshot = JSON.parse(value) } catch { /* Normal restoration uses IndexedDB. */ }
     const stored = tabSnapshot ?? await readLocal<PlaybackSnapshot | PlaybackSnapshotV2 | PlaybackSnapshotV3>('playback')
     if (stored) await restoreSession(stored)
+    await effectsReady
     if (tabSnapshot) cancelTabCheckpoint()
     watch(() => {
       const entry = currentEntry.value
@@ -568,13 +607,17 @@ export const usePlayerStore = defineStore('player', () => {
         !entry || !snapshot.version || (entry.source === 'local' ? !entry.trackId : entry.source !== 'youtube' || !entry.song?.videoId))) throw Error()
       await restoreSession(snapshot)
       if (typeof report.preferences?.effects === 'boolean') appearance.effects = report.preferences.effects
+      // Older sessions have no theme fields; unknown values keep the current choice.
+      if (isThemeId(report.preferences?.theme)) appearance.theme = report.preferences.theme
+      if (isThemeMode(report.preferences?.themeMode)) appearance.themeMode = report.preferences.themeMode
       await savePlayback()
     } catch { error.value = 'No se pudo importar la sesión. Comprueba el archivo de Openfy.' }
   }
   async function exportDesktopSession() {
     await savePlayback()
     const report = { version: 1, exportedAt: new Date().toISOString(),
-      playback: await readLocal<PlaybackSnapshotV3>('playback'), preferences: { effects: appearance.effects } }
+      playback: await readLocal<PlaybackSnapshotV3>('playback'),
+      preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode } }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
     anchor.href = url; anchor.download = 'openfy-sesion-escritorio.json'; anchor.click()

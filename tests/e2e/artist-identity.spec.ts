@@ -89,7 +89,7 @@ test.describe('Artist visual identity and header motion', () => {
     await expect(page.locator('.artist-page')).toBeVisible()
 
     await expect.poll(() => page.locator('.artist-page').evaluate(el => getComputedStyle(el).getPropertyValue('--artist-base').trim())).toBe(bannerTheme.base)
-    await expect(page.locator('.artist-popular .track-duration').first()).toHaveCSS('color', 'rgb(237, 237, 240)')
+    await expect(page.locator('.artist-popular .track-duration').first()).toHaveCSS('color', 'rgb(212, 212, 220)')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
   })
 
@@ -113,8 +113,29 @@ test.describe('Artist visual identity and header motion', () => {
     await expect(tracks).toBeVisible()
     await expect(release).toBeVisible()
     const [popular, latest] = await Promise.all([tracks.boundingBox(), release.boundingBox()])
-    expect(latest!.y).toBeGreaterThanOrEqual(popular!.y + popular!.height)
+    // Compact panels stack Latest Release cleanly above Top Songs with zero overlap.
+    expect(popular!.y).toBeGreaterThanOrEqual(latest!.y + latest!.height - 1)
     expect(await tracks.locator('.track-row').first().evaluate(row => row.scrollWidth)).toBeLessThanOrEqual(Math.ceil(popular!.width))
+  })
+
+  test('desktop frames the centered hero inside the content column with Latest Release on the left', async ({ page }, info) => {
+    test.skip(info.project.name !== 'chromium', 'Desktop editorial layout.')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.route('**/api/motion/resolve', route => route.fulfill({ json: { status: 'none' } satisfies MotionArtResult }))
+    await boot(page, `/music/artist/${artist.id}`)
+
+    const stage = page.locator('.artist-stage')
+    const sidebar = await page.locator('.sidebar').boundingBox()
+    const bannerBox = await stage.locator('.artist-backdrop').boundingBox()
+    const stageBox = await stage.boundingBox()
+    const playBox = await stage.getByRole('button', { name: 'Reproducir', exact: true }).boundingBox()
+    expect(bannerBox!.x).toBeGreaterThanOrEqual(sidebar!.width - 1)
+    expect(Math.abs((playBox!.x + playBox!.width / 2) - (stageBox!.x + stageBox!.width / 2))).toBeLessThanOrEqual(8)
+
+    const tracks = page.getByRole('region', { name: 'Canciones populares' })
+    const release = page.getByRole('complementary', { name: 'Último lanzamiento' })
+    const [popular, latest] = await Promise.all([tracks.boundingBox(), release.boundingBox()])
+    expect(latest!.x + latest!.width).toBeLessThanOrEqual(popular!.x + 1)
   })
 
   test('the artist image spans the controls and opens the biography without leaving the page', async ({ page }) => {

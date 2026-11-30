@@ -1,0 +1,8 @@
+{
+  "samples": [
+    { "path": "android/app/src/main/res/font/inter_regular.ttf", "format": "ttf", "family": "Inter", "legacyFamily": "Inter", "weight": 400 },
+    { "path": "android/app/src/main/res/font/inter_medium.ttf", "format": "ttf", "family": "Inter", "legacyFamily": "Inter Medium", "weight": 500 },
+    { "path": "android/app/src/main/res/font/inter_semibold.ttf", "format": "ttf", "family": "Inter", "legacyFamily": "Inter SemiBold", "weight": 600 },
+    { "path": "android/app/src/main/res/font/inter_bold.ttf", "format": "ttf", "family": "Inter", "legacyFamily": "Inter", "weight": 700 }
+  ]
+}

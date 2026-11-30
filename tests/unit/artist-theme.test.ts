@@ -24,8 +24,11 @@ describe('artist theme contract', () => {
       rgb(actual[key]).forEach((value, index) => expect(Math.abs(value - channels[index]!)).toBeLessThanOrEqual(2))
     }
     for (const key of colorKeys) {
-      expect((luminance('#ededf0') + 0.05) / (luminance(actual[key]) + 0.05)).toBeGreaterThanOrEqual(4.5)
+      expect((luminance('#ededf0') + 0.05) / (luminance(actual[key]) + 0.05)).toBeGreaterThanOrEqual(7)
     }
+    expect(luminance(actual.base)).toBeLessThanOrEqual(0.044)
+    expect(luminance(actual.secondary)).toBeLessThanOrEqual(0.036)
+    expect(luminance(actual.surface)).toBeLessThanOrEqual(0.072)
     const rgba = Uint8Array.from({ length: ARTIST_THEME_SAMPLE ** 2 * 4 }, (_, i) =>
       i % 4 === 3 ? 255 : pixels[Math.floor(i / 4) * 3 + i % 4]!)
     expect(artistTheme(rgba)).toEqual(actual)
@@ -42,8 +45,11 @@ describe('artist theme contract', () => {
           const sample = Array.from({ length: ARTIST_THEME_SAMPLE ** 2 }, () => [red, green, blue]).flat()
           const theme = artistTheme(sample, 3)
           for (const key of colorKeys) {
-            expect((luminance('#ededf0') + 0.05) / (luminance(theme[key]) + 0.05)).toBeGreaterThanOrEqual(4.5)
+            expect((luminance('#ededf0') + 0.05) / (luminance(theme[key]) + 0.05)).toBeGreaterThanOrEqual(7)
           }
+          expect(luminance(theme.base)).toBeLessThanOrEqual(0.044)
+          expect(luminance(theme.secondary)).toBeLessThanOrEqual(0.036)
+          expect(luminance(theme.surface)).toBeLessThanOrEqual(0.072)
           const glass = '#' + rgb(theme.deep).map(channel => Math.round(channel * 0.82 + 255 * 0.18).toString(16).padStart(2, '0')).join('')
           expect(1.05 / (luminance(glass) + 0.05)).toBeGreaterThanOrEqual(4.5)
         }

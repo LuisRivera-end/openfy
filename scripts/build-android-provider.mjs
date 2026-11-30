@@ -31,7 +31,8 @@ for(const name of ['youtubei.js','core-js','web-streams-polyfill','fast-text-enc
   if(!license) throw new Error(`Missing bundled license for ${name}`)
   notices.push(`${name} ${metadata.version}\n${metadata.homepage || metadata.repository?.url || ''}\n\n${license}`)
 }
-for(const name of ['quickjs-kt-LICENSE.txt','quickjs-LICENSE.txt']) notices.push(await readFile(resolve(root,'android/third-party',name),'utf8'))
+for(const name of ['quickjs-kt-LICENSE.txt','quickjs-LICENSE.txt','Nunito-OFL.txt']) notices.push(await readFile(resolve(root,'android/third-party',name),'utf8'))
+notices.push('Rubik (SIL Open Font License 1.1)\n\n'+await readFile(resolve(root,'shared/fonts/rubik/OFL.txt'),'utf8'))
 notices.push('AndroidX / Media3 / Compose / Room / WorkManager / DataStore: https://android.googlesource.com/platform/frameworks/support/\nKotlin / kotlinx.coroutines / kotlinx.serialization: https://github.com/JetBrains/kotlin\nOkHttp: https://github.com/square/okhttp\nCoil: https://github.com/coil-kt/coil\nThese components are distributed under Apache License 2.0, reproduced above in the QuickJS-KT license. Their copyright notices and license metadata are also supplied by their published artifacts.')
 await writeFile(resolve(dest,'NOTICE.txt'),notices.join('\n\n'+'='.repeat(64)+'\n\n'))
 console.log('Android provider bundled (YouTube.js + existing Openfy catalog adapter).')

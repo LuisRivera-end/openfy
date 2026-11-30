@@ -33,14 +33,29 @@ function albumPage(url = 'https://music.youtube.com/playlist?list=OLAK5uy_album'
 }
 
 describe('catalog recording selection and lengths', () => {
-  it('fills popular-song lengths by ID and reuses the full songs cache', async () => {
+  it('fills popular-song lengths by ID, tops up to 9 from the playlist, and reuses the full songs cache', async () => {
     provider.getArtist.mockResolvedValue(artistPage([song('RGXHqQR9XrQ'), song('12345678901', 180), song('12345678902')]))
     // Identical titles must not associate a different recording with a missing ID.
     provider.getPlaylist.mockResolvedValue(playlist([song('RGXHqQR9XrQ', 207), song('12345678901', 181), song('12345678903', 251)]))
     const profile = await getYouTubeArtist(artistId('a'))
-    expect(profile.topSongs.map(song => song.duration)).toEqual([207, 180, null])
+    expect(profile.topSongs.map(song => [song.videoId, song.duration])).toEqual([
+      ['RGXHqQR9XrQ', 207],
+      ['12345678901', 180],
+      ['12345678902', null],
+      ['12345678903', 251],
+    ])
     await getYouTubeArtistSongs(artistId('a'))
     expect(provider.getPlaylist).toHaveBeenCalledTimes(1)
+  })
+
+  it('caps topped-up popular songs at 9 unique recordings', async () => {
+    const initial = [song('s0000000001'), song('s0000000002', 180, data)]
+    const full = Array.from({ length: 12 }, (_, i) => song(`s${String(i + 1).padStart(10, '0')}`, 180 + i, data))
+    provider.getArtist.mockResolvedValue(artistPage(initial))
+    provider.getPlaylist.mockResolvedValue(playlist(full))
+    const profile = await getYouTubeArtist(artistId('h'))
+    expect(profile.topSongs).toHaveLength(9)
+    expect(profile.topSongs.map(item => item.videoId)).toEqual(full.slice(0, 9).map(item => item.id))
   })
 
   it('keeps the artist profile available if the supplemental playlist fails', async () => {

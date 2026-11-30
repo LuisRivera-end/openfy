@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Windows.ViewModels;
+using Openfy.Core;
 
 namespace Openfy.Windows.Views;
 
@@ -15,12 +16,13 @@ public sealed partial class MainWindow
     private long trackTableClock;
     private readonly SolidColorBrush artistTrackText = Ui.Brush("#FFFFFF");
     private readonly SolidColorBrush artistTrackSurface = Ui.Brush(PendingArtistTheme.Surface);
-    private readonly SolidColorBrush defaultTrackNumber = Ui.Brush("#757581");
-    private readonly SolidColorBrush defaultTrackDetail = Ui.Brush("#9999A2");
-    private readonly SolidColorBrush defaultTrackPlays = Ui.Brush("#F4F4F5");
-    private readonly SolidColorBrush defaultTrackHeading = Ui.Brush("#A1A1AA");
+    private readonly SolidColorBrush defaultTrackNumber = Ui.Brush(Ui.P.TextFaint);
+    private readonly SolidColorBrush defaultTrackDetail = Ui.Brush(Ui.P.TextSubtle);
+    private readonly SolidColorBrush defaultTrackPlays = Ui.Brush(Ui.P.Text);
+    private readonly SolidColorBrush defaultTrackHeading = Ui.Brush(Ui.P.TextMuted);
     private static readonly string[] ArtistTrackBackgroundKeys = ["ListViewItemBackgroundPointerOver", "ListViewItemBackgroundSelected", "ListViewItemBackgroundSelectedPointerOver", "ListViewItemBackgroundPressed", "ListViewItemBackgroundSelectedPressed"];
-    private static readonly int[] HiddenArtistTrackColumns = [5, 7, 8];
+    private static readonly string[] TrackHeadingStateKeys = ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonForegroundPointerOver", "ButtonForegroundPressed"];
+    private static readonly int[] HiddenArtistTrackColumns = [3, 5, 7, 8];
     private static readonly int[] HiddenAlbumTrackColumns = [4, 5];
     private static readonly int[] HiddenCompactAlbumTrackColumns = [3, 4, 5, 6, 7, 8];
 
@@ -34,24 +36,43 @@ public sealed partial class MainWindow
         LayoutTrackColumns(trackTableHeading);
         trackTableHeading.Height = album ? 36 : 42;
         trackTableHeading.Visibility = CompactAlbum ? Visibility.Collapsed : Visibility.Visible;
-        trackTableHeading.BorderBrush = album ? albumTrackSurface : Ui.Brush("#FFFFFF0D");
+        trackTableHeading.BorderBrush = Ui.IsMinimal ? frameEdge : album ? albumTrackSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
         foreach (var button in trackTableHeading.Children.OfType<Button>())
         {
-            bool wasAlbum = button.Foreground == albumMuted;
-            if (album)
+            if (Ui.IsMinimal)
+            {
+                button.Foreground = frameMuted;
+                MinimalVisuals.ButtonStates(button, frameSurfaceHover, frameSurfacePressed, text: frameText);
+                MinimalVisuals.Focus(button, color: topbarFocusBorder);
+            }
+            else if (album)
             {
                 button.Foreground = albumMuted;
                 button.MinHeight = 0;
                 button.HorizontalContentAlignment = Grid.GetColumn(button) == 2 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-                StateBrushes.Of(button)?.Follow(albumTrackSurface, AlbumButtonStateKeys);
+                StateBrushes.Of(button)?
+                    .Follow(frameSurfaceHover, "ButtonBackgroundPointerOver")
+                    .Follow(frameSurfacePressed, "ButtonBackgroundPressed")
+                    .Follow(albumPrimary, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
                 AlbumFocus(button);
             }
-            else if (wasAlbum)
+            else if (ArtistSurfacePage)
             {
-                button.ClearValue(Control.ForegroundProperty);
+                button.Foreground = artistTrackText;
                 button.MinHeight = 44;
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
-                ClearAlbumButtonStyle(button);
+                StateBrushes.Of(button)?
+                    .Follow(artistTrackSurface, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                    .Follow(artistTrackText, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+                ArtistFocus(button);
+            }
+            else
+            {
+                button.Foreground = defaultTrackHeading;
+                button.MinHeight = 44;
+                button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                StateBrushes.Of(button)?.Reset(TrackHeadingStateKeys);
+                ClearAlbumFocus(button);
             }
         }
         artistTrackSurface.Color = ArtistThemes.Color((artistTheme ?? PendingArtistTheme).Surface);
@@ -82,18 +103,31 @@ public sealed partial class MainWindow
             }
             if (!album)
             {
-                grid.Background = null;
+                if (!Ui.IsClay)
+                {
+                    grid.Background = null;
+                    if (grid.FindName("TrackActiveBar") is Border bar) bar.Visibility = Visibility.Collapsed;
+                    AutomationProperties.SetItemStatus(item, "");
+                }
                 if (grid.FindName("TrackActiveIcon") is FontIcon icon) icon.Visibility = Visibility.Collapsed;
+                if (grid.FindName("TrackActiveEq") is Border eq) { eq.Visibility = Visibility.Collapsed; MotionUi.UpdateEqualizer(eq, false, false, default); }
                 if (grid.FindName("TrackNumber") is TextBlock number) number.Visibility = Visibility.Visible;
                 if (grid.FindName("TrackSecondaryArtist") is TextBlock secondary) secondary.Visibility = Visibility.Collapsed;
-                AutomationProperties.SetItemStatus(item, "");
             }
         }
         // Recycled containers carry these overrides from page to page (artist → album reuses the same list): they are
         // registered when the container is created (ChoosingItemContainer) and the row buttons declare theirs in the
         // template, so styling a row only recolours them.
         var rowStates = StateBrushes.Of(item) ?? StateBrushes.Register(item, ArtistTrackBackgroundKeys);
-        if (album || artist) rowStates.Follow(album ? albumTrackSurface : artistTrackSurface, ArtistTrackBackgroundKeys);
+        if (Ui.IsMinimal)
+        {
+            grid.Height = item.MinHeight = TrackRowHeight;
+            rowStates.Follow(frameSurfaceHover, "ListViewItemBackgroundPointerOver", "ListViewItemBackgroundSelectedPointerOver")
+                .Follow(frameSurfacePressed, "ListViewItemBackgroundPressed", "ListViewItemBackgroundSelectedPressed")
+                .Set(Microsoft.UI.Colors.Transparent, "ListViewItemBackgroundSelected");
+            MinimalVisuals.Focus(item, inward: true, color: topbarFocusBorder);
+        }
+        else if (album || artist) rowStates.Follow(album ? albumTrackSurface : artistTrackSurface, ArtistTrackBackgroundKeys);
         else rowStates.Reset(ArtistTrackBackgroundKeys);
         foreach (var text in grid.Children.OfType<TextBlock>())
         {
@@ -114,14 +148,77 @@ public sealed partial class MainWindow
         foreach (var button in grid.Children.OfType<Button>())
         {
             var buttonStates = StateBrushes.Adopt(button, AlbumButtonStateKeys);
-            if (album)
+            string overlay = album || artist ? "#FFFFFF" : Ui.P.Overlay;
+            buttonStates
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(overlay, 0x18)), "ButtonBackgroundPointerOver")
+                .Set(ArtistThemes.Color(ThemePalette.WithAlpha(overlay, 0x26)), "ButtonBackgroundPressed");
+            if (Ui.IsMinimal)
             {
-                buttonStates.Follow(albumTrackSurface, AlbumButtonStateKeys);
-                AlbumFocus(button);
+                button.CornerRadius = new(MinimalVisuals.ControlRadius);
+                buttonStates.Follow(frameSurfaceHover, "ButtonBackgroundPointerOver").Follow(frameSurfacePressed, "ButtonBackgroundPressed");
+                MinimalVisuals.Focus(button, inward: true, color: topbarFocusBorder);
             }
-            else if (wasAlbum) ClearAlbumButtonStyle(button);
+            else if (album) AlbumFocus(button);
+            else if (wasAlbum) ClearAlbumFocus(button);
         }
         if (album) StyleAlbumTrackState(item, grid);
+        else if (Ui.IsMinimal) StyleMinimalTrackState(item, grid, artist);
+        else if (Ui.IsClay) StyleClayTrackState(item, grid, album: false, artist);
+    }
+
+    private void StyleClayTrackState(SelectorItem item, Grid grid, bool album, bool artist)
+    {
+        bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
+        bool tinted = album || artist;
+        string accentHex = ClayVisuals.EffectivePalette(tinted).Accent;
+        if (!album)
+        {
+            grid.Background = current
+                ? (tinted ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(accentHex, 0x1A)))
+                : null;
+            AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
+        }
+        if (grid.FindName("TrackActiveBar") is Border bar)
+        {
+            bar.Background = Ui.Brush(accentHex);
+            bar.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void StyleMinimalTrackState(SelectorItem item, Grid grid, bool tinted)
+    {
+        bool current = item.Content is SongRow song && model.Current?.Key == song.Key;
+        var accent = Ui.Brush((tinted ? MinimalVisuals.Dark : Ui.P).Accent);
+        grid.Background = null;
+        grid.BorderBrush = frameEdge;
+        grid.BorderThickness = new(0, 0, 0, MinimalVisuals.Pixel(grid));
+        AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
+        if (grid.FindName("TrackTitle") is TextBlock title)
+        {
+            title.Foreground = current ? accent : tinted ? frameText : defaultTrackPlays;
+            title.FontWeight = current ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        }
+        if (grid.FindName("TrackActiveBar") is Border bar)
+        {
+            bar.Background = accent;
+            bar.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (grid.FindName("TrackNumber") is TextBlock number)
+        {
+            number.Visibility = current ? Visibility.Collapsed : Visibility.Visible;
+            number.Foreground = frameMuted;
+        }
+        if (grid.FindName("TrackActiveEq") is Border eq)
+        {
+            eq.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+            if (current && eq.Child == null)
+            {
+                var icon = Ui.Icon("equalizer", 14);
+                Ui.Tint(icon, accent);
+                eq.Child = icon;
+            }
+            else if (eq.Child is FrameworkElement icon) Ui.Tint(icon, accent);
+        }
     }
 
     private void StyleAlbumTrackState(SelectorItem item, Grid grid)
@@ -130,7 +227,19 @@ public sealed partial class MainWindow
         bool current = model.Current?.Key == song.Key;
         grid.Background = current ? albumTrackSurface : null;
         AutomationProperties.SetItemStatus(item, current ? "Pista actual" : "");
-        if (grid.FindName("TrackActiveIcon") is FontIcon icon) icon.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+        if (Ui.IsClay) StyleClayTrackState(item, grid, album: true, artist: false);
+        bool eqActive = !Ui.IsMinimal && current && MotionUi.RichMotion;
+        var albumAccentHex = Ui.IsClay ? ClayVisuals.EffectivePalette(true).Accent : Ui.P.Accent;
+        if (grid.FindName("TrackActiveIcon") is FontIcon icon)
+        {
+            icon.Visibility = !Ui.IsMinimal && current && !eqActive ? Visibility.Visible : Visibility.Collapsed;
+            if (Ui.IsClay) icon.Foreground = Ui.Brush(albumAccentHex);
+        }
+        if (grid.FindName("TrackActiveEq") is Border eq)
+        {
+            eq.Visibility = eqActive ? Visibility.Visible : Visibility.Collapsed;
+            if (!Ui.IsMinimal) MotionUi.UpdateEqualizer(eq, eqActive, model.Playing, ArtistThemes.Color(albumAccentHex));
+        }
         if (grid.FindName("TrackNumber") is TextBlock number) number.Visibility = current ? Visibility.Collapsed : Visibility.Visible;
         if (grid.FindName("TrackDuration") is TextBlock duration)
             duration.Visibility = double.IsFinite(song.Duration) && song.Duration > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -140,6 +249,7 @@ public sealed partial class MainWindow
             secondary.Foreground = albumMuted;
             secondary.Visibility = CompactAlbum && song.Artist.Length > 0 && song.Artist != model.CatalogSubtitle ? Visibility.Visible : Visibility.Collapsed;
         }
+        if (Ui.IsMinimal) StyleMinimalTrackState(item, grid, tinted: true);
         if (CompactAlbum)
             foreach (var button in grid.Children.OfType<Button>().Where(button => Grid.GetColumn(button) == 6))
                 button.Visibility = Visibility.Collapsed;
@@ -182,39 +292,56 @@ public sealed partial class MainWindow
 
     private ListView CreateTrackList(ObservableCollection<SongRow> source)
     {
-        var rows = new ListView { ItemsSource = source, IsItemClickEnabled = true, SelectionMode = ListViewSelectionMode.Single, Background = Ui.Brush("#FFFFFF00"), HorizontalContentAlignment = HorizontalAlignment.Stretch, BorderThickness = new(0), Padding = new(0), MinHeight = 0 };
+        var rows = new ListView { ItemsSource = source, IsItemClickEnabled = true, SelectionMode = ListViewSelectionMode.Single, Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)), HorizontalContentAlignment = HorizontalAlignment.Stretch, BorderThickness = new(0), Padding = new(0), MinHeight = 0 };
         rows.ItemContainerStyle = (Style)XamlReader.Load("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="MinHeight" Value="67"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="CornerRadius" Value="6"/></Style>
         """);
-        rows.ItemTemplate = (DataTemplate)XamlReader.Load("""
+        rows.ItemTemplate = (DataTemplate)XamlReader.Load($$"""
         <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><Grid Height="67" Padding="12,8" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="38"/><ColumnDefinition Width="100"/><ColumnDefinition Width="64"/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="TrackNumber" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontSize="11" Foreground="#757581" VerticalAlignment="Center"/>
-        <FontIcon x:Name="TrackActiveIcon" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Glyph="&#xE768;" FontSize="12" Foreground="#1ED760" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+        <Border x:Name="TrackActiveBar" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="{{(Ui.IsMinimal ? 2 : 3)}}" Height="32" CornerRadius="{{(Ui.IsMinimal ? "0" : "1.5")}}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-10,0,0,0" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+        <TextBlock x:Name="TrackNumber" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontSize="11" Foreground="{{Ui.Xaml(Ui.P.TextFaint)}}" VerticalAlignment="Center"/>
+        <FontIcon x:Name="TrackActiveIcon" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Glyph="&#xE768;" FontSize="12" Foreground="{{Ui.Xaml(Ui.P.Accent)}}" HorizontalAlignment="Left" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+        <Border x:Name="TrackActiveEq" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
         <Grid Grid.Column="1" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><ContentControl x:Name="TrackCoverSlot" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Content="{Binding}" ContentTemplate="{StaticResource TrackCoverTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False"/><StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2"><TextBlock x:Name="TrackTitle" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="TrackSecondaryArtist" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" FontSize="11" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/></StackPanel><ContentControl x:Name="DownloadIndicator" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Grid.Column="2" VerticalAlignment="Center" IsTabStop="False" Visibility="Collapsed"/></Grid>
-        <TextBlock x:Name="TrackDuration" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Grid.Column="2" Text="{Binding Length}" FontSize="11" Foreground="#9999A2" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+        <TextBlock x:Name="TrackDuration" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Grid.Column="2" Text="{Binding Length}" FontSize="11" Foreground="{{Ui.Xaml(Ui.P.TextSubtle)}}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
         <ContentControl x:Name="ArtistSlot" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Grid.Column="3" VerticalAlignment="Center" HorizontalContentAlignment="Stretch" IsTabStop="False"/>
         <ContentControl x:Name="AlbumSlot" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Grid.Column="4" VerticalAlignment="Center" HorizontalContentAlignment="Stretch" IsTabStop="False"/>
-        <TextBlock Grid.Column="5" Text="{Binding Genre}" FontSize="11" Foreground="#9999A2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        <Button Grid.Column="6" Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18"><Button.Resources><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPointerOver" Color="Transparent"/><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPressed" Color="Transparent"/></Button.Resources></Button>
-        <TextBlock Grid.Column="7" Text="{Binding Plays}" FontSize="12" Foreground="#F4F4F5" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-        <TextBlock Grid.Column="8" Text="{Binding Minutes}" FontSize="11" Foreground="#9999A2" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-        <Button Grid.Column="9" Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18"><Button.Resources><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPointerOver" Color="Transparent"/><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPressed" Color="Transparent"/></Button.Resources></Button>
+        <TextBlock Grid.Column="5" Text="{Binding Genre}" FontSize="11" Foreground="{{Ui.Xaml(Ui.P.TextSubtle)}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <Button Grid.Column="6" Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18"><Button.Resources><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPointerOver" Color="{{Ui.Xaml(ThemePalette.WithAlpha(Ui.P.Overlay, 0x18))}}"/><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPressed" Color="{{Ui.Xaml(ThemePalette.WithAlpha(Ui.P.Overlay, 0x26))}}"/></Button.Resources></Button>
+        <TextBlock Grid.Column="7" Text="{Binding Plays}" FontSize="12" Foreground="{{Ui.Xaml(Ui.P.Text)}}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+        <TextBlock Grid.Column="8" Text="{Binding Minutes}" FontSize="11" Foreground="{{Ui.Xaml(Ui.P.TextSubtle)}}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+        <Button Grid.Column="9" Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="18"><Button.Resources><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPointerOver" Color="{{Ui.Xaml(ThemePalette.WithAlpha(Ui.P.Overlay, 0x18))}}"/><SolidColorBrush xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Key="ButtonBackgroundPressed" Color="{{Ui.Xaml(ThemePalette.WithAlpha(Ui.P.Overlay, 0x26))}}"/></Button.Resources></Button>
         </Grid></DataTemplate>
         """);
         // Containers get their state brushes before they are templated; recycled ones arrive already registered.
-        rows.ChoosingItemContainer += (_, args) => {
+        global::Windows.Foundation.TypedEventHandler<ListViewBase, ChoosingItemContainerEventArgs> choosingItemContainer = (_, args) => {
             if (args.ItemContainer != null) return;
             var container = new ListViewItem { Style = rows.ItemContainerStyle };
             StateBrushes.Register(container, ArtistTrackBackgroundKeys);
+            if (Ui.IsMinimal) container.Resources["ListViewItemSelectionIndicatorBrush"] = MinimalVisuals.Clear;
             args.ItemContainer = container;
         };
-        rows.ItemClick += (_, args) => _ = model.RunAsync(() => model.PlayAsync((SongRow)args.ClickedItem, source.ToArray(), model.ItemContext)); rows.ContainerContentChanging += PrepareTrack;
-        rows.ContextRequested += (_, args) => { var song = (args.OriginalSource as FrameworkElement)?.DataContext as SongRow ?? rows.SelectedItem as SongRow; if (song == null) return; SongMenu(song).ShowAt(args.OriginalSource as FrameworkElement ?? rows); args.Handled = true; };
+        ItemClickEventHandler itemClick = (_, args) => _ = model.RunAsync(() => model.PlayAsync((SongRow)args.ClickedItem, source.ToArray(), model.ItemContext));
+        global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> containerChanging = PrepareTrack;
+        global::Windows.Foundation.TypedEventHandler<UIElement, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs> contextRequested = (_, args) => { var song = (args.OriginalSource as FrameworkElement)?.DataContext as SongRow ?? rows.SelectedItem as SongRow; if (song == null) return; SongMenu(song).ShowAt(args.OriginalSource as FrameworkElement ?? rows); args.Handled = true; };
+        rows.ChoosingItemContainer += choosingItemContainer;
+        rows.ItemClick += itemClick;
+        rows.ContainerContentChanging += containerChanging;
+        rows.ContextRequested += contextRequested;
         System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) => { if (ReferenceEquals(rows, tracks)) ResizeTracks(); };
         source.CollectionChanged += changed;
         ScrollViewer? observed = null;
-        rows.Loaded += (_, _) => { var scroll = Ui.Find<ScrollViewer>(rows); if (scroll != null && !ReferenceEquals(scroll, observed)) observed = scroll; };
-        Ui.OnRelease(rows, () => { source.CollectionChanged -= changed; rows.ItemsSource = null; });
+        RoutedEventHandler loaded = (_, _) => { var scroll = Ui.Find<ScrollViewer>(rows); if (scroll != null && !ReferenceEquals(scroll, observed)) observed = scroll; };
+        rows.Loaded += loaded;
+        Ui.OnRelease(rows, () => {
+            rows.ChoosingItemContainer -= choosingItemContainer;
+            rows.ItemClick -= itemClick;
+            rows.ContainerContentChanging -= containerChanging;
+            rows.ContextRequested -= contextRequested;
+            rows.Loaded -= loaded;
+            source.CollectionChanged -= changed;
+            rows.ItemsSource = null;
+        });
         return rows;
     }
     private void SwitchTrackSource()

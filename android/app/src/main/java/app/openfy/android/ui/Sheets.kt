@@ -1,11 +1,19 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package app.openfy.android.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -14,77 +22,290 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Collections
 
 @Composable internal fun SongActionsSheet(vm: OpenfyViewModel,song: Song,playlist: PlaylistRow?,dismiss: ()->Unit,
-    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit) {
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=Surface) {
-        Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
-        SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismiss() }
-        SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismiss() }
-        if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
-            if(song.offlineReady) onRemoveDownload(song) else onDownload(song)
+    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit,onOpenEqualizer: (()->Unit)? = null) {
+    val strings = LocalStrings.current
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val sheetBg = when {
+        isMinimal -> colors.surface
+        isClay -> colors.surface
+        isLilacGlass(colors) -> colors.glassSolid
+        else -> colors.surface
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissSheet(after: () -> Unit = {}) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
             dismiss()
+            after()
         }
-        song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { onOpenRemote("album",id,song.album); dismiss() } }
-        song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { onOpenRemote("artist",id,song.artist); dismiss() } }
-        SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { onPlaylistPicker(song); dismiss() }
-        playlist?.let { row ->
-            val ids=CollectionRules.entries(row.entries)
-            val index=ids.indexOf(song.id)
-            if(index>=0) {
-                SheetAction(Icons.Default.RemoveCircleOutline,"Quitar de esta playlist") { vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(ids.filterNot { it==song.id }))) }; dismiss() }
-                if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismiss() }
-                if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismiss() }
+    }
+    ModalBottomSheet(
+        onDismissRequest=dismiss,
+        sheetState=sheetState,
+        shape=when {
+            isMinimal -> MinimalSheetShape
+            isClay -> claySheetShape()
+            else -> BottomSheetDefaults.ExpandedShape
+        },
+        tonalElevation=if (isMinimal) 0.dp else BottomSheetDefaults.Elevation,
+        scrimColor=if (isMinimal) minimalScrimColor(colors) else BottomSheetDefaults.ScrimColor,
+        containerColor=sheetBg,
+        contentColor=colors.text,
+        dragHandle=when {
+            isMinimal -> null
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) })
+            else -> ({ BottomSheetDefaults.DragHandle() })
+        }
+    ) {
+        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(colors)) else Modifier)) {
+            if (isMinimal) {
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(colors)))
+                }
             }
+            Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
+            if (isMinimal) MinimalHairlineDivider(colors.line)
+            SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismissSheet() }
+            SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismissSheet() }
+            if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
+                if(song.offlineReady) dismissSheet { onRemoveDownload(song) }
+                else { onDownload(song); dismissSheet() }
+            }
+            song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { dismissSheet { onOpenRemote("album",id,song.album) } } }
+            song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { dismissSheet { onOpenRemote("artist",id,song.artist) } } }
+            SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { dismissSheet { onPlaylistPicker(song) } }
+            onOpenEqualizer?.let { open -> SheetAction(Icons.Default.GraphicEq,strings.t("settings.equalizer.open")) { dismissSheet { open() } } }
+            playlist?.let { row ->
+                val ids=CollectionRules.entries(row.entries)
+                val index=ids.indexOf(song.id)
+                if(index>=0) {
+                    SheetAction(Icons.Default.RemoveCircleOutline,"Quitar de esta playlist") { vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(ids.filterNot { it==song.id }))) }; dismissSheet() }
+                    if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
+                    if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable private fun SheetAction(icon: ImageVector,label: String,action: ()->Unit) {
-    ListItem(headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },leadingContent={ Icon(icon,null) },
-        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp).clickable(onClick=action),colors=ListItemDefaults.colors(containerColor=Surface))
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    if (isMinimal) {
+        Column(Modifier.fillMaxWidth()) {
+            ListItem(
+                headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },
+                leadingContent={ Icon(icon,null,tint=colors.text) },
+                modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)
+                    .minimalFocusRing(RectangleShape, inward = true)
+                    .clickable(
+                        interactionSource = null,
+                        indication = minimalPressIndication(RectangleShape),
+                        role = Role.Button,
+                        onClick = action
+                    ),
+                colors=ListItemDefaults.colors(containerColor=Color.Transparent, headlineColor=colors.text, leadingIconColor=colors.text)
+            )
+            MinimalHairlineDivider(colors.line)
+        }
+        return
+    }
+    val rowBg = if (isLilacGlass(colors) || isClay) Color.Transparent else colors.surface
+    ListItem(
+        headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },
+        leadingContent={ Icon(icon,null) },
+        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)
+            .then(if (isClay) Modifier.openfyFocusRing(RoundedCornerShape(14.dp), offset = (-2).dp) else Modifier)
+            .clickable(onClick=action),
+        colors=ListItemDefaults.colors(containerColor=rowBg)
+    )
 }
 
 @Composable internal fun LibraryAddSheet(
     dismiss: ()->Unit,importFiles: ()->Unit,importFolder: ()->Unit,createPlaylist: ()->Unit
 ) {
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=Surface, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Text("Añadir a tu biblioteca",style=MaterialTheme.typography.titleLarge,
-            modifier=Modifier.padding(start=Gutter,end=Gutter,bottom=8.dp))
-        SheetAction(Icons.Default.UploadFile,"Importar archivos") { dismiss(); importFiles() }
-        SheetAction(Icons.Default.FolderOpen,"Importar carpeta") { dismiss(); importFolder() }
-        SheetAction(Icons.Default.PlaylistAdd,"Crear playlist") { dismiss(); createPlaylist() }
-        Spacer(Modifier.height(16.dp))
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val sheetBg = when {
+        isMinimal -> colors.surface
+        isClay -> colors.surface
+        isLilacGlass(colors) -> colors.glassSolid
+        else -> colors.surface
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissAndRun(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            dismiss()
+            action()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest=dismiss,
+        shape=when {
+            isMinimal -> MinimalSheetShape
+            isClay -> claySheetShape()
+            else -> BottomSheetDefaults.ExpandedShape
+        },
+        tonalElevation=if (isMinimal) 0.dp else BottomSheetDefaults.Elevation,
+        scrimColor=if (isMinimal) minimalScrimColor(colors) else BottomSheetDefaults.ScrimColor,
+        containerColor=sheetBg,
+        contentColor=colors.text,
+        dragHandle=when {
+            isMinimal -> null
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) })
+            else -> ({ BottomSheetDefaults.DragHandle() })
+        },
+        sheetState=sheetState
+    ) {
+        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(colors)) else Modifier)) {
+            if (isMinimal) {
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(colors)))
+                }
+            }
+            Text("Añadir a tu biblioteca",style=MaterialTheme.typography.titleLarge,
+                modifier=Modifier.padding(start=Gutter,end=Gutter,top=if (isMinimal) 8.dp else 0.dp,bottom=8.dp))
+            if (isMinimal) MinimalHairlineDivider(colors.line)
+            SheetAction(Icons.Default.UploadFile,"Importar archivos") { dismissAndRun(importFiles) }
+            SheetAction(Icons.Default.FolderOpen,"Importar carpeta") { dismissAndRun(importFolder) }
+            SheetAction(Icons.Default.PlaylistAdd,"Crear playlist") { dismissAndRun(createPlaylist) }
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
 @Composable internal fun PlaylistPickerSheet(playlists: List<PlaylistRow>,dismiss: ()->Unit,onSelect: (PlaylistRow)->Unit,onCreate: ()->Unit) {
-    ModalBottomSheet(onDismissRequest=dismiss) {
-        Text("Añadir a playlist",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
-        LazyColumn(Modifier.heightIn(max=440.dp)) {
-            items(playlists,key={ it.id }) { row ->
-                TextButton(onClick={ onSelect(row) },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(row.name,Modifier.fillMaxWidth()) }
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissAndRun(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            dismiss()
+            action()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest=dismiss,
+        sheetState=sheetState,
+        shape=when {
+            isMinimal -> MinimalSheetShape
+            isClay -> claySheetShape()
+            else -> BottomSheetDefaults.ExpandedShape
+        },
+        tonalElevation=if (isMinimal) 0.dp else BottomSheetDefaults.Elevation,
+        scrimColor=if (isMinimal) minimalScrimColor(colors) else BottomSheetDefaults.ScrimColor,
+        containerColor=when {
+            isMinimal -> colors.surface
+            isClay -> colors.surface
+            isLilacGlass(colors) -> colors.glassSolid
+            else -> BottomSheetDefaults.ContainerColor
+        },
+        contentColor=if (isClay || isMinimal) colors.text else contentColorFor(BottomSheetDefaults.ContainerColor),
+        dragHandle=when {
+            isMinimal -> null
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) })
+            else -> ({ BottomSheetDefaults.DragHandle() })
+        }
+    ) {
+        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(colors)) else Modifier)) {
+            if (isMinimal) {
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(colors)))
+                }
             }
-            item { TextButton(onClick=onCreate) { Text("Crear playlist") } }
+            Text("Añadir a playlist",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
+            if (isMinimal) MinimalHairlineDivider(colors.line)
+            LazyColumn(Modifier.heightIn(max=440.dp)) {
+                items(playlists,key={ it.id }) { row ->
+                    if (isMinimal) {
+                        Column(Modifier.fillMaxWidth()) {
+                            TextButton(
+                                onClick={ dismissAndRun { onSelect(row) } },
+                                modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).minimalFocusRing(RectangleShape, inward = true)
+                            ) { Text(row.name,Modifier.fillMaxWidth(),color=colors.text) }
+                            MinimalHairlineDivider(colors.line)
+                        }
+                    } else {
+                        TextButton(onClick={ dismissAndRun { onSelect(row) } },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) { Text(row.name,Modifier.fillMaxWidth()) }
+                    }
+                }
+                item {
+                    if (isMinimal) {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            MinimalSecondaryButton(onClick = { dismissAndRun(onCreate) }) { Text("Crear playlist") }
+                        }
+                    } else {
+                        TextButton(onClick={ dismissAndRun(onCreate) },modifier=Modifier.heightIn(min=48.dp)) { Text("Crear playlist") }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable internal fun PlaylistNameDialog(playlist: PlaylistRow?,dismiss: ()->Unit,save: (String)->Unit) {
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
     var name by rememberSaveable(playlist?.id) { mutableStateOf(playlist?.name.orEmpty()) }
-    AlertDialog(onDismissRequest=dismiss,title={ Text(if(playlist==null) "Crear playlist" else "Cambiar nombre") },
-        text={ OutlinedTextField(name,{ name=it.take(100) },label={ Text("Nombre") },singleLine=true) },
+    AlertDialog(
+        onDismissRequest=dismiss,
+        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+        shape=when {
+            isMinimal -> MinimalDialogShape
+            isClay -> clayDialogShape()
+            else -> AlertDialogDefaults.shape
+        },
+        tonalElevation=if (isMinimal) 0.dp else AlertDialogDefaults.TonalElevation,
+        containerColor=when {
+            isMinimal -> colors.surface
+            isClay -> colors.surface
+            isLilacGlass(colors) -> colors.glassSolid
+            else -> AlertDialogDefaults.containerColor
+        },
+        titleContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
+        title={ Text(if(playlist==null) "Crear playlist" else "Cambiar nombre") },
+        text={
+            OutlinedTextField(
+                name,
+                { name=it.take(100) },
+                label={ Text("Nombre") },
+                singleLine=true,
+                shape=when {
+                    isMinimal -> MinimalControlShape
+                    isClay -> RoundedCornerShape(18.dp)
+                    else -> OutlinedTextFieldDefaults.shape
+                },
+                colors=when {
+                    isMinimal -> minimalTextFieldColors(colors)
+                    isClay -> clayTextFieldColors(colors)
+                    else -> OutlinedTextFieldDefaults.colors()
+                }
+            )
+        },
         confirmButton={ TextButton(enabled=name.isNotBlank(),onClick={ save(name) }) { Text("Guardar") } },
-        dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } })
+        dismissButton={ TextButton(onClick=dismiss) { Text("Cancelar") } }
+    )
 }
 
 private data class SongMetadataKey(val id: String, val metadata: String)
@@ -120,22 +341,86 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun FilterDialog(initial: Filters,save: (Filters)->Unit,dismiss: ()->Unit) {
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
     var value by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest=dismiss,title={ Text("Filtros y orden") },text={
+    val fieldShape = when {
+        isMinimal -> MinimalControlShape
+        isClay -> RoundedCornerShape(18.dp)
+        else -> OutlinedTextFieldDefaults.shape
+    }
+    val fieldColors = when {
+        isMinimal -> minimalTextFieldColors(colors)
+        isClay -> clayTextFieldColors(colors)
+        else -> OutlinedTextFieldDefaults.colors()
+    }
+    val checkboxColors = when {
+        isMinimal -> minimalCheckboxColors(colors)
+        isClay -> CheckboxDefaults.colors(
+            checkedColor = colors.accent,
+            checkmarkColor = colors.onAccent,
+            uncheckedColor = clayBorderColor(colors)
+        )
+        else -> CheckboxDefaults.colors()
+    }
+    AlertDialog(
+        onDismissRequest=dismiss,
+        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+        shape=when {
+            isMinimal -> MinimalDialogShape
+            isClay -> clayDialogShape()
+            else -> AlertDialogDefaults.shape
+        },
+        tonalElevation=if (isMinimal) 0.dp else AlertDialogDefaults.TonalElevation,
+        containerColor=when {
+            isMinimal -> colors.surface
+            isClay -> colors.surface
+            isLilacGlass(colors) -> colors.glassSolid
+            else -> AlertDialogDefaults.containerColor
+        },
+        titleContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
+        textContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.textContentColor,
+        title={ Text("Filtros y orden") },text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value.artist,{ value=value.copy(artist=it) },label={ Text("Artista") })
-            OutlinedTextField(value.album,{ value=value.copy(album=it) },label={ Text("Álbum") })
-            OutlinedTextField(value.genre,{ value=value.copy(genre=it) },label={ Text("Género") })
-            Row { listOf("all" to "Todo","local" to "Local","youtube" to "YouTube").forEach { (id,label) -> FilterChip(value.source==id,{ value=value.copy(source=id) },label={ Text(label) }) } }
-            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(value.downloaded,{ value=value.copy(downloaded=it) }); Text("Solo descargadas") }
-            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(value.favorite,{ value=value.copy(favorite=it) }); Text("Solo favoritas") }
+            OutlinedTextField(value.artist,{ value=value.copy(artist=it) },label={ Text("Artista") },shape=fieldShape,colors=fieldColors)
+            OutlinedTextField(value.album,{ value=value.copy(album=it) },label={ Text("Álbum") },shape=fieldShape,colors=fieldColors)
+            OutlinedTextField(value.genre,{ value=value.copy(genre=it) },label={ Text("Género") },shape=fieldShape,colors=fieldColors)
+            if (isClay || isMinimal) {
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to "Todo","local" to "Local","youtube" to "YouTube").forEach { (id,label) ->
+                        PillChip(label, value.source == id) { value = value.copy(source = id) }
+                    }
+                }
+            } else {
+                Row { listOf("all" to "Todo","local" to "Local","youtube" to "YouTube").forEach { (id,label) -> FilterChip(value.source==id,{ value=value.copy(source=id) },label={ Text(label) }) } }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(value.downloaded,{ value=value.copy(downloaded=it) },colors=checkboxColors); Text("Solo descargadas") }
+            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(value.favorite,{ value=value.copy(favorite=it) },colors=checkboxColors); Text("Solo favoritas") }
             var menu by remember { mutableStateOf(false) }
             val labels=mapOf("default" to "Original","title" to "Título","artist" to "Artista","album" to "Álbum","duration" to "Duración","plays" to "Reproducciones","minutes" to "Minutos","added" to "Fecha")
-            Box { TextButton(onClick={ menu=true }) { Text("Orden: ${labels[value.sort]}") }; DropdownMenu(menu,{ menu=false }) {
-                labels.forEach { (id,label) -> DropdownMenuItem(text={ Text(label) },onClick={ value=value.copy(sort=id); menu=false }) }
-            } }
-            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(value.descending,{ value=value.copy(descending=it) }); Text("Orden descendente") }
+            Box {
+                if (isMinimal) MinimalSecondaryButton(onClick={ menu=true }) { Text("Orden: ${labels[value.sort]}") }
+                else TextButton(onClick={ menu=true }) { Text("Orden: ${labels[value.sort]}") }
+                DropdownMenu(
+                    menu,
+                    { menu=false },
+                    shape=if (isMinimal) MinimalControlShape else MenuDefaults.shape,
+                    tonalElevation=if (isMinimal) 0.dp else MenuDefaults.TonalElevation,
+                    shadowElevation=if (isMinimal) 0.dp else MenuDefaults.ShadowElevation,
+                    border=if (isMinimal) BorderStroke(1.dp, minimalControlBorderColor(colors)) else null,
+                    containerColor=when {
+                        isMinimal -> colors.surface
+                        isClay -> colors.glassSolid
+                        else -> MenuDefaults.containerColor
+                    }
+                ) {
+                    labels.forEach { (id,label) -> DropdownMenuItem(text={ Text(label) },onClick={ value=value.copy(sort=id); menu=false }) }
+                }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(value.descending,{ value=value.copy(descending=it) },colors=checkboxColors); Text("Orden descendente") }
         }
     },confirmButton={ TextButton(onClick={ save(value) }) { Text("Aplicar") } },dismissButton={ TextButton(onClick={ save(Filters()) }) { Text("Restablecer") } })
 }

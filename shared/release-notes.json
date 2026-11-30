@@ -1,6 +1,112 @@
 {
   "releases": [
     {
+      "version": "0.8.4",
+      "date": "2026-11-29",
+      "summary": "Ajustes, el reproductor y el ecualizador en Android ya responden con normalidad a los toques y deslizamientos.",
+      "items": [
+        { "type": "fixed", "text": "Android: se corrigió el bloqueo que impedía desplazarse o pulsar opciones dentro de Ajustes, el reproductor expandido, el ecualizador y la importación desde Spotify al tocar o deslizar el dedo." }
+      ]
+    },
+    {
+      "version": "0.8.3",
+      "date": "2026-11-29",
+      "summary": "Ajustes paginado en Android y reproducción sin cortes al entrar en él.",
+      "items": [
+        { "type": "improved", "text": "Android: Ajustes se divide en una pantalla principal ligera con categorías independientes y Personalización en cuatro pestañas (Tema, Logotipo, Fuente e Idioma) para abrir y desplazarse sin tirones." },
+        { "type": "improved", "text": "Android: las fuentes, los iconos personalizados, la vista previa del fondo animado y las licencias se preparan en segundo plano con indicadores visuales (skeletons) mientras están listos." },
+        { "type": "fixed", "text": "Android: la música sigue reproduciéndose con normalidad mientras abres Ajustes o cambias entre sus secciones." }
+      ]
+    },
+    {
+      "version": "0.8.2",
+      "date": "2026-11-28",
+      "summary": "Ajustes abre más rápido en Android y responde al instante.",
+      "items": [
+        { "type": "fixed", "text": "Android: Ajustes ya no se queda congelado unos segundos la primera vez que se abre. La parte visible aparece al instante y el resto se carga enseguida, así que puedes desplazarte hasta Personalización sin esperar." },
+        { "type": "improved", "text": "Android: la vista previa del fondo de pantalla animado y las fuentes del selector de tipografía se preparan en segundo plano, y la aplicación precompila sus pantallas al instalarse para que abran más fluidas." }
+      ]
+    },
+    {
+      "version": "0.8.1",
+      "date": "2026-11-28",
+      "summary": "Indicador deslizante de Motion UI adaptado a Lila Clay y Lila Minimal, y ajustes visuales en tarjetas, interruptores y paneles de Lila Clay.",
+      "items": [
+        { "type": "new", "text": "La barra inferior móvil adapta su indicador deslizante de Motion UI a cada superficie: hueco de arcilla deslizante en Lila Clay y barra de acento de 2 px en Lila Minimal, además de paridad de Motion UI en Lila Minimal entre Web/PWA, Windows y Android." },
+        { "type": "fixed", "text": "Lila Clay: corrección de tarjetas y portadas en páginas de artista en Windows y Web/PWA, y alineación de botones en el dock compacto." },
+        { "type": "improved", "text": "Lila Clay: interruptores activados con pista en color de acento sólido y perilla clara de alto contraste, y transiciones suaves al abrir o cerrar los paneles laterales de Letras y Cola sin destello oscuro." }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-11-28",
+      "summary": "Ecualizador de diez bandas, «Ajustar volumen» y el nuevo estilo Escenas de Big Picture en Web/PWA, Windows y Android.",
+      "items": [
+        { "type": "new", "text": "Big Picture estrena el estilo «Escenas»: la letra aparece palabra por palabra en letra grande sobre tres escenas animadas (aurora, relieve y contornos) que cambian con cada sección de la canción. Elígelo en Ajustes → Reproducción y apariencia → Estilo de Big Picture o con el botón dentro de Big Picture." },
+        { "type": "improved", "text": "En Big Picture con Escenas, el título de la canción y el botón de favorito se muestran compactos sobre la barra de controles." },
+        { "type": "new", "text": "Ajustes → Ecualizador ofrece diez bandas (de 32 Hz a 16 kHz), preamplificador, presets integrados y presets propios que puedes guardar, renombrar y eliminar; suena igual en Web/PWA, Windows y Android y se configura por dispositivo." },
+        { "type": "new", "text": "«Ajustar volumen» iguala el volumen entre canciones: las pistas de tu biblioteca se miden en el PC y las de YouTube Music usan el volumen que informa el servicio, sin subir nunca por encima del límite seguro." },
+        { "type": "new", "text": "El ecualizador también se abre desde el menú de la canción en el reproductor, con una curva que puedes ajustar arrastrando cada banda." }
+      ]
+    },
+    {
+      "version": "0.7.4",
+      "date": "2026-11-27",
+      "summary": "Lila Minimal: un tema plano de líneas finas, claro y oscuro, en Web/PWA, Windows y Android.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización añade Lila Minimal en modos Claro, Oscuro y Sistema para Web/PWA, Windows y Android, con el logotipo lila oficial." },
+        { "type": "new", "text": "Un solo plano opaco: sin cristal, desenfoque ni sombras. Las zonas se separan con líneas finas, los controles se dibujan con contorno y el lila solo marca lo activo: la canción que suena, la pestaña elegida, el progreso y el foco." },
+        { "type": "new", "text": "Composición anclada: en la computadora el reproductor ocupa todo el ancho abajo y la cola o la letra se abren como una columna que empuja el contenido; en el teléfono el minirreproductor queda justo encima de las pestañas." },
+        { "type": "improved", "text": "En las páginas de álbum y artista, la barra lateral, la barra superior y las barras inferiores toman el color de la página, también en modo claro." },
+        { "type": "improved", "text": "Accesibilidad: contornos de controles con contraste de al menos 3:1, anillos de foco visibles sin sombra y estados que no dependen solo del color." }
+      ]
+    },
+    {
+      "version": "0.7.3",
+      "date": "2026-11-26",
+      "summary": "Lila Clay: un tema de arcilla lila, claro y oscuro, en Web/PWA, Windows y Android.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización añade Lila Clay en modos Claro, Oscuro y Sistema para Web/PWA, Windows y Android, reutilizando automáticamente el logotipo lila oficial." },
+        { "type": "new", "text": "Superficies táctiles de arcilla opaca (sin cristal ni desenfoque) con relieve suave, realce interior, respuesta al pulsar y botones e interruptores redondeados." },
+        { "type": "improved", "text": "Las páginas de álbum y artista teñidas y el reproductor ampliado conservan una familia de arcilla oscura en ambos modos, mientras las listas de canciones se mantienen planas con una barra lateral de acento en la pista activa." },
+        { "type": "improved", "text": "Mejoras de accesibilidad y contraste: bordes nítidos en campos, casillas e interruptores, anillos de foco visibles sin recorte y distribución adaptada en pantallas estrechas con letra grande." }
+      ]
+    },
+    {
+      "version": "0.7.2",
+      "date": "2026-11-25",
+      "summary": "Fuentes y logotipo personalizables, Motion UI en toda la interfaz y letras palabra por palabra también en Big Picture.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización ahora permite elegir la tipografía de toda la interfaz entre fuentes del sistema o importar archivos propios (.ttf y .otf; también .woff/.woff2 en la web) en cada dispositivo." },
+        { "type": "new", "text": "Nuevo selector de Logotipo (Automático, Clásico, Lila o Personalizado con tu propia imagen): se refleja dentro de Openfy, en la pestaña/carga y manifiesto web, en las ventanas, bandeja y accesos directos de Windows, y en el icono y pantalla de inicio de Android (con acceso directo fijado opcional para logos personalizados)." },
+        { "type": "new", "text": "Motion UI en Web/PWA, Windows y Android: transiciones con física de resortes, píldoras deslizantes, respuesta táctil y háptica, reflejos especulares y la gota Liquid Glass en la barra móvil; configurable en Ajustes → Reproducción y apariencia → Animaciones de interfaz (respetando el movimiento reducido del sistema)." },
+        { "type": "new", "text": "Letras individuales sincronizadas palabra por palabra en Web/PWA, Windows (panel lateral, minirreproductor y widget) y Android cuando la fuente incluye tiempos por palabra o sílaba (LRCLIB, LRC mejorado o SYLT), con barrido en vivo, resplandor sobre el verso activo intensificado en la palabra que suena y recuperación automática al volver la conexión." },
+        { "type": "improved", "text": "Big Picture ahora utiliza la sincronización palabra por palabra en Web/PWA, Windows y Android, con barrido luminoso reforzado, resplandor focalizado en la palabra cantada, elevación sutil y profundidad progresiva para mayor inmersión." },
+        { "type": "improved", "text": "Al elegir Lila en la web ya se usa el vector lila dedicado en lugar del filtro CSS, manteniendo el resto de variantes oficiales listas para futuros colores." }
+      ]
+    },
+    {
+      "version": "0.7.1",
+      "date": "2026-11-22",
+      "summary": "Modo claro para Clásico, cambio de tema en vivo en Windows y soporte multidioma.",
+      "items": [
+        { "type": "new", "text": "Clásico ahora incluye modo Claro, Oscuro y Sistema en Web/PWA, Windows y Android, conservando su identidad minimalista en zinc y verde." },
+        { "type": "improved", "text": "En Windows, cambiar entre temas y modos claro u oscuro (o seguir el tema del sistema) se aplica al instante sin reiniciar la aplicación." },
+        { "type": "new", "text": "Ajustes → Idioma permite cambiar entre español (es-MX) e inglés (en-US) de forma sincronizada en Web, Windows y Android." }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "date": "2026-11-22",
+      "summary": "Colorful Openfy: elige el aspecto de Openfy en Ajustes → Personalización.",
+      "items": [
+        { "type": "new", "text": "Ajustes → Personalización tiene temas. Clásico es el aspecto de siempre y sigue siendo el predeterminado; Lila Glass es un tema de cristal lila en modo claro y oscuro, en Windows, la web, el iPhone y Android." },
+        { "type": "new", "text": "Elige el modo Claro, Oscuro o Sistema, que sigue al de tu dispositivo. El tema se guarda en cada dispositivo y se restaura al abrir Openfy, sin destellos. En Windows se aplica al reiniciar Openfy, con el botón «Reiniciar ahora»." },
+        { "type": "new", "text": "En Android, Lila Material 3 trae el estilo de Android con barra de navegación, interruptores y botones de Material 3. Con «Colores del sistema» (Android 12 o posterior) usa los colores de tu fondo de pantalla." },
+        { "type": "improved", "text": "Las páginas de álbum y artista, el reproductor ampliado y Big Picture conservan sus colores en todos los temas, y «Efectos de transparencia» sigue funcionando con Lila Glass." }
+      ]
+    },
+    {
       "version": "0.6.4",
       "date": "2026-11-21",
       "summary": "Openfy puede iniciarse con Windows y esperar en la bandeja, como Spotify o Discord.",

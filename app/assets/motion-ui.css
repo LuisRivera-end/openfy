@@ -1,0 +1,739 @@
+/* Native Zero-Dep Motion UI Engine
+ * Strictly gated by :root[data-motion-ui="on"] and prefers-reduced-motion: no-preference.
+ * When data-motion-ui="off" or reduced motion matches, zero overrides or animations run. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion-ui="on"] {
+    --spring-snappy: linear(
+      0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077,
+      1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%,
+      1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%,
+      0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+    );
+    --spring-bouncy: linear(
+      0, 0.004, 0.016, 0.035, 0.063, 0.098, 0.141 13.6%, 0.25, 0.391, 0.563, 0.765,
+      1, 0.938 41.3%, 0.898 46.1%, 0.892 50%, 0.898 53.9%, 0.938 58.7%, 1 68.7%,
+      0.985 75%, 0.98 78.6%, 0.985 82.1%, 1 88.2%, 0.996 93.8%, 1
+    );
+    --spring-gentle: linear(
+      0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%,
+      0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%,
+      1.017 60.9%, 1.001 83.2%, 1
+    );
+    --ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  /* =========================================================================
+   * 1. Buttons, Toggles, Switches & OIcon Morph
+   * ========================================================================= */
+  :root[data-motion-ui="on"] .button,
+  :root[data-motion-ui="on"] .icon-button,
+  :root[data-motion-ui="on"] .play-button,
+  :root[data-motion-ui="on"] .artist-play,
+  :root[data-motion-ui="on"] .artist-glass-button,
+  :root[data-motion-ui="on"] .home-refresh,
+  :root[data-motion-ui="on"] .theme-card {
+    transition:
+      transform 420ms var(--spring-snappy),
+      background-color 180ms ease,
+      color 180ms ease,
+      border-color 180ms ease,
+      opacity 180ms ease;
+  }
+
+  :root[data-motion-ui="on"] .button:active:not(:disabled),
+  :root[data-motion-ui="on"] .icon-button:active:not(:disabled),
+  :root[data-motion-ui="on"] .artist-glass-button:active:not(:disabled),
+  :root[data-motion-ui="on"] .home-refresh:active:not(:disabled),
+  :root[data-motion-ui="on"] .theme-card:active:not(:disabled) {
+    transform: scale(0.95);
+    transition-duration: 90ms;
+    transition-timing-function: ease-out;
+  }
+
+  :root[data-motion-ui="on"] .play-button,
+  :root[data-motion-ui="on"] .artist-play {
+    position: relative;
+    isolation: isolate;
+  }
+
+  :root[data-motion-ui="on"] .play-button::after,
+  :root[data-motion-ui="on"] .artist-play::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border-radius: inherit;
+    background: radial-gradient(circle, var(--accent, #fa243c) 0%, transparent 72%);
+    opacity: 0;
+    transform: scale(0.86);
+    z-index: -1;
+    pointer-events: none;
+    transition: opacity 220ms ease, transform 360ms var(--spring-gentle);
+  }
+
+  :root[data-motion-ui="on"] .play-button:active:not(:disabled),
+  :root[data-motion-ui="on"] .artist-play:active:not(:disabled) {
+    transform: scale(0.93);
+    transition-duration: 90ms;
+  }
+
+  /* Dual-layer rotated cross-scale OIcon morph */
+  :root[data-motion-ui="on"] .icon-morph-enter-active,
+  :root[data-motion-ui="on"] .icon-morph-leave-active {
+    transition:
+      transform 220ms var(--spring-snappy),
+      opacity 160ms ease;
+  }
+
+  :root[data-motion-ui="on"] .icon-morph-leave-active {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  :root[data-motion-ui="on"] .icon-morph-enter-from {
+    opacity: 0;
+    transform: rotate(-35deg) scale(0.65);
+  }
+
+  :root[data-motion-ui="on"] .icon-morph-leave-to {
+    opacity: 0;
+    transform: rotate(35deg) scale(0.65);
+  }
+
+  /* Favorite Heart Spring Pop + Radial Ring Burst (triggered via transient class) */
+  :root[data-motion-ui="on"] .is-heart-popping {
+    position: relative;
+  }
+
+  :root[data-motion-ui="on"] .is-heart-popping svg {
+    animation: motion-heart-pop 440ms var(--spring-bouncy);
+  }
+
+  :root[data-motion-ui="on"] .is-heart-popping::before {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    border: 2px solid var(--accent, #fa243c);
+    opacity: 0;
+    pointer-events: none;
+    animation: motion-heart-ring 420ms var(--ease-exit);
+  }
+
+  @keyframes motion-heart-pop {
+    0% { transform: scale(1); }
+    35% { transform: scale(1.28); }
+    70% { transform: scale(0.92); }
+    100% { transform: scale(1); }
+  }
+
+  @keyframes motion-heart-ring {
+    0% {
+      opacity: 0.72;
+      transform: scale(0.55);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1.48);
+    }
+  }
+
+  /* Shuffle / Repeat toggle dot spring & Repeat cycle pulse */
+  :root[data-motion-ui="on"] .icon-button.toggle::after {
+    transition: transform 340ms var(--spring-bouncy), opacity 180ms ease;
+    transform: translateX(-50%) scale(0);
+    opacity: 0;
+  }
+
+  :root[data-motion-ui="on"] .icon-button.toggle.active::after {
+    transform: translateX(-50%) scale(1);
+    opacity: 1;
+  }
+
+  :root[data-motion-ui="on"] .is-repeat-pulsing svg {
+    animation: motion-repeat-pulse 360ms var(--spring-snappy);
+  }
+
+  @keyframes motion-repeat-pulse {
+    0% { transform: rotate(0deg) scale(1); }
+    45% { transform: rotate(-18deg) scale(1.16); }
+    100% { transform: rotate(0deg) scale(1); }
+  }
+
+  /* Settings .switch horizontal squish-slide */
+  :root[data-motion-ui="on"] .switch span {
+    transition: background-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  :root[data-motion-ui="on"] .switch span::before {
+    transition:
+      transform 340ms var(--spring-snappy),
+      scale 220ms var(--spring-snappy);
+  }
+
+  :root[data-motion-ui="on"] .switch:active span::before {
+    scale: 1.15 1;
+  }
+
+  /* =========================================================================
+   * 2. Sliding Active Indicator Pills (WAAPI FLIP backed)
+   * ========================================================================= */
+  :root[data-motion-ui="on"] .motion-pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    z-index: 0;
+    border-radius: 10px;
+    will-change: transform, width, height;
+  }
+
+  :root[data-motion-ui="on"] .filter-chips,
+  :root[data-motion-ui="on"] .theme-segmented {
+    position: relative;
+    isolation: isolate;
+  }
+
+  :root[data-motion-ui="on"] .filter-chips > button,
+  :root[data-motion-ui="on"] .theme-segmented > button {
+    position: relative;
+    z-index: 1;
+  }
+
+  :root[data-motion-ui="on"] .filter-chips > .motion-pill {
+    border-radius: 999px;
+    background: var(--chip-selected, #e9e9ea);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  }
+
+  :root[data-motion-ui="on"] .filter-chips > button.chosen,
+  :root[data-motion-ui="on"] .filter-chips > button[aria-selected="true"] {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  :root[data-motion-ui="on"] .theme-segmented > .motion-pill {
+    border-radius: 9px;
+    background: var(--seg-active-bg, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  }
+
+  :root[data-motion-ui="on"] .theme-segmented > button[aria-checked="true"] {
+    background: transparent;
+  }
+
+  :root[data-motion-ui="on"] .theme-check-enter-active,
+  :root[data-motion-ui="on"] .theme-check-leave-active {
+    transition: transform 280ms var(--spring-bouncy), opacity 180ms ease;
+  }
+
+  :root[data-motion-ui="on"] .theme-check-enter-from,
+  :root[data-motion-ui="on"] .theme-check-leave-to {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+
+  /* =========================================================================
+   * 3. Cover Reveal, Placeholder Shimmer & Bounded List Stagger
+   * ========================================================================= */
+  :root[data-motion-ui="on"] .album-cover img.is-revealing {
+    animation: motion-cover-reveal 240ms var(--ease-exit) both;
+  }
+
+  @keyframes motion-cover-reveal {
+    0% {
+      opacity: 0;
+      transform: scale(1.03);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  :root[data-motion-ui="on"] .home-placeholder {
+    position: relative;
+    overflow: hidden;
+  }
+
+  :root[data-motion-ui="on"] .home-placeholder::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.08) 50%,
+      transparent 80%
+    );
+    transform: translateX(-100%);
+    animation: motion-shimmer 1.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  @keyframes motion-shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  :root[data-motion-ui="on"] [data-stagger] {
+    animation: motion-stagger-in 320ms var(--spring-gentle) backwards;
+    animation-delay: calc(min(var(--i, 0), 9) * 25ms);
+  }
+
+  @keyframes motion-stagger-in {
+    0% {
+      opacity: 0;
+      transform: translateY(10px) scale(0.985);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  /* =========================================================================
+   * 4. Equalizer Bars, Track Swap & Queue FLIP Reorder
+   * ========================================================================= */
+  :root[data-motion-ui="on"] .now-eq {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5px;
+    background: rgba(12, 12, 15, 0.56);
+    border-radius: inherit;
+    pointer-events: none;
+    transition: opacity 160ms ease;
+  }
+
+  :root[data-motion-ui="on"] .now-eq > i {
+    display: block;
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--accent, #fa243c);
+    transform-origin: bottom center;
+    animation: motion-eq-bar 720ms ease-in-out infinite alternate;
+  }
+
+  :root[data-motion-ui="on"] .now-eq > i:nth-child(2) {
+    animation-duration: 540ms;
+    animation-delay: -180ms;
+  }
+
+  :root[data-motion-ui="on"] .now-eq > i:nth-child(3) {
+    animation-duration: 640ms;
+    animation-delay: -340ms;
+  }
+
+  :root[data-motion-ui="on"] .now-eq.paused > i {
+    animation-play-state: paused;
+    transform: scaleY(0.28);
+  }
+
+  @keyframes motion-eq-bar {
+    0% { transform: scaleY(0.24); }
+    100% { transform: scaleY(0.96); }
+  }
+
+  :root[data-motion-ui="on"] .track-row:hover .cover-play .now-eq,
+  :root[data-motion-ui="on"] .track-row:focus-within .cover-play .now-eq {
+    opacity: 0;
+  }
+
+  :root[data-motion-ui="on"] .track-swap-enter-active,
+  :root[data-motion-ui="on"] .track-swap-leave-active {
+    transition: transform 220ms var(--spring-gentle), opacity 180ms ease;
+  }
+
+  :root[data-motion-ui="on"] .track-swap-enter-from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+
+  :root[data-motion-ui="on"] .track-swap-leave-to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+
+  :root[data-motion-ui="on"] .queue-list-move {
+    transition: transform 280ms var(--spring-gentle);
+  }
+
+  :root[data-motion-ui="on"] .queue-list-enter-active,
+  :root[data-motion-ui="on"] .queue-list-leave-active {
+    transition: transform 220ms var(--ease-exit), opacity 180ms ease;
+  }
+
+  :root[data-motion-ui="on"] .queue-list-enter-from,
+  :root[data-motion-ui="on"] .queue-list-leave-to {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+
+  :root[data-motion-ui="on"] .queue-list-leave-active {
+    position: absolute;
+    left: 0;
+    right: 0;
+  }
+
+  :root[data-motion-ui="on"] .queue-item.queue-lifted {
+    position: relative;
+    z-index: 4;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.36);
+    background: var(--surface-raised, rgba(255, 255, 255, 0.1));
+    transition: box-shadow 180ms ease;
+  }
+
+  /* =========================================================================
+   * 5. Lyrics Spring Emphasis & Follow Pill
+   * ========================================================================= */
+  :root[data-motion-ui="on"] .lyrics-panel .lyrics-line {
+    transform-origin: left center;
+    transition:
+      transform 340ms var(--spring-gentle),
+      opacity 220ms ease,
+      color 220ms ease;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-panel .lyrics-line.current {
+    transform: scale(1.02);
+  }
+
+  :root[data-motion-ui="on"] .lyrics-immersive:not(.lyrics-picture) .lyrics-line {
+    transition:
+      opacity 250ms ease,
+      transform 340ms var(--spring-gentle);
+  }
+
+  :root[data-motion-ui="on"] .lyrics-picture .lyrics-line {
+    transform-origin: left center;
+    transform: scale(0.96);
+    transition:
+      opacity 240ms ease,
+      transform 360ms var(--spring-gentle),
+      filter 280ms ease;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-picture .lyrics-line.current {
+    transform: scale(1.02);
+  }
+
+  :root[data-motion-ui="on"] .lyrics-picture.lyrics-browsing .lyrics-line:not([aria-current="true"]) {
+    transform: scale(1);
+  }
+
+  :root[data-motion-ui="on"] .lyrics-view .lyrics-line.current .lyrics-word {
+    transition:
+      color 220ms ease,
+      text-shadow 220ms ease,
+      filter 220ms ease;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-picture .lyrics-line.current .lyrics-word {
+    position: relative;
+    top: 0;
+    transition:
+      top 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 220ms ease,
+      text-shadow 220ms ease,
+      filter 220ms ease;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-picture .lyrics-line.current .lyrics-word.word-active {
+    top: -1.5px;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-view .lyrics-follow {
+    transition:
+      transform 260ms var(--spring-snappy),
+      opacity 180ms ease,
+      visibility 180ms allow-discrete;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-view .lyrics-follow.lyrics-follow-idle {
+    transform: translateY(8px) scale(0.95);
+    opacity: 0;
+  }
+
+  /* =========================================================================
+   * 6. Floating Motion Toast HUD & Shared Cover Morph Clone
+   * ========================================================================= */
+  :root[data-motion-ui="on"] .motion-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 92px;
+    transform: translateX(-50%);
+    z-index: 1200;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text, #f5f5f7);
+    background: var(--glass-bg, rgba(28, 28, 32, 0.86));
+    border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+    backdrop-filter: blur(22px) saturate(160%);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  :root[data-motion-ui="on"] .motion-toast.in-immersive {
+    bottom: 34px;
+  }
+
+  :root[data-motion-ui="on"] .motion-toast-enter-active {
+    transition: transform 300ms var(--spring-snappy), opacity 180ms ease;
+  }
+
+  :root[data-motion-ui="on"] .motion-toast-leave-active {
+    transition: transform 180ms var(--ease-exit), opacity 160ms ease;
+  }
+
+  :root[data-motion-ui="on"] .motion-toast-enter-from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(10px) scale(0.92);
+  }
+
+  :root[data-motion-ui="on"] .motion-toast-leave-to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.96);
+  }
+
+  :root[data-motion-ui="on"] .motion-cover-morph {
+    position: fixed;
+    margin: 0;
+    border-radius: 12px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1150;
+    background: var(--cover-color, #28483e);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    will-change: transform, opacity;
+  }
+
+  :root[data-motion-ui="on"] .motion-cover-morph img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* =========================================================================
+   * 7. Desktop-Only Choreography, Seek Tooltip, Sidebar Pill & View Transitions
+   * ========================================================================= */
+  @media (min-width: 761px) {
+    :root[data-motion-ui="on"] .sidebar nav {
+      position: relative;
+      isolation: isolate;
+    }
+
+    :root[data-motion-ui="on"] .sidebar nav > a {
+      position: relative;
+      z-index: 1;
+    }
+
+    :root[data-motion-ui="on"] .sidebar nav > .motion-pill {
+      border-radius: 10px;
+      background: var(--nav-active-bg, rgba(255, 255, 255, 0.1));
+    }
+
+    :root[data-motion-ui="on"] .sidebar nav > a.current {
+      background: transparent;
+    }
+
+    :root[data-motion-ui="on"] .play-button:hover:not(:disabled)::after,
+    :root[data-motion-ui="on"] .artist-play:hover:not(:disabled)::after {
+      opacity: 0.34;
+      transform: scale(1.06);
+    }
+
+    :root[data-motion-ui="on"] .album-card,
+    :root[data-motion-ui="on"] .home-collection,
+    :root[data-motion-ui="on"] .home-song,
+    :root[data-motion-ui="on"] .search-featured-card,
+    :root[data-motion-ui="on"] .artist-latest-card {
+      transition: transform 340ms var(--spring-gentle), box-shadow 260ms ease, background-color 180ms ease;
+    }
+
+    :root[data-motion-ui="on"] .album-card:hover,
+    :root[data-motion-ui="on"] .home-collection:hover,
+    :root[data-motion-ui="on"] .home-song:hover,
+    :root[data-motion-ui="on"] .search-featured-card:hover,
+    :root[data-motion-ui="on"] .artist-latest-card:hover {
+      transform: translateY(-3px);
+    }
+
+    :root[data-motion-ui="on"] .album-card .album-cover img,
+    :root[data-motion-ui="on"] .home-collection .album-cover img,
+    :root[data-motion-ui="on"] .home-song .album-cover img,
+    :root[data-motion-ui="on"] .search-featured-card .album-cover img,
+    :root[data-motion-ui="on"] .artist-latest-card .album-cover img {
+      transition: transform 380ms var(--spring-gentle);
+    }
+
+    :root[data-motion-ui="on"] .album-card:hover .album-cover img,
+    :root[data-motion-ui="on"] .home-collection:hover .album-cover img,
+    :root[data-motion-ui="on"] .home-song:hover .album-cover img,
+    :root[data-motion-ui="on"] .search-featured-card:hover .album-cover img,
+    :root[data-motion-ui="on"] .artist-latest-card:hover .album-cover img {
+      transform: scale(1.035);
+    }
+
+    :root[data-motion-ui="on"] .home-song-play-icon,
+    :root[data-motion-ui="on"] .search-featured-play {
+      transition: transform 300ms var(--spring-snappy), opacity 180ms ease;
+    }
+
+    :root[data-motion-ui="on"] .home-song:hover .home-song-play-icon,
+    :root[data-motion-ui="on"] .search-featured-card:hover .search-featured-play {
+      transform: translateY(0) scale(1);
+    }
+
+    /* Desktop Seek Bar Tooltip & Track Polish */
+    :root[data-motion-ui="on"] .seek-row {
+      position: relative;
+    }
+
+    :root[data-motion-ui="on"] .seek-tooltip {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      transform: translateX(-50%);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text, #f5f5f7);
+      background: var(--glass-bg, rgba(24, 24, 28, 0.9));
+      border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 20;
+    }
+
+    :root[data-motion-ui="on"] .seek-row:hover .seek-track {
+      transform: scaleY(1.35);
+    }
+
+    :root[data-motion-ui="on"] .seek-track {
+      transition: transform 180ms var(--spring-snappy);
+    }
+
+    :root[data-motion-ui="on"] .seek-row:hover .seek-fill {
+      box-shadow: 0 0 10px color-mix(in srgb, var(--accent, #fa243c) 55%, transparent);
+    }
+
+    :root[data-motion-ui="on"] .volume-inline input[type="range"]::-webkit-slider-thumb,
+    :root[data-motion-ui="on"] .volume-popover input[type="range"]::-webkit-slider-thumb {
+      transition: transform 200ms var(--spring-snappy);
+    }
+
+    :root[data-motion-ui="on"] .volume-inline input[type="range"]:hover::-webkit-slider-thumb,
+    :root[data-motion-ui="on"] .volume-popover input[type="range"]:hover::-webkit-slider-thumb {
+      transform: scale(1.22);
+    }
+
+    /* Desktop View Transitions: keep sidebar & player pinned; subtle slide+fade on main */
+    :root[data-motion-ui="on"] .sidebar {
+      view-transition-name: desktop-sidebar;
+    }
+
+    :root[data-motion-ui="on"] .player-bar {
+      view-transition-name: desktop-player;
+    }
+
+    :root[data-motion-ui="on"] #main {
+      view-transition-name: desktop-main;
+    }
+
+    :root[data-motion-ui="on"]::view-transition-old(desktop-sidebar),
+    :root[data-motion-ui="on"]::view-transition-new(desktop-sidebar),
+    :root[data-motion-ui="on"]::view-transition-old(desktop-player),
+    :root[data-motion-ui="on"]::view-transition-new(desktop-player) {
+      animation: none;
+    }
+
+    :root[data-motion-ui="on"]::view-transition-old(desktop-main) {
+      animation: motion-vt-main-out 150ms var(--ease-exit) both;
+    }
+
+    :root[data-motion-ui="on"]::view-transition-new(desktop-main) {
+      animation: motion-vt-main-in 240ms var(--spring-gentle) both;
+    }
+
+    :root[data-motion-ui="on"][data-nav="back"]::view-transition-new(desktop-main) {
+      animation: motion-vt-main-back-in 240ms var(--spring-gentle) both;
+    }
+
+    @keyframes motion-vt-main-out {
+      to {
+        opacity: 0;
+        transform: translateY(-4px);
+      }
+    }
+
+    @keyframes motion-vt-main-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes motion-vt-main-back-in {
+      from {
+        opacity: 0;
+        transform: translateY(-6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  }
+
+  /* =========================================================================
+   * 8. Liquid Glass Specular Rim / Pointer Sheen (pointer: fine + hover only)
+   * ========================================================================= */
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-motion-ui="on"][data-surface="liquid"] [data-specular] {
+      position: relative;
+      overflow: hidden;
+    }
+
+    :root[data-motion-ui="on"][data-surface="liquid"] [data-specular]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      background: radial-gradient(
+        260px circle at var(--px, 50%) var(--py, 50%),
+        rgba(255, 255, 255, 0.28),
+        transparent 62%
+      );
+      -webkit-mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms ease;
+    }
+
+    :root[data-motion-ui="on"][data-surface="liquid"] [data-specular="active"]::after {
+      opacity: 1;
+    }
+  }
+}

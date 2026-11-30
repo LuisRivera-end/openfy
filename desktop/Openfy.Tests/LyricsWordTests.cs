@@ -32,5 +32,10 @@ public sealed class LyricsWordTests
         Assert.Equal(12, parsed[0].End);
         Assert.Null(parsed[1].Words);
         Assert.False(JsonSerializer.SerializeToElement(parsed[1], Contracts.Json).TryGetProperty("words", out _));
+        Assert.False(JsonSerializer.SerializeToElement(parsed[0].Words![0], Contracts.Json).TryGetProperty("end", out _));
+        var wordWithEnd = new LyricsWord(10, "Uno ", 10.5);
+        Assert.Equal(10.5, JsonSerializer.SerializeToElement(wordWithEnd, Contracts.Json).GetProperty("end").GetDouble(), 6);
+        var paused = fixture.GetProperty("lines").GetProperty("paused").Deserialize<LyricsLine>(Contracts.Json)!;
+        Assert.Equal(10.5, paused.Words![0].End);
     }
 }

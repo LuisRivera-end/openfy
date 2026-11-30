@@ -9,13 +9,15 @@ data class ArtistThemeColors(val base: String, val secondary: String, val deep: 
 private const val SAMPLE = 16
 private const val PIXEL_COUNT = SAMPLE * SAMPLE
 private const val BUCKET_COUNT = 12
-private const val MAX_LUMINANCE = 0.14
+private const val MAX_LUMINANCE = 0.040
+private const val SECONDARY_MAX_LUMINANCE = 0.032
+private const val SURFACE_MAX_LUMINANCE = 0.068
 
 private data class Rgb(val r: Double, val g: Double, val b: Double)
 private data class Hsl(val h: Double, val s: Double, val l: Double)
 private class Bucket(var weight: Double = 0.0, var r: Double = 0.0, var g: Double = 0.0, var b: Double = 0.0)
 
-val NEUTRAL = theme(Hsl(215.0, 0.18, 0.30), Hsl(230.0, 0.14, 0.26), true)
+val NEUTRAL = theme(Hsl(220.0, 0.08, 0.12), Hsl(225.0, 0.06, 0.10), true)
 
 /** Page colours from a 16×16 ARGB sample, as returned by Bitmap.getPixels. */
 fun artistTheme(rgb: IntArray?): ArtistThemeColors {
@@ -88,13 +90,13 @@ private fun luminance(color: Rgb): Double {
     return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 }
 
-private fun fitContrast(color: Hsl): Hsl {
-    if (luminance(toRgb(color)) <= MAX_LUMINANCE) return color
+private fun fitContrast(color: Hsl, maxLuminance: Double = MAX_LUMINANCE): Hsl {
+    if (luminance(toRgb(color)) <= maxLuminance) return color
     var low = 0.0
     var high = color.l
     repeat(24) {
         val mid = (low + high) / 2
-        if (luminance(toRgb(color.copy(l = mid))) <= MAX_LUMINANCE) low = mid
+        if (luminance(toRgb(color.copy(l = mid))) <= maxLuminance) low = mid
         else high = mid
     }
     return color.copy(l = low)
@@ -102,7 +104,7 @@ private fun fitContrast(color: Hsl): Hsl {
 
 private fun bucketColor(bucket: Bucket): Hsl {
     val (h, s, l) = toHsl(bucket.r / bucket.weight, bucket.g / bucket.weight, bucket.b / bucket.weight)
-    return Hsl(h, s.coerceIn(0.45, 0.85), l.coerceIn(0.22, 0.60))
+    return Hsl(h, s.coerceIn(0.28, 0.58), l.coerceIn(0.12, 0.20))
 }
 
 private fun hex(color: Rgb): String {
@@ -111,13 +113,16 @@ private fun hex(color: Rgb): String {
 }
 
 private fun theme(base: Hsl, secondary: Hsl, neutral: Boolean): ArtistThemeColors {
-    val fitted = fitContrast(base)
+    val fitted = fitContrast(base, MAX_LUMINANCE)
     val (r, g, b) = toRgb(fitted)
-    // Lighter for hover/selection while white text keeps AA; otherwise a darker step of base.
-    val lighter = Rgb(r + (1 - r) * 0.10, g + (1 - g) * 0.10, b + (1 - b) * 0.10)
-    val surface = if (luminance(lighter) <= MAX_LUMINANCE) lighter else Rgb(r * 0.82, g * 0.82, b * 0.82)
+    // Subtle elevated surface for hover, active rows and cards while preserving deep editorial contrast.
+    val lighter = Rgb(r + (1 - r) * 0.07, g + (1 - g) * 0.07, b + (1 - b) * 0.07)
+    val surface = if (luminance(lighter) <= SURFACE_MAX_LUMINANCE) lighter else Rgb(minOf(1.0, r * 1.18), minOf(1.0, g * 1.18), minOf(1.0, b * 1.18))
     return ArtistThemeColors(
-        hex(Rgb(r, g, b)), hex(toRgb(fitContrast(secondary))), hex(toRgb(fitted.copy(l = fitted.l * 0.45))),
-        hex(surface), neutral,
+        hex(Rgb(r, g, b)),
+        hex(toRgb(fitContrast(secondary, SECONDARY_MAX_LUMINANCE))),
+        hex(toRgb(fitted.copy(s = fitted.s * 0.85, l = fitted.l * 0.55))),
+        hex(surface),
+        neutral,
     )
 }

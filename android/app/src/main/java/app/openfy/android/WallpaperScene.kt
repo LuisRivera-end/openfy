@@ -15,7 +15,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.toArgb
 import app.openfy.android.ui.AmbientLightLayers
 import app.openfy.android.ui.AmbientShader
-import app.openfy.android.ui.Ink
+import app.openfy.android.ui.AmbientVeil
 import app.openfy.android.ui.LightTexture
 import app.openfy.android.ui.ambientRenderScale
 import app.openfy.android.ui.ambientVeil
@@ -93,7 +93,7 @@ internal class WallpaperScene(private val density: Float) {
         try {
             root.setPosition(0, 0, width, height)
             drawAmbient(canvas, frame)
-            canvas.drawColor(Ink.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
+            canvas.drawColor(AmbientVeil.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
             drawCover(canvas, frame)
             if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
         } finally {

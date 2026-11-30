@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     private readonly StackPanel catalogTail = new() { Spacing = 18 };
     private readonly StackPanel trackSection = new();
     private readonly TextBlock trackNumberHeading = Ui.Muted("#", 11);
-    private readonly Grid trackTableHeading = new() { Height = 42, Padding = new(12, 0, 12, 0), ColumnSpacing = 12, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 0, 0, 1) };
+    private readonly Grid trackTableHeading = new() { Height = 42, Padding = new(12, 0, 12, 0), ColumnSpacing = 12, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
     private readonly ScrollViewer trackScroll;
     private readonly Grid trackLayout = new();
     private readonly StackPanel artistPopularHeading = new();
@@ -31,6 +31,20 @@ public sealed partial class MainWindow
     private readonly ProgressBar loading = new() { IsIndeterminate = true, Height = 2, Visibility = Visibility.Collapsed };
     private string previousPage = "";
     private Button clearSearchButton = null!;
+    private Border? sidebarShell;
+    private readonly Grid flightOverlay = new() { IsHitTestVisible = false };
+    private MotionSelectionPill? navSelectionPill;
+    private readonly HashSet<Button> navPrimaryButtons = [];
+    private float pendingNavNudge;
+    private long pendingNavNudgeTime;
+    private bool wasTopbarBackVisible;
+
+    private float ConsumeNavNudge()
+    {
+        float nudge = Environment.TickCount64 - pendingNavNudgeTime <= 700 ? pendingNavNudge : 0f;
+        pendingNavNudge = 0f;
+        return nudge;
+    }
 
     private readonly StackPanel updateNotice = new() { Spacing = 8, Visibility = Visibility.Collapsed, Margin = new(0,0,0,12) };
     public void AttachUpdates(DesktopUpdates updates)
@@ -39,51 +53,123 @@ public sealed partial class MainWindow
         updateNotice.Children.Add(status);
         updateNotice.Children.Add(Ui.Row(Ui.Button("Actualizar y reiniciar", async () => await updates.ApplyAsync(true)), Ui.Button("Posponer", async () => await updates.PostponeAsync())));
         AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        updates.Changed += () => { status.Text = updates.Status; updateNotice.Visibility = updates.Available == null ? Visibility.Collapsed : Visibility.Visible; };
-        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => updates.Interacted()), true);
-        root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => updates.Interacted()), true);
+        Action changed = () => { status.Text = updates.Status; updateNotice.Visibility = updates.Available == null ? Visibility.Collapsed : Visibility.Visible; };
+        PointerEventHandler interactedPointer = (_, _) => updates.Interacted();
+        KeyEventHandler interactedKey = (_, _) => updates.Interacted();
+        updates.Changed += changed;
+        changed();
+        root.AddHandler(UIElement.PointerPressedEvent, interactedPointer, true);
+        root.AddHandler(UIElement.KeyDownEvent, interactedKey, true);
         updates.Editing = () => root.XamlRoot != null && VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Count > 0;
+        Subscribe(() => { }, () => {
+            updates.Changed -= changed;
+            updates.Editing = static () => false;
+            root.RemoveHandler(UIElement.PointerPressedEvent, interactedPointer);
+            root.RemoveHandler(UIElement.KeyDownEvent, interactedKey);
+        });
     }
-    public MainWindow(MainViewModel state, Action<string> player)
+    public MainWindow(Window host, Microsoft.UI.Windowing.AppWindow appWindow, MainViewModel state, Action<string> player, bool swap = false)
     {
-        model = state; TrackArtwork.Service = model.Artwork; openPlayer = player; Title = "Openfy";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"));
-        AppWindow.TitleBar.BackgroundColor = Ui.Brush("#09090B").Color;
-        AppWindow.TitleBar.ForegroundColor = Ui.Brush("#A1A1AA").Color;
-        AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush("#09090B").Color;
-        AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush("#A1A1AA").Color;
-        SystemBackdrop = new MicaBackdrop(); WindowsIntegration.ResizeDefault(this, 1320, 880);
-        root = new Grid { RequestedTheme = ElementTheme.Dark, Background = frameBackground };
+        Host = host;
+        AppWindow = appWindow;
+        model = state; MotionUi.Attach(model); TrackArtwork.Service = model.Artwork; openPlayer = player; Title = "Openfy";
+        if (!swap) AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
+        AppWindow.TitleBar.BackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.ForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
+        AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
+        AppWindow.TitleBar.ButtonHoverBackgroundColor = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)).Color;
+        AppWindow.TitleBar.ButtonHoverForegroundColor = Ui.Brush(Ui.P.Text).Color;
+        AppWindow.TitleBar.ButtonPressedBackgroundColor = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A)).Color;
+        AppWindow.TitleBar.ButtonPressedForegroundColor = Ui.Brush(Ui.P.Text).Color;
+        AppWindow.TitleBar.InactiveBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.InactiveForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
+        AppWindow.TitleBar.ButtonInactiveForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
+        if (Ui.IsMinimal) SystemBackdrop = null;
+        else if (!swap || SystemBackdrop == null) SystemBackdrop = new MicaBackdrop();
+        if (!swap) WindowsIntegration.ResizeDefault(this, 1320, 880);
+        root = new Grid { RequestedTheme = ThemeStartup.ElementTheme, Background = frameBackground };
+        if (Ui.IsMinimal) root.UseLayoutRounding = true;
+        ThemeResources.Scope(root.Resources, ThemePalette.Current);
         var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
+        sidebarArtistGlass = new(compositor, 48, .56f) { TintColor = NeutralSidebarGlass, FallbackColor = NeutralSidebarGlass };
+        topbarScrollGlass = new(compositor, 28, .72f) { TintColor = ArtistThemes.Color("#1C1E21"), FallbackColor = ArtistThemes.Color("#1C1E21") };
         playerGlass = new(compositor, 30, .64f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
         sidePanelGlass = new(compositor, 40, .58f) { TintColor = NeutralPlayerGlass, FallbackColor = NeutralPlayerGlass };
+        if (Ui.Themed && !Ui.IsMinimal && !Ui.IsClay) root.Children.Add(atmosphere = Atmosphere());
         var body = new Grid();
         body.ColumnDefinitions.Add(new() { Width = new(244) }); body.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        if (Ui.IsMinimal)
+        {
+            root.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            body.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        }
         root.Children.Add(body);
-        body.Children.Add(Navigation());
+        var navShell = Navigation();
+        body.Children.Add(navShell);
+        ClayVisuals.ShadowBinding? sidebarShadow = null;
+        if (Ui.IsClay)
+        {
+            Canvas.SetZIndex(navShell, 3);
+            sidebarShadow = ClayVisuals.AttachSiblingShadow(body, navShell, cornerRadius: (float)ClayVisuals.Tokens.Radii.Shell, isChrome: true, tinted: false, blurRadius: 24f, offsetY: 10f, shadowZIndex: 2);
+        }
         var main = new Grid(); main.RowDefinitions.Add(new() { Height = new(82) }); main.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
         Grid.SetColumn(main, 1); body.Children.Add(main);
         var topbar = new Grid { Padding = new(36, 0, 36, 0), ColumnSpacing = 16 };
         topbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); topbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        topbarScrollBackdrop = new Border { IsHitTestVisible = false, Opacity = 0, Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill, BorderBrush = Ui.Brush("#FFFFFF16"), BorderThickness = new(0, 0, 0, 1) };
+        if (Ui.IsMinimal)
+        {
+            topbar.Background = frameBackground;
+            topbar.BorderBrush = frameEdge;
+            MinimalVisuals.Hairline(topbar, px => topbar.BorderThickness = new(0, 0, 0, px));
+        }
+        else main.Children.Add(topbarScrollBackdrop);
         var shortcut = new Grid { Width = 275, HorizontalAlignment = HorizontalAlignment.Left };
-        search.PlaceholderText = "¿Qué quieres escuchar?"; search.MaxLength = 200; search.Height = 44; search.Padding = new(34, 0, 38, 0); search.VerticalContentAlignment = VerticalAlignment.Center; search.CornerRadius = new(12); search.Background = Ui.Brush("#202024"); search.FontSize = 14;
+        search.PlaceholderText = "¿Qué quieres escuchar?"; search.MaxLength = 200; search.Height = 44; search.Padding = new(34, 0, 38, 0); search.VerticalContentAlignment = VerticalAlignment.Center; search.CornerRadius = new(Ui.IsClay ? ClayVisuals.Tokens.Radii.Art : 12); search.Background = Ui.Brush(Ui.IsClay ? ClayVisuals.Tokens.Well : Ui.P.Raised); search.FontSize = 14;
         AutomationProperties.SetName(search, "Buscar canciones, artistas o álbumes"); shortcut.Children.Add(search);
         var searchIcon = Ui.Icon("search", 18); searchIcon.HorizontalAlignment = HorizontalAlignment.Left; searchIcon.VerticalAlignment = VerticalAlignment.Center; searchIcon.Margin = new(12,0,0,0); shortcut.Children.Add(searchIcon);
         var clearSearch = clearSearchButton = Ui.IconButton("close", "Limpiar búsqueda", () => { search.Text = ""; search.Focus(FocusState.Programmatic); }); clearSearch.HorizontalAlignment = HorizontalAlignment.Right; clearSearch.Visibility = Visibility.Collapsed; shortcut.Children.Add(clearSearch);
-        search.TextChanged += (_, _) => clearSearch.Visibility = search.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TextChangedEventHandler clearChanged = (_, _) => MotionUi.SetVisible(clearSearch, search.Text.Length > 0, durationMs: search.Text.Length > 0 ? 140 : 65, scaleFrom: 0.85f);
+        search.TextChanged += clearChanged;
+        detach.Add(() => search.TextChanged -= clearChanged);
         topbarShortcut = shortcut;
-        topbarBack = Ui.IconButton("back", "Volver", ReturnToSearch, 44);
+        topbarBack = Ui.IconButton("back", I18n.T("common.back"), () => { pendingNavNudge = -20f; pendingNavNudgeTime = Environment.TickCount64; ReturnToSearch(); }, 44);
         topbarBack.CornerRadius = new(22);
         topbarBack.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetName(topbarBack, "Volver a buscar");
-        ToolTipService.SetToolTip(topbarBack, "Volver");
-        var searchGroup = Ui.Row(topbarBack, shortcut);
+        AutomationProperties.SetName(topbarBack, I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
+        ToolTipService.SetToolTip(topbarBack, I18n.T("common.back"));
+        topbarArtistPlay = Ui.PlayButton(() => { if (model.Songs.Count > 0) _ = model.RunAsync(() => model.PlayAsync(model.Songs[0], model.Songs.ToArray(), model.PageContext)); }, 32);
+        if (Ui.IsMinimal) MinimalVisuals.Play(topbarArtistPlay, MinimalVisuals.Dark);
+        else if (Ui.IsClay) ClayVisuals.StyleTintedPlayDisc(topbarArtistPlay, 15);
+        else
+        {
+            topbarArtistPlay.Background = Ui.Brush("#FFFFFF");
+            topbarArtistPlay.Foreground = topbarArtistPlayInk;
+            topbarArtistPlay.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#F4F4F5");
+            topbarArtistPlay.Resources["ButtonForegroundPointerOver"] = topbarArtistPlayInk;
+            topbarArtistPlay.Resources["ButtonBackgroundPressed"] = Ui.Brush("#E4E4E7");
+            topbarArtistPlay.Resources["ButtonForegroundPressed"] = topbarArtistPlayInk;
+            Ui.SetIcon(topbarArtistPlay, "play", 15);
+            ArtistFocus(topbarArtistPlay);
+        }
+        topbarArtistName = Ui.Text("", 15, true);
+        topbarArtistName.Foreground = Ui.IsMinimal || Ui.IsClay ? frameText : Ui.Brush("#FFFFFF");
+        topbarArtistName.TextWrapping = TextWrapping.NoWrap;
+        topbarArtistName.TextTrimming = TextTrimming.CharacterEllipsis;
+        topbarArtistName.MaxWidth = 220;
+        topbarArtistMini = Ui.Row(topbarArtistPlay, topbarArtistName);
+        topbarArtistMini.Spacing = 10;
+        topbarArtistMini.Visibility = Visibility.Collapsed;
+        var searchGroup = Ui.Row(ClayVisuals.WrapControl(topbarBack, tinted: true), topbarArtistMini, shortcut);
         searchGroup.Spacing = 10;
         searchGroup.VerticalAlignment = VerticalAlignment.Center;
         searchGroup.HorizontalAlignment = HorizontalAlignment.Left;
         topbar.Children.Add(searchGroup);
-        var import = Ui.AsyncButton("Importar música", model, ShowImportAsync); import.Content = Ui.Row(Ui.Icon("plus", 18), Ui.Text("Importar música", 11, true)); import.MinHeight = 38; import.Height = 38; import.Padding = new(14, 0, 14, 0);
-        var avatar = Ui.Button("Ajustes", () => _ = model.RunAsync(SettingsAsync), "Abrir ajustes"); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush("#383442"); avatar.Foreground = Ui.Brush("#D5CCE9"); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, "Ajustes");
+        var import = Ui.AsyncButton(I18n.T("home.importMusic"), model, ShowImportAsync); import.Content = Ui.Row(Ui.Icon("plus", 18), Ui.Text(I18n.T("home.importMusic"), 11, true)); import.MinHeight = 38; import.Height = 38; import.Padding = new(14, 0, 14, 0);
+        var avatar = Ui.Button(I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync), I18n.T("nav.openSettings")); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush(Ui.P.AvatarFill); avatar.Foreground = Ui.Brush(Ui.P.AvatarInk); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, I18n.T("nav.settings"));
         StyleTopBar(search, import, avatar, topbarBack);
         Ui.Tint(searchIcon, frameWhite);
         Ui.Tint((FrameworkElement)clearSearch.Content, frameWhite);
@@ -94,21 +180,37 @@ public sealed partial class MainWindow
             Ui.Tint(importCopy, frameWhite);
             foreach (var label in importCopy.Children.OfType<TextBlock>()) label.Foreground = frameWhite;
         }
-        var actions = Ui.Row(import, avatar); actions.Spacing = 17; actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); topbar.Children.Add(actions); main.Children.Add(topbar);
-        var page = new StackPanel { Padding = new(36, 18, 36, PlayerInset), Spacing = 0 };
+        var actions = Ui.Row(ClayVisuals.WrapControl(import), ClayVisuals.WrapControl(avatar)); actions.Spacing = 17; actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); topbar.Children.Add(actions); main.Children.Add(topbar);
+        Border? clayTopbar = null;
+        ClayVisuals.ShadowBinding? topbarShadow = null;
+        if (Ui.IsClay)
+        {
+            main.Children.Remove(topbar);
+            clayTopbar = new Border
+            {
+                Child = topbar, Margin = new(12, 10, 12, 7), CornerRadius = new(ClayVisuals.ContainerRadius),
+                Background = ClayVisuals.MoldedFill(ClayVisuals.ChromeFill(false)),
+                BorderBrush = ClayVisuals.HighlightBorder(), BorderThickness = new(1)
+            };
+            main.Children.Add(clayTopbar);
+            topbarShadow = ClayVisuals.AttachSiblingShadow(main, clayTopbar, (float)ClayVisuals.ContainerRadius,
+                isChrome: true, blurRadius: 24f, offsetY: 10f);
+        }
+        var page = new StackPanel { Padding = new(36, 18, 36, Ui.IsMinimal ? 32 : Ui.IsClay ? 12 : PlayerInset), Spacing = 0 };
         shellNotices.Children.Add(updateNotice);
-        var error = Ui.Text("", 13); error.Foreground = Ui.Brush("#FFA3A3"); Ui.Bind(error, TextBlock.TextProperty, model, nameof(model.Error)); error.Margin = new(0, 0, 0, 12); error.Visibility = Visibility.Collapsed; AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite); shellNotices.Children.Add(error);
+        var error = Ui.Text("", 13); error.Foreground = Ui.Brush(Ui.P.Danger); Ui.Bind(error, TextBlock.TextProperty, model, nameof(model.Error)); error.Margin = new(0, 0, 0, 12); error.Visibility = Visibility.Collapsed; AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite); shellNotices.Children.Add(error);
         main.RowDefinitions.Insert(1, new() { Height = GridLength.Auto }); Grid.SetRow(shellNotices, 1); main.Children.Add(shellNotices);
         page.Children.Add(loading); page.Children.Add(catalog);
         var tableHeading = trackTableHeading;
+        if (Ui.IsMinimal) MinimalVisuals.Hairline(tableHeading, px => tableHeading.BorderThickness = new(0, 0, 0, px));
         foreach (var width in new[] { new GridLength(28), new GridLength(2, GridUnitType.Star), new GridLength(64), new GridLength(1, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(90), new GridLength(38), new GridLength(100), new GridLength(64), new GridLength(36) }) tableHeading.ColumnDefinitions.Add(new() { Width = width });
         trackNumberHeading.VerticalAlignment = VerticalAlignment.Center; tableHeading.Children.Add(trackNumberHeading);
         int column = 1;
         foreach (var (key, label) in new[] { ("title", "Título"), ("duration", "Duración"), ("artist", "Artista"), ("album", "Álbum"), ("genre", "Género"), ("favorite", "☆"), ("plays", "Reproducciones"), ("minutes", "Minutos") })
         {
             var button = Ui.Button(label, () => { if (model.Page == "most-played") { if (key is "plays" or "minutes") _ = model.RunAsync(() => model.SortRankingAsync(key)); } else model.SortLibrary(key); });
-            button.FontSize = 11; button.Padding = new(0); button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            StateBrushes.Register(button, AlbumButtonStateKeys);
+            button.FontSize = 11; button.Padding = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            StateBrushes.Register(button, TrackHeadingStateKeys);
             AutomationProperties.SetName(button, "Ordenar por " + label); Grid.SetColumn(button, column++); tableHeading.Children.Add(button);
         }
         trackSection.MinWidth = 1040; trackSection.Children.Add(tableHeading);
@@ -119,7 +221,9 @@ public sealed partial class MainWindow
         // to its own text (long albums pushed the other columns aside and never trimmed). A finite width keeps all rows
         // and the heading on the same columns; below the minimum the table still scrolls horizontally.
         trackScroll = new ScrollViewer { Content = trackSection, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        trackScroll.SizeChanged += (_, args) => trackSection.Width = Math.Max(trackSection.MinWidth, args.NewSize.Width);
+        SizeChangedEventHandler trackScrollSized = (_, args) => trackSection.Width = Math.Max(trackSection.MinWidth, args.NewSize.Width);
+        trackScroll.SizeChanged += trackScrollSized;
+        detach.Add(() => trackScroll.SizeChanged -= trackScrollSized);
         var trackContent = new StackPanel();
         trackContent.Children.Add(artistPopularHeading);
         trackContent.Children.Add(trackScroll);
@@ -131,48 +235,260 @@ public sealed partial class MainWindow
         trackLayout.Children.Add(artistLatestRelease);
         page.Children.Add(trackLayout); page.Children.Add(catalogTail);
         pageScroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        KeepAbovePlayer(page, pageScroll);
-        Grid.SetRow(pageScroll, 2); main.Children.Add(pageScroll); AttachPageWash(body, page);
+        if (Ui.IsClay) pageScroll.Margin = new(0, 0, 0, PlayerInset);
+        else if (!Ui.IsMinimal) KeepAbovePlayer(page, pageScroll);
+        Grid.SetRow(pageScroll, 2); main.Children.Add(pageScroll); AttachPageWash(body, main, page);
         BuildSearchSurface(main);
         ObserveSearchScroll(searchSongRows, "song");
-        sidePanel = new Border { Child = side, BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Right, Width = 340, Margin = new(0, 0, 0, PlayerInset), Visibility = Visibility.Collapsed };
-        var panelHairline = Ui.Brush("#FFFFFF1F");
+        Border? sideHighlight = null;
+        sidePanel = new Border
+        {
+            Child = Ui.IsClay ? ClayVisuals.WrapWithHighlight(side, new(ClayVisuals.ContainerRadius), new(0), out sideHighlight) : side,
+            BorderThickness = new(1),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Width = 340,
+            Margin = Ui.IsClay ? new(0, 12, 12, PlayerInset) : new(0, 0, 0, PlayerInset),
+            Visibility = Visibility.Collapsed
+        };
+        // Themes draw glass edges with their own border token so panels separate from light pages.
         Appearance.SetStyle(sidePanel, () => {
-            sidePanel.Background = PlaybackBackground(sidePanelGlass);
-            sidePanel.CornerRadius = new(20);
-            sidePanel.BorderBrush = panelHairline;
+            sidePanel.Background = SidePanelBackground();
+            sidePanel.CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 20);
+            sidePanel.BorderBrush = Ui.IsClay ? null : panelHairline;
+            if (Ui.IsClay) sidePanel.BorderThickness = new(0);
         });
-        Grid.SetColumnSpan(sidePanel, 2); body.Children.Add(sidePanel); Canvas.SetZIndex(sidePanel, 10);
-        playerPill = PlayerBar(main); Grid.SetColumn(playerPill, 1); body.Children.Add(playerPill); Canvas.SetZIndex(playerPill, 11);
+        if (Ui.IsMinimal)
+        {
+            sidePanel.Margin = new(0);
+            Grid.SetColumn(sidePanel, 2);
+            Appearance.SetStyle(sidePanel, () => { sidePanel.Background = playbackFallback; sidePanel.BorderBrush = frameEdge; sidePanel.CornerRadius = new(0); });
+            MinimalVisuals.Hairline(sidePanel, px => sidePanel.BorderThickness = new(px, 0, 0, 0));
+        }
+        else Grid.SetColumnSpan(sidePanel, 2);
+        body.Children.Add(sidePanel); Canvas.SetZIndex(sidePanel, 10);
+        sidePanelShadow = Ui.IsClay ? ClayVisuals.AttachSiblingShadow(body, sidePanel, cornerRadius: (float)ClayVisuals.ContainerRadius, isChrome: true, tinted: false, blurRadius: 26f, offsetX: -2f, offsetY: 10f, shadowZIndex: 9) : null;
+        playerPill = PlayerBar(Ui.IsMinimal ? root : main);
+        if (Ui.IsMinimal)
+        {
+            Grid.SetRow(playerPill, 1);
+            root.Children.Add(playerPill);
+        }
+        else
+        {
+            Grid.SetColumn(playerPill, 1);
+            body.Children.Add(playerPill);
+        }
+        Canvas.SetZIndex(playerPill, Ui.IsClay ? 12 : 11);
+        playerPillShadow = Ui.IsClay ? ClayVisuals.AttachSiblingShadow(body, playerPill, cornerRadius: (float)ClayVisuals.ShellRadius, isChrome: true, tinted: false, blurRadius: 28f, offsetX: 0f, offsetY: 10f, shadowZIndex: 11) : null;
+        if (Ui.IsClay)
+        {
+            updateClayFrame = tinted => {
+                var targetPlaylistTint = (tinted, ClayVisuals.ActiveTint);
+                if (createPlaylistButton != null && createPlaylistTint != targetPlaylistTint)
+                {
+                    createPlaylistTint = targetPlaylistTint;
+                    ClayVisuals.StyleButton(createPlaylistButton, tinted);
+                }
+                sidebarShadow?.SetTinted(tinted);
+                topbarShadow?.SetTinted(tinted);
+                if (clayTopbar != null)
+                {
+                    clayTopbar.Background = ClayVisuals.MoldedFill(ClayVisuals.TopbarFill(tinted), tinted);
+                    clayTopbar.BorderBrush = ClayVisuals.HighlightBorder(tinted);
+                }
+                if (topbarArtistPlay != null)
+                {
+                    ClayVisuals.StyleButton(topbarArtistPlay, tinted, accent: true);
+                    if (topbarArtistPlay.Content is FrameworkElement playIcon) Ui.Tint(playIcon, topbarArtistPlay.Foreground);
+                }
+                if (topbarArtistName != null)
+                    topbarArtistName.Foreground = ArtistSurfacePage ? Ui.Brush(ClayVisuals.EffectivePalette(tinted).Text) : frameText;
+                navShell.BorderBrush = ClayVisuals.HighlightBorder(tinted);
+                sidePanelShadow?.SetTinted(tinted);
+                playerPillShadow?.SetTinted(tinted);
+                if (sideHighlight != null) sideHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted);
+                if (playerPillHighlight != null) playerPillHighlight.BorderBrush = ClayVisuals.HighlightBorder(tinted);
+                updateClayNavigationTint?.Invoke(tinted);
+            };
+        }
+        Canvas.SetZIndex(flightOverlay, 50); root.Children.Add(flightOverlay);
         ObserveTransparency();
-        root.SizeChanged += (_, _) => { bool compact = root.ActualWidth < 1100; body.ColumnDefinitions[0].Width = new(compact ? 210 : 244); double inset = compact ? 24 : root.ActualWidth >= 1400 ? 48 : 36; topbar.Padding = new(inset, 0, inset, 0); LayoutPageInsets(); shellNotices.Padding = new(inset, 0, inset, 0); searchSurface.Padding = new(inset, 0, inset, 0); avatar.Visibility = root.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; LayoutTopBarShortcut(); sidePanel.Width = Math.Min(lyricsVisible ? 420 : 380, Math.Max(240, root.ActualWidth - 40)); ResizeTracks(); };
-        pageScroll.SizeChanged += (_, _) => { if (AlbumSurfacePage) ApplyPageTrackStyle(); ResizeTracks(); };
-        search.KeyDown += (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Enter) { args.Handled = true; debounce?.Cancel(); Search(); } };
-        search.TextChanged += async (_, _) => {
+        SizeChangedEventHandler rootSized = (_, _) => { bool compact = root.ActualWidth < 1100; body.ColumnDefinitions[0].Width = new(compact ? 210 : 244); double inset = compact ? (Ui.IsMinimal ? 32 : 24) : root.ActualWidth >= 1400 ? 48 : 36; topbar.Padding = new(inset, 0, inset, 0); LayoutPageInsets(); shellNotices.Padding = new(inset, 0, inset, 0); searchSurface.Padding = new(inset, 0, inset, 0); avatar.Visibility = root.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; LayoutTopBarShortcut(); LayoutSidePanel(); ResizeTracks(); };
+        SizeChangedEventHandler pageScrollSized = (_, _) => { if (AlbumSurfacePage) ApplyPageTrackStyle(); if (Ui.IsMinimal) LayoutTopBarShortcut(); ResizeTracks(); };
+        KeyEventHandler searchKeyDown = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Enter) { args.Handled = true; debounce?.Cancel(); Search(); } };
+        TextChangedEventHandler searchTextChanged = async (_, _) => {
             debounce?.Cancel(); if (restoringSearch || search.Text == model.Query) return;
             model.Query = search.Text; model.EmptySearch();
             if (search.Text.Trim().Length < 2) return;
             var token = (debounce = new()).Token;
             try { await Task.Delay(350, token); Search(); } catch (OperationCanceledException) { }
         };
-        root.KeyDown += (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); } };
+        KeyEventHandler rootKeyDown = (_, args) => { if (args.Key == global::Windows.System.VirtualKey.Escape) { queueVisible = lyricsVisible = model.LyricsVisible = false; BuildSide(); } };
+        KeyEventHandler navKeyDown = (_, args) => {
+            var cmd = ShortcutKeys.Command(args, root.XamlRoot);
+            if (cmd is "back" or "forward") { pendingNavNudge = cmd == "back" ? -20f : 20f; pendingNavNudgeTime = Environment.TickCount64; }
+        };
+        PointerEventHandler navPointerPressed = (_, args) => {
+            var cmd = ShortcutKeys.Command(args, root);
+            if (cmd is "back" or "forward") { pendingNavNudge = cmd == "back" ? -20f : 20f; pendingNavNudgeTime = Environment.TickCount64; }
+        };
+        root.PreviewKeyDown += navKeyDown;
+        root.AddHandler(UIElement.PointerPressedEvent, navPointerPressed, true);
+        long selectionColorToken = frameSelection.RegisterPropertyChangedCallback(SolidColorBrush.ColorProperty, (_, _) => navSelectionPill?.SetColor(frameSelection.Color));
+        Action motionChanged = () => DispatcherQueue.TryEnqueue(() => { if (!released) { UpdateNavigation(); UpdateSearchSurface(); if (AlbumSurfacePage) ApplyPageTrackStyle(); } });
+        Subscribe(() => MotionUi.Changed += motionChanged, () => MotionUi.Changed -= motionChanged);
+        root.SizeChanged += rootSized;
+        pageScroll.SizeChanged += pageScrollSized;
+        search.KeyDown += searchKeyDown;
+        search.TextChanged += searchTextChanged;
+        root.KeyDown += rootKeyDown;
         AttachShortcuts();
         Content = root; Appearance.Attach(root);
+        global::Windows.Foundation.TypedEventHandler<object, WindowEventArgs> onClosed = (_, _) => ReleaseForClose();
+        Closed += onClosed;
+        detach.Add(() => {
+            root.PreviewKeyDown -= navKeyDown;
+            root.RemoveHandler(UIElement.PointerPressedEvent, navPointerPressed);
+            frameSelection.UnregisterPropertyChangedCallback(SolidColorBrush.ColorProperty, selectionColorToken);
+            root.SizeChanged -= rootSized;
+            pageScroll.SizeChanged -= pageScrollSized;
+            search.KeyDown -= searchKeyDown;
+            search.TextChanged -= searchTextChanged;
+            root.KeyDown -= rootKeyDown;
+            Closed -= onClosed;
+        });
         model.YieldForNavigationAsync = YieldForCatalogPaintAsync; model.CanReuseLocalView = CanReuseLocalCatalog;
-        model.ContentChanged += () => DispatcherQueue.TryEnqueue(() => {
+        detach.Add(() => {
+            if (ReferenceEquals(model.YieldForNavigationAsync.Target, this)) model.YieldForNavigationAsync = static async () => await Task.Yield();
+            if (ReferenceEquals(model.CanReuseLocalView.Target, this)) model.CanReuseLocalView = static _ => false;
+        });
+        Action applyContentAppearance = () => DispatcherQueue.TryEnqueue(() => {
             Appearance.Apply(catalog); Appearance.Apply(catalogTail);
             Appearance.Apply(artistPopularHeading); Appearance.Apply(artistLatestRelease);
         });
-        model.SearchLeaving += () => { if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset; };
-        model.ContentChanged += BuildCatalog; model.ArtworkChanged += () => Ui.Cover(cover, model.Cover); model.LyricsChanged += BuildSide;
-        model.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(model.Query) && search.Text != model.Query) { restoringSearch = true; try { search.Text = model.Query; } finally { restoringSearch = false; } } if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource(); if (args.PropertyName == nameof(model.Library)) BuildPlaylists(); if (args.PropertyName == nameof(model.Position)) HighlightLyrics(); if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed; if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible; };
-        model.PropertyChanged += (_, args) => {
+        Action searchLeaving = () => { if (ActiveSearchScroll() is { } scroll) searchOffsets[searchCategory] = scroll.VerticalOffset; };
+        Action artworkChanged = () => Ui.Cover(cover, model.Cover);
+        System.ComponentModel.PropertyChangedEventHandler shellPropertyChanged = (_, args) => {
+            if (args.PropertyName == nameof(model.Query) && search.Text != model.Query) { restoringSearch = true; try { search.Text = model.Query; } finally { restoringSearch = false; } }
+            if (args.PropertyName == nameof(model.Songs)) SwitchTrackSource();
+            if (args.PropertyName == nameof(model.Library)) BuildPlaylists();
+            if (args.PropertyName == nameof(model.Position)) HighlightLyrics();
+            if (args.PropertyName == nameof(model.Playing)) UpdateLyricsSweep();
+            if (args.PropertyName == nameof(model.Busy)) loading.Visibility = model.Busy ? Visibility.Visible : Visibility.Collapsed;
+            if (args.PropertyName == nameof(model.Error)) error.Visibility = string.IsNullOrEmpty(model.Error) ? Visibility.Collapsed : Visibility.Visible;
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
-            if (args.PropertyName == nameof(model.Current) && AlbumSurfacePage) ApplyPageTrackStyle();
+            if (args.PropertyName is nameof(model.Current) or nameof(model.Playing) && (AlbumSurfacePage || Ui.IsClay || Ui.IsMinimal)) ApplyPageTrackStyle();
         };
-        AppWindow.Closing += (_, args) => { if (!Exiting) { args.Cancel = true; AppWindow.Hide(); } };
-        AppWindow.Changed += (_, _) => { if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) model.Settings.Windows["main"] = WindowsIntegration.Placement(this); };
+        Action lyricsEffectsChanged = () => DispatcherQueue.TryEnqueue(() => { if (!released) RefreshSideLyricsEffects(); });
+        Subscribe(() => model.ContentChanged += applyContentAppearance, () => model.ContentChanged -= applyContentAppearance);
+        Subscribe(() => model.SearchLeaving += searchLeaving, () => model.SearchLeaving -= searchLeaving);
+        Subscribe(() => model.ContentChanged += BuildCatalog, () => model.ContentChanged -= BuildCatalog);
+        Subscribe(() => model.ArtworkChanged += artworkChanged, () => model.ArtworkChanged -= artworkChanged);
+        Subscribe(() => model.LyricsChanged += BuildSide, () => model.LyricsChanged -= BuildSide);
+        Subscribe(() => model.SettingsChanged += lyricsEffectsChanged, () => model.SettingsChanged -= lyricsEffectsChanged);
+        Subscribe(() => WindowsIntegration.AnimationsEnabledChanged += lyricsEffectsChanged, () => WindowsIntegration.AnimationsEnabledChanged -= lyricsEffectsChanged);
+        Subscribe(() => model.PropertyChanged += shellPropertyChanged, () => model.PropertyChanged -= shellPropertyChanged);
+        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowClosingEventArgs> onClosing = (_, args) => { if (!Exiting) { args.Cancel = true; StopLyricsSweep(); AppWindow.Hide(); } };
+        global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Windowing.AppWindow, Microsoft.UI.Windowing.AppWindowChangedEventArgs> onAppWindowChanged = (_, _) => { if (!restoringStartupPlacement && StartupRevealed && AppWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) model.Settings.Windows["main"] = WindowsIntegration.Placement(this); };
+        global::Windows.Foundation.TypedEventHandler<object, WindowVisibilityChangedEventArgs> onVisibilityChanged = (_, _) => UpdateLyricsSweep();
+        AppWindow.Closing += onClosing;
+        AppWindow.Changed += onAppWindowChanged;
+        VisibilityChanged += onVisibilityChanged;
+        detach.Add(() => { AppWindow.Closing -= onClosing; AppWindow.Changed -= onAppWindowChanged; VisibilityChanged -= onVisibilityChanged; });
         BuildPlaylists(); BuildCatalog();
+    }
+
+    private bool released;
+    internal void ReleaseForClose(bool releaseBackdrop = true)
+    {
+        if (released) return;
+        released = true;
+        ClearSideLyrics();
+        debounce?.Cancel();
+        debounce = null;
+        CancelSidePanelBatch();
+        if (sidePanelClosing) CollapseSidePanel();
+        if (frameTintAnimating) EndFrameTint();
+        MotionUi.CancelActiveFlight(flightOverlay);
+        MotionUi.ClearPendingFlight();
+        MotionSelectionPill.ClearRememberedGroup("libraryTabs");
+        navSelectionPill?.Dispose(); navSelectionPill = null;
+        navPrimaryButtons.Clear();
+        albumHeaderTimer?.Stop();
+        foreach (var remove in detach) remove();
+        detach.Clear();
+        if (cachedHome != null) { foreach (var child in cachedHome) Ui.ReleaseTree(child, permanent: true); cachedHome = null; }
+        if (cachedFavorites != null) { foreach (var child in cachedFavorites) Ui.ReleaseTree(child, permanent: true); cachedFavorites = null; }
+        cachedFavoritesLibrary = renderedFavoritesLibrary = null;
+        cachedFavoritesStatistics = renderedFavoritesStatistics = null;
+        cachedFavoritesRefresh = null;
+        foreach (var view in libraryViews.Values) foreach (var child in view.Content.Concat(view.Tail)) Ui.ReleaseTree(child, permanent: true);
+        libraryViews.Clear();
+        renderedLibraryView = null;
+        foreach (var (table, _) in trackTables.Values) { Ui.ReleaseTree(table, permanent: true); table.ItemsSource = null; }
+        trackTables.Clear();
+        if (queuePanel != null) { Ui.ReleaseTree(queuePanel, permanent: true); queuePanel = null; queueRefresh = null; }
+        searchSongRows.ItemsSource = null;
+        searchArtistCards.ItemsSource = null;
+        searchAlbumCards.ItemsSource = null;
+        Ui.ReleaseTree(root, permanent: true);
+        StateBrushes.Refresh();
+        sidebarArtistGlass.Dispose();
+        topbarScrollGlass.Dispose();
+        playerGlass.Dispose();
+        sidePanelGlass.Dispose();
+        playerPill.Background = null;
+        playerPill.BorderBrush = null;
+        sidePanel.Background = null;
+        sidePanel.BorderBrush = null;
+        root.Background = null;
+        if (sidebarShell != null) { sidebarShell.Background = null; sidebarShell.BorderBrush = null; sidebarShell.Child = null; sidebarShell = null; }
+        if (atmosphere != null) { atmosphere.OpacityTransition = null; foreach (var glow in atmosphere.Children.OfType<Border>()) glow.Background = null; atmosphere.Children.Clear(); atmosphere = null; }
+        if (pageWash != null) { pageWash.OpacityTransition = null; pageWash.Background = null; pageWash = null; }
+        if (topbarScrollBackdrop != null) { topbarScrollBackdrop.OpacityTransition = null; topbarScrollBackdrop.Background = null; topbarScrollBackdrop = null; }
+        topbarArtistMini = null; topbarArtistPlay = null; topbarArtistName = null;
+        artistMediaLayer.Clip = null;
+        artistMediaLayer.Children.Clear();
+        if (releaseBackdrop) SystemBackdrop = null;
+        Content = null!;
+        Ui.ClearDetached(root);
+        cover.Source = null;
+        updateEmptyPlayerBrushes = null;
+        updateClayFrame = null;
+        updateClayNavigationTint = null;
+        clayTintRepaints.Clear();
+        ClayVisuals.SetActiveTint(null);
+        playerPillShadow = null;
+        playerPillHighlight = null;
+        toggleLyricsPanel = null;
+        toggleQueuePanel = null;
+        refreshCatalogFilter = null;
+        refreshAlbumDescription = null;
+        layoutLatestRelease = null;
+        sidePanel.Child = null;
+        playerPill.Child = null;
+        pageScroll.Content = null;
+        trackScroll.Content = null;
+        searchOverviewScroll.Content = null;
+        searchSongRows.Header = null;
+        root.Resources.Clear();
+        navButtons.Clear();
+        searchTabs.Clear();
+        playlists.Children.Clear();
+        catalog.Children.Clear();
+        catalogTail.Children.Clear();
+        side.Children.Clear();
+        trackSection.Children.Clear();
+        shellNotices.Children.Clear();
+        updateNotice.Children.Clear();
+        artistPopularHeading.Children.Clear();
+        artistLatestRelease.Children.Clear();
+        searchSurface.Children.Clear();
+        searchOverview.Children.Clear();
+        searchCategoryStatus.Children.Clear();
+        trackLayout.Children.Clear();
+        flightOverlay.Children.Clear();
+        root.Children.Clear();
     }
 
     private void Search() { model.Query = search.Text; if (search.Text.Trim().Length < 2) model.EmptySearch(); else _ = model.RunAsync(() => model.SearchAsync()); }
@@ -181,23 +497,38 @@ public sealed partial class MainWindow
         if (pagePanel == null) return;
         double width = pageScroll.ActualWidth;
         double inset = AlbumSurfacePage ? width < 560 ? 20 : width < 720 ? 24 : 32 : root.ActualWidth < 1100 ? 24 : root.ActualWidth >= 1400 ? 48 : 36;
-        var padding = new Thickness(inset, 18, inset, PlayerInset);
+        if (Ui.IsMinimal) inset = width < 540 ? 32 : root.ActualWidth >= 1400 ? 48 : 36;
+        var padding = new Thickness(inset, 18, inset, Ui.IsMinimal ? 32 : Ui.IsClay ? 12 : PlayerInset);
         if (pagePanel.Padding != padding) pagePanel.Padding = padding;
         LayoutArtistReleases();
     }
 
-    private double TrackRowHeight => AlbumSurfacePage ? CompactAlbum ? 56 : 48 : 67;
+    private double TrackRowHeight => AlbumSurfacePage ? CompactAlbum ? 56 : 48 : Ui.IsMinimal ? 56 : 67;
     private void ResizeTracks() { if (tracks != null) tracks.Height = Math.Min(model.Songs.Count * TrackRowHeight + 4, Math.Max(335, (pageScroll?.ActualHeight ?? 600) - 240)); }
     private void UpdateNavigation()
     {
         if (model.Page is not ("search" or "localSearch")) debounce?.Cancel();
         UpdateSearchSurface();
         UpdateTopBar();
+        bool wantBack = ArtistSurfacePage;
+        if (wantBack != wasTopbarBackVisible)
+        {
+            wasTopbarBackVisible = wantBack;
+            if (!Ui.IsMinimal && MotionUi.RichMotion)
+            {
+                topbarBack.Visibility = wantBack ? Visibility.Collapsed : Visibility.Visible;
+                MotionUi.SetVisible(topbarBack, wantBack, durationMs: wantBack ? 180 : 140, scaleFrom: 0.85f);
+            }
+        }
+        navSelectionPill?.SetColor(frameSelection.Color);
+        Button? selectedPrimary = null;
         foreach (var (key, button) in navButtons)
         {
             bool selected = key == model.Page || key == "library" && model.Page is "localalbum" or "localartist";
+            if (selected && navPrimaryButtons.Contains(button)) selectedPrimary = button;
             StyleNavigationSelection(button, selected);
         }
+        navSelectionPill?.Select(selectedPrimary);
         foreach (var button in playlists.Children.OfType<Button>())
             StyleNavigationSelection(button, model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
         if (model.Page != previousPage) { previousPage = model.Page; pageScroll.ChangeView(null, 0, null, true); }
@@ -205,45 +536,181 @@ public sealed partial class MainWindow
     }
 
     private static readonly string[] NavigationStateKeys = ["ButtonBackgroundPointerOver", "ButtonBackgroundPressed"];
-    private static readonly global::Windows.UI.Color NavigationHover = ArtistThemes.Color("#FFFFFF08"), NavigationPressed = ArtistThemes.Color("#FFFFFF05");
+    private static global::Windows.UI.Color NavigationHover => ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x08));
+    private static global::Windows.UI.Color NavigationPressed => ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x05));
 
     /// <summary>Sidebar buttons register their hover and pressed brushes when created; selection only recolours them.</summary>
     private static StateBrushes RegisterNavigationStates(Button button)
         => StateBrushes.Register(button, NavigationStateKeys).Set(NavigationHover, "ButtonBackgroundPointerOver").Set(NavigationPressed, "ButtonBackgroundPressed");
 
+    private void RefreshClayNavigation(bool tinted)
+    {
+        if (!Ui.IsClay) return;
+        foreach (var (key, button) in navButtons)
+        {
+            bool selected = key == model.Page || key == "library" && model.Page is "localalbum" or "localartist";
+            StyleNavigationSelection(button, selected);
+        }
+        foreach (var button in playlists.Children.OfType<Button>())
+            StyleNavigationSelection(button, model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
+    }
+
     private void StyleNavigationSelection(Button button, bool selected)
     {
-        button.Background = selected ? frameSelection : Ui.Brush("#FFFFFF00");
+        if (Ui.IsMinimal)
+        {
+            button.BorderThickness = new(selected ? 2 : 0, 0, 0, 0);
+            button.Padding = new(selected ? 10 : 12, button.Padding.Top, button.Padding.Right, button.Padding.Bottom);
+            button.Foreground = selected ? frameWhite : frameMuted;
+            button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            if (button.Content is StackPanel copy)
+                foreach (var child in copy.Children.OfType<FrameworkElement>())
+                {
+                    if (child is TextBlock label) { label.Foreground = button.Foreground; label.FontWeight = button.FontWeight; }
+                    else Ui.Tint(child, button.Foreground);
+                }
+            else if (button.Content is Grid cell && cell.Children.OfType<StackPanel>().FirstOrDefault() is { } labels
+                && labels.Children.FirstOrDefault() is TextBlock label)
+            {
+                label.Foreground = selected ? frameWhite : frameText;
+                label.FontWeight = button.FontWeight;
+            }
+            return;
+        }
+        if (Ui.IsClay)
+        {
+            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            ClayVisuals.StyleButton(button, tinted, selected: selected, flat: !selected);
+            var palette = ClayVisuals.EffectivePalette(tinted);
+            var ink = Ui.Brush(selected ? palette.Accent : palette.Text);
+            if (button.Content is Grid { Tag: "clay-nav", Children: [FrameworkElement copy, Border mark] })
+            {
+                mark.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+                mark.Background = ink;
+                Ui.Tint(copy, ink);
+                foreach (var text in NavLabels(copy))
+                {
+                    text.Foreground = Ui.Brush(selected ? palette.Accent : Equals(text.Tag, "nav-meta") ? palette.TextMuted : palette.Text);
+                    text.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+                }
+            }
+            AutomationProperties.SetItemStatus(button, selected ? "Seleccionado" : "");
+            if (button is ClayVisuals.ClayChoice choice) choice.SetSelected(selected);
+            return;
+        }
+        bool pillCovers = selected && navSelectionPill?.IsActive == true && navPrimaryButtons.Contains(button);
+        button.Background = selected && !pillCovers ? frameSelection : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
         if (StateBrushes.Of(button) is { } states)
         {
-            if (selected) states.Follow(frameSelection, NavigationStateKeys);
+            if (pillCovers)
+            {
+                var transparent = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+                states.Set(transparent, "ButtonBackgroundPointerOver").Set(transparent, "ButtonBackgroundPressed");
+            }
+            else if (selected) states.Follow(frameSelection, NavigationStateKeys);
             else states.Set(NavigationHover, "ButtonBackgroundPointerOver").Set(NavigationPressed, "ButtonBackgroundPressed");
         }
         button.Foreground = selected ? frameWhite : frameMuted;
         if (button.Content is StackPanel row)
         {
-            foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = button.Foreground;
+            foreach (var text in row.Children.OfType<TextBlock>())
+            {
+                text.Foreground = button.Foreground;
+                if (Ui.IsClay) text.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            }
             foreach (var icon in row.Children.OfType<Viewbox>()) Ui.Tint(icon, button.Foreground);
         }
     }
 
+    private static IEnumerable<TextBlock> NavLabels(FrameworkElement element)
+    {
+        if (element is TextBlock text) yield return text;
+        if (element is Panel panel)
+            foreach (var child in panel.Children.OfType<FrameworkElement>())
+                foreach (var label in NavLabels(child)) yield return label;
+    }
+
+    private static Grid? NavigationCollectionContent(Button button) =>
+        button.Content is Grid { Tag: "clay-nav", Children: [Grid copy, _] } ? copy : button.Content as Grid;
+
+    private static void ApplyClayNavigationContent(Button button)
+    {
+        if (!Ui.IsClay || button.Content is not FrameworkElement content) return;
+        button.Content = null;
+        var mark = new Border
+        {
+            Width = 3, Height = 19,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(-7, 0, 0, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed
+        };
+        ClayVisuals.SetPill(mark, ClayVisuals.PillRadius);
+        button.Content = new Grid { Tag = "clay-nav", Children = { content, mark } };
+    }
+
+    private Image? brandLogoImage;
+    internal void UpdateBrandLogo()
+    {
+        if (brandLogoImage != null) Branding.SetLogoImage(brandLogoImage, ThemeStartup.Logo.PngPath);
+    }
+
     private Border Navigation()
     {
-        var grid = new Grid(); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        var logo = Ui.Image(34); Ui.Cover(logo, Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.png"));
-        var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[2]).Foreground = Ui.Brush("#1ED760"); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
+        Grid grid = Ui.IsClay ? new ClayVisuals.ClayChoiceGroup() : new Grid();
+        if (Ui.IsClay) AutomationProperties.SetName(grid, "Navegación");
+        grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var logo = brandLogoImage = Ui.Image(34); Branding.SetLogoImage(logo, ThemeStartup.Logo.PngPath);
+        var brand = Ui.Row(new Border { Child = logo, Width = 34, Height = 34, CornerRadius = new(17) }, Ui.Text("openfy", 30, true), Ui.Text(".", 30, true)); brand.Spacing = 0; brand.Children[0].SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0)); ((TextBlock)brand.Children[1]).Foreground = frameText;
+        var brandDot = (TextBlock)brand.Children[2];
+        brandDot.Foreground = Ui.Brush(Ui.P.Accent); brand.Margin = new(24, 26, 24, 27); grid.Children.Add(brand);
         var nav = new StackPanel { Spacing = 3, Padding = new(12, 0, 12, 22) };
-        void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; }
-        Add("home", "home", "Inicio", () => NavigateLocal("home")); Add("library", "library", "Tu biblioteca", () => NavigateLocal("library")); Add("downloads", "download", "Descargas", () => NavigateLocal("downloads")); Add("most-played", "headphones", "Más reproducidas", () => _ = model.RunAsync(model.ShowMostPlayedAsync));
-        var navBorder = new Border { Child = nav, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 0, 0, 1) }; Grid.SetRow(navBorder, 1); grid.Children.Add(navBorder);
-        var collection = new StackPanel { Padding = new(12, 15, 12, 15), Spacing = 8 }; var title = new Grid(); title.Children.Add(new TextBlock { Text = "Tu colección", FontSize = 12, Foreground = frameMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }); var plus = Ui.IconButton("plus", "Crear playlist", () => _ = model.RunAsync(CreatePlaylistAsync)); Ui.Tint((FrameworkElement)plus.Content, frameMuted); plus.HorizontalAlignment = HorizontalAlignment.Right; title.Children.Add(plus); collection.Children.Add(title);
-        var favorites = CollectionButton("Tus favoritas", "0 canciones", "heart", () => NavigateLocal("favorites"), true); collection.Children.Add(favorites); navButtons["favorites"] = favorites; collection.Children.Add(playlists);
+        void Add(string key, string icon, string label, Action action) { var button = NavButton(icon, label, action); nav.Children.Add(button); navButtons[key] = button; navPrimaryButtons.Add(button); }
+        Add("home", "home", I18n.T("nav.home"), () => NavigateLocal("home")); Add("library", "library", I18n.T("library.title"), () => NavigateLocal("library")); Add("downloads", "download", I18n.T("nav.downloads"), () => NavigateLocal("downloads")); Add("most-played", "headphones", I18n.T("nav.mostPlayed"), () => _ = model.RunAsync(model.ShowMostPlayedAsync));
+        FrameworkElement navHost = Ui.IsMinimal || Ui.IsClay ? nav : MotionSelectionPill.Wrap(nav, out navSelectionPill, frameSelection.Color, cornerRadius: 8f);
+        var navBorder = new Border { Child = navHost, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) }; Grid.SetRow(navBorder, 1); grid.Children.Add(navBorder);
+        var collection = new StackPanel { Padding = new(12, 15, 12, 15), Spacing = 8 }; var title = new Grid(); title.Children.Add(new TextBlock { Text = I18n.T("nav.yourCollection"), FontSize = 12, Foreground = frameMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }); var plus = Ui.IconButton("plus", I18n.T("collection.createPlaylist"), () => _ = model.RunAsync(CreatePlaylistAsync)); Ui.Tint((FrameworkElement)plus.Content, frameMuted); plus.HorizontalAlignment = HorizontalAlignment.Right; title.Children.Add(plus); collection.Children.Add(title);
+        var favorites = CollectionButton(I18n.T("nav.favorites"), I18n.Tp("counts.song", 0), "heart", () => NavigateLocal("favorites"), true); collection.Children.Add(favorites); navButtons["favorites"] = favorites; collection.Children.Add(playlists);
         var collections = new ScrollViewer { Content = collection, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(collections, 2); grid.Children.Add(collections);
         // Ajustes is a navigation destination like the others: same box, same hover, same selected state.
-        var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", "Ajustes", () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
-        var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush("#777777"), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
-        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? "Conectado a tu PC" : model.Status; dot.Background = Ui.Brush(model.Host.Connected ? "#1ED760" : "#777777"); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
-        var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush("#FFFFFF0D"), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
+        var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
+        var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush(Ui.P.StatusOffline), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
+        void PaintConnectionDot(bool tinted)
+        {
+            var palette = Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : Ui.P;
+            dot.Background = Ui.Brush(model.Host.Connected ? palette.Accent : palette.StatusOffline);
+        }
+        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => { if (args.PropertyName is nameof(model.Status) or nameof(model.Library)) { status.Text = model.Host.Connected ? I18n.T("connection.pcConnected") : model.Status; PaintConnectionDot(AlbumSurfacePage || ArtistSurfacePage); ToolTipService.SetToolTip(connection, model.Status); } }; model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
+        var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
+        if (Ui.IsClay)
+        {
+            updateClayNavigationTint = tinted => {
+                var p = ClayVisuals.EffectivePalette(tinted);
+                brandDot.Foreground = Ui.Brush(p.Accent);
+                PaintConnectionDot(tinted);
+                var lineBrush = Ui.Brush(tinted ? p.Line : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
+                navBorder.BorderBrush = lineBrush;
+                footerBorder.BorderBrush = lineBrush;
+                if (NavigationCollectionContent(favorites) is { } favRow && favRow.Children[0] is Border favTile)
+                {
+                    favTile.Background = tinted ? Ui.Gradient(p.AccentHover, p.AccentSoft) : Ui.Gradient("#5142A4", "#A7BFB6");
+                    if (favTile.Child is Grid favGrid && favGrid.Children.FirstOrDefault() is Viewbox favBox && favBox.Child is Panel favShapes)
+                    {
+                        var heartBrush = Ui.Brush(tinted ? p.OnAccent : "#FFFFFF");
+                        foreach (var shape in favShapes.Children.OfType<Microsoft.UI.Xaml.Shapes.Shape>())
+                            shape.Fill = shape.Stroke = heartBrush;
+                    }
+                }
+            };
+        }
+        if (Ui.IsMinimal)
+        {
+            ((TextBlock)brand.Children[2]).Foreground = frameText;
+            foreach (var region in new[] { navBorder, footerBorder })
+            {
+                region.BorderBrush = frameEdge;
+                MinimalVisuals.Hairline(region, px => region.BorderThickness = region == navBorder ? new(0, 0, 0, px) : new(0, px, 0, 0));
+            }
+            StyleMinimalNavigation(plus);
+        }
         // Short windows (common at 175-200 % scaling) would collapse the collection row to nothing and clip the footer.
         // Keep room for the collection and let the whole sidebar scroll when the fixed rows do not fit.
         var sidebar = new ScrollViewer { Content = grid, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -256,50 +723,72 @@ public sealed partial class MainWindow
         SizeChangedEventHandler fit = (_, _) => Fit();
         sidebar.SizeChanged += fit; footerBorder.SizeChanged += fit;
         Ui.OnRelease(sidebar, () => { sidebar.SizeChanged -= fit; footerBorder.SizeChanged -= fit; });
-        var shell = new Border { Child = sidebar };
+        var shell = sidebarShell = new Border { Child = sidebar, Margin = Ui.IsClay ? new Thickness(12) : new Thickness(0), CornerRadius = Ui.IsClay ? new CornerRadius(ClayVisuals.Tokens.Radii.Shell) : new CornerRadius(0) };
         void ApplySidebar()
         {
-            sidebarGlass.Opacity = .88;
-            shell.Background = sidebarGlass;
-            shell.BorderBrush = frameEdge;
-            shell.BorderThickness = new(0, 0, 1 / (root.XamlRoot?.RasterizationScale ?? 1), 0);
+            if (sidebarGlass != null) sidebarGlass.Opacity = .88;
+            ApplySidebarBackground();
+            shell.BorderBrush = Ui.IsClay ? ClayVisuals.HighlightBorder(AlbumSurfacePage || ArtistSurfacePage) : frameEdge;
+            shell.BorderThickness = Ui.IsClay ? new(1) : new(0, 0, 1 / (root.XamlRoot?.RasterizationScale ?? 1), 0);
         }
         Appearance.SetStyle(shell, ApplySidebar);
         XamlRoot? xamlRoot = null;
-        void ScaleChanged(XamlRoot sender, XamlRootChangedEventArgs args) => ApplySidebar();
-        shell.Loaded += (_, _) => {
+        global::Windows.Foundation.TypedEventHandler<XamlRoot, XamlRootChangedEventArgs> scaleChanged = (_, _) => ApplySidebar();
+        RoutedEventHandler shellLoaded = (_, _) => {
             if (xamlRoot != null) return;
             xamlRoot = shell.XamlRoot;
-            xamlRoot.Changed += ScaleChanged;
+            xamlRoot.Changed += scaleChanged;
             ApplySidebar();
         };
-        Closed += (_, _) => { if (xamlRoot != null) xamlRoot.Changed -= ScaleChanged; };
+        shell.Loaded += shellLoaded;
+        detach.Add(() => {
+            shell.Loaded -= shellLoaded;
+            if (xamlRoot != null) { xamlRoot.Changed -= scaleChanged; xamlRoot = null; }
+        });
         return shell;
     }
-    private static Button NavButton(string icon, string label, Action action)
+    private Button NavButton(string icon, string label, Action action)
     {
-        var button = Ui.Button(label, action); var row = Ui.Row(Ui.Icon(icon, 20), Ui.Text(label, 14)); row.Spacing = 12; button.Content = row;
-        button.Height = 36; button.MinHeight = 36; button.BorderThickness = new(0); button.Background = Ui.Brush("#FFFFFF00"); button.Padding = new(12, 0, 12, 0);
-        Appearance.SetStyle(button, () => button.CornerRadius = new(8));
+        var button = Ui.Button(label, action, choice: true); var row = Ui.Row(Ui.Icon(icon, 20), Ui.Text(label, 14)); row.Spacing = 12; button.Content = row;
+        button.Height = 36; button.MinHeight = 36; button.BorderThickness = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.Padding = new(12, 0, 12, 0);
+        if (!Ui.IsClay) Appearance.SetStyle(button, () => button.CornerRadius = new(Ui.IsMinimal ? 0 : 8));
         button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left; button.VerticalContentAlignment = VerticalAlignment.Center;
-        RegisterNavigationStates(button);
-        foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = Ui.Brush("#A1A1AA");
+        if (Ui.IsClay) ApplyClayNavigationContent(button);
+        else RegisterNavigationStates(button);
+        if (Ui.IsMinimal) StyleMinimalNavigation(button);
+        foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = Ui.Brush(Ui.P.TextMuted);
         return button;
     }
     private Button CollectionButton(string title, string subtitle, string icon, Action action, bool favorite = false)
     {
-        var artwork = favorite ? CatalogArtworkView(null, 44, favorite: true) : new Border { Width = 44, Height = 44, CornerRadius = new(5), Background = Ui.Brush("#26262B"), Child = Ui.Icon(icon, 23) };
-        var copy = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center }; var name = Ui.Text(title, 13, true); name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(name); var meta = Ui.Muted(subtitle, 11); meta.Foreground = frameMuted; copy.Children.Add(meta);
+        var artwork = favorite ? CatalogArtworkView(null, 44, favorite: true) : new Border { Width = 44, Height = 44, CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 5), Background = Ui.Brush(Ui.P.Tile), Child = Ui.Icon(icon, 23) };
+        var copy = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center }; var name = Ui.Text(title, 13, true); name.Foreground = frameText; name.TextWrapping = TextWrapping.NoWrap; name.TextTrimming = TextTrimming.CharacterEllipsis; copy.Children.Add(name); var meta = Ui.Muted(subtitle, 11); if (Ui.IsClay) meta.Tag = "nav-meta"; meta.Foreground = frameMuted; copy.Children.Add(meta);
         var row = new Grid { ColumnSpacing = 12 }; row.ColumnDefinitions.Add(new() { Width = new(44) }); row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.Children.Add(artwork); Grid.SetColumn(copy, 1); row.Children.Add(copy);
-        var button = Ui.Button(title, action); button.Content = row; button.Padding = new(10); button.Background = Ui.Brush("#FFFFFF00"); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        RegisterNavigationStates(button);
-        Appearance.SetStyle(button, () => button.CornerRadius = new(8));
+        var button = Ui.Button(title, action, choice: true); button.Content = row; button.Padding = new(10); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        if (Ui.IsClay) ApplyClayNavigationContent(button);
+        else
+        {
+            RegisterNavigationStates(button);
+            Appearance.SetStyle(button, () => button.CornerRadius = new(Ui.IsMinimal ? 0 : 8));
+            if (Ui.IsMinimal) StyleMinimalNavigation(button);
+        }
         return button;
     }
+
+    private void StyleMinimalNavigation(Button button)
+    {
+        MinimalVisuals.Flat(button, inward: true);
+        button.CornerRadius = new(0);
+        button.BorderBrush = queueAccent;
+        MinimalVisuals.ButtonStates(button, frameSurfaceHover, frameSurfacePressed, queueAccent, queueAccent, frameText);
+        MinimalVisuals.Focus(button, inward: true, color: topbarFocusBorder);
+    }
+
     private async Task ShowImportAsync()
     {
         var content = new StackPanel { Spacing = 20, MaxWidth = 390 }; content.Children.Add(Ui.Muted("Selecciona archivos de tu PC. Openfy conservará una copia en tu biblioteca personal."));
-        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Title = "Añade tu música", Content = content, CloseButtonText = "Cancelar" };
+        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme, Title = "Añade tu música", Content = content, CloseButtonText = "Cancelar" };
+        ClayVisuals.StyleDialog(dialog);
         content.Children.Add(Ui.Button("Seleccionar archivos", () => { dialog.Hide(); _ = model.RunAsync(ImportAsync); })); content.Children.Add(Ui.Button("Seleccionar una carpeta", () => { dialog.Hide(); _ = model.RunAsync(ImportFolderAsync); })); content.Children.Add(Ui.Muted("MP3, AAC, M4A y FLAC\nLas versiones para el iPhone se preparan en tu PC.", 12)); await dialog.ShowAsync();
     }
     private MenuFlyout SongMenu(SongRow song) => SongMenu(song, model.ItemContext);
@@ -358,29 +847,32 @@ public sealed partial class MainWindow
         }
         if (template.FindName("DownloadIndicator") is ContentControl download) PrepareDownloadIndicator(download, song);
         if (template.FindName("ArtistSlot") is ContentControl artistSlot) {
-            if (artistSlot.Content is not TrackLink artistLink) artistSlot.Content = artistLink = NewArtistLink(11, "#9999A2");
+            if (artistSlot.Content is not TrackLink artistLink) artistSlot.Content = artistLink = NewArtistLink(11, Ui.P.TextSubtle);
             artistLink.Set(song.Artist, ArtistTarget(song));
             artistLink.SetPageForeground(AlbumSurfacePage ? albumMuted : ArtistSurfacePage ? artistTrackText : null);
             if (AlbumSurfacePage) AlbumFocus(artistLink);
         }
         if (template.FindName("AlbumSlot") is ContentControl albumSlot) {
-            if (albumSlot.Content is not TrackLink albumLink) albumSlot.Content = albumLink = NewAlbumLink(11, "#9999A2");
+            if (albumSlot.Content is not TrackLink albumLink) albumSlot.Content = albumLink = NewAlbumLink(11, Ui.P.TextSubtle);
             albumLink.Set(song.Album, AlbumTarget(song));
             albumLink.SetPageForeground(AlbumSurfacePage ? albumMuted : ArtistSurfacePage ? artistTrackText : null);
             if (AlbumSurfacePage) AlbumFocus(albumLink);
         }
         foreach (var button in template.Children.OfType<Button>().Where(button => Grid.GetColumn(button) is 6 or 9))
         {
-            Ui.ReleaseTree(button); bool favorite = Grid.GetColumn(button) == 6; button.Foreground = Ui.Brush("#A1A1AA"); Ui.SetIcon(button, favorite ? "heart" : "more", 17); button.Visibility = Visibility.Visible;
+            Ui.ReleaseTree(button); bool favorite = Grid.GetColumn(button) == 6; button.Foreground = Ui.Brush(Ui.P.TextMuted); Ui.SetIcon(button, favorite ? "heart" : "more", 17); button.Visibility = Visibility.Visible;
             void TintAction()
             {
-                if (favorite) Ui.SetActive(button, model.Library.IsFavorite(song.Entry));
+                bool fav = favorite && model.Library.IsFavorite(song.Entry);
+                if (favorite) Ui.SetActive(button, fav,
+                    Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage) : null);
                 if (button.Content is FrameworkElement icon) {
-                    if (ArtistSurfacePage) Ui.Tint(icon, artistTrackText);
-                    else if (AlbumSurfacePage && (!favorite || !model.Library.IsFavorite(song.Entry))) Ui.Tint(icon, albumMuted);
+                    if (ArtistSurfacePage && (!Ui.IsClay || !fav)) Ui.Tint(icon, artistTrackText);
+                    else if (AlbumSurfacePage && !fav) Ui.Tint(icon, albumMuted);
                 }
             }
             TintAction();
+            if (Ui.IsClay) RegisterClayTintRepaint(button, TintAction);
             AutomationProperties.SetName(button, favorite ? "Marcar favorito: " + song.Title : "Opciones de " + song.Title); ToolTipService.SetToolTip(button, favorite ? "Favorito" : "Opciones");
             RoutedEventHandler handler = (_, _) => { if (favorite) _ = model.RunAsync(async () => { await model.FavoriteAsync(song); TintAction(); }); else SongMenu(song).ShowAt(button); }; button.Click += handler; Ui.OnRelease(button, () => button.Click -= handler);
         }

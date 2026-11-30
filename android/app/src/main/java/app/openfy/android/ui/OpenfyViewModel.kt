@@ -2,6 +2,10 @@ package app.openfy.android.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
@@ -14,6 +18,11 @@ import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.*
+import app.openfy.android.lyrics.LyricsRepository
+import app.openfy.android.lyrics.hasInternetConnection
+import app.openfy.android.playback.AudioEffectsSettings
+import app.openfy.android.playback.CustomPreset
+import app.openfy.android.playback.EqualizerEdits
 import app.openfy.android.playback.PlaybackService
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
@@ -230,7 +239,30 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     private var searchJob: Job?=null
     private var detailJob: Job?=null
     private var lyricsJob: Job?=null
+    private var networkRefreshJob: Job? = null
+    private var activeLyricsSongId: String? = null
     private var discoveryJob: Job? = null
+    private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    @Volatile private var networkAvailable = hasInternetConnection(application)
+    private var networkCallbackRegistered = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            networkAvailable = true
+            scheduleNetworkLyricsRefresh()
+        }
+
+        override fun onLost(network: Network) {
+            networkAvailable = false
+            networkRefreshJob?.cancel()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (!networkAvailable && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                networkAvailable = true
+                scheduleNetworkLyricsRefresh()
+            }
+        }
+    }
     private var generation=0L
     private val history=mutableListOf<DetailState>()
     private var controller: MediaController?=null
@@ -276,7 +308,41 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        connectivity?.let { manager ->
+            runCatching {
+                manager.registerDefaultNetworkCallback(networkCallback)
+                networkCallbackRegistered = true
+            }
+        }
     }
+    // ---- Audio effects (equalizer and "Ajustar volumen"); per device, persisted in DataStore under `audioEffects` ----
+    /** Current effect settings; every action below updates it at once and the playback service applies it live. */
+    val audioEffects: StateFlow<AudioEffectsSettings> get() = app.effectsSettings.state
+    private fun editEffects(edit: (AudioEffectsSettings) -> AudioEffectsSettings) =
+        app.effectsSettings.mutate { current -> edit(current) to Unit }
+    private fun <T> editEffectsResult(edit: (AudioEffectsSettings) -> Result<AudioEffectsSettings>, value: (AudioEffectsSettings) -> T): Result<T> =
+        app.effectsSettings.mutate { current ->
+            val result = edit(current)
+            (result.getOrNull() ?: current) to result.map(value)
+        }
+    fun setEqualizerEnabled(enabled: Boolean) = editEffects { EqualizerEdits.setEnabled(it, enabled) }
+    /** Built-in or custom preset id. Turns the equalizer on. */
+    fun selectEqualizerPreset(id: String) = editEffects { EqualizerEdits.selectPreset(it, id) }
+    /** Moves one band (index 0..9, dB clamped to +-12, 0.1 steps); the preset becomes `manual`. Turns the equalizer on. */
+    fun setEqualizerBand(index: Int, db: Double) = editEffects { EqualizerEdits.setBand(it, index, db) }
+    /** Preamp in dB (+-12); the preset becomes `manual`. Turns the equalizer on. */
+    fun setEqualizerPreamp(db: Double) = editEffects { EqualizerEdits.setPreamp(it, db) }
+    /** Back to Plano; leaves the on/off switch as it is. */
+    fun resetEqualizer() = editEffects { EqualizerEdits.reset(it) }
+    /** Saves the current curve as a custom preset and selects it (turns the equalizer on). Failure is an [EqualizerException] (code `error`, `max` for the full case); the UI localizes it with settings.equalizer.errors.*. Pass the localized built-in names as [builtInNames] so they cannot be shadowed. */
+    fun saveEqualizerPreset(name: String, builtInNames: List<String> = emptyList()): Result<CustomPreset> =
+        editEffectsResult({ EqualizerEdits.save(it, name, builtInNames + LocaleManager.equalizerReservedNames(app)) }) { s -> s.customPresets.first { p -> p.id == s.equalizer.presetId } }
+    fun renameEqualizerPreset(id: String, name: String, builtInNames: List<String> = emptyList()): Result<Unit> =
+        editEffectsResult({ EqualizerEdits.rename(it, id, name, builtInNames + LocaleManager.equalizerReservedNames(app)) }) { }
+    fun deleteEqualizerPreset(id: String) = editEffects { EqualizerEdits.delete(it, id) }
+    /** "Ajustar volumen": every track to -16 LUFS. */
+    fun setNormalize(on: Boolean) = editEffects { EqualizerEdits.setNormalize(it, on) }
+
     fun run(action: suspend () -> Unit) = viewModelScope.launch {
         try { action() } catch(error: Exception) {
             // Rethrow only a real cancellation of this job; any other CancellationException is a failure.
@@ -326,17 +392,37 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
         val c=controller ?: error("El reproductor se está preparando")
-        val playable=songs.filter { it.source=="youtube" || it.path!=null }
-        app.database.withTransaction { for(row in playable) if(row.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(row.metadata).jsonObject) }
-        if(playable.isEmpty()) return@run
         val source=detail.value
-        val context=explicitContext ?: source?.let { page ->
-            val kind=when(page.kind) { "playlist","favorites" -> page.kind; "album","localalbum" -> "album"; "artist","localartist" -> "artist"; else -> "song" }
-            if(kind=="song") null else RecentContext(kind,if(page.kind in setOf("album","artist")) "youtube:${page.id}" else if(page.kind.startsWith("local")) "local:${page.id}" else page.id,
-                library.value.playlists.find { it.id==page.id }?.name ?: page.title,page.subtitle,page.artwork ?: playable.firstOrNull()?.artwork)
+        val playlistsSnapshot=library.value.playlists
+        val prepared = withContext(Dispatchers.Default) {
+            val playable=songs.filter { it.source=="youtube" || it.path!=null }
+            if(playable.isEmpty()) return@withContext null
+            val contextJson=(explicitContext ?: source?.let { page ->
+                val kind=when(page.kind) { "playlist","favorites" -> page.kind; "album","localalbum" -> "album"; "artist","localartist" -> "artist"; else -> "song" }
+                if(kind=="song") null else RecentContext(kind,if(page.kind in setOf("album","artist")) "youtube:${page.id}" else if(page.kind.startsWith("local")) "local:${page.id}" else page.id,
+                    playlistsSnapshot.find { it.id==page.id }?.name ?: page.title,page.subtitle,page.artwork ?: playable.firstOrNull()?.artwork)
+            })?.let { Json.encodeToString(it) }
+            val youtubeObjects = playable.mapNotNull { row ->
+                if (row.source == "youtube") Json.parseToJsonElement(row.metadata).jsonObject else null
+            }
+            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
+            val startIndex = playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0)
+            Triple(youtubeObjects, items, startIndex)
+        } ?: return@run
+        val (youtubeObjects, items, startIndex) = prepared
+        if (youtubeObjects.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                app.database.withTransaction { for(obj in youtubeObjects) app.repository.saveRemote(obj) }
+            }
         }
-        c.setMediaItems(playable.map { value -> val item=PlaybackService.mediaItem(value); if(context==null) item else PlaybackService.withContext(item,Json.parseToJsonElement(Json.encodeToString(context)).jsonObject) },playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0),0)
+        c.setMediaItems(items,startIndex,0)
         c.shuffleModeEnabled=shuffled; c.prepare(); c.play()
+    }
+
+    internal suspend fun artworkFor(songId: String?): String? {
+        if (songId == null) return null
+        library.value.songs.firstOrNull { it.id == songId }?.artwork?.let { return it }
+        return withContext(Dispatchers.IO) { dao.song(songId)?.artwork }
     }
 
     private var featuredPlayJob: Job? = null
@@ -408,14 +494,46 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun download(song: Song) = run {
         if(song.source=="youtube") { val saved=app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject); app.database.library().save(song.id); app.downloads.add(saved) }
     }
+    fun livePositionMs(): Long = controller?.currentPosition ?: positionClock.value
+
+    private fun scheduleNetworkLyricsRefresh() {
+        networkRefreshJob?.cancel()
+        networkRefreshJob = viewModelScope.launch {
+            delay(1500)
+            val songId = player.value.id ?: return@launch
+            val currentRow = lyrics.value?.takeIf { it.id == songId }
+            val song = dao.song(songId) ?: return@launch
+            if (LyricsRepository.needsRefresh(currentRow, song, System.currentTimeMillis()) &&
+                !(lyricsJob?.isActive == true && activeLyricsSongId == songId)
+            ) {
+                loadLyrics(refresh = false)
+            }
+        }
+    }
+
     fun loadLyrics(refresh: Boolean = false) {
-        lyricsJob?.cancel(); lyrics.value=null
-        val id=player.value.id ?: return
-        lyricsJob=run {
-            val song=app.database.library().song(id) ?: return@run
-            lyrics.value=app.database.library().lyrics(id)
-            val result=app.lyrics.resolve(song,refresh)
-            if(player.value.id==id) lyrics.value=result
+        lyricsJob?.cancel()
+        val id = player.value.id
+        if (id == null) {
+            activeLyricsSongId = null
+            lyrics.value = null
+            return
+        }
+        activeLyricsSongId = id
+        val current = lyrics.value
+        val keepVisible = current != null && current.id == id &&
+            current.status != "error" && (!refresh || current.status != "not_found")
+        if (!keepVisible) {
+            lyrics.value = null
+        }
+        lyricsJob = run {
+            val song = dao.song(id) ?: return@run
+            val cached = dao.lyrics(id)
+            if (player.value.id == id && cached != null && cached.status != "error") {
+                lyrics.value = cached
+            }
+            val result = app.lyrics.resolve(song, refresh)
+            if (player.value.id == id) lyrics.value = result
         }
     }
 
@@ -585,7 +703,20 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
-    override fun onCleared() { MediaController.releaseFuture(controllerFuture); super.onCleared() }
+    override fun onCleared() {
+        networkRefreshJob?.cancel()
+        lyricsJob?.cancel()
+        if (networkCallbackRegistered) {
+            try {
+                connectivity?.unregisterNetworkCallback(networkCallback)
+            } catch (_: Exception) {
+                // Already unregistered or system service unavailable.
+            }
+            networkCallbackRegistered = false
+        }
+        MediaController.releaseFuture(controllerFuture)
+        super.onCleared()
+    }
 
     companion object {
         fun remoteSong(value: JsonObject)=Song(id="youtube:${value.getValue("videoId").jsonPrimitive.content}",title=value.getValue("title").jsonPrimitive.content,

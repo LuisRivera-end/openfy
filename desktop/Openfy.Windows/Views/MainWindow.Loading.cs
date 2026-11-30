@@ -30,7 +30,7 @@ public sealed partial class MainWindow
     }
     private FrameworkElement CatalogSkeleton(string label, string kind, bool section = false)
     {
-        Border Block(double width, double height, double radius = 5) => new() { Width = width, Height = height, CornerRadius = new(radius), Background = Ui.Brush("#29292F"), HorizontalAlignment = HorizontalAlignment.Left, Tag = "loading-placeholder" };
+        Border Block(double width, double height, double radius = 5) => new() { Width = width, Height = height, CornerRadius = new(radius), Background = Ui.Brush(Ui.P.Skeleton), HorizontalAlignment = HorizontalAlignment.Left, Tag = "loading-placeholder" };
         var panel = new StackPanel { Spacing = 18, IsHitTestVisible = false, Margin = new(0, section ? 4 : 12, 0, 16) };
         AutomationProperties.SetName(panel, label); AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         if (!section) {
@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         bool cards = kind is "cards" or "home" or "artist";
         if (cards) {
             var row = new Grid { ColumnSpacing = 20 };
-            for (int i = 0; i < 3; i++) { row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); var card = new StackPanel { Spacing = 10 }; card.Children.Add(new Border { Height = 140, CornerRadius = new(8), Background = Ui.Brush("#29292F") }); card.Children.Add(Block(100, 13)); card.Children.Add(Block(65, 10)); Grid.SetColumn(card, i); row.Children.Add(card); }
+            for (int i = 0; i < 3; i++) { row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); var card = new StackPanel { Spacing = 10 }; card.Children.Add(new Border { Height = 140, CornerRadius = new(8), Background = Ui.Brush(Ui.P.Skeleton) }); card.Children.Add(Block(100, 13)); card.Children.Add(Block(65, 10)); Grid.SetColumn(card, i); row.Children.Add(card); }
             panel.Children.Add(row);
         } else for (int i = 0; i < (section ? 4 : 6); i++) {
             var row = new Grid { Height = 55, ColumnSpacing = 16 };

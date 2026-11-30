@@ -48,6 +48,8 @@ android {
     providers.gradleProperty("openfyOutput").orNull?.let { layout.buildDirectory.set(file(it).resolve("app")) }
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
+    sourceSets["test"].resources.directories.add("../../shared/locales")
+    sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -63,9 +65,10 @@ dependencies {
     implementation(libs.okhttp); implementation(libs.coil); implementation(libs.coil.network)
     implementation(libs.palette)
     implementation(libs.quickjs); implementation(libs.coroutines); implementation(libs.serialization)
+    implementation(libs.snakeyaml.engine)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test); androidTestImplementation(libs.test.runner)
-    androidTestImplementation(libs.test.espresso)
+    androidTestImplementation(libs.test.espresso); androidTestImplementation(libs.room.testing)
     androidTestImplementation(platform(libs.compose.bom)); androidTestImplementation(libs.compose.test)
     debugImplementation(libs.compose.tooling); debugImplementation(libs.compose.test.manifest)
 }
@@ -78,7 +81,19 @@ val buildProvider by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/build-android-provider.mjs", layout.buildDirectory.dir("generated/provider-assets/provider").get().asFile.absolutePath)
     inputs.files(fileTree("../provider-js"),fileTree("../third-party"),fileTree("../../server/utils") { include("music-*.ts","youtube-music.ts","youtube-catalog.ts") },file("../../package-lock.json"),file("../../scripts/build-android-provider.mjs"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider) }
+val buildLocales by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/locale-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/generate-locales.mjs", layout.buildDirectory.dir("generated/locale-assets/locales").get().asFile.absolutePath)
+    inputs.files(fileTree("../../shared/locales"), file("../../scripts/generate-locales.mjs"))
+}
+val buildBranding by tasks.registering(AndroidAssetsTask::class) {
+    assetsDir.set(layout.buildDirectory.dir("generated/branding-assets"))
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("node", "scripts/generate-branding-assets.mjs", layout.buildDirectory.dir("generated/branding-assets/branding").get().asFile.absolutePath)
+    inputs.files(file("../../shared/branding/logos.json"), file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -87,5 +102,7 @@ val testFixtures by tasks.registering(AndroidAssetsTask::class) {
 }
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildProvider) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }
