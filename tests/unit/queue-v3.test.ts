@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { identifyQueue, restoreQueue, reorderPending, orderPending, mixNextRound } from '../../shared/utils/queue'
-import type { Track } from '../../shared/types/music'
+import type { PlaybackEntry, Track, TrackMixAnalysis } from '../../shared/types/music'
 
 it('preserves the selected occurrence, history and original pending order across a shuffled v3 round trip', () => {
   const entries = identifyQueue(['a', 'b', 'a', 'c'].map(trackId => ({ source: 'local', trackId })))
@@ -56,4 +56,85 @@ it('mixes each occurrence in the next round and avoids starting with the last oc
     expect(entries.map(entry => entry.queueId)).toEqual(ids)
     expect(mixNextRound(entries.slice(0, 1))).toEqual(entries.slice(0, 1))
   } finally { random.mockRestore() }
+})
+
+function mulberry32(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+it('normalizes 3-state shuffleMode on restoreQueue while preserving legacy shuffle', () => {
+  const tracks = new Map([['a', { id: 'a' } as Track]])
+  const entries = identifyQueue([{ source: 'local', trackId: 'a' }, { source: 'local', trackId: 'a' }])
+  const base = { version: 3 as const, queue: entries, originalOrder: entries.map(e => e.queueId!), index: 0, position: 0, volume: 0.5, repeat: 'off' as const }
+
+  expect(restoreQueue({ ...base, shuffle: false }, tracks)).toMatchObject({ shuffle: false, shuffleMode: 'off' })
+  expect(restoreQueue({ ...base, shuffle: true }, tracks)).toMatchObject({ shuffle: true, shuffleMode: 'shuffle' })
+  expect(restoreQueue({ ...base, shuffle: false, shuffleMode: 'smart' }, tracks)).toMatchObject({ shuffle: true, shuffleMode: 'smart' })
+  expect(restoreQueue({ ...base, shuffle: true, shuffleMode: 'off' }, tracks)).toMatchObject({ shuffle: false, shuffleMode: 'off' })
+})
+
+it('orders smart shuffle deterministically with harmonic/BPM preference and step-5 widening', () => {
+  const analysisMap = new Map<string, TrackMixAnalysis>()
+  const entries: PlaybackEntry[] = []
+  for (let i = 0; i < 10; i++) {
+    const id = `cA-${i}`
+    entries.push({ source: 'local', trackId: id })
+    analysisMap.set(id, { bpm: 124 + (i % 2), beatOffsetMs: 0, camelot: '8A', analyzedAt: 1 })
+  }
+  for (let i = 0; i < 10; i++) {
+    const id = `cB-${i}`
+    entries.push({ source: 'local', trackId: id })
+    analysisMap.set(id, { bpm: 75, beatOffsetMs: 0, camelot: '2B', analyzedAt: 1 })
+  }
+  const identified = identifyQueue(entries)
+  const original = identified.map(e => e.queueId!)
+  const analysisFor = (entry: PlaybackEntry) => entry.source === 'local' ? analysisMap.get(entry.trackId) : null
+
+  const first = orderPending(identified, 0, original, 'smart', analysisFor, mulberry32(42))
+  const second = orderPending(identified, 0, original, 'smart', analysisFor, mulberry32(42))
+  expect(first).toEqual(second)
+  expect(first.map(e => e.queueId).sort()).toEqual([...original].sort())
+  expect(first[0]?.queueId).toBe(original[0])
+  // Steps 0..4 stay in top-6 (all cluster A since there are 9 remaining cluster-A items)
+  expect(first.slice(1, 6).every(e => e.source === 'local' && e.trackId.startsWith('cA-'))).toBe(true)
+
+  // Step 5 (index 6 in queue) widens pool so across seeds cluster B can jump in before all 9 cluster-A items finish
+  const jumpedEarly = Array.from({ length: 20 }, (_, seed) =>
+    orderPending(identified, 0, original, 'smart', analysisFor, mulberry32(seed + 1))[6]
+  ).some(entry => entry?.source === 'local' && entry.trackId.startsWith('cB-'))
+  expect(jumpedEarly).toBe(true)
+
+  // Unanalyzed tracks work cleanly without throwing
+  const noAnalysis = orderPending(identified, -1, original, 'smart', undefined, mulberry32(7))
+  expect(noAnalysis.map(e => e.queueId).sort()).toEqual([...original].sort())
+
+  // Smart mixNextRound chains from the last track and avoids repeating it first
+  const nextRound = mixNextRound(identified, 'smart', analysisFor, mulberry32(99))
+  expect(nextRound.map(e => e.queueId).sort()).toEqual([...original].sort())
+  expect(nextRound[0]?.queueId).not.toBe(identified.at(-1)?.queueId)
+
+  // Duplicate object references in mixNextRound are preserved via index removal rather than reference filtering
+  const dup: PlaybackEntry = { source: 'local', trackId: 'cA-0', queueId: 'dup-0' }
+  const tail: PlaybackEntry = { source: 'local', trackId: 'cB-0', queueId: 'tail-0' }
+  const dupRound = mixNextRound([dup, dup, tail], 'smart', analysisFor, mulberry32(5))
+  expect(dupRound).toHaveLength(3)
+  expect(dupRound.filter(entry => entry === dup)).toHaveLength(2)
+
+  // Anchored smart shuffle when current track has no analysis still widens on step 5 (index 6)
+  const unanalyzedHead: PlaybackEntry = { source: 'local', trackId: 'missing', queueId: 'q-missing' }
+  const withUnanalyzedAnchor = [unanalyzedHead, ...identified.slice(1)]
+  const anchoredJumped = Array.from({ length: 20 }, (_, seed) =>
+    orderPending(withUnanalyzedAnchor, 0, withUnanalyzedAnchor.map(e => e.queueId!), 'smart', analysisFor, mulberry32(seed + 1)),
+  ).some(order => {
+    const firstCluster = order[1]?.source === 'local' ? order[1].trackId.slice(0, 2) : ''
+    const step5Cluster = order[6]?.source === 'local' ? order[6].trackId.slice(0, 2) : ''
+    return firstCluster !== '' && step5Cluster !== '' && step5Cluster !== firstCluster
+  })
+  expect(anchoredJumped).toBe(true)
 })

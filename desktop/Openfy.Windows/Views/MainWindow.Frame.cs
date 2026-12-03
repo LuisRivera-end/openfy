@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
 using Color = global::Windows.UI.Color;
 using UISettings = global::Windows.UI.ViewManagement.UISettings;
 
@@ -475,16 +476,19 @@ public sealed partial class MainWindow
 
     private void ApplyTopBarButtonStyle(Button button)
     {
+        bool settingsSelected = button == topbarAvatar && model.Page == "settings";
+        if (button == topbarAvatar)
+            AutomationProperties.SetItemStatus(button, settingsSelected ? I18n.T("settings.personalization.selectedState") : "");
         if (Ui.IsMinimal)
         {
-            MinimalVisuals.Outline(button, border: topbarControlBorder, foreground: frameText,
+            MinimalVisuals.Outline(button, selected: settingsSelected,
+                border: settingsSelected ? queueAccent : topbarControlBorder, foreground: frameText,
                 hover: frameSurfaceHover, press: frameSurfacePressed, pressedBorder: minimalPressedOutline, focus: topbarFocusBorder);
             return;
         }
         if (Ui.IsClay)
         {
-            bool selected = button == topbarAvatar && model.Page == "settings";
-            ClayVisuals.StyleButton(button, AlbumSurfacePage || ArtistSurfacePage, selected: selected);
+            ClayVisuals.StyleButton(button, AlbumSurfacePage || ArtistSurfacePage, selected: settingsSelected);
             if (button.Content is FrameworkElement content)
             {
                 Ui.Tint(content, button.Foreground);
@@ -498,8 +502,8 @@ public sealed partial class MainWindow
         bool glass = TopBarGlass;
         bool tinted = frameTintTarget?.Tinted == true;
         var restBorder = Ui.IsClay ? topbarControlBorder : frameEdge;
-        button.Background = glass ? topbarGlassFill : frameSurface;
-        button.BorderBrush = glass ? topbarGlassBorder : restBorder;
+        button.Background = glass ? topbarGlassFill : settingsSelected ? frameSelection : frameSurface;
+        button.BorderBrush = glass ? topbarGlassBorder : settingsSelected ? queueAccent : restBorder;
         button.Foreground = frameWhite;
         StateBrushes.Of(button)?
             .Follow(glass ? topbarGlassHover : frameSurfaceHover, "ButtonBackgroundPointerOver")

@@ -2273,6 +2273,60 @@
   :root[data-theme="lilac-clay"][data-mode] .settings-panel {
     padding: 16px 18px;
   }
+
+  :root[data-theme="lilac-clay"][data-mode] .settings-panel.settings-hub-card {
+    padding: 6px;
+  }
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-panel.settings-hub-card {
+  padding: 8px;
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-category-row {
+  border-radius: var(--clay-radius-control);
+  transition: transform var(--lc-dur-fast) var(--lc-ease), box-shadow var(--lc-dur-fast) var(--lc-ease), background-color var(--lc-dur-fast) var(--lc-ease);
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-category-row + .settings-category-row::before {
+  background: var(--line);
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-category-copy strong {
+  color: var(--text-strong);
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-category-copy span,
+:root[data-theme="lilac-clay"][data-mode] .settings-category-summary,
+:root[data-theme="lilac-clay"][data-mode] .settings-version {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-category-summary.is-accent {
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-clay"][data-mode] .settings-category-row:hover {
+    background-color: var(--raised);
+    box-shadow: var(--lc-molded-light);
+  }
+}
+
+:root[data-theme="lilac-clay"][data-mode] .settings-category-row:active {
+  background-color: var(--clay-well);
+  box-shadow: var(--lc-pressed);
+  transform: var(--lc-press-scale);
+}
+
+:root[data-theme="lilac-clay"][data-mode] .detail-back {
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-clay"][data-mode] .detail-back:hover {
+    color: var(--text-strong);
+  }
 }
 
 /* ==========================================================================
@@ -3649,7 +3703,7 @@
   .button, .icon-button, .play-button, .theme-card, .theme-segmented button,
   .filter-chips button, .artist-play, .topbar-artist-play, .artist-glass-button,
   .artist-shelf-arrow, .artist-latest-card, .artist-release-card, .artist-similar-card,
-  .mobile-nav, .mobile-nav a, .player-bar, .seek-track, .settings-entry, .menu-action,
+  .mobile-nav, .mobile-nav a, .player-bar, .seek-track, .settings-entry, .settings-category-row, .menu-action,
   .sidebar a, .sidebar .collection-link, .sidebar-empty button, .detail-back, .catalog-back,
   .avatar, .import-top, .topbar-back, .section-heading > a, .home-search-link, .home-refresh,
   .search-see-all, .catalog-text-button, .app-shell .notice > button, .search-field,
@@ -3664,7 +3718,7 @@
   .artist-play, .topbar-artist-play, .artist-glass-button, .artist-shelf-arrow,
   .artist-latest-card, .artist-release-card, .artist-similar-card,
   .sidebar a, .sidebar .collection-link, .sidebar-empty button, .mobile-nav a,
-  .detail-back, .catalog-back, .avatar, .import-top, .topbar-back,
+  .settings-category-row, .detail-back, .catalog-back, .avatar, .import-top, .topbar-back,
   .section-heading > a, .home-search-link, .home-refresh, .search-see-all,
   .catalog-text-button, .app-shell .notice > button, .shelf-tools > button
 ):is(:hover, :active) {
@@ -3696,7 +3750,7 @@
     .button, .icon-button, .play-button, .theme-card, .theme-segmented button,
     .filter-chips button, .artist-play, .topbar-artist-play, .artist-glass-button,
     .artist-shelf-arrow, .artist-latest-card, .artist-release-card, .artist-similar-card,
-    .mobile-nav, .mobile-nav a, .player-bar, .seek-track, .settings-entry, .menu-action,
+    .mobile-nav, .mobile-nav a, .player-bar, .seek-track, .settings-entry, .settings-category-row, .menu-action,
     .sidebar a, .sidebar .collection-link, .sidebar-empty button, .detail-back, .catalog-back,
     .avatar, .import-top, .topbar-back, .section-heading > a, .home-search-link, .home-refresh,
     .search-see-all, .catalog-text-button, .app-shell .notice > button, .search-field,

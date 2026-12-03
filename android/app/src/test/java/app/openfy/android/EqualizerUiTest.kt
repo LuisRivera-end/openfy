@@ -64,6 +64,72 @@ class EqualizerUiTest {
     }
 
     @Test
+    fun pchipGeometryPassesDirectlyThroughAllBandsWithPreampOffset() {
+        val bands = listOf(-6.0, 6.0, -6.0, 12.0, 4.0, -7.5, 8.0, -6.0, -2.0, 9.5)
+        for (preamp in listOf(0.0, -3.5, 6.0)) {
+            val geometry = EqualizerCurveMath.buildCurveGeometry(bands, preamp)
+            for (i in 0 until Eq.BAND_COUNT) {
+                val expected = bands[i] + preamp
+                val actual = EqualizerCurveMath.evaluateDbAtX(
+                    geometry,
+                    EqualizerCurveMath.BAND_NORMALIZED_X[i].toDouble()
+                )
+                assertEquals(expected, actual, 1e-5)
+            }
+        }
+    }
+
+    @Test
+    fun pchipGeometryPreservesC1ContinuityAndHasZeroOvershootAcrossAllPresets() {
+        for (preset in EQ_PRESETS) {
+            val geometry = EqualizerCurveMath.buildCurveGeometry(preset.bands, 0.0)
+            for (i in 0 until geometry.segments.size - 1) {
+                val prev = geometry.segments[i]
+                val next = geometry.segments[i + 1]
+                assertEquals(prev.x1, next.x0, 1e-6)
+                assertEquals(prev.y1, next.y0, 1e-6)
+                val endSlope = 3.0 * (prev.y1 - prev.cy2) / (prev.x1 - prev.x0)
+                val startSlope = 3.0 * (next.cy1 - next.y0) / (next.x1 - next.x0)
+                assertEquals(endSlope, startSlope, 1e-5)
+            }
+            for (seg in geometry.segments) {
+                val minEnd = minOf(seg.y0, seg.y1)
+                val maxEnd = maxOf(seg.y0, seg.y1)
+                for (step in 0..20) {
+                    val x = seg.x0 + (seg.x1 - seg.x0) * (step / 20.0)
+                    val y = EqualizerCurveMath.evaluateDbAtX(geometry, x)
+                    assertTrue(
+                        "Overshoot on preset ${preset.id}: y=$y bounds=[$minEnd, $maxEnd]",
+                        y >= minEnd - 1e-5 && y <= maxEnd + 1e-5
+                    )
+                }
+            }
+        }
+
+        val plateau = listOf(4.0, 4.0, 4.0, -5.0, -5.0, 0.0, 0.0, 0.0, 8.0, 8.0)
+        val plateauGeo = EqualizerCurveMath.buildCurveGeometry(plateau, 0.0)
+        val xStart = EqualizerCurveMath.BAND_NORMALIZED_X[0].toDouble()
+        val xEnd = EqualizerCurveMath.BAND_NORMALIZED_X[2].toDouble()
+        for (step in 0..10) {
+            val x = xStart + (xEnd - xStart) * (step / 10.0)
+            assertEquals(4.0, EqualizerCurveMath.evaluateDbAtX(plateauGeo, x), 1e-5)
+        }
+    }
+
+    @Test
+    fun pchipGeometryHandlesNonFiniteInputsAndClampsOuterTails() {
+        val nonFinite = EqualizerCurveMath.buildCurveGeometry(listOf(Double.NaN, 3.0, Double.POSITIVE_INFINITY), Double.NEGATIVE_INFINITY)
+        for (seg in nonFinite.segments) {
+            assertTrue(seg.y0.isFinite() && seg.cy1.isFinite() && seg.cy2.isFinite() && seg.y1.isFinite())
+        }
+
+        val extreme = listOf(12.0, -12.0, 12.0, -12.0, 12.0, -12.0, 12.0, -12.0, 12.0, -12.0)
+        val extremeGeo = EqualizerCurveMath.buildCurveGeometry(extreme, 0.0)
+        assertTrue(extremeGeo.startDb in -Eq.MAX_GAIN_DB..Eq.MAX_GAIN_DB)
+        assertTrue(extremeGeo.endDb in -Eq.MAX_GAIN_DB..Eq.MAX_GAIN_DB)
+    }
+
+    @Test
     fun gainSnappingAndFormattingHandleHalfStepsAndEdgeCases() {
         assertEquals(0.0, EqualizerCurveMath.snapGainDb(-0.0), 0.0)
         assertEquals(0.0, EqualizerCurveMath.snapGainDb(Double.NaN), 0.0)

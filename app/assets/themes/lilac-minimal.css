@@ -168,6 +168,7 @@
   .lyrics-panel .lyrics-line,
   .menu-action,
   .settings-entry,
+  .settings-category-row,
   .now-playing-open
 ):focus-visible {
   outline: 2px solid var(--focus);
@@ -300,6 +301,7 @@
   .mobile-nav a,
   .track-row,
   .settings-entry,
+  .settings-category-row,
   .menu-action,
   .topbar .avatar,
   .topbar .import-top,
@@ -329,6 +331,7 @@
   .filter-chips button,
   .mobile-nav a,
   .track-row,
+  .settings-category-row,
   .topbar .avatar,
   .topbar .import-top,
   .topbar-back,
@@ -2655,6 +2658,57 @@
 
 :root[data-theme="lilac-minimal"] .settings-entry > :is(.album-cover, .download-cover) {
   border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="lilac-minimal"] .settings-panel.settings-hub-card {
+  background-color: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--lm-radius-panel);
+  padding: 0;
+  margin-top: 20px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+:root[data-theme="lilac-minimal"] .settings-category-row {
+  border-radius: 0;
+  padding: 14px 16px;
+}
+
+:root[data-theme="lilac-minimal"] .settings-category-row + .settings-category-row::before {
+  left: 0;
+  right: 0;
+}
+
+:root[data-theme="lilac-minimal"] .settings-category-copy strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root[data-theme="lilac-minimal"] .settings-category-copy span,
+:root[data-theme="lilac-minimal"] .settings-category-summary,
+:root[data-theme="lilac-minimal"] .settings-version {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-minimal"] .settings-category-summary.is-accent {
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-minimal"] .settings-category-row:hover {
+    background-color: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-minimal"] .settings-category-row:active {
+  background-color: var(--raised);
+  transform: none;
+}
+
+:root[data-theme="lilac-minimal"] .detail-back {
+  color: var(--text);
+  font-weight: 600;
 }
 
 :root[data-theme="lilac-minimal"] .storage-panel,

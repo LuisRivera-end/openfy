@@ -94,6 +94,8 @@ test.describe('expanded player', () => {
     await expect(words.nth(2)).toHaveClass(/word-active/)
     await expect(words.nth(2)).toHaveCSS('filter', /drop-shadow/)
     await expect(words.nth(0)).toHaveCSS('text-shadow', /0px 0px/)
+    await expect(words.nth(0)).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)')
+    expect(await words.nth(0).evaluate(el => getComputedStyle(el).transitionProperty)).not.toMatch(/color|filter|text-shadow/)
     if (!isPhone(info)) {
       await expect(lyrics.locator('.lyrics-line.current')).toHaveCSS('opacity', '1')
       await expect.poll(async () => {

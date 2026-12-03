@@ -92,7 +92,7 @@ test('defaults data-motion-ui="on" and data-surface="liquid" before hydration', 
 })
 
 test('toggles "Animaciones de interfaz" OFF, persists across reload, and restores ON', async ({ page }) => {
-  await waitForReady(page, '/settings')
+  await waitForReady(page, '/settings/playback')
   const toggle = page.getByLabel('Activar animaciones de interfaz')
   await expect(toggle).toBeChecked()
   await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'on')
@@ -127,7 +127,7 @@ test('survives localStorage SecurityError fallback cleanly', async ({ page }) =>
       return origSet.call(this, key, value)
     }
   })
-  await waitForReady(page, '/settings')
+  await waitForReady(page, '/settings/playback')
   await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'on')
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'liquid')
   await clickMotionSwitch(page)
@@ -136,7 +136,7 @@ test('survives localStorage SecurityError fallback cleanly', async ({ page }) =>
 })
 
 test('respects OS prefers-reduced-motion override and restores on no-preference', async ({ page }) => {
-  await waitForReady(page, '/settings')
+  await waitForReady(page, '/settings/playback')
   await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'on')
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -147,7 +147,7 @@ test('respects OS prefers-reduced-motion override and restores on no-preference'
 })
 
 test('keeps data-surface="liquid" on Clásico and Lila Glass themes', async ({ page }) => {
-  await waitForReady(page, '/settings')
+  await waitForReady(page, '/settings/personalization')
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'liquid')
   await page.getByRole('button', { name: /^Lila Glass/ }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-glass')
@@ -220,7 +220,7 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
     expect(homeBox.width).toBeGreaterThanOrEqual(44)
 
     // 4. Turning Motion UI OFF disables and hides the droplet completely.
-    await page.goto('/settings')
+    await page.goto('/settings/playback')
     await clickMotionSwitch(page)
     await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'off')
     await expect(nav).not.toHaveClass(/has-droplet/)
@@ -228,7 +228,7 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
   })
 
   test('disables active well shadow/fill on compact dock in Lila Clay', async ({ page }) => {
-    await waitForReady(page, '/settings')
+    await waitForReady(page, '/settings/personalization')
     await page.getByRole('button', { name: /^Lila Clay/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
     await expect(page.locator('html')).not.toHaveAttribute('data-surface')
@@ -250,7 +250,7 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
     { label: /^Lila Minimal/, themeId: 'lilac-minimal', variant: 'minimal' },
   ] as const) {
     test(`adapts sliding bottom-bar indicator for ${themeId} without data-surface="liquid"`, async ({ page }) => {
-      await waitForReady(page, '/settings')
+      await waitForReady(page, '/settings/personalization')
       await page.getByRole('button', { name: label }).click()
       await expect(page.locator('html')).toHaveAttribute('data-theme', themeId)
       await expect(page.locator('html')).not.toHaveAttribute('data-surface')
@@ -276,7 +276,7 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
         return box ? Math.abs(box.x - beforeBox.x) : 0
       }).toBeGreaterThan(20)
 
-      await waitForReady(page, '/settings')
+      await waitForReady(page, '/settings/playback')
       await clickMotionSwitch(page)
       await expect(page.locator('html')).toHaveAttribute('data-motion-ui', 'off')
       await expect(nav).not.toHaveClass(/has-droplet/)
@@ -374,9 +374,10 @@ test.describe('desktop Motion UI exit animations', () => {
   })
 
   test('verifies Lila Clay solid-accent toggle contrast and side-panel transitions', async ({ page }) => {
-    await waitForReady(page, '/settings')
+    await waitForReady(page, '/settings/personalization')
     await page.getByRole('button', { name: /^Lila Clay/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+    await waitForReady(page, '/settings/playback')
 
     const toggleInfo = await page.evaluate(() => {
       const input = document.querySelector('input[aria-label="Activar animaciones de interfaz"]') as HTMLInputElement | null

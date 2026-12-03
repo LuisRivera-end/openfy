@@ -89,15 +89,20 @@ export default defineNuxtPlugin(() => {
   status.setAttribute('role', 'status'); status.className = 'sr-only'
   document.body.append(status)
   function announce(command: ShortcutCommand) {
+    const shuffleModeText = player.shuffleMode === 'smart'
+      ? t('player.shuffleSmart')
+      : player.shuffleMode === 'shuffle'
+        ? t('player.shuffleOn')
+        : t('player.shuffleOff')
     const text = command === 'volume-up' || command === 'volume-down' || command === 'mute' ? (player.volume ? `Volumen ${Math.round(player.volume * 100)} %` : 'Sonido silenciado')
-      : command === 'shuffle' ? (player.shuffle ? 'Aleatorio activado' : 'Aleatorio desactivado')
+      : command === 'shuffle' ? t('player.shuffleState', { mode: shuffleModeText })
         : command === 'repeat' ? ({ off: 'Repetición desactivada', all: 'Repetir toda la cola', one: 'Repetir una canción' }[player.repeat] ?? '')
           : ''
     if (text) status.textContent = text
     if (command === 'volume-up' || command === 'volume-down' || command === 'mute') {
       showToast(text, player.volume <= 0 ? 'volumeMute' : player.volume < 0.5 ? 'volumeLow' : 'volume')
     } else if (command === 'shuffle') {
-      showToast(text, 'shuffle')
+      showToast(text, player.shuffleMode === 'smart' ? 'shuffleSmart' : 'shuffle')
     } else if (command === 'repeat') {
       showToast(text, player.repeat === 'one' ? 'repeatOne' : 'repeat')
     } else if (command === 'favorite' && player.current) {

@@ -863,13 +863,13 @@ private fun PresetSheetRow(
 }
 
 /**
- * Caches biquad response points and Compose [Path] geometry so [Canvas] redraws never recompute
- * biquad math or rebuild paths unless band values, preamp, or plot bounds actually change.
+ * Caches PCHIP spline segments and Compose [Path] geometry so [Canvas] redraws never recompute
+ * spline slopes or rebuild Bezier paths unless band values, preamp, or plot bounds actually change.
  */
 private class EqualizerCurvePathCache {
     private val lastBands = DoubleArray(Eq.BAND_COUNT) { Double.NaN }
     private var lastPreamp = Double.NaN
-    private var responseDb = FloatArray(EqualizerCurveMath.CURVE_POINTS)
+    private var geometry = EqualizerCurveMath.buildCurveGeometry(List(Eq.BAND_COUNT) { 0.0 }, 0.0)
 
     private var lastLeft = Float.NaN
     private var lastTop = Float.NaN
@@ -902,7 +902,7 @@ private class EqualizerCurvePathCache {
                 lastBands[i] = bands[i]
             }
             lastPreamp = preamp
-            responseDb = EqualizerCurveMath.computeResponseDb(bands, preamp)
+            geometry = EqualizerCurveMath.buildCurveGeometry(bands, preamp)
             pathDirty = true
         }
         val boundsChanged = lastLeft != plotLeft || lastTop != plotTop ||
@@ -922,20 +922,27 @@ private class EqualizerCurvePathCache {
         fillPath.reset()
         if (plotWidth <= 0f || plotHeight <= 0f) return
         val zeroY = plotTop + plotHeight * 0.5f
-        val xs = EqualizerCurveMath.CURVE_NORMALIZED_X
-        for (i in responseDb.indices) {
-            val x = plotLeft + xs[i] * plotWidth
-            val y = plotTop + EqualizerCurveMath.dbToNormalizedY(responseDb[i].toDouble()) * plotHeight
-            if (i == 0) {
-                strokePath.moveTo(x, y)
-                fillPath.moveTo(x, zeroY)
-                fillPath.lineTo(x, y)
-            } else {
-                strokePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
+        fun mapX(nx: Double): Float = plotLeft + nx.toFloat() * plotWidth
+        fun mapY(db: Double): Float = plotTop + EqualizerCurveMath.dbToNormalizedY(db) * plotHeight
+
+        val startX = mapX(geometry.startX)
+        val startY = mapY(geometry.startDb)
+        val endX = mapX(geometry.endX)
+
+        strokePath.moveTo(startX, startY)
+        fillPath.moveTo(startX, zeroY)
+        fillPath.lineTo(startX, startY)
+
+        for (seg in geometry.segments) {
+            val cx1 = mapX(seg.cx1)
+            val cy1 = mapY(seg.cy1)
+            val cx2 = mapX(seg.cx2)
+            val cy2 = mapY(seg.cy2)
+            val x1 = mapX(seg.x1)
+            val y1 = mapY(seg.y1)
+            strokePath.cubicTo(cx1, cy1, cx2, cy2, x1, y1)
+            fillPath.cubicTo(cx1, cy1, cx2, cy2, x1, y1)
         }
-        val endX = plotLeft + plotWidth
         fillPath.lineTo(endX, zeroY)
         fillPath.close()
     }

@@ -55,6 +55,7 @@ public sealed partial class PlayerWindow
         var wrapper = new Grid(); wrapper.Children.Add(child); return wrapper;
     }
     private IEnumerable<Grid> PictureDocks => new[] { seekBlock, transportRow, footerRow }.OfType<Grid>();
+    private IEnumerable<FrameworkElement> PictureHeaderControls => (header as Grid)?.Children.OfType<FrameworkElement>() ?? [];
 
     private void InitializeBigPicture(Grid root)
     {
@@ -156,7 +157,7 @@ public sealed partial class PlayerWindow
         if (!pictureActive || pointerAway || pictureRoot?.XamlRoot == null) return false;
         DependencyObject? focused = FocusManager.GetFocusedElement(pictureRoot.XamlRoot) as DependencyObject;
         if (!keyboardInput && focused is not Control { FocusState: FocusState.Keyboard }) return false;
-        while (focused != null) { if (PictureDocks.Any(dock => ReferenceEquals(dock, focused))) return true; focused = VisualTreeHelper.GetParent(focused); }
+        while (focused != null) { if (ReferenceEquals(header, focused) || PictureDocks.Any(dock => ReferenceEquals(dock, focused))) return true; focused = VisualTreeHelper.GetParent(focused); }
         return false;
     }
     private void CancelIdleBatch()
@@ -179,7 +180,7 @@ public sealed partial class PlayerWindow
         sceneFadeBatch = null;
     }
 
-    private static void AnimateFade(FrameworkElement element, bool show, bool motion, int durationMs = 320, bool explicitStart = false)
+    private static void AnimateFade(FrameworkElement element, bool show, bool motion, int durationMs = 320, bool explicitStart = false, float hiddenY = 8f)
     {
         ElementCompositionPreview.SetIsTranslationEnabled(element, true);
         var visual = ElementCompositionPreview.GetElementVisual(element);
@@ -187,7 +188,7 @@ public sealed partial class PlayerWindow
             visual.StopAnimation("Opacity");
             visual.StopAnimation("Translation.Y");
             element.Opacity = show ? 1 : 0;
-            element.Translation = new Vector3(0, show ? 0 : 8, 0);
+            element.Translation = new Vector3(0, show ? 0 : hiddenY, 0);
             return;
         }
         var compositor = visual.Compositor;
@@ -197,8 +198,8 @@ public sealed partial class PlayerWindow
         opacity.InsertKeyFrame(1f, show ? 1f : 0f, ease);
         opacity.Duration = TimeSpan.FromMilliseconds(durationMs);
         var translate = compositor.CreateScalarKeyFrameAnimation();
-        if (explicitStart) translate.InsertKeyFrame(0f, show ? 8f : 0f);
-        translate.InsertKeyFrame(1f, show ? 0f : 8f, ease);
+        if (explicitStart) translate.InsertKeyFrame(0f, show ? hiddenY : 0f);
+        translate.InsertKeyFrame(1f, show ? 0f : hiddenY, ease);
         translate.Duration = TimeSpan.FromMilliseconds(durationMs);
         visual.StartAnimation("Opacity", opacity);
         visual.StartAnimation("Translation.Y", translate);
@@ -215,9 +216,10 @@ public sealed partial class PlayerWindow
             var child = (FrameworkElement)dock.Children[0];
             if (idle) dock.Height = Math.Max(dock.ActualHeight, child.ActualHeight);
             child.Visibility = Visibility.Visible; child.IsHitTestVisible = !idle;
-            if (idle && pictureRoot?.XamlRoot != null && FocusManager.GetFocusedElement(pictureRoot.XamlRoot) is Control focused && focused.FocusState != FocusState.Keyboard)
-                (header as Grid)?.Children.OfType<Button>().FirstOrDefault()?.Focus(FocusState.Programmatic);
             if (!idle) dock.Height = double.NaN;
+        }
+        foreach (var control in PictureHeaderControls) {
+            control.Visibility = Visibility.Visible; control.IsHitTestVisible = !idle;
         }
         miniProgress.Visibility = Visibility.Visible;
         if (!motion) {
@@ -225,6 +227,10 @@ public sealed partial class PlayerWindow
                 var child = (FrameworkElement)dock.Children[0];
                 AnimateFade(child, !idle, false);
                 if (idle) child.Visibility = Visibility.Collapsed;
+            }
+            foreach (var control in PictureHeaderControls) {
+                AnimateFade(control, !idle, false, hiddenY: -8f);
+                if (idle) control.Visibility = Visibility.Collapsed;
             }
             AnimateFade(miniProgress, idle, false);
             if (!idle) miniProgress.Visibility = Visibility.Collapsed;
@@ -234,24 +240,20 @@ public sealed partial class PlayerWindow
             idleBatchCompleted = (_, _) => {
                 CancelIdleBatch();
                 if (released || own != idleGeneration) return;
-                foreach (var dock in PictureDocks) {
-                    var child = (FrameworkElement)dock.Children[0];
-                    var v = ElementCompositionPreview.GetElementVisual(child);
+                static void FinishFade(FrameworkElement element, bool visible, float hiddenY = 8f) {
+                    var v = ElementCompositionPreview.GetElementVisual(element);
                     v.StopAnimation("Opacity"); v.StopAnimation("Translation.Y");
-                    child.Opacity = pictureIdle ? 0 : 1;
-                    child.Translation = new Vector3(0, pictureIdle ? 8 : 0, 0);
-                    if (pictureIdle) child.Visibility = Visibility.Collapsed;
+                    element.Opacity = visible ? 1 : 0;
+                    element.Translation = new Vector3(0, visible ? 0 : hiddenY, 0);
+                    if (!visible) element.Visibility = Visibility.Collapsed;
                 }
-                if (miniProgress != null) {
-                    var mv = ElementCompositionPreview.GetElementVisual(miniProgress);
-                    mv.StopAnimation("Opacity"); mv.StopAnimation("Translation.Y");
-                    miniProgress.Opacity = pictureIdle ? 1 : 0;
-                    miniProgress.Translation = new Vector3(0, pictureIdle ? 0 : 8, 0);
-                    if (!pictureIdle) miniProgress.Visibility = Visibility.Collapsed;
-                }
+                foreach (var dock in PictureDocks) FinishFade((FrameworkElement)dock.Children[0], !pictureIdle);
+                foreach (var control in PictureHeaderControls) FinishFade(control, !pictureIdle, -8f);
+                if (miniProgress != null) FinishFade(miniProgress, pictureIdle);
             };
             batch.Completed += idleBatchCompleted;
             foreach (var dock in PictureDocks) AnimateFade((FrameworkElement)dock.Children[0], !idle, true);
+            foreach (var control in PictureHeaderControls) AnimateFade(control, !idle, true, hiddenY: -8f);
             AnimateFade(miniProgress, idle, true);
             batch.End();
         }

@@ -50,7 +50,7 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
   const clearTimer = () => { clearTimeout(idleTimer); idleTimer = undefined }
   function dockFocused() {
     const focused = document.activeElement
-    return windowFocused && !pointerAway && keyboard && focused instanceof Element && !!focused.closest('.immersive-seek, .immersive-transport, .immersive-footer')
+    return windowFocused && !pointerAway && keyboard && focused instanceof Element && !!focused.closest('.immersive-content > header, .immersive-seek, .immersive-transport, .immersive-footer')
   }
   function arm() {
     clearTimer()
@@ -58,7 +58,7 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
     idleTimer = setTimeout(() => {
       if (blocked.value || held || dockFocused()) return
       const focused = document.activeElement
-      if (focused instanceof HTMLElement && focused.closest('.immersive-seek, .immersive-transport, .immersive-footer')) root.value?.focus({ preventScroll: true })
+      if (focused instanceof HTMLElement && focused.closest('.immersive-content > header, .immersive-seek, .immersive-transport, .immersive-footer')) root.value?.focus({ preventScroll: true })
       idle.value = true
     }, Math.max(0, BIG_PICTURE.idleMs - (performance.now() - lastInteraction)))
   }

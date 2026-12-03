@@ -19,8 +19,8 @@ function paints(info: TestInfo) {
 }
 
 async function openSettings(page: Page) {
-  await page.goto('/settings')
-  await expect(page.getByRole('heading', { name: 'Personalización', exact: true })).toBeVisible()
+  await page.goto('/settings/personalization')
+  await expect(page.getByRole('heading', { level: 1, name: 'Personalización', exact: true })).toBeVisible()
 }
 const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 // The boot script creates these metas before the static ones; browsers read the first of each name.
@@ -31,11 +31,12 @@ const minimal = (page: Page) => page.getByRole('button', { name: /^Lila Minimal/
 const classic = (page: Page) => page.getByRole('button', { name: /^Clásico/ })
 const mode = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Modo' }).getByRole('radio', { name })
 
-test('sits right after "Tu biblioteca personal"', async ({ page }) => {
-  await openSettings(page)
-  const headings = await page.locator('.settings-panel > h2').allTextContents()
-  expect(headings.indexOf('Personalización')).toBeGreaterThan(-1)
-  expect(headings.indexOf('Personalización')).toBe(headings.indexOf('Tu biblioteca personal') + 1)
+test('sits first in the settings hub right before "Tu biblioteca personal"', async ({ page }) => {
+  await page.goto('/settings')
+  await expect(page.getByRole('heading', { level: 1, name: 'Ajustes', exact: true })).toBeVisible()
+  const categories = await page.locator('.settings-category-copy strong').allTextContents()
+  expect(categories.indexOf('Personalización')).toBe(0)
+  expect(categories.indexOf('Tu biblioteca personal')).toBe(1)
 })
 
 test('Lila Glass paints the page in each mode and keeps the browser colours in step', async ({ page }, info) => {
@@ -193,7 +194,9 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   }
 
   // F3: checked clay switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
+  await page.goto('/settings/playback')
   const firstSwitch = page.locator('.switch').first()
+  await expect(firstSwitch).toBeVisible()
   const checkedSwitchTrack = page.locator('.switch input:checked + span').last()
   expect(await page.locator('.switch input:checked').count()).toBeGreaterThan(0)
   await expect(page.locator('.switch input:checked').first()).toBeChecked()
@@ -209,6 +212,7 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
   await expect(html).not.toHaveClass(/reduce-motion/)
 
   // Switching back to a liquid theme restores data-surface="liquid".
+  await openSettings(page)
   await lila(page).click()
   await expect(html).toHaveAttribute('data-surface', 'liquid')
   await clayButton.click()
@@ -306,6 +310,7 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
 
   // F3: checked minimal switches keep their translated thumb under .reduce-motion and prefers-reduced-motion.
   // Located by their accessible names so the check does not depend on the order of the settings rows.
+  await page.goto('/settings/playback')
   const firstSwitch = page.locator('label.switch', { has: page.locator('input[aria-label="Activar movimiento ambiental"]') })
   const uiMotionInput = page.locator('input[aria-label="Activar animaciones de interfaz"]')
   const checkedSwitchTrack = page.locator('label.switch', { has: uiMotionInput }).locator('input:checked + span')
@@ -361,6 +366,7 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
   }
 
   // Switching back to a liquid theme restores data-surface="liquid".
+  await openSettings(page)
   await lila(page).click()
   await expect(html).toHaveAttribute('data-surface', 'liquid')
   await minimalButton.click()
@@ -412,12 +418,14 @@ test('transparency off applies in Clásico Claro and survives reload; session im
   await openSettings(page)
   await classic(page).click()
   await mode(page, 'Claro').click()
+  await page.goto('/settings/playback')
   await page.getByLabel('Efectos de transparencia').selectOption('off')
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
+  await page.goto('/settings/windows-app')
   const input = page.locator('input[type="file"][accept=".json,application/json"]')
   await input.setInputFiles({ name: 'classic-light-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...session, preferences: { effects: false, theme: 'classic', themeMode: 'light' } })) })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
@@ -440,6 +448,7 @@ test('the mode radio group moves and selects with the arrow keys', async ({ page
 test('transparency off still applies under Lila Glass and survives a reload', async ({ page }) => {
   await openSettings(page)
   await lila(page).click()
+  await page.goto('/settings/playback')
   await page.getByLabel('Efectos de transparencia').selectOption('off')
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
   await page.reload()
@@ -450,9 +459,12 @@ test('transparency off still applies under Lila Glass and survives a reload', as
 test('a session without theme fields keeps the theme; one with them applies it', async ({ page }, info) => {
   await openSettings(page)
   await lila(page).click()
+  await page.goto('/settings/windows-app')
   const input = page.locator('input[type="file"][accept=".json,application/json"]')
   await input.setInputFiles({ name: 'old-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...session, preferences: { effects: false } })) })
+  await openSettings(page)
   await expect(lila(page)).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/settings/windows-app')
   await input.setInputFiles({ name: 'theme-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...session, preferences: { effects: false, theme: 'lilac-glass', themeMode: 'light' } })) })
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
   await expect.poll(() => bodyBackground(page)).toBe(paints(info).light)
@@ -474,6 +486,7 @@ test('light modes keep translucent glass panels and readable collection buttons'
     await openSettings(page)
     await variant.card(page).click()
     await mode(page, 'Claro').click()
+    await page.goto('/settings/playback')
     const transparency = page.getByLabel('Efectos de transparencia')
     await transparency.selectOption('on')
     await expect(page.locator('html')).toHaveAttribute('data-theme', variant.name)
@@ -550,6 +563,7 @@ test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other
   ).toContain('Openfy Rubik')
 
   // Choosing any non-default font preset removes Rubik from --clay-font-display.
+  await page.getByRole('tab', { name: 'Fuente', exact: true }).click()
   const fontRadio = (name: RegExp) => page.getByRole('radiogroup', { name: 'Fuente' }).getByRole('radio', { name })
   await fontRadio(/^Sistema/).click()
   await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'system')
@@ -572,6 +586,7 @@ test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other
     page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
   ).toContain('Openfy Rubik')
 
+  await page.getByRole('tab', { name: 'Tema', exact: true }).click()
   await classic(page).click()
   await mode(page, 'Oscuro').click()
   await expect(page.locator('html')).not.toHaveAttribute('data-theme')

@@ -24,6 +24,8 @@ import app.openfy.android.playback.AudioEffectsSettings
 import app.openfy.android.playback.CustomPreset
 import app.openfy.android.playback.EqualizerEdits
 import app.openfy.android.playback.PlaybackService
+import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.TransitionMode
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -41,7 +43,8 @@ data class LibraryState(val songs: List<Song> = emptyList(),val playlists: List<
 data class PlayerState(val id: String? = null,val playing: Boolean = false,val position: Long = 0,val duration: Long = 0,
     val queue: List<String> = emptyList(),val index: Int = 0,val shuffle: Boolean = false,val repeat: Int = Player.REPEAT_MODE_OFF,
     val context: String? = null,val upcoming: List<Int>? = null,
-    val nextIndex: Int? = null,val buffering: Boolean = false,val failed: Boolean = false)
+    val nextIndex: Int? = null,val buffering: Boolean = false,val failed: Boolean = false,
+    val shuffleMode: ShuffleMode = ShuffleMode.Off)
 data class SearchState(val query: String = "",val kind: String = "songs",val songs: List<Song> = emptyList(),
     val cards: List<JsonObject> = emptyList(),val cursor: String? = null,val loading: Boolean = false,val error: String? = null,
     val pending: Boolean = false)
@@ -297,6 +300,16 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        viewModelScope.launch {
+            app.shuffleMode.collect { mode ->
+                val active = mode != ShuffleMode.Off
+                val current = player.value
+                if (current.shuffleMode != mode || current.shuffle != active) {
+                    player.value = current.copy(shuffleMode = mode, shuffle = active)
+                }
+                updatePlayer()
+            }
+        }
         viewModelScope.launch { player.map { it.id }.distinctUntilChanged().collect { loadLyrics() } }
         viewModelScope.launch {
             player.map { it.id to (it.duration <= 0) }.distinctUntilChanged().collectLatest { (id, needsDuration) ->
@@ -342,6 +355,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteEqualizerPreset(id: String) = editEffects { EqualizerEdits.delete(it, id) }
     /** "Ajustar volumen": every track to -16 LUFS. */
     fun setNormalize(on: Boolean) = editEffects { EqualizerEdits.setNormalize(it, on) }
+    fun setTransitionMode(mode: TransitionMode) = editEffects { EqualizerEdits.setTransitionMode(it, mode) }
+    fun setCrossfadeSeconds(seconds: Double) = editEffects { EqualizerEdits.setCrossfadeSeconds(it, seconds) }
+    fun setSmartDuration(enabled: Boolean) = editEffects { EqualizerEdits.setSmartDuration(it, enabled) }
 
     fun run(action: suspend () -> Unit) = viewModelScope.launch {
         try { action() } catch(error: Exception) {
@@ -360,23 +376,56 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         } else previous.queue
         val context = c.currentMediaItem?.mediaMetadata?.extras?.getString("openfy.context")
             ?.let { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }?.takeIf { it.kind != "song" }?.title
-        // With shuffle on, "A continuación" follows Media3's real order instead of the list order.
-        val upcoming = if (!c.shuffleModeEnabled) null
-            else if (events != null && !events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
-                    Player.EVENT_MEDIA_ITEM_TRANSITION) && previous.upcoming != null) previous.upcoming
-            else buildList {
+        val bridge = app.playbackCommands
+        val shuffleMode = if (bridge != null) app.shuffleMode.value
+            else if (c.shuffleModeEnabled) ShuffleMode.Shuffle else ShuffleMode.Off
+        val shuffle = shuffleMode != ShuffleMode.Off
+        val currentIndex = c.currentMediaItemIndex
+        // PlaybackService physically reorders pending items after currentMediaItemIndex with ExoPlayer shuffle disabled.
+        val upcoming = if (!shuffle) null
+            else if (events != null && !events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                ) && previous.upcoming != null && previous.index == currentIndex && previous.shuffle == shuffle
+            ) previous.upcoming
+            else if (bridge != null) {
+                if (currentIndex in queue.indices) ((currentIndex + 1) until queue.size).toList() else emptyList()
+            } else buildList {
                 val timeline = c.currentTimeline
-                var index = c.currentMediaItemIndex
+                var index = currentIndex
                 while (size < timeline.windowCount) {
                     index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, true)
                     if (index == C.INDEX_UNSET) break
                     add(index)
                 }
             }
-        val nextIndex = c.nextMediaItemIndex.takeIf { c.repeatMode != Player.REPEAT_MODE_ONE && it in queue.indices && it != c.currentMediaItemIndex }
-        val updated = PlayerState(id, c.isPlaying, previous.position, duration,
-            queue, c.currentMediaItemIndex, c.shuffleModeEnabled, c.repeatMode, context, upcoming,
-            nextIndex, c.playbackState == Player.STATE_BUFFERING, c.playerError != null)
+        val nextIndex = when {
+            c.repeatMode == Player.REPEAT_MODE_ONE -> null
+            bridge != null -> when {
+                currentIndex !in queue.indices -> null
+                currentIndex + 1 < queue.size -> currentIndex + 1
+                c.repeatMode == Player.REPEAT_MODE_ALL && queue.size > 1 -> 0
+                else -> null
+            }
+            else -> c.nextMediaItemIndex.takeIf { it in queue.indices && it != currentIndex }
+        }
+        val updated = PlayerState(
+            id = id,
+            playing = c.isPlaying,
+            position = previous.position,
+            duration = duration,
+            queue = queue,
+            index = currentIndex,
+            shuffle = shuffle,
+            repeat = c.repeatMode,
+            context = context,
+            upcoming = upcoming,
+            nextIndex = nextIndex,
+            buffering = c.playbackState == Player.STATE_BUFFERING,
+            failed = c.playerError != null,
+            shuffleMode = shuffleMode,
+        )
         val now = c.currentPosition
         if (updated != previous) player.value = updated.copy(position = now)
         positionClock.value = now
@@ -391,7 +440,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         return true
     }
     fun play(song: Song, songs: List<Song> = listOf(song), shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
-        val c=controller ?: error("El reproductor se está preparando")
+        if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
         val source=detail.value
         val playlistsSnapshot=library.value.playlists
         val prepared = withContext(Dispatchers.Default) {
@@ -406,17 +455,27 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 if (row.source == "youtube") Json.parseToJsonElement(row.metadata).jsonObject else null
             }
             val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
-            val startIndex = playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0)
-            Triple(youtubeObjects, items, startIndex)
+            val resolvedIndex = playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0)
+            Triple(youtubeObjects, items, resolvedIndex)
         } ?: return@run
-        val (youtubeObjects, items, startIndex) = prepared
+        val (youtubeObjects, items, resolvedIndex) = prepared
         if (youtubeObjects.isNotEmpty()) {
             withContext(Dispatchers.IO) {
                 app.database.withTransaction { for(obj in youtubeObjects) app.repository.saveRemote(obj) }
             }
         }
-        c.setMediaItems(items,startIndex,0)
-        c.shuffleModeEnabled=shuffled; c.prepare(); c.play()
+        val bridge = app.playbackCommands
+        if (bridge != null) {
+            // Collection "Aleatorio" passes tracks.firstOrNull() with shuffled = true; startIndex < 0 shuffles the full list.
+            val startIndex = if (shuffled) -1 else resolvedIndex
+            bridge.playQueue(items, startIndex, shuffled)
+        } else {
+            val c = controller ?: error("El reproductor se está preparando")
+            c.setMediaItems(items, resolvedIndex, 0)
+            c.shuffleModeEnabled = shuffled
+            c.prepare()
+            c.play()
+        }
     }
 
     internal suspend fun artworkFor(songId: String?): String? {
@@ -479,7 +538,14 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun previous() { controller?.let { if(it.currentPosition>3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
     fun seek(position: Long) { controller?.seekTo(position.coerceAtLeast(0)) }
     fun jump(index: Int) { controller?.let { it.seekTo(index,0); it.play() } }
-    fun shuffle() { controller?.let { it.shuffleModeEnabled=!it.shuffleModeEnabled } }
+    fun shuffle() {
+        val bridge = app.playbackCommands
+        if (bridge != null) {
+            bridge.cycleShuffle()
+        } else {
+            controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+        }
+    }
     fun repeat() { controller?.let { it.repeatMode=(it.repeatMode+1)%3 } }
     fun queue(song: Song) = run {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)

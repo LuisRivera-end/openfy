@@ -4,17 +4,18 @@ import app.openfy.android.playback.AudioEffectsSettings
 import app.openfy.android.playback.EQ_PRESETS
 import app.openfy.android.playback.Eq
 import app.openfy.android.playback.EqPreset
-import app.openfy.android.playback.bandCoefficients
-import app.openfy.android.playback.magnitudeDb
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
  * Pure math and formatting helpers for the 10-band equalizer curve and labels.
- * Uses the exact RBJ biquad math from [app.openfy.android.playback.Equalizer] at 44.1 kHz.
+ * Builds a monotone cubic Hermite (PCHIP) spline passing directly through every
+ * band handle without overshoot while keeping audio DSP filters untouched.
  */
 internal object EqualizerCurveMath {
     const val SAMPLE_RATE = 44_100.0
@@ -23,6 +24,25 @@ internal object EqualizerCurveMath {
     const val MAX_GAIN_DB = Eq.MAX_GAIN_DB
     const val STEP_DB = 0.5
     const val SLIDER_STEPS = 47 // 48 intervals of 0.5 dB across -12..+12 dB
+
+    data class CubicSegment(
+        val x0: Double,
+        val y0: Double,
+        val cx1: Double,
+        val cy1: Double,
+        val cx2: Double,
+        val cy2: Double,
+        val x1: Double,
+        val y1: Double
+    )
+
+    data class CurveGeometry(
+        val startX: Double,
+        val startDb: Double,
+        val endX: Double,
+        val endDb: Double,
+        val segments: List<CubicSegment>
+    )
 
     /** Half an octave below 32 Hz gives symmetric visual margins for band 0 and band 9. */
     val MIN_FREQ = Eq.BANDS.first() / sqrt(2.0)
@@ -50,23 +70,157 @@ internal object EqualizerCurveMath {
         ((ln(Eq.BANDS[index]) - LOG_MIN) / LOG_SPAN).toFloat().coerceIn(0f, 1f)
     }
 
+    private fun finiteOrZero(value: Double): Double = if (value.isFinite()) value else 0.0
+
     /**
-     * Evaluates the combined response curve (preamp + sum of all 10 biquad magnitudes in dB)
-     * across [CURVE_POINTS] log-spaced frequencies at 44.1 kHz.
+     * Computes Fritsch-Carlson monotone piecewise cubic Hermite slopes (dB per normalized X)
+     * for strictly increasing knot positions [xs].
+     */
+    fun computeBandSlopes(xs: DoubleArray, values: DoubleArray): DoubleArray {
+        val count = min(xs.size, values.size)
+        val slopes = DoubleArray(count)
+        if (count <= 1) return slopes
+
+        val h = DoubleArray(count - 1)
+        val sec = DoubleArray(count - 1)
+        for (i in 0 until count - 1) {
+            h[i] = xs[i + 1] - xs[i]
+            sec[i] = if (h[i] > 1e-12) (finiteOrZero(values[i + 1]) - finiteOrZero(values[i])) / h[i] else 0.0
+        }
+
+        for (i in 1 until count - 1) {
+            val prev = sec[i - 1]
+            val next = sec[i]
+            if (prev * next > 0.0) {
+                val w1 = 2.0 * h[i] + h[i - 1]
+                val w2 = h[i] + 2.0 * h[i - 1]
+                slopes[i] = (w1 + w2) / (w1 / prev + w2 / next)
+            }
+        }
+
+        fun endpointSlope(h0: Double, h1: Double, sec0: Double, sec1: Double): Double {
+            if (sec0 == 0.0) return 0.0
+            val denom = h0 + h1
+            val slope = if (denom > 1e-12) ((2.0 * h0 + h1) * sec0 - h0 * sec1) / denom else sec0
+            if (slope * sec0 <= 0.0) return 0.0
+            if (sec0 * sec1 <= 0.0 && abs(slope) > 2.0 * abs(sec0)) return 2.0 * sec0
+            return slope
+        }
+
+        if (count == 2) {
+            slopes[0] = sec[0]
+            slopes[1] = sec[0]
+        } else {
+            slopes[0] = endpointSlope(h[0], h[1], sec[0], sec[1])
+            slopes[count - 1] = endpointSlope(h[count - 2], h[count - 3], sec[count - 2], sec[count - 3])
+        }
+        return slopes
+    }
+
+    private fun makeSegment(x0: Double, y0: Double, m0: Double, x1: Double, y1: Double, m1: Double): CubicSegment {
+        val dx = x1 - x0
+        return CubicSegment(
+            x0 = x0,
+            y0 = y0,
+            cx1 = x0 + dx / 3.0,
+            cy1 = y0 + (m0 * dx) / 3.0,
+            cx2 = x1 - dx / 3.0,
+            cy2 = y1 - (m1 * dx) / 3.0,
+            x1 = x1,
+            y1 = y1
+        )
+    }
+
+    /**
+     * Builds C1 cubic Bezier geometry spanning [0, 1] in normalized X and passing directly
+     * through `(BAND_NORMALIZED_X[i], bands[i] + preamp)` for every band.
+     */
+    fun buildCurveGeometry(bands: List<Double>, preamp: Double): CurveGeometry {
+        val xs = DoubleArray(Eq.BAND_COUNT) { BAND_NORMALIZED_X[it].toDouble() }
+        val count = xs.size
+        val safePreamp = finiteOrZero(preamp)
+        val values = DoubleArray(count) { i ->
+            finiteOrZero(bands.getOrNull(i) ?: 0.0) + safePreamp
+        }
+        val slopes = computeBandSlopes(xs, values)
+
+        val minTailDb = safePreamp + MIN_GAIN_DB
+        val maxTailDb = safePreamp + MAX_GAIN_DB
+
+        val hasLeftTail = xs[0] > 1e-6
+        val startX = if (hasLeftTail) 0.0 else xs[0]
+        var startDb = values[0]
+        if (hasLeftTail) {
+            val hL = xs[0]
+            val rawLeft = values[0] - 0.5 * slopes[0] * hL
+            val low = min(values[0], minTailDb)
+            val high = max(values[0], maxTailDb)
+            startDb = rawLeft.coerceIn(low, high)
+            val chordL = (values[0] - startDb) / hL
+            if (slopes[0] * chordL <= 0.0) {
+                slopes[0] = 0.0
+            } else if (abs(slopes[0]) > 3.0 * abs(chordL)) {
+                slopes[0] = 3.0 * chordL
+            }
+        }
+
+        val hasRightTail = 1.0 - xs[count - 1] > 1e-6
+        val endX = if (hasRightTail) 1.0 else xs[count - 1]
+        var endDb = values[count - 1]
+        if (hasRightTail) {
+            val hR = 1.0 - xs[count - 1]
+            val rawRight = values[count - 1] + 0.5 * slopes[count - 1] * hR
+            val low = min(values[count - 1], minTailDb)
+            val high = max(values[count - 1], maxTailDb)
+            endDb = rawRight.coerceIn(low, high)
+            val chordR = (endDb - values[count - 1]) / hR
+            if (slopes[count - 1] * chordR <= 0.0) {
+                slopes[count - 1] = 0.0
+            } else if (abs(slopes[count - 1]) > 3.0 * abs(chordR)) {
+                slopes[count - 1] = 3.0 * chordR
+            }
+        }
+
+        val segments = ArrayList<CubicSegment>((count - 1) + (if (hasLeftTail) 1 else 0) + (if (hasRightTail) 1 else 0))
+        if (hasLeftTail) {
+            segments.add(makeSegment(0.0, startDb, 0.0, xs[0], values[0], slopes[0]))
+        }
+        for (i in 0 until count - 1) {
+            segments.add(makeSegment(xs[i], values[i], slopes[i], xs[i + 1], values[i + 1], slopes[i + 1]))
+        }
+        if (hasRightTail) {
+            segments.add(makeSegment(xs[count - 1], values[count - 1], slopes[count - 1], 1.0, endDb, 0.0))
+        }
+        return CurveGeometry(startX, startDb, endX, endDb, segments)
+    }
+
+    /** Evaluates the PCHIP visual spline in dB at [normalizedX] in [0, 1]. */
+    fun evaluateDbAtX(geometry: CurveGeometry, normalizedX: Double): Double {
+        if (geometry.segments.isEmpty()) return geometry.startDb
+        val clampedX = finiteOrZero(normalizedX).coerceIn(geometry.startX, geometry.endX)
+        for (i in geometry.segments.indices) {
+            val seg = geometry.segments[i]
+            if (clampedX <= seg.x1 || i == geometry.segments.lastIndex) {
+                val dx = seg.x1 - seg.x0
+                val t = if (dx > 1e-12) ((clampedX - seg.x0) / dx).coerceIn(0.0, 1.0) else 0.0
+                val u = 1.0 - t
+                return (u * u * u * seg.y0) +
+                    (3.0 * u * u * t * seg.cy1) +
+                    (3.0 * u * t * t * seg.cy2) +
+                    (t * t * t * seg.y1)
+            }
+        }
+        return geometry.endDb
+    }
+
+    /**
+     * Evaluates the monotone PCHIP equalizer curve in dB across [CURVE_POINTS] normalized positions.
      */
     fun computeResponseDb(bands: List<Double>, preamp: Double): FloatArray {
-        val coeffs = Array(Eq.BAND_COUNT) { index ->
-            val gain = bands.getOrNull(index)?.takeIf { it.isFinite() } ?: 0.0
-            bandCoefficients(index, gain, SAMPLE_RATE)
-        }
-        val safePreamp = if (preamp.isFinite()) preamp else 0.0
+        val geometry = buildCurveGeometry(bands, preamp)
         return FloatArray(CURVE_POINTS) { pointIndex ->
-            val freq = CURVE_FREQUENCIES[pointIndex]
-            var total = safePreamp
-            for (bandIndex in coeffs.indices) {
-                total += magnitudeDb(coeffs[bandIndex], freq, SAMPLE_RATE)
-            }
-            if (total.isFinite()) total.toFloat() else 0f
+            val value = evaluateDbAtX(geometry, CURVE_NORMALIZED_X[pointIndex].toDouble())
+            if (value.isFinite()) value.toFloat() else 0f
         }
     }
 

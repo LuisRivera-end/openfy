@@ -134,11 +134,58 @@ public sealed partial class MainWindow
                 row.PointerCanceled -= exited; row.PointerCaptureLost -= exited;
             });
         }
+        else
+        {
+            row.Background = Ui.Brush("#00000000");
+        }
         var widths = compact ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto } : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36) };
         foreach (var width in widths) row.ColumnDefinitions.Add(new() { Width = width });
         if (!compact) { var index = Ui.Muted(number.ToString(), 12); index.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(index); }
         Action play = () => _ = model.RunAsync(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
-        var artwork = Ui.Button("", play, "Reproducir " + song.Title); artwork.Content = CatalogArtworkView(song.Artwork, 44); artwork.Padding = new(0); artwork.Width = artwork.Height = 44; ClayVisuals.SetPill(artwork, Ui.IsClay ? ClayVisuals.ArtRadius : 5); artwork.BorderThickness = new(0); Grid.SetColumn(artwork, compact ? 0 : 1); row.Children.Add(artwork);
+        double artRadius = Ui.IsClay ? ClayVisuals.ArtRadius : 5;
+        var playIcon = Ui.Icon("play", 18);
+        Ui.Tint(playIcon, Ui.Brush("#FFFFFF"));
+        playIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        playIcon.VerticalAlignment = VerticalAlignment.Center;
+        var playOverlay = new Border
+        {
+            Background = Ui.Brush("#99000000"),
+            CornerRadius = new(artRadius),
+            IsHitTestVisible = false,
+            Child = playIcon,
+        };
+        var artworkBox = new Grid { Width = 44, Height = 44 };
+        artworkBox.Children.Add(CatalogArtworkView(song.Artwork, 44));
+        artworkBox.Children.Add(playOverlay);
+        var artwork = Ui.Button("", play, "Reproducir " + song.Title); artwork.Content = artworkBox; artwork.Padding = new(0); artwork.Width = artwork.Height = 44; ClayVisuals.SetPill(artwork, artRadius); artwork.BorderThickness = new(0); Grid.SetColumn(artwork, compact ? 0 : 1); row.Children.Add(artwork);
+        bool rowHovered = false, artworkHovered = false, rowFocused = false, artworkFocused = false;
+        void UpdatePlayOverlay(bool instant = false) =>
+            MotionUi.SetOpacity(playOverlay, rowHovered || artworkHovered || rowFocused || artworkFocused ? 1f : 0f, durationMs: instant ? 0 : 150, requireRich: false);
+        UpdatePlayOverlay(instant: true);
+        PointerEventHandler rowEntered = (_, _) => { rowHovered = true; UpdatePlayOverlay(); };
+        PointerEventHandler rowExited = (_, _) => { rowHovered = false; UpdatePlayOverlay(); };
+        PointerEventHandler artEntered = (_, _) => { artworkHovered = true; UpdatePlayOverlay(); };
+        PointerEventHandler artExited = (_, _) => { artworkHovered = false; UpdatePlayOverlay(); };
+        RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; UpdatePlayOverlay(); };
+        RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; UpdatePlayOverlay(); };
+        RoutedEventHandler artGotFocus = (_, _) => { artworkFocused = true; UpdatePlayOverlay(); };
+        RoutedEventHandler artLostFocus = (_, _) => { artworkFocused = false; UpdatePlayOverlay(); };
+        row.PointerEntered += rowEntered; row.PointerExited += rowExited;
+        row.PointerCanceled += rowExited; row.PointerCaptureLost += rowExited;
+        row.GotFocus += rowGotFocus; row.LostFocus += rowLostFocus;
+        artwork.PointerEntered += artEntered; artwork.PointerExited += artExited;
+        artwork.PointerCanceled += artExited; artwork.PointerCaptureLost += artExited;
+        artwork.GotFocus += artGotFocus; artwork.LostFocus += artLostFocus;
+        Ui.OnRelease(row, () => {
+            row.PointerEntered -= rowEntered; row.PointerExited -= rowExited;
+            row.PointerCanceled -= rowExited; row.PointerCaptureLost -= rowExited;
+            row.GotFocus -= rowGotFocus; row.LostFocus -= rowLostFocus;
+        });
+        Ui.OnRelease(artwork, () => {
+            artwork.PointerEntered -= artEntered; artwork.PointerExited -= artExited;
+            artwork.PointerCanceled -= artExited; artwork.PointerCaptureLost -= artExited;
+            artwork.GotFocus -= artGotFocus; artwork.LostFocus -= artLostFocus;
+        });
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 3 };
         var title = Ui.Button(song.Title, play); title.Content = CatalogTruncatedText(song.Title, 14, true); title.MinHeight = 24; title.Padding = new(0); title.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); title.BorderThickness = new(0); title.HorizontalContentAlignment = HorizontalAlignment.Left; title.HorizontalAlignment = HorizontalAlignment.Stretch;
         foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed", "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) title.Resources[key] = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));

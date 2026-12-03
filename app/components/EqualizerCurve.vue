@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { bandCoefficients, EQ_BANDS, EQ_MAX_GAIN_DB, magnitudeDb } from '../../shared/utils/equalizer'
+import { EQ_BANDS, EQ_MAX_GAIN_DB } from '../../shared/utils/equalizer'
+import { equalizerCurvePaths } from '../lib/equalizer-curve'
 
 const props = defineProps<{
   bands: readonly number[]
@@ -16,11 +17,8 @@ const plotWidth = 1000
 const plotHeight = 224
 const plotInset = 22
 const gainSpan = plotHeight - 2 * plotInset
-const sampleRate = 44100
-const sampleCount = 121
 const gainStep = 0.5
 const gainLines = [12, 6, 0, -6, -12]
-const logBands = EQ_BANDS.map(frequency => Math.log(frequency))
 const bandX = (index: number) => (index + 0.5) * plotWidth / EQ_BANDS.length
 const gainY = (db: number) => plotHeight / 2 - db * gainSpan / (2 * EQ_MAX_GAIN_DB)
 const bandLabel = (frequency: number) => frequency >= 1000 ? `${frequency / 1000}K` : String(frequency)
@@ -34,28 +32,12 @@ const bandNames = computed(() => EQ_BANDS.map(frequency => t('settings.equalizer
     : t('settings.equalizer.hz', { value: frequency }),
 })))
 
-let interval = 0
-const samples = Array.from({ length: sampleCount }, (_, index) => {
-  const first = logBands[0]!
-  const last = logBands[logBands.length - 1]!
-  const logFrequency = first + (last - first) * index / (sampleCount - 1)
-  while (interval < logBands.length - 2 && logFrequency > logBands[interval + 1]!) interval++
-  const start = logBands[interval]!
-  const fraction = (logFrequency - start) / (logBands[interval + 1]! - start)
-  return { frequency: Math.exp(logFrequency), x: bandX(interval + fraction).toFixed(2) }
-})
-
 const bandValues = computed<readonly number[]>((previous) => {
   const bands = props.bands
   return previous && bands.every((db, index) => db === previous[index]) ? previous : bands
 })
-const response = computed(() => {
-  const filters = bandValues.value.flatMap((db, index) => db === 0 ? [] : [bandCoefficients(index, db, sampleRate)])
-  const preamp = props.preamp
-  return samples.map(({ frequency }) =>
-    filters.reduce((sum, filter) => sum + magnitudeDb(filter, frequency, sampleRate), preamp))
-})
-const shownResponse = shallowRef(response.value)
+const targetPoints = computed(() => bandValues.value.map(db => db + props.preamp))
+const shownPoints = shallowRef(targetPoints.value)
 const draggingBand = ref<number>()
 const focusedBand = ref<number>()
 const shownBand = computed(() => draggingBand.value ?? focusedBand.value)
@@ -63,26 +45,28 @@ const animate = computed(() => appearance.effectiveMotionUi
   && draggingBand.value === undefined && !props.preampDragging)
 let frame = 0
 
-watch([response, animate], ([db, motion]) => {
+watch([targetPoints, animate], ([points, motion]) => {
   cancelAnimationFrame(frame)
-  if (!motion || db === shownResponse.value) {
-    shownResponse.value = db
+  if (!motion || points === shownPoints.value) {
+    shownPoints.value = points
     return
   }
-  const from = shownResponse.value
+  const from = shownPoints.value
   const start = performance.now()
   const tick = (time: number) => {
     const progress = Math.min(1, (time - start) / 170)
     const eased = 1 - (1 - progress) ** 3
-    shownResponse.value = progress === 1 ? db : db.map((target, index) => from[index]! + (target - from[index]!) * eased)
+    shownPoints.value = progress === 1 ? points : points.map((target, index) => from[index]! + (target - from[index]!) * eased)
     if (progress < 1) frame = requestAnimationFrame(tick)
   }
   frame = requestAnimationFrame(tick)
 })
-const curvePath = computed(() => shownResponse.value.map((db, index) =>
-  `${index === 0 ? 'M' : 'L'}${samples[index]!.x},${gainY(db).toFixed(2)}`).join(' '))
-const fillPath = computed(() =>
-  `${curvePath.value} L${bandX(EQ_BANDS.length - 1)},${gainY(0)} L${bandX(0)},${gainY(0)} Z`)
+const paths = computed(() => equalizerCurvePaths(shownPoints.value, {
+  width: plotWidth,
+  height: plotHeight,
+  inset: plotInset,
+  maxGainDb: EQ_MAX_GAIN_DB,
+}))
 
 const clampGain = (db: number) => Math.max(-EQ_MAX_GAIN_DB, Math.min(EQ_MAX_GAIN_DB, db))
 
@@ -176,8 +160,10 @@ onBeforeUnmount(() => {
               :x1="bandX(0)" :x2="bandX(EQ_BANDS.length - 1)" :y1="gainY(db)" :y2="gainY(db)" vector-effect="non-scaling-stroke"
             />
             <svg :y="plotInset" :width="plotWidth" :height="gainSpan" :viewBox="`0 ${plotInset} ${plotWidth} ${gainSpan}`" overflow="hidden">
-              <path class="equalizer-response-fill" :d="fillPath" />
-              <path class="equalizer-response-line" :d="curvePath" vector-effect="non-scaling-stroke" />
+              <path class="equalizer-response-fill" :d="paths.fillPath" />
+            </svg>
+            <svg :y="plotInset - 1" :width="plotWidth" :height="gainSpan + 2" :viewBox="`0 ${plotInset - 1} ${plotWidth} ${gainSpan + 2}`" overflow="hidden">
+              <path class="equalizer-response-line" :d="paths.curvePath" vector-effect="non-scaling-stroke" />
             </svg>
           </svg>
           <template v-for="(frequency, index) in EQ_BANDS" :key="frequency">

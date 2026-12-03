@@ -1,34 +1,108 @@
 package app.openfy.android.playback
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.media3.common.*
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.FlagSet
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.session.*
+import androidx.media3.exoplayer.source.ShuffleOrder
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
 import androidx.room.withTransaction
-import app.openfy.android.OpenfyApplication
 import app.openfy.android.MainActivity
-import app.openfy.android.data.*
+import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.ListeningRow
+import app.openfy.android.data.RecentContext
+import app.openfy.android.data.Song
+import app.openfy.android.data.SyncMeta
+import app.openfy.android.data.toMixAnalysis
 import app.openfy.android.preferences
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.*
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.math.abs
+
+/**
+ * In-process bridge implemented by [PlaybackService] and exposed on [OpenfyApplication.playbackCommands]
+ * so the UI/ViewModel can drive 3-state Shuffle (`Off -> Shuffle -> Smart`) and queue replacement directly.
+ */
+interface PlaybackCommandBridge {
+    /** Cycles shuffle mode: `Off -> Shuffle -> Smart -> Off`, reordering pending items on the active deck. */
+    fun cycleShuffle()
+
+    /** Applies an explicit [ShuffleMode], physically updating pending items after the current index. */
+    fun setShuffleMode(mode: ShuffleMode)
+
+    /**
+     * Replaces the active queue with [items] and starts playback.
+     * Passing `startIndex < 0` with `shuffled = true` shuffles the entire list (matching collection "Aleatorio");
+     * otherwise starts at [startIndex] and orders pending items when [shuffled] is true.
+     */
+    fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean = false)
+
+    /** Replaces the active queue with [items] starting at [startIndex] under an explicit [mode]. */
+    fun playQueue(items: List<MediaItem>, startIndex: Int, mode: ShuffleMode)
+}
 
 internal data class PendingListening(
     val songId: String,
     val day: String,
     var listenedMs: Long,
     var plays: Int,
-    var lastPlayedAt: Long
+    var lastPlayedAt: Long,
 )
 
 internal class ListeningBatcher {
@@ -88,128 +162,1555 @@ internal data class QueueSnapshotState(
     val repeat: Int,
     val shuffle: Boolean,
     val queueIds: List<String>,
-    val contexts: List<String?>
+    val contexts: List<String?>,
+    val shuffleMode: String = "off",
+    val originalQueue: List<String> = emptyList(),
+    val queueInstanceIds: List<String> = emptyList(),
+    val originalOrder: List<String> = emptyList(),
 ) {
     fun isIdentical(other: QueueSnapshotState): Boolean =
         count == other.count && index == other.index && position == other.position &&
-        repeat == other.repeat && shuffle == other.shuffle &&
-        queueIds == other.queueIds && contexts == other.contexts
+            repeat == other.repeat && shuffle == other.shuffle &&
+            shuffleMode == other.shuffleMode &&
+            queueIds == other.queueIds && contexts == other.contexts &&
+            originalQueue == other.originalQueue &&
+            queueInstanceIds == other.queueInstanceIds &&
+            originalOrder == other.originalOrder
 
     fun hasSameQueueAndContexts(other: QueueSnapshotState): Boolean =
         count == other.count && queueIds == other.queueIds && contexts == other.contexts
 }
 
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private val app get() = application as OpenfyApplication
-    private val scope = CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
-    private lateinit var player: ExoPlayer
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private lateinit var deckA: ExoPlayer
+    private lateinit var deckB: ExoPlayer
+    private lateinit var deckAEffects: EffectsController
+    private lateinit var deckBEffects: EffectsController
+    private lateinit var sessionPlayerA: DeckSessionPlayer
+    private lateinit var sessionPlayerB: DeckSessionPlayer
+
+    private lateinit var activeDeck: ExoPlayer
+    private lateinit var standbyDeck: ExoPlayer
+    private lateinit var activeEffects: EffectsController
+    private lateinit var standbyEffects: EffectsController
+    private lateinit var activeSessionPlayer: DeckSessionPlayer
+    private lateinit var standbySessionPlayer: DeckSessionPlayer
+
+    private var fadingOutDeck: ExoPlayer? = null
+    private var fadingOutEffects: EffectsController? = null
+    private var isTransitionActive = false
+    private var transitionEndElapsedMs = 0L
+    private var suppressActiveCallbacks = false
+
     private var session: MediaSession? = null
     private var restore: Job? = null
+    private var shuffleJob: Job? = null
+    private var speedRampJob: Job? = null
+    private var transitionCompletionJob: Job? = null
+
     private var listening = ListeningClock()
     private val batcher = ListeningBatcher()
     private var songId: String? = null
-    private var lastDuration=0L
-    private var recordedRecent=false
-    private var playbackContext=""
+    private var lastDuration = 0L
+    private var recordedRecent = false
+    private var playbackContext = ""
     private var lastSnapshot: QueueSnapshotState? = null
     private var lastContextsJson: JsonArray? = null
     private val persistMutex = Mutex()
 
+    // 3-state shuffle & original queue tracking
+    private var originalQueueIds: MutableList<String> = mutableListOf()
+    private val originalSongByQueueId = HashMap<String, String>()
+    private var cachedNextRound: List<MediaItem>? = null
+    private var trackedIndex = C.INDEX_UNSET
+    private var trackedQueueSnapshot: List<MediaItem> = emptyList()
+
+    // In-memory Song + MixAnalysis cache (populated asynchronously off Main)
+    private val songCache = ConcurrentHashMap<String, Song>()
+    private val analysisCache = ConcurrentHashMap<String, TrackMixAnalysis>()
+    private val fetchedSongIds = ConcurrentHashMap.newKeySet<String>()
+
+    // Preload state on standbyDeck
+    private data class PreloadTarget(
+        val mediaId: String,
+        val queueId: String,
+        val targetIndex: Int,
+        val startsNewRound: Boolean,
+        val key: String,
+        val roundSnapshot: List<MediaItem>? = null,
+    )
+    private var preloadedTarget: PreloadTarget? = null
+    private var preloadedPlan: TransitionPlan? = null
+    private var failedPreloadKey: String? = null
+
+    // Process-wide AudioFocus & BecomingNoisy handling (decks never handle AudioFocus individually)
+    private val audioManager by lazy { getSystemService(AudioManager::class.java) }
+    private var focusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private var resumeOnFocusGain = false
+    private var ducked = false
+    private var noisyReceiverRegistered = false
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                resumeOnFocusGain = false
+                cancelTransitionAndPreload()
+                activeDeck.playWhenReady = false
+                standbyDeck.playWhenReady = false
+                abandonAudioFocus()
+            }
+        }
+    }
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                if (ducked) {
+                    ducked = false
+                    activeDeck.volume = 1f
+                    fadingOutDeck?.volume = 1f
+                }
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    activeDeck.playWhenReady = true
+                    activeDeck.play()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                resumeOnFocusGain = false
+                ducked = false
+                cancelTransitionAndPreload()
+                activeDeck.playWhenReady = false
+                standbyDeck.playWhenReady = false
+                activeDeck.volume = 1f
+                abandonAudioFocus()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                resumeOnFocusGain = activeDeck.playWhenReady || activeDeck.isPlaying
+                cancelTransitionAndPreload()
+                activeDeck.playWhenReady = false
+                standbyDeck.playWhenReady = false
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                ducked = true
+                activeDeck.volume = 0.2f
+                fadingOutDeck?.volume = 0.2f
+            }
+        }
+    }
+
+    internal val currentShuffleEnabled: Boolean
+        get() = app.shuffleMode.value != ShuffleMode.Off
+
+    private val playbackBridge = object : PlaybackCommandBridge {
+        override fun cycleShuffle() {
+            scope.launch {
+                restore?.join()
+                applyShuffleMode(nextShuffleMode(app.shuffleMode.value))
+            }
+        }
+
+        override fun setShuffleMode(mode: ShuffleMode) {
+            scope.launch {
+                restore?.join()
+                applyShuffleMode(mode)
+            }
+        }
+
+        override fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
+            scope.launch {
+                restore?.cancel()
+                val mode = if (shuffled) {
+                    if (app.shuffleMode.value == ShuffleMode.Smart) ShuffleMode.Smart else ShuffleMode.Shuffle
+                } else {
+                    ShuffleMode.Off
+                }
+                val fullShuffle = shuffled && startIndex < 0
+                playQueueInternal(items, startIndex, mode, fullShuffle)
+            }
+        }
+
+        override fun playQueue(items: List<MediaItem>, startIndex: Int, mode: ShuffleMode) {
+            scope.launch {
+                restore?.cancel()
+                val fullShuffle = mode != ShuffleMode.Off && startIndex < 0
+                playQueueInternal(items, startIndex, mode, fullShuffle)
+            }
+        }
+    }
+
     private class RestoredPlayback(
         val queue: List<MediaItem>,
+        val originalQueueIds: List<String>,
         val index: Int,
         val position: Long,
         val repeat: Int,
-        val shuffle: Boolean
+        val shuffleMode: ShuffleMode,
     )
 
     override fun onCreate() {
         super.onCreate()
-        player=ExoPlayer.Builder(this,EffectsRenderersFactory(this,app.effects)).setMediaSourceFactory(DefaultMediaSourceFactory(app.audioFactory))
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
-            .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
-        val activityIntent = android.app.PendingIntent.getActivity(this,0,
-            Intent(this,MainActivity::class.java),android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        session=MediaSession.Builder(this,player).setSessionActivity(activityIntent).setCallback(object : MediaSession.Callback {
-            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                if(controller.packageName != packageName && !controller.isTrusted) return MediaSession.ConnectionResult.reject()
-                return super.onConnect(session,controller)
-            }
-            override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: List<MediaItem>): ListenableFuture<List<MediaItem>> {
-                val future=SettableFuture.create<List<MediaItem>>()
-                scope.launch {
-                    try {
-                        restore?.join()
-                        future.set(items.mapNotNull { requested -> app.database.library().song(requested.mediaId)?.let { song ->
-                            val item=mediaItem(song)
-                            item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(requested.mediaMetadata.extras ?: item.mediaMetadata.extras).build()).build()
-                        } })
-                    } catch(error: Throwable) { future.setException(error) }
+
+        deckAEffects = app.effects
+        deckBEffects = EffectsController(app.effects.loudnessCache)
+        app.effects.addLoudnessPeer(deckBEffects)
+
+        val mediaAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        deckA = buildDeckPlayer(deckAEffects, mediaAttrs)
+        deckB = buildDeckPlayer(deckBEffects, mediaAttrs)
+        sessionPlayerA = DeckSessionPlayer(this, deckA)
+        sessionPlayerB = DeckSessionPlayer(this, deckB)
+
+        activeDeck = deckA
+        activeEffects = deckAEffects
+        activeSessionPlayer = sessionPlayerA
+        standbyDeck = deckB
+        standbyEffects = deckBEffects
+        standbySessionPlayer = sessionPlayerB
+
+        val platformAttrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(platformAttrs)
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(audioFocusListener, Handler(Looper.getMainLooper()))
+            .build()
+
+        ContextCompat.registerReceiver(
+            this,
+            becomingNoisyReceiver,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        noisyReceiverRegistered = true
+
+        val activityIntent = android.app.PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, activeSessionPlayer)
+            .setSessionActivity(activityIntent)
+            .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult {
+                    if (controller.packageName != packageName && !controller.isTrusted) {
+                        return MediaSession.ConnectionResult.reject()
+                    }
+                    return super.onConnect(session, controller)
                 }
-                return future
+
+                override fun onAddMediaItems(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    items: List<MediaItem>,
+                ): ListenableFuture<List<MediaItem>> {
+                    val future = SettableFuture.create<List<MediaItem>>()
+                    scope.launch {
+                        try {
+                            restore?.join()
+                            future.set(
+                                items.mapNotNull { requested ->
+                                    app.database.library().song(requested.mediaId)?.let { song ->
+                                        val item = mediaItem(song)
+                                        item.buildUpon().setMediaMetadata(
+                                            item.mediaMetadata.buildUpon()
+                                                .setExtras(requested.mediaMetadata.extras ?: item.mediaMetadata.extras)
+                                                .build()
+                                        ).build()
+                                    }
+                                }
+                            )
+                        } catch (error: Throwable) {
+                            future.setException(error)
+                        }
+                    }
+                    return future
+                }
+            }).build()
+
+        deckA.addListener(DeckListener(deckA, deckAEffects))
+        deckB.addListener(DeckListener(deckB, deckBEffects))
+
+        app.playbackCommands = playbackBridge
+
+        scope.launch {
+            app.effectsSettings.state.collect { settings ->
+                deckAEffects.applySettings(settings)
+                deckBEffects.applySettings(settings)
+                if (settings.transitionMode == TransitionMode.Off) {
+                    cancelTransitionAndPreload()
+                }
             }
-        }).build()
-        scope.launch { app.effectsSettings.state.collect { app.effects.applySettings(it) } }
-        player.addListener(object : Player.Listener {
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) { publishEffectsTimeline(timeline) }
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                app.effects.onItemTransition(item?.mediaId)
-                recordListening(forceFlush = true)
-                songId=item?.mediaId; listening=ListeningClock(); lastDuration=0; recordedRecent=false
-                playbackContext=item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty(); resetClock()
-                publish(); scope.launch { persist() }
+        }
+
+        scope.launch {
+            app.mixAnalyzed.collect { (id, analysis) ->
+                analysisCache[id] = analysis
+                songCache[id]?.let { existing ->
+                    songCache[id] = existing.copy(
+                        bpm = analysis.bpm,
+                        beatOffsetMs = analysis.beatOffsetMs,
+                        camelot = analysis.camelot,
+                        introEndMs = analysis.introEndMs,
+                        outroStartMs = analysis.outroStartMs,
+                        introPeakMs = analysis.introPeakMs,
+                        outroFadeStartMs = analysis.outroFadeStartMs,
+                        mixAnalyzedAt = analysis.analyzedAt,
+                        mixScanned = 1,
+                    )
+                }
+                cachedNextRound = null
             }
-            override fun onPositionDiscontinuity(old: Player.PositionInfo, next: Player.PositionInfo, reason: Int) {
-                recordListening(old.positionMs, lastDuration, forceFlush = true)
-                resetClock()
-            }
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if(isPlaying) recordedRecent=false
-                recordListening(forceFlush = !isPlaying)
-                publish()
-                scope.launch { persist() }
-            }
-        })
-        restore=scope.launch {
+        }
+
+        restore = scope.launch {
             val restored = withContext(Dispatchers.IO) {
-                val saved=preferences.data.first()[SNAPSHOT] ?: return@withContext null
+                val saved = preferences.data.first()[SNAPSHOT] ?: return@withContext null
                 runCatching {
-                    val data=Json.parseToJsonElement(saved).jsonObject
-                    val contextsArray=data["contexts"]?.jsonArray
-                    val queue=data.getValue("queue").jsonArray.mapIndexedNotNull { index,key -> app.database.library().song(key.jsonPrimitive.content)?.let { song ->
-                        val contextObj=contextsArray?.getOrNull(index)?.takeIf { it is JsonObject }?.jsonObject
-                        if(contextObj==null) mediaItem(song) else mediaItem(song, contextOverrideJson = contextObj.toString())
-                    } }
-                    if(queue.isEmpty()) null else RestoredPlayback(
-                        queue = queue,
-                        index = (data["index"]?.jsonPrimitive?.int ?: 0).coerceIn(queue.indices),
-                        position = data["position"]?.jsonPrimitive?.long ?: 0L,
-                        repeat = data["repeat"]?.jsonPrimitive?.int ?: Player.REPEAT_MODE_OFF,
-                        shuffle = data["shuffle"]?.jsonPrimitive?.boolean ?: false
+                    val data = Json.parseToJsonElement(saved).jsonObject
+                    val contextsArray = data["contexts"]?.jsonArray
+                    val queueIdsArray = data["queueIds"]?.jsonArray
+                    val rawQueue = data.getValue("queue").jsonArray
+                    val songIds = rawQueue.map { it.jsonPrimitive.content }
+                    val loadedSongs = app.database.library().songsByIds(songIds.distinct()).associateBy { it.id }
+                    loadedSongs.values.forEach { song ->
+                        songCache[song.id] = song
+                        fetchedSongIds.add(song.id)
+                        song.toMixAnalysis()?.let { analysisCache[song.id] = it }
+                    }
+                    val restoredItems = ArrayList<MediaItem>(rawQueue.size)
+                    val seenQueueIds = HashSet<String>()
+                    rawQueue.forEachIndexed { index, key ->
+                        val song = loadedSongs[key.jsonPrimitive.content] ?: return@forEachIndexed
+                        val contextObj = contextsArray?.getOrNull(index)?.takeIf { it is JsonObject }?.jsonObject
+                        val savedQid = queueIdsArray?.getOrNull(index)?.jsonPrimitive?.contentOrNull
+                        val qid = if (!savedQid.isNullOrBlank() && seenQueueIds.add(savedQid)) {
+                            savedQid
+                        } else {
+                            UUID.randomUUID().toString().also { seenQueueIds.add(it) }
+                        }
+                        restoredItems.add(mediaItem(song, contextOverrideJson = contextObj?.toString(), queueId = qid))
+                    }
+                    if (restoredItems.isEmpty()) return@withContext null
+
+                    val validQids = restoredItems.mapTo(HashSet()) { queueIdOf(it) }
+                    val savedOrder = data["originalOrder"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        ?.filter { it in validQids }
+                        ?.distinct()
+                        .orEmpty()
+                    val origQueueIds = if (savedOrder.isNotEmpty()) {
+                        (savedOrder + restoredItems.map { queueIdOf(it) }).distinct()
+                    } else {
+                        val savedOrigSongs = data["originalQueue"]?.jsonArray
+                            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                            .orEmpty()
+                        if (savedOrigSongs.size == restoredItems.size) {
+                            mapOriginalSongIdsToQueueIds(savedOrigSongs, restoredItems)
+                        } else {
+                            restoredItems.map { queueIdOf(it) }
+                        }
+                    }
+
+                    val mode = normalizeShuffleMode(
+                        data["shuffleMode"]?.jsonPrimitive?.contentOrNull,
+                        data["shuffle"]?.jsonPrimitive?.booleanOrNull == true,
+                    )
+
+                    RestoredPlayback(
+                        queue = restoredItems,
+                        originalQueueIds = origQueueIds,
+                        index = (data["index"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(restoredItems.indices),
+                        position = data["position"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        repeat = data["repeat"]?.jsonPrimitive?.intOrNull ?: Player.REPEAT_MODE_OFF,
+                        shuffleMode = mode,
                     )
                 }.getOrNull()
             }
-            if(restored!=null) {
-                player.setMediaItems(restored.queue,restored.index,restored.position)
-                player.repeatMode=restored.repeat
-                player.shuffleModeEnabled=restored.shuffle
-                player.playWhenReady=false
+            if (restored != null) {
+                originalQueueIds = restored.originalQueueIds.toMutableList()
+                syncOriginalSongMap(restored.queue)
+                app.shuffleMode.value = restored.shuffleMode
+                activeDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(restored.queue.size))
+                activeDeck.setMediaItems(restored.queue, restored.index, restored.position)
+                activeDeck.repeatMode = restored.repeat
+                activeDeck.shuffleModeEnabled = false
+                activeDeck.playWhenReady = false
+                snapshotActiveQueue()
+                activeSessionPlayer.notifyShuffleModeChanged(restored.shuffleMode != ShuffleMode.Off)
+                warmSongsAsync(restored.queue.map { it.mediaId })
             }
             publish()
         }
+
+        // Listening telemetry & snapshot persist loop
         scope.launch {
             restore?.join()
-            var ticks=0
-            while(isActive) {
+            var ticks = 0
+            while (isActive) {
                 delay(1000)
                 recordListening()
-                if(++ticks%5==0) persist()
+                if (++ticks % 5 == 0) persist()
+            }
+        }
+
+        // Dual-deck preload & AutoMix/Crossfade transition coordinator loop
+        scope.launch {
+            restore?.join()
+            while (isActive) {
+                delay(200)
+                monitorTransition()
             }
         }
     }
+
+    private fun buildDeckPlayer(effects: EffectsController, attrs: AudioAttributes): ExoPlayer =
+        ExoPlayer.Builder(this, EffectsRenderersFactory(this, effects))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app.audioFactory))
+            .setAudioAttributes(attrs, /* handleAudioFocus = */ false)
+            .setHandleAudioBecomingNoisy(false)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .also { player ->
+                player.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(0))
+            }
+
+    private inner class DeckListener(
+        private val deck: ExoPlayer,
+        private val effects: EffectsController,
+    ) : Player.Listener {
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            publishEffectsTimeline(effects, timeline)
+            if (deck === activeDeck && !suppressActiveCallbacks) {
+                cachedNextRound = null
+                snapshotActiveQueue()
+            }
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (deck !== activeDeck || suppressActiveCallbacks) return
+
+            val prevSnapshot = trackedQueueSnapshot
+            val prevIdx = trackedIndex
+            val newIdx = deck.currentMediaItemIndex
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                prevSnapshot.size > 1 &&
+                prevIdx == prevSnapshot.lastIndex &&
+                newIdx == 0 &&
+                deck.repeatMode == Player.REPEAT_MODE_ALL &&
+                app.shuffleMode.value != ShuffleMode.Off
+            ) {
+                val round = cachedNextRound?.takeIf { it.size == prevSnapshot.size }
+                    ?: computeNextRound(prevSnapshot)
+                cachedNextRound = null
+                if (round.isNotEmpty()) {
+                    suppressActiveCallbacks = true
+                    try {
+                        deck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(round.size))
+                        deck.setMediaItems(round, 0, 0L)
+                        deck.prepare()
+                        snapshotActiveQueue()
+                    } finally {
+                        suppressActiveCallbacks = false
+                    }
+                    val rolledItem = deck.currentMediaItem
+                    effects.onItemTransition(rolledItem?.mediaId)
+                    recordListening(forceFlush = true)
+                    songId = rolledItem?.mediaId
+                    listening = ListeningClock()
+                    lastDuration = 0L
+                    recordedRecent = false
+                    playbackContext = rolledItem?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+                    resetClock()
+                    publish()
+                    scope.launch { persist() }
+                    return
+                }
+            }
+
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                cancelTransitionAndPreload()
+            }
+            failedPreloadKey = null
+            cachedNextRound = null
+            snapshotActiveQueue()
+
+            effects.onItemTransition(item?.mediaId)
+            recordListening(forceFlush = true)
+            songId = item?.mediaId
+            listening = ListeningClock()
+            lastDuration = 0L
+            recordedRecent = false
+            playbackContext = item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+            resetClock()
+            publish()
+            scope.launch { persist() }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (deck !== activeDeck || suppressActiveCallbacks) return
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                cancelTransitionAndPreload()
+            }
+            recordListening(oldPosition.positionMs, lastDuration, forceFlush = true)
+            resetClock()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (deck !== activeDeck || suppressActiveCallbacks) return
+            if (isPlaying) recordedRecent = false
+            if (!isPlaying && !deck.playWhenReady) {
+                cancelTransitionAndPreload()
+            }
+            recordListening(forceFlush = !isPlaying)
+            publish()
+            scope.launch { persist() }
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            if (deck !== activeDeck || suppressActiveCallbacks) return
+            cachedNextRound = null
+            if (repeatMode == Player.REPEAT_MODE_ONE) {
+                cancelTransitionAndPreload()
+            }
+            scope.launch { persist() }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (deck === fadingOutDeck && isTransitionActive && playbackState == Player.STATE_ENDED) {
+                onOutgoingEndedEarly()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (deck === fadingOutDeck && isTransitionActive) {
+                onOutgoingEndedEarly()
+            } else if (deck === activeDeck && isTransitionActive) {
+                cancelTransitionAndPreload()
+            } else if (deck === standbyDeck && preloadedTarget != null && !isTransitionActive) {
+                failedPreloadKey = preloadedTarget?.key
+                cancelPreloadOnly()
+            }
+        }
+    }
+
+    // ---- AudioFocus helpers ----
+
+    private fun requestAudioFocus(): Boolean {
+        if (hasAudioFocus) return true
+        val manager = audioManager ?: return true
+        val req = focusRequest ?: return true
+        return when (manager.requestAudioFocus(req)) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                hasAudioFocus = true
+                resumeOnFocusGain = false
+                true
+            }
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                resumeOnFocusGain = true
+                false
+            }
+            else -> {
+                resumeOnFocusGain = false
+                false
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val manager = audioManager
+        val req = focusRequest
+        if (manager != null && req != null && hasAudioFocus) {
+            runCatching { manager.abandonAudioFocusRequest(req) }
+        }
+        hasAudioFocus = false
+    }
+
+    // ---- Queue & 3-State Shuffle Management ----
+
+    private fun queueIdOf(item: MediaItem): String =
+        item.mediaMetadata.extras?.getString("openfy.queueId")?.takeIf { it.isNotBlank() } ?: item.mediaId
+
+    private fun ensureQueueIds(items: List<MediaItem>): List<MediaItem> {
+        val seen = HashSet<String>(items.size)
+        return items.map { item ->
+            val existing = item.mediaMetadata.extras?.getString("openfy.queueId")?.takeIf { it.isNotBlank() }
+            val qid = if (existing != null && seen.add(existing)) {
+                existing
+            } else {
+                UUID.randomUUID().toString().also { seen.add(it) }
+            }
+            if (existing == qid) item else withQueueId(item, qid)
+        }
+    }
+
+    private fun withQueueId(item: MediaItem, queueId: String): MediaItem {
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply {
+            putString("openfy.queueId", queueId)
+        }
+        return item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build())
+            .build()
+    }
+
+    private fun syncOriginalSongMap(items: List<MediaItem>) {
+        for (item in items) {
+            originalSongByQueueId[queueIdOf(item)] = item.mediaId
+        }
+    }
+
+    private fun mapOriginalSongIdsToQueueIds(origSongIds: List<String>, restoredItems: List<MediaItem>): List<String> {
+        val bySong = HashMap<String, ArrayDeque<String>>()
+        for (item in restoredItems) {
+            bySong.getOrPut(item.mediaId) { ArrayDeque() }.addLast(queueIdOf(item))
+        }
+        val mapped = ArrayList<String>(restoredItems.size)
+        for (songId in origSongIds) {
+            bySong[songId]?.removeFirstOrNull()?.let { mapped.add(it) }
+        }
+        val seen = mapped.toHashSet()
+        for (item in restoredItems) {
+            val qid = queueIdOf(item)
+            if (seen.add(qid)) mapped.add(qid)
+        }
+        return mapped
+    }
+
+    private fun snapshotActiveQueue() {
+        val count = activeDeck.mediaItemCount
+        trackedIndex = activeDeck.currentMediaItemIndex
+        trackedQueueSnapshot = List(count) { activeDeck.getMediaItemAt(it) }
+    }
+
+    internal fun onExternalSetShuffleEnabled(enabled: Boolean) {
+        val targetMode = if (enabled) {
+            if (app.shuffleMode.value == ShuffleMode.Smart) ShuffleMode.Smart else ShuffleMode.Shuffle
+        } else {
+            ShuffleMode.Off
+        }
+        if (targetMode == app.shuffleMode.value) {
+            activeSessionPlayer.notifyShuffleModeChanged(enabled)
+            return
+        }
+        applyShuffleMode(targetMode)
+    }
+
+    private fun applyShuffleMode(mode: ShuffleMode) {
+        shuffleJob?.cancel()
+        cancelTransitionAndPreload()
+        cachedNextRound = null
+        app.shuffleMode.value = mode
+        activeDeck.shuffleModeEnabled = false
+        activeSessionPlayer.notifyShuffleModeChanged(mode != ShuffleMode.Off)
+
+        val count = activeDeck.mediaItemCount
+        val currentIdx = activeDeck.currentMediaItemIndex
+        if (count <= 1 || currentIdx !in 0 until count - 1) {
+            scope.launch { persist() }
+            return
+        }
+
+        val snapshotItems = List(count) { activeDeck.getMediaItemAt(it) }
+        val snapshotQids = snapshotItems.map { queueIdOf(it) }
+
+        if (mode != ShuffleMode.Smart) {
+            val reordered = SmartQueue.orderPending(
+                entries = snapshotItems,
+                index = currentIdx,
+                originalOrder = originalQueueIds,
+                mode = mode,
+                entryKeyOf = ::queueIdOf,
+            )
+            applyReorderedPending(currentIdx, reordered.drop(currentIdx + 1))
+            scope.launch { persist() }
+            return
+        }
+
+        shuffleJob = scope.launch {
+            val missingIds = snapshotItems.map { it.mediaId }.distinct().filter { it !in fetchedSongIds }
+            if (missingIds.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    missingIds.chunked(500).forEach { chunk ->
+                        app.database.library().songsByIds(chunk).forEach { song ->
+                            songCache[song.id] = song
+                            fetchedSongIds.add(song.id)
+                            song.toMixAnalysis()?.let { analysisCache[song.id] = it }
+                        }
+                        chunk.forEach { fetchedSongIds.add(it) }
+                    }
+                }
+            }
+            if (app.shuffleMode.value != ShuffleMode.Smart) return@launch
+            val nowCount = activeDeck.mediaItemCount
+            val nowIdx = activeDeck.currentMediaItemIndex
+            if (nowIdx != currentIdx || nowCount != snapshotItems.size) return@launch
+            val currentQids = List(nowCount) { queueIdOf(activeDeck.getMediaItemAt(it)) }
+            if (currentQids != snapshotQids) return@launch
+
+            val reordered = SmartQueue.orderPending(
+                entries = snapshotItems,
+                index = nowIdx,
+                originalOrder = originalQueueIds,
+                mode = ShuffleMode.Smart,
+                entryKeyOf = ::queueIdOf,
+                analysisFor = { analysisCache[it.mediaId] },
+            )
+            applyReorderedPending(nowIdx, reordered.drop(nowIdx + 1))
+            persist()
+        }
+    }
+
+    private fun applyReorderedPending(currentIdx: Int, pendingItems: List<MediaItem>) {
+        if (pendingItems.isEmpty()) return
+        val count = activeDeck.mediaItemCount
+        if (currentIdx + 1 >= count) return
+        suppressActiveCallbacks = true
+        try {
+            activeDeck.replaceMediaItems(currentIdx + 1, count, pendingItems)
+            activeDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(activeDeck.mediaItemCount))
+            snapshotActiveQueue()
+        } finally {
+            suppressActiveCallbacks = false
+        }
+    }
+
+    private suspend fun playQueueInternal(
+        items: List<MediaItem>,
+        startIndex: Int,
+        mode: ShuffleMode,
+        fullShuffle: Boolean,
+    ) {
+        if (items.isEmpty()) return
+        cancelTransitionAndPreload()
+        shuffleJob?.cancel()
+        failedPreloadKey = null
+        cachedNextRound = null
+
+        val identified = ensureQueueIds(items)
+        originalQueueIds = identified.mapTo(mutableListOf()) { queueIdOf(it) }
+        originalSongByQueueId.clear()
+        syncOriginalSongMap(identified)
+
+        val ids = identified.map { it.mediaId }.distinct()
+        warmSongsSyncIfSmart(mode, ids)
+
+        val (ordered, resolvedStartIndex) = if (mode == ShuffleMode.Off) {
+            identified to startIndex.coerceIn(identified.indices)
+        } else if (fullShuffle) {
+            val mixed = SmartQueue.orderPending(
+                entries = identified,
+                index = -1,
+                originalOrder = originalQueueIds,
+                mode = mode,
+                entryKeyOf = ::queueIdOf,
+                analysisFor = { analysisCache[it.mediaId] },
+                hasAnchor = false,
+            )
+            mixed to 0
+        } else {
+            val idx = startIndex.coerceIn(identified.indices)
+            val mixed = SmartQueue.orderPending(
+                entries = identified,
+                index = idx,
+                originalOrder = originalQueueIds,
+                mode = mode,
+                entryKeyOf = ::queueIdOf,
+                analysisFor = { analysisCache[it.mediaId] },
+                hasAnchor = true,
+            )
+            mixed to idx
+        }
+
+        app.shuffleMode.value = mode
+        activeDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(ordered.size))
+        activeDeck.shuffleModeEnabled = false
+        activeDeck.setMediaItems(ordered, resolvedStartIndex, 0L)
+        activeSessionPlayer.notifyShuffleModeChanged(mode != ShuffleMode.Off)
+        snapshotActiveQueue()
+        warmSongsAsync(ids)
+        activeDeck.prepare()
+        if (requestAudioFocus()) {
+            activeDeck.playWhenReady = true
+            activeDeck.play()
+        }
+    }
+
+    private suspend fun warmSongsSyncIfSmart(mode: ShuffleMode, distinctIds: List<String>) {
+        if (mode != ShuffleMode.Smart) return
+        val missing = distinctIds.filter { it !in fetchedSongIds }
+        if (missing.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            missing.chunked(500).forEach { chunk ->
+                app.database.library().songsByIds(chunk).forEach { song ->
+                    songCache[song.id] = song
+                    fetchedSongIds.add(song.id)
+                    song.toMixAnalysis()?.let { analysisCache[song.id] = it }
+                }
+                chunk.forEach { fetchedSongIds.add(it) }
+            }
+        }
+    }
+
+    private fun warmSongsAsync(ids: Collection<String>) {
+        val missing = ids.distinct().filter { it !in fetchedSongIds }
+        if (missing.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                missing.chunked(500).forEach { chunk ->
+                    app.database.library().songsByIds(chunk).forEach { song ->
+                        songCache[song.id] = song
+                        fetchedSongIds.add(song.id)
+                        song.toMixAnalysis()?.let { analysisCache[song.id] = it }
+                        if (song.loudnessScanned == 1) {
+                            app.effects.setLoudnessIfAbsent(song.id, LoudnessInfo(song.loudnessLufs, song.truePeakDb))
+                        }
+                    }
+                    chunk.forEach { fetchedSongIds.add(it) }
+                }
+            }
+        }
+    }
+
+    private fun computeNextRound(currentQueue: List<MediaItem>): List<MediaItem> =
+        SmartQueue.mixNextRound(
+            entries = currentQueue,
+            mode = app.shuffleMode.value,
+            entryKeyOf = ::queueIdOf,
+            analysisFor = { analysisCache[it.mediaId] },
+        )
+
+    // ---- ForwardingPlayer command handlers ----
+
+    internal fun onPlayerSetMediaItems(
+        exo: ExoPlayer,
+        items: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        shuffleJob?.cancel()
+        failedPreloadKey = null
+        cachedNextRound = null
+        val identified = ensureQueueIds(items)
+        originalQueueIds = identified.mapTo(mutableListOf()) { queueIdOf(it) }
+        originalSongByQueueId.clear()
+        syncOriginalSongMap(identified)
+        val clampedStart = if (identified.isEmpty()) 0 else startIndex.coerceIn(identified.indices)
+        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(identified.size))
+        exo.shuffleModeEnabled = false
+        exo.setMediaItems(identified, clampedStart, startPositionMs)
+        snapshotActiveQueue()
+        warmSongsAsync(identified.map { it.mediaId })
+    }
+
+    internal fun onPlayerAddMediaItems(exo: ExoPlayer, index: Int, items: List<MediaItem>) {
+        if (exo !== activeDeck || items.isEmpty()) return
+        val curIdx = exo.currentMediaItemIndex
+        val safeIndex = index.coerceIn(0, exo.mediaItemCount)
+        if (safeIndex <= curIdx + 1) cancelPreloadOnly()
+        cachedNextRound = null
+
+        val existingIds = HashSet<String>(exo.mediaItemCount + items.size)
+        for (i in 0 until exo.mediaItemCount) existingIds.add(queueIdOf(exo.getMediaItemAt(i)))
+        val identified = items.map { item ->
+            val rawQid = item.mediaMetadata.extras?.getString("openfy.queueId")?.takeIf { it.isNotBlank() }
+            val qid = if (rawQid != null && existingIds.add(rawQid)) rawQid else {
+                UUID.randomUUID().toString().also { existingIds.add(it) }
+            }
+            if (rawQid == qid) item else withQueueId(item, qid)
+        }
+        syncOriginalSongMap(identified)
+        val newQids = identified.map { queueIdOf(it) }
+        if (app.shuffleMode.value == ShuffleMode.Off) {
+            originalQueueIds.addAll(safeIndex.coerceIn(0, originalQueueIds.size), newQids)
+        } else {
+            originalQueueIds.addAll(newQids)
+        }
+        exo.addMediaItems(safeIndex, identified)
+        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount))
+        snapshotActiveQueue()
+        warmSongsAsync(identified.map { it.mediaId })
+    }
+
+    internal fun onPlayerRemoveMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int) {
+        if (exo !== activeDeck) return
+        val from = fromIndex.coerceIn(0, exo.mediaItemCount)
+        val to = toIndex.coerceIn(from, exo.mediaItemCount)
+        if (from >= to) return
+        val curIdx = exo.currentMediaItemIndex
+        if (from <= curIdx + 1 && to > curIdx) cancelTransitionAndPreload()
+        cachedNextRound = null
+
+        val removedQids = HashSet<String>(to - from)
+        for (i in from until to) {
+            val qid = queueIdOf(exo.getMediaItemAt(i))
+            removedQids.add(qid)
+            originalSongByQueueId.remove(qid)
+        }
+        originalQueueIds.removeAll(removedQids)
+        exo.removeMediaItems(from, to)
+        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount))
+        snapshotActiveQueue()
+    }
+
+    internal fun onPlayerMoveMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int, newIndex: Int) {
+        if (exo !== activeDeck) return
+        cancelPreloadOnly()
+        cachedNextRound = null
+        exo.moveMediaItems(fromIndex, toIndex, newIndex)
+        if (app.shuffleMode.value == ShuffleMode.Off) {
+            originalQueueIds = MutableList(exo.mediaItemCount) { queueIdOf(exo.getMediaItemAt(it)) }
+        }
+        snapshotActiveQueue()
+    }
+
+    internal fun onPlayerReplaceMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int, items: List<MediaItem>) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        cachedNextRound = null
+        val from = fromIndex.coerceIn(0, exo.mediaItemCount)
+        val to = toIndex.coerceIn(from, exo.mediaItemCount)
+        val existingIds = HashSet<String>(exo.mediaItemCount + items.size)
+        for (i in 0 until exo.mediaItemCount) {
+            if (i !in from until to) existingIds.add(queueIdOf(exo.getMediaItemAt(i)))
+        }
+        val identified = items.map { item ->
+            val rawQid = item.mediaMetadata.extras?.getString("openfy.queueId")?.takeIf { it.isNotBlank() }
+            val qid = if (rawQid != null && existingIds.add(rawQid)) rawQid else {
+                UUID.randomUUID().toString().also { existingIds.add(it) }
+            }
+            if (rawQid == qid) item else withQueueId(item, qid)
+        }
+        val removed = HashSet<String>(to - from)
+        for (i in from until to) removed.add(queueIdOf(exo.getMediaItemAt(i)))
+        originalQueueIds.removeAll(removed)
+        syncOriginalSongMap(identified)
+        originalQueueIds.addAll(identified.map { queueIdOf(it) })
+        exo.replaceMediaItems(from, to, identified)
+        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount))
+        snapshotActiveQueue()
+        warmSongsAsync(identified.map { it.mediaId })
+    }
+
+    internal fun onPlayerClearMediaItems(exo: ExoPlayer) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        shuffleJob?.cancel()
+        cachedNextRound = null
+        originalQueueIds.clear()
+        originalSongByQueueId.clear()
+        exo.clearMediaItems()
+        snapshotActiveQueue()
+    }
+
+    internal fun onPlayerSeekTo(exo: ExoPlayer, mediaItemIndex: Int, positionMs: Long) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        failedPreloadKey = null
+        if (positionMs == C.TIME_UNSET) {
+            exo.seekToDefaultPosition(mediaItemIndex)
+        } else {
+            exo.seekTo(mediaItemIndex, positionMs)
+        }
+    }
+
+    internal fun onPlayerSeekBy(exo: ExoPlayer, deltaMs: Long) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        val duration = exo.duration
+        val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L).let {
+            if (duration != C.TIME_UNSET && duration > 0L) minOf(it, duration) else it
+        }
+        exo.seekTo(target)
+    }
+
+    internal fun onPlayerSeekToNext(exo: ExoPlayer) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        failedPreloadKey = null
+        val count = exo.mediaItemCount
+        val idx = exo.currentMediaItemIndex
+        if (count > 1 &&
+            idx == count - 1 &&
+            exo.repeatMode == Player.REPEAT_MODE_ALL &&
+            app.shuffleMode.value != ShuffleMode.Off
+        ) {
+            val currentItems = List(count) { exo.getMediaItemAt(it) }
+            val round = cachedNextRound?.takeIf { it.size == count } ?: computeNextRound(currentItems)
+            cachedNextRound = null
+            exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(round.size))
+            exo.setMediaItems(round, 0, 0L)
+            exo.prepare()
+            snapshotActiveQueue()
+            return
+        }
+        exo.seekToNextMediaItem()
+    }
+
+    internal fun onPlayerSeekToPrevious(exo: ExoPlayer, mediaItemOnly: Boolean = false) {
+        if (exo !== activeDeck) return
+        cancelTransitionAndPreload()
+        failedPreloadKey = null
+        if (mediaItemOnly) {
+            exo.seekToPreviousMediaItem()
+        } else {
+            exo.seekToPrevious()
+        }
+    }
+
+    internal fun onPlayerSetPlayWhenReady(exo: ExoPlayer, playWhenReady: Boolean) {
+        if (exo !== activeDeck) return
+        if (playWhenReady) {
+            if (requestAudioFocus()) {
+                exo.playWhenReady = true
+            } else {
+                exo.playWhenReady = false
+            }
+        } else {
+            resumeOnFocusGain = false
+            cancelTransitionAndPreload()
+            exo.playWhenReady = false
+            abandonAudioFocus()
+        }
+    }
+
+    internal fun onPlayerSetRepeatMode(exo: ExoPlayer, repeatMode: Int) {
+        if (exo !== activeDeck) return
+        cachedNextRound = null
+        if (repeatMode == Player.REPEAT_MODE_ONE) {
+            cancelTransitionAndPreload()
+        }
+        exo.repeatMode = repeatMode
+    }
+
+    internal fun onPlayerStop(exo: ExoPlayer) {
+        if (exo !== activeDeck) return
+        resumeOnFocusGain = false
+        cancelTransitionAndPreload()
+        exo.stop()
+        abandonAudioFocus()
+    }
+
+    // ---- Double-Deck AutoMix / Crossfade Coordinator ----
+
+    private fun monitorTransition() {
+        if (restore?.isActive == true || suppressActiveCallbacks) return
+        val settings = app.effectsSettings.state.value
+        if (settings.transitionMode == TransitionMode.Off || isTransitionActive) {
+            if (settings.transitionMode == TransitionMode.Off && preloadedTarget != null) {
+                cancelPreloadOnly()
+            }
+            return
+        }
+        if (!activeDeck.isPlaying || activeDeck.playbackState != Player.STATE_READY) return
+        if (activeDeck.repeatMode == Player.REPEAT_MODE_ONE) {
+            if (preloadedTarget != null) cancelPreloadOnly()
+            return
+        }
+
+        val count = activeDeck.mediaItemCount
+        val curIndex = activeDeck.currentMediaItemIndex
+        if (count <= 0 || curIndex !in 0 until count) {
+            if (preloadedTarget != null) cancelPreloadOnly()
+            return
+        }
+
+        val startsNewRound: Boolean
+        val nextIndex: Int
+        when {
+            curIndex + 1 < count -> {
+                nextIndex = curIndex + 1
+                startsNewRound = false
+            }
+            activeDeck.repeatMode == Player.REPEAT_MODE_ALL && count > 1 -> {
+                nextIndex = 0
+                startsNewRound = app.shuffleMode.value != ShuffleMode.Off
+            }
+            activeDeck.repeatMode == Player.REPEAT_MODE_ALL && count == 1 -> {
+                nextIndex = 0
+                startsNewRound = false
+            }
+            else -> {
+                if (preloadedTarget != null) cancelPreloadOnly()
+                return
+            }
+        }
+
+        val curItem = activeDeck.getMediaItemAt(curIndex)
+        var roundSnapshot: List<MediaItem>? = null
+        val nextItem = if (startsNewRound) {
+            val currentItems = List(count) { activeDeck.getMediaItemAt(it) }
+            val round = cachedNextRound?.takeIf { it.size == count }
+                ?: preloadedTarget?.takeIf { it.startsNewRound }?.roundSnapshot?.takeIf { it.size == count }?.also {
+                    cachedNextRound = it
+                }
+                ?: computeNextRound(currentItems).also { cachedNextRound = it }
+            roundSnapshot = round
+            round[0]
+        } else {
+            activeDeck.getMediaItemAt(nextIndex)
+        }
+
+        val curDurMs = activeDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?: songCache[curItem.mediaId]?.duration
+            ?: 0L
+        if (curDurMs <= 1000L) return
+        val curDurSec = curDurMs / 1000.0
+
+        val curTargetKey = "${queueIdOf(curItem)}->${queueIdOf(nextItem)}@$nextIndex:$startsNewRound"
+        if (failedPreloadKey == curTargetKey) return
+
+        val readyStandbyDurMs = if (
+            preloadedTarget?.key == curTargetKey &&
+            standbyDeck.playbackState == Player.STATE_READY &&
+            standbyDeck.duration != C.TIME_UNSET &&
+            standbyDeck.duration > 0L
+        ) {
+            standbyDeck.duration
+        } else null
+
+        val cachedNextDurMs = songCache[nextItem.mediaId]?.duration ?: 0L
+        val nextDurMs = readyStandbyDurMs ?: cachedNextDurMs
+        if (nextItem.mediaId !in fetchedSongIds) {
+            warmSongsAsync(listOf(curItem.mediaId, nextItem.mediaId))
+        }
+        val nextDurSec = when {
+            nextDurMs > 0L -> nextDurMs / 1000.0
+            nextItem.mediaId in fetchedSongIds -> curDurSec // fallback until standbyDeck resolves real duration
+            else -> return
+        }
+
+        val curAnalysis = analysisCache[curItem.mediaId]
+        val nextAnalysis = analysisCache[nextItem.mediaId]
+
+        val plan = computeTransitionPlan(
+            trackA = curAnalysis,
+            trackB = nextAnalysis,
+            durationASec = curDurSec,
+            durationBSec = nextDurSec,
+            mode = settings.transitionMode,
+            crossfadeSeconds = settings.crossfadeSeconds,
+            smartDuration = settings.smartDuration,
+        )
+
+        if (plan.kind == TransitionKind.None) {
+            if (preloadedTarget != null) cancelPreloadOnly()
+            return
+        }
+
+        val curPosSec = activeDeck.currentPosition.coerceAtLeast(0L) / 1000.0
+        val leadRemaining = plan.outgoingStartSec - curPosSec
+        if (leadRemaining > plan.preloadLeadSec + 2.0) return
+
+        val target = PreloadTarget(
+            mediaId = nextItem.mediaId,
+            queueId = queueIdOf(nextItem),
+            targetIndex = nextIndex,
+            startsNewRound = startsNewRound,
+            key = curTargetKey,
+            roundSnapshot = roundSnapshot,
+        )
+
+        val currentPreload = preloadedTarget
+        val priorPlan = preloadedPlan
+        val needsPrepare = currentPreload?.key != target.key ||
+            standbyDeck.playbackState == Player.STATE_IDLE
+        val needsReconfigure = !needsPrepare && priorPlan != null && (
+            abs(plan.incomingStartSec - priorPlan.incomingStartSec) > 0.05 ||
+                abs(plan.durationSec - priorPlan.durationSec) > 0.25 ||
+                plan.bassSwap != priorPlan.bassSwap ||
+                plan.outCurvePower != priorPlan.outCurvePower ||
+                plan.inCurvePower != priorPlan.inCurvePower ||
+                abs(plan.incomingInitialRate - priorPlan.incomingInitialRate) > 0.002
+            )
+
+        if (needsPrepare) {
+            prepareStandbyDeck(nextItem, target, plan)
+            return
+        } else if (needsReconfigure) {
+            reconfigureStandbyDeck(plan)
+            return
+        }
+
+        if (curPosSec >= plan.outgoingStartSec && standbyDeck.playbackState == Player.STATE_READY) {
+            val activePlan = preloadedPlan ?: plan
+            val actualRemainingSec = (curDurSec - curPosSec).coerceAtLeast(0.0)
+            val effectiveDurSec = minOf(activePlan.durationSec, actualRemainingSec)
+            if (effectiveDurSec < 0.5) {
+                cancelPreloadOnly()
+                return
+            }
+            beginTransition(curIndex, currentPreload, activePlan, effectiveDurSec)
+        }
+    }
+
+    private fun prepareStandbyDeck(nextItem: MediaItem, target: PreloadTarget, plan: TransitionPlan) {
+        cancelPreloadOnly()
+        preloadedTarget = target
+        preloadedPlan = plan
+
+        val seekMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val initialRate = if (plan.kind == TransitionKind.Beatmatch && abs(plan.incomingInitialRate - 1.0) > 0.002) {
+            plan.incomingInitialRate.toFloat()
+        } else 1.0f
+
+        standbyEffects.setMixTransition(
+            MixTransitionSpec(
+                role = MixTransitionRole.Incoming,
+                durationSec = plan.durationSec,
+                outCurvePower = plan.outCurvePower,
+                inCurvePower = plan.inCurvePower,
+                bassSwap = plan.bassSwap,
+            )
+        )
+        standbyEffects.setForceLimiter(true)
+        standbyEffects.onItemTransition(nextItem.mediaId)
+
+        standbyDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(1))
+        standbyDeck.shuffleModeEnabled = false
+        standbyDeck.repeatMode = Player.REPEAT_MODE_OFF
+        standbyDeck.volume = if (ducked) 0.2f else 1f
+        standbyDeck.playbackParameters = PlaybackParameters(initialRate, 1.0f)
+        standbyDeck.playWhenReady = false
+        standbyDeck.setMediaItem(nextItem, seekMs)
+        standbyDeck.prepare()
+    }
+
+    private fun reconfigureStandbyDeck(plan: TransitionPlan) {
+        preloadedPlan = plan
+        val initialRate = if (plan.kind == TransitionKind.Beatmatch && abs(plan.incomingInitialRate - 1.0) > 0.002) {
+            plan.incomingInitialRate.toFloat()
+        } else 1.0f
+
+        standbyEffects.setMixTransition(
+            MixTransitionSpec(
+                role = MixTransitionRole.Incoming,
+                durationSec = plan.durationSec,
+                outCurvePower = plan.outCurvePower,
+                inCurvePower = plan.inCurvePower,
+                bassSwap = plan.bassSwap,
+            )
+        )
+        standbyEffects.setForceLimiter(true)
+        standbyDeck.playbackParameters = PlaybackParameters(initialRate, 1.0f)
+        // Always seek so EffectsAudioProcessor.onFlush discards stale pre-buffered AudioTrack PCM and restarts at progress = 0.0.
+        val seekMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        standbyDeck.seekTo(seekMs)
+    }
+
+    private fun beginTransition(
+        outgoingIndex: Int,
+        target: PreloadTarget,
+        plan: TransitionPlan,
+        effectiveDurationSec: Double,
+    ) {
+        val outgoingDeck = activeDeck
+        val outgoingEffects = activeEffects
+        val incomingDeck = standbyDeck
+        val incomingEffects = standbyEffects
+        val incomingSessionPlayer = standbySessionPlayer
+
+        val outgoingCount = outgoingDeck.mediaItemCount
+        val targetItem = incomingDeck.currentMediaItem
+        if (outgoingCount <= 0 || targetItem == null) {
+            cancelPreloadOnly()
+            return
+        }
+        val outgoingQueue = List(outgoingCount) { outgoingDeck.getMediaItemAt(it) }
+
+        // Sample outgoing listening before swapping activeDeck.
+        val outgoingSamplePosMs = maxOf(outgoingDeck.currentPosition, (plan.outgoingStartSec * 1000.0).toLong())
+        recordListening(outgoingSamplePosMs, lastDuration, forceFlush = true)
+
+        // Arm outgoing deck DSP + safety limiter on both decks.
+        outgoingEffects.setMixTransition(
+            MixTransitionSpec(
+                role = MixTransitionRole.Outgoing,
+                durationSec = effectiveDurationSec,
+                outCurvePower = plan.outCurvePower,
+                inCurvePower = plan.inCurvePower,
+                bassSwap = plan.bassSwap,
+            )
+        )
+        outgoingEffects.setForceLimiter(true)
+        if (abs(effectiveDurationSec - plan.durationSec) > 0.3) {
+            incomingEffects.setMixTransition(
+                MixTransitionSpec(
+                    role = MixTransitionRole.Incoming,
+                    durationSec = effectiveDurationSec,
+                    outCurvePower = plan.outCurvePower,
+                    inCurvePower = plan.inCurvePower,
+                    bassSwap = plan.bassSwap,
+                )
+            )
+        }
+        incomingEffects.setForceLimiter(true)
+
+        val incomingStartMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+
+        suppressActiveCallbacks = true
+        try {
+            if (target.startsNewRound) {
+                val rawRound = target.roundSnapshot?.takeIf { it.size == outgoingQueue.size }
+                    ?: cachedNextRound?.takeIf { it.size == outgoingQueue.size }
+                    ?: computeNextRound(outgoingQueue)
+                cachedNextRound = null
+                val targetQid = queueIdOf(targetItem)
+                var removed = false
+                val remainder = rawRound.filter { item ->
+                    if (!removed && queueIdOf(item) == targetQid) {
+                        removed = true
+                        false
+                    } else true
+                }.let { filtered ->
+                    if (removed) filtered else {
+                        val byMedia = rawRound.indexOfFirst { it.mediaId == targetItem.mediaId }
+                        if (byMedia >= 0) rawRound.filterIndexed { i, _ -> i != byMedia } else rawRound.drop(1)
+                    }
+                }
+                if (remainder.isNotEmpty()) {
+                    incomingDeck.addMediaItems(remainder)
+                }
+            } else {
+                val idx = target.targetIndex.coerceIn(outgoingQueue.indices)
+                val before = outgoingQueue.subList(0, idx)
+                val after = outgoingQueue.subList(idx + 1, outgoingQueue.size)
+                if (before.isNotEmpty()) incomingDeck.addMediaItems(0, before)
+                if (after.isNotEmpty()) incomingDeck.addMediaItems(after)
+            }
+            incomingDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(incomingDeck.mediaItemCount))
+            incomingDeck.repeatMode = outgoingDeck.repeatMode
+            incomingDeck.shuffleModeEnabled = false
+            incomingDeck.volume = if (ducked) 0.2f else 1f
+            incomingDeck.playWhenReady = true
+            incomingDeck.play()
+
+            // Swap active <-> standby decks; outgoing stays fading out until completion/early EOF.
+            activeDeck = incomingDeck
+            activeEffects = incomingEffects
+            activeSessionPlayer = incomingSessionPlayer
+            standbyDeck = outgoingDeck
+            standbyEffects = outgoingEffects
+            standbySessionPlayer = if (outgoingDeck === deckA) sessionPlayerA else sessionPlayerB
+
+            fadingOutDeck = outgoingDeck
+            fadingOutEffects = outgoingEffects
+            isTransitionActive = true
+            preloadedTarget = null
+            preloadedPlan = null
+
+            // Trim outgoing deck to its single playing item so early EOF never advances to track B.
+            if (outgoingIndex + 1 < outgoingDeck.mediaItemCount) {
+                outgoingDeck.removeMediaItems(outgoingIndex + 1, outgoingDeck.mediaItemCount)
+            }
+            if (outgoingIndex > 0) {
+                outgoingDeck.removeMediaItems(0, outgoingIndex)
+            }
+            outgoingDeck.repeatMode = Player.REPEAT_MODE_OFF
+
+            session?.setPlayer(activeSessionPlayer)
+            activeSessionPlayer.notifyShuffleModeChanged(app.shuffleMode.value != ShuffleMode.Off)
+            snapshotActiveQueue()
+            publishEffectsTimeline(activeEffects, activeDeck.currentTimeline)
+            activeEffects.onItemTransition(targetItem.mediaId)
+
+            songId = targetItem.mediaId
+            listening = ListeningClock()
+            lastDuration = incomingDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                ?: songCache[targetItem.mediaId]?.duration
+                ?: 0L
+            recordedRecent = false
+            playbackContext = targetItem.mediaMetadata.extras?.getString("openfy.context").orEmpty()
+            listening.reset(
+                maxOf(incomingDeck.currentPosition, incomingStartMs),
+                SystemClock.elapsedRealtime(),
+                System.currentTimeMillis(),
+                true,
+            )
+        } finally {
+            suppressActiveCallbacks = false
+        }
+
+        publish()
+        scope.launch { persist() }
+
+        val durationMs = (effectiveDurationSec * 1000.0).toLong().coerceAtLeast(500L)
+        transitionEndElapsedMs = SystemClock.elapsedRealtime() + durationMs
+
+        // Varispeed pitch/tempo ramp back to 1.0x for Beatmatch transitions.
+        speedRampJob?.cancel()
+        if (plan.kind == TransitionKind.Beatmatch && abs(plan.incomingInitialRate - 1.0) > 0.002) {
+            val startRate = plan.incomingInitialRate
+            val startElapsed = SystemClock.elapsedRealtime()
+            speedRampJob = scope.launch {
+                while (isActive) {
+                    val elapsed = SystemClock.elapsedRealtime() - startElapsed
+                    val t = (elapsed.toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0)
+                    val rate = startRate + (1.0 - startRate) * t
+                    if (activeDeck === incomingDeck) {
+                        incomingDeck.playbackParameters = PlaybackParameters(rate.toFloat(), 1.0f)
+                    }
+                    if (t >= 1.0) break
+                    delay(40)
+                }
+                if (activeDeck === incomingDeck) {
+                    incomingDeck.playbackParameters = PlaybackParameters.DEFAULT
+                }
+            }
+        }
+
+        transitionCompletionJob?.cancel()
+        transitionCompletionJob = scope.launch {
+            delay(durationMs)
+            completeTransition()
+        }
+    }
+
+    private fun completeTransition() {
+        if (!isTransitionActive) return
+        transitionCompletionJob = null
+        speedRampJob?.cancel()
+        speedRampJob = null
+
+        activeDeck.playbackParameters = PlaybackParameters.DEFAULT
+        activeEffects.clearMixTransition(10.0)
+        activeEffects.setForceLimiter(false)
+
+        fadingOutDeck?.let { deck ->
+            deck.playWhenReady = false
+            deck.stop()
+            deck.clearMediaItems()
+            deck.playbackParameters = PlaybackParameters.DEFAULT
+            deck.volume = 1f
+        }
+        fadingOutEffects?.clearMixTransition(0.0)
+        fadingOutEffects?.setForceLimiter(false)
+
+        fadingOutDeck = null
+        fadingOutEffects = null
+        isTransitionActive = false
+    }
+
+    private fun onOutgoingEndedEarly() {
+        if (!isTransitionActive) return
+        val remainingMs = (transitionEndElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(10L)
+        transitionCompletionJob?.cancel()
+        transitionCompletionJob = null
+
+        fadingOutDeck?.let { deck ->
+            deck.playWhenReady = false
+            deck.stop()
+            deck.clearMediaItems()
+            deck.playbackParameters = PlaybackParameters.DEFAULT
+            deck.volume = 1f
+        }
+        fadingOutEffects?.clearMixTransition(0.0)
+        fadingOutEffects?.setForceLimiter(false)
+        fadingOutDeck = null
+        fadingOutEffects = null
+        isTransitionActive = false
+
+        activeEffects.clearMixTransition(minOf(180.0, maxOf(10.0, remainingMs.toDouble())))
+        activeEffects.setForceLimiter(false)
+
+        speedRampJob?.cancel()
+        speedRampJob = null
+        val currentSpeed = activeDeck.playbackParameters.speed
+        if (abs(currentSpeed - 1.0f) > 0.002f && remainingMs > 30L) {
+            val rampDurationMs = minOf(remainingMs, 500L)
+            val startRate = currentSpeed.toDouble()
+            val startElapsed = SystemClock.elapsedRealtime()
+            val targetDeck = activeDeck
+            speedRampJob = scope.launch {
+                while (isActive) {
+                    val elapsed = SystemClock.elapsedRealtime() - startElapsed
+                    val t = (elapsed.toDouble() / rampDurationMs.toDouble()).coerceIn(0.0, 1.0)
+                    val rate = startRate + (1.0 - startRate) * t
+                    if (activeDeck === targetDeck) {
+                        targetDeck.playbackParameters = PlaybackParameters(rate.toFloat(), 1.0f)
+                    }
+                    if (t >= 1.0) break
+                    delay(40)
+                }
+                if (activeDeck === targetDeck) {
+                    targetDeck.playbackParameters = PlaybackParameters.DEFAULT
+                }
+            }
+        } else {
+            activeDeck.playbackParameters = PlaybackParameters.DEFAULT
+        }
+    }
+
+    private fun cancelPreloadOnly() {
+        if (preloadedTarget == null && preloadedPlan == null) return
+        if (!isTransitionActive) {
+            standbyDeck.playWhenReady = false
+            standbyDeck.stop()
+            standbyDeck.clearMediaItems()
+            standbyDeck.playbackParameters = PlaybackParameters.DEFAULT
+            standbyEffects.clearMixTransition(0.0)
+            standbyEffects.setForceLimiter(false)
+        }
+        preloadedTarget = null
+        preloadedPlan = null
+    }
+
+    private fun cancelTransitionAndPreload() {
+        speedRampJob?.cancel()
+        speedRampJob = null
+        transitionCompletionJob?.cancel()
+        transitionCompletionJob = null
+
+        if (::activeDeck.isInitialized) {
+            activeDeck.playbackParameters = PlaybackParameters.DEFAULT
+            activeEffects.clearMixTransition(10.0)
+            activeEffects.setForceLimiter(false)
+        }
+
+        fadingOutDeck?.let { deck ->
+            deck.volume = 0f
+            deck.playWhenReady = false
+            deck.stop()
+            deck.clearMediaItems()
+            deck.playbackParameters = PlaybackParameters.DEFAULT
+            deck.volume = 1f
+        }
+        fadingOutEffects?.clearMixTransition(0.0)
+        fadingOutEffects?.setForceLimiter(false)
+        fadingOutDeck = null
+        fadingOutEffects = null
+        isTransitionActive = false
+
+        cancelPreloadOnly()
+    }
+
+    // ---- Timeline, Telemetry & Snapshot Persistence ----
+
     /** Maps every period of the queue to its song so the renderer's stream boundaries can pick the right gain. */
-    private fun publishEffectsTimeline(timeline: Timeline) {
+    private fun publishEffectsTimeline(effects: EffectsController, timeline: Timeline) {
         val map = HashMap<Any, String>()
         val window = Timeline.Window()
         val ids = ArrayList<String>()
@@ -219,129 +1720,379 @@ class PlaybackService : MediaSessionService() {
             ids += id
             for (p in window.firstPeriodIndex..window.lastPeriodIndex) map[timeline.getUidOfPeriod(p)] = id
         }
-        app.effects.onTimeline(map)
-        val unknown = app.effects.missing(ids.distinct())
+        effects.onTimeline(map)
+        val unknown = effects.missing(ids.distinct())
         if (unknown.isNotEmpty()) app.scope.launch {
             runCatching {
                 unknown.chunked(500).forEach { chunk ->
                     val found = app.database.library().loudnessOf(chunk).associateBy { it.id }
                     // Songs without a measurement are remembered as unknown so the queue is not queried again.
-                    chunk.forEach { id -> found[id]?.let { app.effects.setLoudness(id, LoudnessInfo(it.loudnessLufs, it.truePeakDb)) } ?: app.effects.setLoudnessIfAbsent(id, LoudnessInfo(null, null)) }
+                    chunk.forEach { id ->
+                        found[id]?.let { effects.setLoudness(id, LoudnessInfo(it.loudnessLufs, it.truePeakDb)) }
+                            ?: effects.setLoudnessIfAbsent(id, LoudnessInfo(null, null))
+                    }
                 }
             }
         }
+        warmSongsAsync(ids)
     }
-    private fun publish() { app.nowPlaying.value=NowPlaying(player.currentMediaItem?.mediaId,player.isPlaying) }
-    private fun resetClock() { if(::player.isInitialized) listening.reset(player.currentPosition,SystemClock.elapsedRealtime(),System.currentTimeMillis(),player.isPlaying) }
-    private fun recordListening(position: Long = player.currentPosition, duration: Long = player.duration.coerceAtLeast(0), forceFlush: Boolean = false) {
-        val id=songId ?: return
-        val at=System.currentTimeMillis()
-        if(duration>0) lastDuration=duration
-        val (days,counted)=listening.sample(position,lastDuration,SystemClock.elapsedRealtime(),at,player.isPlaying)
-        val recent=if(days.isNotEmpty() && !recordedRecent) runCatching { Json.decodeFromString<RecentContext>(playbackContext).copy(lastPlayedAt=at) }.getOrNull() else null
-        if(recent!=null) recordedRecent=true
-        val shouldFlush: Boolean
-        val now=SystemClock.elapsedRealtime()
-        synchronized(batcher) {
-            if(days.isNotEmpty()) {
-                batcher.accumulate(days,id,counted,at,recent)
-            }
-            shouldFlush=batcher.shouldFlush(counted,now,forceFlush)
+
+    private fun publish() {
+        app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying)
+    }
+
+    private fun resetClock() {
+        if (::activeDeck.isInitialized) {
+            listening.reset(
+                activeDeck.currentPosition,
+                SystemClock.elapsedRealtime(),
+                System.currentTimeMillis(),
+                activeDeck.isPlaying,
+            )
         }
-        if(shouldFlush) flushListening()
     }
+
+    private fun recordListening(
+        position: Long = activeDeck.currentPosition,
+        duration: Long = activeDeck.duration.coerceAtLeast(0),
+        forceFlush: Boolean = false,
+    ) {
+        val id = songId ?: return
+        val at = System.currentTimeMillis()
+        if (duration > 0) lastDuration = duration
+        val (days, counted) = listening.sample(position, lastDuration, SystemClock.elapsedRealtime(), at, activeDeck.isPlaying)
+        val recent = if (days.isNotEmpty() && !recordedRecent) {
+            runCatching { Json.decodeFromString<RecentContext>(playbackContext).copy(lastPlayedAt = at) }.getOrNull()
+        } else null
+        if (recent != null) recordedRecent = true
+        val shouldFlush: Boolean
+        val now = SystemClock.elapsedRealtime()
+        synchronized(batcher) {
+            if (days.isNotEmpty()) {
+                batcher.accumulate(days, id, counted, at, recent)
+            }
+            shouldFlush = batcher.shouldFlush(counted, now, forceFlush)
+        }
+        if (shouldFlush) flushListening()
+    }
+
     private fun flushListening(blocking: Boolean = false) {
-        val now=SystemClock.elapsedRealtime()
-        val (toFlush,recentToFlush)=synchronized(batcher) {
-            if(batcher.isEmpty) return
+        val now = SystemClock.elapsedRealtime()
+        val (toFlush, recentToFlush) = synchronized(batcher) {
+            if (batcher.isEmpty) return
             batcher.drain(now)
         }
         val action: suspend () -> Unit = {
             try {
                 app.database.withTransaction {
-                    val dao=app.database.library()
+                    val dao = app.database.library()
                     toFlush.values.forEach { pending ->
-                        val key="${pending.day}:${pending.songId}"
-                        val prior=dao.listening(key) ?: ListeningRow(key,pending.songId,pending.day)
-                        dao.putListening(prior.copy(
-                            listenedMs=prior.listenedMs+pending.listenedMs,
-                            plays=prior.plays+pending.plays,
-                            lastPlayedAt=maxOf(prior.lastPlayedAt,pending.lastPlayedAt)
-                        ))
+                        val key = "${pending.day}:${pending.songId}"
+                        val prior = dao.listening(key) ?: ListeningRow(key, pending.songId, pending.day)
+                        dao.putListening(
+                            prior.copy(
+                                listenedMs = prior.listenedMs + pending.listenedMs,
+                                plays = prior.plays + pending.plays,
+                                lastPlayedAt = maxOf(prior.lastPlayedAt, pending.lastPlayedAt),
+                            )
+                        )
                     }
-                    if(recentToFlush!=null) {
-                        dao.putMeta(SyncMeta("recent:${recentToFlush.kind}:${recentToFlush.id}",Json.encodeToString(recentToFlush)))
+                    if (recentToFlush != null) {
+                        dao.putMeta(SyncMeta("recent:${recentToFlush.kind}:${recentToFlush.id}", Json.encodeToString(recentToFlush)))
                         dao.recents().mapNotNull { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }
-                            .sortedByDescending { it.lastPlayedAt }.drop(64).forEach { dao.deleteMeta("recent:${it.kind}:${it.id}") }
+                            .sortedByDescending { it.lastPlayedAt }.drop(64)
+                            .forEach { dao.deleteMeta("recent:${it.kind}:${it.id}") }
                     }
                 }
-            } catch(error: Throwable) {
-                if(error is CancellationException) throw error
-                synchronized(batcher) { batcher.restore(toFlush,recentToFlush) }
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                synchronized(batcher) { batcher.restore(toFlush, recentToFlush) }
             }
         }
-        if(blocking) {
+        if (blocking) {
             runCatching { runBlocking(Dispatchers.IO) { kotlinx.coroutines.withTimeout(2000) { action() } } }
         } else {
             app.scope.launch { action() }
         }
     }
+
     private suspend fun persist() {
-        if(restore?.isActive==true || player.mediaItemCount==0) return
-        val count=player.mediaItemCount
-        val index=player.currentMediaItemIndex
-        val pos=player.currentPosition
-        val repeat=player.repeatMode
-        val shuffle=player.shuffleModeEnabled
-        val queueIds=(0 until count).map { player.getMediaItemAt(it).mediaId }
-        val contextRaws=(0 until count).map { player.getMediaItemAt(it).mediaMetadata.extras?.getString("openfy.context") }
-        val current=QueueSnapshotState(count,index,pos,repeat,shuffle,queueIds,contextRaws)
+        if (restore?.isActive == true || activeDeck.mediaItemCount == 0) return
+        val count = activeDeck.mediaItemCount
+        val index = activeDeck.currentMediaItemIndex
+        val pos = activeDeck.currentPosition
+        val repeat = activeDeck.repeatMode
+        val mode = app.shuffleMode.value
+        val shuffle = mode != ShuffleMode.Off
+        val items = List(count) { activeDeck.getMediaItemAt(it) }
+        val queueIds = items.map { it.mediaId }
+        val queueInstanceIds = items.map { queueIdOf(it) }
+        val origOrderSnapshot = originalQueueIds.toList()
+        val origSongsSnapshot = origOrderSnapshot.mapNotNull { qid ->
+            originalSongByQueueId[qid] ?: items.firstOrNull { queueIdOf(it) == qid }?.mediaId
+        }
+        val contextRaws = items.map { it.mediaMetadata.extras?.getString("openfy.context") }
+        val current = QueueSnapshotState(
+            count = count,
+            index = index,
+            position = pos,
+            repeat = repeat,
+            shuffle = shuffle,
+            queueIds = queueIds,
+            contexts = contextRaws,
+            shuffleMode = mode.wire,
+            originalQueue = origSongsSnapshot,
+            queueInstanceIds = queueInstanceIds,
+            originalOrder = origOrderSnapshot,
+        )
         persistMutex.withLock {
             val snapshot = withContext(Dispatchers.Default) {
-                val prior=lastSnapshot
-                if(prior!=null && current.isIdentical(prior)) return@withContext null
+                val prior = lastSnapshot
+                if (prior != null && current.isIdentical(prior)) return@withContext null
 
-                val contextsJson=if(prior!=null && current.hasSameQueueAndContexts(prior) && lastContextsJson!=null) {
+                val contextsJson = if (prior != null && current.hasSameQueueAndContexts(prior) && lastContextsJson != null) {
                     lastContextsJson!!
                 } else {
-                    JsonArray(contextRaws.map { raw ->
-                        runCatching { Json.parseToJsonElement(raw ?: "{}") }.getOrDefault(JsonObject(emptyMap()))
-                    })
+                    JsonArray(
+                        contextRaws.map { raw ->
+                            runCatching { Json.parseToJsonElement(raw ?: "{}") }.getOrDefault(JsonObject(emptyMap()))
+                        }
+                    )
                 }
-                val encoded=buildJsonObject {
-                    put("version",3); put("queue",JsonArray(queueIds.map { JsonPrimitive(it) }))
-                    put("index",index); put("position",pos)
-                    put("repeat",repeat); put("shuffle",shuffle)
-                    put("contexts",contextsJson)
+                val encoded = buildJsonObject {
+                    put("version", 3)
+                    put("queue", JsonArray(queueIds.map { JsonPrimitive(it) }))
+                    put("queueIds", JsonArray(queueInstanceIds.map { JsonPrimitive(it) }))
+                    put("originalQueue", JsonArray(origSongsSnapshot.map { JsonPrimitive(it) }))
+                    put("originalOrder", JsonArray(origOrderSnapshot.map { JsonPrimitive(it) }))
+                    put("index", index)
+                    put("position", pos)
+                    put("repeat", repeat)
+                    put("shuffle", shuffle)
+                    put("shuffleMode", mode.wire)
+                    put("contexts", contextsJson)
                 }.toString()
-                lastSnapshot=current
-                lastContextsJson=contextsJson
+                lastSnapshot = current
+                lastContextsJson = contextsJson
                 encoded
             } ?: return@withLock
-            preferences.edit { it[SNAPSHOT]=snapshot }
+            preferences.edit { it[SNAPSHOT] = snapshot }
         }
     }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
-    override fun onTaskRemoved(rootIntent: Intent?) { if(!player.playWhenReady) stopSelf() }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!::activeDeck.isInitialized || !activeDeck.playWhenReady) stopSelf()
+    }
+
     override fun onDestroy() {
-        recordListening(forceFlush = true)
-        flushListening(blocking = true)
-        app.nowPlaying.value=app.nowPlaying.value.copy(playing=false)
-        scope.cancel(); session?.release(); player.release(); super.onDestroy()
+        if (app.playbackCommands === playbackBridge) {
+            app.playbackCommands = null
+        }
+        if (noisyReceiverRegistered) {
+            runCatching { unregisterReceiver(becomingNoisyReceiver) }
+            noisyReceiverRegistered = false
+        }
+        cancelTransitionAndPreload()
+        abandonAudioFocus()
+        if (::deckBEffects.isInitialized) {
+            app.effects.removeLoudnessPeer(deckBEffects)
+        }
+        app.effects.clearMixTransition(0.0)
+        app.effects.setForceLimiter(false)
+
+        if (::activeDeck.isInitialized) {
+            recordListening(forceFlush = true)
+            flushListening(blocking = true)
+        }
+        app.nowPlaying.value = app.nowPlaying.value.copy(playing = false)
+        scope.cancel()
+        session?.release()
+        if (::deckA.isInitialized) deckA.release()
+        if (::deckB.isInitialized) deckB.release()
+        super.onDestroy()
     }
+
     companion object {
-        val SNAPSHOT=stringPreferencesKey("playback.v3")
-        fun mediaItem(song: Song, contextOverrideJson: String? = null): MediaItem = MediaItem.Builder().setMediaId(song.id)
-            .setUri(if(song.source=="local") Uri.fromFile(File(requireNotNull(song.path))) else Uri.parse("openfy://youtube/${song.id.removePrefix("youtube:")}"))
+        val SNAPSHOT = stringPreferencesKey("playback.v3")
+
+        fun mediaItem(
+            song: Song,
+            contextOverrideJson: String? = null,
+            queueId: String = UUID.randomUUID().toString(),
+        ): MediaItem = MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(
+                if (song.source == "local") Uri.fromFile(File(requireNotNull(song.path)))
+                else Uri.parse("openfy://youtube/${song.id.removePrefix("youtube:")}")
+            )
             .setCustomCacheKey(song.id)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album)
-                .setExtras(android.os.Bundle().apply {
-                    putString("openfy.context", contextOverrideJson ?: Json.encodeToString(RecentContext("song",song.id,song.title,song.artist,song.artwork)))
-                })
-                .setArtworkUri(song.artwork?.let {
-                    if(it.startsWith("https:")) Uri.parse(app.openfy.android.ui.ArtworkUrls.large(it)) else Uri.fromFile(File(it))
-                }).build()).build()
-        fun withContext(item: MediaItem,context: JsonObject): MediaItem = item.buildUpon()
-            .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(android.os.Bundle().apply { putString("openfy.context",context.toString()) }).build()).build()
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(song.title)
+                    .setArtist(song.artist)
+                    .setAlbumTitle(song.album)
+                    .setExtras(
+                        Bundle().apply {
+                            putString(
+                                "openfy.context",
+                                contextOverrideJson ?: Json.encodeToString(
+                                    RecentContext("song", song.id, song.title, song.artist, song.artwork)
+                                ),
+                            )
+                            putString("openfy.queueId", queueId)
+                        }
+                    )
+                    .setArtworkUri(
+                        song.artwork?.let {
+                            if (it.startsWith("https:")) Uri.parse(app.openfy.android.ui.ArtworkUrls.large(it))
+                            else Uri.fromFile(File(it))
+                        }
+                    )
+                    .build()
+            )
+            .build()
+
+        fun withContext(item: MediaItem, context: JsonObject): MediaItem {
+            val existingQid = item.mediaMetadata.extras?.getString("openfy.queueId")
+            val extras = Bundle().apply {
+                putString("openfy.context", context.toString())
+                if (!existingQid.isNullOrBlank()) putString("openfy.queueId", existingQid)
+            }
+            return item.buildUpon()
+                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build())
+                .build()
+        }
     }
+}
+
+@UnstableApi
+private class DeckSessionPlayer(
+    private val service: PlaybackService,
+    private val exo: ExoPlayer,
+) : ForwardingPlayer(exo) {
+    private val listeners = CopyOnWriteArraySet<Player.Listener>()
+
+    override fun addListener(listener: Player.Listener) {
+        listeners.add(listener)
+        super.addListener(listener)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        listeners.remove(listener)
+        super.removeListener(listener)
+    }
+
+    fun notifyShuffleModeChanged(enabled: Boolean) {
+        val events = Player.Events(FlagSet.Builder().add(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED).build())
+        for (listener in listeners) {
+            listener.onShuffleModeEnabledChanged(enabled)
+            listener.onEvents(this, events)
+        }
+    }
+
+    override fun getShuffleModeEnabled(): Boolean = service.currentShuffleEnabled
+
+    override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
+        service.onExternalSetShuffleEnabled(shuffleModeEnabled)
+    }
+
+    override fun getNextMediaItemIndex(): Int = exo.nextMediaItemIndex
+
+    override fun setMediaItems(mediaItems: List<MediaItem>) =
+        service.onPlayerSetMediaItems(exo, mediaItems, 0, 0L)
+
+    override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) =
+        service.onPlayerSetMediaItems(
+            exo,
+            mediaItems,
+            if (resetPosition) 0 else exo.currentMediaItemIndex,
+            if (resetPosition) 0L else exo.currentPosition,
+        )
+
+    override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) =
+        service.onPlayerSetMediaItems(exo, mediaItems, startIndex, startPositionMs)
+
+    override fun setMediaItem(mediaItem: MediaItem) =
+        service.onPlayerSetMediaItems(exo, listOf(mediaItem), 0, 0L)
+
+    override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) =
+        service.onPlayerSetMediaItems(exo, listOf(mediaItem), 0, startPositionMs)
+
+    override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) =
+        service.onPlayerSetMediaItems(
+            exo,
+            listOf(mediaItem),
+            if (resetPosition) 0 else exo.currentMediaItemIndex,
+            if (resetPosition) 0L else exo.currentPosition,
+        )
+
+    override fun addMediaItem(mediaItem: MediaItem) =
+        service.onPlayerAddMediaItems(exo, exo.mediaItemCount, listOf(mediaItem))
+
+    override fun addMediaItem(index: Int, mediaItem: MediaItem) =
+        service.onPlayerAddMediaItems(exo, index, listOf(mediaItem))
+
+    override fun addMediaItems(mediaItems: List<MediaItem>) =
+        service.onPlayerAddMediaItems(exo, exo.mediaItemCount, mediaItems)
+
+    override fun addMediaItems(index: Int, mediaItems: List<MediaItem>) =
+        service.onPlayerAddMediaItems(exo, index, mediaItems)
+
+    override fun removeMediaItem(index: Int) =
+        service.onPlayerRemoveMediaItems(exo, index, index + 1)
+
+    override fun removeMediaItems(fromIndex: Int, toIndex: Int) =
+        service.onPlayerRemoveMediaItems(exo, fromIndex, toIndex)
+
+    override fun moveMediaItem(currentIndex: Int, newIndex: Int) =
+        service.onPlayerMoveMediaItems(exo, currentIndex, currentIndex + 1, newIndex)
+
+    override fun moveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int) =
+        service.onPlayerMoveMediaItems(exo, fromIndex, toIndex, newIndex)
+
+    override fun replaceMediaItem(index: Int, mediaItem: MediaItem) =
+        service.onPlayerReplaceMediaItems(exo, index, index + 1, listOf(mediaItem))
+
+    override fun replaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>) =
+        service.onPlayerReplaceMediaItems(exo, fromIndex, toIndex, mediaItems)
+
+    override fun clearMediaItems() = service.onPlayerClearMediaItems(exo)
+
+    override fun seekTo(positionMs: Long) =
+        service.onPlayerSeekTo(exo, exo.currentMediaItemIndex, positionMs)
+
+    override fun seekTo(mediaItemIndex: Int, positionMs: Long) =
+        service.onPlayerSeekTo(exo, mediaItemIndex, positionMs)
+
+    override fun seekToDefaultPosition() =
+        service.onPlayerSeekTo(exo, exo.currentMediaItemIndex, C.TIME_UNSET)
+
+    override fun seekToDefaultPosition(mediaItemIndex: Int) =
+        service.onPlayerSeekTo(exo, mediaItemIndex, C.TIME_UNSET)
+
+    override fun seekBack() = service.onPlayerSeekBy(exo, -exo.seekBackIncrement)
+
+    override fun seekForward() = service.onPlayerSeekBy(exo, exo.seekForwardIncrement)
+
+    override fun seekToNext() = service.onPlayerSeekToNext(exo)
+
+    override fun seekToNextMediaItem() = service.onPlayerSeekToNext(exo)
+
+    override fun seekToPrevious() = service.onPlayerSeekToPrevious(exo, mediaItemOnly = false)
+
+    override fun seekToPreviousMediaItem() = service.onPlayerSeekToPrevious(exo, mediaItemOnly = true)
+
+    override fun play() = service.onPlayerSetPlayWhenReady(exo, true)
+
+    override fun pause() = service.onPlayerSetPlayWhenReady(exo, false)
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) =
+        service.onPlayerSetPlayWhenReady(exo, playWhenReady)
+
+    override fun setRepeatMode(repeatMode: Int) =
+        service.onPlayerSetRepeatMode(exo, repeatMode)
+
+    override fun stop() = service.onPlayerStop(exo)
 }

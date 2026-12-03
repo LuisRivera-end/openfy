@@ -1854,7 +1854,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -1879,7 +1882,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -1907,7 +1913,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -1952,7 +1961,10 @@
           "preamp": -3
         },
         "customPresets": [],
-        "normalize": true
+        "normalize": true,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -1987,7 +1999,10 @@
           "preamp": 12
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2029,7 +2044,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2059,7 +2077,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2101,7 +2122,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2143,7 +2167,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2222,7 +2249,10 @@
             "preamp": 1
           }
         ],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2251,7 +2281,10 @@
           "preamp": 0
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2722,7 +2755,10 @@
             "preamp": 0
           }
         ],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2879,7 +2915,10 @@
             "preamp": 0
           }
         ],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -2921,7 +2960,10 @@
           "preamp": -2.2
         },
         "customPresets": [],
-        "normalize": false
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     },
     {
@@ -3000,6 +3042,9 @@
           "preamp": 0
         },
         "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true,
         "customPresets": [
           {
             "id": "bom",
@@ -3131,6 +3176,9 @@
           "preamp": 0
         },
         "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 6,
+        "smartDuration": true,
         "customPresets": [
           {
             "id": "cut",
@@ -3184,6 +3232,131 @@
             "preamp": 0
           }
         ]
+      }
+    },
+    {
+      "name": "transitions-valid-snap",
+      "input": {
+        "transitionMode": "automix",
+        "crossfadeSeconds": 8.3
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": false,
+          "presetId": "flat",
+          "bands": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": 0
+        },
+        "customPresets": [],
+        "normalize": false,
+        "transitionMode": "automix",
+        "crossfadeSeconds": 8.5,
+        "smartDuration": true
+      }
+    },
+    {
+      "name": "transitions-invalid-and-clamp",
+      "input": {
+        "transitionMode": "bad-mode",
+        "crossfadeSeconds": 99
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": false,
+          "presetId": "flat",
+          "bands": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": 0
+        },
+        "customPresets": [],
+        "normalize": false,
+        "transitionMode": "off",
+        "crossfadeSeconds": 12,
+        "smartDuration": true
+      }
+    },
+    {
+      "name": "smart-duration-false",
+      "input": {
+        "transitionMode": "automix",
+        "crossfadeSeconds": 10,
+        "smartDuration": false
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": false,
+          "presetId": "flat",
+          "bands": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": 0
+        },
+        "customPresets": [],
+        "normalize": false,
+        "transitionMode": "automix",
+        "crossfadeSeconds": 10,
+        "smartDuration": false
+      }
+    },
+    {
+      "name": "smart-duration-non-boolean",
+      "input": {
+        "transitionMode": "crossfade",
+        "smartDuration": "false"
+      },
+      "expected": {
+        "equalizer": {
+          "enabled": false,
+          "presetId": "flat",
+          "bands": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "preamp": 0
+        },
+        "customPresets": [],
+        "normalize": false,
+        "transitionMode": "crossfade",
+        "crossfadeSeconds": 6,
+        "smartDuration": true
       }
     }
   ],

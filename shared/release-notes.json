@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.8.5",
+      "date": "2026-12-03",
+      "summary": "Mixup / AutoMix con duración inteligente, Aleatorio inteligente de 3 estados y nueva sección Transiciones y mezclas en Windows, Android y Web/PWA.",
+      "items": [
+        { "type": "new", "text": "Mixup / AutoMix con doble deck, curvas equal-power asimétricas, bass swap de 220 Hz, beat-matching y duración inteligente adaptativa en Windows, Android y Web/PWA." },
+        { "type": "new", "text": "Botón de Aleatorio de 3 estados (Desactivado → Aleatorio → Aleatorio inteligente) con encadenado armónico por Camelot y BPM." },
+        { "type": "new", "text": "Nueva sección dedicada «Transiciones y mezclas» en Ajustes (independiente del Ecualizador) y mejoras en el hub de Ajustes y curva interactiva del ecualizador." }
+      ]
+    },
+    {
       "version": "0.8.4",
       "date": "2026-11-29",
       "summary": "Ajustes, el reproductor y el ecualizador en Android ya responden con normalidad a los toques y deslizamientos.",

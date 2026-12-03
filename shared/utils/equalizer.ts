@@ -1,3 +1,6 @@
+import type { TransitionMode } from '../types/music'
+import { DEFAULT_CROSSFADE_SECONDS, DEFAULT_SMART_DURATION, DEFAULT_TRANSITION_MODE, sanitizeCrossfadeSeconds, sanitizeSmartDuration, sanitizeTransitionMode } from './mix-analysis'
+
 /**
  * Equalizer rules shared by the PWA (Web Audio BiquadFilterNode), the native Windows app
  * (Openfy.Core, NAudio) and Android (Kotlin). Every client runs the same ten biquads, so the
@@ -120,12 +123,22 @@ export const EQ_PRESETS: readonly EqPreset[] = [
 
 export interface CustomPreset { id: string, name: string, bands: number[], preamp: number }
 export interface EqualizerSettings { enabled: boolean, presetId: string, bands: number[], preamp: number }
-export interface AudioEffectsSettings { equalizer: EqualizerSettings, customPresets: CustomPreset[], normalize: boolean }
+export interface AudioEffectsSettings {
+  equalizer: EqualizerSettings
+  customPresets: CustomPreset[]
+  normalize: boolean
+  transitionMode: TransitionMode
+  crossfadeSeconds: number
+  smartDuration: boolean
+}
 
 export const DEFAULT_AUDIO_EFFECTS: Readonly<AudioEffectsSettings> = Object.freeze({
   equalizer: Object.freeze({ enabled: false, presetId: FLAT_PRESET_ID, bands: Object.freeze(new Array(EQ_BAND_COUNT).fill(0)) as unknown as number[], preamp: 0 }),
   customPresets: Object.freeze([]) as unknown as CustomPreset[],
-  normalize: false
+  normalize: false,
+  transitionMode: DEFAULT_TRANSITION_MODE,
+  crossfadeSeconds: DEFAULT_CROSSFADE_SECONDS,
+  smartDuration: DEFAULT_SMART_DURATION
 })
 
 /** Gain clamped to +-12 dB and rounded to 0.1 dB; non-finite values become 0. */
@@ -184,7 +197,10 @@ function sanitizeUnsafe(raw: unknown): AudioEffectsSettings {
   return {
     equalizer: { enabled: eq.enabled === true, presetId, bands: sanitizeBands(eq.bands), preamp: sanitizeGain(eq.preamp, EQ_MAX_PREAMP_DB) },
     customPresets,
-    normalize: source.normalize === true
+    normalize: source.normalize === true,
+    transitionMode: sanitizeTransitionMode(source.transitionMode),
+    crossfadeSeconds: sanitizeCrossfadeSeconds(source.crossfadeSeconds),
+    smartDuration: sanitizeSmartDuration(source.smartDuration)
   }
 }
 

@@ -42,11 +42,17 @@ public sealed class AudioEffectsSettings
     public EqualizerSettings Equalizer { get; set; } = new();
     public List<CustomPreset> CustomPresets { get; set; } = [];
     public bool Normalize { get; set; }
+    public string TransitionMode { get; set; } = MixAnalysis.DefaultTransitionMode;
+    public double CrossfadeSeconds { get; set; } = MixAnalysis.DefaultCrossfadeSeconds;
+    public bool SmartDuration { get; set; } = MixAnalysis.DefaultSmartDuration;
     public AudioEffectsSettings Clone() => new()
     {
         Equalizer = new() { Enabled = Equalizer.Enabled, PresetId = Equalizer.PresetId, Bands = (double[])Equalizer.Bands.Clone(), Preamp = Equalizer.Preamp },
         CustomPresets = CustomPresets.Select(preset => preset.Clone()).ToList(),
-        Normalize = Normalize
+        Normalize = Normalize,
+        TransitionMode = TransitionMode,
+        CrossfadeSeconds = CrossfadeSeconds,
+        SmartDuration = SmartDuration
     };
 }
 
@@ -84,6 +90,9 @@ internal sealed class AudioEffectsSettingsConverter : JsonConverter<AudioEffects
         }
         writer.WriteEndArray();
         writer.WriteBoolean("normalize", settings.Normalize);
+        writer.WriteString("transitionMode", settings.TransitionMode);
+        writer.WriteNumber("crossfadeSeconds", settings.CrossfadeSeconds);
+        writer.WriteBoolean("smartDuration", settings.SmartDuration);
         writer.WriteEndObject();
     }
 
@@ -228,6 +237,21 @@ public static partial class Equalizer
     private static string? StringProperty(JsonElement source, string name)
         => source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
+    private static double? NullableNumberProperty(JsonElement source, string name)
+        => source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+            ? number
+            : null;
+
+    private static bool? NullableBooleanProperty(JsonElement source, string name)
+        => source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null
+            }
+            : null;
+
     private static bool TrueProperty(JsonElement source, string name)
         => source.ValueKind == JsonValueKind.Object && source.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
@@ -352,7 +376,10 @@ public static partial class Equalizer
             {
                 Equalizer = new() { Enabled = eq.Enabled, PresetId = presetId, Bands = SanitizeBands(eq.Bands), Preamp = SanitizeGain(eq.Preamp, MaxPreampDb) },
                 CustomPresets = customPresets,
-                Normalize = settings.Normalize
+                Normalize = settings.Normalize,
+                TransitionMode = MixAnalysis.SanitizeTransitionMode(settings.TransitionMode),
+                CrossfadeSeconds = MixAnalysis.SanitizeCrossfadeSeconds(settings.CrossfadeSeconds),
+                SmartDuration = MixAnalysis.SanitizeSmartDuration(settings.SmartDuration)
             };
         }
         catch { return Default(); }
@@ -372,7 +399,10 @@ public static partial class Equalizer
                 Bands = SanitizeBands(Property(eq, "bands")), Preamp = SanitizeGain(Property(eq, "preamp"), MaxPreampDb)
             },
             CustomPresets = customPresets,
-            Normalize = TrueProperty(source, "normalize")
+            Normalize = TrueProperty(source, "normalize"),
+            TransitionMode = MixAnalysis.SanitizeTransitionMode(StringProperty(source, "transitionMode")),
+            CrossfadeSeconds = MixAnalysis.SanitizeCrossfadeSeconds(NullableNumberProperty(source, "crossfadeSeconds")),
+            SmartDuration = MixAnalysis.SanitizeSmartDuration(NullableBooleanProperty(source, "smartDuration"))
         };
     }
 

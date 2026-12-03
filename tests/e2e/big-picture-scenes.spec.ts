@@ -119,7 +119,7 @@ test.describe('Big Picture «Escenas»', () => {
   test.beforeEach(({}, info) => { test.skip(isPhone(info), 'Desktop Big Picture only') })
 
   test('persists the style chosen in settings', async ({ page }) => {
-    await page.goto('/settings')
+    await page.goto('/settings/playback')
     const select = page.getByRole('combobox', { name: 'Estilo de Big Picture' })
     await expect(select).toHaveValue('classic')
     await select.selectOption('scenes')

@@ -6,9 +6,10 @@ import { generateAudio } from '../helpers/audio'
 import type { Library } from '../../shared/types/music'
 
 test('a waiting service worker waits for the other tab to save its form and reloads both once', async ({ page, request }) => {
-  await page.goto('/settings')
+  await page.goto('/settings/playback')
   await expect(page.getByRole('checkbox',{name:'Activar movimiento ambiental'})).toBeVisible()
   await page.getByRole('checkbox',{name:'Activar movimiento ambiental'}).press('Space')
+  await page.goto('/settings')
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
   const other = await page.context().newPage()
@@ -44,8 +45,6 @@ test('a waiting service worker waits for the other tab to save its form and relo
   })
   await install.click()
   await expect.poll(() => Promise.all([page, other, perTab].map(tab => tab.evaluate(() => sessionStorage.getItem('qa-update-loads')).catch(() => null)))).toEqual(['1','1','1'])
-  await expect(page.getByRole('checkbox',{name:'Activar movimiento ambiental'})).not.toBeChecked()
-  await expect(page.getByRole('checkbox',{name:'Nuevo diseño'})).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveAttribute('data-design')
   await expect.poll(() => page.locator('.player-bar').evaluate(bar => parseFloat(getComputedStyle(bar).borderTopLeftRadius))).toBeGreaterThanOrEqual(16)
   await expect(install).toHaveCount(0)
@@ -53,6 +52,9 @@ test('a waiting service worker waits for the other tab to save its form and relo
   await expect(perTab.getByTestId('audio-engine')).toHaveJSProperty('volume',.21)
   for (const tab of [page, other, perTab]) expect(await tab.evaluate(() => sessionStorage.getItem('qa-update-loads'))).toBe('1')
   await expect(other.getByRole('main').getByRole('button',{name:'Crear playlist',exact:true})).toBeVisible()
+  await page.goto('/settings/playback')
+  await expect(page.getByRole('checkbox',{name:'Activar movimiento ambiental'})).not.toBeChecked()
+  await expect(page.getByRole('checkbox',{name:'Nuevo diseño'})).toHaveCount(0)
 })
 
 test.describe('with a track', () => {

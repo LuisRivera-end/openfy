@@ -347,14 +347,30 @@ public sealed partial class MainWindow
             else if (!Ui.IsClay) play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
             Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? 26 : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
-            Ui.SetActive(shuffle, model.ShuffleEnabled); Ui.SetActive(repeat, model.RepeatMode != "off"); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 17);
+            string shuffleIcon = model.ShuffleMode == "smart" ? "shuffleSmart" : "shuffle";
+            if (!string.Equals(shuffle.Tag as string, shuffleIcon, StringComparison.Ordinal))
+                Ui.SetIcon(shuffle, shuffleIcon, 17);
+            Ui.SetActive(shuffle, model.ShuffleEnabled);
+            string repeatIcon = model.RepeatMode == "one" ? "repeatOne" : "repeat";
+            if (!string.Equals(repeat.Tag as string, repeatIcon, StringComparison.Ordinal))
+                Ui.SetIcon(repeat, repeatIcon, 17);
+            Ui.SetActive(repeat, model.RepeatMode != "off");
             PaintToggle(shuffle, model.ShuffleEnabled);
             PaintToggle(repeat, model.RepeatMode != "off");
+            string shuffleModeText = model.ShuffleMode switch
+            {
+                "smart" => I18n.T("player.shuffleSmart"),
+                "shuffle" => I18n.T("player.shuffleOn"),
+                _ => I18n.T("player.shuffleOff"),
+            };
+            string shuffleLabel = I18n.T("player.shuffleState", ("mode", shuffleModeText));
+            AutomationProperties.SetName(shuffle, shuffleLabel); ToolTipService.SetToolTip(shuffle, shuffleLabel);
+            menuShuffle.Text = shuffleLabel; menuShuffle.IsEnabled = enabled;
             string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción");
             AutomationProperties.SetName(repeat, repeatLabel); ToolTipService.SetToolTip(repeat, repeatLabel); UpdatePanels(); LayoutPlayer();
         }
         PropertyChangedEventHandler changed = (_, args) => {
-            if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
+            if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
             else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) UpdateArtist();
             else if (dockedTime != null && args.PropertyName is nameof(model.PositionText) or nameof(model.DurationText))
                 dockedTime.Text = model.PositionText + " / " + model.DurationText;

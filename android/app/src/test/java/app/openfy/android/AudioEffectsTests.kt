@@ -8,8 +8,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 class AudioEffectsTests {
     private val fixture = Json.parseToJsonElement(javaClass.classLoader!!.getResourceAsStream("audio-effects-contract.json")!!.bufferedReader().readText()).jsonObject
@@ -67,7 +69,11 @@ class AudioEffectsTests {
             EqualizerSettings(eq.getValue("enabled").jsonPrimitive.boolean, eq.getValue("presetId").jsonPrimitive.content,
                 eq.getValue("bands").jsonArray.map { it.num() }, eq.getValue("preamp").num()),
             o.getValue("customPresets").jsonArray.map { it.jsonObject }.map { CustomPreset(it.getValue("id").jsonPrimitive.content, it.getValue("name").jsonPrimitive.content, it.getValue("bands").jsonArray.map { b -> b.num() }, it.getValue("preamp").num()) },
-            o.getValue("normalize").jsonPrimitive.boolean)
+            o.getValue("normalize").jsonPrimitive.boolean,
+            sanitizeTransitionMode(o["transitionMode"]?.jsonPrimitive?.contentOrNull),
+            sanitizeCrossfadeSeconds(o["crossfadeSeconds"]?.jsonPrimitive?.doubleOrNull),
+            (o["smartDuration"] as? JsonPrimitive)?.takeIf { it !is JsonNull && !it.isString }?.booleanOrNull ?: MixConstants.DEFAULT_SMART_DURATION,
+        )
     }
 
     @Test fun normalizationMatchesTheContract() {
@@ -114,7 +120,15 @@ class AudioEffectsTests {
     }
 
     @Test fun settingsRoundTripThroughJson() {
-        val s = EqualizerEdits.save(EqualizerEdits.selectPreset(AudioEffectsSettings.DEFAULT, "pop"), "Uno").getOrThrow().copy(normalize = true)
+        val s = EqualizerEdits.save(EqualizerEdits.selectPreset(AudioEffectsSettings.DEFAULT, "pop"), "Uno")
+            .getOrThrow()
+            .copy(normalize = true)
+            .withTransitionMode(TransitionMode.Automix)
+            .withCrossfadeSeconds(8.3)
+            .withSmartDuration(false)
+        assertEquals(TransitionMode.Automix, s.transitionMode)
+        assertEquals(8.5, s.crossfadeSeconds, 0.0)
+        assertFalse(s.smartDuration)
         assertEquals(s, sanitizeAudioEffects(s.toJson()))
         assertEquals(AudioEffectsSettings.DEFAULT, sanitizeAudioEffects("{not json"))
     }
@@ -342,5 +356,210 @@ class AudioEffectsTests {
         for (i in 1 until n) maxStep = maxOf(maxStep, abs(more[i] - more[i - 1]))
         assertTrue("step $maxStep", maxStep < 0.1)
         assertTrue(produced > 0)
+    }
+
+    // ---- Mix transition DSP ----
+
+    private fun dualTone(frames: Int, channels: Int, freqA: Double, freqB: Double, ampEach: Double, rate: Int) =
+        DoubleArray(frames * channels) {
+            val f = it / channels
+            val t = f.toDouble() / rate
+            ampEach * (sin(2 * PI * freqA * t) + sin(2 * PI * freqB * t))
+        }
+
+    private fun toneAmplitude(samples: DoubleArray, channels: Int, fromFrame: Int, toFrame: Int, freq: Double, rate: Int, ch: Int = 0): Double {
+        val n = toFrame - fromFrame
+        var re = 0.0
+        var im = 0.0
+        val step = 2.0 * PI * freq / rate
+        for (i in 0 until n) {
+            val s = samples[(fromFrame + i) * channels + ch]
+            val angle = step * i
+            re += s * cos(angle)
+            im -= s * sin(angle)
+        }
+        return 2.0 * sqrt(re * re + im * im) / n
+    }
+
+    @Test fun bassSwapAttenuates80HzAndPreserves2kHzForOutgoingAndIncoming() {
+        val rate = 48000
+        val amp = 0.35
+        val durationSec = 6.0
+        val totalFrames = (durationSec * rate).toInt()
+        val input = dualTone(totalFrames + rate, 2, 80.0, 2000.0, amp, rate)
+
+        // Outgoing deck: check at progress ~0.76 (where bass is cut by -18 dB)
+        val outEngine = EffectsEngine(rate, 2)
+        outEngine.setMixTransition(MixTransitionSpec(MixTransitionRole.Outgoing, durationSec, bassSwap = true))
+        val outRendered = run(outEngine, input)
+        assertTrue(outRendered.all { it.isFinite() })
+        val outFrom = (0.76 * totalFrames).toInt()
+        val outTo = outFrom + 2400
+        val out80 = toneAmplitude(outRendered, 2, outFrom, outTo, 80.0, rate)
+        val out2000 = toneAmplitude(outRendered, 2, outFrom, outTo, 2000.0, rate)
+        val outBassDiffDb = 20.0 * log10(out80 / out2000)
+        assertTrue("outBassDiffDb=$outBassDiffDb", outBassDiffDb in -18.5..-13.5)
+        val midOut = (outFrom + outTo) / 2.0 / totalFrames
+        val expOutGain = equalPowerGains(midOut).out
+        val out2kRelDb = 20.0 * log10(out2000 / (amp * expOutGain))
+        assertTrue("out2kRelDb=$out2kRelDb", out2kRelDb in -0.5..0.5)
+
+        // Incoming deck: check at progress ~0.20 (-18 dB bass) and post-transition unity (0 dB)
+        val inEngine = EffectsEngine(rate, 2)
+        inEngine.setMixTransition(MixTransitionSpec(MixTransitionRole.Incoming, durationSec, bassSwap = true))
+        val inRendered = run(inEngine, input)
+        assertTrue(inRendered.all { it.isFinite() })
+        val inFrom = (0.20 * totalFrames).toInt()
+        val inTo = inFrom + 2400
+        val in80 = toneAmplitude(inRendered, 2, inFrom, inTo, 80.0, rate)
+        val in2000 = toneAmplitude(inRendered, 2, inFrom, inTo, 2000.0, rate)
+        val inBassDiffDb = 20.0 * log10(in80 / in2000)
+        assertTrue("inBassDiffDb=$inBassDiffDb", inBassDiffDb in -18.5..-13.5)
+        val midIn = (inFrom + inTo) / 2.0 / totalFrames
+        val expInGain = equalPowerGains(midIn).`in`
+        val in2kRelDb = 20.0 * log10(in2000 / (amp * expInGain))
+        assertTrue("in2kRelDb=$in2kRelDb", in2kRelDb in -0.5..0.5)
+
+        // Post-transition steady state returns cleanly to unity
+        val postFrom = totalFrames + rate / 4
+        val postTo = postFrom + 2400
+        val post80Db = 20.0 * log10(toneAmplitude(inRendered, 2, postFrom, postTo, 80.0, rate) / amp)
+        val post2kDb = 20.0 * log10(toneAmplitude(inRendered, 2, postFrom, postTo, 2000.0, rate) / amp)
+        assertTrue("post80Db=$post80Db", post80Db in -0.25..0.25)
+        assertTrue("post2kDb=$post2kDb", post2kDb in -0.25..0.25)
+    }
+
+    @Test fun asymmetricEqualPowerCurvesMatchFormulaAndPreserveRms() {
+        val rate = 44100
+        val amp = 0.4
+        val durationSec = 4.0
+        val totalFrames = (durationSec * rate).toInt()
+        val inA = sine(totalFrames, 1, 500.0, amp, rate)
+        val inB = sine(totalFrames, 1, 1500.0, amp, rate)
+
+        val engineA = EffectsEngine(rate, 1).apply {
+            setMixTransition(MixTransitionSpec(MixTransitionRole.Outgoing, durationSec, outCurvePower = 0.85, inCurvePower = 1.25))
+        }
+        val engineB = EffectsEngine(rate, 1).apply {
+            setMixTransition(MixTransitionSpec(MixTransitionRole.Incoming, durationSec, outCurvePower = 0.85, inCurvePower = 1.25))
+        }
+        val outA = run(engineA, inA)
+        val outB = run(engineB, inB)
+        for (t in listOf(0.25, 0.50, 0.75)) {
+            val center = (t * totalFrames).toInt()
+            val from = center - 220
+            val to = center + 220
+            val ampA = toneAmplitude(outA, 1, from, to, 500.0, rate)
+            val ampB = toneAmplitude(outB, 1, from, to, 1500.0, rate)
+            val exp = equalPowerGains(t, outCurvePower = 0.85, inCurvePower = 1.25)
+            assertEquals(amp * exp.out, ampA, 0.015)
+            assertEquals(amp * exp.`in`, ampB, 0.015)
+        }
+    }
+
+    @Test fun forceLimiterClampsAboveMinus1DbTpAndCancelRampIsSmooth() {
+        val rate = 48000
+        val ceiling = dbToGain(-1.0)
+        // Force limiter active with flat EQ and 0 dB norm -> clamps hot input below -1 dBTP
+        val hotEngine = EffectsEngine(rate, 2).apply { setForceLimiter(true) }
+        val hotIn = sine(rate, 2, 1000.0, 1.4, rate)
+        val hotOut = run(hotEngine, hotIn)
+        assertTrue(hotOut.all { it.isFinite() })
+        assertTrue("peak=${hotOut.maxOf { abs(it) }}", hotOut.maxOf { abs(it) } <= ceiling + 1e-9)
+
+        // 10 ms anti-click cancel ramp recovers Incoming mid-transition back to unity / 0 dB smoothly
+        val cancelEngine = EffectsEngine(rate, 2).apply {
+            setMixTransition(MixTransitionSpec(MixTransitionRole.Incoming, 4.0, bassSwap = true))
+        }
+        val tone = dualTone(rate, 2, 80.0, 2000.0, 0.35, rate)
+        val preOut = DoubleArray(tone.size)
+        val halfFrames = rate / 2
+        val firstChunk = cancelEngine.process(tone.copyOf(halfFrames * 2), halfFrames, preOut)
+        cancelEngine.clearMixTransition(10.0)
+        val postOut = DoubleArray(tone.size)
+        val secondFrames = rate / 2
+        val secondChunk = cancelEngine.process(tone.copyOfRange(halfFrames * 2, rate * 2), secondFrames, postOut)
+        assertTrue(firstChunk > 0 && secondChunk > 0)
+        assertTrue(postOut.copyOf(secondChunk * 2).all { it.isFinite() })
+
+        // Verify no large sample jump across cancel boundary
+        val prevSample = preOut[(firstChunk - 1) * 2]
+        var maxJump = abs(postOut[0] - prevSample)
+        for (i in 1 until secondChunk) maxJump = maxOf(maxJump, abs(postOut[i * 2] - postOut[(i - 1) * 2]))
+        assertTrue("maxJump=$maxJump", maxJump < 0.12)
+
+        // Tail has returned cleanly to 0 dB unity at both 80 Hz and 2 kHz
+        val tailFrom = secondChunk - 2400
+        val db80 = 20.0 * log10(toneAmplitude(postOut, 2, tailFrom, secondChunk, 80.0, rate) / 0.35)
+        val db2k = 20.0 * log10(toneAmplitude(postOut, 2, tailFrom, secondChunk, 2000.0, rate) / 0.35)
+        assertTrue("db80=$db80", db80 in -0.3..0.3)
+        assertTrue("db2k=$db2k", db2k in -0.3..0.3)
+
+        // Fresh idle engine with MixTransitionRole.None remains bit-exact pass-through
+        val idleEngine = EffectsEngine(rate, 2).apply {
+            setEqualizer(EqParams.OFF)
+            setNormalizationDb(0.0)
+            setForceLimiter(false)
+            setMixTransition(MixTransitionSpec.NONE)
+        }
+        val cleanInput = sine(rate, 2, 440.0, 0.85, rate)
+        assertArrayEquals(cleanInput, run(idleEngine, cleanInput), 0.0)
+    }
+
+    @Test fun equalPowerScalarHelpersMatchEqualPowerGains() {
+        val progresses = listOf(-0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 1.5, Double.NaN)
+        val powers = listOf(0.2, 0.85, 1.0, 1.25, 3.5, Double.NaN)
+        for (p in progresses) {
+            for (outP in powers) {
+                for (inP in powers) {
+                    val expected = equalPowerGains(p, outP, inP)
+                    assertEquals(expected.out, equalPowerOutGain(p, outP), 0.0)
+                    assertEquals(expected.`in`, equalPowerInGain(p, inP), 0.0)
+                }
+            }
+        }
+    }
+
+    @Test fun processorOnFlushPreservesPreArmedIncomingAndSkipsStaleClear() {
+        val processor = EffectsAudioProcessor()
+        val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(48000, 2, androidx.media3.common.C.ENCODING_PCM_16BIT)
+        processor.configure(format)
+
+        fun sineBuffer(frames: Int, amp: Int = 10000) =
+            ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.nativeOrder()).also { b ->
+                for (i in 0 until frames) {
+                    val v = (amp * sin(2 * PI * 1000.0 * i / 48000)).toInt().toShort()
+                    b.putShort(v)
+                    b.putShort(v)
+                }
+                b.flip()
+            }
+
+        fun drainShorts(): List<Short> {
+            val out = processor.output
+            val list = ArrayList<Short>()
+            while (out.remaining() >= 2) list += out.short
+            return list
+        }
+
+        // 1. Pre-arm Incoming BEFORE flush() (simulating standby preload seekTo): must remain armed from progress = 0.0
+        processor.setMixTransition(MixTransitionSpec(MixTransitionRole.Incoming, 4.0, bassSwap = true))
+        processor.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+        processor.queueInput(sineBuffer(2400))
+        val armedOut = drainShorts()
+        assertTrue(armedOut.size > 1000)
+        // First samples near progress = 0.0 must start muted/very quiet and grow upward
+        assertTrue("Expected near-zero start, got ${abs(armedOut[0].toInt())}", abs(armedOut[0].toInt()) <= 10)
+        val tailPeak = armedOut.takeLast(200).maxOf { abs(it.toInt()) }
+        assertTrue("Expected growing fade-in tail > 40, got $tailPeak", tailPeak > 40)
+
+        // 2. Clear transition BEFORE flush(): new flushed engine must start cleanly at unity (not re-run stale cancel ramp)
+        processor.clearMixTransition(50.0)
+        processor.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+        processor.queueInput(sineBuffer(2400))
+        val unityOut = drainShorts() + run { processor.queueEndOfStream(); drainShorts() }
+        assertEquals(2400 * 2, unityOut.size)
+        val earlyPeak = unityOut.take(400).maxOf { abs(it.toInt()) }
+        assertTrue("Expected full unity early peak (~10000), got $earlyPeak", earlyPeak > 9500)
     }
 }

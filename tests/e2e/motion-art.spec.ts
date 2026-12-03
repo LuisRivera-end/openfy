@@ -155,7 +155,7 @@ test.describe('Motion art', () => {
   })
 
   test('offers the switch in settings on every device', async ({ page }) => {
-    await page.goto('/settings')
+    await page.goto('/settings/playback')
     const toggle = page.getByRole('switch', { name: 'Activar portadas animadas' }).or(page.getByRole('checkbox', { name: 'Activar portadas animadas' }))
     await expect(toggle).toBeChecked()
     await page.getByText('Portadas animadas', { exact: true }).locator('xpath=ancestor::div[contains(@class,"setting-row")]').locator('.switch').click()

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_AUDIO_EFFECTS, EQ_PRESETS, MAX_CUSTOM_PRESETS, presetSettings, sanitizeAudioEffects, type AudioEffectsSettings } from '../../shared/utils/equalizer'
 import {
   activePreset, cleanPresetName, deleteCustomPresetState, presetList, renameCustomPresetState, resetBandsState, saveCustomPresetState,
-  selectPresetState, setBandState, setEnabledState, setNormalizeState, setPreampState
+  selectPresetState, setBandState, setCrossfadeSecondsState, setEnabledState, setNormalizeState, setPreampState, setSmartDurationState, setTransitionModeState
 } from '../../shared/utils/audio-effects-state'
 import { limiterMakeupGain } from '../../app/lib/limiter-curve'
 import { YOUTUBE_LOUDNESS_CAP, parseLoudness, rememberLoudness, serializeLoudness } from '../../shared/utils/loudness-cache'
@@ -113,9 +113,38 @@ describe('audio effects state', () => {
   })
 
   it('survives a round trip through the sanitizer', () => {
-    const saved = saveCustomPresetState(setBandState(setNormalizeState(start(), true), 1, 4), 'Ida y vuelta', makeId)
+    const saved = saveCustomPresetState(
+      setSmartDurationState(setCrossfadeSecondsState(setTransitionModeState(setBandState(setNormalizeState(start(), true), 1, 4), 'automix'), 9.3), false),
+      'Ida y vuelta',
+      makeId,
+    )
     if ('error' in saved) throw Error()
+    expect(saved.settings.transitionMode).toBe('automix')
+    expect(saved.settings.crossfadeSeconds).toBe(9.5)
+    expect(saved.settings.smartDuration).toBe(false)
     expect(sanitizeAudioEffects(JSON.parse(JSON.stringify(saved.settings)))).toEqual(saved.settings)
+  })
+
+  it('updates transition mode, crossfade duration and smart duration immutably and sanitizes inputs', () => {
+    const base = start()
+    expect(base.transitionMode).toBe('off')
+    expect(base.crossfadeSeconds).toBe(6)
+    expect(base.smartDuration).toBe(true)
+
+    const crossfade = setTransitionModeState(base, 'crossfade')
+    expect(crossfade.transitionMode).toBe('crossfade')
+    expect(base.transitionMode).toBe('off')
+
+    const clamped = setCrossfadeSecondsState(crossfade, 25)
+    expect(clamped.crossfadeSeconds).toBe(12)
+    expect(setCrossfadeSecondsState(crossfade, 1).crossfadeSeconds).toBe(2)
+    expect(setCrossfadeSecondsState(crossfade, Number.NaN).crossfadeSeconds).toBe(6)
+    expect(setTransitionModeState(base, 'bogus' as never).transitionMode).toBe('off')
+
+    const manual = setSmartDurationState(crossfade, false)
+    expect(manual.smartDuration).toBe(false)
+    expect(crossfade.smartDuration).toBe(true)
+    expect(setSmartDurationState(manual, 'bad' as never).smartDuration).toBe(true)
   })
 })
 

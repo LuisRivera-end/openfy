@@ -74,4 +74,30 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate4To5AddsMixAnalysisColumnsAndKeepsSongs() {
+        val dbName = "migration-4-to-5-test"
+        helper.createDatabase(dbName, 4).apply {
+            execSQL(
+                """
+                INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, loudnessLufs, truePeakDb, loudnessScanned)
+                VALUES ('local:legacyTrack3', 'Pista', 'Artista', 'Album', 210000, 'local', '{}', 1, 2000, 1, 1, -14.2, -0.5, 1)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 5, true, LibraryDatabase.MIGRATION_4_5)
+        migrated.query(
+            "SELECT title, loudnessLufs, bpm, beatOffsetMs, camelot, introEndMs, outroStartMs, introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned FROM songs WHERE id = 'local:legacyTrack3'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Pista", cursor.getString(0))
+            assertEquals(-14.2, cursor.getDouble(1), 1e-9)
+            for (col in 2..9) assertTrue("Expected column $col to be NULL", cursor.isNull(col))
+            assertEquals(0, cursor.getInt(10))
+        }
+        migrated.close()
+    }
 }

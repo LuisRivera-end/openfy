@@ -1,0 +1,782 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using NAudio.Wave;
+using Openfy.Core;
+using Openfy.Windows.Audio;
+using Xunit;
+
+namespace Openfy.Audio.Tests;
+
+public class MixTransitionTests
+{
+    private const int MixRate = 48000;
+    private static readonly double LimiterCeiling = Loudness.DbToGain(Loudness.LimiterThresholdDb);
+
+    private sealed class FiniteSamplesProvider(float[] samples, int channels, int rate) : IWaveProvider
+    {
+        private int position;
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(rate, channels);
+        public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public int Read(Span<byte> data)
+        {
+            int maxFloats = data.Length / 4;
+            int count = Math.Min(maxFloats, samples.Length - position);
+            if (count <= 0) return 0;
+            var target = MemoryMarshal.Cast<byte, float>(data[..(count * 4)]);
+            samples.AsSpan(position, count).CopyTo(target);
+            position += count;
+            return count * 4;
+        }
+    }
+
+    private static float[] Sine(double frequency, double amplitude, double seconds, int channels = 2, int rate = MixRate)
+    {
+        int frames = (int)Math.Round(seconds * rate);
+        var data = new float[frames * channels];
+        for (int frame = 0; frame < frames; frame++)
+        {
+            float sample = (float)(amplitude * Math.Sin(2 * Math.PI * frequency * frame / rate));
+            for (int ch = 0; ch < channels; ch++)
+                data[frame * channels + ch] = sample;
+        }
+        return data;
+    }
+
+    private static float[] DualTone(double freqA, double freqB, double amplitudeEach, double seconds, int channels = 2, int rate = MixRate)
+    {
+        int frames = (int)Math.Round(seconds * rate);
+        var data = new float[frames * channels];
+        for (int frame = 0; frame < frames; frame++)
+        {
+            double t = (double)frame / rate;
+            float sample = (float)(amplitudeEach * (Math.Sin(2 * Math.PI * freqA * t) + Math.Sin(2 * Math.PI * freqB * t)));
+            for (int ch = 0; ch < channels; ch++)
+                data[frame * channels + ch] = sample;
+        }
+        return data;
+    }
+
+    private static float[] RenderFrames(DeckMixerProvider mixer, int totalFrames, int blockFrames = 480)
+    {
+        var output = new float[totalFrames * 2];
+        int done = 0;
+        while (done < totalFrames)
+        {
+            int n = Math.Min(blockFrames, totalFrames - done);
+            int bytes = mixer.Read(MemoryMarshal.AsBytes(output.AsSpan(done * 2, n * 2)));
+            Assert.Equal(n * 8, bytes);
+            done += n;
+        }
+        return output;
+    }
+
+    private static double Rms(float[] stereoSamples, int fromFrame, int toFrame, int channel = 0)
+    {
+        double sum = 0;
+        int count = 0;
+        for (int f = fromFrame; f < toFrame; f++)
+        {
+            double s = stereoSamples[f * 2 + channel];
+            sum += s * s;
+            count++;
+        }
+        return Math.Sqrt(sum / count);
+    }
+
+    private static double ToneAmplitude(float[] stereoSamples, int fromFrame, int toFrame, double frequencyHz, int rate = MixRate, int channel = 0)
+    {
+        int n = toFrame - fromFrame;
+        double re = 0;
+        double im = 0;
+        double step = 2 * Math.PI * frequencyHz / rate;
+        for (int i = 0; i < n; i++)
+        {
+            double s = stereoSamples[(fromFrame + i) * 2 + channel];
+            double angle = step * i;
+            re += s * Math.Cos(angle);
+            im -= s * Math.Sin(angle);
+        }
+        return 2.0 * Math.Sqrt(re * re + im * im) / n;
+    }
+
+    private static TransitionPlan Plan(
+        string kind = "crossfade",
+        double durationSec = 2.0,
+        double outgoingStartSec = 1.0,
+        double incomingStartSec = 0.0,
+        bool bassSwap = false,
+        double initialRate = 1.0,
+        double targetRate = 1.0,
+        double outCurvePower = 1.0,
+        double inCurvePower = 1.0)
+        => new(kind, durationSec, outgoingStartSec, incomingStartSec, bassSwap, initialRate, targetRate, 5.0, 0.8, outCurvePower, inCurvePower);
+
+    private static string CreateTempWav(double frequencyHz, double durationSec, int sampleRate = MixRate, int channels = 2, double amplitude = 0.35)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"openfy-mix-{Guid.NewGuid():N}.wav");
+        var samples = Sine(frequencyHz, amplitude, durationSec, channels, sampleRate);
+        using var writer = new WaveFileWriter(path, new WaveFormat(sampleRate, 16, channels));
+        writer.WriteSamples(samples, 0, samples.Length);
+        return path;
+    }
+
+    [Fact]
+    public void RenderPathIsZeroAllocationAcrossSingleDeckCrossfadeAndCancel()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, 8.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.4, 8.0), 2, MixRate), 0, 2);
+
+        var buf = new byte[480 * 8]; // 10 ms stereo float
+        var smallBuf = new byte[32 * 8]; // sub-block for cancel ramp measurement
+
+        // 1. Single deck active
+        mixer.SetActiveDeck(deckA);
+        for (int i = 0; i < 10; i++) mixer.Read(buf);
+
+        long beforeSingle = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 60; i++) mixer.Read(buf);
+        long allocSingle = GC.GetAllocatedBytesForCurrentThread() - beforeSingle;
+        Assert.Equal(0, allocSingle);
+
+        // 2. Bass-swap crossfade active
+        mixer.BeginTransition(deckB, Plan(kind: "beatmatch", durationSec: 4.0, bassSwap: true, initialRate: 1.03, targetRate: 1.0));
+        for (int i = 0; i < 5; i++) mixer.Read(buf); // drain command and settle render state
+
+        long beforeCrossfade = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 60; i++) mixer.Read(buf);
+        long allocCrossfade = GC.GetAllocatedBytesForCurrentThread() - beforeCrossfade;
+        Assert.Equal(0, allocCrossfade);
+
+        // 3. Cancel transition ramp + completion
+        mixer.CancelTransition();
+        mixer.Read(smallBuf); // drain cancel command and enter RenderMode.Cancelling (480 - 32 = 448 ramp frames left)
+
+        long beforeCancel = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) mixer.Read(smallBuf); // covers remaining cancel ramp and transition completion
+        long allocCancel = GC.GetAllocatedBytesForCurrentThread() - beforeCancel;
+        Assert.Equal(0, allocCancel);
+        Assert.False(mixer.IsTransitionActive);
+    }
+
+    [Fact]
+    public void EqualPowerCrossfadeConservesRmsEnergyWithoutDipsOrSpikes()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        // 400 Hz and 1100 Hz are orthogonal over every 100 ms (4800-frame) window at 48 kHz.
+        const double amplitude = 0.5;
+        double expectedRms = amplitude / Math.Sqrt(2.0);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(400, amplitude, 5.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(1100, amplitude, 5.0), 2, MixRate), 0, 2);
+
+        mixer.SetActiveDeck(deckA);
+        RenderFrames(mixer, MixRate); // 1.0 s single deck
+
+        mixer.BeginTransition(deckB, Plan(kind: "crossfade", durationSec: 2.0, bassSwap: false));
+        var mixed = RenderFrames(mixer, 3 * MixRate); // 2.0 s crossfade + 1.0 s incoming steady
+
+        Assert.False(mixer.IsTransitionActive);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long gen));
+        Assert.Equal(2, gen);
+
+        int window = MixRate / 10; // 100 ms = 4800 frames
+        for (int start = 0; start + window <= mixed.Length / 2; start += window / 2)
+        {
+            double rms = Rms(mixed, start, start + window);
+            double ratio = rms / expectedRms;
+            Assert.InRange(ratio, 0.96, 1.04);
+        }
+    }
+
+    [Fact]
+    public void BassSwapAttenuates80HzWhilePreserving2kHzAndRecoversCleanlyToUnity()
+    {
+        const double amp = 0.4;
+        const double durationSec = 6.0;
+        int totalCrossfadeFrames = (int)(durationSec * MixRate);
+
+        // Pass 1: Outgoing 80 Hz + 2 kHz, Incoming silent -> check outgoing bass cut at progress ~0.76
+        var mixerOut = new DeckMixerProvider(MixRate);
+        var outDeck1 = new DeckChannel(new FiniteSamplesProvider(DualTone(80, 2000, amp, 8.0), 2, MixRate), 0, 1);
+        var inSilent = new DeckChannel(new FiniteSamplesProvider(new float[8 * MixRate * 2], 2, MixRate), 0, 2);
+        mixerOut.SetActiveDeck(outDeck1);
+        RenderFrames(mixerOut, MixRate / 4);
+        mixerOut.BeginTransition(inSilent, Plan(kind: "beatmatch", durationSec: durationSec, bassSwap: true));
+        var renderedOut = RenderFrames(mixerOut, totalCrossfadeFrames);
+        Assert.All(renderedOut, s => Assert.True(float.IsFinite(s)));
+
+        int outFrom = (int)(0.76 * totalCrossfadeFrames);
+        int outTo = outFrom + 2400; // 50 ms = 4 cycles of 80 Hz, 100 cycles of 2000 Hz
+        double out80 = ToneAmplitude(renderedOut, outFrom, outTo, 80);
+        double out2000 = ToneAmplitude(renderedOut, outFrom, outTo, 2000);
+        double outBassDiffDb = 20 * Math.Log10(out80 / out2000);
+        double midProgressOut = (outFrom + outTo) / 2.0 / totalCrossfadeFrames;
+        double expectedOutGain = MixAnalysis.ComputeEqualPowerGains(midProgressOut).OutGain;
+        double out2000RelDb = 20 * Math.Log10(out2000 / (amp * expectedOutGain));
+
+        Assert.InRange(outBassDiffDb, -18.5, -13.5);
+        Assert.InRange(out2000RelDb, -0.5, 0.5);
+
+        // Pass 2: Outgoing silent, Incoming 80 Hz + 2 kHz -> check incoming bass cut at progress ~0.20 and flat post-transition unity
+        var mixerIn = new DeckMixerProvider(MixRate);
+        var outSilent = new DeckChannel(new FiniteSamplesProvider(new float[8 * MixRate * 2], 2, MixRate), 0, 1);
+        var inDeck2 = new DeckChannel(new FiniteSamplesProvider(DualTone(80, 2000, amp, 9.0), 2, MixRate), 0, 2);
+        mixerIn.SetActiveDeck(outSilent);
+        RenderFrames(mixerIn, MixRate / 4);
+        mixerIn.BeginTransition(inDeck2, Plan(kind: "beatmatch", durationSec: durationSec, bassSwap: true));
+        var renderedIn = RenderFrames(mixerIn, totalCrossfadeFrames + MixRate);
+        Assert.All(renderedIn, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixerIn.IsTransitionActive);
+
+        int inFrom = (int)(0.20 * totalCrossfadeFrames);
+        int inTo = inFrom + 2400;
+        double in80 = ToneAmplitude(renderedIn, inFrom, inTo, 80);
+        double in2000 = ToneAmplitude(renderedIn, inFrom, inTo, 2000);
+        double inBassDiffDb = 20 * Math.Log10(in80 / in2000);
+        double midProgressIn = (inFrom + inTo) / 2.0 / totalCrossfadeFrames;
+        double expectedInGain = MixAnalysis.ComputeEqualPowerGains(midProgressIn).InGain;
+        double in2000RelDb = 20 * Math.Log10(in2000 / (amp * expectedInGain));
+
+        Assert.InRange(inBassDiffDb, -18.5, -13.5);
+        Assert.InRange(in2000RelDb, -0.5, 0.5);
+
+        // Post-transition steady state: 80 Hz and 2 kHz both return cleanly to 0 dB unity
+        int postFrom = totalCrossfadeFrames + MixRate / 4;
+        int postTo = postFrom + 2400;
+        double post80Db = 20 * Math.Log10(ToneAmplitude(renderedIn, postFrom, postTo, 80) / amp);
+        double post2000Db = 20 * Math.Log10(ToneAmplitude(renderedIn, postFrom, postTo, 2000) / amp);
+        Assert.InRange(post80Db, -0.25, 0.25);
+        Assert.InRange(post2000Db, -0.25, 0.25);
+    }
+
+    [Theory]
+    [InlineData(22050, 1)]
+    [InlineData(44100, 2)]
+    [InlineData(96000, 2)]
+    public void ResamplesCrossRateAndAdaptsChannelsCleanly(int sourceRate, int sourceChannels)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        const double amp = 0.5;
+        var sourceSamples = Sine(1000, amp, 3.0, sourceChannels, sourceRate);
+        var deck = new DeckChannel(new FiniteSamplesProvider(sourceSamples, sourceChannels, sourceRate), 0, 1);
+
+        mixer.SetActiveDeck(deck);
+        var rendered = RenderFrames(mixer, 2 * MixRate);
+
+        Assert.All(rendered, s => Assert.True(float.IsFinite(s)));
+        double ampL = ToneAmplitude(rendered, MixRate / 2, MixRate, 1000, MixRate, channel: 0);
+        double ampR = ToneAmplitude(rendered, MixRate / 2, MixRate, 1000, MixRate, channel: 1);
+        Assert.InRange(ampL / amp, 0.95, 1.05);
+        Assert.InRange(ampR / amp, 0.95, 1.05);
+        if (sourceChannels == 1)
+        {
+            for (int f = 0; f < rendered.Length / 2; f++)
+                Assert.Equal(rendered[f * 2], rendered[f * 2 + 1]);
+        }
+        Assert.InRange(deck.ConsumedSourceSeconds, 1.98, 2.02);
+    }
+
+    [Fact]
+    public void VarispeedTransitionAdvancesConsumedSourceSecondsAccurately()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 6.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.3, 6.0), 2, MixRate), 0, 2);
+
+        mixer.SetActiveDeck(deckA);
+        RenderFrames(mixer, MixRate / 2);
+
+        // Linear rate ramp from 1.05 -> 1.00 over 4.0 s has average rate 1.025 -> 4.10 s consumed.
+        mixer.BeginTransition(deckB, Plan(kind: "beatmatch", durationSec: 4.0, bassSwap: true, initialRate: 1.05, targetRate: 1.0));
+        var rendered = RenderFrames(mixer, 4 * MixRate);
+
+        Assert.All(rendered, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixer.IsTransitionActive);
+        Assert.InRange(deckB.ConsumedSourceSeconds, 4.09, 4.11);
+    }
+
+    [Fact]
+    public void EarlyOutgoingEofRecoversIncomingToUnityGainAndFlatBassWithin250Ms()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        const double amp = 0.4;
+        // Outgoing runs out after 0.5 s; transition is configured for 6.0 s with bass swap.
+        var outDeck = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 0.5), 2, MixRate), 0, 1);
+        var inDeck = new DeckChannel(new FiniteSamplesProvider(DualTone(80, 2000, amp, 5.0), 2, MixRate), 0, 2);
+
+        outDeck.MarkEof();
+        mixer.SetActiveDeck(outDeck);
+        mixer.BeginTransition(inDeck, Plan(kind: "beatmatch", durationSec: 6.0, bassSwap: true));
+
+        // Render 0.5 s (drains outgoing) + 0.25 s (early drain recovery ramp is 180 ms) + 0.1 s steady check.
+        var rendered = RenderFrames(mixer, (int)(0.85 * MixRate));
+        Assert.All(rendered, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixer.IsTransitionActive);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long gen));
+        Assert.Equal(2, gen);
+
+        // At 0.75 s .. 0.80 s (250 ms after outgoing EOF), incoming must already be back at 0 dB unity and flat bass.
+        int checkFrom = (int)(0.75 * MixRate);
+        int checkTo = checkFrom + 2400; // 50 ms
+        double db80 = 20 * Math.Log10(ToneAmplitude(rendered, checkFrom, checkTo, 80) / amp);
+        double db2000 = 20 * Math.Log10(ToneAmplitude(rendered, checkFrom, checkTo, 2000) / amp);
+        Assert.InRange(db80, -0.3, 0.3);
+        Assert.InRange(db2000, -0.3, 0.3);
+    }
+
+    [Fact]
+    public void CancelAndAbortTransitionsRampCleanlyWithoutStaleGenerationCollisions()
+    {
+        // 1. CancelTransition ramps smoothly over 10 ms and emits completion for the active generation
+        var mixer = new DeckMixerProvider(MixRate);
+        var deck1 = new DeckChannel(new FiniteSamplesProvider(Sine(220, 0.4, 5.0), 2, MixRate), 0, 10);
+        var deck2 = new DeckChannel(new FiniteSamplesProvider(Sine(330, 0.4, 5.0), 2, MixRate), 0, 11);
+
+        mixer.SetActiveDeck(deck1);
+        RenderFrames(mixer, MixRate / 4);
+        mixer.BeginTransition(deck2, Plan(kind: "beatmatch", durationSec: 4.0, bassSwap: true));
+        var preCancel = RenderFrames(mixer, MixRate / 2);
+        Assert.True(mixer.IsTransitionActive);
+
+        mixer.CancelTransition();
+        var cancelTail = RenderFrames(mixer, MixRate / 10); // 100 ms >> 10 ms anti-click ramp
+
+        Assert.False(mixer.IsTransitionActive);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long gen11));
+        Assert.Equal(11, gen11);
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
+
+        // Verify no large step discontinuity at the cancel boundary
+        float prevL = preCancel[^2];
+        double maxStep = Math.Abs(cancelTail[0] - prevL);
+        for (int i = 2; i < cancelTail.Length; i += 2)
+            maxStep = Math.Max(maxStep, Math.Abs(cancelTail[i] - cancelTail[i - 2]));
+        Assert.True(maxStep < 0.08, $"Cancel transition produced excessive sample jump {maxStep}");
+
+        // 2. Superseded transition emits old generation then new generation cleanly
+        var deck3 = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, 5.0), 2, MixRate), 0, 12);
+        var deck4 = new DeckChannel(new FiniteSamplesProvider(Sine(550, 0.4, 5.0), 2, MixRate), 0, 13);
+        mixer.BeginTransition(deck3, Plan(durationSec: 4.0));
+        RenderFrames(mixer, MixRate / 10);
+        mixer.BeginTransition(deck4, Plan(durationSec: 0.2));
+        RenderFrames(mixer, MixRate / 2);
+
+        Assert.False(mixer.IsTransitionActive);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long firstGen));
+        Assert.True(mixer.ConsumeTransitionCompleted(out long secondGen));
+        Assert.Equal(12, firstGen);
+        Assert.Equal(13, secondGen);
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
+
+        // 3. AbortTransition immediately drops outgoing and fades in active without emitting completion
+        var deck5 = new DeckChannel(new FiniteSamplesProvider(Sine(660, 0.4, 5.0), 2, MixRate), 0, 14);
+        mixer.BeginTransition(deck5, Plan(durationSec: 4.0, bassSwap: true));
+        RenderFrames(mixer, MixRate / 10);
+        Assert.True(mixer.IsTransitionActive);
+
+        mixer.AbortTransition();
+        Assert.False(mixer.IsTransitionActive);
+        var afterAbort = RenderFrames(mixer, MixRate / 10);
+        Assert.All(afterAbort, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
+        Assert.InRange(Rms(afterAbort, MixRate / 20, afterAbort.Length / 2), 0.25, 0.32);
+    }
+
+    [Fact]
+    public void ForceLimiterEngagesSafetyLimiterEvenWithFlatEqAndZeroNormalization()
+    {
+        // Sum two 0.9 amplitude sines in DeckMixerProvider at crossfade midpoint -> peak ~1.27 > 0 dBFS
+        var mixer = new DeckMixerProvider(MixRate);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(400, 0.9, 3.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(1100, 0.9, 3.0), 2, MixRate), 0, 2);
+
+        mixer.SetActiveDeck(deckA);
+        mixer.BeginTransition(deckB, Plan(durationSec: 2.0, bassSwap: false));
+
+        var effects = new EffectsProvider(mixer);
+        effects.SetEffects(Equalizer.Default());
+        effects.SetNormalizationGain(0);
+
+        Assert.True(effects.Bypassed);
+        effects.SetForceLimiter(true);
+        Assert.False(effects.Bypassed);
+
+        var output = new float[2 * MixRate * 2];
+        int frames = 2 * MixRate;
+        int done = 0;
+        while (done < frames)
+        {
+            int n = Math.Min(480, frames - done);
+            int bytes = effects.Read(MemoryMarshal.AsBytes(output.AsSpan(done * 2, n * 2)));
+            Assert.Equal(n * 8, bytes);
+            done += n;
+        }
+
+        float peak = output.Max(Math.Abs);
+        Assert.True(peak <= LimiterCeiling + 1e-6, $"Peak {peak} exceeds -1 dBFS ceiling {LimiterCeiling}");
+        Assert.True(peak > 0.80, $"Peak {peak} was unexpectedly muted");
+
+        effects.SetForceLimiter(false);
+        Assert.True(effects.Bypassed);
+    }
+
+    [Theory]
+    [InlineData(0.85, 1.25)]
+    [InlineData(1.25, 0.85)]
+    public void AsymmetricCurveShapingMatchesEqualPowerGainFormula(double outCurvePower, double inCurvePower)
+    {
+        const double amplitude = 0.5;
+        const double durationSec = 4.0;
+        int totalFrames = (int)(durationSec * MixRate);
+
+        var mixer = new DeckMixerProvider(MixRate);
+        // 500 Hz and 1500 Hz are orthogonal over every 10 ms (480-frame) window at 48 kHz.
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(500, amplitude, 6.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(1500, amplitude, 6.0), 2, MixRate), 0, 2);
+
+        mixer.SetActiveDeck(deckA);
+        RenderFrames(mixer, MixRate / 4);
+
+        mixer.BeginTransition(deckB, Plan(
+            kind: "crossfade",
+            durationSec: durationSec,
+            bassSwap: false,
+            outCurvePower: outCurvePower,
+            inCurvePower: inCurvePower));
+        var rendered = RenderFrames(mixer, totalFrames);
+
+        Assert.All(rendered, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixer.IsTransitionActive);
+
+        foreach (double t in new[] { 0.25, 0.50, 0.75 })
+        {
+            int center = (int)(t * totalFrames);
+            int from = center - 240;
+            int to = center + 240; // 10 ms window = 5 cycles @ 500 Hz, 15 cycles @ 1500 Hz
+            double outAmp = ToneAmplitude(rendered, from, to, 500);
+            double inAmp = ToneAmplitude(rendered, from, to, 1500);
+            var expected = MixAnalysis.ComputeEqualPowerGains(t, outCurvePower, inCurvePower);
+
+            double outErrDb = 20 * Math.Log10(outAmp / (amplitude * expected.OutGain));
+            double inErrDb = 20 * Math.Log10(inAmp / (amplitude * expected.InGain));
+            Assert.InRange(outErrDb, -0.4, 0.4);
+            Assert.InRange(inErrDb, -0.4, 0.4);
+        }
+    }
+
+    [Fact]
+    public void RenderPathIsZeroAllocationDuringAsymmetricCurveCrossfadeAndCancel()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, 8.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.4, 8.0), 2, MixRate), 0, 2);
+
+        var buf = new byte[480 * 8];
+        var smallBuf = new byte[32 * 8];
+
+        mixer.SetActiveDeck(deckA);
+        for (int i = 0; i < 10; i++) mixer.Read(buf);
+
+        mixer.BeginTransition(deckB, Plan(
+            kind: "beatmatch",
+            durationSec: 4.0,
+            bassSwap: true,
+            initialRate: 1.03,
+            targetRate: 1.0,
+            outCurvePower: 0.85,
+            inCurvePower: 1.25));
+        for (int i = 0; i < 5; i++) mixer.Read(buf);
+
+        long beforeCrossfade = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 60; i++) mixer.Read(buf);
+        long allocCrossfade = GC.GetAllocatedBytesForCurrentThread() - beforeCrossfade;
+        Assert.Equal(0, allocCrossfade);
+
+        mixer.CancelTransition();
+        mixer.Read(smallBuf);
+
+        long beforeCancel = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) mixer.Read(smallBuf);
+        long allocCancel = GC.GetAllocatedBytesForCurrentThread() - beforeCancel;
+        Assert.Equal(0, allocCancel);
+        Assert.False(mixer.IsTransitionActive);
+    }
+
+    [Fact]
+    public void CancelAndEarlyEofFromAsymmetricCurvesAreClickFreeAndRecoverToUnity()
+    {
+        const double amp = 0.4;
+
+        // 1. CancelTransition at t = 0.35 on outCurvePower = 1.25, inCurvePower = 0.85
+        var mixerCancel = new DeckMixerProvider(MixRate);
+        var out1 = new DeckChannel(new FiniteSamplesProvider(Sine(220, amp, 5.0), 2, MixRate), 0, 1);
+        var in1 = new DeckChannel(new FiniteSamplesProvider(DualTone(80, 2000, amp, 5.0), 2, MixRate), 0, 2);
+        mixerCancel.SetActiveDeck(out1);
+        RenderFrames(mixerCancel, MixRate / 4);
+        mixerCancel.BeginTransition(in1, Plan(
+            kind: "beatmatch",
+            durationSec: 4.0,
+            bassSwap: true,
+            outCurvePower: 1.25,
+            inCurvePower: 0.85));
+        var preCancel = RenderFrames(mixerCancel, (int)(0.35 * 4.0 * MixRate));
+        Assert.True(mixerCancel.IsTransitionActive);
+
+        mixerCancel.CancelTransition();
+        var cancelTail = RenderFrames(mixerCancel, MixRate / 5); // 200 ms
+
+        Assert.All(preCancel, s => Assert.True(float.IsFinite(s)));
+        Assert.All(cancelTail, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixerCancel.IsTransitionActive);
+        Assert.True(mixerCancel.ConsumeTransitionCompleted(out long gen2));
+        Assert.Equal(2, gen2);
+
+        // Theoretical max continuous step for amp * (sin(80) + sin(2000)) at 48 kHz is ~0.109.
+        double maxNaturalStep = amp * 2.0 * Math.PI * (80.0 + 2000.0) / MixRate;
+        double maxCancelStep = Math.Abs(cancelTail[0] - preCancel[^2]);
+        for (int i = 2; i < cancelTail.Length; i += 2)
+            maxCancelStep = Math.Max(maxCancelStep, Math.Abs(cancelTail[i] - cancelTail[i - 2]));
+        Assert.True(maxCancelStep <= maxNaturalStep + 0.02, $"Cancel from asymmetric curve produced jump {maxCancelStep} (natural max {maxNaturalStep})");
+
+        int tailTo = cancelTail.Length / 2;
+        int tailFrom = tailTo - 2400; // 50 ms
+        Assert.InRange(20 * Math.Log10(ToneAmplitude(cancelTail, tailFrom, tailTo, 80) / amp), -0.3, 0.3);
+        Assert.InRange(20 * Math.Log10(ToneAmplitude(cancelTail, tailFrom, tailTo, 2000) / amp), -0.3, 0.3);
+
+        // 2. Early outgoing EOF via MarkEof() at 0.5 s on outCurvePower = 1.25, inCurvePower = 0.85
+        var mixerEof = new DeckMixerProvider(MixRate);
+        var out2 = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 0.5), 2, MixRate), 0, 3);
+        var in2 = new DeckChannel(new FiniteSamplesProvider(DualTone(80, 2000, amp, 5.0), 2, MixRate), 0, 4);
+        out2.MarkEof();
+        mixerEof.SetActiveDeck(out2);
+        mixerEof.BeginTransition(in2, Plan(
+            kind: "beatmatch",
+            durationSec: 6.0,
+            bassSwap: true,
+            outCurvePower: 1.25,
+            inCurvePower: 0.85));
+
+        var eofRendered = RenderFrames(mixerEof, (int)(0.85 * MixRate));
+        Assert.All(eofRendered, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixerEof.IsTransitionActive);
+        Assert.True(mixerEof.ConsumeTransitionCompleted(out long gen4));
+        Assert.Equal(4, gen4);
+
+        double maxEofNaturalStep = maxNaturalStep + 0.3 * 2.0 * Math.PI * 440.0 / MixRate;
+        double maxEofStep = 0;
+        for (int i = 2; i < eofRendered.Length; i += 2)
+            maxEofStep = Math.Max(maxEofStep, Math.Abs(eofRendered[i] - eofRendered[i - 2]));
+        Assert.True(maxEofStep <= maxEofNaturalStep + 0.02, $"Early EOF recovery from asymmetric curve produced jump {maxEofStep} (natural max {maxEofNaturalStep})");
+
+        int checkFrom = (int)(0.75 * MixRate);
+        int checkTo = checkFrom + 2400;
+        Assert.InRange(20 * Math.Log10(ToneAmplitude(eofRendered, checkFrom, checkTo, 80) / amp), -0.3, 0.3);
+        Assert.InRange(20 * Math.Log10(ToneAmplitude(eofRendered, checkFrom, checkTo, 2000) / amp), -0.3, 0.3);
+    }
+
+    [Fact]
+    public void LongSmartDurationBeatmatchPlanRendersCleanlyWithVarispeedAndBassSwap()
+    {
+        var outgoing = new TransitionTrackInput(
+            180.0,
+            new TrackMixAnalysis(120.0, 0.0, "8A", OutroStartMs: 175_000, AnalyzedAt: 1000, OutroFadeStartMs: 155_000));
+        var incoming = new TransitionTrackInput(
+            180.0,
+            new TrackMixAnalysis(124.0, 0.0, "8A", IntroEndMs: 2_000, AnalyzedAt: 1000, IntroPeakMs: 18_000));
+
+        var plan = MixAnalysis.ComputeTransitionPlan(outgoing, incoming, new TransitionOptions("automix", 6.0, SmartDuration: true));
+        Assert.Equal("beatmatch", plan.Kind);
+        Assert.True(plan.DurationSec > 12.0, $"Expected > 12 s smart duration, got {plan.DurationSec}");
+        Assert.True(plan.BassSwap);
+
+        var mixer = new DeckMixerProvider(MixRate);
+        double deckSeconds = plan.DurationSec + 4.0;
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.35, deckSeconds), 2, MixRate), 0, 10);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.35, deckSeconds), 2, MixRate), 0, 11);
+
+        mixer.SetActiveDeck(deckA);
+        RenderFrames(mixer, MixRate / 4);
+        mixer.BeginTransition(deckB, plan);
+
+        const double postRenderSec = 0.5;
+        int renderTotalFrames = (int)Math.Round((plan.DurationSec + postRenderSec) * MixRate);
+        var rendered = RenderFrames(mixer, renderTotalFrames);
+
+        Assert.All(rendered, s => Assert.True(float.IsFinite(s)));
+        Assert.False(mixer.IsTransitionActive);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long gen));
+        Assert.Equal(11, gen);
+
+        double expectedConsumed =
+            plan.DurationSec * 0.5 * (plan.InitialPlaybackRate + plan.TargetPlaybackRate)
+            + postRenderSec * plan.TargetPlaybackRate;
+        Assert.InRange(deckB.ConsumedSourceSeconds, expectedConsumed - 0.02, expectedConsumed + 0.02);
+    }
+
+    [Fact]
+    public async Task AudioEngineAutoMixTransitionCompletesWithoutFiringEndedOnOutgoingDeck()
+    {
+        string pathA = CreateTempWav(440, 3.0);
+        string pathB = CreateTempWav(660, 3.5);
+        try
+        {
+            using var client = new BackendClient();
+            await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+
+            var started = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int endedCount = 0;
+            string? failure = null;
+
+            engine.TransitionStarted += g => started.TrySetResult(g);
+            engine.TransitionCompleted += g => completed.TrySetResult(g);
+            engine.Ended += () => Interlocked.Increment(ref endedCount);
+            engine.Failed += msg => failure = msg;
+
+            await engine.OpenAsync(pathA, false, 0, true, 1);
+            var plan = Plan(kind: "beatmatch", durationSec: 0.9, outgoingStartSec: 0.7, incomingStartSec: 0.0, bassSwap: true, initialRate: 1.02, targetRate: 1.0);
+            await engine.PrepareNextAsync(pathB, false, 0.0, 0.0, 2, plan);
+
+            long startedGen = await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(2, startedGen);
+            Assert.Equal(0, Volatile.Read(ref endedCount));
+
+            long completedGen = await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(2, completedGen);
+            Assert.Equal(0, Volatile.Read(ref endedCount));
+            Assert.Null(failure);
+            Assert.True(engine.Playing);
+            Assert.InRange(engine.Duration, 3.3, 3.7);
+
+            double posAfter = engine.Position;
+            await Task.Delay(250);
+            Assert.True(engine.Position > posAfter + 0.05, $"Deck B position did not advance ({posAfter:F3} -> {engine.Position:F3})");
+            Assert.Null(failure);
+        }
+        finally
+        {
+            File.Delete(pathA);
+            File.Delete(pathB);
+        }
+    }
+
+    [Fact]
+    public async Task RapidPrepareAndCancelPreparedNextStressTestHasNoObjectDisposedException()
+    {
+        string pathA = CreateTempWav(440, 4.0);
+        string pathB = CreateTempWav(550, 4.0);
+        try
+        {
+            using var client = new BackendClient();
+            await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+
+            string? failure = null;
+            engine.Failed += msg => failure = msg;
+
+            await engine.OpenAsync(pathA, false, 0, true, 1);
+            var plan = Plan(durationSec: 1.0, outgoingStartSec: 3.0);
+            var tasks = new List<Task>(35);
+
+            for (int i = 0; i < 35; i++)
+            {
+                long gen = i + 2;
+                var prep = engine.PrepareNextAsync(pathB, false, 0, 0, gen, plan);
+                tasks.Add(prep);
+
+                if (i % 3 == 0)
+                    await prep;
+
+                engine.CancelPreparedNext();
+            }
+
+            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Null(failure);
+            Assert.True(engine.Playing);
+        }
+        finally
+        {
+            File.Delete(pathA);
+            File.Delete(pathB);
+        }
+    }
+
+    [Fact]
+    public async Task PauseMidTransitionAbortsOutgoingAndToggleResumesDeckBAtExpectedPosition()
+    {
+        string pathA = CreateTempWav(440, 4.0);
+        string pathB = CreateTempWav(660, 4.0);
+        try
+        {
+            using var client = new BackendClient();
+            await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+
+            var started = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? failure = null;
+            engine.TransitionStarted += g => started.TrySetResult(g);
+            engine.Failed += msg => failure = msg;
+
+            await engine.OpenAsync(pathA, false, 0, true, 1);
+            var plan = Plan(kind: "crossfade", durationSec: 2.0, outgoingStartSec: 0.4, incomingStartSec: 0.0, bassSwap: true);
+            await engine.PrepareNextAsync(pathB, false, 0.0, 0.0, 2, plan);
+
+            long startedGen = await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(2, startedGen);
+            await Task.Delay(120);
+            Assert.True(engine.IsTransitionActive);
+
+            engine.Pause();
+            double pausedPos = engine.Position;
+
+            Assert.False(engine.Playing);
+            Assert.False(engine.IsTransitionActive);
+            Assert.Equal(PlaybackPresenceState.Paused, engine.CapturePresence().State);
+            Assert.Equal(2, engine.CapturePresence().Generation);
+
+            await Task.Delay(250);
+            Assert.InRange(engine.Position - pausedPos, -0.02, 0.02);
+
+            engine.Toggle();
+            Assert.True(engine.Playing);
+            await Task.Delay(300);
+
+            Assert.Null(failure);
+            Assert.Equal(2, engine.CapturePresence().Generation);
+            Assert.True(engine.Position > pausedPos + 0.1, $"Deck B did not resume from paused position ({pausedPos:F3} -> {engine.Position:F3})");
+        }
+        finally
+        {
+            File.Delete(pathA);
+            File.Delete(pathB);
+        }
+    }
+
+    [Fact]
+    public async Task PrepareNextAsyncThrowsOnMissingFileInsteadOfSwallowing()
+    {
+        string pathA = CreateTempWav(440, 3.0);
+        string missingPath = Path.Combine(Path.GetTempPath(), $"openfy-missing-{Guid.NewGuid():N}.wav");
+        try
+        {
+            using var client = new BackendClient();
+            await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+
+            string? failure = null;
+            engine.Failed += msg => failure = msg;
+
+            await engine.OpenAsync(pathA, false, 0, true, 1);
+            var plan = Plan(durationSec: 1.0, outgoingStartSec: 2.0);
+
+            await Assert.ThrowsAnyAsync<Exception>(() => engine.PrepareNextAsync(missingPath, false, 0, 0, 2, plan));
+            Assert.Null(failure);
+            Assert.True(engine.Playing);
+        }
+        finally
+        {
+            File.Delete(pathA);
+        }
+    }
+}

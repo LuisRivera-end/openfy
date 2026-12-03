@@ -3,6 +3,7 @@ package app.openfy.android.data
 import androidx.room.*
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.openfy.android.playback.TrackMixAnalysis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
@@ -21,8 +22,64 @@ data class Song(
     val truePeakDb: Double? = null,
     /** 0 = not scanned, 1 = measured or read from tags, 2 = scan failed or silent. */
     @ColumnInfo(defaultValue="0") val loudnessScanned: Int = 0,
+    val bpm: Double? = null,
+    val beatOffsetMs: Int? = null,
+    val camelot: String? = null,
+    val introEndMs: Int? = null,
+    val outroStartMs: Int? = null,
+    val introPeakMs: Int? = null,
+    val outroFadeStartMs: Int? = null,
+    val mixAnalyzedAt: Long? = null,
+    /** 0 = not scanned, 1 = measured, 2 = unsupported or silent. */
+    @ColumnInfo(defaultValue="0") val mixScanned: Int = 0,
 )
+
+fun Song.toMixAnalysis(): TrackMixAnalysis? {
+    val b = bpm ?: return null
+    val offset = beatOffsetMs ?: return null
+    val key = camelot ?: return null
+    if (!b.isFinite() || b <= 0.0) return null
+    return TrackMixAnalysis(
+        bpm = b,
+        beatOffsetMs = offset,
+        camelot = key,
+        introEndMs = introEndMs,
+        outroStartMs = outroStartMs,
+        introPeakMs = introPeakMs,
+        outroFadeStartMs = outroFadeStartMs,
+        analyzedAt = mixAnalyzedAt ?: 0L,
+    )
+}
+
 data class SongLoudness(val id: String, val loudnessLufs: Double?, val truePeakDb: Double?)
+data class SongMixAnalysis(
+    val id: String,
+    val bpm: Double?,
+    val beatOffsetMs: Int?,
+    val camelot: String?,
+    val introEndMs: Int?,
+    val outroStartMs: Int?,
+    val introPeakMs: Int?,
+    val outroFadeStartMs: Int?,
+    val mixAnalyzedAt: Long?,
+) {
+    fun toMixAnalysis(): TrackMixAnalysis? {
+        val b = bpm ?: return null
+        val offset = beatOffsetMs ?: return null
+        val key = camelot ?: return null
+        if (!b.isFinite() || b <= 0.0) return null
+        return TrackMixAnalysis(
+            bpm = b,
+            beatOffsetMs = offset,
+            camelot = key,
+            introEndMs = introEndMs,
+            outroStartMs = outroStartMs,
+            introPeakMs = introPeakMs,
+            outroFadeStartMs = outroFadeStartMs,
+            analyzedAt = mixAnalyzedAt ?: 0L,
+        )
+    }
+}
 data class ScanTarget(val id: String, val path: String)
 @Serializable
 @Entity(tableName = "playlists")
@@ -57,12 +114,18 @@ interface LibraryDao {
     @Query("DELETE FROM sync_meta WHERE `key` LIKE 'revision:%'") suspend fun resetSyncRevisions()
     @Query("SELECT * FROM songs") suspend fun songs(): List<Song>
     @Query("SELECT * FROM songs WHERE id=:id") suspend fun song(id: String): Song?
+    @Query("SELECT * FROM songs WHERE id IN (:ids)") suspend fun songsByIds(ids: List<String>): List<Song>
     @Query("SELECT * FROM songs WHERE hash=:hash") suspend fun songByHash(hash: String): Song?
     @Upsert suspend fun putSong(song: Song)
     @Query("SELECT id, loudnessLufs, truePeakDb FROM songs WHERE id IN (:ids) AND loudnessScanned=1") suspend fun loudnessOf(ids: List<String>): List<SongLoudness>
     @Query("UPDATE songs SET loudnessLufs=:lufs, truePeakDb=:peak, loudnessScanned=:state WHERE id=:id") suspend fun setLoudness(id: String, lufs: Double?, peak: Double?, state: Int)
     @Query("UPDATE songs SET loudnessLufs=:lufs, loudnessScanned=1 WHERE id=:id") suspend fun setStreamLoudness(id: String, lufs: Double)
     @Query("SELECT id, path FROM songs WHERE source='local' AND loudnessScanned=0 AND path IS NOT NULL") suspend fun unscanned(): List<ScanTarget>
+    @Query("SELECT id, path FROM songs WHERE source='local' AND mixScanned=0 AND path IS NOT NULL") suspend fun unscannedMix(): List<ScanTarget>
+    @Query("UPDATE songs SET bpm=:bpm, beatOffsetMs=:beatOffsetMs, camelot=:camelot, introEndMs=:introEndMs, outroStartMs=:outroStartMs, introPeakMs=:introPeakMs, outroFadeStartMs=:outroFadeStartMs, mixAnalyzedAt=:analyzedAt, mixScanned=:state WHERE id=:id")
+    suspend fun setMixAnalysis(id: String, bpm: Double?, beatOffsetMs: Int?, camelot: String?, introEndMs: Int?, outroStartMs: Int?, introPeakMs: Int?, outroFadeStartMs: Int?, analyzedAt: Long?, state: Int)
+    @Query("SELECT id, bpm, beatOffsetMs, camelot, introEndMs, outroStartMs, introPeakMs, outroFadeStartMs, mixAnalyzedAt FROM songs WHERE id IN (:ids) AND mixScanned=1")
+    suspend fun mixAnalysisOf(ids: List<String>): List<SongMixAnalysis>
     @Query("UPDATE songs SET favorite=:favorite WHERE id=:id") suspend fun favorite(id: String, favorite: Boolean)
     @Query("UPDATE songs SET saved=1 WHERE id=:id") suspend fun save(id: String)
     @Query("UPDATE songs SET offlineReady=:ready WHERE id=:id") suspend fun offlineReady(id: String, ready: Boolean)
@@ -88,7 +151,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=4, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=5, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -112,6 +175,19 @@ abstract class LibraryDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE songs ADD COLUMN loudnessLufs REAL")
                 db.execSQL("ALTER TABLE songs ADD COLUMN truePeakDb REAL")
                 db.execSQL("ALTER TABLE songs ADD COLUMN loudnessScanned INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN bpm REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN beatOffsetMs INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN camelot TEXT")
+                db.execSQL("ALTER TABLE songs ADD COLUMN introEndMs INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN outroStartMs INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN introPeakMs INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN outroFadeStartMs INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN mixAnalyzedAt INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN mixScanned INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

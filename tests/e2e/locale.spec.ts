@@ -5,26 +5,26 @@ test.describe('Locale support (es-MX & en-US)', () => {
     const context = await browser.newContext({ locale: 'es-MX' })
     const page = await context.newPage()
 
-    await page.goto('/settings')
+    await page.goto('/settings/personalization?tab=language')
     await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ajustes')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalización')
 
-    const select = page.getByLabel('Idioma')
+    const select = page.getByRole('combobox', { name: 'Idioma' })
     await expect(select).toHaveValue('system')
 
     await select.selectOption('en-US')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalization')
     await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
 
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
-    await expect(page.getByLabel('Language')).toHaveValue('en-US')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalization')
+    await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('en-US')
 
-    await page.getByLabel('Language').selectOption('es-MX')
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('es-MX')
     await expect(page.locator('html')).toHaveAttribute('lang', 'es-MX')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ajustes')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalización')
 
     await context.close()
   })
@@ -37,10 +37,10 @@ test.describe('Locale support (es-MX & en-US)', () => {
       Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] })
     })
 
-    await page.goto('/settings')
+    await page.goto('/settings/personalization?tab=language')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
-    await expect(page.getByLabel('Language')).toHaveValue('system')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Personalization')
+    await expect(page.getByRole('combobox', { name: 'Language' })).toHaveValue('system')
 
     await context.close()
   })

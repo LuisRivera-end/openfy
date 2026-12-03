@@ -14,13 +14,19 @@ import androidx.room.Room
 import app.openfy.android.data.*
 import app.openfy.android.provider.YouTubeRuntime
 import app.openfy.android.playback.NowPlaying
+import app.openfy.android.playback.PlaybackCommandBridge
+import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.TrackMixAnalysis
 import app.openfy.android.playback.YouTubeDataSource
 import app.openfy.android.downloads.Downloads
 import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.sync.SyncClient
 import app.openfy.android.ui.MotionRepository
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import okhttp3.OkHttpClient
 import java.io.File
 
@@ -35,7 +41,12 @@ class OpenfyApplication : Application() {
     val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     val database by lazy {
         Room.databaseBuilder(this, LibraryDatabase::class.java, "openfy.db")
-            .addMigrations(LibraryDatabase.MIGRATION_1_2, LibraryDatabase.MIGRATION_2_3, LibraryDatabase.MIGRATION_3_4)
+            .addMigrations(
+                LibraryDatabase.MIGRATION_1_2,
+                LibraryDatabase.MIGRATION_2_3,
+                LibraryDatabase.MIGRATION_3_4,
+                LibraryDatabase.MIGRATION_4_5,
+            )
             .build()
     }
     // Read lazily on the runtime's own thread: the bundle is ~2 MB and first access happens on Main.
@@ -50,6 +61,15 @@ class OpenfyApplication : Application() {
     internal val motion by lazy { MotionRepository(this) }
     /** Published by PlaybackService, read by the live wallpaper. */
     internal val nowPlaying = MutableStateFlow(NowPlaying())
+    /** Current 3-state Shuffle mode (`Off`, `Shuffle`, `Smart`), published by [PlaybackService]. */
+    val shuffleMode = MutableStateFlow(ShuffleMode.Off)
+    /** In-process command bridge to [PlaybackService] for 3-state shuffle and queue replacement. */
+    @Volatile var playbackCommands: PlaybackCommandBridge? = null
+    private val _mixAnalyzed = MutableSharedFlow<Pair<String, TrackMixAnalysis>>(extraBufferCapacity = 32)
+    internal val mixAnalyzed: SharedFlow<Pair<String, TrackMixAnalysis>> = _mixAnalyzed.asSharedFlow()
+    internal fun notifyMixAnalyzed(songId: String, analysis: TrackMixAnalysis) {
+        _mixAnalyzed.tryEmit(songId to analysis)
+    }
     /** Set only by debug design QA (DesignQaTest); release builds ignore it. */
     @Volatile internal var qaUnmetered = false
     /** Target launcher icon alias variant (`classic`, `lilac`, ...), applied in MainActivity.onStop. */
@@ -94,7 +114,11 @@ class OpenfyApplication : Application() {
                 app.openfy.android.ui.FontStore.warmSystemPresets(this@OpenfyApplication)
             }
         }
-        // Songs imported without ReplayGain tags get measured on the device when nothing is playing.
-        scope.launch { delay(8000); runCatching { app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication) } }
+        // Songs imported without ReplayGain tags or mix cues get measured on the device when nothing is playing.
+        scope.launch {
+            delay(8000)
+            runCatching { app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication) }
+            runCatching { app.openfy.android.playback.MixScanWorker.schedule(this@OpenfyApplication) }
+        }
     }
 }

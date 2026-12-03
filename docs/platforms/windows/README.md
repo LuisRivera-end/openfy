@@ -31,6 +31,6 @@ Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3
 ## Documentos transversales y del sistema relevantes para Windows
 
 - **Diagnóstico y arranque:** [session-diagnostics.md](../../system/session-diagnostics.md) (`native.jsonl` y `backend.jsonl`), [startup.md](../../system/startup.md)
-- **Audio remoto y descargas:** [youtube-native-fix.md](../../system/youtube-native-fix.md) (`FragmentedMp4Stream`), [downloads.md](../../system/downloads.md), [motion-art.md](../../system/motion-art.md)
+- **Audio remoto y descargas:** [youtube-native-fix.md](../../system/youtube-native-fix.md) (`FragmentedMp4Stream`), [downloads.md](../../system/downloads.md), [motion-art.md](../../system/motion-art.md), [mixup-automix.md](../../system/mixup-automix.md) (doble deck WASAPI / AutoMix y aleatorio en 3 estados)
 - **Diseño, movimiento y temas en WinUI:** [design.md](../../general/design.md), [motion-ui.md](../../general/motion-ui.md), [themes.md](../../general/themes.md), [big-picture.md](../../general/big-picture.md), [home-design.md](../../general/home-design.md), [search-design.md](../../general/search-design.md), [collection-design.md](../../general/collection-design.md)
 - **Auditoría de memoria y CPU:** [auditoria-memoria-rendimiento-2026-11-19.md](../../general/auditoria-memoria-rendimiento-2026-11-19.md#windows-nativo)

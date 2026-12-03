@@ -478,6 +478,21 @@ public sealed partial class MainWindow
                 Require(albumCover?.ActualWidth == 224 && root.Background == frameBackground &&
                     frameBackground.Color == ArtistThemes.Color(albumTintTarget.Background) &&
                     frameMuted.Color == ArtistThemes.Color(albumTintTarget.Muted), "Falta la portada o el tinte del álbum.");
+                if (tracks.ContainerFromIndex(0) is ListViewItem albumRow && albumRow.ContentTemplateRoot is Grid albumRowGrid)
+                {
+                    var number = albumRowGrid.FindName("TrackNumber") as TextBlock;
+                    var hoverPlay = albumRowGrid.FindName("TrackNumberHoverPlay") as Border;
+                    Require(number?.Visibility == Visibility.Visible && hoverPlay?.Visibility == Visibility.Collapsed,
+                        "La fila del álbum debe mostrar el número antes de enfocarla.");
+                    Require(albumRow.Focus(FocusState.Keyboard), "No se pudo enfocar la primera canción del álbum.");
+                    await Capture("07-album-focus");
+                    Require(number?.Visibility == Visibility.Collapsed && hoverPlay?.Visibility == Visibility.Visible,
+                        "La fila del álbum no reemplazó el número por el icono de reproducción al enfocarse.");
+                    search.Focus(FocusState.Programmatic);
+                    await Task.Delay(50);
+                    Require(number?.Visibility == Visibility.Visible && hoverPlay?.Visibility == Visibility.Collapsed,
+                        "La fila del álbum no restauró el número al perder el foco.");
+                }
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 900, 760));
                 await Capture("07-album-medium");
                 Require(albumCover?.ActualWidth == 168, "La portada de álbum mediana no mide 168.");
@@ -549,7 +564,7 @@ public sealed partial class MainWindow
                 }
                 }
                 var beforeQueueWidth = pageScroll.ActualWidth;
-                if (model.ShuffleEnabled) model.Shuffle();
+                while (model.ShuffleEnabled) model.Shuffle();
                 queueVisible = true; BuildSide(); await Capture("10-queue");
                 if (Ui.IsMinimal)
                     Require(Math.Abs(beforeQueueWidth - pageScroll.ActualWidth - sidePanel.ActualWidth) < 2,
@@ -626,17 +641,36 @@ public sealed partial class MainWindow
             model.Settings.Transparency = originalTransparency;
             UpdatePlaybackTransparency();
             model.EmptySearch(); await Capture("12-search"); model.ShowLocal("settings"); await Capture("13-settings");
-            Require(equalizerHeading != null, "La sección del ecualizador no está en Ajustes.");
-            ScrollToEqualizerSection(); await Task.Delay(700); await Capture("13-settings-equalizer-off");
-            model.SelectEqualizerPreset("rock"); model.SetEqualizerBand(4, 4.5); await Task.Delay(500); ScrollToEqualizerSection(); await Task.Delay(700);
+            await model.NavigateLocalAsync("settings", "personalization");
+            Require(model.Page == "settings" && model.SettingsSection == "personalization", "No se abrió la subpágina de Personalización.");
+            Require(Run("back"), "El historial no regresó desde la subpágina de Personalización al Hub.");
+            await WaitForAsync(() => model.Page == "settings" && model.SettingsSection == "" && !model.Busy, "El historial no volvió al Hub de Ajustes.");
+            model.ShowLocal("settings", "equalizer");
+            await Task.Delay(450); root.UpdateLayout();
+            Require(equalizerSection != null, "La subpágina del ecualizador no se cargó en Ajustes.");
+            await Capture("13-settings-equalizer-off");
+            model.SelectEqualizerPreset("rock"); model.SetEqualizerBand(4, 4.5); await Task.Delay(500);
             Require(model.EqualizerEnabled, "Elegir un preajuste no activó el ecualizador.");
             await Capture("13-settings-equalizer-on");
             model.ResetEqualizer(); model.SetEqualizerEnabled(false); await Task.Delay(300);
-            model.ShowLocal("settings");
+            model.ShowLocal("settings", "transitions");
+            await Task.Delay(350); root.UpdateLayout();
+            Require(transitionsSection != null, "La subpágina de transiciones no se cargó en Ajustes.");
+            personalizationTab = "theme";
+            model.ShowLocal("settings", "personalization");
             // The rebuilt Clay cards attach their composition shadows after layout.
-            if (Ui.IsClay) { await Task.Delay(450); root.UpdateLayout(); }
+            if (Ui.IsClay) await Task.Delay(450);
+            root.UpdateLayout();
             VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: true);
             VerifyMinimalAppearance(checkSettings: true);
+            if (!Ui.IsClay && !Ui.IsMinimal)
+            {
+                var selectedCard = Elements(catalog).OfType<Button>().Single(card => Equals(card.Tag, ThemeStartup.Theme));
+                var checkBadge = Elements(selectedCard).OfType<Border>().Single(border => border.Name == "ThemeCheck");
+                Require(checkBadge.Visibility == Visibility.Visible && checkBadge.Background is SolidColorBrush checkBg &&
+                    checkBg.Color == Ui.Brush(Ui.P.Accent).Color,
+                    "El distintivo de tema seleccionado perdió el color de acento tras Appearance.Apply.");
+            }
             if (Ui.IsClay)
             {
                 var themeCard = Elements(catalog).OfType<ClayVisuals.ClayChoice>()
@@ -647,6 +681,12 @@ public sealed partial class MainWindow
                 await Capture("13-clay-personalization");
                 if (ThemeStartup.FontChoice == BrandingCatalog.DefaultFont && ThemeStartup.CustomFont == null)
                     steps["rubik"] = await VerifyBundledRubikAsync(heading);
+            }
+            personalizationTab = "logo";
+            model.ShowLocal("settings", "personalization");
+            if (Ui.IsClay)
+            {
+                await Task.Delay(450); root.UpdateLayout();
                 var logoCard = Elements(catalog).OfType<ClayVisuals.ClayChoice>().Single(card => card.Selected &&
                     AutomationProperties.GetAutomationId(card) == "clay-logo-" + model.Settings.Logo);
                 Require(logoCard.Background is LinearGradientBrush logoWell &&
@@ -665,15 +705,18 @@ public sealed partial class MainWindow
                 string savedLogo = model.Settings.Logo;
                 model.Settings.Logo = "lilac";
                 ((App)Application.Current).ApplyLogo();
-                model.ShowLocal("settings");
+                model.ShowLocal("settings", "personalization");
                 Elements(catalog).OfType<TextBlock>()
                     .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"))
                     ?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.04 });
                 await Capture("13-settings-branding-lilac");
                 model.Settings.Logo = savedLogo;
                 ((App)Application.Current).ApplyLogo();
-                model.ShowLocal("settings");
             }
+            personalizationTab = "theme";
+            model.ShowLocal("settings", "playback");
+            if (Ui.IsClay) { await Task.Delay(450); root.UpdateLayout(); }
+            VerifyClayAppearance(tinted: false, checkSidePanel: false, checkSettings: false, checkPlayback: true);
             var transparencySelector = Elements(catalog).OfType<ComboBox>()
                 .Single(combo => AutomationProperties.GetName(combo) == TransparencyLabel);
             Require(transparencySelector.SelectedIndex == Array.IndexOf(TransparencyModes, originalTransparency),
@@ -816,6 +859,7 @@ public sealed partial class MainWindow
                 foreach (var child in Walk(VisualTreeHelper.GetChild(node, i))) yield return child;
         }
         string originalPage = model.Page;
+        string originalSettingsSection = model.SettingsSection;
         string? originalPlaylist = model.CurrentPlaylist?.Id;
         string originalTransparency = model.Settings.Transparency;
         bool originalQueue = queueVisible, originalLyrics = lyricsVisible;
@@ -880,7 +924,7 @@ public sealed partial class MainWindow
             model.Settings.Transparency = originalTransparency;
             BuildSide(); UpdatePlaybackTransparency();
             if (originalPage is "home" or "library" or "favorites" or "downloads" or "settings" or "playlist")
-                model.ShowLocal(originalPage, originalPlaylist);
+                model.ShowLocal(originalPage, originalPage == "settings" ? originalSettingsSection : originalPlaylist);
         }
     }
 
@@ -968,7 +1012,7 @@ public sealed partial class MainWindow
     private static bool IsOpaqueClayBrush(Brush? brush) => brush is SolidColorBrush { Color.A: 255 } ||
         brush is LinearGradientBrush gradient && gradient.GradientStops.All(stop => stop.Color.A == 255);
 
-    private void VerifyClayAppearance(bool tinted, bool checkSidePanel, bool checkSettings)
+    private void VerifyClayAppearance(bool tinted, bool checkSidePanel, bool checkSettings, bool checkPlayback = false)
     {
         if (!Ui.IsClay) return;
         static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
@@ -1023,7 +1067,7 @@ public sealed partial class MainWindow
         Require(root.Resources.TryGetValue("RadioButtonCheckGlyphFill", out var rbGlyphObj) && rbGlyphObj is SolidColorBrush rbGlyph && rbGlyph.Color == onAccentColor,
             "RadioButtonCheckGlyphFill debe usar OnAccent en Lila Clay.");
 
-        if (checkSettings)
+        if (checkPlayback)
         {
             var expectedAccent = ArtistThemes.Color(Ui.P.Accent);
             var expectedRaised = ArtistThemes.Color(Ui.P.Raised);
@@ -1045,8 +1089,11 @@ public sealed partial class MainWindow
                         "La pista del interruptor Clay activado debe usar Accent sólido.");
                 }
             }
+        }
 
-            var themeCards = WalkElements(catalog).OfType<Button>().Where(b => b.Tag is string).ToArray();
+        if (checkSettings)
+        {
+            var themeCards = WalkElements(catalog).OfType<Button>().Where(b => b.Tag is string id && Themes.Ids.Contains(id)).ToArray();
             Require(themeCards.Length == Themes.Ids.Count, "Faltan tarjetas de tema en Personalización.");
             foreach (var card in themeCards)
             {

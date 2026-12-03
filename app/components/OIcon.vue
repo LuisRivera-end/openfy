@@ -7,6 +7,17 @@ import { House, Search, Library, Heart, Download, Settings, Plus,
 import transport from '../../shared/transport-icons.json'
 const props = withDefaults(defineProps<{ name: string; size?: number; morph?: boolean }>(), { size: 20, morph: false })
 const appearance = useAppearanceStore()
+// Custom stroked glyphs matching Lucide geometry (shuffleSmart matches desktop/Openfy.Windows/Views/Ui.Icons.cs).
+const stroked: Record<string, string[]> = {
+  shuffleSmart: [
+    'm18 14 4 4-4 4',
+    'm18 2 4 4-4 4',
+    'M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22',
+    'M2 6h1.972a4 4 0 0 1 3.6 2.2',
+    'M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45',
+    'M10 1.2 L10.9 3.1 L12.8 4 L10.9 4.9 L10 6.8 L9.1 4.9 L7.2 4 L9.1 3.1 Z',
+  ],
+}
 const solid: Record<string, string[]> = transport
 const icons: Record<string, typeof House> = {
   home: House, search: Search, library: Library, heart: Heart, download: Download, settings: Settings,
@@ -22,11 +33,11 @@ const icons: Record<string, typeof House> = {
 
 <template>
   <Transition v-if="morph" name="icon-morph" :css="appearance.effectiveMotionUi">
-    <svg v-if="solid[props.name]" :key="`solid-${props.name}`" class="lucide" :data-icon="props.name" xmlns="http://www.w3.org/2000/svg" :width="size" :height="size" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path v-for="d in solid[props.name]" :key="d" :d="d" /></svg>
-    <component :is="icons[props.name] || Music2" v-else :key="`lucide-${props.name}`" :data-icon="props.name" :size="size" :stroke-width="1.8" aria-hidden="true" />
+    <svg v-if="solid[props.name]" :key="`solid-${props.name}`" v-bind="$attrs" class="lucide" :data-icon="props.name" xmlns="http://www.w3.org/2000/svg" :width="size" :height="size" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path v-for="d in solid[props.name]" :key="d" :d="d" /></svg>
+    <svg v-else-if="stroked[props.name]" :key="`stroked-${props.name}`" v-bind="$attrs" class="lucide" :data-icon="props.name" xmlns="http://www.w3.org/2000/svg" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path v-for="d in stroked[props.name]" :key="d" :d="d" /></svg>
+    <component :is="icons[props.name] || Music2" v-else :key="`lucide-${props.name}`" v-bind="$attrs" :data-icon="props.name" :size="size" :stroke-width="1.8" aria-hidden="true" />
   </Transition>
-  <template v-else>
-    <svg v-if="solid[props.name]" class="lucide" :data-icon="props.name" xmlns="http://www.w3.org/2000/svg" :width="size" :height="size" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path v-for="d in solid[props.name]" :key="d" :d="d" /></svg>
-    <component :is="icons[props.name] || Music2" v-else :data-icon="props.name" :size="size" :stroke-width="1.8" aria-hidden="true" />
-  </template>
+  <svg v-else-if="solid[props.name]" class="lucide" :data-icon="props.name" xmlns="http://www.w3.org/2000/svg" :width="size" :height="size" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path v-for="d in solid[props.name]" :key="d" :d="d" /></svg>
+  <svg v-else-if="stroked[props.name]" class="lucide" :data-icon="props.name" xmlns="http://www.w3.org/2000/svg" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path v-for="d in stroked[props.name]" :key="d" :d="d" /></svg>
+  <component :is="icons[props.name] || Music2" v-else :data-icon="props.name" :size="size" :stroke-width="1.8" aria-hidden="true" />
 </template>

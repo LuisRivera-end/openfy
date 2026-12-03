@@ -68,7 +68,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -117,6 +120,7 @@ import androidx.media3.common.Player
 import app.openfy.android.data.Song
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.activeLyricsWord
+import app.openfy.android.playback.ShuffleMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -616,6 +620,84 @@ internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, c
     }
 }
 
+/** Lucide shuffle glyph paired with a 4-point Smart Shuffle sparkle (matching desktop Ui.Icons.cs). */
+internal val ShuffleSmartIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ShuffleSmart",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        val strokeBrush = SolidColor(Color.Black)
+        path(
+            stroke = strokeBrush,
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(18f, 14f)
+            lineToRelative(4f, 4f)
+            lineToRelative(-4f, 4f)
+        }
+        path(
+            stroke = strokeBrush,
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(18f, 2f)
+            lineToRelative(4f, 4f)
+            lineToRelative(-4f, 4f)
+        }
+        path(
+            stroke = strokeBrush,
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(2f, 18f)
+            horizontalLineToRelative(1.973f)
+            arcToRelative(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = false, dx1 = 3.3f, dy1 = -1.7f)
+            lineToRelative(5.454f, -8.6f)
+            arcToRelative(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = true, dx1 = 3.3f, dy1 = -1.7f)
+            horizontalLineTo(22f)
+        }
+        path(
+            stroke = strokeBrush,
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(2f, 6f)
+            horizontalLineToRelative(1.972f)
+            arcToRelative(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = true, dx1 = 3.6f, dy1 = 2.2f)
+        }
+        path(
+            stroke = strokeBrush,
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(22f, 18f)
+            horizontalLineToRelative(-6.041f)
+            arcToRelative(4f, 4f, 0f, isMoreThanHalf = false, isPositiveArc = true, dx1 = -3.3f, dy1 = -1.8f)
+            lineToRelative(-0.359f, -0.45f)
+        }
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(10f, 1.2f)
+            lineTo(10.9f, 3.1f)
+            lineTo(12.8f, 4f)
+            lineTo(10.9f, 4.9f)
+            lineTo(10f, 6.8f)
+            lineTo(9.1f, 4.9f)
+            lineTo(7.2f, 4f)
+            lineTo(9.1f, 3.1f)
+            close()
+        }
+    }.build()
+}
+
 @Composable
 internal fun PlayerTransport(
     vm: OpenfyViewModel,
@@ -626,12 +708,28 @@ internal fun PlayerTransport(
     onNextClick: () -> Unit = vm::next
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val strings = LocalStrings.current
+    val effectiveShuffleMode = if (state.shuffleMode == ShuffleMode.Off && state.shuffle) ShuffleMode.Shuffle else state.shuffleMode
+    val shuffleModeText = when (effectiveShuffleMode) {
+        ShuffleMode.Smart -> strings.t("player.shuffleSmart")
+        ShuffleMode.Shuffle -> strings.t("player.shuffleOn")
+        ShuffleMode.Off -> strings.t("player.shuffleOff")
+    }
+    val shuffleLabel = strings.t("player.shuffleControl")
+    val shuffleIcon = if (effectiveShuffleMode == ShuffleMode.Smart) ShuffleSmartIcon else Icons.Default.Shuffle
+    val shuffleActive = effectiveShuffleMode != ShuffleMode.Off
     val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
     Column(Modifier.fillMaxWidth()) {
         PlayerProgress(vm, song.id, state.duration, state.playing, compact)
         Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            TransportMode(Icons.Default.Shuffle, "Aleatorio", state.shuffle, vm::shuffle)
+            TransportMode(
+                icon = shuffleIcon,
+                label = shuffleLabel,
+                active = shuffleActive,
+                action = vm::shuffle,
+                stateLabel = shuffleModeText,
+            )
             TransportSkip(Icons.Default.SkipPrevious, "Anterior", onPreviousClick)
             if (isClay) {
                 // ONLY the play/pause button becomes the Clay Pebble inside the fixed-colour expanded player.
@@ -689,7 +787,13 @@ private fun TransportSkip(icon: ImageVector, label: String, action: () -> Unit) 
 }
 
 @Composable
-private fun TransportMode(icon: ImageVector, label: String, active: Boolean, action: () -> Unit) {
+private fun TransportMode(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    action: () -> Unit,
+    stateLabel: String = if (active) "Activado" else "Desactivado",
+) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val reduced = LocalReducedMotion.current
     val motionUi = LocalMotionUiConfig.current
@@ -704,7 +808,7 @@ private fun TransportMode(icon: ImageVector, label: String, active: Boolean, act
         modifier = Modifier
             .size(48.dp)
             .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
-            .semantics { stateDescription = if (active) "Activado" else "Desactivado" }
+            .semantics { stateDescription = stateLabel }
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, label, Modifier.size(24.dp), tint = tint)
@@ -1379,8 +1483,9 @@ private fun PlayerQueue(
             QueueOccurrence(index, id, occurrenceKeys?.getOrNull(index) ?: "$id#$occurrence")
         }
     }
-    val upcoming = remember(rows, state.index, state.shuffle, upcomingIndices) {
-        val indices = upcomingIndices.takeIf { state.shuffle } ?: ((state.index + 1) until rows.size).toList()
+    val activeShuffle = state.shuffle || state.shuffleMode != ShuffleMode.Off
+    val upcoming = remember(rows, state.index, activeShuffle, upcomingIndices) {
+        val indices = upcomingIndices.takeIf { activeShuffle } ?: ((state.index + 1) until rows.size).toList()
         indices.distinct().filter { it != state.index }.mapNotNull { rows.getOrNull(it) }
     }
     val songs = remember(library.songs) { library.songs.associateBy { it.id } }

@@ -69,8 +69,11 @@ test('controls playback from the keyboard', async ({ page }) => {
   await expect(volume(page)).toHaveValue('0.4')
 
   await page.keyboard.press('a')
-  await expect(page.getByRole('button', { name: 'Reproducción aleatoria', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Aleatorio: Activado', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('a')
+  await expect(page.getByRole('button', { name: 'Aleatorio: Inteligente', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('a')
+  await expect(page.getByRole('button', { name: 'Aleatorio: Desactivado', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('r')
   await expect(page.getByRole('button', { name: 'Repetición: toda la cola', exact: true })).toBeVisible()
 
@@ -121,7 +124,7 @@ test('opens the panels, the search and Big Picture', async ({ page }) => {
 })
 
 test('lists the shortcuts in Ajustes', async ({ page }) => {
-  await page.goto('/settings')
+  await page.goto('/settings/shortcuts')
   const guide = page.getByRole('region', { name: 'Atajos de teclado' })
   await expect(guide).toBeVisible()
   await expect(guide.getByText('Abrir o cerrar Big Picture')).toBeVisible()

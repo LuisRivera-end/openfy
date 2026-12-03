@@ -1,15 +1,4 @@
 <script setup lang="ts">
-const sessionFile = ref<HTMLInputElement>()
-async function selectSession(event: Event) {
-  const input = event.target as HTMLInputElement
-  if (input.files?.[0]) await player.importSession(input.files[0])
-  input.value = ''
-}
-const updates = useUpdatesStore()
-const releaseNotes = useReleaseNotesStore()
-const release = useRuntimeConfig().public.release
-/** A precise pointer stands for a keyboard; phones and tablets do not get the shortcut list. */
-const finePointer = useMediaQuery('(hover: hover) and (pointer: fine)')
 import { formatBytes, formatTime } from '../../shared/utils/media'
 import type { Track, LibraryItem } from '../../shared/types/music'
 import type { LibrarySort, ListeningContext } from '../../shared/types/telemetry'
@@ -37,12 +26,7 @@ const playlistCover = (ids: string[]) => ids.map(id => library.collectionMap.get
 const favoriteCount = computed(() => [...library.collectionMap.values()].filter(item => item.favorite).length)
 const importOpen = useState('importOpen', () => false)
 const playlistOpen = useState('playlistOpen', () => false)
-const { t, tp, preference: localePreference, options: localeOptions, setLocale } = useI18n()
-const appearance = useAppearanceStore()
-const motion = computed({ get: () => appearance.effects, set: value => appearance.effects = value })
-const copying = ref(false)
-let copyTimer: ReturnType<typeof setTimeout> | undefined
-onBeforeUnmount(() => clearTimeout(copyTimer))
+const { t, tp } = useI18n()
 const selectedAlbum = computed(() => library.albums.find(album => album.id === itemId.value))
 const selectedArtist = computed(() => library.artists.find(artist => artist.name === itemId.value))
 const libraryArtist = computed(() => section.value === 'artist' ? selectedArtist.value : undefined)
@@ -53,13 +37,24 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036
 const filteredTracks = computed(() => {
   return collectionItems.value.map(item => library.trackMap.get(item.id)).filter((track): track is Track => !!track)
 })
+const settingsTitle = computed(() => ({
+  '': t('settings.title'),
+  personalization: t('settings.personalization.title'),
+  library: t('settings.library.title'),
+  playback: t('settings.playbackAndAppearance.title'),
+  equalizer: t('settings.equalizer.title'),
+  transitions: t('settings.hub.transitionsTitle'),
+  shortcuts: t('shortcuts.title'),
+  'windows-app': t('settings.windowsApp.title'),
+  diagnostics: t('settings.diagnostics.title'),
+}[itemId.value] || t('settings.title')))
 const title = computed(() => ({
   home: t('home.pageTitle'),
   library: t('library.title'),
   search: t('search.emptyTitle'),
   favorites: t('nav.favorites'),
   downloads: t('downloads.pageTitle'),
-  settings: t('settings.title'),
+  settings: settingsTitle.value,
   album: selectedAlbum.value?.title || t('collection.albumUnavailable'),
   artist: selectedArtist.value?.name || t('collection.artistUnavailable'),
   playlist: selectedPlaylist.value?.name || t('collection.playlistUnavailable'),
@@ -120,7 +115,6 @@ const { tint: albumTintState, description: albumDescription, motionUrl: albumMot
 )
 useProvidePageChrome(() => isAlbumSection.value && unfilteredItems.value.length ? albumTintState.value : null)
 const downloadEntries = computed(() => Object.values(downloads.records).sort((a, b) => b.updatedAt - a.updatedAt))
-const preparing = computed(() => library.tracks.filter(track => track.conversion !== 'ready'))
 watch(() => route.path, () => { tab.value = 'songs' })
 async function renamePlaylist() {
   if (selectedPlaylist.value) await library.updatePlaylist(selectedPlaylist.value, { name: playlistTitle.value.trim() })
@@ -130,20 +124,6 @@ async function deletePlaylist() {
   if (selectedPlaylist.value) await library.deletePlaylist(selectedPlaylist.value.id)
   removePlaylist.value = false
   await navigateTo('/library')
-}
-async function resumeConversions() {
-  if (player.playing) return
-  try { await $fetch('/api/conversions', { method: 'POST' }); await library.refresh() }
-  catch { library.error = 'No se pudo conectar con el PC.' }
-}
-async function copyAddress() {
-  try {
-    await navigator.clipboard.writeText(location.origin)
-    copying.value = true
-    clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => { copying.value = false }, 1800)
-  }
-  catch { library.error = 'Copia la dirección desde la barra del navegador.' }
 }
 </script>
 
@@ -169,19 +149,7 @@ async function copyAddress() {
       <DeviceDownloads />
     </template>
 
-    <template v-else-if="section === 'settings'">
-      <div class="page-heading"><div><p class="greeting">{{ t('settings.greeting') }}</p><h1>{{ t('settings.title') }}</h1></div></div>
-      <section class="settings-panel"><h2>{{ t('settings.updates.title') }}</h2><div class="setting-row"><div><h3>Openfy {{ release.version }} · {{ release.build }}</h3><p role="status">{{ updates.status }}</p></div><div class="setting-actions"><button class="button subtle" @click="releaseNotes.history">{{ t('settings.updates.releaseNotes') }}</button><button class="button subtle" :disabled="updates.checking" @click="updates.check">{{ t('settings.updates.check') }}</button></div></div></section>
-      <section class="settings-panel"><h2>{{ t('settings.library.title') }}</h2><div class="setting-row"><div><h3>{{ t('settings.library.pcConnection') }}</h3><p>{{ library.connected ? t('settings.library.pcConnectedDesc') : t('settings.library.pcDisconnectedDesc') }}</p></div><button class="button subtle" @click="library.refresh"><OIcon name="refresh" :size="17" />{{ t('common.refresh') }}</button></div><div class="setting-row"><div><h3>{{ t('settings.library.addMusic') }}</h3><p>{{ t('settings.library.addMusicDesc') }}</p></div><button class="button subtle" :disabled="!library.connected" @click="importOpen = true">{{ t('common.import') }}</button></div><div class="setting-row"><div><h3>{{ t('settings.library.libraryAddress') }}</h3><p>{{ t('settings.library.libraryAddressDesc') }}</p></div><button class="button subtle" @click="copyAddress">{{ copying ? t('common.copied') : t('settings.library.copyAddress') }}</button></div></section>
-      <section class="settings-panel"><h2>{{ t('settings.personalization.title') }}</h2><p class="muted">{{ t('settings.personalization.subtitle') }}</p><ThemePicker /><LogoPicker /><FontPicker /><div class="setting-row"><div><h3>{{ t('locale.title') }}</h3><p>{{ t('locale.description') }}</p></div><select :value="localePreference" class="period-select setting-select" :aria-label="t('locale.title')" @change="setLocale(($event.target as HTMLSelectElement).value as any)"><option v-for="option in localeOptions" :key="option.id" :value="option.id">{{ t(option.labelKey) }}</option></select></div></section>
-      <section class="settings-panel"><h2>{{ t('settings.playbackAndAppearance.title') }}</h2><div class="setting-row"><div><h3>{{ t('settings.playbackAndAppearance.ambientMotion') }}</h3><p>{{ t('settings.playbackAndAppearance.ambientMotionDesc') }}</p></div><label class="switch"><input v-model="motion" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.ambientMotionAria')"><span></span></label></div><div class="setting-row"><div><h3>{{ t('settings.playbackAndAppearance.motionArt') }}</h3><p>{{ t('settings.playbackAndAppearance.motionArtDesc') }}</p></div><label class="switch"><input v-model="appearance.motionArt" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.motionArtAria')"><span></span></label></div><div class="setting-row"><div><h3>{{ t('settings.playbackAndAppearance.bigPictureStyle') }}</h3><p>{{ t('settings.playbackAndAppearance.bigPictureStyleDesc') }}</p></div><select v-model="appearance.bigPictureStyle" class="period-select setting-select" data-testid="big-picture-style" :aria-label="t('settings.playbackAndAppearance.bigPictureStyle')"><option value="classic">{{ t('settings.playbackAndAppearance.bigPictureStyleClassic') }}</option><option value="scenes">{{ t('settings.playbackAndAppearance.bigPictureStyleScenes') }}</option></select></div><div class="setting-row"><div><h3>{{ t('settings.playbackAndAppearance.uiMotion') }}</h3><p>{{ t('settings.playbackAndAppearance.uiMotionDesc') }}</p></div><label class="switch"><input v-model="appearance.motionUi" type="checkbox" switch :aria-label="t('settings.playbackAndAppearance.uiMotionAria')"><span></span></label></div><div class="setting-row"><div><h3>{{ t('settings.playbackAndAppearance.transparency') }}</h3><p>{{ t('settings.playbackAndAppearance.transparencyDesc') }}</p></div><select v-model="appearance.transparency" class="period-select setting-select" :aria-label="t('settings.playbackAndAppearance.transparency')"><option value="default">{{ t('settings.playbackAndAppearance.transparencyDefault') }}</option><option value="on">{{ t('settings.playbackAndAppearance.transparencyOn') }}</option><option value="off">{{ t('settings.playbackAndAppearance.transparencyOff') }}</option></select></div><div class="setting-row"><div><h3>{{ t('settings.playbackAndAppearance.deviceDownloads') }}</h3><p>{{ downloads.persistent ? t('downloads.storagePersistent') : t('downloads.storageManaged') }}</p></div><NuxtLink class="button subtle" to="/downloads">{{ t('common.manage') }}</NuxtLink></div></section>
-      <EqualizerSettings />
-      <ShortcutGuide v-if="finePointer" />
-      <section v-if="preparing.length" class="settings-panel"><div class="section-heading"><h2>{{ t('settings.conversions.title') }}</h2><button class="button subtle" :disabled="!library.connected || player.playing" @click="resumeConversions">{{ t('settings.conversions.resumeRetry') }}</button></div><p v-if="library.conversionPaused" class="muted">{{ t('settings.conversions.pausedNote') }}</p><div v-for="track in preparing" :key="track.id" class="conversion-row"><strong>{{ track.title }}</strong><span>{{ track.conversion === 'failed' ? track.conversionError : track.conversion === 'running' ? t('settings.conversions.converting', { progress: track.conversionProgress }) : t('settings.conversions.waiting') }}</span></div></section>
-      <section v-if="library.jobs.length" class="settings-panel"><h2>{{ t('settings.recentImports.title') }}</h2><div v-for="job in library.jobs.slice(0, 20)" :key="job.id" class="conversion-row"><strong>{{ job.filename }}</strong><span>{{ job.state === 'complete' ? t('import.status.complete') : job.state === 'duplicate' ? t('import.status.duplicate') : job.state === 'processing' ? t('import.status.processing') : job.error }}</span></div></section>
-      <section class="settings-panel"><h2>{{ t('settings.windowsApp.title') }}</h2><div class="setting-row"><div><h3>{{ t('settings.windowsApp.desktopSession') }}</h3><p>{{ t('settings.windowsApp.desktopSessionDesc') }}</p></div><div class="setting-actions"><button class="button subtle" @click="player.exportDesktopSession">{{ t('settings.windowsApp.exportSession') }}</button><button class="button subtle" @click="sessionFile?.click()">{{ t('settings.windowsApp.importSession') }}</button></div></div><input ref="sessionFile" type="file" hidden accept=".json,application/json" @change="selectSession"></section>
-      <details class="settings-panel validation-panel"><summary><h2>{{ t('settings.diagnostics.title') }}</h2></summary><p>{{ t('settings.diagnostics.p1') }}</p><p>{{ t('settings.diagnostics.p2') }}</p><button class="button subtle" @click="player.exportDiagnostics"><OIcon name="download" :size="18" />{{ t('settings.diagnostics.export') }}</button><p class="small muted">{{ t('settings.diagnostics.footer', { version: useRuntimeConfig().public.release.version, offlineState: downloads.available ? t('settings.diagnostics.offlineReady') : t('settings.diagnostics.offlineProdOnly') }) }}</p></details>
-    </template>
+    <SettingsView v-else-if="section === 'settings'" :subpage="itemId" />
 
     <template v-else-if="['library', 'search', 'album', 'artist', 'playlist', 'favorites'].includes(section)">
       <DetailBar v-if="detail" phone-only :title="title" fallback="/library" :tint="isAlbumSection ? albumTintState.background : undefined" />

@@ -3,7 +3,7 @@ import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCol
 import type { LyricsContent, LyricsResult } from '../../shared/types/lyrics'
 import type { ListeningSession } from '../../shared/types/telemetry'
 
-type Metadata = Omit<Track, 'original' | 'mobile' | 'favorite' | 'conversion' | 'conversionError' | 'conversionProgress' | 'loudness'>
+type Metadata = Omit<Track, 'original' | 'mobile' | 'favorite' | 'conversion' | 'conversionError' | 'conversionProgress' | 'loudness' | 'mixAnalysis'>
 
 export const tracks = sqliteTable('tracks', {
   id: text('id').primaryKey(),
@@ -22,6 +22,16 @@ export const tracks = sqliteTable('tracks', {
   truePeakDb: real('true_peak_db'),
   /** 0 pending, 1 measured, 2 unmeasurable (silence or unreadable file). */
   loudnessScanned: integer('loudness_scanned').notNull().default(0),
+  bpm: real('bpm'),
+  beatOffsetMs: real('beat_offset_ms'),
+  camelot: text('camelot'),
+  introEndMs: real('intro_end_ms'),
+  introPeakMs: real('intro_peak_ms'),
+  outroFadeStartMs: real('outro_fade_start_ms'),
+  outroStartMs: real('outro_start_ms'),
+  mixAnalyzedAt: integer('mix_analyzed_at'),
+  /** 0 pending, 1 measured, 2 unmeasurable (silence, too short, or unreadable file). */
+  mixScanned: integer('mix_scanned').notNull().default(0),
 })
 
 export const lyrics = sqliteTable('lyrics', {

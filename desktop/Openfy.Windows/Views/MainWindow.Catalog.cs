@@ -61,10 +61,11 @@ public sealed partial class MainWindow
         if (model.Page == "localartist") _ = LoadArtistThemeAsync(ArtistThemeKey, model.CatalogArtwork);
         lastCatalogBuild = DateTime.UtcNow;
         refreshCatalogFilter = null;
-        bool pageChanged = renderedCatalogPage != model.Page;
+        string catalogRoute = model.Page == "settings" ? model.Route : model.Page;
+        bool pageChanged = renderedCatalogPage != catalogRoute;
         if (pageChanged) pageScroll.ChangeView(null, 0, null, true);
         else ConsumeNavNudge();
-        renderedCatalogPage = model.Page;
+        renderedCatalogPage = catalogRoute;
         UpdateNavigation();
         if (pageChanged && pagePanel != null) MotionUi.AnimatePageEntrance(pagePanel, ConsumeNavNudge());
         trackSection.Visibility = model.Songs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -115,6 +116,8 @@ public sealed partial class MainWindow
             cachedFavoritesStatistics = renderedFavoritesStatistics; cachedFavoritesFilter = renderedFavoritesFilter;
             cachedFavoritesRefresh = refreshCatalogFilter; catalog.Children.Clear();
         } else ClearCatalogPanel(catalog);
+        if (renderedCatalogPage == "settings:personalization" && (model.Page != "settings" || model.SettingsSection != "personalization"))
+            MotionSelectionPill.ClearRememberedGroup("personalizationTabs");
         ClearCatalogPanel(catalogTail);
         ClearCatalogPanel(artistPopularHeading);
         ClearCatalogPanel(artistLatestRelease);

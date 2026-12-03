@@ -246,6 +246,8 @@ test.describe('lyrics player', () => {
     await expect(panel.locator('.lyrics-word.singing')).toHaveClass(/word-active/)
     await expect(panel.locator('.lyrics-word.singing')).toHaveCSS('filter', /drop-shadow/)
     await expect(panel.locator('.lyrics-word.sung')).toHaveCSS('text-shadow', /0px 0px/)
+    await expect(panel.locator('.lyrics-word.sung')).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)')
+    expect(await panel.locator('.lyrics-word.sung').evaluate(el => getComputedStyle(el).transitionProperty)).not.toMatch(/color|filter|text-shadow/)
   })
 
   for (const status of ['plain', 'instrumental', 'not_found'] as const) {

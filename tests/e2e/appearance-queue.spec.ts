@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('keeps the selected occurrence, queue and volume when changing motion and reopening', async ({ page }) => {
-  await page.goto('/settings')
+  await page.goto('/settings/playback')
   await expect(page.getByRole('checkbox', { name: 'Nuevo diseño' })).toHaveCount(0)
   const songs = ['Actual', 'Pendiente A', 'Pendiente B', 'Pendiente A'].map((title,i) => ({
     source: 'youtube', queueId: 'occurrence-' + i, song: { videoId: i === 3 ? '00000000001' : String(i).padStart(11,'0'), title, artists: ['Openfy'], album: null, artwork: null, duration: 120 },
@@ -17,7 +17,7 @@ test('keeps the selected occurrence, queue and volume when changing motion and r
     await new Promise<void>((resolve,reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }); db.close()
   }, songs)
   // Use another tab, leaving the seeded page alive during restoration.
-  await tab.goto('/settings')
+  await tab.goto('/settings/playback')
   // Native iOS switch where supported (WebKit exposes it as a switch), a checkbox elsewhere.
   const preference = tab.getByRole('checkbox', {name:'Activar movimiento ambiental'}).or(tab.getByRole('switch', {name:'Activar movimiento ambiental'}))
   await expect(preference).toBeVisible()

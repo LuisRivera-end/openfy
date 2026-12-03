@@ -149,7 +149,7 @@ public static partial class Ui
         return button;
     }
     private const string Solid = "solid";
-    private static readonly HashSet<string> ToggleIcons = ["shuffle", "repeat", "repeatOne"];
+    private static readonly HashSet<string> ToggleIcons = ["shuffle", "shuffleSmart", "repeat", "repeatOne"];
     public static void SetIcon(Button button, string name, double size = 20)
     {
         string? previous = button.Tag as string;

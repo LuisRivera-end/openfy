@@ -10,6 +10,7 @@ import { fileHash, importFile } from './importer'
 import { notifyDesktop } from './desktop-events'
 import { scanTrackGenres } from './genres'
 import { flushMeasured, hasUnscannedLoudness, interruptLoudnessScan, loudnessRetryDelay, nextUnscannedLoudness, scanTrackLoudness } from './loudness-scan'
+import { flushMixMeasured, hasUnscannedMix, interruptMixScan, mixRetryDelay, nextUnscannedMix, scanTrackMix } from './mix-scan'
 import { completeNextYouTubeSong, youtubeMetadataDelay } from './youtube-metadata'
 import { hasQueuedDownloads, processNextDownload, resetAudioDownloads, stopAudioDownloads, downloadBusy } from './audio-downloads'
 import { completeNextMotionArt, motionArtChanged, motionArtDelay } from './motion-art'
@@ -17,7 +18,8 @@ import { completeNextMotionArt, motionArtChanged, motionArtDelay } from './motio
 let busy = false
 let measuring = false
 let loudnessTimer: ReturnType<typeof setTimeout> | undefined
-/** The loudness measurement is interruptible (maintenance stops it), so it never counts as busy work. */
+let mixTimer: ReturnType<typeof setTimeout> | undefined
+/** Loudness and mix scans are interruptible (maintenance stops them), so they never count as busy work. */
 export const workerBusy = () => (busy && !measuring) || !!conversionProcess || downloadBusy()
 let stopped = true
 let scheduled = false
@@ -45,7 +47,7 @@ export function setPlaybackActivity(clientId: string, playing: boolean, now = Da
   if (playing) playingClients.set(clientId, now)
   else playingClients.delete(clientId)
   if (playing && conversionProcess) conversionProcess.kill()
-  if (playing) { interruptLoudnessScan(); flushMeasured() }
+  if (playing) { interruptLoudnessScan(); interruptMixScan(); flushMeasured(); flushMixMeasured() }
   if (!playing) wakeWorkers()
 }
 
@@ -129,10 +131,15 @@ export async function runWorker() {
       else {
         const unscanned = db.select().from(tracks).where(eq(tracks.genresScanned, false)).get()
         const unmeasured = unscanned ? undefined : nextUnscannedLoudness()
+        const unanalyzed = unscanned || unmeasured ? undefined : nextUnscannedMix()
         if (unscanned) await scanTrackGenres(unscanned.id)
         else if (unmeasured) {
           measuring = true
           try { await scanTrackLoudness(unmeasured.id, () => !stopped && !conversionPaused()) } finally { measuring = false }
+        }
+        else if (unanalyzed) {
+          measuring = true
+          try { await scanTrackMix(unanalyzed.id, () => !stopped && !conversionPaused()) } finally { measuring = false }
         }
         else await runLookups()
       }
@@ -160,9 +167,9 @@ export function startWorkers() {
 }
 
 export function wakeWorkers() {
-  // A loudness measurement can take minutes on a long file; imports and downloads must not wait for it.
+  // Loudness and mix scans can take minutes on a long file; imports and downloads must not wait for them.
   // The interrupted track stays pending and is measured again later.
-  if (measuring && !stopped && hasPriorityWork()) interruptLoudnessScan()
+  if (measuring && !stopped && hasPriorityWork()) { interruptLoudnessScan(); interruptMixScan() }
   if (stopped || scheduled || running) return
   scheduled = true
   queueMicrotask(() => {
@@ -173,13 +180,14 @@ export function wakeWorkers() {
         const db = getDatabase()
         const pending = db.select().from(imports).where(eq(imports.state, 'processing')).get()
           || hasQueuedDownloads()
-          || (!conversionPaused() && (db.select().from(tracks).where(eq(tracks.conversion, 'pending')).get() || db.select().from(tracks).where(eq(tracks.genresScanned, false)).get() || nextUnscannedLoudness()))
-          || metadataDue() || motionDue() || loudnessRetryDue()
+          || (!conversionPaused() && (db.select().from(tracks).where(eq(tracks.conversion, 'pending')).get() || db.select().from(tracks).where(eq(tracks.genresScanned, false)).get() || nextUnscannedLoudness() || nextUnscannedMix()))
+          || metadataDue() || motionDue() || loudnessRetryDue() || mixRetryDue()
         if (!pending || stopped) break
         await runWorker()
       } while (!stopped)
       // Nothing left, paused or stopped: no measured id may wait in memory.
       flushMeasured()
+      flushMixMeasured()
     })().catch(error => console.error('[Openfy] Worker failed', error)).finally(() => { running = undefined })
   })
 }
@@ -192,6 +200,13 @@ function hasPriorityWork() {
 function loudnessRetryDue() {
   const delay = loudnessRetryDelay()
   if (delay > 0 && !loudnessTimer && hasUnscannedLoudness()) loudnessTimer = setTimeout(() => { loudnessTimer = undefined; wakeWorkers() }, delay).unref()
+  return false
+}
+
+/** After a failed mix analysis the pass backs off; wait on a timer instead of polling. */
+function mixRetryDue() {
+  const delay = mixRetryDelay()
+  if (delay > 0 && !mixTimer && hasUnscannedMix()) mixTimer = setTimeout(() => { mixTimer = undefined; wakeWorkers() }, delay).unref()
   return false
 }
 
@@ -226,9 +241,12 @@ export async function stopWorkers() {
   clearTimeout(metadataTimer); metadataTimer = undefined
   clearTimeout(motionTimer); motionTimer = undefined; motionTimerAt = 0
   clearTimeout(loudnessTimer); loudnessTimer = undefined
+  clearTimeout(mixTimer); mixTimer = undefined
   stopAudioDownloads()
   conversionProcess?.kill()
   interruptLoudnessScan()
+  interruptMixScan()
   await running
   flushMeasured()
+  flushMixMeasured()
 }

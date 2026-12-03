@@ -425,25 +425,30 @@
     transform: scale(1);
   }
 
-  :root[data-motion-ui="on"] .lyrics-view .lyrics-line.current .lyrics-word {
-    transition:
-      color 220ms ease,
-      text-shadow 220ms ease,
-      filter 220ms ease;
-  }
-
-  :root[data-motion-ui="on"] .lyrics-picture .lyrics-line.current .lyrics-word {
+  /* Word-by-word fill uses background-clip: text + color: transparent on .singing;
+   * never transition color across states, or the word flashes transparent on handoff.
+   * Instead, match Windows native's spring word lift (-2.5 px) and trailing bloom decay. */
+  :root[data-motion-ui="on"] .lyrics-immersive .lyrics-line.current .lyrics-word {
     position: relative;
     top: 0;
-    transition:
-      top 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      color 220ms ease,
-      text-shadow 220ms ease,
-      filter 220ms ease;
+    transition: top 340ms var(--spring-gentle);
   }
 
-  :root[data-motion-ui="on"] .lyrics-picture .lyrics-line.current .lyrics-word.word-active {
-    top: -1.5px;
+  :root[data-motion-ui="on"] .lyrics-immersive .lyrics-line.current .lyrics-word.word-active {
+    top: -2.5px;
+  }
+
+  :root[data-motion-ui="on"] .lyrics-view .lyrics-line.current .lyrics-word.sung:not(.word-active) {
+    animation: motion-lyric-word-trail 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes motion-lyric-word-trail {
+    from {
+      text-shadow: 0 0 8px var(--lyric-glow-peak), 0 0 22px var(--lyric-glow-bloom);
+    }
+    to {
+      text-shadow: 0 0 14px var(--lyric-glow-word), 0 0 22px transparent;
+    }
   }
 
   :root[data-motion-ui="on"] .lyrics-view .lyrics-follow {

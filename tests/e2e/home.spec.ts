@@ -66,7 +66,18 @@ test('uses real collection state and browsable cover shelves on desktop and mobi
   if (await page.evaluate(() => matchMedia('(hover: none)').matches)) {
     await expect(suggestions.getByRole('button', { name: 'Siguiente en Sugerencias para ti', exact: true })).toBeHidden()
     await suggestions.locator('.home-rail').evaluate(el => el.scrollBy({ left: 300, behavior: 'instant' }))
-  } else await suggestions.getByRole('button', { name: 'Siguiente en Sugerencias para ti', exact: true }).click()
+  } else {
+    const prevButton = suggestions.getByRole('button', { name: 'Anterior en Sugerencias para ti', exact: true })
+    const nextButton = suggestions.getByRole('button', { name: 'Siguiente en Sugerencias para ti', exact: true })
+    await expect(prevButton.locator('svg')).toHaveAttribute('data-icon', 'back')
+    await expect(nextButton.locator('svg')).toHaveAttribute('data-icon', 'forward')
+    const [prevPath, nextPath] = await Promise.all([
+      prevButton.locator('svg path').getAttribute('d'),
+      nextButton.locator('svg path').getAttribute('d'),
+    ])
+    expect(prevPath).not.toBe(nextPath)
+    await nextButton.click()
+  }
   await expect.poll(() => suggestions.locator('.home-rail').evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
   const collections = page.getByRole('region', { name: 'Tus favoritas y playlists', exact: true })
   await collections.getByRole('link').filter({ hasText: 'Para el camino' }).click()

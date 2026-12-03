@@ -18,13 +18,14 @@ for (const previous of [null, 'false', 'true']) {
       localStorage.setItem('openfy-motion', 'off')
       localStorage.setItem('openfy-preserve', 'existing preference')
     }, previous)
-    await page.goto('/settings')
+    await page.goto('/settings/playback')
     const motion = page.getByRole('checkbox', { name: 'Activar movimiento ambiental' }).or(page.getByRole('switch', { name: 'Activar movimiento ambiental' }))
     await expect(motion).not.toBeChecked()
     await expect(page.getByRole('checkbox', { name: 'Nuevo diseño' })).toHaveCount(0)
     await expect(page.locator('html')).not.toHaveAttribute('data-design')
     await expect.poll(() => page.locator('.player-bar').evaluate(bar => parseFloat(getComputedStyle(bar).borderTopLeftRadius))).toBeGreaterThanOrEqual(16)
     expect(await page.evaluate(() => [localStorage.getItem('openfy-new-design'), localStorage.getItem('openfy-preserve')])).toEqual([null, 'existing preference'])
+    await page.goto('/settings/windows-app')
     const imported = { ...session, preferences: { ...session.preferences, ...(previous === null ? {} : { newDesign: previous === 'true' }) } }
     const input = page.locator('input[type="file"][accept=".json,application/json"]')
     await input.setInputFiles({ name: 'old-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imported)) })
@@ -37,9 +38,10 @@ for (const previous of [null, 'false', 'true']) {
     expect(exported.playback).toEqual(session.playback)
     await input.setInputFiles({ name: 'round-trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) })
     await page.reload()
+    expect((await exportSession(page)).playback).toEqual(session.playback)
+    await page.goto('/settings/playback')
     await expect(motion).not.toBeChecked()
     await expect(page.locator('html')).not.toHaveAttribute('data-design')
-    expect((await exportSession(page)).playback).toEqual(session.playback)
   })
 }
 
@@ -53,7 +55,7 @@ test('keeps the presentation usable when appearance storage is unavailable', asy
       } })
     }
   })
-  await page.goto('/settings')
+  await page.goto('/settings/playback')
   const motion = page.getByRole('checkbox', { name: 'Activar movimiento ambiental' }).or(page.getByRole('switch', { name: 'Activar movimiento ambiental' }))
   await expect(motion).toBeChecked()
   await motion.press('Space')

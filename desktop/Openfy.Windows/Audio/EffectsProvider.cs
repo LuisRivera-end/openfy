@@ -28,6 +28,7 @@ public sealed class EffectsProvider : IWaveProvider
     // Control side (guarded by writer) and the published snapshot.
     private AudioEffectsSettings settings = Equalizer.Default();
     private double normalizationDb;
+    private bool forceLimiter;
     private Config config;
 
     // Render-thread state.
@@ -85,6 +86,17 @@ public sealed class EffectsProvider : IWaveProvider
         }
     }
 
+    /// <summary>Forces the 5 ms lookahead safety limiter active even when EQ is flat and normalization is 0 dB.</summary>
+    public void SetForceLimiter(bool active)
+    {
+        lock (writer)
+        {
+            if (forceLimiter == active) return;
+            forceLimiter = active;
+            Volatile.Write(ref config, BuildConfig());
+        }
+    }
+
     private Config BuildConfig()
     {
         bool active = !Equalizer.IsFlat(settings);
@@ -94,7 +106,7 @@ public sealed class EffectsProvider : IWaveProvider
             coefficients = new Biquad[Bands];
             for (int band = 0; band < Bands; band++) coefficients[band] = Equalizer.BandCoefficients(band, settings.Equalizer.Bands[band], Math.Max(1, sampleRate));
         }
-        return new(active, coefficients, active ? Loudness.DbToGain(settings.Equalizer.Preamp) : 1, Loudness.DbToGain(normalizationDb), normalizationDb == 0);
+        return new(active, coefficients, active ? Loudness.DbToGain(settings.Equalizer.Preamp) : 1, Loudness.DbToGain(normalizationDb), normalizationDb == 0, forceLimiter);
     }
 
     public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
@@ -179,7 +191,7 @@ public sealed class EffectsProvider : IWaveProvider
             }
             if (mix < mixTarget) mix = Math.Min(mixTarget, mix + mixStep);
             else if (mix > mixTarget) mix = Math.Max(mixTarget, mix - mixStep);
-            bool running = filtersRunning, limiterOn = running || norm != 1 || normTo != 1;
+            bool running = filtersRunning, limiterOn = running || norm != 1 || normTo != 1 || target.ForceLimiter;
             int baseIndex = f * channels;
             double peak = 0;
             for (int ch = 0; ch < channels; ch++)
@@ -259,12 +271,13 @@ public sealed class EffectsProvider : IWaveProvider
         }
     }
 
-    private sealed class Config(bool eqActive, Biquad[] coefficients, double preamp, double normalization, bool unityNormalization)
+    private sealed class Config(bool eqActive, Biquad[] coefficients, double preamp, double normalization, bool unityNormalization, bool forceLimiter)
     {
         public readonly bool EqActive = eqActive;
         public readonly Biquad[] Coefficients = coefficients;
         public readonly double Preamp = preamp, Normalization = normalization;
-        public bool Passthrough => !EqActive && unityNormalization;
+        public readonly bool ForceLimiter = forceLimiter;
+        public bool Passthrough => !EqActive && unityNormalization && !ForceLimiter;
     }
 
     /// <summary>

@@ -1,5 +1,7 @@
 package app.openfy.android
 
+import app.openfy.android.playback.AudioEffectsSettings
+import app.openfy.android.playback.TransitionMode
 import app.openfy.android.ui.BrandingCatalog
 import app.openfy.android.ui.FontStore
 import app.openfy.android.ui.LocaleEnUs
@@ -15,10 +17,12 @@ import app.openfy.android.ui.ThemeLilacClay
 import app.openfy.android.ui.ThemeLilacGlass
 import app.openfy.android.ui.ThemeLilacMaterial
 import app.openfy.android.ui.ThemeLilacMinimal
+import app.openfy.android.ui.formatTransitionSeconds
 import app.openfy.android.ui.nextBackSettingsPage
 import app.openfy.android.ui.personalizationSummary
 import app.openfy.android.ui.themeDisplayName
 import app.openfy.android.ui.themeModeDisplayName
+import app.openfy.android.ui.transitionsHubSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,12 +52,72 @@ class SettingsPaginationTests {
     @Test
     fun backNavigationReturnsToHubFromEverySubpageAndDismissesFromHub() {
         assertNull(nextBackSettingsPage(SettingsPage.Hub))
+        assertEquals(SettingsPage.Hub, nextBackSettingsPage(SettingsPage.Transitions))
         for (page in SettingsPage.entries) {
             if (page != SettingsPage.Hub) {
                 assertEquals(SettingsPage.Hub, nextBackSettingsPage(page))
             }
         }
         assertEquals(4, PersonalizationTab.entries.size)
+    }
+
+    @Test
+    fun transitionsHubSummaryFormatsAllModesAndDurationsInBothLocales() {
+        val off = AudioEffectsSettings(transitionMode = TransitionMode.Off)
+        assertEquals("Desactivado", transitionsHubSummary(off, esStrings))
+        assertEquals("Off", transitionsHubSummary(off, enStrings))
+
+        val crossfadeSmart = AudioEffectsSettings(
+            transitionMode = TransitionMode.Crossfade,
+            smartDuration = true,
+            crossfadeSeconds = 6.0,
+        )
+        assertEquals("Crossfade · Auto", transitionsHubSummary(crossfadeSmart, esStrings))
+        assertEquals("Crossfade · Auto", transitionsHubSummary(crossfadeSmart, enStrings))
+
+        val crossfadeManualInt = AudioEffectsSettings(
+            transitionMode = TransitionMode.Crossfade,
+            smartDuration = false,
+            crossfadeSeconds = 6.0,
+        )
+        assertEquals("Crossfade · 6 s", transitionsHubSummary(crossfadeManualInt, esStrings))
+        assertEquals("Crossfade · 6 s", transitionsHubSummary(crossfadeManualInt, enStrings))
+
+        val crossfadeManualHalf = AudioEffectsSettings(
+            transitionMode = TransitionMode.Crossfade,
+            smartDuration = false,
+            crossfadeSeconds = 6.5,
+        )
+        assertEquals("Crossfade · 6.5 s", transitionsHubSummary(crossfadeManualHalf, esStrings))
+        assertEquals("Crossfade · 6.5 s", transitionsHubSummary(crossfadeManualHalf, enStrings))
+
+        val automixSmart = AudioEffectsSettings(
+            transitionMode = TransitionMode.Automix,
+            smartDuration = true,
+            crossfadeSeconds = 8.0,
+        )
+        assertEquals("AutoMix · Auto", transitionsHubSummary(automixSmart, esStrings))
+        assertEquals("AutoMix · Auto", transitionsHubSummary(automixSmart, enStrings))
+
+        val automixManualInt = AudioEffectsSettings(
+            transitionMode = TransitionMode.Automix,
+            smartDuration = false,
+            crossfadeSeconds = 8.0,
+        )
+        assertEquals("AutoMix · 8 s", transitionsHubSummary(automixManualInt, esStrings))
+        assertEquals("AutoMix · 8 s", transitionsHubSummary(automixManualInt, enStrings))
+
+        val automixManualHalf = AudioEffectsSettings(
+            transitionMode = TransitionMode.Automix,
+            smartDuration = false,
+            crossfadeSeconds = 4.5,
+        )
+        assertEquals("AutoMix · 4.5 s", transitionsHubSummary(automixManualHalf, esStrings))
+        assertEquals("AutoMix · 4.5 s", transitionsHubSummary(automixManualHalf, enStrings))
+
+        assertEquals("2 s", formatTransitionSeconds(2.0, esStrings))
+        assertEquals("12 s", formatTransitionSeconds(12.0, enStrings))
+        assertEquals("6 s", formatTransitionSeconds(Double.NaN, esStrings))
     }
 
     @Test
@@ -90,6 +154,23 @@ class SettingsPaginationTests {
             "android.settings.tabLogo",
             "android.settings.tabFont",
             "android.settings.tabLanguage",
+            "settings.hub.transitionsTitle",
+            "settings.hub.transitionsDesc",
+            "settings.equalizer.transitions.description",
+            "settings.equalizer.transitions.mode",
+            "settings.equalizer.transitions.off",
+            "settings.equalizer.transitions.crossfade",
+            "settings.equalizer.transitions.automix",
+            "settings.equalizer.transitions.smartDuration",
+            "settings.equalizer.transitions.smartDurationDesc",
+            "settings.equalizer.transitions.manualDuration",
+            "settings.equalizer.transitions.autoReadout",
+            "settings.equalizer.transitions.autoShort",
+            "settings.equalizer.transitions.automixDesc",
+            "player.shuffleOff",
+            "player.shuffleOn",
+            "player.shuffleSmart",
+            "player.shuffleState",
         )
         for (key in keys) {
             val es = esStrings.t(key)

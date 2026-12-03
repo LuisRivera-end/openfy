@@ -66,7 +66,12 @@ public sealed partial class MainWindow
         Require(model.ShuffleEnabled && model.Queue.Count == rows.Length, "El inicio aleatorio perdió canciones o no activó el modo.");
         Require(model.Queue.Select(song => song.Key).Order().SequenceEqual(rows.Select(song => song.Key).Order()), "La cola contiene canciones ajenas al resultado.");
         var current = model.Current!.Entry.QueueId;
-        model.Shuffle(); Require(!model.ShuffleEnabled && model.Current!.Entry.QueueId == current, "Desactivar aleatorio cambió la canción actual.");
+        model.Shuffle();
+        Require(model.SmartShuffleEnabled && model.ShuffleEnabled && model.ShuffleMode == "smart" && model.Current!.Entry.QueueId == current, "Aleatoria inteligente no se activó o cambió la canción actual.");
+        Require(model.Queue.All(song => song.Entry.Context?.Kind == "favorites"), "Aleatoria inteligente cambió el contexto.");
+        Require(model.Queue.Select(song => song.Key).Order().SequenceEqual(rows.Select(song => song.Key).Order()), "Aleatoria inteligente alteró las canciones de la cola.");
+        model.Shuffle();
+        Require(!model.ShuffleEnabled && model.ShuffleMode == "off" && model.Current!.Entry.QueueId == current, "Desactivar aleatorio cambió la canción actual.");
         Require(model.Queue.All(song => song.Entry.Context?.Kind == "favorites"), "Desactivar aleatorio cambió el contexto.");
         Require(model.Queue.Skip(1).Select(song => song.Key).SequenceEqual(rows.Where(song => song.Entry.TrackId != model.Current!.Entry.TrackId).Select(song => song.Key)), "No se restauró el orden de las pendientes.");
         await model.PlayCollectionAsync(rows); model.Engine.Pause();
@@ -112,7 +117,10 @@ public sealed partial class MainWindow
             Require(model.Upcoming.SequenceEqual(model.Queue.Skip(1)), "La cola visible no muestra el orden de la nueva vuelta.");
             var currentId = model.Current!.Entry.QueueId;
             model.Shuffle();
-            Require(model.Current!.Entry.QueueId == currentId && model.Upcoming.Select(song => song.Entry.QueueId).SequenceEqual(originalOrder.Where(id => id != currentId)), "Desactivar aleatorio tras repetir todo perdió el orden original.");
+            Require(model.SmartShuffleEnabled && model.ShuffleEnabled && model.ShuffleMode == "smart" && model.Current!.Entry.QueueId == currentId, "Aleatoria inteligente tras repetir todo cambió la canción actual.");
+            Require(model.Queue.Select(song => song.Entry.QueueId).Order().SequenceEqual(originalOrder.Order()), "Aleatoria inteligente tras repetir todo perdió apariciones.");
+            model.Shuffle();
+            Require(!model.ShuffleEnabled && model.ShuffleMode == "off" && model.Current!.Entry.QueueId == currentId && model.Upcoming.Select(song => song.Entry.QueueId).SequenceEqual(originalOrder.Where(id => id != currentId)), "Desactivar aleatorio tras repetir todo perdió el orden original.");
         }
         await model.RestoreAsync(ended with { Repeat = "one" });
         await model.AdvanceAsync(1, true); model.Engine.Pause();

@@ -22,14 +22,14 @@ Las tres ventanas adicionales se crean una vez y se reutilizan durante la sesió
 
 | Ruta | Contenido |
 |---|---|
-| `%LOCALAPPDATA%\Openfy\data` | Biblioteca SQLite v5, estadísticas de escucha, originales y versiones móviles existentes |
+| `%LOCALAPPDATA%\Openfy\data` | Biblioteca SQLite v8, estadísticas de escucha, originales y versiones móviles existentes |
 | `%LOCALAPPDATA%\Openfy\desktop` | Sesión pausada, preferencias y letras en JSON con escritura atómica |
 | `%LOCALAPPDATA%\Openfy\configuration.env` | Puerto, origen Tailscale y ruta de datos para la instalación |
 | `%LOCALAPPDATA%\Openfy\logs` | Registros de Node y errores nativos |
 
 El empaquetado copia la `.env` existente a `configuration.env` únicamente si esta no existe. No distribuye tu configuración en el instalador. Mantén los valores de `NITRO_PORT`, `OPENFY_ORIGIN` y `OPENFY_DATA_DIR` de la instalación anterior. El servicio escucha exclusivamente en `127.0.0.1`; Tailscale conserva su origen HTTPS. La app no cambia el puerto automáticamente cuando está ocupado.
 
-En la PWA de Windows, **Ajustes → Aplicación para Windows → Exportar** descarga cola y preferencias. Impórtalas desde Ajustes de la aplicación nativa. La sesión y las descargas del iPhone permanecen en ese dispositivo. Las rutas HTTP e identificadores existentes se conservan. SQLite migra a v5 y la PWA a IndexedDB v4, conservando biblioteca, snapshots y descargas.
+En la PWA de Windows, **Ajustes → Aplicación para Windows → Exportar** descarga cola y preferencias. Impórtalas desde Ajustes de la aplicación nativa. La sesión y las descargas del iPhone permanecen en ese dispositivo. Las rutas HTTP e identificadores existentes se conservan. SQLite migra a v8 y la PWA a IndexedDB v4, conservando biblioteca, snapshots y descargas.
 
 ## Comunicación y recuperación
 
@@ -42,6 +42,8 @@ Un bloqueo `.openfy-library.lock` impide dos servidores sobre los mismos datos. 
 ## Audio y gráficos
 
 Los originales se abren directamente mediante la ruta de la pipe; AAC móvil sirve como respaldo. La red y la decodificación se ejecutan fuera del hilo de salida WASAPI compartida. El audio remoto usa HTTP con rangos, ocho bloques de 512 KiB y unos dos segundos de PCM. Las canciones de YouTube descargadas se abren como archivos locales, conservando su identidad y estadísticas. Consulta [descargas y actualización automática de playlists](../../system/downloads.md).
+
+Para transiciones **Crossfade** y **AutoMix**, `AudioEngine` mantiene un `WasapiPlayer` persistente alimentado por `DeckMixerProvider` (doble deck sin asignaciones ni bloqueos en el hilo de render, remuestreo Hermite con *varispeed*, normalización LUFS individual, curva *equal-power* y *bass swap* a 220 Hz) antes de `EffectsProvider` (con limitador *lookahead* forzado durante mezclas) y `AnalysisProvider`. El botón de reproducción aleatoria cicla en 3 estados (`Desactivado → Aleatorio → Aleatorio inteligente`). Consulta [Mixup / AutoMix y Aleatorio Inteligente](../../system/mixup-automix.md).
 
 Algunas respuestas de YouTube son AAC en MP4 fragmentado. `FragmentedMp4Stream` reconstruye las tablas de muestras y expone un M4A virtual seekable a Media Foundation. Conserva los bytes AAC originales y mantiene únicamente metadatos y el caché limitado de rangos. Esto corrige la finalización prematura que se reprodujo con “Bad Romance”. La fuente MPEG-4 de Windows y sus limitaciones están descritas en [Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/medfound/mpeg-4-file-source).
 

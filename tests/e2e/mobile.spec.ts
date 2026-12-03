@@ -199,13 +199,24 @@ test.describe('phone shell', () => {
     expect(drawn).toBeLessThanOrEqual(66)
   })
 
-  test('settings lead with updates and fold the diagnostics away', async ({ page }) => {
+  test('settings lead with updates and group categories in the hub', async ({ page }) => {
     await boot(page, '/settings')
     const headings = await page.locator('.page-content h1, .page-content h2').allTextContents()
-    expect(headings.slice(0, 3)).toEqual(['Ajustes', 'Actualizaciones', 'Tu biblioteca personal'])
-    expect(headings.indexOf('Aplicación para Windows')).toBeGreaterThan(headings.indexOf('Reproducción y apariencia'))
-    await expect(page.locator('details.validation-panel')).not.toHaveAttribute('open', '')
-    await expect(page.getByRole('button', { name: 'Exportar diagnóstico' })).toBeHidden()
+    expect(headings).toEqual(['Ajustes', 'Actualizaciones'])
+    const categories = await page.locator('.settings-category-copy strong').allTextContents()
+    expect(categories).toEqual([
+      'Personalización',
+      'Tu biblioteca personal',
+      'Reproducción y apariencia',
+      'Ecualizador',
+      'Transiciones y mezclas',
+      'Aplicación para Windows',
+      'Diagnóstico y prueba en iPhone',
+    ])
+    await expect(page.getByRole('button', { name: 'Exportar diagnóstico' })).toHaveCount(0)
+    await page.getByRole('link', { name: /Diagnóstico y prueba en iPhone/ }).click()
+    await expect(page).toHaveURL(/\/settings\/diagnostics$/)
+    await expect(page.getByRole('button', { name: 'Exportar diagnóstico' })).toBeVisible()
   })
 })
 

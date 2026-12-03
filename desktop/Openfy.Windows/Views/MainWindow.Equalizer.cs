@@ -28,37 +28,21 @@ public sealed partial class MainWindow
 
     private StackPanel? equalizerSection;
     private FrameworkElement? equalizerHeading;
-    private bool pendingScrollToEqualizer;
 
     private void OpenEqualizerSettings()
     {
-        if (model.Page == "settings" && equalizerHeading is { IsLoaded: true })
-        {
-            ScrollToEqualizerSection();
-            return;
-        }
-        pendingScrollToEqualizer = true;
-        _ = model.RunAsync(SettingsAsync);
-    }
-
-    private void ScrollToEqualizerSection()
-    {
-        if (released || model.Page != "settings" || equalizerHeading == null) return;
-        root.UpdateLayout();
-        equalizerHeading.StartBringIntoView(new BringIntoViewOptions
-        {
-            AnimationDesired = MotionUi.BaseMotion,
-            VerticalAlignmentRatio = 0.04
-        });
+        if (model.Page == "settings" && model.SettingsSection == "equalizer") return;
+        pendingNavNudge = 20f;
+        pendingNavNudgeTime = Environment.TickCount64;
+        _ = model.RunAsync(() => model.NavigateLocalAsync("settings", "equalizer"));
     }
 
     private void EqualizerSettings()
     {
-        var section = equalizerSection = SettingsSection(I18n.T("settings.equalizer.title"));
-        equalizerHeading = section.Children.FirstOrDefault() as FrameworkElement;
-
+        var section = equalizerSection = SettingsSection();
         var description = Ui.Muted(I18n.T("settings.equalizer.description"), 12);
         description.Margin = new(0, 0, 0, 8);
+        equalizerHeading = description;
         section.Children.Add(description);
 
         bool syncing = false;
@@ -924,12 +908,6 @@ public sealed partial class MainWindow
         });
 
         SyncFromModel();
-
-        if (pendingScrollToEqualizer)
-        {
-            pendingScrollToEqualizer = false;
-            DispatcherQueue.TryEnqueue(ScrollToEqualizerSection);
-        }
     }
 
     private static string PresetDisplayName(EqualizerPresetItem item)

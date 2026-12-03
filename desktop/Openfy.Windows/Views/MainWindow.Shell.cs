@@ -208,8 +208,29 @@ public sealed partial class MainWindow
         int column = 1;
         foreach (var (key, label) in new[] { ("title", "Título"), ("duration", "Duración"), ("artist", "Artista"), ("album", "Álbum"), ("genre", "Género"), ("favorite", "☆"), ("plays", "Reproducciones"), ("minutes", "Minutos") })
         {
-            var button = Ui.Button(label, () => { if (model.Page == "most-played") { if (key is "plays" or "minutes") _ = model.RunAsync(() => model.SortRankingAsync(key)); } else model.SortLibrary(key); });
-            button.FontSize = 11; button.Padding = new(0); button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0); button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            bool rightAligned = column is 2 or 7 or 8;
+            var button = new Button
+            {
+                Content = label,
+                FontSize = 11,
+                FontFamily = Ui.FontForSize(11),
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Padding = new(8, 5, 8, 5),
+                Margin = rightAligned ? new(0, 0, -8, 0) : new(-8, 0, 0, 0),
+                MinWidth = 0,
+                MinHeight = 26,
+                CornerRadius = new(Ui.IsMinimal ? MinimalVisuals.ControlRadius : 6),
+                Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)),
+                BorderThickness = new(0),
+                HorizontalAlignment = rightAligned ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = rightAligned ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            RoutedEventHandler sortClick = (_, _) => { if (model.Page == "most-played") { if (key is "plays" or "minutes") _ = model.RunAsync(() => model.SortRankingAsync(key)); } else model.SortLibrary(key); };
+            button.Click += sortClick;
+            Ui.OnRelease(button, () => button.Click -= sortClick);
+            if (!Ui.IsMinimal) MotionUi.AttachTactile(button, TactileKind.Button);
             StateBrushes.Register(button, TrackHeadingStateKeys);
             AutomationProperties.SetName(button, "Ordenar por " + label); Grid.SetColumn(button, column++); tableHeading.Children.Add(button);
         }
@@ -412,6 +433,7 @@ public sealed partial class MainWindow
         MotionUi.CancelActiveFlight(flightOverlay);
         MotionUi.ClearPendingFlight();
         MotionSelectionPill.ClearRememberedGroup("libraryTabs");
+        MotionSelectionPill.ClearRememberedGroup("personalizationTabs");
         navSelectionPill?.Dispose(); navSelectionPill = null;
         navPrimaryButtons.Clear();
         albumHeaderTimer?.Stop();
@@ -531,7 +553,8 @@ public sealed partial class MainWindow
         navSelectionPill?.Select(selectedPrimary);
         foreach (var button in playlists.Children.OfType<Button>())
             StyleNavigationSelection(button, model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
-        if (model.Page != previousPage) { previousPage = model.Page; pageScroll.ChangeView(null, 0, null, true); }
+        string currentNavPage = model.Page == "settings" ? model.Route : model.Page;
+        if (currentNavPage != previousPage) { previousPage = currentNavPage; pageScroll.ChangeView(null, 0, null, true); }
         ResizeTracks();
     }
 
@@ -833,7 +856,11 @@ public sealed partial class MainWindow
     private TrackLink NewAlbumLink(double fontSize, string foreground) => new(fontSize, foreground, "Abrir álbum", target => _ = model.RunAsync(target));
     private void PrepareTrack(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (args.InRecycleQueue) { if (args.ItemContainer.ContentTemplateRoot is Grid old) Ui.ReleaseTree(old); return; }
+        if (args.InRecycleQueue) {
+            if (args.ItemContainer.GetValue(TrackRowOverlayStateProperty) is TrackRowOverlayState state) { state.Hovered = false; state.Focused = false; }
+            if (args.ItemContainer.ContentTemplateRoot is Grid old) Ui.ReleaseTree(old);
+            return;
+        }
         if (args.Item is not SongRow song) return;
         if (args.ItemContainer.ContentTemplateRoot is not Grid template) { if (args.Phase == 0) args.RegisterUpdateCallback(PrepareTrack); return; }
         if (template.FindName("TrackNumber") is TextBlock number) number.Text = (args.ItemIndex + 1).ToString();

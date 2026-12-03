@@ -67,6 +67,7 @@ internal enum class SettingsPage {
     Personalization,
     Music,
     PlaybackAndAppearance,
+    Transitions,
     Wallpaper,
     Sync,
     Storage,
@@ -239,6 +240,10 @@ internal fun SettingsScreen(
                             motionUi = motionUi,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
+                        SettingsPage.Transitions -> TransitionsSettingsPage(
+                            vm = vm,
+                            onBack = { pageName = SettingsPage.Hub.name },
+                        )
                         SettingsPage.Wallpaper -> WallpaperSettingsPage(
                             vm = vm,
                             effects = effects,
@@ -314,7 +319,7 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsLazyPage(
+internal fun SettingsLazyPage(
     title: String,
     onBack: () -> Unit,
     headerAddon: (@Composable () -> Unit)? = null,
@@ -437,6 +442,8 @@ private fun SettingsHubPage(
                 CategoryDivider(minimal, dividerColor)
                 EqualizerHubRow(vm = vm, onOpen = onOpenEqualizer)
                 CategoryDivider(minimal, dividerColor)
+                TransitionsHubRow(vm = vm, onOpen = { onOpenPage(SettingsPage.Transitions) })
+                CategoryDivider(minimal, dividerColor)
                 WallpaperHubRow(onOpen = { onOpenPage(SettingsPage.Wallpaper) })
                 CategoryDivider(minimal, dividerColor)
                 SyncHubRow(vm = vm, onOpen = { onOpenPage(SettingsPage.Sync) })
@@ -511,7 +518,7 @@ private fun SyncHubRow(vm: OpenfyViewModel, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun SettingsCategoryRow(
+internal fun SettingsCategoryRow(
     title: String,
     subtitle: String,
     summary: String? = null,

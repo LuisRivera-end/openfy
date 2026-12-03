@@ -2,8 +2,8 @@ package app.openfy.android.playback
 
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.max
 import kotlin.math.floor
+import kotlin.math.max
 
 /** Equalizer settings as the DSP consumes them: immutable, so one volatile reference swap is an atomic snapshot. */
 class EqParams(val active: Boolean, val preampDb: Double, val gainsDb: DoubleArray) {
@@ -11,6 +11,20 @@ class EqParams(val active: Boolean, val preampDb: Double, val gainsDb: DoubleArr
         val OFF = EqParams(false, 0.0, DoubleArray(Eq.BAND_COUNT))
         fun from(settings: AudioEffectsSettings): EqParams =
             if (settings.equalizerIsFlat) OFF else EqParams(true, settings.equalizer.preamp, settings.equalizer.bands.toDoubleArray())
+    }
+}
+
+enum class MixTransitionRole { None, Outgoing, Incoming }
+
+data class MixTransitionSpec(
+    val role: MixTransitionRole = MixTransitionRole.None,
+    val durationSec: Double = 0.0,
+    val outCurvePower: Double = 1.0,
+    val inCurvePower: Double = 1.0,
+    val bassSwap: Boolean = false,
+) {
+    companion object {
+        val NONE = MixTransitionSpec(MixTransitionRole.None, 0.0)
     }
 }
 
@@ -35,7 +49,7 @@ private class Ramp(var current: Double, var target: Double) {
 /**
  * The Openfy effects chain for one stream configuration, twin of the Windows and web chains:
  *
- *     input -> preamp -> 10 biquads -> normalization gain -> lookahead limiter -> output
+ *     input -> per-deck normalization -> bass-swap low-shelf -> mix gain -> preamp + 10 biquads -> lookahead limiter -> output
  *
  * Everything runs in double precision on interleaved frames scaled to [-1, 1). The engine is a pure state machine with no
  * Android dependency so the JVM tests can drive it directly.
@@ -72,6 +86,31 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
     private val norm = Ramp(1.0, 1.0)
     private var framesSinceReset = 0L
 
+    // Per-deck mix transition & bass-swap (zero allocation on audio thread).
+    private enum class MixState { IDLE, ACTIVE, HOLD_SILENCE, CANCEL_RAMP }
+    private var forceLimiter = false
+    private var mixState = MixState.IDLE
+    private var activeRole = MixTransitionRole.None
+    private var activeOutCurvePower = 1.0
+    private var activeInCurvePower = 1.0
+    private var activeBassSwap = false
+    private var transitionElapsedFrames = 0L
+    private var transitionTotalFrames = 0L
+    private var currentMixGain = 1.0
+    private var cancelStartGain = 1.0
+    private var cancelStartBassDb = 0.0
+    private var cancelElapsedFrames = 0
+    private var cancelTotalFrames = 1
+
+    private var bassActive = false
+    private var bassTargetZero = true
+    private var currentBassDb = 0.0
+    private var lastUpdatedBassDb = Double.NaN
+    private var bassUpdateCountdown = 0
+    private val bassCoef = DoubleArray(5)
+    private val bassZ1 = DoubleArray(channels)
+    private val bassZ2 = DoubleArray(channels)
+
     // Delay line holds post-gain frames until the limiter has decided their gain.
     private val delay = DoubleArray(lookahead * channels)
     private var delayHead = 0
@@ -89,6 +128,9 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
     private var heldNonUnity = 0
     private var limiterEnvelope = 1.0
     private var frameIndex = 0L
+
+    val isMixTransitionActive: Boolean get() = mixState == MixState.ACTIVE || mixState == MixState.CANCEL_RAMP
+    val isForceLimiterActive: Boolean get() = forceLimiter
 
     /** Applies equalizer settings; coefficients are recomputed here, never in the per-sample loop. */
     fun setEqualizer(params: EqParams) {
@@ -125,7 +167,124 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
         if (framesSinceReset == 0L) { norm.target = gain; norm.snap() } else norm.set(gain, rampFrames)
     }
 
-    private fun limiterWanted() = eqRunning || !norm.settled || norm.target != 1.0
+    /** Forces the -1 dBTP lookahead limiter active even with flat EQ and zero normalization (e.g., while summing two decks). */
+    fun setForceLimiter(active: Boolean) {
+        forceLimiter = active
+    }
+
+    /** Arms or updates a per-deck mix transition on the audio thread. */
+    fun setMixTransition(spec: MixTransitionSpec) {
+        if (spec.role == MixTransitionRole.None) {
+            clearMixTransition(10.0)
+            return
+        }
+        val cleanDuration = if (spec.durationSec.isFinite() && spec.durationSec > 0.0) spec.durationSec else 0.0
+        if (cleanDuration <= 0.0) {
+            if (spec.role == MixTransitionRole.Outgoing) {
+                mixState = MixState.HOLD_SILENCE
+                activeRole = MixTransitionRole.Outgoing
+                activeBassSwap = false
+                currentMixGain = 0.0
+                bassActive = false
+                bassTargetZero = true
+                currentBassDb = 0.0
+                lastUpdatedBassDb = Double.NaN
+                bassZ1.fill(0.0)
+                bassZ2.fill(0.0)
+            } else {
+                clearMixTransition(0.0)
+            }
+            return
+        }
+
+        activeRole = spec.role
+        activeOutCurvePower = if (spec.outCurvePower.isFinite()) spec.outCurvePower.coerceIn(0.5, 2.0) else 1.0
+        activeInCurvePower = if (spec.inCurvePower.isFinite()) spec.inCurvePower.coerceIn(0.5, 2.0) else 1.0
+        activeBassSwap = spec.bassSwap
+        transitionTotalFrames = max(1L, jsRound(cleanDuration * sampleRate).toLong())
+        transitionElapsedFrames = 0L
+        mixState = MixState.ACTIVE
+
+        if (spec.bassSwap) {
+            if (!bassActive) {
+                bassZ1.fill(0.0)
+                bassZ2.fill(0.0)
+            }
+            bassActive = true
+            bassTargetZero = false
+            bassUpdateCountdown = 0
+            lastUpdatedBassDb = Double.NaN
+        } else {
+            bassActive = false
+            bassTargetZero = true
+            currentBassDb = 0.0
+            lastUpdatedBassDb = Double.NaN
+            bassZ1.fill(0.0)
+            bassZ2.fill(0.0)
+        }
+
+        currentMixGain = if (activeRole == MixTransitionRole.Outgoing) {
+            equalPowerOutGain(0.0, activeOutCurvePower)
+        } else {
+            equalPowerInGain(0.0, activeInCurvePower)
+        }
+    }
+
+    /** Smoothly ramps gain and bass-swap shelf back to unity / 0 dB over [rampMs] ms (or snaps when <= 0). */
+    fun clearMixTransition(rampMs: Double = 10.0) {
+        if (mixState == MixState.IDLE && !bassActive) {
+            currentMixGain = 1.0
+            currentBassDb = 0.0
+            return
+        }
+        if (!rampMs.isFinite() || rampMs <= 0.0) {
+            mixState = MixState.IDLE
+            activeRole = MixTransitionRole.None
+            activeBassSwap = false
+            currentMixGain = 1.0
+            bassActive = false
+            bassTargetZero = true
+            currentBassDb = 0.0
+            lastUpdatedBassDb = Double.NaN
+            bassZ1.fill(0.0)
+            bassZ2.fill(0.0)
+            return
+        }
+        cancelStartGain = currentMixGain
+        cancelStartBassDb = if (bassActive) currentBassDb else 0.0
+        cancelTotalFrames = max(1, jsRound(rampMs / 1000.0 * sampleRate).toInt())
+        cancelElapsedFrames = 0
+        mixState = MixState.CANCEL_RAMP
+        bassUpdateCountdown = 0
+        bassTargetZero = false
+    }
+
+    private fun limiterWanted() = eqRunning || !norm.settled || norm.target != 1.0 || forceLimiter || mixState != MixState.IDLE
+
+    private fun outgoingBassDb(progress: Double): Double = when {
+        progress <= 0.15 -> 0.0
+        progress >= 0.75 -> MixConstants.BASS_SWAP_CUT_DB
+        else -> MixConstants.BASS_SWAP_CUT_DB * ((progress - 0.15) / (0.75 - 0.15))
+    }
+
+    private fun incomingBassDb(progress: Double): Double = when {
+        progress <= 0.25 -> MixConstants.BASS_SWAP_CUT_DB
+        progress >= 0.85 -> 0.0
+        else -> MixConstants.BASS_SWAP_CUT_DB * (1.0 - (progress - 0.25) / (0.85 - 0.25))
+    }
+
+    private fun updateBassShelf(bassDb: Double) {
+        biquadInto(
+            bassCoef,
+            0,
+            BiquadType.LowShelf,
+            MixConstants.BASS_SWAP_FREQ_HZ,
+            bassDb,
+            MixConstants.BASS_SWAP_Q,
+            sampleRate.toDouble(),
+        )
+        lastUpdatedBassDb = bassDb
+    }
 
     /**
      * Processes [frames] interleaved frames from [input] into [output] (which must hold at least [frames] frames) and returns
@@ -140,6 +299,89 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
             val mix = eqMix.next()
             val pre = preamp.next()
             val gain = norm.next()
+
+            var mixGain = 1.0
+            when (mixState) {
+                MixState.IDLE -> {
+                    mixGain = 1.0
+                    currentMixGain = 1.0
+                    if (bassActive && !bassTargetZero) {
+                        bassTargetZero = true
+                        currentBassDb = 0.0
+                        if (lastUpdatedBassDb != 0.0) updateBassShelf(0.0)
+                    }
+                }
+                MixState.HOLD_SILENCE -> {
+                    mixGain = 0.0
+                    currentMixGain = 0.0
+                }
+                MixState.ACTIVE -> {
+                    val progress = if (transitionTotalFrames > 0L) {
+                        (transitionElapsedFrames.toDouble() / transitionTotalFrames.toDouble()).coerceIn(0.0, 1.0)
+                    } else 1.0
+                    mixGain = if (activeRole == MixTransitionRole.Outgoing) {
+                        equalPowerOutGain(progress, activeOutCurvePower)
+                    } else {
+                        equalPowerInGain(progress, activeInCurvePower)
+                    }
+                    currentMixGain = mixGain
+                    if (activeBassSwap) {
+                        val bassDb = if (activeRole == MixTransitionRole.Outgoing) outgoingBassDb(progress) else incomingBassDb(progress)
+                        currentBassDb = bassDb
+                        if (bassUpdateCountdown <= 0 || (bassDb == 0.0 && lastUpdatedBassDb != 0.0)) {
+                            updateBassShelf(bassDb)
+                            bassUpdateCountdown = 128
+                        }
+                        bassUpdateCountdown--
+                    }
+                    transitionElapsedFrames++
+                    if (transitionElapsedFrames >= transitionTotalFrames) {
+                        if (activeRole == MixTransitionRole.Outgoing) {
+                            mixState = MixState.HOLD_SILENCE
+                            currentMixGain = 0.0
+                        } else {
+                            mixState = MixState.IDLE
+                            activeRole = MixTransitionRole.None
+                            activeBassSwap = false
+                            currentMixGain = 1.0
+                            currentBassDb = 0.0
+                            if (bassActive) {
+                                bassTargetZero = true
+                                if (lastUpdatedBassDb != 0.0) updateBassShelf(0.0)
+                            }
+                        }
+                    }
+                }
+                MixState.CANCEL_RAMP -> {
+                    val u = if (cancelTotalFrames > 0) {
+                        (cancelElapsedFrames.toDouble() / cancelTotalFrames.toDouble()).coerceIn(0.0, 1.0)
+                    } else 1.0
+                    mixGain = cancelStartGain + (1.0 - cancelStartGain) * u
+                    currentMixGain = mixGain
+                    if (bassActive) {
+                        val bassDb = cancelStartBassDb * (1.0 - u)
+                        currentBassDb = bassDb
+                        if (bassUpdateCountdown <= 0 || (bassDb == 0.0 && lastUpdatedBassDb != 0.0)) {
+                            updateBassShelf(bassDb)
+                            bassUpdateCountdown = 32
+                        }
+                        bassUpdateCountdown--
+                    }
+                    cancelElapsedFrames++
+                    if (cancelElapsedFrames >= cancelTotalFrames) {
+                        mixState = MixState.IDLE
+                        activeRole = MixTransitionRole.None
+                        activeBassSwap = false
+                        currentMixGain = 1.0
+                        currentBassDb = 0.0
+                        if (bassActive) {
+                            bassTargetZero = true
+                            if (lastUpdatedBassDb != 0.0) updateBassShelf(0.0)
+                        }
+                    }
+                }
+            }
+
             var peak = 0.0
             val slot = delayHead * ch
             // The delay slot is overwritten after reading its oldest content below, so keep the new frame aside first.
@@ -153,8 +395,17 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
             for (c in 0 until ch) {
                 val dry = input[base + c]
                 var value = dry
+                if (gain != 1.0) value *= gain
+                if (bassActive) {
+                    val y = bassCoef[0] * value + bassZ1[c]
+                    bassZ1[c] = bassCoef[1] * value - bassCoef[3] * y + bassZ2[c]
+                    bassZ2[c] = bassCoef[2] * value - bassCoef[4] * y
+                    value = y
+                }
+                if (mixGain != 1.0) value *= mixGain
                 if (running) {
-                    var x = dry * pre
+                    val eqDry = value
+                    var x = eqDry * pre
                     val zi = c
                     for (band in 0 until bandCount) {
                         val o = band * 5
@@ -164,9 +415,9 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
                         z2[s] = coefCurrent[o + 2] * x - coefCurrent[o + 4] * y
                         x = y
                     }
-                    value = dry * (1 - mix) + x * mix
+                    value = eqDry * (1 - mix) + x * mix
                 }
-                if (gain != 1.0) value *= gain
+                if (!value.isFinite()) value = 0.0
                 scratch[c] = value
                 if (limiterOn) { val a = abs(value); if (a > peak) peak = a }
             }
@@ -180,9 +431,11 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
                 val reduction = limiterEnvelope
                 for (c in 0 until ch) {
                     var v = delay[slot + c]
-                    if (reduction != 1.0) v *= reduction
-                    // Safety net only: the envelope already keeps every frame at or below the ceiling.
-                    if (reduction != 1.0) v = v.coerceIn(-ceiling, ceiling)
+                    if (reduction != 1.0) {
+                        v *= reduction
+                        // Safety net only: the envelope already keeps every frame at or below the ceiling.
+                        v = v.coerceIn(-ceiling, ceiling)
+                    }
                     output[out + c] = v
                 }
                 produced++
@@ -192,6 +445,22 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
             if (eqRunning && eqMix.settled && eqMix.target == 0.0) eqRunning = false
             frameIndex++
         }
+
+        if (bassActive) {
+            var settled = bassTargetZero && mixState == MixState.IDLE
+            for (c in 0 until ch) {
+                if (!bassZ1[c].isFinite() || abs(bassZ1[c]) < 1e-30) bassZ1[c] = 0.0
+                if (!bassZ2[c].isFinite() || abs(bassZ2[c]) < 1e-30) bassZ2[c] = 0.0
+                if (abs(bassZ1[c]) >= 1e-12 || abs(bassZ2[c]) >= 1e-12) settled = false
+            }
+            if (settled) {
+                bassActive = false
+                bassZ1.fill(0.0)
+                bassZ2.fill(0.0)
+                lastUpdatedBassDb = Double.NaN
+            }
+        }
+
         framesSinceReset += frames
         return produced
     }

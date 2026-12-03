@@ -1487,6 +1487,48 @@
   box-shadow: var(--lg-card-shadow);
 }
 
+:root[data-theme="lilac-glass"] .settings-panel.settings-hub-card {
+  padding: 8px;
+}
+
+:root[data-theme="lilac-glass"] .settings-category-row {
+  border-radius: 14px;
+}
+
+:root[data-theme="lilac-glass"] .settings-category-copy strong {
+  color: var(--text);
+}
+
+:root[data-theme="lilac-glass"] .settings-category-copy span,
+:root[data-theme="lilac-glass"] .settings-category-summary,
+:root[data-theme="lilac-glass"] .settings-version {
+  color: var(--text-muted);
+}
+
+:root[data-theme="lilac-glass"] .settings-category-summary.is-accent {
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-glass"] .settings-category-row:hover {
+    background: var(--raised);
+  }
+}
+
+:root[data-theme="lilac-glass"] .settings-category-row:active {
+  background: var(--lg-active-tint);
+}
+
+:root[data-theme="lilac-glass"] .detail-back {
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  :root[data-theme="lilac-glass"] .detail-back:hover {
+    color: var(--text);
+  }
+}
+
 :root[data-theme="lilac-glass"] .storage-panel {
   background-color: var(--glass);
   background-image: var(--lg-glass-sheen);
@@ -1674,6 +1716,17 @@
   color: var(--on-accent);
   border-color: var(--accent);
   font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="lilac-glass"][data-motion-ui="on"] .filter-chips > .motion-pill {
+    background: var(--accent);
+  }
+
+  :root[data-theme="lilac-glass"][data-motion-ui="on"] .filter-chips > button:is(.chosen, [aria-selected="true"]) {
+    background: transparent;
+    border-color: transparent;
+  }
 }
 
 :root[data-theme="lilac-glass"] .collection-toolbar .collection-download-filter.chosen {

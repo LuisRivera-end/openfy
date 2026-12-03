@@ -24,15 +24,18 @@ public sealed partial class MainViewModel
         if (localSongViews.Count > 6) localSongViews.Remove(localSongViews.MinBy(pair => pair.Value.Used).Key);
     }
 
-    private CancellationToken BeginContentNavigation(string target, bool showLoading = true)
+    private CancellationToken BeginContentNavigation(string target, bool showLoading = true, string? id = null)
     {
         EndAlbumPresentation();
         CancelSearchLoads();
         searchCancellation?.Cancel(); searchCancellation?.Dispose(); searchCancellation = new();
         contentGeneration++; page = target; PageLoadError = "";
+        if (target == "playlist" && id != null) playlistId = id;
+        settingsSection = target == "settings" ? NormalizeSettingsSection(id) : "";
         SearchSongsLoading = SearchArtistsLoading = SearchAlbumsLoading = false;
         ContentLoading = showLoading; Busy = true;
-        Notify(nameof(Page)); if (showLoading) ContentChanged?.Invoke();
+        Notify(nameof(Page)); Notify(nameof(SettingsSection)); Notify(nameof(Route));
+        if (showLoading) ContentChanged?.Invoke();
         return searchCancellation.Token;
     }
     private void FinishContentNavigation(int own)
@@ -46,7 +49,7 @@ public sealed partial class MainViewModel
         if (!force && target == page && LocalNavigationKey(target, id) == filterViewKey && !ContentLoading && PageLoadError.Length == 0) return;
         if (CanReuseLocalView(target)) { ShowLocal(target, id); return; }
         SaveSearch();
-        var cancellation = BeginContentNavigation(target); int own = contentGeneration;
+        var cancellation = BeginContentNavigation(target, id: id); int own = contentGeneration;
         try {
             await YieldForNavigationAsync(); cancellation.ThrowIfCancellationRequested();
             if (target is not ("settings" or "downloads")) await PrepareLibraryRowsAsync(cancellation);
@@ -58,18 +61,19 @@ public sealed partial class MainViewModel
         catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
         finally { FinishContentNavigation(own); }
     }
+    public Task NavigateSettingsAsync(string? section = null) => NavigateLocalAsync("settings", section);
     public Task NavigateLocalAlbumAsync(string id) { if (localAlbumId != id) libraryFilter = ""; localAlbumId = id; return NavigateLocalAsync("localalbum"); }
     public Task NavigateLocalArtistAsync(string name) { if (localArtistName != name) libraryFilter = ""; localArtistName = name; return NavigateLocalAsync("localartist"); }
     public Task RetryPageAsync() => page switch {
         "artist" when catalogId != null => ArtistAsync(catalogId),
         "album" when catalogId != null => AlbumAsync(catalogId),
         "search" => SearchAsync(), "most-played" => ShowMostPlayedAsync(),
-        _ => NavigateLocalAsync(page, playlistId)
+        _ => NavigateLocalAsync(page, page == "settings" ? settingsSection : playlistId)
     };
     private PlaybackEntry? IndexedEntry(string id) => id.StartsWith("youtube:", StringComparison.Ordinal)
         ? FindSaved(id[8..]) is { } saved ? new("youtube", Song: saved.Song) : null
         : FindTrack(id) != null ? new("local", id) : null;
-    private string LocalNavigationKey(string target, string? id) => target + ":" + (target == "playlist" ? id ?? playlistId : target == "localalbum" ? localAlbumId : target == "localartist" ? localArtistName : "");
+    private string LocalNavigationKey(string target, string? id) => target + ":" + (target == "playlist" ? id ?? playlistId : target == "localalbum" ? localAlbumId : target == "localartist" ? localArtistName : target == "settings" ? NormalizeSettingsSection(id) : "");
     private readonly Dictionary<string, (DateTime At, ArtistProfile Value)> artistPages = new();
     private readonly Dictionary<string, (DateTime At, AlbumDetail Value)> albumPages = new();
     private const long AlbumRetryDelay = 15 * 60_000;
