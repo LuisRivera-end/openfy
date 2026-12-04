@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-04",
+      "summary": "Colorful: Glass, Clay y Minimal (y Material en Android) ahora se pueden pintar con 12 colores o uno personalizado.",
+      "items": [
+        { "type": "new", "text": "Personalización tiene una fila «Color» con 12 colores (Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y Personalizado. Cada estilo recuerda su color." },
+        { "type": "new", "text": "El color elegido ajusta superficies, sombras, brillos, cristal y relieve del estilo, y corrige el contraste para que todo se lea bien." },
+        { "type": "new", "text": "El logotipo Color se tiñe con el color del estilo dentro de Openfy." },
+        { "type": "improved", "text": "Los temas Lila Glass, Lila Clay y Lila Minimal pasan a llamarse Glass, Clay y Minimal, con Lila como color predeterminado; tu elección se conserva al actualizar." }
+      ]
+    },
+    {
       "version": "0.8.6",
       "date": "2026-12-03",
       "summary": "Android ya no se cierra al abrirse tras actualizar con una cola guardada.",
