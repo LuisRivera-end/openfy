@@ -540,7 +540,13 @@
         "apply": "Apply",
         "invalidHex": "Enter a colour like #1A237E",
         "adjusted": "We adjusted the shade so everything stays readable",
-        "preview": "Preview in {style}"
+        "preview": "Preview in {style}",
+        "activeLabel": "{style}: {color}",
+        "customWithHex": "Custom ({hex})",
+        "previewIn": "Preview in {style} ({mode})",
+        "previewAccent": "Accent {hex}",
+        "previewBackground": "Background {hex}",
+        "previewChip": "Preview"
       },
       "logo": {
         "title": "Logo",
@@ -551,6 +557,7 @@
         "classicDesc": "Original green",
         "lilac": "Color",
         "lilacDesc": "Tinted with the style colour",
+        "lilacTintedDesc": "Tinted in {color}",
         "custom": "Custom",
         "customDesc": "Your own image",
         "importImage": "Import image",

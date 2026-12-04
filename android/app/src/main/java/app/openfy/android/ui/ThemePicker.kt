@@ -621,7 +621,7 @@ private fun StyleColorSection(
         "style" to styleName,
         "color" to colorNameText,
     )
-    val groupDescription = strings.tColor("settings.personalization.color.groupAria", "style" to styleName)
+    val groupDescription = strings.tColor("settings.personalization.color.groupLabel", "style" to styleName)
 
     val containerShape = when {
         isMaterialStyle -> MaterialTheme.shapes.large
@@ -735,7 +735,7 @@ private fun StyleColorSection(
         // Notice shows ONLY for custom colours when Palette.derive marks adjusted = true (never for presets).
         if (adjusted && !disabled) {
             AdjustedColorNotice(
-                text = strings.tColor("settings.personalization.color.adjustedNotice"),
+                text = strings.tColor("settings.personalization.color.adjusted"),
                 colors = colors,
                 tokens = tokens,
                 clay = clayTokens,

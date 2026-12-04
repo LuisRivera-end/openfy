@@ -540,7 +540,13 @@
         "apply": "Aplicar",
         "invalidHex": "Escribe un color como #1A237E",
         "adjusted": "Ajustamos el tono para que todo se lea bien",
-        "preview": "Vista previa en {style}"
+        "preview": "Vista previa en {style}",
+        "activeLabel": "{style}: {color}",
+        "customWithHex": "Personalizado ({hex})",
+        "previewIn": "Vista previa en {style} ({mode})",
+        "previewAccent": "Acento {hex}",
+        "previewBackground": "Fondo {hex}",
+        "previewChip": "Vista previa"
       },
       "logo": {
         "title": "Logotipo",
@@ -551,6 +557,7 @@
         "classicDesc": "Verde original",
         "lilac": "Color",
         "lilacDesc": "Teñido con el color del estilo",
+        "lilacTintedDesc": "Teñido en {color}",
         "custom": "Personalizado",
         "customDesc": "Tu propia imagen",
         "importImage": "Importar imagen",

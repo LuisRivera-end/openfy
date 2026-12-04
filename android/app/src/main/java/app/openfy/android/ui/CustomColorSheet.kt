@@ -174,7 +174,7 @@ internal fun CustomColorBottomSheet(
     fun submitHexInput() {
         val normalized = Palette.normalizeSeed(hexInput)
         if (normalized == null) {
-            hexError = strings.tColor("settings.personalization.color.hexInvalid")
+            hexError = strings.tColor("settings.personalization.color.invalidHex")
             return
         }
         hexError = null
@@ -469,7 +469,7 @@ internal fun CustomColorBottomSheet(
                 exit = if (reduced) fadeOut(snap()) else fadeOut(tween(120)) + shrinkVertically(tween(120)),
             ) {
                 AdjustedColorNotice(
-                    text = strings.tColor("settings.personalization.color.adjustedNotice"),
+                    text = strings.tColor("settings.personalization.color.adjusted"),
                     colors = colors,
                     tokens = tokens,
                     clay = clay,

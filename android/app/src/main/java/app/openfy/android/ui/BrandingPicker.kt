@@ -189,17 +189,17 @@ internal fun BrandLogoPicker(
                 BrandingCatalog.logoColors(variant, dark)
             }
             val title = if (isColorVariant) {
-                strings.tColor("settings.personalization.logo.color")
+                strings.tColor("settings.personalization.logo.lilac")
             } else {
                 strings.t(variant.labelKey)
             }
             val subtitle = when {
                 !isColorVariant -> strings.t("settings.personalization.logo.classicDesc")
                 activeColorName != null -> strings.tColor(
-                    "settings.personalization.logo.colorTintedDesc",
+                    "settings.personalization.logo.lilacTintedDesc",
                     "color" to activeColorName.lowercase(java.util.Locale.ROOT),
                 )
-                else -> strings.tColor("settings.personalization.logo.colorDesc")
+                else -> strings.tColor("settings.personalization.logo.lilacDesc")
             }
             add(
                 LogoCardEntry(
