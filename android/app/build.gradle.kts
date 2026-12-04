@@ -1,8 +1,23 @@
+import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 
 abstract class AndroidAssetsTask : Exec() {
     @get:OutputDirectory abstract val assetsDir: DirectoryProperty
+}
+
+abstract class SyncReleaseNotesTask : DefaultTask() {
+    @get:InputFile abstract val sourceFile: RegularFileProperty
+    @get:OutputDirectory abstract val assetsDir: DirectoryProperty
+
+    @TaskAction
+    fun sync() {
+        val outDir = assetsDir.get().asFile.apply { mkdirs() }
+        sourceFile.get().asFile.copyTo(outDir.resolve("release-notes.json"), overwrite = true)
+    }
 }
 
 plugins {
@@ -94,7 +109,11 @@ val buildBranding by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/generate-branding-assets.mjs", layout.buildDirectory.dir("generated/branding-assets/branding").get().asFile.absolutePath)
     inputs.files(file("../../shared/branding/logos.json"), file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding) }
+val syncReleaseNotes by tasks.registering(SyncReleaseNotesTask::class) {
+    sourceFile.set(file("../../shared/release-notes.json"))
+    assetsDir.set(layout.buildDirectory.dir("generated/release-notes-assets"))
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -105,5 +124,6 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildProvider) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(syncReleaseNotes) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }

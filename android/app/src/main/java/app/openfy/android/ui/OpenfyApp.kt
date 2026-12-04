@@ -95,6 +95,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openfy.android.BuildConfig
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.PlaylistRow
@@ -102,8 +103,10 @@ import app.openfy.android.data.Song
 import app.openfy.android.preferences
 import app.openfy.android.themePreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.time.LocalDate
 import java.time.ZoneId
@@ -207,6 +210,29 @@ import kotlin.math.abs
         val persistedFilters=if(artistPage==null) preferences[stringPreferencesKey("filters:$filterKey")] else null
         LaunchedEffect(filterKey,persistedFilters) { filters=persistedFilters?.let { runCatching { Json.decodeFromString<Filters>(it) }.getOrNull() } ?: Filters() }
         var filterDialog by remember { mutableStateOf(false) }
+        var pendingReleaseNotes by remember { mutableStateOf<PendingReleaseNotes?>(null) }
+        var releaseNotesStage by rememberSaveable { mutableStateOf("none") }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            val prefs = runCatching { vm.app.preferences.data.first() }.getOrElse { return@LaunchedEffect }
+            val themePrefs = runCatching { vm.app.themePreferences.data.first() }.getOrElse { emptyPreferences() }
+            val catalog = withContext(Dispatchers.IO) { ReleaseNotes.loadBundled(context) }
+            val hasPreviousInstall = ReleaseNotes.hasPreviousInstallMarker(context, prefs, themePrefs)
+            val pending = ReleaseNotes.resolvePending(
+                releases = catalog,
+                lastSeen = prefs[ReleaseNotesLastSeenPref],
+                currentVersionName = BuildConfig.VERSION_NAME,
+                hasPreviousInstall = hasPreviousInstall,
+            ) ?: return@LaunchedEffect
+            if (pending.persistSilently) {
+                vm.app.preferences.edit { it[ReleaseNotesLastSeenPref] = pending.currentVersion }
+                return@LaunchedEffect
+            }
+            pendingReleaseNotes = pending
+            if (releaseNotesStage == "none") {
+                releaseNotesStage = if (pending.intro == ColorfulIntroId && pending.introRelease != null) "intro" else "sheet"
+            }
+        }
         val importFiles=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> vm.run { vm.app.repository.importUris(uris) } }
         val importFolder=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if(uri!=null) vm.run { vm.app.repository.importFolder(uri) } }
         val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -224,7 +250,7 @@ import kotlin.math.abs
 
         LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value=null } }
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
-        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog
+        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none"
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
             try {
@@ -402,6 +428,7 @@ import kotlin.math.abs
         val isTintedPage = isAlbumPage || isArtistPage
         // Tinted album/artist pages stay dark in light mode, so system bar icons stay light over them.
         val effectiveDarkBars = when {
+            releaseNotesStage == "intro" -> true
             playerEqualizer -> dark
             expanded && current != null -> true
             settings -> dark
@@ -963,6 +990,27 @@ import kotlin.math.abs
         removeDownload?.let { song -> Confirm("¿Eliminar la descarga?","La canción seguirá en tu biblioteca y playlists.",{ removeDownload=null }) { vm.app.downloads.remove(song.id); removeDownload=null } }
         deletePlaylist?.let { row -> Confirm("¿Eliminar ${row.name}?","Las canciones locales se conservarán en una playlist independiente.",{ deletePlaylist=null }) { vm.run { vm.app.repository.deletePlaylist(row); vm.back() }; deletePlaylist=null } }
         if(filterDialog) FilterDialog(filters,{ chosen -> filters=chosen; filterDialog=false; vm.run { vm.app.preferences.edit { it[stringPreferencesKey("filters:$filterKey")]=Json.encodeToString(chosen) } } },{ filterDialog=false })
+        pendingReleaseNotes?.let { pending ->
+            if (releaseNotesStage == "intro" && pending.introRelease != null) {
+                ColorfulIntroOverlay(
+                    release = pending.introRelease,
+                    activeThemeId = themeId,
+                    themeColors = themeColorsMap,
+                    onFinish = { releaseNotesStage = "sheet" },
+                )
+            } else if (releaseNotesStage == "sheet") {
+                ReleaseNotesSheet(
+                    releases = pending.releases,
+                    sinceVersion = pending.sinceVersion,
+                    onDismiss = {
+                        val seenVersion = pending.currentVersion
+                        releaseNotesStage = "none"
+                        pendingReleaseNotes = null
+                        vm.run { vm.app.preferences.edit { it[ReleaseNotesLastSeenPref] = seenVersion } }
+                    },
+                )
+            }
+        }
         }
         }
     }
