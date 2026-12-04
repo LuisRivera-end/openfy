@@ -111,8 +111,8 @@ public sealed partial class MainWindow
         }
         var explore = new Button { Content = "Explorar Colorful", HorizontalAlignment = HorizontalAlignment.Center, Padding = new(28, 12, 28, 12), CornerRadius = new(24), Margin = new(0, 8, 0, 0), Background = Ui.Brush(spectrum[0]), Foreground = Ui.Brush("#1B1430"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         news.Children.Add(explore);
-        // Credit for the idea of this animation (owner request, 0.9.0).
-        var credit = new TextBlock { Text = "Idea de la animación: mile.rodrizz", FontSize = 11, Foreground = Ui.Brush("#A9A4B5"), HorizontalAlignment = HorizontalAlignment.Center };
+        // Credit for the idea of Colorful (owner request, 0.9.0).
+        var credit = new TextBlock { Text = "Colorful nació de una idea de mile.rodrizz", FontSize = 11, Foreground = Ui.Brush("#A9A4B5"), HorizontalAlignment = HorizontalAlignment.Center };
         news.Children.Add(credit);
         overlay.Children.Add(news);
         overlay.Children.Add(wipe);
