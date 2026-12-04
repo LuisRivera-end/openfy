@@ -61,6 +61,7 @@ internal object Palette {
         ContrastRule("accentHover", listOf("bg", "surface"), 3.0),
         ContrastRule("accentPressed", listOf("bg", "surface"), 3.0),
         ContrastRule("focus", listOf("bg", "surface"), 3.0),
+        ContrastRule("glassBorder", listOf("bg", "surface"), 3.0),
         ContrastRule("text", listOf("bg", "surface", "raised"), 4.5),
         ContrastRule("textStrong", listOf("bg", "surface", "raised"), 4.5),
         ContrastRule("textSoft", listOf("bg", "surface", "raised"), 4.5),

@@ -25,6 +25,7 @@ public static partial class Palette
         ("accentHover", ["bg", "surface"], 3),
         ("accentPressed", ["bg", "surface"], 3),
         ("focus", ["bg", "surface"], 3),
+        ("glassBorder", ["bg", "surface"], 3),
         ("text", ["bg", "surface", "raised"], 4.5),
         ("textStrong", ["bg", "surface", "raised"], 4.5),
         ("textSoft", ["bg", "surface", "raised"], 4.5),
