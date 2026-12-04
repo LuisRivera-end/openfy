@@ -79,6 +79,14 @@ public static class Themes
         return theme.Clay.GetValueOrDefault(mode) is { } clay ? clay with { Raised = Get(theme.Id, mode).Raised } : null;
     }
 
+    /// <summary>Raw tokens and clay block of a theme JSON and mode, without platform overrides: the reference the palette engine recolours.</summary>
+    public static (IReadOnlyDictionary<string, string> Tokens, ClayTokens? Clay) Reference(string id, string resolvedMode)
+    {
+        var theme = definitions.Value.First(theme => theme.Id == id);
+        string mode = theme.Tokens.ContainsKey(resolvedMode) ? resolvedMode : theme.Modes[0];
+        return (theme.Tokens[mode], theme.Clay?.GetValueOrDefault(mode));
+    }
+
     /// <summary>The bundled display font family of the theme (shared/fonts), or null when it uses the system font.</summary>
     public static string? DisplayFont(string? id) => FindNormalized(id)?.DisplayFont;
 

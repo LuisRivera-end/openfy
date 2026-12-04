@@ -7,6 +7,7 @@ import { Hct, MaterialDynamicColors, SchemeTonalSpot } from '@material/material-
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const themes = readdirSync(join(root, 'shared/themes')).filter(f => f.endsWith('.json')).sort()
   .map(f => JSON.parse(readFileSync(join(root, 'shared/themes', f), 'utf8')))
+const presets = JSON.parse(readFileSync(join(root, 'shared/palette/presets.json'), 'utf8'))
 const kebab = name => name.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
 const pascal = id => id.split('-').map(p => p[0].toUpperCase() + p.slice(1)).join('')
 const tokens = (theme, mode, platform) => ({ ...theme.tokens[mode], ...theme.platforms?.[platform]?.[mode] })
@@ -119,6 +120,25 @@ function kotlin() {
       out.push(`internal val ${name} = ${mode}ColorScheme(\n    ${material(theme.seed, mode === 'dark').join(',\n    ')})`)
     }
   }
+  // Palette engine references (ui/Palette.kt): the raw Lila tokens and clay blocks it recolours, and the preset table.
+  const q = v => JSON.stringify(v)
+  out.push('internal val PaletteReferenceTokens: Map<String, Map<String, String>> = mapOf(')
+  for (const theme of themes) if (theme.seed) for (const mode of theme.modes)
+    out.push(`    ${q(`${theme.id}/${mode}`)} to mapOf(${Object.entries(theme.tokens[mode]).map(([k, v]) => `${q(k)} to ${q(v)}`).join(', ')}),`)
+  out.push(')')
+  out.push('internal val PaletteReferenceClay: Map<String, Map<String, String>> = mapOf(')
+  for (const theme of themes) if (theme.seed && theme.clay) for (const mode of theme.modes) {
+    const c = theme.clay[mode]
+    const pairs = [['well', c.well], ['boundary', c.boundary], ['dropContact', c.dropContact], ['dropAmbient', c.dropAmbient], ['highlight', c.highlight],
+      ['shade', c.shade], ['pressed', c.pressed], ['pebble.fill', c.pebble.fill], ['pebble.gloss', c.pebble.gloss], ['pebble.bounce', c.pebble.bounce]]
+    out.push(`    ${q(`${theme.id}/${mode}`)} to mapOf(${pairs.map(([k, v]) => `${q(k)} to ${q(v)}`).join(', ')}),`)
+  }
+  out.push(')')
+  out.push('internal data class GeneratedPalettePreset(val id: String, val seed: String, val nameEs: String, val nameEn: String)')
+  out.push(`internal const val DefaultPalettePreset = ${q(presets.default)}`)
+  out.push('internal val GeneratedPalettePresets = listOf(')
+  out.push(presets.presets.map(p => `    GeneratedPalettePreset(${q(p.id)}, ${q(p.seed)}, ${q(p.name.es)}, ${q(p.name.en)})`).join(',\n'))
+  out.push(')')
   return out.join('\n') + '\n'
 }
 const outputs = [

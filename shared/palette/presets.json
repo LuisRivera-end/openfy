@@ -1,0 +1,17 @@
+{
+  "default": "lilac",
+  "presets": [
+    { "id": "lilac", "seed": "#B5A6D6", "name": { "es": "Lila", "en": "Lilac" } },
+    { "id": "indigo", "seed": "#9EA3EE", "name": { "es": "Índigo", "en": "Indigo" } },
+    { "id": "blue", "seed": "#8DB4E6", "name": { "es": "Azul", "en": "Blue" } },
+    { "id": "teal", "seed": "#7CC6C4", "name": { "es": "Turquesa", "en": "Teal" } },
+    { "id": "mint", "seed": "#8ED6B4", "name": { "es": "Menta", "en": "Mint" } },
+    { "id": "green", "seed": "#A2C98A", "name": { "es": "Verde", "en": "Green" } },
+    { "id": "amber", "seed": "#E6BE78", "name": { "es": "Ámbar", "en": "Amber" } },
+    { "id": "sand", "seed": "#D2BFA2", "name": { "es": "Arena", "en": "Sand" } },
+    { "id": "coral", "seed": "#EEA08A", "name": { "es": "Coral", "en": "Coral" } },
+    { "id": "red", "seed": "#E68A8C", "name": { "es": "Rojo", "en": "Red" } },
+    { "id": "pink", "seed": "#E6A6C8", "name": { "es": "Rosa", "en": "Pink" } },
+    { "id": "graphite", "seed": "#A9A9B1", "name": { "es": "Grafito", "en": "Graphite" } }
+  ]
+}
