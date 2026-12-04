@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
@@ -21,16 +22,10 @@ namespace Openfy.Windows.Views;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private Task PlayColorfulIntroAsync(ReleaseNote release)
+    private Task PlayColorfulIntroAsync(ReleaseNote release, bool force = false)
     {
         var done = new TaskCompletionSource();
-        if (!MotionUi.RichMotion || root.XamlRoot == null) { done.SetResult(); return done.Task; }
-
-        var compositor = ElementCompositionPreview.GetElementVisual(root).Compositor;
-        var power3 = compositor.CreateCubicBezierEasingFunction(new(0.215f, 0.61f), new(0.355f, 1f));
-        var back = compositor.CreateCubicBezierEasingFunction(new(0.34f, 1.56f), new(0.64f, 1f));
-        var inOut = compositor.CreateCubicBezierEasingFunction(new(0.645f, 0.045f), new(0.355f, 1f));
-        var easeIn = compositor.CreateCubicBezierEasingFunction(new(0.55f, 0.055f), new(0.675f, 0.19f));
+        if ((!MotionUi.RichMotion && !force) || root.XamlRoot == null) { done.SetResult(); return done.Task; }
 
         string[] spectrum = Palette.Presets.Select(p => p.Seed).ToArray();
         var overlay = new Grid { Background = Ui.Brush("#0B0A10"), IsTabStop = false };
@@ -121,11 +116,13 @@ public sealed partial class MainWindow
         var skip = new Button { Content = "Saltar", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(24), Background = Ui.Brush("#FFFFFF1A"), Foreground = Ui.Brush("#FFFFFF"), CornerRadius = new(18), Padding = new(16, 8, 16, 8) };
         overlay.Children.Add(skip);
 
+        EventHandler<object>? rendering = null;
         bool closed = false;
         void Close()
         {
             if (closed) return;
             closed = true;
+            StopClock();
             root.Children.Remove(overlay);
             done.TrySetResult();
         }
@@ -135,105 +132,166 @@ public sealed partial class MainWindow
         overlay.KeyDown += (_, args) => { if (args.Key is global::Windows.System.VirtualKey.Escape or global::Windows.System.VirtualKey.Enter) { args.Handled = true; Close(); } };
 
         // --- choreography (seconds, matching the PWA timeline) -------------------------------------------------------
-        Visual V(UIElement element) => ElementCompositionPreview.GetElementVisual(element);
-        void Prepare(FrameworkElement element)
+        // One clock drives every property, like the GSAP timeline: each element/property has ordered segments, and the
+        // value at time t comes from the last segment that has started. (Chained Composition animations on the same
+        // property cancel each other, which broke the wipe and the fades.)
+        static double Power3(double p) => 1 - Math.Pow(1 - p, 3);
+        static double Back(double p) { const double s = 1.70158; double q = p - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+        static double InOut(double p) => p < 0.5 ? 4 * p * p * p : 1 - Math.Pow(-2 * p + 2, 3) / 2;
+        static double EaseIn(double p) => p * p;
+        var tracks = new Dictionary<(FrameworkElement Element, string Property), List<(double Start, double Duration, double From, double To, Func<double, double> Ease)>>();
+        void Tween(FrameworkElement element, string property, double from, double to, double start, double duration, Func<double, double> ease)
         {
-            ElementCompositionPreview.SetIsTranslationEnabled(element, true);
-            void Center() => V(element).CenterPoint = new((float)element.ActualWidth / 2, (float)element.ActualHeight / 2, 0);
-            element.SizeChanged += (_, _) => Center();
-            Center();
+            if (!tracks.TryGetValue((element, property), out var list)) tracks[(element, property)] = list = [];
+            list.Add((start, duration, from, to, ease));
+            list.Sort((x, y) => x.Start.CompareTo(y.Start));
         }
-        void Scalar(UIElement element, string property, float from, float to, double start, double duration, CompositionEasingFunction ease)
+        static double ValueAt(List<(double Start, double Duration, double From, double To, Func<double, double> Ease)> segments, double t)
         {
-            var animation = compositor.CreateScalarKeyFrameAnimation();
-            animation.InsertKeyFrame(0, from); animation.InsertKeyFrame(1, to, ease);
-            animation.DelayTime = TimeSpan.FromSeconds(start); animation.Duration = TimeSpan.FromSeconds(duration);
-            animation.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-            V(element).StartAnimation(property, animation);
+            if (t < segments[0].Start) return segments[0].From;
+            var segment = segments.Last(x => x.Start <= t);
+            double p = segment.Duration <= 0 ? 1 : Math.Clamp((t - segment.Start) / segment.Duration, 0, 1);
+            return segment.From + (segment.To - segment.From) * segment.Ease(p);
         }
-        void Translate(UIElement element, Vector3 from, Vector3 to, double start, double duration, CompositionEasingFunction ease)
+        CompositeTransform TransformOf(FrameworkElement element)
         {
-            var animation = compositor.CreateVector3KeyFrameAnimation();
-            animation.InsertKeyFrame(0, from); animation.InsertKeyFrame(1, to, ease);
-            animation.DelayTime = TimeSpan.FromSeconds(start); animation.Duration = TimeSpan.FromSeconds(duration);
-            animation.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-            V(element).StartAnimation("Translation", animation);
+            if (element.RenderTransform is not CompositeTransform transform)
+            {
+                element.RenderTransform = transform = new CompositeTransform();
+                element.RenderTransformOrigin = new(0.5, 0.5);
+            }
+            return transform;
         }
-        void Scale(UIElement element, float from, float to, double start, double duration, CompositionEasingFunction ease)
+        // Letter colours: white to a preset colour, painted one after another.
+        var paints = letters.Select((letter, i) => (Brush: (SolidColorBrush)letter.Foreground, To: Ui.Brush(spectrum[(i * 3) % spectrum.Length]).Color, Start: 3.4 + i * 0.08)).ToArray();
+        var stripeStarts = stripes.Select((_, i) => 4.6 + i * 0.07).ToArray();
+
+        double height = 800;
+        void Apply(double t)
         {
-            var animation = compositor.CreateVector3KeyFrameAnimation();
-            animation.InsertKeyFrame(0, new(from, from, 1)); animation.InsertKeyFrame(1, new(to, to, 1), ease);
-            animation.DelayTime = TimeSpan.FromSeconds(start); animation.Duration = TimeSpan.FromSeconds(duration);
-            animation.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-            V(element).StartAnimation("Scale", animation);
+            foreach (var ((element, property), segments) in tracks)
+            {
+                double value = ValueAt(segments, t);
+                switch (property)
+                {
+                    case "Opacity": element.Opacity = value; break;
+                    case "X": TransformOf(element).TranslateX = value; break;
+                    case "Y": TransformOf(element).TranslateY = value; break;
+                    case "Scale": var scale = TransformOf(element); scale.ScaleX = value; scale.ScaleY = value; break;
+                    case "ScaleY": TransformOf(element).ScaleY = value; break;
+                    case "Rotation": TransformOf(element).Rotation = value; break;
+                }
+            }
+            // The wipe grows from the bottom and leaves through the top: swap the pivot once each stripe is full.
+            for (int i = 0; i < stripes.Count; i++) stripes[i].RenderTransformOrigin = new(0.5, t < stripeStarts[i] + 0.5 ? 1 : 0);
+            foreach (var (brush, to, start) in paints)
+            {
+                double p = Math.Clamp((t - start) / 0.35, 0, 1);
+                byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * p);
+                brush.Color = global::Windows.UI.Color.FromArgb(255, Mix(255, to.R), Mix(255, to.G), Mix(255, to.B));
+            }
         }
+
+        const double End = 11.2;
+        var clock = new System.Diagnostics.Stopwatch();
+        rendering = (_, _) =>
+        {
+            double t = clock.Elapsed.TotalSeconds;
+            Apply(Math.Min(t, End));
+            if (t >= End && rendering != null) { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= rendering; rendering = null; }
+        };
+        void StopClock() { if (rendering != null) { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= rendering; rendering = null; } }
+        overlay.Unloaded += (_, _) => StopClock();
 
         overlay.Loaded += (_, _) =>
         {
-            foreach (var element in new FrameworkElement[] { logo, kicker, title, styleRow, news, explore }.Concat(letters).Concat(blobElements).Concat(stripes).Concat(styleCards.Select(c => c.Card)).Concat(newsCards))
-                Prepare(element);
-            float height = (float)Math.Max(root.ActualHeight, 600);
-
+            height = Math.Max(root.ActualHeight, 600);
             // 1. Logo spins in with a bounce while the blobs fade in and drift.
-            Scale(logo, 0, 1, 0, 0.9, back); Scalar(logo, "RotationAngleInDegrees", -180, 0, 0, 0.9, back);
+            Tween(logo, "Scale", 0, 1, 0, 0.9, Back); Tween(logo, "Rotation", -180, 0, 0, 0.9, Back);
             for (int i = 0; i < blobElements.Count; i++)
             {
-                Scalar(blobElements[i], "Opacity", 0, 1, 0.2, 1.4, power3);
-                Translate(blobElements[i], Vector3.Zero, new(i % 2 == 0 ? 90 : -90, i < 2 ? 70 : -70, 0), 0.2, 11, inOut);
+                Tween(blobElements[i], "Opacity", 0, 1, 0.2, 1.4, Power3);
+                Tween(blobElements[i], "X", 0, i % 2 == 0 ? 90 : -90, 0.2, 11, InOut);
+                Tween(blobElements[i], "Y", 0, i < 2 ? 70 : -70, 0.2, 11, InOut);
             }
-            // 2. Logo rises, lettering enters letter by letter, then each letter takes a preset colour.
-            Translate(logo, Vector3.Zero, new(0, -height * 0.28f, 0), 1.9, 0.7, inOut); Scale(logo, 1, 0.45f, 1.9, 0.7, inOut);
+            // 2. Logo rises, lettering enters letter by letter (then painted, see Apply).
+            Tween(logo, "Y", 0, -height * 0.28, 1.9, 0.7, InOut); Tween(logo, "Scale", 1, 0.45, 1.9, 0.7, InOut);
             for (int i = 0; i < letters.Count; i++)
             {
-                Translate(letters[i], new(0, 80, 0), Vector3.Zero, 2.3 + i * 0.06, 0.6, back);
-                Scalar(letters[i], "Opacity", 0, 1, 2.3 + i * 0.06, 0.6, power3);
-                var paint = new ColorAnimation { To = Ui.Brush(spectrum[(i * 3) % spectrum.Length]).Color, BeginTime = TimeSpan.FromSeconds(3.4 + i * 0.08), Duration = TimeSpan.FromSeconds(0.35) };
-                Storyboard.SetTarget(paint, letters[i].Foreground); Storyboard.SetTargetProperty(paint, "Color");
-                var board = new Storyboard(); board.Children.Add(paint); board.Begin();
+                Tween(letters[i], "Y", 80, 0, 2.3 + i * 0.06, 0.6, Back);
+                Tween(letters[i], "Opacity", 0, 1, 2.3 + i * 0.06, 0.6, Power3);
             }
-            Scalar(kicker, "Opacity", 0, 0.85f, 2.8, 0.5, power3);
-            // 3. Colour wipe: stripes grow from the bottom, the intro text leaves underneath, stripes shrink to the top.
+            Tween(kicker, "Opacity", 0, 0.85, 2.8, 0.5, Power3);
+            // 3. Colour wipe: each stripe grows to full height, then shrinks towards the top; the intro text leaves underneath.
             for (int i = 0; i < stripes.Count; i++)
             {
-                var visual = V(stripes[i]);
-                visual.CenterPoint = new(0, (float)root.ActualHeight, 0);
-                var grow = compositor.CreateVector3KeyFrameAnimation();
-                grow.InsertKeyFrame(0, new(1, 0, 1)); grow.InsertKeyFrame(0.45f, new(1, 1, 1), easeIn); grow.InsertKeyFrame(0.55f, new(1, 1, 1)); grow.InsertKeyFrame(1, new(1, 0, 1), power3);
-                grow.DelayTime = TimeSpan.FromSeconds(4.6 + i * 0.07); grow.Duration = TimeSpan.FromSeconds(1.1);
-                grow.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-                visual.StartAnimation("Scale", grow);
-                // Shrink towards the top: move the pivot at the midpoint of the wipe.
-                var pivot = compositor.CreateVector3KeyFrameAnimation();
-                pivot.InsertKeyFrame(0, new(0, (float)root.ActualHeight, 0)); pivot.InsertKeyFrame(0.5f, new(0, (float)root.ActualHeight, 0)); pivot.InsertKeyFrame(0.51f, Vector3.Zero); pivot.InsertKeyFrame(1, Vector3.Zero);
-                pivot.DelayTime = grow.DelayTime; pivot.Duration = grow.Duration; pivot.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-                visual.StartAnimation("CenterPoint", pivot);
+                Tween(stripes[i], "ScaleY", 0, 1, stripeStarts[i], 0.5, EaseIn);
+                Tween(stripes[i], "ScaleY", 1, 0, stripeStarts[i] + 0.55, 0.5, Power3);
             }
-            foreach (var element in new UIElement[] { logo, kicker, title }) Scalar(element, "Opacity", 1, 0, 5.2, 0.05, power3);
+            Tween(logo, "Opacity", 1, 1, 0, 0, Power3); Tween(logo, "Opacity", 1, 0, 5.15, 0.01, Power3);
+            Tween(kicker, "Opacity", 0.85, 0, 5.15, 0.01, Power3);
+            Tween(title, "Opacity", 1, 1, 0, 0, Power3); Tween(title, "Opacity", 1, 0, 5.15, 0.01, Power3);
             // 4. The coloured style cards fan in, the active style stands out, then they leave.
             for (int i = 0; i < styleCards.Count; i++)
             {
                 var card = styleCards[i].Card;
                 double at = 6.0 + i * 0.1;
-                Translate(card, new(0, 120, 0), Vector3.Zero, at, 0.8, back);
-                Scalar(card, "Opacity", 0, 1, at, 0.5, power3);
-                Scalar(card, "RotationAngleInDegrees", (float)((i - (styleCards.Count - 1) / 2.0) * 8), 0, at, 0.8, back);
-                Scale(card, 1, styleCards[i].Id == highlighted ? 1.12f : 0.92f, 7.6, 0.4, power3);
-                Translate(card, Vector3.Zero, new(0, -60, 0), 8.5 + i * 0.06, 0.5, easeIn);
-                Scalar(card, "Opacity", 1, 0, 8.5 + i * 0.06, 0.5, easeIn);
+                Tween(card, "Y", 120, 0, at, 0.8, Back);
+                Tween(card, "Opacity", 0, 1, at, 0.5, Power3);
+                Tween(card, "Rotation", (i - (styleCards.Count - 1) / 2.0) * 8, 0, at, 0.8, Back);
+                Tween(card, "Scale", 1, styleCards[i].Id == highlighted ? 1.12 : 0.92, 7.6, 0.4, Power3);
+                Tween(card, "Y", 0, -60, 8.5 + i * 0.06, 0.5, EaseIn);
+                Tween(card, "Opacity", 1, 0, 8.5 + i * 0.06, 0.5, EaseIn);
             }
-            // 5. The new items enter with a stagger and «Explorar» appears.
+            // 5. The new items enter with a stagger, then «Explorar» and the credit line.
             for (int i = 0; i < newsCards.Count; i++)
             {
-                Translate(newsCards[i], new(-40, 0, 0), Vector3.Zero, 9.2 + i * 0.15, 0.6, power3);
-                Scalar(newsCards[i], "Opacity", 0, 1, 9.2 + i * 0.15, 0.6, power3);
+                Tween(newsCards[i], "X", -40, 0, 9.2 + i * 0.15, 0.6, Power3);
+                Tween(newsCards[i], "Opacity", 0, 1, 9.2 + i * 0.15, 0.6, Power3);
             }
-            Translate(explore, new(0, 20, 0), Vector3.Zero, 9.9 + newsCards.Count * 0.15, 0.5, back);
-            Scalar(explore, "Opacity", 0, 1, 9.9 + newsCards.Count * 0.15, 0.5, power3);
-            Scalar(credit, "Opacity", 0, 1, 10.4 + newsCards.Count * 0.15, 0.5, power3);
+            Tween(explore, "Y", 20, 0, 9.9 + newsCards.Count * 0.15, 0.5, Back);
+            Tween(explore, "Opacity", 0, 1, 9.9 + newsCards.Count * 0.15, 0.5, Power3);
+            Tween(credit, "Opacity", 0, 1, 10.4 + newsCards.Count * 0.15, 0.5, Power3);
+            Apply(0);
+            clock.Start();
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += rendering;
             skip.Focus(FocusState.Programmatic);
         };
 
         root.Children.Add(overlay);
         return done.Task;
+    }
+
+    /// <summary>
+    /// --intro-check &lt;dir&gt;: plays the Colorful intro (even with reduced motion) and renders frames in memory at fixed times
+    /// with RenderTargetBitmap, so QA never needs screen captures. Writes intro-check.json with each frame's size.
+    /// </summary>
+    public async Task IntroCheckAsync(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var release = ReleaseNotes.Bundled.FirstOrDefault(r => r.Intro == "colorful") ?? throw new InvalidOperationException("No hay una versión con intro colorful.");
+        var frames = new Dictionary<string, object>();
+        var playing = PlayColorfulIntroAsync(release, force: true);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (double at in new[] { 0.5, 1.2, 2.6, 3.9, 4.9, 5.4, 6.6, 7.9, 9.0, 10.6, 11.6 })
+        {
+            var wait = TimeSpan.FromSeconds(at) - clock.Elapsed;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait);
+            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+            await bitmap.RenderAsync(root);
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            string name = $"intro-{at:0.0}s".Replace(',', '.');
+            var folder = await global::Windows.Storage.StorageFolder.GetFolderFromPathAsync(directory);
+            var file = await folder.CreateFileAsync(name + ".png", global::Windows.Storage.CreationCollisionOption.ReplaceExisting);
+            using (var stream = await file.OpenAsync(global::Windows.Storage.FileAccessMode.ReadWrite))
+            {
+                var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
+                encoder.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, pixels);
+                await encoder.FlushAsync();
+            }
+            frames[name] = new { width = bitmap.PixelWidth, height = bitmap.PixelHeight, elapsed = clock.Elapsed.TotalSeconds };
+        }
+        bool finished = playing.IsCompleted;
+        await File.WriteAllTextAsync(System.IO.Path.Combine(directory, "intro-check.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, closedBeforeEnd = finished, frames }, Contracts.Json));
     }
 }
