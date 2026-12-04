@@ -84,10 +84,10 @@ internal fun nextBackSettingsPage(current: SettingsPage): SettingsPage? =
     if (current == SettingsPage.Hub) null else SettingsPage.Hub
 
 internal fun themeDisplayName(themeId: String, strings: OpenfyStrings): String = when (normalizeTheme(themeId)) {
-    ThemeLilacGlass -> strings.t("settings.personalization.themes.lilac-glass.name")
-    ThemeLilacMaterial -> strings.t("settings.personalization.themes.lilac-material.name")
-    ThemeLilacClay -> strings.t("settings.personalization.themes.lilac-clay.name")
-    ThemeLilacMinimal -> strings.t("settings.personalization.themes.lilac-minimal.name")
+    ThemeGlass -> strings.t("settings.personalization.themes.glass.name")
+    ThemeMaterial -> strings.t("settings.personalization.themes.material.name")
+    ThemeClay -> strings.t("settings.personalization.themes.clay.name")
+    ThemeMinimal -> strings.t("settings.personalization.themes.minimal.name")
     else -> strings.t("settings.personalization.themes.classic.name")
 }
 
@@ -112,6 +112,7 @@ internal fun SettingsScreen(
     themeMode: String = ModeSystem,
     dark: Boolean = true,
     dynamic: Boolean = false,
+    themeColors: ThemeColors = emptyMap(),
     logo: String = LogoAuto,
     font: String = FontOpenfy,
     language: String = LocaleSystem,
@@ -120,6 +121,8 @@ internal fun SettingsScreen(
     importFolder: () -> Unit,
     notice: String?,
     backEnabled: Boolean = true,
+    onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
+    onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)? = null,
 ) {
     val strings = LocalStrings.current
     var spotify by remember { mutableStateOf(false) }
@@ -135,7 +138,7 @@ internal fun SettingsScreen(
     val colors = OpenfyTheme.colors
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val reduced = LocalReducedMotion.current
     var backProgress by remember { mutableFloatStateOf(0f) }
 
@@ -183,7 +186,7 @@ internal fun SettingsScreen(
             val containerMod = if (clay) {
                 Modifier.fillMaxSize().safeDrawingPadding()
             } else {
-                Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding()
+                Modifier.fillMaxSize().glassAtmosphere(OpenfyTheme.style, OpenfyTheme.tokens, active = lilac).safeDrawingPadding()
             }
             Box(containerMod) {
                 AnimatedContent(
@@ -222,9 +225,12 @@ internal fun SettingsScreen(
                             themeMode = themeMode,
                             dark = dark,
                             dynamic = dynamic,
+                            themeColors = themeColors,
                             logo = logo,
                             font = font,
                             language = language,
+                            onPreviewColor = onPreviewColor,
+                            onCommitColor = onCommitColor,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Music -> MusicSettingsPage(
@@ -289,7 +295,7 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val translucent = isGlassTranslucent()
     val typography = MaterialTheme.typography
 
@@ -390,7 +396,7 @@ private fun SettingsHubPage(
                                 progress = { it / 100f },
                                 modifier = Modifier.fillMaxWidth().height(2.dp),
                                 color = colors.accent,
-                                trackColor = minimalControlBorderColor(colors),
+                                trackColor = minimalControlBorderColor(OpenfyTheme.tokens),
                                 strokeCap = StrokeCap.Butt,
                                 gapSize = 0.dp,
                                 drawStopIndicator = {},
@@ -533,7 +539,7 @@ internal fun SettingsCategoryRow(
     val stackSummary = LocalDensity.current.fontScale >= 1.4f
     val summaryColor = when {
         !summaryAccent -> colors.textMuted
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         else -> colors.accent
     }
 
@@ -681,9 +687,12 @@ private fun PersonalizationSettingsPage(
     themeMode: String,
     dark: Boolean,
     dynamic: Boolean,
+    themeColors: ThemeColors,
     logo: String,
     font: String,
     language: String,
+    onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit,
+    onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)?,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -742,9 +751,24 @@ private fun PersonalizationSettingsPage(
                             mode = themeMode,
                             dark = dark,
                             dynamic = dynamic,
+                            themeColors = themeColors,
                             onSelectTheme = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref] = chosen } } },
                             onSelectMode = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref] = chosen } } },
                             onDynamicChange = { checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref] = checked } } },
+                            onPreviewColor = onPreviewColor,
+                            onSelectColor = { styleId, choice ->
+                                if (onCommitColor != null) {
+                                    onCommitColor(styleId, choice)
+                                } else {
+                                    vm.run {
+                                        vm.app.themePreferences.edit { prefs ->
+                                            val current = normalizeThemeColors(prefs[ThemeColorsPref]).toMutableMap()
+                                            current[styleId] = choice
+                                            prefs[ThemeColorsPref] = serializeThemeColors(current)
+                                        }
+                                    }
+                                }
+                            },
                         )
                     }
                     if (clay) SettingsSectionCard(colors) { renderThemePicker() } else renderThemePicker()
@@ -756,6 +780,7 @@ private fun PersonalizationSettingsPage(
                         logoChoice = logo,
                         themeId = theme,
                         dark = dark,
+                        themeColors = themeColors,
                         onSelectLogo = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[LogoPref] = chosen } } },
                     )
                 }
@@ -979,7 +1004,7 @@ private fun StorageSettingsPage(
     val colors = OpenfyTheme.colors
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     var licenses by remember { mutableStateOf(false) }
 
     SettingsLazyPage(title = strings.t("android.settings.storageCategoryTitle"), onBack = onBack) {
@@ -1006,7 +1031,7 @@ private fun StorageSettingsPage(
         }
         AlertDialog(
             onDismissRequest = { licenses = false },
-            modifier = if (minimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+            modifier = if (minimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalDialogShape) else Modifier,
             shape = when {
                 minimal -> MinimalDialogShape
                 clay -> clayDialogShape(OpenfyTheme.clay)
@@ -1068,13 +1093,13 @@ private fun StorageSettingsPage(
         )
         return
     }
-    if (!isLilacGlass(colors)) {
+    if (!OpenfyTheme.isGlass) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
         return
     }
     val shape = RoundedCornerShape(Radii.feature)
     Column(
-        Modifier.fillMaxWidth().openfyGlass(shape, colors, GlassLevel.Surface).padding(16.dp),
+        Modifier.fillMaxWidth().openfyGlass(shape, GlassLevel.Surface).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content
     )

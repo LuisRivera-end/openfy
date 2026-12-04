@@ -15,11 +15,13 @@ import app.openfy.android.ui.LauncherIcon
 import app.openfy.android.ui.LogoPref
 import app.openfy.android.ui.OpenfyApp
 import app.openfy.android.ui.OpenfyViewModel
+import app.openfy.android.ui.ThemeColorsPref
 import app.openfy.android.ui.ThemeDynamicPref
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
 import app.openfy.android.ui.applyEdgeToEdgeBars
 import app.openfy.android.ui.normalizeTheme
+import app.openfy.android.ui.normalizeThemeColors
 import app.openfy.android.ui.resolveTheme
 import app.openfy.android.ui.systemColorScheme
 import kotlinx.coroutines.Dispatchers
@@ -37,8 +39,15 @@ class MainActivity : ComponentActivity() {
             runCatching { themePreferences.data.first() }.getOrElse { emptyPreferences() }
         }
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val theme = resolveTheme(initial[ThemePref].orEmpty(), initial[ThemeModePref].orEmpty(),
-            systemDark, initial[ThemeDynamicPref] == true, Build.VERSION.SDK_INT) { systemColorScheme(this, it) }
+        val themeColors = normalizeThemeColors(initial[ThemeColorsPref])
+        val theme = resolveTheme(
+            initial[ThemePref].orEmpty(),
+            initial[ThemeModePref].orEmpty(),
+            systemDark,
+            initial[ThemeDynamicPref] == true,
+            Build.VERSION.SDK_INT,
+            themeColors,
+        ) { systemColorScheme(this, it) }
         val resolvedThemeId = normalizeTheme(initial[ThemePref])
         (application as OpenfyApplication).desiredLauncherVariant =
             BrandingCatalog.launcherVariant(initial[LogoPref], resolvedThemeId, BrandingCatalog.logos(this))

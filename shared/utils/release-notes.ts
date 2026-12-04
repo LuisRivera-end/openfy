@@ -1,6 +1,7 @@
 export type ReleaseNoteType = 'new' | 'improved' | 'fixed'
 export type ReleaseNoteItem = { type: ReleaseNoteType, text: string }
-export type ReleaseNote = { version: string, date: string, summary?: string, items: ReleaseNoteItem[] }
+/** `intro`: an animated presentation shown once before the list (for example "colorful" in 0.9.0). */
+export type ReleaseNote = { version: string, date: string, summary?: string, intro?: string, items: ReleaseNoteItem[] }
 
 export const RELEASE_NOTE_LABELS: Record<ReleaseNoteType, string> = { new: 'Nuevo', improved: 'Mejora', fixed: 'Arreglo' }
 
@@ -28,4 +29,9 @@ export function releasesSince<T extends { version: string }>(releases: readonly 
     return compareReleaseVersions(version, seen) > 0 && compareReleaseVersions(version, now) <= 0
   })
   return picked.sort((left, right) => compareReleaseVersions(parseReleaseVersion(right.version)!, parseReleaseVersion(left.version)!))
+}
+
+/** The intro to play before the notes: the newest release returned by `releasesSince` that declares one, or null. */
+export function introFor<T extends { version: string, intro?: string }>(releases: readonly T[], lastSeen: string | null | undefined, current: string): string | null {
+  return releasesSince(releases, lastSeen, current).find(release => typeof release.intro === 'string' && release.intro.length > 0)?.intro ?? null
 }

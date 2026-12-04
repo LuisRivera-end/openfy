@@ -674,7 +674,7 @@ public sealed partial class MainWindow
             if (Ui.IsClay)
             {
                 var themeCard = Elements(catalog).OfType<ClayVisuals.ClayChoice>()
-                    .Single(card => Equals(card.Tag, "lilac-clay"));
+                    .Single(card => Equals(card.Tag, "clay"));
                 await CheckClayKeyboardFocus(themeCard, "13-clay-theme-card-focus");
                 var heading = Elements(catalog).OfType<TextBlock>().First(block => block.Text == I18n.T("settings.personalization.title"));
                 heading.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = .04 });

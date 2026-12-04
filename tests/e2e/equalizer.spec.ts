@@ -122,7 +122,7 @@ test('expanded player opens the equalizer in view', async ({ page }) => {
 test('theme screenshots', async ({ page }, info) => {
   test.setTimeout(120000)
   await open(page)
-  for (const theme of ['classic', 'lilac-glass', 'lilac-clay']) for (const mode of ['light', 'dark']) {
+  for (const theme of ['classic', 'glass', 'clay']) for (const mode of ['light', 'dark']) {
     await page.evaluate(([theme, mode]) => { localStorage.setItem('openfy-theme', theme!); localStorage.setItem('openfy-theme-mode', mode!) }, [theme, mode])
     await page.reload()
     await expect(section(page)).toBeVisible()

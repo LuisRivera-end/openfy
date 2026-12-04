@@ -71,7 +71,7 @@ watch([pageChrome, () => appearance.theme], ([colors, theme]) => {
     if (colors) root.style.setProperty(`--chrome-${key}`, colors[key])
     else root.style.removeProperty(`--chrome-${key}`)
   }
-  const tinted = theme === 'lilac-clay' && colors ? clayTint(colors.background) : undefined
+  const tinted = theme === 'clay' && colors ? clayTint(colors.background) : undefined
   for (const [key, cssVar] of Object.entries(CLAY_TINT_VARS) as [keyof typeof CLAY_TINT_VARS, string][]) {
     if (tinted) root.style.setProperty(cssVar, tinted[key])
     else root.style.removeProperty(cssVar)

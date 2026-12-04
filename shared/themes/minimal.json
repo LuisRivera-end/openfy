@@ -1,6 +1,6 @@
 {
-  "id": "lilac-minimal",
-  "name": "Lila Minimal",
+  "id": "minimal",
+  "name": "Minimal",
   "philosophy": "Minimal",
   "modes": ["dark", "light"],
   "surface": "minimal",

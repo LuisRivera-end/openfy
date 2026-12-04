@@ -1,6 +1,32 @@
 # Temas (Colorful Openfy)
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.8.1) | **Código:** `shared/themes/*.json`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.9.0) | **Código:** `shared/themes/*.json`, `shared/palette/presets.json`, `shared/utils/palette.ts`, `shared/utils/theme-colors.ts`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+
+## Estilo y color (0.9.0, Colorful Lote 4)
+
+Desde la 0.9.0 un tema es un **estilo** más un **color**. Colorful nació de una idea de mile.rodrizz.
+
+| Estilo | Id | Color | Plataformas |
+|---|---|---|---|
+| **Clásico** (predeterminado) | `classic` | Sin color: zinc y verde | Web/PWA, Windows, Android |
+| **Glass** | `glass` | Elegible | Web/PWA, Windows, Android |
+| **Clay** | `clay` | Elegible | Web/PWA, Windows, Android |
+| **Minimal** | `minimal` | Elegible | Web/PWA, Windows, Android |
+| **Material 3** | `material` | Elegible o «Colores del sistema» | Solo Android |
+
+- **Colores:** 12 predefinidos (`shared/palette/presets.json`: Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y **Personalizado** (cualquier `#RRGGBB`). Cada estilo recuerda su color; el predeterminado es Lila.
+- **Motor (`shared/utils/palette.ts` ↔ `Openfy.Core/Palette.cs` ↔ `ui/Palette.kt`):** recolorea la paleta Lila hecha a mano de cada estilo (`shared/themes/{glass,clay,minimal}.json`, tokens y bloque `clay`). Cada token conserva su L de OKLCH, gira su tono con la semilla y escala su croma (`min(C1/C0, 1,25)`, tope de 1,5× para tonos de croma bajo y sin superar el croma de Lila en fondos muy oscuros o muy claros). Los acromáticos, `danger` y `statusOffline` no cambian. Después se garantizan los mínimos de contraste (`min(objetivo, contraste del mismo par en Lila)`: 4,5 en texto y 3 en acento, foco y canto clay). Con la semilla Lila devuelve los JSON tal cual. Contrato: `tests/fixtures/palette-contract.json` (±1 por canal); Vitest exige además ΔE OKLab ≥ 5 entre los acentos de los 12 predefinidos en cada estilo y modo.
+- **Preferencias (`shared/utils/theme-colors.ts` ↔ `ThemeColors.cs` ↔ `ui/ThemeColors.kt`, contrato `theme-migration-contract.json`):** `themeColors = { glass?: {preset}|{custom}, clay?, minimal?, material? }`. Los ids antiguos `lilac-glass`, `lilac-clay`, `lilac-minimal` y `lilac-material` (Android) migran a su estilo con Lila al leer `localStorage`, `settings.json`, DataStore y las sesiones importadas.
+- **Web:** `app/stores/appearance.ts` calcula la paleta y, si el color no es Lila, inyecta `<style id="openfy-palette">` con `:root:root[data-theme][data-mode]` (gana a los bloques Lila generados y pierde ante las reglas descendientes de las capas). Guarda la paleta de ambos modos en `openfy-theme-palette` para que el script de arranque la aplique antes del primer pintado. `paletteCss` serializa igual que `themes.css` (test byte a byte con Lila). La familia de acento oscura de las zonas teñidas son las variables `--tint-*`.
+- **Windows:** `Themes.Colors` (de `settings.json`) hace que `Themes.Get`/`Themes.Clay` devuelvan la paleta recoloreada (caché por id, modo y semilla). Cambiar de color reconstruye la ventana como un cambio de tema. En Personalizado, la vista previa es inmediata y la ventana se recolorea tras 700 ms sin cambios o con «Aplicar».
+- **Android:** `resolveTheme` construye `OpenfyColors`, los tokens clay y los de estilo (`OpenfyStyleTokens`) con `Palette.derive`. Material genera su `ColorScheme` en tiempo de ejecución con `SchemeTonalSpot` (`com.materialkolor:material-color-utilities`). Los predicados de estilo usan `style`/`dark`, nunca la igualdad de colores.
+- **Interfaz:** bajo las tarjetas de estilo hay una fila «Color» con las 12 muestras (con el acento real de ese estilo y modo) y Personalizado. Accesibilidad: grupo de radio, ✓ y anillo como marca no cromática, y objetivos de 44 px (48 dp). El aviso «Ajustamos el tono para que todo se lea bien» solo aparece con colores personalizados.
+- **Logotipo Color:** el logo oficial `lilac` se presenta como «Color» y, dentro de la app, se tiñe con el color del estilo (`colorLogo(seed)`). El icono del lanzador de Android, los iconos de Windows y los PNG del manifiesto web siguen siendo los estáticos.
+- **Novedades 0.9.0:** la entrada lleva `"intro": "colorful"`; `introFor` (contrato en `release-notes-contract.json`) decide que la presentación animada se reproduzca una vez antes de la lista.
+
+Las secciones siguientes describen el sistema de temas de los lotes 1 a 3; donde dicen `lilac-glass`, `lilac-clay` o `lilac-minimal`, hoy son los estilos `glass`, `clay` y `minimal` con el color Lila.
+
+## Historia (0.7.0–0.8.6)
 
 Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You, arcilla opaca (`0.7.3`) y minimalismo de líneas finas (`0.7.4`):
 

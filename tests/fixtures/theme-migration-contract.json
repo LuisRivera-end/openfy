@@ -1,0 +1,35 @@
+{
+  "note": "Style ids and per-style colours (0.9.0). null means unknown: keep the current or default style. windows follows web.",
+  "themes": [
+    { "input": "classic", "web": "classic", "android": "classic" },
+    { "input": "glass", "web": "glass", "android": "glass" },
+    { "input": "clay", "web": "clay", "android": "clay" },
+    { "input": "minimal", "web": "minimal", "android": "minimal" },
+    { "input": "material", "web": null, "android": "material" },
+    { "input": "lilac-glass", "web": "glass", "android": "glass" },
+    { "input": "lilac-clay", "web": "clay", "android": "clay" },
+    { "input": "lilac-minimal", "web": "minimal", "android": "minimal" },
+    { "input": "lilac-material", "web": null, "android": "material" },
+    { "input": "Lilac-Glass", "web": null, "android": null },
+    { "input": "brutalist", "web": null, "android": null },
+    { "input": "", "web": null, "android": null },
+    { "input": null, "web": null, "android": null }
+  ],
+  "colors": [
+    { "input": { "glass": { "preset": "blue" }, "clay": { "custom": "#1a237e" } }, "expected": { "glass": { "preset": "blue" }, "clay": { "custom": "#1A237E" } } },
+    { "input": "{\"minimal\":{\"preset\":\"graphite\"},\"material\":{\"custom\":\"8ED6B4\"}}", "expected": { "minimal": { "preset": "graphite" }, "material": { "custom": "#8ED6B4" } } },
+    { "input": { "glass": { "preset": "ultraviolet" }, "clay": { "custom": "#12345" }, "minimal": { "custom": "#11223344" } }, "expected": {} },
+    { "input": { "classic": { "preset": "blue" }, "brutalist": { "preset": "red" } }, "expected": {} },
+    { "input": { "glass": { "preset": "red", "custom": "#000000" } }, "expected": { "glass": { "preset": "red" } } },
+    { "input": "not json", "expected": {} },
+    { "input": [], "expected": {} },
+    { "input": null, "expected": {} }
+  ],
+  "seeds": [
+    { "choice": null, "seed": "#B5A6D6" },
+    { "choice": { "preset": "teal" }, "seed": "#6BCACA" },
+    { "choice": { "preset": "unknown" }, "seed": "#B5A6D6" },
+    { "choice": { "custom": "#ff0000" }, "seed": "#FF0000" },
+    { "choice": { "custom": "zzz" }, "seed": "#B5A6D6" }
+  ]
+}

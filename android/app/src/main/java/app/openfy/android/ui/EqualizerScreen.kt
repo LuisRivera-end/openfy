@@ -175,7 +175,7 @@ internal fun EqualizerSettingsSection(
     }
     val statusColor = when {
         !effects.equalizer.enabled -> colors.textMuted
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         else -> colors.accent
     }
     val stackStatus = LocalDensity.current.fontScale >= 1.4f
@@ -323,7 +323,7 @@ internal fun EqualizerScreen(
     val typography = MaterialTheme.typography
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val translucent = isGlassTranslucent()
     val reduced = LocalReducedMotion.current
     val motionUi = LocalMotionUiConfig.current
@@ -385,7 +385,7 @@ internal fun EqualizerScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .lilacAtmosphere(colors, active = lilac)
+                    .glassAtmosphere(OpenfyTheme.style, OpenfyTheme.tokens, active = lilac)
                     .safeDrawingPadding()
             ) {
                 Column(
@@ -606,7 +606,7 @@ private fun PresetSelectorTrigger(
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val translucent = isGlassTranslucent()
     val shape = when {
         material -> MaterialTheme.shapes.medium
@@ -635,7 +635,7 @@ private fun PresetSelectorTrigger(
                     colors = colors,
                     clay = clayTokens,
                     backgroundColor = clayTokens.raised,
-                    borderColor = clayBorderColor(colors),
+                    borderColor = clayBorderColor(clayTokens),
                     borderWidth = 1.dp,
                     elevation = 4.dp
                 )
@@ -646,7 +646,7 @@ private fun PresetSelectorTrigger(
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
                 .openfyFocusRing(shape)
-                .openfyGlass(shape, colors, GlassLevel.Control, translucent)
+                .openfyGlass(shape, GlassLevel.Control, translucent)
         }
         else -> {
             Modifier
@@ -704,7 +704,7 @@ private fun PresetPickerSheet(
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val sheetBg = when {
         material -> MaterialTheme.colorScheme.surfaceContainerLow
         clay -> colors.surface
@@ -728,7 +728,7 @@ private fun PresetPickerSheet(
         containerColor = sheetBg,
         contentColor = colors.text,
         dragHandle = if (clay) {
-            { BottomSheetDefaults.DragHandle(color = clayBorderColor(colors), modifier = Modifier.localizedDragHandle(strings.t("common.close"))) }
+            { BottomSheetDefaults.DragHandle(color = clayBorderColor(OpenfyTheme.clay), modifier = Modifier.localizedDragHandle(strings.t("common.close"))) }
         } else {
             { BottomSheetDefaults.DragHandle(modifier = Modifier.localizedDragHandle(strings.t("common.close"))) }
         }
@@ -804,24 +804,24 @@ private fun PresetSheetRow(
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val rowShape = RoundedCornerShape(if (material) 12.dp else Radii.row)
     val bgColor = when {
         !selected -> Color.Transparent
         material -> MaterialTheme.colorScheme.secondaryContainer
-        lilac -> colors.accent.copy(alpha = if (isLightGlass(colors)) 0.12f else 0.16f)
+        lilac -> colors.accent.copy(alpha = if (isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)) 0.12f else 0.16f)
         clay -> colors.accent.copy(alpha = if (OpenfyTheme.isDark) 0.16f else 0.12f)
         else -> colors.raised
     }
     val textColor = when {
         !selected -> colors.text
         material -> MaterialTheme.colorScheme.onSecondaryContainer
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         else -> colors.accent
     }
     val iconColor = when {
         material -> MaterialTheme.colorScheme.onSecondaryContainer
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         else -> colors.accent
     }
     Row(
@@ -961,7 +961,7 @@ private fun EqualizerBandEditor(
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val typography = MaterialTheme.typography
     val view = LocalView.current
     val motionUi = LocalMotionUiConfig.current
@@ -1012,20 +1012,20 @@ private fun EqualizerBandEditor(
     }
     val stageBorder = when {
         material -> MaterialTheme.colorScheme.outlineVariant
-        clay -> clayBorderColor(colors)
-        lilac -> lilacCardBorderColor(colors)
+        clay -> clayBorderColor(OpenfyTheme.clay)
+        lilac -> glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens)
         else -> colors.line
     }
     val accentColor = if (material) MaterialTheme.colorScheme.primary else colors.accent
     val onAccentColor = if (material) MaterialTheme.colorScheme.onPrimary else colors.onAccent
     val accentTextColor = when {
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         material -> MaterialTheme.colorScheme.primary
         else -> colors.accent
     }
     val centerLineColor = when {
         material -> MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
-        clay -> clayBorderColor(colors).copy(alpha = 0.55f)
+        clay -> clayBorderColor(OpenfyTheme.clay).copy(alpha = 0.55f)
         else -> colors.textMuted.copy(alpha = 0.45f)
     }
     val gridLineColor = when {
@@ -1035,7 +1035,7 @@ private fun EqualizerBandEditor(
     }
     val trackBgColor = when {
         material -> MaterialTheme.colorScheme.surfaceContainerHighest
-        clay -> claySwitchOffTrackColor(colors)
+        clay -> claySwitchOffTrackColor(OpenfyTheme.clay)
         else -> colors.raised
     }
     val fillTopAlpha = if (OpenfyTheme.isDark) 0.24f else 0.17f
@@ -1578,7 +1578,7 @@ private fun PreampControl(
     )
     val valueColor = when {
         abs(preamp) < 0.05 -> colors.textMuted
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         material -> MaterialTheme.colorScheme.primary
         else -> colors.accent
     }
@@ -1590,7 +1590,7 @@ private fun PreampControl(
         clay -> SliderDefaults.colors(
             thumbColor = colors.accent,
             activeTrackColor = colors.accent,
-            inactiveTrackColor = claySwitchOffTrackColor(colors),
+            inactiveTrackColor = claySwitchOffTrackColor(OpenfyTheme.clay),
             activeTickColor = Color.Transparent,
             inactiveTickColor = Color.Transparent
         )
@@ -1773,7 +1773,7 @@ private fun PresetNameDialog(
     val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val initialName = (mode as? PresetDialogMode.Rename)?.preset?.name.orEmpty()
     val stateKey = (mode as? PresetDialogMode.Rename)?.preset?.id ?: "save"
     var name by rememberSaveable(stateKey) { mutableStateOf(initialName) }
@@ -1853,7 +1853,7 @@ private fun DeletePresetDialog(
     val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
 
     AlertDialog(
         onDismissRequest = onDismiss,

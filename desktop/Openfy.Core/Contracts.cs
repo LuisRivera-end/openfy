@@ -109,7 +109,15 @@ public sealed class DesktopSettings
     public string Theme
     {
         get => theme;
-        set => theme = Themes.IsKnown(value) ? value : Themes.ClassicId;
+        set => theme = Openfy.Core.ThemeColors.MigrateThemeId(value, "windows") is { } id && Themes.IsKnown(id) ? id : Themes.ClassicId;
+    }
+    private Dictionary<string, ColorChoice> themeColors = [];
+    /// <summary>The colour each coloured style remembers ({"glass":{"preset":"blue"}}); invalid entries are dropped, missing styles use Lila.</summary>
+    [JsonConverter(typeof(ThemeColorsConverter))]
+    public Dictionary<string, ColorChoice> ThemeColors
+    {
+        get => themeColors;
+        set => themeColors = Openfy.Core.ThemeColors.Normalize(value?.ToDictionary(p => p.Key, p => (ColorChoice?)p.Value));
     }
     private string themeMode = Themes.SystemMode;
     /// <summary>"system", "light" or "dark"; anything else means "system".</summary>

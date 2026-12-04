@@ -512,32 +512,53 @@
           "name": "Clásico",
           "philosophy": "Minimalista"
         },
-        "lilac-glass": {
-          "name": "Lila Glass",
+        "glass": {
+          "name": "Glass",
           "philosophy": "Cristal esmerilado, capas translúcidas y luz suave"
         },
-        "lilac-clay": {
-          "name": "Lila Clay",
+        "clay": {
+          "name": "Clay",
           "philosophy": "Arcilla opaca con relieve táctil"
         },
-        "lilac-minimal": {
-          "name": "Lila Minimal",
+        "minimal": {
+          "name": "Minimal",
           "philosophy": "Líneas finas, superficies planas y espacio"
         },
-        "lilac-material": {
-          "name": "Lila Material 3",
+        "material": {
+          "name": "Material 3",
           "philosophy": "Material You"
         }
+      },
+      "color": {
+        "title": "Color",
+        "groupLabel": "Color de {style}",
+        "custom": "Personalizado",
+        "customTitle": "Color personalizado",
+        "hue": "Matiz",
+        "tone": "Tono",
+        "brightness": "Brillo",
+        "hex": "Código hex",
+        "apply": "Aplicar",
+        "invalidHex": "Escribe un color como #1A237E",
+        "adjusted": "Ajustamos el tono para que todo se lea bien",
+        "preview": "Vista previa en {style}",
+        "activeLabel": "{style}: {color}",
+        "customWithHex": "Personalizado ({hex})",
+        "previewIn": "Vista previa en {style} ({mode})",
+        "previewAccent": "Acento {hex}",
+        "previewBackground": "Fondo {hex}",
+        "previewChip": "Vista previa"
       },
       "logo": {
         "title": "Logotipo",
         "subtitle": "Cambia el icono dentro y fuera de Openfy.",
         "auto": "Automático",
-        "autoDesc": "Sigue el tema activo",
+        "autoDesc": "Sigue el estilo y su color",
         "classic": "Clásico",
         "classicDesc": "Verde original",
-        "lilac": "Lila",
-        "lilacDesc": "Acento lila",
+        "lilac": "Color",
+        "lilacDesc": "Teñido con el color del estilo",
+        "lilacTintedDesc": "Teñido en {color}",
         "custom": "Personalizado",
         "customDesc": "Tu propia imagen",
         "importImage": "Importar imagen",

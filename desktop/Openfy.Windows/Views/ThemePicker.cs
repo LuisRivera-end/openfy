@@ -234,7 +234,7 @@ public sealed partial class MainWindow
         {
             Refresh();
             await model.PersistAsync();
-            if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode)) { restart.IsOpen = false; return; }
+            if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors)) { restart.IsOpen = false; return; }
             switching = true; SetControlsEnabled(false);
             bool applied = false;
             try { applied = await ((App)Application.Current).ApplyThemeAsync(fromPersonalization: true); }
@@ -295,6 +295,13 @@ public sealed partial class MainWindow
         SizeChangedEventHandler resized = (_, args) => Layout(args.NewSize.Width);
         cards.SizeChanged += resized; Ui.OnRelease(cards, () => cards.SizeChanged -= resized);
         section.Children.Add(cards);
+        if (Themes.IsColor(model.Settings.Theme))
+            section.Children.Add(ThemeColorSection(model.Settings.Theme, choice => model.RunAsync(async () =>
+            {
+                if (switching) return;
+                model.Settings.ThemeColors = new Dictionary<string, ColorChoice>(model.Settings.ThemeColors) { [model.Settings.Theme] = choice };
+                await ApplyChoiceAsync();
+            })));
 
         SelectionChangedEventHandler modeChanged = (_, _) => {
             if (updating || switching || mode.SelectedIndex < 0 || !mode.IsEnabled) return;
@@ -742,6 +749,19 @@ public sealed partial class MainWindow
         var heading = new Grid(); heading.Children.Add(name); heading.Children.Add(check);
         var text = new StackPanel { Spacing = 4 }; text.Children.Add(heading);
         var philosophy = Ui.Row(Ui.Muted(Themes.Philosophy(id), 12));
+        FrameworkElement? colorTagElement = null;
+        if (Themes.IsColor(id))
+        {
+            var choice = ThemeColors.For(model.Settings.ThemeColors, id);
+            bool spanish = I18n.CurrentLocale.StartsWith("es", StringComparison.OrdinalIgnoreCase);
+            string colorName = choice.Preset is { } presetId && Palette.Presets.FirstOrDefault(p => p.Id == presetId) is { } preset
+                ? preset.Name.GetValueOrDefault(spanish ? "es" : "en") ?? preset.Id
+                : I18n.T("settings.personalization.color.custom");
+            var colorTag = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new(0, 2, 0, 0) };
+            colorTag.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Ui.Brush(palette.Accent), VerticalAlignment = VerticalAlignment.Center, Tag = ClayVisuals.KeepGeometryTag });
+            colorTag.Children.Add(Ui.Muted(colorName, 11));
+            colorTagElement = colorTag;
+        }
         if (Themes.Modes(id).Count == 1) philosophy.Children.Add(new Border
         {
             CornerRadius = new(10), Padding = new(8, 2, 8, 2),
@@ -752,6 +772,7 @@ public sealed partial class MainWindow
             Child = Ui.Muted("Solo oscuro", 11)
         });
         text.Children.Add(philosophy);
+        if (colorTagElement != null) text.Children.Add(colorTagElement);
         var content = new StackPanel { Spacing = 12 }; content.Children.Add(preview); content.Children.Add(text);
         Button card = Ui.IsClay ? new ClayVisuals.ClayChoice() : new Button();
         card.Tag = id;

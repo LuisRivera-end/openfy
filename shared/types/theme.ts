@@ -1,4 +1,10 @@
-export type ThemeId = 'classic' | 'lilac-glass' | 'lilac-clay' | 'lilac-minimal'
+/** Visual style. Clásico has no colour; the others take a palette colour (Material exists only on Android). */
+export type ThemeId = 'classic' | 'glass' | 'clay' | 'minimal'
+export type PaletteStyle = 'glass' | 'clay' | 'minimal' | 'material'
+/** A palette colour: one of shared/palette/presets.json or a custom `#RRGGBB` seed. */
+export type ColorChoice = { preset: string } | { custom: string }
+/** The colour each style remembers, per device. A missing style uses the default preset (Lila). */
+export type ThemeColors = Partial<Record<PaletteStyle, ColorChoice>>
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ResolvedMode = 'light' | 'dark'
 

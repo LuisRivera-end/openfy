@@ -44,8 +44,8 @@ internal static class ClayVisuals
     public static ClayTokens Tokens =>
         Themes.Clay(ThemeStartup.Theme, ThemeStartup.Resolved) ?? DarkTokens;
 
-    public static ThemePalette DarkPalette => Themes.Get("lilac-clay", "dark");
-    public static ClayTokens DarkTokens => Themes.Clay("lilac-clay", "dark")!;
+    public static ThemePalette DarkPalette => Themes.Get("clay", "dark");
+    public static ClayTokens DarkTokens => Themes.Clay("clay", "dark")!;
 
     /// <summary>Updates the active Clay tint used across chrome and controls on album/artist pages.</summary>
     public static bool SetActiveTint(ClayTint? tint)

@@ -612,7 +612,7 @@ internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, c
         ) {
             MotionFavoriteIcon(
                 favorite = song.favorite,
-                activeTint = if (isClay) LilacClayDark.accent else PlayerAccent,
+                activeTint = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent,
                 inactiveTint = PlayerText,
                 modifier = Modifier.size(24.dp)
             )
@@ -734,23 +734,28 @@ internal fun PlayerTransport(
             if (isClay) {
                 // ONLY the play/pause button becomes the Clay Pebble inside the fixed-colour expanded player.
                 val pebbleSize = if (compact) 48.dp else 72.dp
+                val darkClayColors = OpenfyTheme.darkColors
+                val darkClayTokens = OpenfyTheme.darkClay
                 Box(
                     Modifier
                         .size(pebbleSize)
-                        .clayPressFeedback(LilacClayClayDark, CircleShape, scaleTarget = 0.97f)
+                        .clayPressFeedback(darkClayTokens, CircleShape, scaleTarget = 0.97f)
                         .clay(
                             tier = ClayTier.Pebble,
                             shape = CircleShape,
-                            colors = LilacClayDark,
-                            clay = LilacClayClayDark,
+                            colors = darkClayColors,
+                            clay = darkClayTokens,
+                            dark = true,
                             tinted = true,
+                            darkFallbackColors = darkClayColors,
+                            darkFallbackClay = darkClayTokens,
                             focusable = true
                         )
                         .clickable(role = Role.Button, onClick = vm::toggle)
                         .semantics { contentDescription = playPauseLabel },
                     contentAlignment = Alignment.Center
                 ) {
-                    MotionPlayPauseIcon(state.playing, LilacClayDark.onAccent, Modifier.size(if (compact) 27.dp else 38.dp))
+                    MotionPlayPauseIcon(state.playing, darkClayColors.onAccent, Modifier.size(if (compact) 27.dp else 38.dp))
                 }
             } else {
                 val ctaContainer = playerPrimaryContainer()
@@ -800,7 +805,7 @@ private fun TransportMode(
     val view = LocalView.current
     val specFloat = if (reduced) snap<Float>() else tween<Float>(200)
     val specColor = if (reduced) snap<Color>() else tween<Color>(200)
-    val activeColor = if (isClay) LilacClayDark.accent else PlayerAccent
+    val activeColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
     val tint by animateColorAsState(if (active) activeColor else Color.White, specColor, label = "transportModeTint")
     val dotProgress = animateFloatAsState(if (active) 1f else 0f, specFloat, label = "transportModeDot")
     IconButton(
@@ -1074,7 +1079,7 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, 
     Box(modifier, contentAlignment = Alignment.Center) {
         val lyrics = row
         if (lyrics == null) {
-            CircularProgressIndicator(color = if (isClay) LilacClayDark.accent else PlayerAccent)
+            CircularProgressIndicator(color = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent)
         } else {
             val lines = remember(lyrics.lines) { decodePlayerLyrics(lyrics.lines) }
             if (lines.isNotEmpty()) {
@@ -1093,7 +1098,7 @@ private fun PlayerLyrics(vm: OpenfyViewModel, songId: String, playing: Boolean, 
                         TextButton(
                             onClick = { vm.loadLyrics(true) },
                             modifier = Modifier.heightIn(min = 48.dp).then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true) else Modifier)
-                        ) { Text("Reintentar", color = if (isClay) LilacClayDark.accent else PlayerSecondaryText) }
+                        ) { Text("Reintentar", color = if (isClay) OpenfyTheme.darkColors.accent else PlayerSecondaryText) }
                     }
                     if (lyrics.source.isNotEmpty()) Text("Fuente: ${lyrics.source}", color = PlayerSecondaryText, fontSize = 12.sp)
                 }
@@ -1534,7 +1539,7 @@ private fun QueueRow(
     val next = displayed.getOrNull(at + 1)
     val status = if (active) Modifier.semantics { stateDescription = "Sonando" } else Modifier
     val rowShape = RoundedCornerShape(Radii.row)
-    val accentColor = if (isClay) LilacClayDark.accent else PlayerAccent
+    val accentColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
     val flatActiveMod = if (isClay) {
         Modifier
             .clayFocusRing(rowShape, focusColor = Color.White, tinted = true, offset = 3.dp)

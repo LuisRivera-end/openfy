@@ -9,21 +9,9 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.openfy.android.ui.ClassicColors
-import app.openfy.android.ui.ClassicLight
-import app.openfy.android.ui.LilacClayDark
-import app.openfy.android.ui.LilacClayLight
-import app.openfy.android.ui.LilacGlassDark
-import app.openfy.android.ui.LilacGlassLight
-import app.openfy.android.ui.LilacMaterialDark
-import app.openfy.android.ui.LilacMinimalControlBorderDark
-import app.openfy.android.ui.LilacMinimalControlBorderLight
+import app.openfy.android.ui.ColorChoice
 import app.openfy.android.ui.LilacMinimalDark
 import app.openfy.android.ui.LilacMinimalLight
-import app.openfy.android.ui.MinimalAccentPressedDark
-import app.openfy.android.ui.MinimalAccentPressedLight
-import app.openfy.android.ui.MinimalArtworkFallbackDark
-import app.openfy.android.ui.MinimalArtworkFallbackLight
 import app.openfy.android.ui.MinimalControlRadius
 import app.openfy.android.ui.MinimalPanelRadius
 import app.openfy.android.ui.MinimalTintedControlBorder
@@ -33,13 +21,13 @@ import app.openfy.android.ui.MinimalTintedPressedFill
 import app.openfy.android.ui.MotionIndicatorVariant
 import app.openfy.android.ui.MotionUiConfig
 import app.openfy.android.ui.OpenfyThemeStyle
+import app.openfy.android.ui.ThemeMinimal
 import app.openfy.android.ui.TintedPageText
 import app.openfy.android.ui.albumTint
 import app.openfy.android.ui.dockFillColor
-import app.openfy.android.ui.isLilacMinimalColors
+import app.openfy.android.ui.isMinimal
 import app.openfy.android.ui.isMinimalTheme
 import app.openfy.android.ui.lilacMinimalDarkTheme
-import app.openfy.android.ui.materialOpenfyColors
 import app.openfy.android.ui.minimalAccentColor
 import app.openfy.android.ui.minimalAccentPressedColor
 import app.openfy.android.ui.minimalArtworkFallbackColor
@@ -56,6 +44,7 @@ import app.openfy.android.ui.minimalWrapping
 import app.openfy.android.ui.openfyColorScheme
 import app.openfy.android.ui.openfyTypography
 import app.openfy.android.ui.resolveDraggedTabIndex
+import app.openfy.android.ui.resolveTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -73,6 +62,7 @@ class LilacMinimalTest {
     @Test
     fun minimalPredicatesStayStrictlyIsolated() {
         assertTrue(isMinimalTheme(OpenfyThemeStyle.Minimal))
+        assertTrue(isMinimal(OpenfyThemeStyle.Minimal))
         for (other in listOf(
             OpenfyThemeStyle.Plain,
             OpenfyThemeStyle.Glass,
@@ -80,20 +70,7 @@ class LilacMinimalTest {
             OpenfyThemeStyle.Material
         )) {
             assertFalse(isMinimalTheme(other))
-        }
-
-        assertTrue(isLilacMinimalColors(LilacMinimalDark))
-        assertTrue(isLilacMinimalColors(LilacMinimalLight))
-        for (other in listOf(
-            ClassicColors,
-            ClassicLight,
-            LilacGlassDark,
-            LilacGlassLight,
-            LilacClayDark,
-            LilacClayLight,
-            materialOpenfyColors(LilacMaterialDark, dark = true)
-        )) {
-            assertFalse(isLilacMinimalColors(other))
+            assertFalse(isMinimal(other))
         }
     }
 
@@ -105,12 +82,14 @@ class LilacMinimalTest {
         assertFalse(lilacMinimalDarkTheme.liquid)
         assertFalse(lilacMinimalDarkTheme.material)
 
-        val darkScheme = openfyColorScheme(LilacMinimalDark, dark = true)
-        val lightScheme = openfyColorScheme(LilacMinimalLight, dark = false)
+        val darkResolved = resolveTheme(ThemeMinimal, "dark", false, dynamic = false, sdkInt = 31) { null }
+        val lightResolved = resolveTheme(ThemeMinimal, "light", true, dynamic = false, sdkInt = 31) { null }
+        val darkScheme = openfyColorScheme(darkResolved.colors, dark = true, style = OpenfyThemeStyle.Minimal, tokens = darkResolved.tokens)
+        val lightScheme = openfyColorScheme(lightResolved.colors, dark = false, style = OpenfyThemeStyle.Minimal, tokens = lightResolved.tokens)
         assertEquals(Color.Transparent, darkScheme.surfaceTint)
         assertEquals(Color.Transparent, lightScheme.surfaceTint)
-        assertEquals(LilacMinimalControlBorderDark, darkScheme.outline)
-        assertEquals(LilacMinimalControlBorderLight, lightScheme.outline)
+        assertEquals(Color(0xff6e697a), darkScheme.outline)
+        assertEquals(Color(0xff8c8698), lightScheme.outline)
         assertEquals(LilacMinimalDark.line, darkScheme.outlineVariant)
         assertEquals(LilacMinimalLight.line, lightScheme.outlineVariant)
     }
@@ -144,9 +123,13 @@ class LilacMinimalTest {
 
     @Test
     fun controlBordersSelectionAndScrimMeetMinimalContrastContract() {
-        for ((mode, palette) in listOf("dark" to LilacMinimalDark, "light" to LilacMinimalLight)) {
-            val restBorder = minimalControlBorder(palette)
-            val selectedBorder = minimalControlBorder(palette, selected = true)
+        val darkResolved = resolveTheme(ThemeMinimal, "dark", false, dynamic = false, sdkInt = 31) { null }
+        val lightResolved = resolveTheme(ThemeMinimal, "light", true, dynamic = false, sdkInt = 31) { null }
+        for ((mode, resolved) in listOf("dark" to darkResolved, "light" to lightResolved)) {
+            val palette = resolved.colors
+            val tokens = resolved.tokens
+            val restBorder = minimalControlBorder(palette, tokens)
+            val selectedBorder = minimalControlBorder(palette, tokens, selected = true)
             assertEquals(palette.text, selectedBorder)
             assertEquals(palette.line, minimalRegionLineColor(palette))
             assertEquals(palette.raised, minimalPressedBackground(palette))
@@ -154,8 +137,8 @@ class LilacMinimalTest {
             // Opaque scrim and opaque dock fill regardless of transparency/blur capability.
             val scrim = minimalScrimColor(palette)
             assertEquals(1f, scrim.alpha, 0.001f)
-            assertEquals(palette.surface, dockFillColor(palette, isTintedPage = false, tintedGlassBg = Color.Red, blurCapable = true))
-            assertEquals(palette.surface, dockFillColor(palette, isTintedPage = false, tintedGlassBg = Color.Red, blurCapable = false))
+            assertEquals(palette.surface, dockFillColor(palette, OpenfyThemeStyle.Minimal, resolved.dark, isTintedPage = false, tintedGlassBg = Color.Red, blurCapable = true))
+            assertEquals(palette.surface, dockFillColor(palette, OpenfyThemeStyle.Minimal, resolved.dark, isTintedPage = false, tintedGlassBg = Color.Red, blurCapable = false))
 
             for ((surfaceName, surface) in listOf("bg" to palette.bg, "surface" to palette.surface, "raised" to palette.raised)) {
                 assertTrue("$mode rest control border on $surfaceName >= 3:1", contrastRatio(restBorder, surface) >= 3.0)
@@ -163,29 +146,34 @@ class LilacMinimalTest {
             }
             assertTrue(
                 "$mode onAccent on accentPressed >= 4.5:1",
-                contrastRatio(minimalOnAccentColor(palette), minimalAccentPressedColor(palette)) >= 4.5
+                contrastRatio(minimalOnAccentColor(palette), minimalAccentPressedColor(tokens)) >= 4.5
             )
         }
 
-        assertEquals(MinimalArtworkFallbackDark, minimalArtworkFallbackColor(LilacMinimalDark))
-        assertEquals(MinimalArtworkFallbackLight, minimalArtworkFallbackColor(LilacMinimalLight))
-        assertEquals(MinimalAccentPressedDark, minimalAccentPressedColor(LilacMinimalDark))
-        assertEquals(MinimalAccentPressedLight, minimalAccentPressedColor(LilacMinimalLight))
+        assertEquals(Color(0xff24222c), minimalArtworkFallbackColor(darkResolved.tokens))
+        assertEquals(Color(0xffece9f2), minimalArtworkFallbackColor(lightResolved.tokens))
+        assertEquals(Color(0xffbbaaea), minimalAccentPressedColor(darkResolved.tokens))
+        assertEquals(Color(0xff43317c), minimalAccentPressedColor(lightResolved.tokens))
     }
 
     @Test
     fun tintedPageHelpersAlwaysUseDarkAccentFamilyAndHighContrastOutlines() {
-        // Even when the active theme is LilacMinimalLight, tinted album/artist pages use dark accent and fixed tinted constants.
-        for (palette in listOf(LilacMinimalLight, LilacMinimalDark)) {
-            assertEquals(LilacMinimalDark.accent, minimalAccentColor(palette, tinted = true))
-            assertEquals(LilacMinimalDark.onAccent, minimalOnAccentColor(palette, tinted = true))
-            assertEquals(MinimalAccentPressedDark, minimalAccentPressedColor(palette, tinted = true))
-            assertEquals(LilacMinimalDark.focus, minimalFocusColor(palette, tinted = true))
-            assertEquals(MinimalTintedLine, minimalRegionLineColor(palette, tinted = true))
-            assertEquals(MinimalTintedControlBorder, minimalControlBorder(palette, tinted = true))
-            assertEquals(MinimalTintedPressedBorder, minimalControlBorder(palette, tinted = true, pressed = true))
-            assertEquals(MinimalTintedPressedBorder, minimalControlBorder(palette, tinted = true, selected = true))
-            assertEquals(MinimalTintedPressedFill, minimalPressedBackground(palette, tinted = true))
+        // Even when the active theme is Minimal Light (in any colour), tinted album/artist pages use that colour's dark accent family.
+        for (choice in listOf(ColorChoice.Preset("lilac"), ColorChoice.Preset("blue"))) {
+            val colorsMap = mapOf(ThemeMinimal to choice)
+            val light = resolveTheme(ThemeMinimal, "light", false, dynamic = false, sdkInt = 31, themeColors = colorsMap) { null }
+            val dark = resolveTheme(ThemeMinimal, "dark", true, dynamic = false, sdkInt = 31, themeColors = colorsMap) { null }
+            for (resolved in listOf(light, dark)) {
+                assertEquals(dark.colors.accent, minimalAccentColor(resolved.colors, resolved.darkColors, tinted = true))
+                assertEquals(dark.colors.onAccent, minimalOnAccentColor(resolved.colors, resolved.darkColors, tinted = true))
+                assertEquals(dark.tokens.accentPressed, minimalAccentPressedColor(resolved.tokens, resolved.darkTokens, tinted = true))
+                assertEquals(dark.colors.focus, minimalFocusColor(resolved.colors, resolved.darkColors, tinted = true))
+                assertEquals(MinimalTintedLine, minimalRegionLineColor(resolved.colors, tinted = true))
+                assertEquals(MinimalTintedControlBorder, minimalControlBorder(resolved.colors, resolved.tokens, tinted = true))
+                assertEquals(MinimalTintedPressedBorder, minimalControlBorder(resolved.colors, resolved.tokens, tinted = true, pressed = true))
+                assertEquals(MinimalTintedPressedBorder, minimalControlBorder(resolved.colors, resolved.tokens, tinted = true, selected = true))
+                assertEquals(MinimalTintedPressedFill, minimalPressedBackground(resolved.colors, tinted = true))
+            }
         }
 
         val sampleTints = listOf(

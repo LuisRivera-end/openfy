@@ -45,14 +45,14 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
     currentId: String?,onSongActions: (Song)->Unit) {
     stickyHeader(key="search:controls") {
         val colors = OpenfyTheme.colors
-        val lilac = isLilacGlass(colors)
+        val lilac = OpenfyTheme.isGlass
         val minimal = OpenfyTheme.isMinimal
         // Read only inside the atmosphere's draw block: scrolling redraws the header without recomposing it.
         val topY = remember { mutableFloatStateOf(0f) }
         val headerBg = when {
             minimal -> Modifier.background(colors.bg).openfyHairline(colors.line, HairlineEdge.Bottom)
             lilac -> Modifier.onGloballyPositioned { topY.floatValue = it.positionInRoot().y }
-                .background(colors.bg).lilacAtmosphere(colors, yOffsetPx = { topY.floatValue })
+                .background(colors.bg).glassAtmosphere(OpenfyTheme.style, OpenfyTheme.tokens, yOffsetPx = { topY.floatValue })
             else -> Modifier.background(colors.bg)
         }
         Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
@@ -178,7 +178,7 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
     val clay = OpenfyTheme.clay
-    val lilac=isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val locale = LocalStrings.current.locale
     val shape=if(kind=="artist") CircleShape else if (isMinimal) RoundedCornerShape(MinimalPanelRadius) else if (isClay) clayArtShape(clay) else RoundedCornerShape(Radii.card)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -200,7 +200,7 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape), size, background = minimalArtworkFallbackColor(colors))
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape), size, background = minimalArtworkFallbackColor(OpenfyTheme.tokens))
                         Text(name, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale))
                     }
@@ -221,19 +221,19 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                         verticalArrangement=Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=clayArtworkFallbackColor(colors, clay))
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=clayArtworkFallbackColor(colors, clay, OpenfyTheme.isDark))
                         Text(name,color=colors.text,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium.copy(fontWeight=FontWeight.SemiBold))
                     }
                 } else if (lilac) {
                     val cardShape = RoundedCornerShape(Radii.feature)
                     Column(
                         Modifier.weight(1f).padding(bottom=12.dp).openfyFocusRing(cardShape)
-                            .openfyGlass(cardShape, colors, GlassLevel.Surface)
+                            .openfyGlass(cardShape, GlassLevel.Surface)
                             .clickable { open(kind,id,name) }.padding(8.dp),
                         verticalArrangement=Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=lilacTileColor(colors))
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape),size,background=glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised))
                         Text(name,color=colors.text,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall)
                     }
                 } else {
@@ -282,7 +282,7 @@ private fun FeaturedCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Cover(featured.artwork, Modifier.size(88.dp).clip(imageShape), 88.dp, background = minimalArtworkFallbackColor(appColors))
+                Cover(featured.artwork, Modifier.size(88.dp).clip(imageShape), 88.dp, background = minimalArtworkFallbackColor(OpenfyTheme.tokens))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         featured.title,
@@ -343,7 +343,7 @@ private fun FeaturedCard(
     val animatedDeep = animateColorAsState(colors.deep, tintSpec, label = "featuredDeep")
     val shape = if (isClay) clayCardShape(clay) else RoundedCornerShape(Radii.feature)
     val cardModifier = if (isClay) {
-        val eff = clayEffectivePalette(appColors, clay, tinted = true)
+        val eff = clayEffectivePalette(appColors, clay, OpenfyTheme.isDark, tinted = true, darkFallbackColors = OpenfyTheme.darkColors, darkFallbackClay = OpenfyTheme.darkClay)
         Modifier
             .fillMaxWidth()
             .clayPressFeedback(eff.clay, shape, scaleTarget = 0.97f)
@@ -359,8 +359,8 @@ private fun FeaturedCard(
                 focusable = true
             )
     } else {
-        val shadowMod = if (isLilacGlass(appColors) && isLightGlass(appColors)) {
-            val shadowTint = glassShadowColor(appColors)
+        val shadowMod = if (isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)) {
+            val shadowTint = glassShadowColor(OpenfyTheme.style, OpenfyTheme.tokens)
             Modifier.shadow(6.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
         } else Modifier
         Modifier
@@ -404,7 +404,7 @@ private fun FeaturedCard(
                 }
 
                 if (isClay) {
-                    val eff = clayEffectivePalette(appColors, clay, tinted = true)
+                    val eff = clayEffectivePalette(appColors, clay, OpenfyTheme.isDark, tinted = true, darkFallbackColors = OpenfyTheme.darkColors, darkFallbackClay = OpenfyTheme.darkClay)
                     // Page-level primary "Reproducir": accent-filled molded circle (NO gloss, NO bounce glow).
                     Box(
                         Modifier
