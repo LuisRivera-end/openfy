@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $sdkRoot = Join-Path $env:LOCALAPPDATA 'Openfy\development\dotnet'
 $sdk = Join-Path $sdkRoot 'dotnet.exe'

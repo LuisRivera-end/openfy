@@ -1,4 +1,4 @@
-# Shared by packaging and the explicit cleanup command. All removals are limited
+﻿# Shared by packaging and the explicit cleanup command. All removals are limited
 # to generated children; a verified installer must exist before retiring a release.
 function Test-OpenfyChildPath([string]$Path, [string]$Root) {
   # TrimEndingDirectorySeparator does not exist in Windows PowerShell 5.1 (.NET Framework).

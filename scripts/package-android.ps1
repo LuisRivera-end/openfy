@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$Debug,
     [ValidateRange(1,2100000000)][int]$BuildNumber = [int][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(),
     [string]$OutputRoot = '',

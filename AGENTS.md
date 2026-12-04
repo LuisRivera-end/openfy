@@ -36,3 +36,11 @@ Trabaja localmente en `dev` (siguiendo `origin/dev`) y nunca hagas push a `main`
 # Emuladores Android
 
 Antes de usar o declarar inaccesible un emulador Android, sigue [docs/platforms/android/android-emulators.md](docs/platforms/android/android-emulators.md): rutas del SDK (`D:\SDK`), los tres AVD (API 29 y 37), cómo lanzarlos desacoplados, esperar a `sys.boot_completed`, capturas e interacción por adb y el diagnóstico paso a paso. No informes de que «el emulador no se conectó» sin la salida del paso que falló.
+
+# Codificación de archivos
+
+Los textos de interfaz, mensajes y `docs/` están en español; el código y sus comentarios, en inglés.
+
+- **`.ps1`: UTF-8 con BOM y CRLF** (`.editorconfig` y `.gitattributes`). Windows PowerShell 5.1 lee un `.ps1` sin BOM como ANSI y rompe las cadenas con acentos (`válida` → `vÃ¡lida`). Al crear un `.ps1`, o al reescribirlo con una herramienta que pierda el BOM (`sed`, `cat >`, un editor de agente), vuelve a ponerlo y compruébalo: `head -c3 archivo.ps1 | xxd -p` debe dar `efbbbf`. Valida la sintaxis con `[System.Management.Automation.Language.Parser]::ParseFile`.
+- El resto de archivos de texto va en UTF-8 sin BOM. Después de editar texto en español, busca mojibake (`grep -rn "Ã\|Â\|â€"`) y corrígelo antes de entregar.
+- No cambies la codificación ni los finales de línea de archivos que no forman parte de tu tarea.

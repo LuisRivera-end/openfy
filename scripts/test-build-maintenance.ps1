@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build-maintenance.ps1')
 $sandbox = Join-Path $env:TEMP ('openfy-retention-test-' + [Guid]::NewGuid().ToString('N'))
 $output = Join-Path $sandbox 'output\desktop'

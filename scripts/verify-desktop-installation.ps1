@@ -1,4 +1,4 @@
-param([string]$Installer = '', [string]$AudioFixture = '')
+﻿param([string]$Installer = '', [string]$AudioFixture = '')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Installer) {

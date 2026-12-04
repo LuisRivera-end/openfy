@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Executable,
   [string]$ReportDirectory,
   [switch]$Packaged,

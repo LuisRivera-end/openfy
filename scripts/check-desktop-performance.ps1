@@ -1,4 +1,4 @@
-param([string]$Executable, [switch]$Packaged, [switch]$Navigation, [switch]$Sections)
+﻿param([string]$Executable, [switch]$Packaged, [switch]$Navigation, [switch]$Sections)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Executable) { $Executable = Join-Path $projectRoot 'desktop\Openfy.Windows\bin\Release\net10.0-windows10.0.26100.0\win-x64\Openfy.exe' }
