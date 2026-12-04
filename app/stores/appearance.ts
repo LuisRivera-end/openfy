@@ -92,7 +92,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     if (!normalized) return
     themeColors.value = { ...themeColors.value, [style]: normalized }
   }
-  const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value))
+  const logoSeed = computed(() => isColorTheme(theme.value) ? palette.value.seed : undefined)
+  const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value, logoSeed.value))
   const logoUrl = computed(() => resolvedLogo.value.logoUrl)
 
   function apply() {
@@ -175,11 +176,13 @@ export const useAppearanceStore = defineStore('appearance', () => {
   function applyLogo() {
     if (!import.meta.client) return
     const current = resolvedLogo.value
+    ;(window as { __openfyBootLogo?: string }).__openfyBootLogo = current.logoUrl
     const iconTag = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
     if (iconTag) {
       iconTag.href = current.faviconUrl
       iconTag.type = current.isCustom ? 'image/png' : 'image/svg+xml'
     }
+    // Apple touch icons and the web manifest stay on the static PNGs per platform policy.
     const appleTags = document.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]')
     const baseDir = current.officialId === 'classic' ? '/icons' : `/icons/${current.officialId}`
     for (const tag of appleTags) {

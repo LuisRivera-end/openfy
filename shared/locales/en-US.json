@@ -529,15 +529,28 @@
           "philosophy": "Material You"
         }
       },
+      "color": {
+        "title": "Colour",
+        "groupLabel": "{style} colour",
+        "custom": "Custom",
+        "customTitle": "Custom colour",
+        "hue": "Hue",
+        "tone": "Tone",
+        "hex": "Hex code",
+        "apply": "Apply",
+        "invalidHex": "Enter a colour like #1A237E",
+        "adjusted": "We adjusted the shade so everything stays readable",
+        "preview": "Preview in {style}"
+      },
       "logo": {
         "title": "Logo",
         "subtitle": "Change Openfy's icon inside and outside the app.",
         "auto": "Automatic",
-        "autoDesc": "Matches the active theme",
+        "autoDesc": "Follows the style and its colour",
         "classic": "Classic",
         "classicDesc": "Original green",
-        "lilac": "Lilac",
-        "lilacDesc": "Lilac accent",
+        "lilac": "Color",
+        "lilacDesc": "Tinted with the style colour",
         "custom": "Custom",
         "customDesc": "Your own image",
         "importImage": "Import image",

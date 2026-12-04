@@ -1,6 +1,7 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import { albumTint } from '../../shared/utils/album-tint'
 import { clayTint } from '../../shared/utils/clay-tint'
+import paletteContract from '../fixtures/palette-contract.json' with { type: 'json' }
 import session from '../fixtures/appearance-session.json' with { type: 'json' }
 
 // Clásico dark phone stylesheet paints html and body with --surface (main.css); Clásico light, Lila Glass,
@@ -25,9 +26,9 @@ async function openSettings(page: Page) {
 const bodyBackground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 // The boot script creates these metas before the static ones; browsers read the first of each name.
 const meta = async (page: Page, name: string) => (await page.locator(`meta[name="${name}"]`).first().getAttribute('content'))?.toLowerCase()
-const lila = (page: Page) => page.getByRole('button', { name: /^Lila Glass/ })
-const clay = (page: Page) => page.getByRole('button', { name: /^Lila Clay/ })
-const minimal = (page: Page) => page.getByRole('button', { name: /^Lila Minimal/ })
+const lila = (page: Page) => page.getByRole('button', { name: /^Glass/ })
+const clay = (page: Page) => page.getByRole('button', { name: /^Clay/ })
+const minimal = (page: Page) => page.getByRole('button', { name: /^Minimal/ })
 const classic = (page: Page) => page.getByRole('button', { name: /^Clásico/ })
 const mode = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Modo' }).getByRole('radio', { name })
 
@@ -44,7 +45,7 @@ test('Lila Glass paints the page in each mode and keeps the browser colours in s
   await page.emulateMedia({ colorScheme: 'light' })
   await openSettings(page)
   await lila(page).click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-glass')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'glass')
   await mode(page, 'Oscuro').click()
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
   await expect.poll(() => bodyBackground(page)).toBe(c.dark)
@@ -70,7 +71,7 @@ test('restores the theme on reload before the app scripts run', async ({ page },
   await lila(page).click()
   await mode(page, 'Oscuro').click()
   await page.reload()
-  await expect.poll(() => page.evaluate(() => (window as unknown as { themeAtLoad?: unknown }).themeAtLoad)).toEqual({ theme: 'lilac-glass', mode: 'dark' })
+  await expect.poll(() => page.evaluate(() => (window as unknown as { themeAtLoad?: unknown }).themeAtLoad)).toEqual({ theme: 'glass', mode: 'dark' })
   await expect(lila(page)).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => bodyBackground(page)).toBe(paints(info).dark)
 })
@@ -78,12 +79,12 @@ test('restores the theme on reload before the app scripts run', async ({ page },
 test('the boot script alone restores theme, transparency and browser colours', async ({ page }) => {
   // With the app bundle blocked, only the inline <head> script can have set these.
   await page.addInitScript(() => {
-    try { localStorage.setItem('openfy-theme', 'lilac-glass'); localStorage.setItem('openfy-theme-mode', 'light'); localStorage.setItem('openfy-transparency', 'off') } catch {}
+    try { localStorage.setItem('openfy-theme', 'glass'); localStorage.setItem('openfy-theme-mode', 'light'); localStorage.setItem('openfy-transparency', 'off') } catch {}
   })
   await page.route('**/_nuxt/**', route => route.abort())
   await page.goto('/settings', { waitUntil: 'domcontentloaded' })
   const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-theme', 'lilac-glass')
+  await expect(html).toHaveAttribute('data-theme', 'glass')
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).toHaveClass(/transparency-off/)
   expect(await meta(page, 'theme-color')).toBe('#f5f2fa')
@@ -164,7 +165,7 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
 
   await clayButton.click()
   const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(html).toHaveAttribute('data-theme', 'clay')
   await expect(html).not.toHaveAttribute('data-surface')
 
   await mode(page, 'Oscuro').click()
@@ -221,12 +222,12 @@ test('Lila Clay paints the page in each mode, omits data-surface, and keeps brow
 
 test('the boot script alone restores Lila Clay without data-surface in dark and light modes', async ({ page }) => {
   await page.addInitScript(() => {
-    try { localStorage.setItem('openfy-theme', 'lilac-clay'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
+    try { localStorage.setItem('openfy-theme', 'clay'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
   })
   await page.route('**/_nuxt/**', route => route.abort())
   await page.goto('/settings', { waitUntil: 'domcontentloaded' })
   const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(html).toHaveAttribute('data-theme', 'clay')
   await expect(html).toHaveAttribute('data-mode', 'dark')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
@@ -234,10 +235,10 @@ test('the boot script alone restores Lila Clay without data-surface in dark and 
   expect(await meta(page, 'color-scheme')).toBe('dark')
 
   await page.addInitScript(() => {
-    try { localStorage.setItem('openfy-theme', 'lilac-clay'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+    try { localStorage.setItem('openfy-theme', 'clay'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
   })
   await page.goto('/settings', { waitUntil: 'domcontentloaded' })
-  await expect(html).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(html).toHaveAttribute('data-theme', 'clay')
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
@@ -254,7 +255,7 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
 
   await minimalButton.click()
   const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-theme', 'minimal')
   await expect(html).not.toHaveAttribute('data-surface')
 
   await mode(page, 'Oscuro').click()
@@ -375,12 +376,12 @@ test('Lila Minimal paints the page in each mode, omits data-surface, and keeps b
 
 test('the boot script alone restores Lila Minimal without data-surface in dark and light modes', async ({ page }) => {
   await page.addInitScript(() => {
-    try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
+    try { localStorage.setItem('openfy-theme', 'minimal'); localStorage.setItem('openfy-theme-mode', 'dark') } catch {}
   })
   await page.route('**/_nuxt/**', route => route.abort())
   await page.goto('/settings', { waitUntil: 'domcontentloaded' })
   const html = page.locator('html')
-  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-theme', 'minimal')
   await expect(html).toHaveAttribute('data-mode', 'dark')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
@@ -388,10 +389,10 @@ test('the boot script alone restores Lila Minimal without data-surface in dark a
   expect(await meta(page, 'color-scheme')).toBe('dark')
 
   await page.addInitScript(() => {
-    try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+    try { localStorage.setItem('openfy-theme', 'minimal'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
   })
   await page.goto('/settings', { waitUntil: 'domcontentloaded' })
-  await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+  await expect(html).toHaveAttribute('data-theme', 'minimal')
   await expect(html).toHaveAttribute('data-mode', 'light')
   await expect(html).not.toHaveAttribute('data-surface')
   await expect(html).toHaveAttribute('data-motion-ui', 'on')
@@ -452,7 +453,7 @@ test('transparency off still applies under Lila Glass and survives a reload', as
   await page.getByLabel('Efectos de transparencia').selectOption('off')
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
   await page.reload()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-glass')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'glass')
   await expect(page.locator('html')).toHaveClass(/transparency-off/)
 })
 
@@ -465,7 +466,7 @@ test('a session without theme fields keeps the theme; one with them applies it',
   await openSettings(page)
   await expect(lila(page)).toHaveAttribute('aria-pressed', 'true')
   await page.goto('/settings/windows-app')
-  await input.setInputFiles({ name: 'theme-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...session, preferences: { effects: false, theme: 'lilac-glass', themeMode: 'light' } })) })
+  await input.setInputFiles({ name: 'theme-session.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...session, preferences: { effects: false, theme: 'glass', themeMode: 'light' } })) })
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light')
   await expect.poll(() => bodyBackground(page)).toBe(paints(info).light)
 })
@@ -481,7 +482,7 @@ test('light modes keep translucent glass panels and readable collection buttons'
 
   for (const variant of [
     { name: 'classic', card: classic, ink: 'rgb(24, 24, 27)' },
-    { name: 'lilac-glass', card: lila, ink: 'rgb(28, 22, 40)' },
+    { name: 'glass', card: lila, ink: 'rgb(28, 22, 40)' },
   ]) {
     await openSettings(page)
     await variant.card(page).click()
@@ -550,7 +551,7 @@ test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other
   // Switching to Lila Clay with the default preset exposes Openfy Rubik on --clay-font-display.
   await clay(page).click()
   await mode(page, 'Oscuro').click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'clay')
   await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'openfy')
   await expect.poll(() =>
     page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
@@ -573,7 +574,7 @@ test('Lila Clay pairs Openfy Rubik with the default font preset and leaves other
 
   // Reloading keeps the preset attribute early from the boot script and still omits Rubik.
   await page.reload()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'clay')
   await expect(page.locator('html')).toHaveAttribute('data-font-preset', 'system')
   await expect.poll(() =>
     page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--clay-font-display')),
@@ -662,5 +663,128 @@ test.describe('Lila Clay tinted album chrome', () => {
         expect(await dock.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(58, 47, 85)')
       }
     }
+  })
+})
+
+test.describe('per-style colour palette', () => {
+  const rootAccent = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().toLowerCase())
+  const contractAccent = (style: string, mode: string, name: string) =>
+    paletteContract.cases.find(c => c.style === style && c.mode === mode && c.name === name)!.values.accent.toLowerCase()
+
+  test('preset recolours :root --accent, remembers colour per style, updates colour logo, and keeps >=44px targets', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await openSettings(page)
+
+    // Clásico has no colour row.
+    await expect(page.getByRole('radiogroup', { name: /^Color de / })).toHaveCount(0)
+
+    // Pick Glass -> Azul.
+    await lila(page).click()
+    await mode(page, 'Oscuro').click()
+    const glassGroup = page.getByRole('radiogroup', { name: 'Color de Glass' })
+    await expect(glassGroup).toBeVisible()
+    const swatches = glassGroup.getByRole('radio')
+    await expect(swatches).toHaveCount(13)
+
+    // Touch targets must be >= 44x44 CSS px at every width.
+    for (const index of [0, 2, 12]) {
+      const box = (await swatches.nth(index).boundingBox())!
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+    }
+
+    const expectedGlassBlue = contractAccent('glass', 'dark', 'blue')
+    const expectedClayLilac = contractAccent('clay', 'dark', 'lilac')
+
+    await glassGroup.getByRole('radio', { name: 'Azul', exact: true }).click()
+    await expect(glassGroup.getByRole('radio', { name: 'Azul', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expect.poll(() => rootAccent(page)).toBe(expectedGlassBlue)
+    await expect(lila(page)).toContainText('Azul')
+    await expect(page.locator('.color-row-active')).toHaveText('Glass: Azul')
+    // Non-Lila colour logo switches favicon to an SVG data URL.
+    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /^data:image\/svg\+xml;charset=utf-8,/)
+
+    // Roving tabindex + ArrowRight moves and selects Turquesa, then ArrowLeft back to Azul.
+    await glassGroup.getByRole('radio', { name: 'Azul', exact: true }).focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(glassGroup.getByRole('radio', { name: 'Turquesa', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expect(glassGroup.getByRole('radio', { name: 'Turquesa', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(glassGroup.getByRole('radio', { name: 'Azul', exact: true })).toHaveAttribute('aria-checked', 'true')
+
+    // Switch to Clay: still Lila (per-style memory).
+    await clay(page).click()
+    const clayGroup = page.getByRole('radiogroup', { name: 'Color de Clay' })
+    await expect(clayGroup.getByRole('radio', { name: 'Lila', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expect.poll(() => rootAccent(page)).toBe(expectedClayLilac)
+    await expect(clay(page)).toContainText('Lila')
+    await expect(lila(page)).toContainText('Azul')
+
+    // Switch back to Glass: remembers Azul.
+    await lila(page).click()
+    await expect(glassGroup.getByRole('radio', { name: 'Azul', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expect.poll(() => rootAccent(page)).toBe(expectedGlassBlue)
+  })
+
+  test('Personalizado hex apply validates input and shows the adjusted notice for #1A237E only, never for presets', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await openSettings(page)
+    await clay(page).click()
+    await mode(page, 'Claro').click()
+
+    const clayGroup = page.getByRole('radiogroup', { name: 'Color de Clay' })
+    // Even for Clay light presets where the engine adjusts contrast (e.g. Azul), the notice must NOT show.
+    await clayGroup.getByRole('radio', { name: 'Azul', exact: true }).click()
+    await expect(page.getByText('Ajustamos el tono para que todo se lea bien')).toHaveCount(0)
+
+    // Open Personalizado: starts from Azul's seed.
+    await clayGroup.getByRole('radio', { name: 'Personalizado', exact: true }).click()
+    const hexInput = page.getByRole('textbox', { name: 'Código hex' })
+    await expect(hexInput).toBeVisible()
+    const beforeAccent = await rootAccent(page)
+
+    // Invalid hex shows inline error and does not change the colour.
+    await hexInput.fill('ZZZZZZ')
+    await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Escribe un color como #1A237E')
+    expect(await rootAccent(page)).toBe(beforeAccent)
+
+    // Valid custom hex #1A237E applies and shows the adjusted notice in a polite live region.
+    const expectedNavyAccent = contractAccent('clay', 'light', 'navy')
+    await hexInput.fill('#1A237E')
+    await page.getByRole('button', { name: 'Aplicar', exact: true }).click()
+    await expect.poll(() => rootAccent(page)).toBe(expectedNavyAccent)
+    const liveNotice = page.locator('[aria-live="polite"]')
+    await expect(liveNotice).toContainText('Ajustamos el tono para que todo se lea bien')
+    await expect(clay(page)).toContainText('Personalizado')
+
+    // Picking a preset closes the custom panel and never shows the adjusted notice.
+    await clayGroup.getByRole('radio', { name: 'Menta', exact: true }).click()
+    await expect(page.getByText('Ajustamos el tono para que todo se lea bien')).toHaveCount(0)
+  })
+
+  test('reloading keeps the chosen colour before hydration with #openfy-palette and no Lila flash', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await openSettings(page)
+    await lila(page).click()
+    await mode(page, 'Oscuro').click()
+    await page.getByRole('radiogroup', { name: 'Color de Glass' }).getByRole('radio', { name: 'Azul', exact: true }).click()
+    const expectedAccent = contractAccent('glass', 'dark', 'blue')
+    await expect.poll(() => rootAccent(page)).toBe(expectedAccent)
+
+    // Block Nuxt JS and reload: only the boot script runs, so #openfy-palette must exist right after domcontentloaded.
+    await page.route('**/_nuxt/**', route => route.abort())
+    await page.goto('/settings/personalization', { waitUntil: 'domcontentloaded' })
+    const earlyState = await page.evaluate(() => {
+      const styleTag = document.getElementById('openfy-palette')
+      return {
+        hasStyle: Boolean(styleTag && styleTag.textContent && styleTag.textContent.includes('--accent:')),
+        accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().toLowerCase(),
+        theme: document.documentElement.dataset.theme,
+      }
+    })
+    expect(earlyState.theme).toBe('glass')
+    expect(earlyState.hasStyle).toBe(true)
+    expect(earlyState.accent).toBe(expectedAccent)
   })
 })

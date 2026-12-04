@@ -34,11 +34,11 @@ for (const previous of [null, 'false', 'true']) {
     await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', true)
     const exported = await exportSession(page, info.outputPath('web-session.json'))
     expect(exported.version).toBe(1)
-    expect(exported.preferences).toEqual(session.preferences)
-    expect(exported.playback).toEqual(session.playback)
+    expect(exported.preferences).toEqual({ ...session.preferences, themeColors: {} })
+    expect(exported.playback).toEqual({ ...session.playback, shuffleMode: 'shuffle' })
     await input.setInputFiles({ name: 'round-trip.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) })
     await page.reload()
-    expect((await exportSession(page)).playback).toEqual(session.playback)
+    expect((await exportSession(page)).playback).toEqual({ ...session.playback, shuffleMode: 'shuffle' })
     await page.goto('/settings/playback')
     await expect(motion).not.toBeChecked()
     await expect(page.locator('html')).not.toHaveAttribute('data-design')
@@ -62,4 +62,21 @@ test('keeps the presentation usable when appearance storage is unavailable', asy
   await expect(page.locator('html')).toHaveClass(/reduce-motion/)
   await expect(page.locator('html')).not.toHaveAttribute('data-design')
   await expect.poll(() => page.locator('.player-bar').evaluate(bar => parseFloat(getComputedStyle(bar).borderTopLeftRadius))).toBeGreaterThanOrEqual(16)
+})
+
+test('migrates legacy openfy-theme "lilac-clay" to "clay" before hydration and in the UI', async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('openfy-theme', 'lilac-clay')
+      localStorage.setItem('openfy-theme-mode', 'dark')
+    } catch {}
+    document.addEventListener('DOMContentLoaded', () => {
+      ;(window as unknown as { migratedThemeAtLoad?: string }).migratedThemeAtLoad = document.documentElement.dataset.theme
+    })
+  })
+  await page.goto('/settings/personalization')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { migratedThemeAtLoad?: string }).migratedThemeAtLoad)).toBe('clay')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'clay')
+  await expect(page.getByRole('button', { name: /^Clay/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('radiogroup', { name: 'Color de Clay' }).getByRole('radio', { name: 'Lila', exact: true })).toHaveAttribute('aria-checked', 'true')
 })

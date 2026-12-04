@@ -149,8 +149,8 @@ test('respects OS prefers-reduced-motion override and restores on no-preference'
 test('keeps data-surface="liquid" on Clásico and Lila Glass themes', async ({ page }) => {
   await waitForReady(page, '/settings/personalization')
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'liquid')
-  await page.getByRole('button', { name: /^Lila Glass/ }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-glass')
+  await page.getByRole('button', { name: /^Glass/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'glass')
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'liquid')
   await page.getByRole('button', { name: /^Clásico/ }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'classic')
@@ -229,8 +229,8 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
 
   test('disables active well shadow/fill on compact dock in Lila Clay', async ({ page }) => {
     await waitForReady(page, '/settings/personalization')
-    await page.getByRole('button', { name: /^Lila Clay/ }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+    await page.getByRole('button', { name: /^Clay/ }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'clay')
     await expect(page.locator('html')).not.toHaveAttribute('data-surface')
 
     await waitForReady(page, '/library')
@@ -246,8 +246,8 @@ test.describe('mobile Liquid Glass droplet & touch motion', () => {
   })
 
   for (const { label, themeId, variant } of [
-    { label: /^Lila Clay/, themeId: 'lilac-clay', variant: 'clay' },
-    { label: /^Lila Minimal/, themeId: 'lilac-minimal', variant: 'minimal' },
+    { label: /^Clay/, themeId: 'clay', variant: 'clay' },
+    { label: /^Minimal/, themeId: 'minimal', variant: 'minimal' },
   ] as const) {
     test(`adapts sliding bottom-bar indicator for ${themeId} without data-surface="liquid"`, async ({ page }) => {
       await waitForReady(page, '/settings/personalization')
@@ -375,8 +375,8 @@ test.describe('desktop Motion UI exit animations', () => {
 
   test('verifies Lila Clay solid-accent toggle contrast and side-panel transitions', async ({ page }) => {
     await waitForReady(page, '/settings/personalization')
-    await page.getByRole('button', { name: /^Lila Clay/ }).click()
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lilac-clay')
+    await page.getByRole('button', { name: /^Clay/ }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'clay')
     await waitForReady(page, '/settings/playback')
 
     const toggleInfo = await page.evaluate(() => {

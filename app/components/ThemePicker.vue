@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { Check, Clock, Monitor, Moon, Sun } from '@lucide/vue'
 import type { ResolvedMode, ThemeId, ThemeMode } from '../../shared/types/theme'
-import { THEMES, resolveMode, themeById, themeTokens } from '../../shared/utils/themes'
+import { PALETTE_PRESETS } from '../../shared/utils/palette'
+import { colorChoiceFor } from '../../shared/utils/theme-colors'
+import { THEMES, isColorTheme, resolveMode, themeById, themePalette } from '../../shared/utils/themes'
 import { vSpecular } from '../composables/useMotionUi'
 
-const { t } = useI18n()
+const { t, resolvedLocale } = useI18n()
 const appearance = useAppearanceStore()
+const localeKey = computed<'en' | 'es'>(() => resolvedLocale.value.startsWith('en') ? 'en' : 'es')
 const modes = computed<{ value: ThemeMode; label: string; icon: typeof Sun }[]>(() => [
   { value: 'light', label: t('settings.personalization.modes.light'), icon: Sun },
   { value: 'dark', label: t('settings.personalization.modes.dark'), icon: Moon },
@@ -17,12 +20,11 @@ const modeLocked = computed(() => (THEMES.find(theme => theme.id === appearance.
 /** A single-mode theme shows the mode it really uses (Clásico: Oscuro), not the stored preference. */
 const checkedMode = computed<ThemeMode>(() => modeLocked.value ? 'dark' : appearance.themeMode)
 
-/** Each card previews its own theme, in the mode that theme would use now, whatever the active theme is. */
+/** Each card previews its own theme and its own remembered colour in the mode that theme would use now. */
 function previewStyle(id: ThemeId): Record<string, string> {
   const theme = themeById(id)
   const mode: ResolvedMode = resolveMode(id, appearance.themeMode, appearance.systemDark)
-  const tokens = themeTokens(id, mode, 'web')
-  const clay = theme.clay?.[mode]
+  const { tokens, clay } = themePalette(id, mode, 'web', appearance.themeColors)
   return {
     '--pv-bg': tokens.bg,
     '--pv-sidebar': tokens.sidebarGlass,
@@ -37,9 +39,20 @@ function previewStyle(id: ThemeId): Record<string, string> {
     } : {}),
     ...(theme.surface === 'minimal' ? {
       '--pv-line': tokens.line,
-      '--pv-ink': tokens.text,
+      '--pv-ink': tokens.accent,
     } : {}),
   }
+}
+
+function cardColorMeta(id: ThemeId): { accent: string; label: string } | null {
+  if (!isColorTheme(id)) return null
+  const mode: ResolvedMode = resolveMode(id, appearance.themeMode, appearance.systemDark)
+  const { tokens } = themePalette(id, mode, 'web', appearance.themeColors)
+  const choice = colorChoiceFor(appearance.themeColors, id)
+  const label = 'custom' in choice
+    ? t('settings.personalization.color.custom')
+    : (PALETTE_PRESETS.find(preset => preset.id === choice.preset)?.name[localeKey.value] ?? '')
+  return { accent: tokens.accent, label }
 }
 
 const segmentedRef = ref<HTMLElement>()
@@ -79,6 +92,10 @@ function onModeKey(event: KeyboardEvent, index: number) {
           <span v-if="theme.modes.length === 1" class="theme-badge">{{ t('settings.personalization.darkOnlyBadge') }}</span>
         </span>
         <span class="theme-card-philosophy">{{ t(`settings.personalization.themes.${theme.id}.philosophy`) }}</span>
+        <span v-if="cardColorMeta(theme.id)" class="theme-card-color">
+          <i class="theme-card-color-dot" :style="{ backgroundColor: cardColorMeta(theme.id)!.accent }" aria-hidden="true"></i>
+          <span>{{ cardColorMeta(theme.id)!.label }}</span>
+        </span>
         <Transition name="theme-check" :css="appearance.effectiveMotionUi">
           <span v-if="appearance.theme === theme.id" class="theme-check" aria-hidden="true"><Check :size="15" :stroke-width="2.6" /></span>
         </Transition>
@@ -89,6 +106,7 @@ function onModeKey(event: KeyboardEvent, index: number) {
         <span class="theme-card-philosophy">{{ t('settings.personalization.comingSoonPhilosophy') }}</span>
       </div>
     </div>
+    <ThemeColorRow />
     <div class="theme-mode">
       <div class="theme-mode-copy">
         <h3 id="theme-mode-title">{{ t('settings.personalization.modeTitle') }}</h3>
@@ -104,6 +122,28 @@ function onModeKey(event: KeyboardEvent, index: number) {
 </template>
 
 <style scoped>
+.theme-card {
+  grid-template-rows: auto auto 1fr auto;
+}
+
+.theme-card-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.theme-card-color-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  flex-shrink: 0;
+}
+
 .theme-card.is-soon {
   opacity: 1;
 }

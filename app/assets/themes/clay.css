@@ -3576,6 +3576,93 @@
   }
 }
 
+/* Colour row (carved clay well) and custom colour picker (molded clay tray & wells). */
+:root[data-theme="clay"][data-mode] .color-row {
+  background-color: var(--clay-well);
+  border: 0;
+  border-radius: var(--clay-radius-card);
+  box-shadow: var(--lc-well);
+}
+
+:root[data-theme="clay"][data-mode] .color-swatch-disc {
+  box-shadow:
+    0 2px 3px var(--clay-drop-contact),
+    0 6px 14px var(--clay-drop-ambient),
+    inset 2px 2px 3px color-mix(in srgb, var(--overlay) 28%, transparent),
+    inset -2px -2px 4px color-mix(in srgb, var(--scrim) 22%, transparent);
+}
+
+:root[data-theme="clay"][data-mode] .custom-color-panel {
+  background-color: var(--surface);
+  border: 0;
+  border-radius: var(--clay-radius-card);
+  box-shadow: var(--lc-molded);
+}
+
+:root[data-theme="clay"][data-mode] .custom-seed-badge {
+  background-color: var(--clay-well);
+  border: 0;
+  box-shadow: var(--lc-rim);
+}
+
+:root[data-theme="clay"][data-mode] .custom-tone-well {
+  border: 0;
+  border-radius: var(--clay-radius-art);
+  box-shadow: var(--lc-rim), inset 3px 4px 10px var(--clay-drop-contact);
+}
+
+:root[data-theme="clay"][data-mode] .custom-hue-bar {
+  border: 0;
+  box-shadow: var(--lc-rim), inset 2px 2px 5px var(--clay-drop-contact);
+}
+
+:root[data-theme="clay"][data-mode] .custom-hex-wrap {
+  background-color: var(--clay-well);
+  border: 0;
+  border-radius: var(--clay-radius-control);
+  box-shadow: var(--lc-well-slim);
+}
+
+:root[data-theme="clay"][data-mode] .custom-hex-wrap.is-invalid {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+
+:root[data-theme="clay"][data-mode] .custom-hex-apply {
+  border-radius: var(--clay-radius-control);
+  box-shadow: var(--lc-molded-accent);
+}
+
+:root[data-theme="clay"][data-mode] .custom-adjusted-notice {
+  background-color: var(--raised);
+  border: 0;
+  border-radius: var(--clay-radius-art);
+  box-shadow: var(--lc-rim);
+}
+
+:root[data-theme="clay"][data-mode] .custom-live-preview {
+  background-color: var(--bg);
+  border: 0;
+  border-radius: var(--clay-radius-card);
+  box-shadow: var(--lc-rim);
+}
+
+:root[data-theme="clay"][data-mode] .custom-preview-card {
+  background-color: var(--surface);
+  border: 0;
+  border-radius: var(--clay-radius-art);
+  box-shadow: var(--lc-molded-card-light);
+}
+
+:root[data-theme="clay"][data-mode] .custom-preview-play {
+  background-color: var(--clay-pebble-fill);
+  box-shadow: var(--lc-pebble);
+}
+
+:root[data-theme="clay"][data-mode] .custom-preview-bar {
+  background-color: var(--clay-well);
+  box-shadow: var(--lc-rim);
+}
+
 /* Font picker list padded so molded shadows and 2 px + 3 px focus rings never clip. */
 :root[data-theme="clay"][data-mode] .font-list {
   padding: 6px;

@@ -2,6 +2,7 @@
 import { Check, ImagePlus, Trash2 } from '@lucide/vue'
 import type { LogoChoice } from '../../shared/types/branding'
 import { OFFICIAL_LOGOS, resolveWebLogo } from '../../shared/utils/branding'
+import { isColorTheme } from '../../shared/utils/themes'
 import { clearCustomLogo, importCustomLogo } from '../lib/branding-db'
 
 const { t } = useI18n()
@@ -19,7 +20,8 @@ interface LogoCardItem {
 }
 
 const cards = computed<LogoCardItem[]>(() => {
-  const autoPreview = resolveWebLogo('auto', appearance.theme, appearance.resolvedMode, null).logoUrl
+  const activeSeed = isColorTheme(appearance.theme) ? appearance.palette.seed : undefined
+  const autoPreview = resolveWebLogo('auto', appearance.theme, appearance.resolvedMode, null, activeSeed).logoUrl
   const items: LogoCardItem[] = [
     {
       id: 'auto',
@@ -35,7 +37,7 @@ const cards = computed<LogoCardItem[]>(() => {
         : item.id === 'lilac'
           ? t('settings.personalization.logo.lilacDesc')
           : t(item.labelKey),
-      previewSrc: resolveWebLogo(item.id, appearance.theme, appearance.resolvedMode, null).logoUrl,
+      previewSrc: resolveWebLogo(item.id, appearance.theme, appearance.resolvedMode, null, activeSeed).logoUrl,
     })),
     {
       id: 'custom',

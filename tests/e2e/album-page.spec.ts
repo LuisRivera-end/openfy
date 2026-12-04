@@ -142,14 +142,14 @@ test.describe('Album page visual redesign', () => {
     const expected = albumTint('#590019')
     const rgb = (hex: string) => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`
     await page.addInitScript(() => {
-      try { localStorage.setItem('openfy-theme', 'lilac-minimal'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
+      try { localStorage.setItem('openfy-theme', 'minimal'); localStorage.setItem('openfy-theme-mode', 'light') } catch {}
     })
     await page.route('**/api/albums/presentation', route => route.fulfill({
       json: { colors: { background: '#590019', text1: null, text2: null, text3: null, text4: null }, motion: { status: 'none' } } satisfies AlbumPresentation,
     }))
     await boot(page)
     const html = page.locator('html')
-    await expect(html).toHaveAttribute('data-theme', 'lilac-minimal')
+    await expect(html).toHaveAttribute('data-theme', 'minimal')
     await expect(html).toHaveClass(/\bpage-chrome\b/)
     const phone = info.project.name === 'mobile-webkit'
     const frame = page.locator(phone ? '.mobile-nav' : '.sidebar')

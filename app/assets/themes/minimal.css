@@ -2894,6 +2894,66 @@
   font-weight: 600;
 }
 
+/* Colour row (hairline section) and custom colour picker (flat architectural plane). */
+:root[data-theme="minimal"] .color-row {
+  background-color: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 18px 0 0;
+}
+
+:root[data-theme="minimal"] .color-swatch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+:root[data-theme="minimal"] .custom-color-panel {
+  background-color: var(--surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-panel);
+}
+
+:root[data-theme="minimal"] .custom-seed-badge,
+:root[data-theme="minimal"] .custom-hex-wrap,
+:root[data-theme="minimal"] .custom-adjusted-notice {
+  background-color: var(--bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="minimal"] .custom-hex-wrap.is-invalid {
+  border-color: var(--danger);
+}
+
+:root[data-theme="minimal"] .custom-tone-well {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="minimal"] .custom-hex-apply,
+:root[data-theme="minimal"] .custom-preview-play {
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="minimal"] .custom-live-preview {
+  background-color: var(--bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--lm-radius-panel);
+}
+
+:root[data-theme="minimal"] .custom-preview-card {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--lm-radius-control);
+}
+
+:root[data-theme="minimal"] .custom-preview-bar {
+  height: 3px;
+  border-radius: 0;
+  background-color: var(--line);
+}
+
 :root[data-theme="minimal"] .logo-card-preview {
   height: 60px;
   border-radius: var(--lm-radius-control);

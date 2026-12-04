@@ -14,7 +14,7 @@ test.describe('personalization branding (logo & fonts)', () => {
     await page.goto('/settings/personalization?tab=logo')
     await expect(page.getByRole('heading', { name: 'Logotipo', exact: true })).toBeVisible()
 
-    const lilacBtn = page.getByRole('button', { name: /^Logotipo Lila/ })
+    const lilacBtn = page.getByRole('button', { name: /^Logotipo Color/ })
     await lilacBtn.click()
     await expect(lilacBtn).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)

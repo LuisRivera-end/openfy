@@ -529,15 +529,28 @@
           "philosophy": "Material You"
         }
       },
+      "color": {
+        "title": "Color",
+        "groupLabel": "Color de {style}",
+        "custom": "Personalizado",
+        "customTitle": "Color personalizado",
+        "hue": "Matiz",
+        "tone": "Tono",
+        "hex": "Código hex",
+        "apply": "Aplicar",
+        "invalidHex": "Escribe un color como #1A237E",
+        "adjusted": "Ajustamos el tono para que todo se lea bien",
+        "preview": "Vista previa en {style}"
+      },
       "logo": {
         "title": "Logotipo",
         "subtitle": "Cambia el icono dentro y fuera de Openfy.",
         "auto": "Automático",
-        "autoDesc": "Sigue el tema activo",
+        "autoDesc": "Sigue el estilo y su color",
         "classic": "Clásico",
         "classicDesc": "Verde original",
-        "lilac": "Lila",
-        "lilacDesc": "Acento lila",
+        "lilac": "Color",
+        "lilacDesc": "Teñido con el color del estilo",
         "custom": "Personalizado",
         "customDesc": "Tu propia imagen",
         "importImage": "Importar imagen",

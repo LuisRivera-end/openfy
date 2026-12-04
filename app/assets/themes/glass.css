@@ -1940,6 +1940,60 @@
   }
 }
 
+/* Colour row and custom colour picker (Glass translucent panel treatment). */
+:root[data-theme="glass"][data-mode] .color-row {
+  background-color: color-mix(in srgb, var(--surface) 72%, transparent);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: var(--lg-glass-inset);
+}
+
+:root[data-theme="glass"][data-mode] .color-swatch-disc {
+  box-shadow:
+    0 2px 8px color-mix(in srgb, var(--scrim) 22%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--overlay) 24%, transparent);
+}
+
+:root[data-theme="glass"][data-mode] .custom-color-panel {
+  background-color: var(--glass);
+  background-image: var(--lg-glass-sheen);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: var(--lg-glass-inset);
+}
+
+:root[data-theme="glass"][data-mode] .custom-hex-wrap,
+:root[data-theme="glass"][data-mode] .custom-adjusted-notice {
+  background-color: var(--raised);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+
+:root[data-theme="glass"][data-mode] .custom-hex-wrap.is-invalid {
+  border-color: var(--danger);
+}
+
+:root[data-theme="glass"][data-mode] .custom-live-preview {
+  background-color: var(--bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+}
+
+:root[data-theme="glass"][data-mode] .custom-preview-card {
+  background-color: var(--glass);
+  background-image: var(--lg-glass-sheen);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  box-shadow: var(--lg-glass-inset);
+}
+
+:root[data-theme="glass"][data-mode].transparency-off .color-row,
+:root[data-theme="glass"][data-mode].transparency-off .custom-color-panel,
+:root[data-theme="glass"][data-mode].transparency-off .custom-preview-card {
+  background-color: var(--surface);
+  background-image: none;
+}
+
 /* ==========================================================================
    10. Solid fallbacks (.transparency-off and no backdrop-filter support)
    ========================================================================== */
