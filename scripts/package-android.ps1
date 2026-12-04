@@ -81,6 +81,8 @@ try {
         [IO.File]::WriteAllText((Join-Path $run 'openfy-android-update.json'),($descriptor | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     }
     foreach($directory in @('reports','test-results')) { $source=Join-Path $work "app\$directory"; if(Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $run $directory) -Recurse } }
+    # Keep the R8 mapping next to the APK so obfuscated crash traces from this build can be decoded later.
+    $mapping=Join-Path $work "app\outputs\mapping\$variant\mapping.txt"; if(Test-Path -LiteralPath $mapping) { Copy-Item -LiteralPath $mapping -Destination (Join-Path $run 'mapping.txt') }
     Write-Host "APK verificado: $destination"
 } finally {
     $active.Dispose()

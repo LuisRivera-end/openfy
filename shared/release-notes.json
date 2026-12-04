@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.8.6",
+      "date": "2026-12-03",
+      "summary": "Android ya no se cierra al abrirse tras actualizar con una cola guardada.",
+      "items": [
+        { "type": "fixed", "text": "Android: se corrigió el cierre al abrir la app después de actualizar a 0.8.5 cuando había una cola guardada, y al cambiar de lista o preparar transiciones de Crossfade/AutoMix." },
+        { "type": "fixed", "text": "Android: si la cola guardada no puede restaurarse, se descarta y la app sigue abriendo con normalidad." }
+      ]
+    },
+    {
       "version": "0.8.5",
       "date": "2026-12-03",
       "summary": "Mixup / AutoMix con duración inteligente, Aleatorio inteligente de 3 estados y nueva sección Transiciones y mezclas en Windows, Android y Web/PWA.",

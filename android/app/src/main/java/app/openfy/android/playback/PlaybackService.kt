@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -546,17 +547,38 @@ class PlaybackService : MediaSessionService() {
                 }.getOrNull()
             }
             if (restored != null) {
-                originalQueueIds = restored.originalQueueIds.toMutableList()
-                syncOriginalSongMap(restored.queue)
-                app.shuffleMode.value = restored.shuffleMode
-                activeDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(restored.queue.size))
-                activeDeck.setMediaItems(restored.queue, restored.index, restored.position)
-                activeDeck.repeatMode = restored.repeat
-                activeDeck.shuffleModeEnabled = false
-                activeDeck.playWhenReady = false
-                snapshotActiveQueue()
-                activeSessionPlayer.notifyShuffleModeChanged(restored.shuffleMode != ShuffleMode.Off)
-                warmSongsAsync(restored.queue.map { it.mediaId })
+                try {
+                    originalQueueIds = restored.originalQueueIds.toMutableList()
+                    syncOriginalSongMap(restored.queue)
+                    app.shuffleMode.value = restored.shuffleMode
+                    activeDeck.setMediaItems(restored.queue, restored.index, restored.position)
+                    activeDeck.resetUnshuffledOrder()
+                    activeDeck.repeatMode = restored.repeat
+                    activeDeck.shuffleModeEnabled = false
+                    activeDeck.playWhenReady = false
+                    snapshotActiveQueue()
+                    activeSessionPlayer.notifyShuffleModeChanged(restored.shuffleMode != ShuffleMode.Off)
+                    warmSongsAsync(restored.queue.map { it.mediaId })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    activeDeck.clearMediaItems()
+                    originalQueueIds.clear()
+                    originalSongByQueueId.clear()
+                    app.shuffleMode.value = ShuffleMode.Off
+                    activeDeck.resetUnshuffledOrder()
+                    activeSessionPlayer.notifyShuffleModeChanged(false)
+                    withContext(Dispatchers.IO) {
+                        try {
+                            preferences.edit { it.remove(SNAPSHOT) }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            // Ignore snapshot cleanup failure so startup can continue cleanly.
+                        }
+                    }
+                    Log.w(TAG, "Failed to restore playback snapshot; cleared saved queue", e)
+                }
             }
             publish()
         }
@@ -590,8 +612,12 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .also { player ->
-                player.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(0))
+                player.resetUnshuffledOrder()
             }
+
+    private fun ExoPlayer.resetUnshuffledOrder() {
+        setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(mediaItemCount))
+    }
 
     private inner class DeckListener(
         private val deck: ExoPlayer,
@@ -624,8 +650,8 @@ class PlaybackService : MediaSessionService() {
                 if (round.isNotEmpty()) {
                     suppressActiveCallbacks = true
                     try {
-                        deck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(round.size))
                         deck.setMediaItems(round, 0, 0L)
+                        deck.resetUnshuffledOrder()
                         deck.prepare()
                         snapshotActiveQueue()
                     } finally {
@@ -889,7 +915,7 @@ class PlaybackService : MediaSessionService() {
         suppressActiveCallbacks = true
         try {
             activeDeck.replaceMediaItems(currentIdx + 1, count, pendingItems)
-            activeDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(activeDeck.mediaItemCount))
+            activeDeck.resetUnshuffledOrder()
             snapshotActiveQueue()
         } finally {
             suppressActiveCallbacks = false
@@ -944,9 +970,9 @@ class PlaybackService : MediaSessionService() {
         }
 
         app.shuffleMode.value = mode
-        activeDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(ordered.size))
         activeDeck.shuffleModeEnabled = false
         activeDeck.setMediaItems(ordered, resolvedStartIndex, 0L)
+        activeDeck.resetUnshuffledOrder()
         activeSessionPlayer.notifyShuffleModeChanged(mode != ShuffleMode.Off)
         snapshotActiveQueue()
         warmSongsAsync(ids)
@@ -1019,9 +1045,9 @@ class PlaybackService : MediaSessionService() {
         originalSongByQueueId.clear()
         syncOriginalSongMap(identified)
         val clampedStart = if (identified.isEmpty()) 0 else startIndex.coerceIn(identified.indices)
-        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(identified.size))
         exo.shuffleModeEnabled = false
         exo.setMediaItems(identified, clampedStart, startPositionMs)
+        exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
     }
@@ -1050,7 +1076,7 @@ class PlaybackService : MediaSessionService() {
             originalQueueIds.addAll(newQids)
         }
         exo.addMediaItems(safeIndex, identified)
-        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount))
+        exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
     }
@@ -1072,7 +1098,7 @@ class PlaybackService : MediaSessionService() {
         }
         originalQueueIds.removeAll(removedQids)
         exo.removeMediaItems(from, to)
-        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount))
+        exo.resetUnshuffledOrder()
         snapshotActiveQueue()
     }
 
@@ -1110,7 +1136,7 @@ class PlaybackService : MediaSessionService() {
         syncOriginalSongMap(identified)
         originalQueueIds.addAll(identified.map { queueIdOf(it) })
         exo.replaceMediaItems(from, to, identified)
-        exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(exo.mediaItemCount))
+        exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
     }
@@ -1161,8 +1187,8 @@ class PlaybackService : MediaSessionService() {
             val currentItems = List(count) { exo.getMediaItemAt(it) }
             val round = cachedNextRound?.takeIf { it.size == count } ?: computeNextRound(currentItems)
             cachedNextRound = null
-            exo.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(round.size))
             exo.setMediaItems(round, 0, 0L)
+            exo.resetUnshuffledOrder()
             exo.prepare()
             snapshotActiveQueue()
             return
@@ -1389,13 +1415,13 @@ class PlaybackService : MediaSessionService() {
         standbyEffects.setForceLimiter(true)
         standbyEffects.onItemTransition(nextItem.mediaId)
 
-        standbyDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(1))
         standbyDeck.shuffleModeEnabled = false
         standbyDeck.repeatMode = Player.REPEAT_MODE_OFF
         standbyDeck.volume = if (ducked) 0.2f else 1f
         standbyDeck.playbackParameters = PlaybackParameters(initialRate, 1.0f)
         standbyDeck.playWhenReady = false
         standbyDeck.setMediaItem(nextItem, seekMs)
+        standbyDeck.resetUnshuffledOrder()
         standbyDeck.prepare()
     }
 
@@ -1501,7 +1527,7 @@ class PlaybackService : MediaSessionService() {
                 if (before.isNotEmpty()) incomingDeck.addMediaItems(0, before)
                 if (after.isNotEmpty()) incomingDeck.addMediaItems(after)
             }
-            incomingDeck.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(incomingDeck.mediaItemCount))
+            incomingDeck.resetUnshuffledOrder()
             incomingDeck.repeatMode = outgoingDeck.repeatMode
             incomingDeck.shuffleModeEnabled = false
             incomingDeck.volume = if (ducked) 0.2f else 1f
@@ -1915,6 +1941,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private const val TAG = "PlaybackService"
         val SNAPSHOT = stringPreferencesKey("playback.v3")
 
         fun mediaItem(
