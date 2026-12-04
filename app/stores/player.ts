@@ -22,6 +22,7 @@ import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/ut
 import type { PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
+import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
 
 export const usePlayerStore = defineStore('player', () => {
   const appearance = useAppearanceStore()
@@ -1366,8 +1367,10 @@ export const usePlayerStore = defineStore('player', () => {
         !entry || !snapshot.version || (entry.source === 'local' ? !entry.trackId : entry.source !== 'youtube' || !entry.song?.videoId))) throw Error()
       await restoreSession(snapshot)
       if (typeof report.preferences?.effects === 'boolean') appearance.effects = report.preferences.effects
-      // Older sessions have no theme fields; unknown values keep the current choice.
-      if (isThemeId(report.preferences?.theme)) appearance.theme = report.preferences.theme
+      // Older sessions have no theme fields or use the closed lilac-* ids; unknown values keep the current choice.
+      const importedTheme = migrateThemeId(report.preferences?.theme, 'web')
+      if (isThemeId(importedTheme)) appearance.theme = importedTheme
+      if (report.preferences?.themeColors !== undefined) appearance.themeColors = normalizeThemeColors(report.preferences.themeColors)
       if (isThemeMode(report.preferences?.themeMode)) appearance.themeMode = report.preferences.themeMode
       await savePlayback()
     } catch { error.value = 'No se pudo importar la sesión. Comprueba el archivo de Openfy.' }
@@ -1376,7 +1379,7 @@ export const usePlayerStore = defineStore('player', () => {
     await savePlayback()
     const report = { version: 1, exportedAt: new Date().toISOString(),
       playback: await readLocal<PlaybackSnapshotV3>('playback'),
-      preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode } }
+      preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode, themeColors: appearance.themeColors } }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
     anchor.href = url; anchor.download = 'openfy-sesion-escritorio.json'; anchor.click()
