@@ -1,5 +1,5 @@
-import type { ColorChoice, PaletteStyle, ThemeColors } from '../types/theme'
-import { DEFAULT_PALETTE_PRESET, PALETTE_PRESETS, normalizeSeed } from './palette'
+import type { ColorChoice, PaletteStyle, ThemeColors, ThemeTokens } from '../types/theme'
+import { DEFAULT_PALETTE_PRESET, PALETTE_PRESETS, normalizeSeed, transferPalette } from './palette'
 
 /**
  * Style ids, legacy theme ids and per-style colour choices. Pinned for web, Windows and Android by
@@ -62,3 +62,13 @@ export function colorSeed(choice: ColorChoice | undefined): string {
 
 export const sameColorChoice = (a: ColorChoice | undefined, b: ColorChoice | undefined): boolean =>
   !!a && !!b && ('preset' in a ? 'preset' in b && a.preset === b.preset : 'custom' in b && a.custom.toUpperCase() === b.custom.toUpperCase())
+
+/**
+ * The colour logo (official logo `lilac`, shown as «Color»): the Lila logo colours of shared/branding/logos.json
+ * recoloured to the active seed by the palette engine. Dark variant: bg + accent; light variant: lightBg + lightAccent.
+ */
+export const LILAC_LOGO = { bg: '#09090B', accent: '#C3B2EE', lightBg: '#E9E1F7', lightAccent: '#6E54B5' } as const
+export function colorLogo(seed: string): { bg: string; accent: string; lightBg: string; lightAccent: string } {
+  const out = transferPalette({ tokens: { ...LILAC_LOGO } as unknown as ThemeTokens }, seed).tokens as unknown as Record<string, string>
+  return { bg: out.bg!, accent: out.accent!, lightBg: out.lightBg!, lightAccent: out.lightAccent! }
+}
