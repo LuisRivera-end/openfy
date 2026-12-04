@@ -177,6 +177,11 @@ export const useAppearanceStore = defineStore('appearance', () => {
     if (!import.meta.client) return
     const current = resolvedLogo.value
     ;(window as { __openfyBootLogo?: string }).__openfyBootLogo = current.logoUrl
+    // The colour logo is a data: SVG; cache it for the boot script so the splash shows it before hydration.
+    try {
+      if (current.faviconUrl.startsWith('data:image/svg+xml')) localStorage.setItem('openfy-logo-color', JSON.stringify({ theme: theme.value, mode: resolvedMode.value, url: current.faviconUrl }))
+      else localStorage.removeItem('openfy-logo-color')
+    } catch {}
     const iconTag = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
     if (iconTag) {
       iconTag.href = current.faviconUrl

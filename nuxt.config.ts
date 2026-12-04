@@ -129,6 +129,9 @@ try {
   }
   var useLight = !isCustomLogo && resolved === 'light' && officialLogos[officialId] && officialLogos[officialId].hasLight;
   var faviconHref = isCustomLogo ? customLogo : (officialId === 'classic' ? '/icons/openfy.svg' : '/icons/' + (useLight ? officialId + '-light' : officialId) + '/openfy.svg');
+  if (!isCustomLogo && officialId !== 'classic') {
+    try { var colorLogo = JSON.parse(localStorage.getItem('openfy-logo-color') || 'null'); if (colorLogo && colorLogo.theme === theme && colorLogo.mode === resolved && typeof colorLogo.url === 'string' && colorLogo.url.indexOf('data:image/svg+xml') === 0) faviconHref = colorLogo.url } catch {}
+  }
   window.__openfyBootLogo = faviconHref;
   window.__openfyBootLogoCustom = !!isCustomLogo;
   var iconTag = document.querySelector('link[rel="icon"]');
