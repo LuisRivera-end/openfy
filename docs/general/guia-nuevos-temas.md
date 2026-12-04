@@ -1,8 +1,16 @@
 # Guía para nuevos temas y diseños
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Guía de implementación y QA | **Estado:** Vigente (0.7.4) | **Código:** `shared/themes/`, `shared/types/theme.ts`, `app/assets/themes/`, `desktop/Openfy.Core/Themes.cs`, `android/.../ui/Theme.kt`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Guía de implementación y QA | **Estado:** Vigente (0.9.0) | **Código:** `shared/themes/`, `shared/types/theme.ts`, `app/assets/themes/`, `desktop/Openfy.Core/Themes.cs`, `android/.../ui/Theme.kt`
 
 Este documento recoge cómo se construyeron **Colorful Openfy 0.7.0** (Lote 1: Lila Glass y Lila Material 3) y **0.7.3** (Lote 2: Lila Clay) y **0.7.4** (Lote 3: Lila Minimal) para repetir el método con otros colores o filosofías visuales (gris minimalista, amarillo, azul brutalista…). La referencia técnica del sistema de temas está en [Temas](themes.md); aquí están el proceso, los puntos que hay que tocar y las lecciones aprendidas en ambos lotes.
+
+> **Desde la 0.9.0 (Lote 4) un color nuevo no necesita un tema nuevo.** Glass, Clay, Minimal y Material aceptan cualquier color: el motor `shared/utils/palette.ts` recolorea la paleta Lila de cada estilo (ver [Temas](themes.md#estilo-y-color-090-colorful-lote-4)). Esta guía sigue valiendo para **filosofías nuevas** (por ejemplo, brutalista): se diseña la referencia Lila a mano, y el motor la lleva a los 12 colores y a Personalizado.
+>
+> Lecciones del Lote 4:
+> - La transferencia OKLCH conserva la escalera de L de la referencia; la semilla solo aporta tono y croma.
+> - Con L y croma fijos, el círculo cromático admite unos 10 tonos separados por ΔE ≥ 5. Los neutros (Arena, Grafito) se separan por croma.
+> - Cualquier constante de color fuera de los tokens rompe el recoloreado. Antes del lote, busca literales hex en las capas y predicados que comparen colores (Android).
+> - Mide las distancias entre acentos y los mínimos de contraste en un test, no a ojo.
 
 ## 1. Qué hay ya construido
 
@@ -194,7 +202,7 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
 - Un dispositivo real con Android 10 u 11.
 - Capturas automáticas de álbum, artista y reproductor ampliado en Android (`08`/`09`/`13` en `DesignQaTest.kt`).
 - Deuda técnica:
-  - Generar `glassBorder` (también el borde de control de Lila Minimal), `accentPressed`, `artworkFallback`, `glassShadow`, `tile`, `accentSoft` y un token `accentOnTint` en `ThemesGenerated.kt` en lugar de las constantes literales compañeras de `LilacGlass.kt`. Lila Clay ya no tiene constantes de color propias (v2) y su bloque de páginas teñidas usa `--clay-dark-*`.
+  - ~~Generar `glassBorder`, `accentPressed`, `artworkFallback`, `glassShadow`, `tile` y `accentSoft` en lugar de las constantes compañeras de `LilacGlass.kt`.~~ **Resuelto en 0.9.0**: Android los toma de `Palette.derive` (`OpenfyStyleTokens`). Lila Clay ya no tiene constantes de color propias (v2) y su bloque de páginas teñidas usa `--clay-dark-*`.
   - ~~Un recurso de marca lila para la web, en lugar del filtro `hue-rotate`.~~ **Resuelto en 0.7.2** con `shared/branding/logos.json` y `npm run icons` (ver [branding.md](branding.md)): al añadir un nuevo color oficial en el futuro, regístralo en `shared/branding/logos.json`, ejecuta `npm run icons` y añade su `<activity-alias>` en `AndroidManifest.xml`; no coloques variantes oficiales dentro de «Personalizado».
 
 - Unificar en Windows el nombre y la filosofía de las tarjetas de tema con las claves i18n (web y Android ya las usan).
