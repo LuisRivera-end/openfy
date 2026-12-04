@@ -156,6 +156,23 @@ internal object ReleaseNotes {
     ): String? = introFor(releases, { it.version }, { it.intro }, lastSeen, current)
 
     /**
+     * The intro to replay from Ajustes → Novedades: only that of the running version's own entry,
+     * so it is exclusive to that version (shared/utils/release-notes.ts `historyIntroFor`).
+     */
+    fun <T> historyIntroFor(
+        releases: List<T>,
+        version: (T) -> String,
+        intro: (T) -> String?,
+        current: String,
+    ): String? {
+        val now = parseReleaseVersion(current) ?: return null
+        return releases.firstOrNull { parseReleaseVersion(version(it)) == now }?.let(intro)?.takeIf(String::isNotEmpty)
+    }
+
+    fun historyIntroFor(releases: List<ReleaseNote>, current: String): String? =
+        historyIntroFor(releases, { it.version }, { it.intro }, current)
+
+    /**
      * True when the device shows evidence of an existing Openfy installation prior to
      * `releaseNotesLastSeen` tracking (either existing preferences or an APK update over an older install).
      */

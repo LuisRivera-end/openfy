@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import notes from '../../shared/release-notes.json'
-import { introFor, parseReleaseVersion, releasesSince, type ReleaseNote } from '../../shared/utils/release-notes'
+import { historyIntroFor, introFor, parseReleaseVersion, releasesSince, type ReleaseNote } from '../../shared/utils/release-notes'
 
 const SEEN_KEY = 'openfy-release-seen'
 
@@ -27,7 +27,8 @@ export const useReleaseNotesStore = defineStore('releaseNotes', () => {
   function history() {
     shown.value = releases.filter(release => releasesSince([release], '0.0.0', version).length)
     since.value = null
-    intro.value = null
+    // Ajustes → Novedades replays the intro only while the running version is the one that declares it (0.9.0).
+    intro.value = historyIntroFor(releases, version)
     open.value = true
   }
   function finishIntro() {

@@ -53,6 +53,11 @@ test('an older recorded version shows the new notes and Ajustes reopens the hist
   await expect(dialog).toBeHidden()
   expect(await page.evaluate(() => localStorage.getItem('openfy-release-seen'))).toBe(metadata.version)
   await page.getByRole('button', { name: 'Novedades', exact: true }).click()
+  // 0.9.0 replays its Colorful intro from Ajustes; later versions without an intro go straight to the list.
+  if ((notes.releases.find(release => release.version === metadata.version) as { intro?: string } | undefined)?.intro) {
+    await expect(introDialog(page)).toBeVisible()
+    await introDialog(page).getByRole('button', { name: 'Saltar' }).click()
+  }
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('heading', { level: 3 })).toHaveCount(notes.releases.length)
   await dialog.getByRole('button', { name: 'Entendido' }).click()

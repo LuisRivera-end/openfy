@@ -35,3 +35,11 @@ export function releasesSince<T extends { version: string }>(releases: readonly 
 export function introFor<T extends { version: string, intro?: string }>(releases: readonly T[], lastSeen: string | null | undefined, current: string): string | null {
   return releasesSince(releases, lastSeen, current).find(release => typeof release.intro === 'string' && release.intro.length > 0)?.intro ?? null
 }
+
+/** The intro to replay from Ajustes → Novedades: only that of the running version's own entry, so it is exclusive to that version. */
+export function historyIntroFor<T extends { version: string, intro?: string }>(releases: readonly T[], current: string): string | null {
+  const now = parseReleaseVersion(current)
+  if (!now) return null
+  const release = releases.find(item => { const version = parseReleaseVersion(item.version); return !!version && compareReleaseVersions(version, now) === 0 })
+  return typeof release?.intro === 'string' && release.intro.length > 0 ? release.intro : null
+}

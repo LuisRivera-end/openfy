@@ -55,6 +55,12 @@ public static partial class ReleaseNotes
         Since(releases, version, lastSeen, current).Select(intro).FirstOrDefault(value => !string.IsNullOrEmpty(value));
     public static string? IntroFor(IEnumerable<ReleaseNote> releases, string? lastSeen, string current) => IntroFor(releases, release => release.Version, release => release.Intro, lastSeen, current);
 
+    /// <summary>The intro to replay from Ajustes → Novedades: only that of the running version's own entry (exclusive to that version).</summary>
+    public static string? HistoryIntroFor<T>(IEnumerable<T> releases, Func<T, string> version, Func<T, string?> intro, string current) =>
+        Parse(current) is not { } now ? null
+            : releases.Where(release => Parse(version(release)) == now).Select(intro).FirstOrDefault(value => !string.IsNullOrEmpty(value));
+    public static string? HistoryIntroFor(IEnumerable<ReleaseNote> releases, string current) => HistoryIntroFor(releases, release => release.Version, release => release.Intro, current);
+
     private static readonly CultureInfo spanish = CultureInfo.GetCultureInfo("es");
     public static string FormatDate(string date) => DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed.ToString("d 'de' MMMM 'de' yyyy", spanish) : date;
 }

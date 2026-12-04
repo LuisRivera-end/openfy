@@ -66,6 +66,22 @@ class ReleaseNotesTest {
     }
 
     @Test
+    fun historyIntroForMatchesSharedContract() {
+        val contract = loadContract()
+        val intros = contract.getValue("intros").jsonObject.mapValues { (_, v) -> v.jsonPrimitive.content }
+        val releases = contract.getValue("releases").jsonArray.map { el ->
+            val version = el.jsonPrimitive.content
+            ReleaseNote(version = version, date = "2026-12-04", intro = intros[version])
+        }
+        for (case in contract.getValue("historyIntroCases").jsonArray.map { it.jsonObject }) {
+            val name = case.getValue("name").jsonPrimitive.content
+            val current = case.getValue("current").jsonPrimitive.content
+            val expected = case["expected"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            assertEquals("historyIntroFor case '$name'", expected, ReleaseNotes.historyIntroFor(releases, current))
+        }
+    }
+
+    @Test
     fun resolvesFirstInstallDebugRunsAndUpgrades() {
         val catalog = listOf(
             ReleaseNote(

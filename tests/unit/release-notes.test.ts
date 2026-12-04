@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RELEASE_NOTE_LABELS, compareReleaseVersions, introFor, parseReleaseVersion, releasesSince } from '../../shared/utils/release-notes'
+import { RELEASE_NOTE_LABELS, compareReleaseVersions, historyIntroFor, introFor, parseReleaseVersion, releasesSince } from '../../shared/utils/release-notes'
 import fixture from '../fixtures/release-notes-contract.json'
 import notes from '../../shared/release-notes.json'
 import metadata from '../../package.json'
@@ -13,6 +13,11 @@ describe('release notes contract', () => {
     const intros = fixture.intros as Record<string, string>
     const releases = fixture.releases.map(version => ({ version, intro: intros[version] }))
     for (const example of fixture.introCases) expect(introFor(releases, example.lastSeen, example.current), example.name).toBe(example.expected)
+  })
+  it('replays from history only the intro of the running version', () => {
+    const intros = fixture.intros as Record<string, string>
+    const releases = fixture.releases.map(version => ({ version, intro: intros[version] }))
+    for (const example of fixture.historyIntroCases) expect(historyIntroFor(releases, example.current), example.name).toBe(example.expected)
   })
   it('only uses known intros', () => {
     for (const release of notes.releases as { version: string, intro?: string }[]) if (release.intro !== undefined) expect(['colorful'], release.version).toContain(release.intro)

@@ -25,7 +25,15 @@ public sealed partial class MainWindow
         if (await ShowReleaseNotesAsync(pending, since)) await model.Store.WriteAsync(ReleaseNotesFile, new ReleaseNotesState(current));
     }
 
-    private async Task ShowReleaseNotesHistoryAsync() => await ShowReleaseNotesAsync(ReleaseNotes.Since(ReleaseNotes.Bundled, "0.0.0", ReleaseInfo.Current.Version), null);
+    private async Task ShowReleaseNotesHistoryAsync()
+    {
+        string current = ReleaseInfo.Current.Version;
+        var releases = ReleaseNotes.Since(ReleaseNotes.Bundled, "0.0.0", current);
+        // Ajustes → Novedades replays the intro only while the running version is the one that declares it (0.9.0).
+        if (ReleaseNotes.HistoryIntroFor(ReleaseNotes.Bundled, current) == "colorful" && releases.FirstOrDefault(r => r.Intro == "colorful") is { } introRelease)
+            await PlayColorfulIntroAsync(introRelease);
+        await ShowReleaseNotesAsync(releases, null);
+    }
 
     private async Task<bool> ShowReleaseNotesAsync(IReadOnlyList<ReleaseNote> releases, string? since)
     {

@@ -123,6 +123,7 @@ internal fun SettingsScreen(
     backEnabled: Boolean = true,
     onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
     onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)? = null,
+    onReleaseNotes: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     var spotify by remember { mutableStateOf(false) }
@@ -216,6 +217,7 @@ internal fun SettingsScreen(
                             onOpenPage = { pageName = it.name },
                             onOpenEqualizer = { equalizer = true },
                             notice = notice,
+                            onReleaseNotes = onReleaseNotes,
                         )
                         SettingsPage.Personalization -> PersonalizationSettingsPage(
                             vm = vm,
@@ -364,6 +366,7 @@ private fun SettingsHubPage(
     onOpenPage: (SettingsPage) -> Unit,
     onOpenEqualizer: () -> Unit,
     notice: String?,
+    onReleaseNotes: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
@@ -408,6 +411,9 @@ private fun SettingsHubPage(
                     }
                     SettingsSecondaryButton(onClick = { vm.run { vm.app.updates.check() } }, enabled = !update.busy) {
                         Text(strings.t("settings.updates.check"))
+                    }
+                    SettingsSecondaryButton(onClick = onReleaseNotes) {
+                        Text(strings.t("settings.updates.releaseNotes"))
                     }
                     if (update.release != null) {
                         val actionLabel = strings.t(if (update.ready) "settings.updates.installUpdate" else "settings.updates.downloadApk")

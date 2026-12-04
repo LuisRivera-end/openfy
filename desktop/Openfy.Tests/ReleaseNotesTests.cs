@@ -31,6 +31,11 @@ public sealed class ReleaseNotesTests
             Assert.True(expected == ReleaseNotes.IntroFor(releases, v => v, v => intros.GetValueOrDefault(v), lastSeen, example.GetProperty("current").GetString()!), example.GetProperty("name").GetString());
         }
         Assert.Equal("colorful", ReleaseNotes.Bundled.First(r => r.Version == "0.9.0").Intro);
+        foreach (var example in fixture.GetProperty("historyIntroCases").EnumerateArray())
+        {
+            string? expected = example.GetProperty("expected").ValueKind == JsonValueKind.Null ? null : example.GetProperty("expected").GetString();
+            Assert.True(expected == ReleaseNotes.HistoryIntroFor(releases, v => v, v => intros.GetValueOrDefault(v), example.GetProperty("current").GetString()!), example.GetProperty("name").GetString());
+        }
     }
 
     [Fact]

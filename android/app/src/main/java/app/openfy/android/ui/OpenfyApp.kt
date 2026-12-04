@@ -223,6 +223,7 @@ import kotlin.math.abs
         var filterDialog by remember { mutableStateOf(false) }
         var pendingReleaseNotes by remember { mutableStateOf<PendingReleaseNotes?>(null) }
         var releaseNotesStage by rememberSaveable { mutableStateOf("none") }
+        val releaseNotesScope = rememberCoroutineScope()
         LaunchedEffect(Unit) {
             withFrameNanos { }
             val prefs = runCatching { vm.app.preferences.data.first() }.getOrElse { return@LaunchedEffect }
@@ -973,6 +974,20 @@ import kotlin.math.abs
                 notice = notice,
                 backEnabled = !expanded && !playerEqualizer,
                 onPreviewColor = { styleId, choice -> liveColorOverride = styleId to choice },
+                onReleaseNotes = {
+                    // Ajustes → Novedades: the whole history, preceded by the Colorful intro only while the running
+                    // version is the one that declares it (shared rule historyIntroFor: exclusive to 0.9.0).
+                    releaseNotesScope.launch {
+                        val catalog = withContext(Dispatchers.IO) { ReleaseNotes.loadBundled(context) }
+                        val current = ReleaseNotes.normalizeAppVersion(BuildConfig.VERSION_NAME)
+                        val releases = ReleaseNotes.releasesSince(catalog, "0.0.0", current)
+                        if (releases.isEmpty()) return@launch
+                        val intro = ReleaseNotes.historyIntroFor(catalog, current)
+                        val introRelease = releases.firstOrNull { it.intro == ColorfulIntroId }
+                        pendingReleaseNotes = PendingReleaseNotes(current, releases, null, intro, introRelease, persistSilently = false)
+                        releaseNotesStage = if (intro == ColorfulIntroId && introRelease != null) "intro" else "sheet"
+                    }
+                },
                 onCommitColor = { styleId, choice ->
                     val pending = styleId to choice
                     liveColorOverride = pending
