@@ -714,7 +714,7 @@ public sealed partial class MainWindow
                 footerBorder.BorderBrush = lineBrush;
                 if (NavigationCollectionContent(favorites) is { } favRow && favRow.Children[0] is Border favTile)
                 {
-                    favTile.Background = tinted ? Ui.Gradient(p.AccentHover, p.AccentSoft) : Ui.Gradient("#5142A4", "#A7BFB6");
+                    favTile.Background = tinted ? Ui.Gradient(p.AccentHover, p.AccentSoft) : ThemeStartup.Seed is { } favoriteSeed && favoriteSeed != Palette.LilacSeed ? Ui.Gradient(Ui.P.AccentPressed, Ui.P.AccentSoft) : Ui.Gradient("#5142A4", "#A7BFB6");
                     if (favTile.Child is Grid favGrid && favGrid.Children.FirstOrDefault() is Viewbox favBox && favBox.Child is Panel favShapes)
                     {
                         var heartBrush = Ui.Brush(tinted ? p.OnAccent : "#FFFFFF");

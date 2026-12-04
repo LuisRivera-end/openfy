@@ -59,6 +59,17 @@ public sealed class ThemeColorsTests
     }
 
     [Fact]
+    public void ColourLogoKeepsLilaAndRecoloursOtherSeeds()
+    {
+        Assert.Equal(("#09090B", "#C3B2EE", "#E9E1F7", "#6E54B5"), ThemeColors.ColorLogo(Palette.LilacSeed));
+        var blue = ThemeColors.ColorLogo(Palette.Presets.First(p => p.Id == "blue").Seed);
+        Assert.NotEqual("#C3B2EE", blue.Accent);
+        string svg = ThemeColors.ColorLogoSvg(Palette.Presets.First(p => p.Id == "blue").Seed, light: false);
+        Assert.Contains(blue.Accent.ToLowerInvariant(), svg);
+        Assert.DoesNotContain("#1ed760", svg, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void SerialisesOnlyTheSetField()
     {
         Assert.Equal("{\"preset\":\"blue\"}", JsonSerializer.Serialize(new ColorChoice(Preset: "blue"), Contracts.Json));

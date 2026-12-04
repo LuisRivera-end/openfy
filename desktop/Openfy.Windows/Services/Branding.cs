@@ -289,6 +289,28 @@ public static partial class Branding
     /// <summary>Loads an image bypassing XAML's URI bitmap cache so replacing custom.png reflects immediately.</summary>
     public static void SetLogoImage(Image image, string path)
     {
+        // The colour logo (official «lilac» = «Color») follows the active style's seed inside the app; the .ico/.png
+        // files used by the shell stay static. Lila keeps the bundled PNG.
+        if (Path.GetFileName(path).StartsWith("Openfy-lilac", StringComparison.OrdinalIgnoreCase)
+            && Openfy.Windows.Views.ThemeStartup.Seed is { } seed && seed != Palette.LilacSeed)
+        {
+            try
+            {
+                var svg = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource();
+                var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+                using (var writer = new global::Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+                {
+                    writer.WriteString(ThemeColors.ColorLogoSvg(seed, Openfy.Windows.Views.ThemeStartup.Light));
+                    writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+                    writer.DetachStream();
+                }
+                stream.Seek(0);
+                _ = svg.SetSourceAsync(stream);
+                image.Source = svg;
+                return;
+            }
+            catch (Exception error) { SessionLog.Write("branding", "color logo failed", error: error); }
+        }
         var bitmap = new BitmapImage { CreateOptions = BitmapCreateOptions.IgnoreImageCache };
         bitmap.UriSource = new Uri(path);
         image.Source = bitmap;

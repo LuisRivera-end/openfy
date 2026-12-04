@@ -68,6 +68,24 @@ public static class ThemeColors
         return Normalize(raw);
     }
 
+    /// <summary>The Lila logo colours (shared/branding/logos.json) recoloured to a seed, as colorLogo in shared/utils/theme-colors.ts.</summary>
+    public static (string Bg, string Accent, string LightBg, string LightAccent) ColorLogo(string seed)
+    {
+        var tokens = Palette.Transfer(new Dictionary<string, string> { ["bg"] = "#09090B", ["accent"] = "#C3B2EE", ["lightBg"] = "#E9E1F7", ["lightAccent"] = "#6E54B5" }, null, seed).Tokens;
+        return (tokens["bg"], tokens["accent"], tokens["lightBg"], tokens["lightAccent"]);
+    }
+
+    /// <summary>The official Openfy SVG mark recoloured for the colour logo (dark: bg + accent; light: lightBg + lightAccent).</summary>
+    public static string ColorLogoSvg(string seed, bool light)
+    {
+        using var stream = typeof(ThemeColors).Assembly.GetManifestResourceStream("Openfy.Branding.openfy.svg")!;
+        using var reader = new StreamReader(stream);
+        var (bg, accent, lightBg, lightAccent) = ColorLogo(seed);
+        return reader.ReadToEnd()
+            .Replace("#09090b", (light ? lightBg : bg).ToLowerInvariant(), StringComparison.OrdinalIgnoreCase)
+            .Replace("#1ed760", (light ? lightAccent : accent).ToLowerInvariant(), StringComparison.OrdinalIgnoreCase);
+    }
+
     public static ColorChoice Default => new(Preset: Palette.DefaultPreset);
 
     public static ColorChoice For(IReadOnlyDictionary<string, ColorChoice> colors, string style) => colors.GetValueOrDefault(style) ?? Default;
