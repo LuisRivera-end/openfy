@@ -163,6 +163,15 @@ export const useAppearanceStore = defineStore('appearance', () => {
   }
   watch([theme, resolvedMode, themeColors], applyTheme, { immediate: true, flush: 'sync', deep: true })
   watch(themeColors, value => { try { localStorage.setItem(THEME_COLORS_KEY, JSON.stringify(value)) } catch {} }, { deep: true })
+  // Another tab changed the style or its colours: follow it, so this tab never rewrites the first-paint cache with stale colours.
+  if (import.meta.client) window.addEventListener('storage', (event) => {
+    if (event.key === THEME_COLORS_KEY) {
+      const next = normalizeThemeColors(event.newValue)
+      if (JSON.stringify(next) !== JSON.stringify(themeColors.value)) themeColors.value = next
+    }
+    else if (event.key === 'openfy-theme') { const next = migrateThemeId(event.newValue, 'web'); if (isThemeId(next) && next !== theme.value) theme.value = next }
+    else if (event.key === 'openfy-theme-mode' && isThemeMode(event.newValue) && event.newValue !== themeMode.value) themeMode.value = event.newValue
+  })
   watch(theme, value => { try { localStorage.setItem('openfy-theme', value) } catch {} })
   watch(themeMode, value => { try { localStorage.setItem('openfy-theme-mode', value) } catch {} })
   watch(immersiveLyrics, value => { try { localStorage.setItem('openfy-immersive-lyrics', value ? 'on' : 'off') } catch {} })

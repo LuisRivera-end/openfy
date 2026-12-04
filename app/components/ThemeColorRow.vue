@@ -41,20 +41,20 @@ interface SwatchItem {
   selected: boolean
 }
 
-const presetSwatches = computed<SwatchItem[]>(() => {
+// The 12 real accents depend only on style, mode and locale, never on the current choice, so moving the custom
+// picker does not recompute them (each one is a full palette transfer).
+const presetAccents = computed(() => {
   const style = activeStyle.value
   if (!style) return []
   return PALETTE_PRESETS.map((preset) => {
     const tokens = themePalette(style, appearance.resolvedMode, 'web', { [style]: { preset: preset.id } }).tokens
-    return {
-      id: preset.id,
-      label: preset.name[localeKey.value],
-      accent: tokens.accent,
-      onAccent: tokens.onAccent,
-      selected: sameColorChoice(activeChoice.value ?? undefined, { preset: preset.id }),
-    }
+    return { id: preset.id, label: preset.name[localeKey.value], accent: tokens.accent, onAccent: tokens.onAccent }
   })
 })
+const presetSwatches = computed<SwatchItem[]>(() => presetAccents.value.map(swatch => ({
+  ...swatch,
+  selected: sameColorChoice(activeChoice.value ?? undefined, { preset: swatch.id }),
+})))
 
 const activeColorSummary = computed(() => {
   if (!activeChoice.value) return ''
@@ -84,10 +84,22 @@ function selectCustom() {
   customOpen.value = true
 }
 
+// Live apply, throttled: dragging the tone area or hue emits many colours per second, but the app recolours (palette
+// transfer, CSS injection and the first-paint cache) at most every 120 ms, always ending on the last colour.
+let pendingCustom: string | null = null
+let customTimer: ReturnType<typeof setTimeout> | undefined
+function flushCustom() {
+  if (pendingCustom && activeStyle.value) appearance.setThemeColor(activeStyle.value, { custom: pendingCustom })
+  pendingCustom = null
+}
 function onCustomSelect(hex: string) {
   if (!activeStyle.value) return
-  appearance.setThemeColor(activeStyle.value, { custom: hex })
+  pendingCustom = hex
+  if (customTimer) return
+  flushCustom()
+  customTimer = setTimeout(() => { customTimer = undefined; flushCustom() }, 120)
 }
+onBeforeUnmount(() => { if (customTimer) clearTimeout(customTimer); flushCustom() })
 
 function selectByIndex(index: number) {
   const preset = PALETTE_PRESETS[index]
