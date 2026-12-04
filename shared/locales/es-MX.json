@@ -512,20 +512,20 @@
           "name": "Clásico",
           "philosophy": "Minimalista"
         },
-        "lilac-glass": {
-          "name": "Lila Glass",
+        "glass": {
+          "name": "Glass",
           "philosophy": "Cristal esmerilado, capas translúcidas y luz suave"
         },
-        "lilac-clay": {
-          "name": "Lila Clay",
+        "clay": {
+          "name": "Clay",
           "philosophy": "Arcilla opaca con relieve táctil"
         },
-        "lilac-minimal": {
-          "name": "Lila Minimal",
+        "minimal": {
+          "name": "Minimal",
           "philosophy": "Líneas finas, superficies planas y espacio"
         },
-        "lilac-material": {
-          "name": "Lila Material 3",
+        "material": {
+          "name": "Material 3",
           "philosophy": "Material You"
         }
       },

@@ -80,7 +80,7 @@ class PaletteTest {
     fun lilacAndInvalidSeedsReturnReferenceUnchanged() {
         for (style in listOf("glass", "clay", "minimal")) {
             for (mode in listOf("dark", "light")) {
-                val key = "lilac-$style/$mode"
+                val key = "$style/$mode"
                 val refTokens = PaletteReferenceTokens.getValue(key)
                 val refClay = PaletteReferenceClay[key]
 

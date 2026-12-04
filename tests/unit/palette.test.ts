@@ -1,8 +1,8 @@
 import { writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import glass from '../../shared/themes/lilac-glass.json'
-import clay from '../../shared/themes/lilac-clay.json'
-import minimal from '../../shared/themes/lilac-minimal.json'
+import glass from '../../shared/themes/glass.json'
+import clay from '../../shared/themes/clay.json'
+import minimal from '../../shared/themes/minimal.json'
 import type { ClayTokens, ThemeTokens } from '../../shared/types/theme'
 import { CONTRAST_RULES, LILAC_SEED, PALETTE_PRESETS, contrastRatio, normalizeSeed, transferPalette, type PaletteReference, type PaletteResult } from '../../shared/utils/palette'
 import contract from '../fixtures/palette-contract.json'
@@ -78,6 +78,23 @@ describe('palette engine', () => {
     expect(PALETTE_PRESETS).toHaveLength(12)
     expect(new Set(PALETTE_PRESETS.map(p => p.id)).size).toBe(12)
     for (const p of PALETTE_PRESETS) expect(normalizeSeed(p.seed)).toBe(p.seed)
+  })
+
+  it('keeps preset accents distinguishable (OKLab ΔE×100 >= 5) in every style and mode', () => {
+    const lin = (c: number) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+    const lab = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16))) as [number, number, number]
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+      return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s]
+    }
+    for (const style of Object.keys(STYLES)) for (const mode of ['dark', 'light'] as const) {
+      const accents = PALETTE_PRESETS.map(p => [p.id, transferPalette(reference(style, mode), p.seed).tokens.accent] as const)
+      for (let i = 0; i < accents.length; i++) for (let j = i + 1; j < accents.length; j++) {
+        const [a, b] = [lab(accents[i]![1]), lab(accents[j]![1])]
+        const delta = 100 * Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)
+        expect(delta, `${style} ${mode} ${accents[i]![0]}/${accents[j]![0]}`).toBeGreaterThanOrEqual(5)
+      }
+    }
   })
 
   it('meets the contrast floors for every preset and a 6×6×6 seed sweep', () => {

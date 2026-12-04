@@ -160,6 +160,7 @@ public static partial class Palette
         if (C < 0.004) return hex.ToUpperInvariant();
         double c = C * t.K;
         if (C < 0.03) c = Math.Min(c, C * 1.5);
+        if (L < 0.3 || L > 0.9) c = Math.Min(c, C);
         double d = h - t.H0;
         while (d > 180) d -= 360;
         while (d <= -180) d += 360;

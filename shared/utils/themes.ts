@@ -1,10 +1,10 @@
 import classic from '../themes/classic.json'
-import lilacGlass from '../themes/lilac-glass.json'
-import lilacClay from '../themes/lilac-clay.json'
-import lilacMinimal from '../themes/lilac-minimal.json'
+import glass from '../themes/glass.json'
+import clay from '../themes/clay.json'
+import minimal from '../themes/minimal.json'
 import type { ResolvedMode, ThemeDefinition, ThemeId, ThemeMode, ThemePlatform, ThemeTokens } from '../types/theme'
 
-export const THEMES = [classic, lilacGlass, lilacClay, lilacMinimal] as unknown as readonly ThemeDefinition[]
+export const THEMES = [classic, glass, clay, minimal] as unknown as readonly ThemeDefinition[]
 export const DEFAULT_THEME: ThemeId = 'classic'
 export const DEFAULT_THEME_MODE: ThemeMode = 'system'
 

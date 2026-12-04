@@ -39,3 +39,4 @@ Ver la spec. Rama `feat/colorful-paleta`, en el worktree `E:/openfy-colorful-pal
   - La transferencia OKLCH desde Lila sustituye al `offsets.json` previsto: los desplazamientos se calculan en tiempo de ejecución a partir de los JSON de Lila, que las tres plataformas ya leen.
   - Ganancia de croma limitada a 1,25×, porque con 0,16/C0 el claro de Índigo, Coral y Rojo salía saturado en exceso.
   - Fixture con 138 casos. Pasan los mínimos de contraste en el barrido de 6×6×6.
+- 2026-12-04 F2 (adelantada, independiente de la Puerta 1): `theme-colors.ts` + `theme-migration-contract.json` (TS y C#), `ThemeColors.cs`, `Palette.cs` (Orquestador) y `Palette.kt` (Gemini Hydrogen high, primer intento, 138/138 casos). El generador emite `PaletteReferenceTokens`/`PaletteReferenceClay`/`GeneratedPalettePresets` para Android. El renombrado `lilac-*` → estilo se hace cuando Luna termine de compilar las capturas base de Android.

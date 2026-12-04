@@ -15,6 +15,7 @@ import presetTable from '../palette/presets.json'
  * 3. Per token with OKLCH (L, C, h) and the seeds (L0, C0, h0) Lila and (L1, C1, h1) new:
  *    - fixed tokens (`FIXED_TOKENS`) and achromatic tokens (`C < 0.004`) are copied unchanged;
  *    - `k = min(C1 / C0, 1.25)` (a seed never makes a style louder than 1.25× Lila); `C' = C * k`; for low-chroma tones (`C < 0.03`) `C' = min(C', C * 1.5)`;
+ *      for surface-depth tones (`L < 0.3` or `L > 0.9`) `C' = min(C', C)` (backgrounds never get louder than Lila);
  *    - `h' = h1 + wrap(h - h0)` with `wrap` into `(-180, 180]`; an achromatic seed (`C1 < 0.004`) uses `h1 = h0`;
  *    - `L' = L`;
  *    - gamut: if (L', C', h') is outside sRGB, binary-search C in `[0, C']` for 24 steps and keep the in-gamut bound;
@@ -156,6 +157,7 @@ function transferColor(hex: string, t: Transfer): string {
   if (C < 0.004) return hex.toUpperCase()
   let c = C * t.k
   if (C < 0.03) c = Math.min(c, C * 1.5)
+  if (L < 0.3 || L > 0.9) c = Math.min(c, C)
   let d = h - t.h0
   while (d > 180) d -= 360
   while (d <= -180) d += 360

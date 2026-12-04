@@ -1,6 +1,6 @@
 {
-  "id": "lilac-glass",
-  "name": "Lila Glass",
+  "id": "glass",
+  "name": "Glass",
   "philosophy": "Cristal",
   "modes": ["dark", "light"],
   "surface": "liquid",

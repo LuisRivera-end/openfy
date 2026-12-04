@@ -512,20 +512,20 @@
           "name": "Classic",
           "philosophy": "Minimalist"
         },
-        "lilac-glass": {
-          "name": "Lilac Glass",
+        "glass": {
+          "name": "Glass",
           "philosophy": "Frosted glass, translucent layers, and soft light"
         },
-        "lilac-clay": {
-          "name": "Lilac Clay",
+        "clay": {
+          "name": "Clay",
           "philosophy": "Opaque clay with tactile relief"
         },
-        "lilac-minimal": {
-          "name": "Lilac Minimal",
+        "minimal": {
+          "name": "Minimal",
           "philosophy": "Hairlines, flat surfaces and space"
         },
-        "lilac-material": {
-          "name": "Lilac Material 3",
+        "material": {
+          "name": "Material 3",
           "philosophy": "Material You"
         }
       },

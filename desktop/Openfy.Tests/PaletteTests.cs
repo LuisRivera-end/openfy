@@ -6,7 +6,7 @@ using Xunit;
 
 public sealed partial class PaletteTests
 {
-    private static readonly Dictionary<string, string> StyleThemes = new() { ["glass"] = "lilac-glass", ["clay"] = "lilac-clay", ["minimal"] = "lilac-minimal" };
+    private static readonly Dictionary<string, string> StyleThemes = new() { ["glass"] = "glass", ["clay"] = "clay", ["minimal"] = "minimal" };
 
     private static JsonElement Fixture() => JsonSerializer.Deserialize<JsonElement>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "palette-contract.json")));

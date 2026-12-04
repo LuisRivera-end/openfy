@@ -26,6 +26,7 @@ import kotlin.math.sqrt
  *    - fixed tokens (`FIXED_TOKENS`) and achromatic tokens (`C < 0.004`) are copied unchanged;
  *    - `k = min(C1 / C0, 1.25)` (a seed never makes a style louder than 1.25x Lila); `C' = C * k`;
  *      for low-chroma tones (`C < 0.03`) `C' = min(C', C * 1.5)`;
+ *      for surface-depth tones (`L < 0.3` or `L > 0.9`) `C' = min(C', C)`;
  *    - `h' = h1 + wrap(h - h0)` with `wrap` into `(-180, 180]`; an achromatic seed (`C1 < 0.004`) uses `h1 = h0`;
  *    - `L' = L`;
  *    - gamut: if (L', C', h') is outside sRGB, binary-search C in `[0, C']` for 24 steps and keep the in-gamut bound;
@@ -200,6 +201,7 @@ internal object Palette {
         if (cOrig < 0.004) return hex.uppercase(Locale.ROOT)
         var c = cOrig * t.k
         if (cOrig < 0.03) c = minOf(c, cOrig * 1.5)
+        if (l < 0.3 || l > 0.9) c = minOf(c, cOrig)
         var d = h - t.h0
         while (d > 180.0) d -= 360.0
         while (d <= -180.0) d += 360.0
@@ -224,7 +226,7 @@ internal object Palette {
 
     /** Recolours one reference (style `"glass"|"clay"|"minimal"`, mode `"dark"|"light"`) to `seed`. */
     fun derive(style: String, mode: String, seed: String?): PaletteResult {
-        val key = "lilac-$style/$mode"
+        val key = "$style/$mode"
         val reference = requireNotNull(PaletteReferenceTokens[key]) {
             "Unknown palette reference: $key"
         }

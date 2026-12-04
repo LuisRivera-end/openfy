@@ -27,7 +27,7 @@
   ],
   "seeds": [
     { "choice": null, "seed": "#B5A6D6" },
-    { "choice": { "preset": "teal" }, "seed": "#7CC6C4" },
+    { "choice": { "preset": "teal" }, "seed": "#6BCACA" },
     { "choice": { "preset": "unknown" }, "seed": "#B5A6D6" },
     { "choice": { "custom": "#ff0000" }, "seed": "#FF0000" },
     { "choice": { "custom": "zzz" }, "seed": "#B5A6D6" }
