@@ -81,3 +81,27 @@ public static class ThemeColors
         return fallback;
     }
 }
+
+/// <summary>Reads settings.json <c>themeColors</c> leniently: a malformed value or entry is dropped instead of failing the whole settings file.</summary>
+public sealed class ThemeColorsConverter : JsonConverter<Dictionary<string, ColorChoice>>
+{
+    public override Dictionary<string, ColorChoice> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        return ThemeColors.Normalize(document.RootElement.Clone());
+    }
+
+    public override void Write(Utf8JsonWriter writer, Dictionary<string, ColorChoice> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (style, choice) in value)
+        {
+            writer.WritePropertyName(style);
+            writer.WriteStartObject();
+            if (choice.Preset is { } preset) writer.WriteString("preset", preset);
+            else if (choice.Custom is { } custom) writer.WriteString("custom", custom);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndObject();
+    }
+}

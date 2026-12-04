@@ -536,6 +536,7 @@
         "customTitle": "Color personalizado",
         "hue": "Matiz",
         "tone": "Tono",
+        "brightness": "Brillo",
         "hex": "Código hex",
         "apply": "Aplicar",
         "invalidHex": "Escribe un color como #1A237E",

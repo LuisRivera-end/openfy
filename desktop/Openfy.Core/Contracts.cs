@@ -113,6 +113,7 @@ public sealed class DesktopSettings
     }
     private Dictionary<string, ColorChoice> themeColors = [];
     /// <summary>The colour each coloured style remembers ({"glass":{"preset":"blue"}}); invalid entries are dropped, missing styles use Lila.</summary>
+    [JsonConverter(typeof(ThemeColorsConverter))]
     public Dictionary<string, ColorChoice> ThemeColors
     {
         get => themeColors;

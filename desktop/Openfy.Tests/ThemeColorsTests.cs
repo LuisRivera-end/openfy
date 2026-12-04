@@ -52,6 +52,10 @@ public sealed class ThemeColorsTests
         var again = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(settings, Contracts.Json), Contracts.Json)!;
         Assert.Equal(settings.ThemeColors.OrderBy(p => p.Key), again.ThemeColors.OrderBy(p => p.Key));
         Assert.Equal("classic", JsonSerializer.Deserialize<DesktopSettings>("{\"theme\":\"lilac-material\"}", Contracts.Json)!.Theme);
+        var tolerant = JsonSerializer.Deserialize<DesktopSettings>("{\"theme\":\"glass\",\"themeMode\":\"light\",\"themeColors\":{\"glass\":\"blue\",\"clay\":{\"preset\":\"red\"},\"minimal\":7}}", Contracts.Json)!;
+        Assert.Equal("light", tolerant.ThemeMode);
+        Assert.Equal(new ColorChoice(Preset: "red"), Assert.Single(tolerant.ThemeColors).Value);
+        Assert.Empty(JsonSerializer.Deserialize<DesktopSettings>("{\"themeColors\":[1,2]}", Contracts.Json)!.ThemeColors);
     }
 
     [Fact]

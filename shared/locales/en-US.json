@@ -536,6 +536,7 @@
         "customTitle": "Custom colour",
         "hue": "Hue",
         "tone": "Tone",
+        "brightness": "Brightness",
         "hex": "Hex code",
         "apply": "Apply",
         "invalidHex": "Enter a colour like #1A237E",
