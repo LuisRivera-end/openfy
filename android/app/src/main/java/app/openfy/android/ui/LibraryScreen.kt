@@ -103,7 +103,7 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
             }) {
                 Cover(entries.firstNotNullOfOrNull { songMap[it]?.artwork },
                     Modifier.size(44.dp).clip(coverShape),44.dp,
-                    background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.colors) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay) else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
+                    background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay, OpenfyTheme.isDark) else if(OpenfyTheme.isGlass) glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, OpenfyTheme.colors.raised) else OpenfyTheme.colors.surface)
             }
         }
     }
@@ -134,7 +134,7 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
                 vm.openLocal(kind,id,name,songs,artwork,artist=albumArtist)
             }) {
                 Cover(artwork,Modifier.size(44.dp).clip(shape),44.dp,
-                    background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.colors) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay) else if(isLilacGlass(OpenfyTheme.colors)) lilacTileColor(OpenfyTheme.colors) else OpenfyTheme.colors.surface)
+                    background=if (OpenfyTheme.isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else if (isClay) clayArtworkFallbackColor(OpenfyTheme.colors, OpenfyTheme.clay, OpenfyTheme.isDark) else if(OpenfyTheme.isGlass) glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, OpenfyTheme.colors.raised) else OpenfyTheme.colors.surface)
             }
         }
     }
@@ -206,12 +206,12 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
         }
         return
     }
-    if (isLilacGlass(colors)) {
+    if (OpenfyTheme.isGlass) {
         val shape = RoundedCornerShape(Radii.card)
         Box(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 64.dp).openfyFocusRing(shape)
-                    .openfyGlass(shape, colors, GlassLevel.Surface)
+                    .openfyGlass(shape, GlassLevel.Surface)
                     .clickable(role = Role.Button, onClick = onClick)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

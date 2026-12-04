@@ -86,7 +86,7 @@ internal fun LiveWallpaperSettings(vm: OpenfyViewModel, effects: Boolean, showTi
         isClay -> Modifier.fillMaxWidth()
             .clay(RoundedCornerShape(ClaySurfaceRadius), colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 6.dp)
             .padding(16.dp)
-        isLilacGlass(colors) -> Modifier.fillMaxWidth().openfyGlass(RoundedCornerShape(Radii.feature), colors, GlassLevel.Surface).padding(16.dp)
+        OpenfyTheme.isGlass -> Modifier.fillMaxWidth().openfyGlass(RoundedCornerShape(Radii.feature), GlassLevel.Surface).padding(16.dp)
         else -> Modifier
     }
     Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -208,7 +208,7 @@ private fun WallpaperPreview(artwork: String?, playing: Boolean, effects: Boolea
     }
 
     val previewMod = when {
-        isMinimal -> Modifier.size(PreviewWidth, PreviewHeight).clip(shape).border(1.dp, minimalControlBorderColor(OpenfyTheme.colors), shape)
+        isMinimal -> Modifier.size(PreviewWidth, PreviewHeight).clip(shape).border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), shape)
         isClay -> Modifier.size(PreviewWidth, PreviewHeight)
             .clay(shape, OpenfyTheme.colors, OpenfyTheme.clay, backgroundColor = OpenfyTheme.colors.surface, borderColor = OpenfyTheme.colors.line, elevation = 6.dp)
         else -> Modifier.size(PreviewWidth, PreviewHeight).clip(shape)

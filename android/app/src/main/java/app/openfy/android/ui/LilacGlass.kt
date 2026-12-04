@@ -5,6 +5,7 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -30,19 +30,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Companion Lila Glass tokens matching shared/themes/lilac-glass.json without modifying ThemesGenerated.kt.
-private val LilacDarkGlassBorder = Color(0x1fffffff)
-private val LilacLightGlassBorder = Color(0x38443264)
-private val LilacDarkCardBorder = Color(0x1affffff)
-private val LilacLightCardBorder = Color(0x26443264)
-private val LilacDarkGlassShadow = Color(0x9905030a)
-private val LilacLightGlassShadow = Color(0x2e271941)
-private val LilacDarkTile = Color(0xff2a2438)
-private val LilacLightTile = Color(0xffe6dff2)
-private val LilacDarkAccentSoft = Color(0xffb5a6d6)
-private val LilacLightAccentSoft = Color(0xff8c74cc)
-private val LilacLightAccentStrong = Color(0xff5e46a3)
-private val LilacDarkFavoritesTint = Color(0xff523b8a)
 internal val ClassicDockBackground = Color(0xff1f1f23).copy(alpha = 0.96f)
 internal val ClassicLightDockBackground = Color(0xffffffff).copy(alpha = 0.96f)
 
@@ -53,12 +40,13 @@ internal enum class GlassLevel {
     Surface
 }
 
-internal fun isLilacGlass(colors: OpenfyColors): Boolean = colors == LilacGlassDark || colors == LilacGlassLight
+internal fun isGlass(style: OpenfyThemeStyle): Boolean = style == OpenfyThemeStyle.Glass
 
-internal fun isLightGlass(colors: OpenfyColors): Boolean = colors == LilacGlassLight
+internal fun isLightGlass(style: OpenfyThemeStyle, dark: Boolean): Boolean =
+    style == OpenfyThemeStyle.Glass && !dark
 
 // API 31+ supports RenderEffect and live translucency; API 29-30 falls back to solid surfaces.
-// App surfaces omit effectsEnabled so turning off Ambient Motion keeps Lila Glass translucent.
+// App surfaces omit effectsEnabled so turning off Ambient Motion keeps Glass translucent.
 internal fun isGlassTranslucent(
     effectsEnabled: Boolean = true,
     sdkInt: Int = Build.VERSION.SDK_INT
@@ -71,68 +59,93 @@ internal fun glassFillColor(
 
 internal fun dockFillColor(
     colors: OpenfyColors,
+    style: OpenfyThemeStyle,
+    dark: Boolean,
     isTintedPage: Boolean,
     tintedGlassBg: Color,
     blurCapable: Boolean = isGlassTranslucent()
 ): Color = when {
     isTintedPage -> tintedGlassBg
-    colors == ClassicLight -> ClassicLightDockBackground
-    colors == LilacMinimalDark || colors == LilacMinimalLight -> colors.surface
-    !isLilacGlass(colors) -> ClassicDockBackground
+    style == OpenfyThemeStyle.Plain && !dark -> ClassicLightDockBackground
+    style == OpenfyThemeStyle.Minimal -> colors.surface
+    !isGlass(style) -> ClassicDockBackground
     else -> glassFillColor(colors, blurCapable)
 }
 
-internal fun glassBorderColor(colors: OpenfyColors): Color = when {
-    !isLilacGlass(colors) -> colors.line
-    isLightGlass(colors) -> LilacLightGlassBorder
-    else -> LilacDarkGlassBorder
+internal fun glassBorderColor(
+    style: OpenfyThemeStyle,
+    tokens: OpenfyStyleTokens,
+    fallbackLine: Color
+): Color = if (isGlass(style)) tokens.glassBorder else fallbackLine
+
+internal fun glassCardBorderColor(
+    style: OpenfyThemeStyle,
+    tokens: OpenfyStyleTokens
+): Color = if (isGlass(style)) tokens.cardBorder else Color.Transparent
+
+internal fun glassShadowColor(
+    style: OpenfyThemeStyle,
+    tokens: OpenfyStyleTokens
+): Color = if (isGlass(style)) tokens.glassShadow else Color.Black
+
+internal fun glassTileColor(
+    style: OpenfyThemeStyle,
+    tokens: OpenfyStyleTokens,
+    fallbackRaised: Color
+): Color = if (isGlass(style)) tokens.tile else fallbackRaised
+
+internal fun glassAccentSoft(
+    style: OpenfyThemeStyle,
+    tokens: OpenfyStyleTokens,
+    fallbackAccent: Color
+): Color = if (isGlass(style)) tokens.accentSoft else fallbackAccent
+
+// Higher-contrast accent ink for compact labels over tinted glass pills in light mode.
+internal fun glassAccentInk(
+    style: OpenfyThemeStyle,
+    dark: Boolean,
+    tokens: OpenfyStyleTokens,
+    fallbackAccent: Color
+): Color = if (isLightGlass(style, dark)) tokens.accentHover else fallbackAccent
+
+internal fun glassFavoritesBackdropTint(
+    style: OpenfyThemeStyle,
+    dark: Boolean,
+    tokens: OpenfyStyleTokens,
+    accent: Color
+): Color = when {
+    style == OpenfyThemeStyle.Plain && dark -> FavoriteArtworkColor
+    style == OpenfyThemeStyle.Glass && dark -> tokens.favoritesTint
+    else -> accent
 }
 
-internal fun lilacCardBorderColor(colors: OpenfyColors): Color = when {
-    !isLilacGlass(colors) -> Color.Transparent
-    isLightGlass(colors) -> LilacLightCardBorder
-    else -> LilacDarkCardBorder
-}
-
-internal fun glassShadowColor(colors: OpenfyColors): Color = when {
-    !isLilacGlass(colors) -> Color.Black
-    isLightGlass(colors) -> LilacLightGlassShadow
-    else -> LilacDarkGlassShadow
-}
-
-internal fun lilacTileColor(colors: OpenfyColors): Color = when {
-    !isLilacGlass(colors) -> colors.raised
-    isLightGlass(colors) -> LilacLightTile
-    else -> LilacDarkTile
-}
-
-internal fun lilacAccentSoft(colors: OpenfyColors): Color = when {
-    !isLilacGlass(colors) -> colors.accent
-    isLightGlass(colors) -> LilacLightAccentSoft
-    else -> LilacDarkAccentSoft
-}
-
-// Higher-contrast lilac ink for compact labels over tinted glass pills in light mode.
-internal fun lilacAccentInk(colors: OpenfyColors): Color = when {
-    isLightGlass(colors) -> LilacLightAccentStrong
-    else -> colors.accent
-}
-
-internal fun lilacFavoritesBackdropTint(colors: OpenfyColors): Color = when (colors) {
-    ClassicColors -> FavoriteArtworkColor
-    LilacGlassDark -> LilacDarkFavoritesTint
-    else -> colors.accent
-}
+@Composable
+internal fun Modifier.openfyGlass(
+    shape: Shape,
+    level: GlassLevel = GlassLevel.Surface,
+    translucent: Boolean = isGlassTranslucent()
+): Modifier = openfyGlass(
+    shape = shape,
+    colors = OpenfyTheme.colors,
+    style = OpenfyTheme.style,
+    dark = OpenfyTheme.isDark,
+    tokens = OpenfyTheme.tokens,
+    level = level,
+    translucent = translucent
+)
 
 internal fun Modifier.openfyGlass(
     shape: Shape,
     colors: OpenfyColors,
+    style: OpenfyThemeStyle,
+    dark: Boolean,
+    tokens: OpenfyStyleTokens,
     level: GlassLevel = GlassLevel.Surface,
     translucent: Boolean = isGlassTranslucent()
 ): Modifier {
-    if (!isLilacGlass(colors)) return this
-    val light = isLightGlass(colors)
-    val shadowTint = glassShadowColor(colors)
+    if (!isGlass(style)) return this
+    val light = !dark
+    val shadowTint = glassShadowColor(style, tokens)
     val fill = glassFillColor(colors, translucent)
 
     return when (level) {
@@ -151,13 +164,13 @@ internal fun Modifier.openfyGlass(
                 .shadow(if (light) 14.dp else 12.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
                 .clip(shape)
                 .then(protectiveFill)
-                .border(1.dp, glassBorderColor(colors), shape)
+                .border(1.dp, glassBorderColor(style, tokens, colors.line), shape)
         }
         GlassLevel.MiniPlayer -> {
             this
                 .shadow(if (light) 12.dp else 10.dp, shape, ambientColor = shadowTint, spotColor = shadowTint)
                 .clip(shape)
-                .border(1.dp, glassBorderColor(colors), shape)
+                .border(1.dp, glassBorderColor(style, tokens, colors.line), shape)
         }
         GlassLevel.Control -> {
             val shadowMod = if (light) {
@@ -169,7 +182,7 @@ internal fun Modifier.openfyGlass(
                 .clip(shape)
                 .background(fill)
                 .then(sheenMod)
-                .border(1.dp, glassBorderColor(colors), shape)
+                .border(1.dp, glassBorderColor(style, tokens, colors.line), shape)
         }
         GlassLevel.Surface -> {
             val shadowMod = if (light) {
@@ -179,7 +192,7 @@ internal fun Modifier.openfyGlass(
                 .then(shadowMod)
                 .clip(shape)
                 .background(colors.surface)
-                .border(1.dp, lilacCardBorderColor(colors), shape)
+                .border(1.dp, glassCardBorderColor(style, tokens), shape)
         }
     }
 }
@@ -190,15 +203,15 @@ internal fun glassSpecularSheen(light: Boolean): Brush = Brush.verticalGradient(
     1f to Color.Transparent
 )
 
-// Subtle radial lilac atmosphere behind plain-page content, matching the approved mockups.
-internal fun Modifier.lilacAtmosphere(
-    colors: OpenfyColors,
+// Subtle radial atmosphere behind plain-page content in Glass, tinted from the derived palette.
+internal fun Modifier.glassAtmosphere(
+    style: OpenfyThemeStyle,
+    tokens: OpenfyStyleTokens,
     active: Boolean = true,
     yOffsetPx: () -> Float = { 0f }
 ): Modifier {
-    if (!active || !isLilacGlass(colors)) return this
-    val light = isLightGlass(colors)
-    val glow = if (light) colors.accent.copy(alpha = 0.06f) else Color(0xff7d5cc6).copy(alpha = 0.16f)
+    if (!active || !isGlass(style)) return this
+    val glow = tokens.atmosphereGlow
     // The offset is read at draw time, so a moving sticky header redraws without recomposing; the brush is cached
     // per size and offset.
     return this.drawWithCache {
@@ -210,7 +223,7 @@ internal fun Modifier.lilacAtmosphere(
 }
 
 // Blurs content drawn inside the same composable on API 31+ (e.g. cover backdrop inside MiniPlayer).
-internal fun Modifier.lilacArtworkBlur(radius: Dp = 24.dp): Modifier =
+internal fun Modifier.glassArtworkBlur(radius: Dp = 24.dp): Modifier =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         this.graphicsLayer {
             val px = radius.toPx()
@@ -223,7 +236,7 @@ internal fun Modifier.lilacArtworkBlur(radius: Dp = 24.dp): Modifier =
 // 2 dp keyboard focus ring in the palette's focus token (offset outside when space allows, inset on tight rows).
 internal fun Modifier.openfyFocusRing(shape: Shape, offset: Dp = 2.dp): Modifier = composed {
     val colors = OpenfyTheme.colors
-    if (colors == ClassicColors) return@composed this
+    if (OpenfyTheme.isClassic && OpenfyTheme.isDark) return@composed this
     var focused by remember { mutableStateOf(false) }
     this
         .onFocusChanged { focused = it.isFocused }

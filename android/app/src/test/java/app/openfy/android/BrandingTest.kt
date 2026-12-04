@@ -66,15 +66,19 @@ class BrandingTest {
     @Test
     fun launcherVariantResolvesOfficialAndAutoChoices() {
         assertEquals("classic", BrandingCatalog.launcherVariant("auto", "classic"))
+        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "glass"))
+        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "material"))
+        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "clay"))
+        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "minimal"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-glass"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-material"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-clay"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-minimal"))
         assertEquals("lilac", BrandingCatalog.launcherVariant("lilac", "classic"))
-        assertEquals("classic", BrandingCatalog.launcherVariant("classic", "lilac-glass"))
-        assertEquals("classic", BrandingCatalog.launcherVariant("custom", "lilac-glass"))
+        assertEquals("classic", BrandingCatalog.launcherVariant("classic", "glass"))
+        assertEquals("classic", BrandingCatalog.launcherVariant("custom", "glass"))
         assertEquals("classic", BrandingCatalog.launcherVariant(null, "classic"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("unknown", "lilac-glass"))
+        assertEquals("lilac", BrandingCatalog.launcherVariant("unknown", "glass"))
     }
 
     @Test

@@ -58,21 +58,21 @@ class LilacClayTest {
 
     @Test
     fun effectivePaletteForcesDarkClayAndBlackScrimOverTintedZones() {
-        val lightPlain = clayEffectivePalette(LilacClayLight, LilacClayClayLight, tinted = false)
+        val lightPlain = clayEffectivePalette(LilacClayLight, LilacClayClayLight, dark = false, tinted = false)
         assertEquals(LilacClayLight, lightPlain.colors)
         assertEquals(LilacClayClayLight, lightPlain.clay)
         assertFalse(lightPlain.dark)
         assertEquals(LilacClayClayLight.dropContact, lightPlain.dropContact)
         assertEquals(LilacClayClayLight.dropAmbient, lightPlain.dropAmbient)
 
-        val lightTinted = clayEffectivePalette(LilacClayLight, LilacClayClayLight, tinted = true)
+        val lightTinted = clayEffectivePalette(LilacClayLight, LilacClayClayLight, dark = false, tinted = true)
         assertEquals(LilacClayDark, lightTinted.colors)
         assertEquals(LilacClayClayDark, lightTinted.clay)
         assertTrue(lightTinted.dark)
         assertEquals(ClayTintedDropContact, lightTinted.dropContact)
         assertEquals(ClayTintedDropAmbient, lightTinted.dropAmbient)
 
-        val darkTinted = clayEffectivePalette(LilacClayDark, LilacClayClayDark, tinted = true)
+        val darkTinted = clayEffectivePalette(LilacClayDark, LilacClayClayDark, dark = true, tinted = true)
         assertEquals(LilacClayDark, darkTinted.colors)
         assertEquals(LilacClayClayDark, darkTinted.clay)
         assertTrue(darkTinted.dark)
@@ -80,9 +80,9 @@ class LilacClayTest {
         assertEquals(ClayTintedDropAmbient, darkTinted.dropAmbient)
 
         // Chrome helpers switch to dark clay when tinted in light mode.
-        assertEquals(LilacClayDark.raised, clayDockFillColor(LilacClayLight, tinted = true))
+        assertEquals(LilacClayDark.raised, clayDockFillColor(LilacClayLight, dark = false, tinted = true))
         assertEquals(LilacClayDark.raised, clayPlayerSurfaceColor(LilacClayLight, tinted = true))
-        assertEquals(LilacClayLight.surface, clayDockFillColor(LilacClayLight, tinted = false))
+        assertEquals(LilacClayLight.surface, clayDockFillColor(LilacClayLight, dark = false, tinted = false))
         assertEquals(LilacClayLight.raised, clayPlayerSurfaceColor(LilacClayLight, tinted = false))
     }
 
@@ -202,7 +202,8 @@ class LilacClayTest {
             Triple("light", LilacClayLight, LilacClayClayLight),
             Triple("dark", LilacClayDark, LilacClayClayDark)
         )) {
-            val fallback = clayArtworkFallbackColor(palette, clay)
+            val dark = mode == "dark"
+            val fallback = clayArtworkFallbackColor(palette, clay, dark = dark)
             assertEquals(1f, fallback.alpha, 0.001f)
             assertNotEquals("$mode artwork fallback must stand apart from card surface", palette.surface, fallback)
             assertTrue("$mode onAccent on pebbleFill >= 4.5", contrastRatio(palette.onAccent, clay.pebbleFill) >= 4.5)

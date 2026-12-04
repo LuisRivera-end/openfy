@@ -116,39 +116,38 @@ internal val MinimalTintedControlBorder = Color(0x73ffffff)
 internal val MinimalTintedPressedBorder = TintedPageText
 internal val MinimalTintedPressedFill = Color(0x24ffffff)
 
-// Companion tokens from shared/themes/lilac-minimal.json not carried by OpenfyColors.
-internal val MinimalAccentPressedDark = Color(0xffbbaaea)
-internal val MinimalAccentPressedLight = Color(0xff43317c)
-internal val MinimalArtworkFallbackDark = Color(0xff24222c)
-internal val MinimalArtworkFallbackLight = Color(0xffece9f2)
-
 internal const val MinimalQuietMotionMs = 140
 
 internal enum class HairlineEdge { Top, Bottom, Start, End }
 
 internal val lilacMinimalDarkTheme by lazy {
+    val derived = Palette.derive(ThemeMinimal, ModeDark, Palette.LILAC_SEED)
+    val tokens = openfyStyleTokensFromPalette(OpenfyThemeStyle.Minimal, dark = true, derived.tokens)
     ResolvedTheme(
         colors = LilacMinimalDark,
-        scheme = openfyColorScheme(LilacMinimalDark, dark = true),
+        scheme = openfyColorScheme(LilacMinimalDark, dark = true, style = OpenfyThemeStyle.Minimal, tokens = tokens),
         dark = true,
         material = false,
         liquid = false,
-        style = OpenfyThemeStyle.Minimal
+        style = OpenfyThemeStyle.Minimal,
+        tokens = tokens,
+        darkColors = LilacMinimalDark,
+        darkTokens = tokens,
     )
 }
 
-internal fun isMinimalTheme(style: OpenfyThemeStyle): Boolean = style == OpenfyThemeStyle.Minimal
+internal fun isMinimal(style: OpenfyThemeStyle): Boolean = style == OpenfyThemeStyle.Minimal
 
-internal fun isLilacMinimalColors(colors: OpenfyColors): Boolean =
-    colors == LilacMinimalDark || colors == LilacMinimalLight
+internal fun isMinimalTheme(style: OpenfyThemeStyle): Boolean = isMinimal(style)
 
 /**
- * >= 3:1 boundary colour for interactive controls in Lila Minimal.
+ * >= 3:1 boundary colour for interactive controls in Minimal.
  * Selected state uses ink (`chipSelected` == `colors.text`) strictly as a border colour, never as a fill.
  * On tinted pages, pressed controls step up to `#F4F4F5` so contrast stays >= 3:1 over the pressed fill.
  */
 internal fun minimalControlBorder(
     colors: OpenfyColors,
+    tokens: OpenfyStyleTokens,
     tinted: Boolean = false,
     pressed: Boolean = false,
     selected: Boolean = false
@@ -156,27 +155,38 @@ internal fun minimalControlBorder(
     tinted && (pressed || selected) -> MinimalTintedPressedBorder
     tinted -> MinimalTintedControlBorder
     selected -> colors.text
-    else -> minimalControlBorderColor(colors)
+    else -> minimalControlBorderColor(tokens)
 }
 
 /** Decorative region separator colour (never used as the sole boundary of a control, never placed on raised). */
 internal fun minimalRegionLineColor(colors: OpenfyColors, tinted: Boolean = false): Color =
     if (tinted) MinimalTintedLine else colors.line
 
-internal fun minimalAccentColor(colors: OpenfyColors, tinted: Boolean = false): Color =
-    if (tinted) LilacMinimalDark.accent else colors.accent
+internal fun minimalAccentColor(
+    colors: OpenfyColors,
+    darkColors: OpenfyColors = LilacMinimalDark,
+    tinted: Boolean = false
+): Color = if (tinted) darkColors.accent else colors.accent
 
-internal fun minimalOnAccentColor(colors: OpenfyColors, tinted: Boolean = false): Color =
-    if (tinted) LilacMinimalDark.onAccent else colors.onAccent
+internal fun minimalOnAccentColor(
+    colors: OpenfyColors,
+    darkColors: OpenfyColors = LilacMinimalDark,
+    tinted: Boolean = false
+): Color = if (tinted) darkColors.onAccent else colors.onAccent
 
-internal fun minimalAccentPressedColor(colors: OpenfyColors, tinted: Boolean = false): Color =
-    if (tinted || colors == LilacMinimalDark) MinimalAccentPressedDark else MinimalAccentPressedLight
+internal fun minimalAccentPressedColor(
+    tokens: OpenfyStyleTokens,
+    darkTokens: OpenfyStyleTokens = defaultStyleTokens(OpenfyThemeStyle.Minimal, dark = true, LilacMinimalDark),
+    tinted: Boolean = false
+): Color = if (tinted) darkTokens.accentPressed else tokens.accentPressed
 
-internal fun minimalFocusColor(colors: OpenfyColors, tinted: Boolean = false): Color =
-    if (tinted) LilacMinimalDark.focus else colors.focus
+internal fun minimalFocusColor(
+    colors: OpenfyColors,
+    darkColors: OpenfyColors = LilacMinimalDark,
+    tinted: Boolean = false
+): Color = if (tinted) darkColors.focus else colors.focus
 
-internal fun minimalArtworkFallbackColor(colors: OpenfyColors): Color =
-    if (colors == LilacMinimalDark) MinimalArtworkFallbackDark else MinimalArtworkFallbackLight
+internal fun minimalArtworkFallbackColor(tokens: OpenfyStyleTokens): Color = tokens.artworkFallback
 
 internal fun minimalPressedBackground(colors: OpenfyColors, tinted: Boolean = false): Color =
     if (tinted) MinimalTintedPressedFill else colors.raised
@@ -301,7 +311,7 @@ internal fun Modifier.minimalFocusRing(
     colorOverride: Color? = null
 ): Modifier = composed {
     val colors = OpenfyTheme.colors
-    val ringColor = colorOverride ?: minimalFocusColor(colors, tinted)
+    val ringColor = colorOverride ?: minimalFocusColor(colors, OpenfyTheme.darkColors, tinted)
     var focused by remember { mutableStateOf(false) }
     this
         .onFocusChanged { focused = it.isFocused }
@@ -494,13 +504,16 @@ internal fun MinimalPrimaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = OpenfyTheme.colors
+    val tokens = OpenfyTheme.tokens
+    val darkColors = OpenfyTheme.darkColors
+    val darkTokens = OpenfyTheme.darkTokens
     val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val targetBg = when {
         !enabled -> if (tinted) MinimalTintedLine else colors.raised
-        pressed -> minimalAccentPressedColor(colors, tinted)
-        else -> minimalAccentColor(colors, tinted)
+        pressed -> minimalAccentPressedColor(tokens, darkTokens, tinted)
+        else -> minimalAccentColor(colors, darkColors, tinted)
     }
     val containerColor by animateColorAsState(
         targetBg,
@@ -509,7 +522,7 @@ internal fun MinimalPrimaryButton(
     )
     val contentColor = when {
         !enabled -> if (tinted) TintedPageText.copy(alpha = 0.50f) else colors.textMuted
-        else -> minimalOnAccentColor(colors, tinted)
+        else -> minimalOnAccentColor(colors, darkColors, tinted)
     }
     Button(
         onClick = onClick,
@@ -542,6 +555,7 @@ internal fun MinimalSecondaryButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = OpenfyTheme.colors
+    val tokens = OpenfyTheme.tokens
     val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -552,7 +566,7 @@ internal fun MinimalSecondaryButton(
         label = "minimalSecondaryBg"
     )
     val borderColor = if (enabled) {
-        minimalControlBorder(colors, tinted = tinted, pressed = pressed, selected = selected)
+        minimalControlBorder(colors, tokens, tinted = tinted, pressed = pressed, selected = selected)
     } else {
         if (tinted) MinimalTintedLine else colors.line
     }
@@ -596,6 +610,7 @@ internal fun MinimalIconButton(
     tintOverride: Color? = null
 ) {
     val colors = OpenfyTheme.colors
+    val tokens = OpenfyTheme.tokens
     val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -607,7 +622,7 @@ internal fun MinimalIconButton(
     val borderColor = when {
         !outlined -> Color.Transparent
         !enabled -> if (tinted) MinimalTintedLine else colors.line
-        else -> minimalControlBorder(colors, tinted = tinted, pressed = pressed)
+        else -> minimalControlBorder(colors, tokens, tinted = tinted, pressed = pressed)
     }
     val iconTint = when {
         tintOverride != null && enabled -> tintOverride
@@ -650,6 +665,7 @@ internal fun MinimalChip(
     modifier: Modifier = Modifier
 ) {
     val colors = OpenfyTheme.colors
+    val tokens = OpenfyTheme.tokens
     val strings = LocalStrings.current
     val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
@@ -660,7 +676,7 @@ internal fun MinimalChip(
         label = "minimalChipBg"
     )
     // Spec & F1 critique #13: chipSelected (`colors.text`) is strictly a BORDER colour, never a fill.
-    val borderColor = minimalControlBorder(colors, selected = selected)
+    val borderColor = minimalControlBorder(colors, tokens, selected = selected)
     val borderWidth = if (selected) 1.5.dp else 1.dp
     Box(
         modifier
@@ -711,6 +727,7 @@ internal fun MinimalSwitchRow(
     modifier: Modifier = Modifier
 ) {
     val colors = OpenfyTheme.colors
+    val tokens = OpenfyTheme.tokens
     val strings = LocalStrings.current
     val reduced = LocalReducedMotion.current || !LocalMotionUiConfig.current.active
     val interactionSource = remember { MutableInteractionSource() }
@@ -725,7 +742,7 @@ internal fun MinimalSwitchRow(
         if (reduced) snap() else tween(MinimalQuietMotionMs),
         label = "minimalSwitchTrack"
     )
-    val trackBorder = if (checked) colors.text else minimalControlBorderColor(colors)
+    val trackBorder = if (checked) colors.text else minimalControlBorderColor(tokens)
     val thumbColor = if (checked) colors.surface else colors.textMuted
     Row(
         modifier
@@ -780,25 +797,31 @@ internal fun MinimalSwitchRow(
 }
 
 @Composable
-internal fun minimalTextFieldColors(colors: OpenfyColors): TextFieldColors =
+internal fun minimalTextFieldColors(
+    colors: OpenfyColors,
+    tokens: OpenfyStyleTokens = OpenfyTheme.tokens
+): TextFieldColors =
     OutlinedTextFieldDefaults.colors(
         focusedTextColor = colors.text,
         unfocusedTextColor = colors.text,
         focusedContainerColor = colors.surface,
         unfocusedContainerColor = colors.surface,
         focusedBorderColor = colors.focus,
-        unfocusedBorderColor = minimalControlBorderColor(colors),
+        unfocusedBorderColor = minimalControlBorderColor(tokens),
         focusedLabelColor = colors.text,
         unfocusedLabelColor = colors.textMuted,
         cursorColor = colors.accent
     )
 
 @Composable
-internal fun minimalCheckboxColors(colors: OpenfyColors): CheckboxColors =
+internal fun minimalCheckboxColors(
+    colors: OpenfyColors,
+    tokens: OpenfyStyleTokens = OpenfyTheme.tokens
+): CheckboxColors =
     CheckboxDefaults.colors(
         checkedColor = colors.text,
         checkmarkColor = colors.surface,
-        uncheckedColor = minimalControlBorderColor(colors)
+        uncheckedColor = minimalControlBorderColor(tokens)
     )
 
 /**
@@ -815,12 +838,13 @@ internal fun MinimalBottomBar(
     isTintedPage: Boolean
 ) {
     val colors = OpenfyTheme.colors
+    val darkColors = OpenfyTheme.darkColors
     val motion = LocalMotionUiConfig.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
     val topLine = minimalRegionLineColor(colors, isTintedPage)
-    val accent = minimalAccentColor(colors, isTintedPage)
+    val accent = minimalAccentColor(colors, darkColors, isTintedPage)
     val activeInk = if (isTintedPage) TintedPageText else colors.text
     val baseTextStyle = LocalTextStyle.current
     val slidingIndicator = motion.indicatorVariant == MotionIndicatorVariant.Minimal

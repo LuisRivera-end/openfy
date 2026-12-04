@@ -249,7 +249,7 @@ private fun TransitionSmartDurationSwitch(
                 if (!animateUi) snap() else tween(MinimalQuietMotionMs),
                 label = "transitionMinimalSwitchTrack",
             )
-            val trackBorder = if (checked) colors.text else minimalControlBorderColor(colors)
+            val trackBorder = if (checked) colors.text else minimalControlBorderColor(OpenfyTheme.tokens)
             val thumbColor = if (checked) colors.surface else colors.textMuted
             Row(
                 Modifier
@@ -404,7 +404,7 @@ private fun TransitionManualDurationControl(
     }
     val readoutColor = when {
         !sliderEnabled -> colors.textMuted
-        isLightGlass(colors) -> lilacAccentInk(colors)
+        isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         material -> MaterialTheme.colorScheme.primary
         else -> colors.accent
     }
@@ -424,17 +424,17 @@ private fun TransitionManualDurationControl(
         clay -> SliderDefaults.colors(
             thumbColor = colors.accent,
             activeTrackColor = colors.accent,
-            inactiveTrackColor = claySwitchOffTrackColor(colors),
+            inactiveTrackColor = claySwitchOffTrackColor(OpenfyTheme.clay),
             disabledThumbColor = colors.accent,
             disabledActiveTrackColor = colors.accent,
-            disabledInactiveTrackColor = claySwitchOffTrackColor(colors),
+            disabledInactiveTrackColor = claySwitchOffTrackColor(OpenfyTheme.clay),
             activeTickColor = Color.Transparent,
             inactiveTickColor = Color.Transparent,
             disabledActiveTickColor = Color.Transparent,
             disabledInactiveTickColor = Color.Transparent,
         )
         minimal -> {
-            val rail = minimalControlBorderColor(colors).copy(alpha = 0.45f)
+            val rail = minimalControlBorderColor(OpenfyTheme.tokens).copy(alpha = 0.45f)
             SliderDefaults.colors(
                 thumbColor = colors.text,
                 activeTrackColor = colors.text,

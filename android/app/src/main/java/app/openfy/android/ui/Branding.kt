@@ -114,7 +114,7 @@ internal object BrandingCatalog {
         LogoVariant(
             id = "lilac",
             labelKey = "settings.personalization.logo.lilac",
-            themeIds = listOf("lilac-glass", "lilac-material", "lilac-clay", "lilac-minimal"),
+            themeIds = listOf(ThemeGlass, ThemeMaterial, ThemeClay, ThemeMinimal),
             bg = "#09090b",
             accent = "#c3b2ee",
             lightBg = "#e9e1f7",
@@ -189,10 +189,11 @@ internal object BrandingCatalog {
         themeId: String,
         logos: List<LogoVariant> = cachedLogos ?: FallbackLogos,
     ): String {
+        val normalizedTheme = normalizeTheme(themeId)
         val choice = normalizeLogo(logo, logos)
         if (choice == LogoCustom) return logos.firstOrNull { it.id == LogoClassic }?.id ?: logos.first().id
         if (choice == LogoAuto) {
-            return logos.firstOrNull { it.themeIds.contains(themeId) }?.id ?: logos.first().id
+            return logos.firstOrNull { it.themeIds.contains(normalizedTheme) || it.themeIds.contains(themeId) }?.id ?: logos.first().id
         }
         return logos.firstOrNull { it.id == choice }?.id ?: logos.first().id
     }

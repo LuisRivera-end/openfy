@@ -66,6 +66,7 @@ dependencies {
     implementation(libs.palette)
     implementation(libs.quickjs); implementation(libs.coroutines); implementation(libs.serialization)
     implementation(libs.snakeyaml.engine)
+    implementation(libs.material.color.utilities)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test); androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.espresso); androidTestImplementation(libs.room.testing)

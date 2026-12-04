@@ -116,6 +116,9 @@ import kotlin.math.abs
     val themeId = normalizeTheme(themePreferences[ThemePref])
     val themeMode = normalizeThemeMode(themePreferences[ThemeModePref])
     val dynamic = themePreferences[ThemeDynamicPref] == true
+    val themeColorsMap = remember(themePreferences[ThemeColorsPref]) {
+        normalizeThemeColors(themePreferences[ThemeColorsPref])
+    }
     val brandingContext = LocalContext.current
     val logoChoice = BrandingCatalog.normalizeLogo(themePreferences[LogoPref], BrandingCatalog.logos(brandingContext))
     val fontChoice = BrandingCatalog.normalizeFont(themePreferences[FontPref], BrandingCatalog.androidFonts(brandingContext))
@@ -129,7 +132,7 @@ import kotlin.math.abs
     }
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val dynamicActive = themeId == ThemeLilacMaterial && dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val dynamicActive = themeId == ThemeMaterial && dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     var paletteVersion by remember { mutableIntStateOf(0) }
     if (dynamicActive) {
         // Overlay updates also change Android resources or recreate the Activity.
@@ -140,8 +143,8 @@ import kotlin.math.abs
             onDispose { wallpapers.removeOnColorsChangedListener(listener) }
         }
     }
-    val theme = remember(themeId, themeMode, systemDark, dynamic, context, if (dynamicActive) configuration else null, paletteVersion) {
-        resolveTheme(themeId, themeMode, systemDark, dynamic, Build.VERSION.SDK_INT) { systemColorScheme(context, it) }
+    val theme = remember(themeId, themeMode, systemDark, dynamic, themeColorsMap, context, if (dynamicActive) configuration else null, paletteVersion) {
+        resolveTheme(themeId, themeMode, systemDark, dynamic, Build.VERSION.SDK_INT, themeColorsMap) { systemColorScheme(context, it) }
     }
     val (themeColors, _, dark) = theme
     val effects = preferences[Effects] ?: true
@@ -543,7 +546,7 @@ import kotlin.math.abs
                             snackbarData = data,
                             modifier = Modifier
                                 .padding(12.dp)
-                                .border(1.dp, minimalControlBorderColor(colors), MinimalControlShape),
+                                .border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalControlShape),
                             shape = MinimalControlShape,
                             containerColor = colors.surface,
                             contentColor = colors.text,
@@ -736,7 +739,7 @@ import kotlin.math.abs
                 else Modifier.backdrop(scroll)
             } ?: Modifier
             val albumBackdrop = if (albumPage != null) Modifier.drawBehind { drawRect(animatedChromeBg.value) } else Modifier
-            val atmosphereBackdrop = if (!isTintedPage && isLilacGlass(themeColors)) Modifier.lilacAtmosphere(themeColors) else Modifier
+            val atmosphereBackdrop = if (!isTintedPage && isGlass(theme.style)) Modifier.glassAtmosphere(theme.style, theme.tokens) else Modifier
             val detailBackMod = if (page != null) {
                 Modifier.graphicsLayer {
                     val p = detailBackProgress
@@ -757,8 +760,8 @@ import kotlin.math.abs
             // placeholders, buttons) takes the Clásico palette (or the derived Clay palette) instead of a light theme's colours.
             val pageTheme = if (isTintedPage) {
                 when (theme.style) {
-                    OpenfyThemeStyle.Clay -> pageTintedClay?.let(::clayTintedTheme) ?: lilacClayDarkTheme
-                    OpenfyThemeStyle.Minimal -> lilacMinimalDarkTheme
+                    OpenfyThemeStyle.Clay -> pageTintedClay?.let(::clayTintedTheme) ?: theme.darkResolvedTheme()
+                    OpenfyThemeStyle.Minimal -> theme.darkResolvedTheme()
                     else -> classicTheme.copy(liquid = theme.liquid)
                 }
             } else theme
@@ -906,7 +909,7 @@ import kotlin.math.abs
                 else -> fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
             }
         ) {
-            SettingsScreen(vm,update,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded && !playerEqualizer)
+            SettingsScreen(vm,update,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,themeColorsMap,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded && !playerEqualizer)
         }
         AnimatedVisibility(
             visible = expanded && current != null,
@@ -923,7 +926,7 @@ import kotlin.math.abs
                 }
                 if (theme.material || theme.style == OpenfyThemeStyle.Clay || theme.style == OpenfyThemeStyle.Minimal) {
                     // Clay keeps its own dark family (opaque canvas, no blur); Material and Minimal keep FullPlayer on the fixed dark Clásico zone.
-                    val playerTheme = if (theme.style == OpenfyThemeStyle.Clay) lilacClayDarkTheme else classicTheme
+                    val playerTheme = if (theme.style == OpenfyThemeStyle.Clay) theme.darkResolvedTheme() else classicTheme
                     val classicMotionConfig = rememberMotionUiConfig(motionUiPref, rootReducedMotion, playerTheme.liquid, playerTheme.style)
                     CompositionLocalProvider(LocalMotionUiConfig provides classicMotionConfig) {
                         OpenfyTheme(playerTheme, effects, effectiveMotionUi, fontFamily = fontFamily, isDefaultFont = fontChoice == FontOpenfy, content = playerContent)
@@ -992,7 +995,7 @@ import kotlin.math.abs
     val isMinimal = OpenfyTheme.isMinimal
     val clayBar = !isTintedPage && isClay
     val minimalBar = !isTintedPage && isMinimal
-    val lilacBar = !isTintedPage && isLilacGlass(colors)
+    val lilacBar = !isTintedPage && OpenfyTheme.isGlass
     val materialBar = !isTintedPage && OpenfyTheme.material
     val translucent = isGlassTranslucent()
     val reducedMotion = LocalReducedMotion.current
@@ -1074,19 +1077,19 @@ import kotlin.math.abs
                                     modifier = Modifier.size(48.dp).minimalFocusRing(MinimalControlShape, inward = false, tinted = true)
                                 ) {
                                     Box(
-                                        Modifier.size(34.dp).background(LilacMinimalDark.accent, MinimalControlShape),
+                                        Modifier.size(34.dp).background(OpenfyTheme.darkColors.accent, MinimalControlShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Default.PlayArrow,
                                             contentDescription = "Reproducir $title",
-                                            tint = LilacMinimalDark.onAccent,
+                                            tint = OpenfyTheme.darkColors.onAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
                             } else if (isClay) {
-                                val eff = clayEffectivePalette(colors, OpenfyTheme.clay, tinted = true, tintedPalette = tintedClay)
+                                val eff = clayEffectivePalette(colors, OpenfyTheme.clay, OpenfyTheme.isDark, tinted = true, tintedPalette = tintedClay, darkFallbackColors = OpenfyTheme.darkColors, darkFallbackClay = OpenfyTheme.darkClay)
                                 Box(
                                     Modifier
                                         .size(48.dp)
@@ -1189,7 +1192,7 @@ import kotlin.math.abs
         modifier = Modifier.size(48.dp).openfyFocusRing(CircleShape, offset = (-1).dp)
     ) {
         Box(
-            Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, translucent),
+            Modifier.size(42.dp).openfyGlass(CircleShape, GlassLevel.Control, translucent),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, label, tint = colors.text, modifier = Modifier.size(21.dp))
@@ -1228,15 +1231,15 @@ private val dockIcons = listOf(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val layoutDirection = LocalLayoutDirection.current
-    val themedDock = !isTintedPage && isLilacGlass(colors)
-    val lightClassic = !isTintedPage && colors == ClassicLight
+    val themedDock = !isTintedPage && OpenfyTheme.isGlass
+    val lightClassic = !isTintedPage && OpenfyTheme.isClassic && !OpenfyTheme.isDark
     // Clay dock: opaque v2 molded shell; uses derived tint palette over tinted pages (falling back to dark clay).
-    val clayDock = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val clayDockResolved = if (clayDock) clayEffectivePalette(colors, OpenfyTheme.clay, isTintedPage, tintedClayPalette) else null
+    val clayDock = OpenfyTheme.isClay
+    val clayDockResolved = if (clayDock) clayEffectivePalette(colors, OpenfyTheme.clay, OpenfyTheme.isDark, isTintedPage, tintedClayPalette, OpenfyTheme.darkColors, OpenfyTheme.darkClay) else null
     val dockColors = clayDockResolved?.colors ?: colors
     val dockClay = clayDockResolved?.clay ?: OpenfyTheme.clay
     val translucent = isGlassTranslucent()
-    val lightGlass = themedDock && isLightGlass(colors)
+    val lightGlass = themedDock && isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)
     val barBorder = if (lightClassic) colors.line else Color.White.copy(alpha = 0.09f)
     val selectedBg = if (clayDock) dockClay.well else when {
         themedDock -> colors.accent.copy(alpha = if (lightGlass) 0.12f else 0.18f)
@@ -1249,7 +1252,7 @@ private val dockIcons = listOf(
         else -> Color.White
     }
     val selectedLabelTint = if (clayDock) dockColors.accent else when {
-        themedDock -> lilacAccentInk(colors)
+        themedDock -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         lightClassic -> colors.text
         else -> Color.White
     }
@@ -1301,10 +1304,13 @@ private val dockIcons = listOf(
                 shape = dockShellShape,
                 colors = dockColors,
                 clay = dockClay,
+                dark = clayDockResolved?.dark ?: OpenfyTheme.isDark,
                 moldedVariant = ClayMoldedVariant.Shell,
-                backgroundColor = clayDockFillColor(dockColors, isTintedPage, clayDockResolved),
+                backgroundColor = clayDockFillColor(dockColors, clayDockResolved?.dark ?: OpenfyTheme.isDark, isTintedPage, clayDockResolved, OpenfyTheme.darkColors),
                 tinted = isTintedPage,
                 tintedPalette = clayDockResolved,
+                darkFallbackColors = OpenfyTheme.darkColors,
+                darkFallbackClay = OpenfyTheme.darkClay,
                 clipContent = false
             )
             .graphicsLayer {
@@ -1316,13 +1322,15 @@ private val dockIcons = listOf(
                 }
             }
     } else if (themedDock) {
-        modifier.openfyGlass(CircleShape, colors, GlassLevel.Dock, translucent)
+        modifier.openfyGlass(CircleShape, GlassLevel.Dock, translucent)
     } else {
         val shadowColor = if (lightClassic) colors.scrim.copy(alpha = 0.18f) else Color.Black
+        val style = OpenfyTheme.style
+        val dark = OpenfyTheme.isDark
         modifier
             .shadow(12.dp, CircleShape, ambientColor = shadowColor, spotColor = shadowColor)
             .drawBehind {
-                val fill = dockFillColor(colors, isTintedPage, glassBg(), translucent)
+                val fill = dockFillColor(colors, style, dark, isTintedPage, glassBg(), translucent)
                 drawOutline(CircleShape.createOutline(size, layoutDirection, this), fill)
             }
             .border(1.dp, barBorder, CircleShape)
