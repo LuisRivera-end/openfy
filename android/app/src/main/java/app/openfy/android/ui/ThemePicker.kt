@@ -109,6 +109,7 @@ internal fun ThemePicker(
     onSelectTheme: (String) -> Unit,
     onSelectMode: (String) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
+    onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
     onSelectColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
 ) {
     val strings = LocalStrings.current
@@ -290,7 +291,8 @@ internal fun ThemePicker(
                     dark = dark,
                     initialSeed = colorSeed(activeChoice),
                     isCurrentlyCustom = activeChoice is ColorChoice.Custom,
-                    onApplyLive = { custom -> onSelectColor(activeThemeId, custom) },
+                    onPreviewLive = { custom -> onPreviewColor(activeThemeId, custom) },
+                    onCommit = { custom -> onSelectColor(activeThemeId, custom) },
                     onDismiss = { customSheetOpen = false },
                 )
             }

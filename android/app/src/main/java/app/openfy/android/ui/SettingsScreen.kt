@@ -121,6 +121,8 @@ internal fun SettingsScreen(
     importFolder: () -> Unit,
     notice: String?,
     backEnabled: Boolean = true,
+    onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit = { _, _ -> },
+    onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)? = null,
 ) {
     val strings = LocalStrings.current
     var spotify by remember { mutableStateOf(false) }
@@ -227,6 +229,8 @@ internal fun SettingsScreen(
                             logo = logo,
                             font = font,
                             language = language,
+                            onPreviewColor = onPreviewColor,
+                            onCommitColor = onCommitColor,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Music -> MusicSettingsPage(
@@ -687,6 +691,8 @@ private fun PersonalizationSettingsPage(
     logo: String,
     font: String,
     language: String,
+    onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit,
+    onCommitColor: ((styleId: String, choice: ColorChoice) -> Unit)?,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -749,12 +755,17 @@ private fun PersonalizationSettingsPage(
                             onSelectTheme = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemePref] = chosen } } },
                             onSelectMode = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeModePref] = chosen } } },
                             onDynamicChange = { checked -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[ThemeDynamicPref] = checked } } },
+                            onPreviewColor = onPreviewColor,
                             onSelectColor = { styleId, choice ->
-                                vm.run {
-                                    vm.app.themePreferences.edit { prefs ->
-                                        val current = normalizeThemeColors(prefs[ThemeColorsPref]).toMutableMap()
-                                        current[styleId] = choice
-                                        prefs[ThemeColorsPref] = serializeThemeColors(current)
+                                if (onCommitColor != null) {
+                                    onCommitColor(styleId, choice)
+                                } else {
+                                    vm.run {
+                                        vm.app.themePreferences.edit { prefs ->
+                                            val current = normalizeThemeColors(prefs[ThemeColorsPref]).toMutableMap()
+                                            current[styleId] = choice
+                                            prefs[ThemeColorsPref] = serializeThemeColors(current)
+                                        }
                                     }
                                 }
                             },

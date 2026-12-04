@@ -130,15 +130,32 @@ internal data class ClayResolvedPalette(
 internal val ClayTintedDropContact: Color = Color.Black.copy(alpha = 0.60f)
 internal val ClayTintedDropAmbient: Color = Color.Black.copy(alpha = 0.40f)
 
-internal val ClayUnresolvedTintedPalette: ClayResolvedPalette by lazy {
-    ClayResolvedPalette(
-        colors = LilacClayDark,
-        clay = LilacClayClayDark,
-        dark = true,
-        dropContact = ClayTintedDropContact,
-        dropAmbient = ClayTintedDropAmbient
+/**
+ * Fallback [ClayResolvedPalette] for tinted album/artist zones before artwork tint resolves (or
+ * when no artwork exists), derived from the active dark Clay family for [seed].
+ */
+internal fun clayUnresolvedTintedPalette(seed: String = Palette.LILAC_SEED): ClayResolvedPalette {
+    val derived = Palette.derive(ThemeClay, ModeDark, seed)
+    return clayUnresolvedTintedPalette(
+        darkColors = openfyColorsFromTokens(derived.tokens),
+        darkClay = openfyClayTokensFromPalette(derived.tokens, derived.clay!!),
     )
 }
+
+/**
+ * Fallback [ClayResolvedPalette] built from an already-resolved active dark Clay family
+ * (avoiding an extra [Palette.derive] pass when [ResolvedTheme] is in hand).
+ */
+internal fun clayUnresolvedTintedPalette(
+    darkColors: OpenfyColors,
+    darkClay: OpenfyClayTokens,
+): ClayResolvedPalette = ClayResolvedPalette(
+    colors = darkColors,
+    clay = darkClay,
+    dark = true,
+    dropContact = ClayTintedDropContact,
+    dropAmbient = ClayTintedDropAmbient,
+)
 
 internal val LocalClayTintedPalette = staticCompositionLocalOf<ClayResolvedPalette?> { null }
 
@@ -204,16 +221,23 @@ internal fun clayTintedPalette(tint: ClayTint): ClayResolvedPalette {
     )
 }
 
-internal fun clayTintedTheme(palette: ClayResolvedPalette): ResolvedTheme = ResolvedTheme(
+internal fun clayTintedTheme(
+    palette: ClayResolvedPalette,
+    tokens: OpenfyStyleTokens = defaultStyleTokens(OpenfyThemeStyle.Clay, dark = true, palette.colors),
+    seed: String = Palette.LILAC_SEED,
+): ResolvedTheme = ResolvedTheme(
     colors = palette.colors,
-    scheme = openfyColorScheme(palette.colors, dark = true, style = OpenfyThemeStyle.Clay),
+    scheme = openfyColorScheme(palette.colors, dark = true, style = OpenfyThemeStyle.Clay, tokens = tokens),
     dark = true,
     material = false,
     liquid = false,
     style = OpenfyThemeStyle.Clay,
     clay = palette.clay,
+    tokens = tokens,
     darkColors = palette.colors,
+    darkTokens = tokens,
     darkClay = palette.clay,
+    seed = seed,
 )
 
 @Composable

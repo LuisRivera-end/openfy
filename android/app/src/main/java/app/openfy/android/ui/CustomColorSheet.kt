@@ -1,6 +1,7 @@
 package app.openfy.android.ui
 
 import android.graphics.Color as AndroidColor
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -50,11 +51,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +84,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val HueSpectrumColors = listOf(
     Color(0xFFFF0000),
@@ -111,6 +117,112 @@ internal fun hsvToHex(hue: Float, saturation: Float, value: Float): String {
 internal fun colorToHex6(color: Color): String =
     String.format(Locale.ROOT, "#%06X", color.toArgb() and 0xFFFFFF)
 
+internal const val CustomColorLiveThrottleMs: Long = 150L
+
+internal enum class CustomColorDispatchKind {
+    /** Keep the candidate local to the sheet preview without updating the app or DataStore. */
+    None,
+    /** Update the app's in-memory theme preview without writing to DataStore. */
+    PreviewApp,
+    /** Apply to the app theme and persist to DataStore. */
+    Commit,
+}
+
+internal data class CustomColorDispatch(
+    val kind: CustomColorDispatchKind,
+    val choice: ColorChoice.Custom? = null,
+    val scheduleTrailingDelayMs: Long = 0L,
+)
+
+/**
+ * Coordinates live app preview throttling and deferred DataStore commits for [CustomColorBottomSheet].
+ *
+ * Opening the sheet does not mark the session as interacted, so dismissing without moving a control
+ * or applying a hex leaves the previous choice untouched. During drags, app theme updates are
+ * throttled to at most once every [throttleMs] milliseconds (plus a trailing flush on pause) and
+ * never write to DataStore; persistence happens only on drag end, discrete tap/hex apply, or
+ * dismiss with an uncommitted drag.
+ */
+internal class CustomColorLiveSession(
+    private val throttleMs: Long = CustomColorLiveThrottleMs,
+) {
+    var hasInteracted: Boolean = false
+        private set
+
+    private var lastPreviewEmitMs: Long = Long.MIN_VALUE
+    private var lastPreviewSeed: String? = null
+    private var lastCommittedSeed: String? = null
+    private var pendingDragSeed: String? = null
+
+    fun onDragMove(seed: String, nowMs: Long): CustomColorDispatch {
+        val normalized = Palette.normalizeSeed(seed) ?: return CustomColorDispatch(CustomColorDispatchKind.None)
+        hasInteracted = true
+        pendingDragSeed = normalized
+        if (normalized == lastPreviewSeed) {
+            return CustomColorDispatch(CustomColorDispatchKind.None)
+        }
+        val elapsed = if (lastPreviewEmitMs == Long.MIN_VALUE) throttleMs else nowMs - lastPreviewEmitMs
+        if (elapsed >= throttleMs) {
+            lastPreviewEmitMs = nowMs
+            lastPreviewSeed = normalized
+            return CustomColorDispatch(CustomColorDispatchKind.PreviewApp, ColorChoice.Custom(normalized))
+        }
+        val remaining = (throttleMs - elapsed).coerceAtLeast(1L)
+        return CustomColorDispatch(CustomColorDispatchKind.None, scheduleTrailingDelayMs = remaining)
+    }
+
+    fun onTrailingTick(nowMs: Long): CustomColorDispatch {
+        val pending = pendingDragSeed ?: return CustomColorDispatch(CustomColorDispatchKind.None)
+        if (pending == lastPreviewSeed) {
+            return CustomColorDispatch(CustomColorDispatchKind.None)
+        }
+        val elapsed = if (lastPreviewEmitMs == Long.MIN_VALUE) throttleMs else nowMs - lastPreviewEmitMs
+        if (elapsed < throttleMs) {
+            val remaining = (throttleMs - elapsed).coerceAtLeast(1L)
+            return CustomColorDispatch(CustomColorDispatchKind.None, scheduleTrailingDelayMs = remaining)
+        }
+        lastPreviewEmitMs = nowMs
+        lastPreviewSeed = pending
+        return CustomColorDispatch(CustomColorDispatchKind.PreviewApp, ColorChoice.Custom(pending))
+    }
+
+    fun onDragEnd(nowMs: Long): CustomColorDispatch {
+        val pending = pendingDragSeed ?: return CustomColorDispatch(CustomColorDispatchKind.None)
+        pendingDragSeed = null
+        return finalizeSelection(pending, nowMs)
+    }
+
+    fun onImmediateApply(seed: String, nowMs: Long): CustomColorDispatch {
+        val normalized = Palette.normalizeSeed(seed) ?: return CustomColorDispatch(CustomColorDispatchKind.None)
+        hasInteracted = true
+        pendingDragSeed = null
+        return finalizeSelection(normalized, nowMs)
+    }
+
+    fun onDismiss(nowMs: Long): CustomColorDispatch {
+        if (!hasInteracted) return CustomColorDispatch(CustomColorDispatchKind.None)
+        val pending = pendingDragSeed ?: return CustomColorDispatch(CustomColorDispatchKind.None)
+        pendingDragSeed = null
+        return finalizeSelection(pending, nowMs)
+    }
+
+    private fun finalizeSelection(normalized: String, nowMs: Long): CustomColorDispatch {
+        if (normalized == lastCommittedSeed) {
+            return if (normalized != lastPreviewSeed) {
+                lastPreviewEmitMs = nowMs
+                lastPreviewSeed = normalized
+                CustomColorDispatch(CustomColorDispatchKind.PreviewApp, ColorChoice.Custom(normalized))
+            } else {
+                CustomColorDispatch(CustomColorDispatchKind.None)
+            }
+        }
+        lastPreviewEmitMs = nowMs
+        lastPreviewSeed = normalized
+        lastCommittedSeed = normalized
+        return CustomColorDispatch(CustomColorDispatchKind.Commit, ColorChoice.Custom(normalized))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CustomColorBottomSheet(
@@ -119,7 +231,8 @@ internal fun CustomColorBottomSheet(
     dark: Boolean,
     initialSeed: String,
     isCurrentlyCustom: Boolean,
-    onApplyLive: (ColorChoice.Custom) -> Unit,
+    onPreviewLive: (ColorChoice.Custom) -> Unit,
+    onCommit: (ColorChoice.Custom) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -134,16 +247,23 @@ internal fun CustomColorBottomSheet(
     val keyboard = LocalSoftwareKeyboardController.current
     val typography = MaterialTheme.typography
 
-    val initialHsv = remember(initialSeed) { hexToHsv(initialSeed) }
-    var hue by remember(initialSeed) { mutableFloatStateOf(initialHsv[0]) }
-    var sat by remember(initialSeed) { mutableFloatStateOf(initialHsv[1]) }
-    var value by remember(initialSeed) { mutableFloatStateOf(initialHsv[2]) }
-    var hexInput by remember(initialSeed) {
-        mutableStateOf((Palette.normalizeSeed(initialSeed) ?: Palette.LILAC_SEED).removePrefix("#"))
-    }
-    var hexError by remember { mutableStateOf<String?>(null) }
+    val openingSeed = remember(styleId) { Palette.normalizeSeed(initialSeed) ?: Palette.LILAC_SEED }
+    val openedAsCustom = remember(styleId) { isCurrentlyCustom }
+    val initialHsv = remember(styleId) { hexToHsv(openingSeed) }
+    var hue by remember(styleId) { mutableFloatStateOf(initialHsv[0]) }
+    var sat by remember(styleId) { mutableFloatStateOf(initialHsv[1]) }
+    var value by remember(styleId) { mutableFloatStateOf(initialHsv[2]) }
+    var currentSeed by remember(styleId) { mutableStateOf(openingSeed) }
+    var hexInput by remember(styleId) { mutableStateOf(openingSeed.removePrefix("#")) }
+    var hexError by remember(styleId) { mutableStateOf<String?>(null) }
+    var hasUserChanged by remember(styleId) { mutableStateOf(false) }
 
-    val currentSeed = remember(hue, sat, value) { hsvToHex(hue, sat, value) }
+    val session = remember(styleId) { CustomColorLiveSession() }
+    val coroutineScope = rememberCoroutineScope()
+    var trailingPreviewJob by remember(styleId) { mutableStateOf<Job?>(null) }
+    val latestOnPreviewLive by rememberUpdatedState(onPreviewLive)
+    val latestOnCommit by rememberUpdatedState(onCommit)
+
     val modeName = if (dark) ModeDark else ModeLight
 
     // Derive live preview palette & adjusted flag for the active style and mode.
@@ -158,17 +278,60 @@ internal fun CustomColorBottomSheet(
         ) { null }
     }
     val showAdjustedNotice = previewResolved.adjusted && styleId != ThemeMaterial &&
-        (isCurrentlyCustom || currentSeed != (Palette.normalizeSeed(initialSeed) ?: Palette.LILAC_SEED))
+        (openedAsCustom || hasUserChanged)
 
-    // Sync the hex text field whenever HSV changes via touch/slider.
-    fun emitLive(nextHue: Float, nextSat: Float, nextVal: Float) {
+    fun dispatch(result: CustomColorDispatch) {
+        when (result.kind) {
+            CustomColorDispatchKind.PreviewApp -> {
+                trailingPreviewJob?.cancel()
+                trailingPreviewJob = null
+                result.choice?.let(latestOnPreviewLive)
+            }
+            CustomColorDispatchKind.Commit -> {
+                trailingPreviewJob?.cancel()
+                trailingPreviewJob = null
+                result.choice?.let(latestOnCommit)
+            }
+            CustomColorDispatchKind.None -> {
+                val delayMs = result.scheduleTrailingDelayMs
+                if (delayMs > 0L && trailingPreviewJob?.isActive != true) {
+                    trailingPreviewJob = coroutineScope.launch {
+                        delay(delayMs)
+                        trailingPreviewJob = null
+                        val trailing = session.onTrailingTick(SystemClock.uptimeMillis())
+                        if (trailing.kind != CustomColorDispatchKind.None || trailing.scheduleTrailingDelayMs > 0L) {
+                            dispatch(trailing)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateCandidateFromHsv(nextHue: Float, nextSat: Float, nextVal: Float): String {
         hue = ((nextHue % 360f) + 360f) % 360f
         sat = nextSat.coerceIn(0f, 1f)
         value = nextVal.coerceIn(0f, 1f)
         val nextHex = hsvToHex(hue, sat, value)
+        currentSeed = nextHex
         hexInput = nextHex.removePrefix("#")
         hexError = null
-        onApplyLive(ColorChoice.Custom(nextHex))
+        hasUserChanged = true
+        return nextHex
+    }
+
+    fun handleDragMove(nextHue: Float, nextSat: Float, nextVal: Float) {
+        val nextHex = updateCandidateFromHsv(nextHue, nextSat, nextVal)
+        dispatch(session.onDragMove(nextHex, SystemClock.uptimeMillis()))
+    }
+
+    fun handleDragEnd() {
+        dispatch(session.onDragEnd(SystemClock.uptimeMillis()))
+    }
+
+    fun handleDiscreteHsvApply(nextHue: Float, nextSat: Float, nextVal: Float) {
+        val nextHex = updateCandidateFromHsv(nextHue, nextSat, nextVal)
+        dispatch(session.onImmediateApply(nextHex, SystemClock.uptimeMillis()))
     }
 
     fun submitHexInput() {
@@ -182,15 +345,26 @@ internal fun CustomColorBottomSheet(
         hue = hsv[0]
         sat = hsv[1]
         value = hsv[2]
+        currentSeed = normalized
         hexInput = normalized.removePrefix("#")
-        onApplyLive(ColorChoice.Custom(normalized))
+        hasUserChanged = true
+        dispatch(session.onImmediateApply(normalized, SystemClock.uptimeMillis()))
         keyboard?.hide()
     }
 
-    LaunchedEffect(Unit) {
-        if (!isCurrentlyCustom) {
-            onApplyLive(ColorChoice.Custom(currentSeed))
+    fun flushBeforeDismiss() {
+        trailingPreviewJob?.cancel()
+        trailingPreviewJob = null
+        val pending = session.onDismiss(SystemClock.uptimeMillis())
+        when (pending.kind) {
+            CustomColorDispatchKind.Commit -> pending.choice?.let(latestOnCommit)
+            CustomColorDispatchKind.PreviewApp -> pending.choice?.let(latestOnPreviewLive)
+            CustomColorDispatchKind.None -> Unit
         }
+    }
+
+    DisposableEffect(styleId) {
+        onDispose { flushBeforeDismiss() }
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -203,7 +377,10 @@ internal fun CustomColorBottomSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            flushBeforeDismiss()
+            onDismiss()
+        },
         sheetState = sheetState,
         shape = when {
             isMinimal -> MinimalSheetShape
@@ -309,20 +486,29 @@ internal fun CustomColorBottomSheet(
                         contentDescription = toneLabel
                         stateDescription = currentSeed
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(styleId) {
                         detectTapGestures { pos ->
                             val s = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                             val v = (1f - pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            emitLive(hue, s, v)
+                            handleDiscreteHsvApply(hue, s, v)
                         }
                     }
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, _ ->
-                            change.consume()
-                            val s = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val v = (1f - change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            emitLive(hue, s, v)
-                        }
+                    .pointerInput(styleId) {
+                        detectDragGestures(
+                            onDragStart = { pos ->
+                                val s = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val v = (1f - pos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                handleDragMove(hue, s, v)
+                            },
+                            onDragEnd = { handleDragEnd() },
+                            onDragCancel = { handleDragEnd() },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val s = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val v = (1f - change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                handleDragMove(hue, s, v)
+                            },
+                        )
                     },
             ) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -372,7 +558,8 @@ internal fun CustomColorBottomSheet(
                     }
                     Slider(
                         value = hue,
-                        onValueChange = { emitLive(it, sat, value) },
+                        onValueChange = { handleDragMove(it, sat, value) },
+                        onValueChangeFinished = { handleDragEnd() },
                         valueRange = 0f..360f,
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,

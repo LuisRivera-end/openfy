@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.toArgb
 import app.openfy.android.ui.ClassicColors
 import app.openfy.android.ui.ClassicLight
 import app.openfy.android.ui.ColorChoice
+import app.openfy.android.ui.CustomColorDispatchKind
+import app.openfy.android.ui.CustomColorLiveSession
+import app.openfy.android.ui.CustomColorLiveThrottleMs
 import app.openfy.android.ui.LilacClayClayDark
 import app.openfy.android.ui.LilacClayClayLight
 import app.openfy.android.ui.LilacClayDark
@@ -293,5 +296,98 @@ class ThemeColorsTest {
             error("Should not call system scheme below API 31")
         }
         assertEquals(darkBlue.scheme.primary, preApi31.scheme.primary)
+    }
+
+    @Test
+    fun customColorLiveSessionLeavesChoiceUntouchedUntilUserInteracts() {
+        val session = CustomColorLiveSession()
+        assertFalse(session.hasInteracted)
+
+        val dismissNoOp = session.onDismiss(nowMs = 100L)
+        assertEquals(CustomColorDispatchKind.None, dismissNoOp.kind)
+        assertNull(dismissNoOp.choice)
+        assertFalse(session.hasInteracted)
+
+        val dragEndNoOp = session.onDragEnd(nowMs = 120L)
+        assertEquals(CustomColorDispatchKind.None, dragEndNoOp.kind)
+        assertNull(dragEndNoOp.choice)
+    }
+
+    @Test
+    fun customColorLiveSessionThrottlesDragPreviewsAndCommitsOnlyOnEnd() {
+        val session = CustomColorLiveSession(throttleMs = CustomColorLiveThrottleMs)
+
+        // First move emits an in-memory app preview immediately, never a DataStore commit.
+        val first = session.onDragMove("#ff0000", nowMs = 1000L)
+        assertTrue(session.hasInteracted)
+        assertEquals(CustomColorDispatchKind.PreviewApp, first.kind)
+        assertEquals(ColorChoice.Custom("#FF0000"), first.choice)
+        assertEquals(0L, first.scheduleTrailingDelayMs)
+
+        // Rapid frames inside the 150 ms throttle window stay local to the sheet preview.
+        val frame2 = session.onDragMove("#ff1100", nowMs = 1016L)
+        assertEquals(CustomColorDispatchKind.None, frame2.kind)
+        assertNull(frame2.choice)
+        assertEquals(134L, frame2.scheduleTrailingDelayMs)
+
+        val frame3 = session.onDragMove("#ff2200", nowMs = 1060L)
+        assertEquals(CustomColorDispatchKind.None, frame3.kind)
+        assertEquals(90L, frame3.scheduleTrailingDelayMs)
+
+        val frame4 = session.onDragMove("#ff3300", nowMs = 1140L)
+        assertEquals(CustomColorDispatchKind.None, frame4.kind)
+        assertEquals(10L, frame4.scheduleTrailingDelayMs)
+
+        // Trailing flush delivers the latest candidate once the 150 ms window elapses (still no commit).
+        val trailing = session.onTrailingTick(nowMs = 1150L)
+        assertEquals(CustomColorDispatchKind.PreviewApp, trailing.kind)
+        assertEquals(ColorChoice.Custom("#FF3300"), trailing.choice)
+
+        // Next move after another >= 150 ms updates app preview again.
+        val nextWindow = session.onDragMove("#ff4400", nowMs = 1305L)
+        assertEquals(CustomColorDispatchKind.PreviewApp, nextWindow.kind)
+        assertEquals(ColorChoice.Custom("#FF4400"), nextWindow.choice)
+
+        // Final frame inside window is kept pending until drag end.
+        val finalFrame = session.onDragMove("#ff5500", nowMs = 1320L)
+        assertEquals(CustomColorDispatchKind.None, finalFrame.kind)
+        assertEquals(135L, finalFrame.scheduleTrailingDelayMs)
+
+        // Drag end writes DataStore once with the final candidate.
+        val commit = session.onDragEnd(nowMs = 1330L)
+        assertEquals(CustomColorDispatchKind.Commit, commit.kind)
+        assertEquals(ColorChoice.Custom("#FF5500"), commit.choice)
+
+        // Dismissing after drag end keeps the committed value without another write.
+        val dismissAfterCommit = session.onDismiss(nowMs = 1400L)
+        assertEquals(CustomColorDispatchKind.None, dismissAfterCommit.kind)
+    }
+
+    @Test
+    fun customColorLiveSessionHandlesHexApplyRevertToCommittedAndMidDragDismiss() {
+        val session = CustomColorLiveSession(throttleMs = 150L)
+
+        // Discrete apply (IME Done / "Aplicar" / 2D tap) commits immediately and normalizes case.
+        val applied = session.onImmediateApply("#1a237e", nowMs = 500L)
+        assertEquals(CustomColorDispatchKind.Commit, applied.kind)
+        assertEquals(ColorChoice.Custom("#1A237E"), applied.choice)
+
+        // Re-applying the already committed seed skips redundant DataStore I/O.
+        assertEquals(CustomColorDispatchKind.None, session.onImmediateApply("#1A237E", nowMs = 600L).kind)
+
+        // Dragging away and back to the already-committed seed inside one throttle window restores
+        // the app preview without triggering an unnecessary DataStore write.
+        assertEquals(CustomColorDispatchKind.PreviewApp, session.onDragMove("#00ff00", nowMs = 1000L).kind)
+        assertEquals(CustomColorDispatchKind.None, session.onDragMove("#1a237e", nowMs = 1020L).kind)
+        val backToCommitted = session.onDragEnd(nowMs = 1030L)
+        assertEquals(CustomColorDispatchKind.PreviewApp, backToCommitted.kind)
+        assertEquals(ColorChoice.Custom("#1A237E"), backToCommitted.choice)
+
+        // Dismissing mid-drag flushes the uncommitted candidate once and stays idempotent.
+        assertEquals(CustomColorDispatchKind.PreviewApp, session.onDragMove("#123456", nowMs = 2000L).kind)
+        val flushedOnDismiss = session.onDismiss(nowMs = 2010L)
+        assertEquals(CustomColorDispatchKind.Commit, flushedOnDismiss.kind)
+        assertEquals(ColorChoice.Custom("#123456"), flushedOnDismiss.choice)
+        assertEquals(CustomColorDispatchKind.None, session.onDismiss(nowMs = 2020L).kind)
     }
 }

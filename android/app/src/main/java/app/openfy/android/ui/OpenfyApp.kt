@@ -119,8 +119,19 @@ import kotlin.math.abs
     val themeId = normalizeTheme(themePreferences[ThemePref])
     val themeMode = normalizeThemeMode(themePreferences[ThemeModePref])
     val dynamic = themePreferences[ThemeDynamicPref] == true
-    val themeColorsMap = remember(themePreferences[ThemeColorsPref]) {
+    val persistedThemeColors = remember(themePreferences[ThemeColorsPref]) {
         normalizeThemeColors(themePreferences[ThemeColorsPref])
+    }
+    var liveColorOverride by remember { mutableStateOf<Pair<String, ColorChoice>?>(null) }
+    LaunchedEffect(persistedThemeColors, liveColorOverride) {
+        val override = liveColorOverride ?: return@LaunchedEffect
+        if (sameColorChoice(colorChoiceFor(persistedThemeColors, override.first), override.second)) {
+            liveColorOverride = null
+        }
+    }
+    val themeColorsMap = remember(persistedThemeColors, liveColorOverride) {
+        val override = liveColorOverride
+        if (override == null) persistedThemeColors else persistedThemeColors + override
     }
     val brandingContext = LocalContext.current
     val logoChoice = BrandingCatalog.normalizeLogo(themePreferences[LogoPref], BrandingCatalog.logos(brandingContext))
@@ -444,9 +455,15 @@ import kotlin.math.abs
             }
             sourceHex?.let(::clayTint)
         } else null
-        val targetTintedClay = if (theme.style == OpenfyThemeStyle.Clay && clayRawTint != null) {
-            remember(clayRawTint) { clayTintedPalette(clayRawTint) }
-        } else ClayUnresolvedTintedPalette
+        val targetTintedClay = if (theme.style == OpenfyThemeStyle.Clay) {
+            if (clayRawTint != null) {
+                remember(clayRawTint) { clayTintedPalette(clayRawTint) }
+            } else {
+                remember(theme.darkColors, theme.darkClay) {
+                    clayUnresolvedTintedPalette(theme.darkColors, theme.darkClay)
+                }
+            }
+        } else null
 
         val neutralChrome = PageChrome(
             background = colors.bg,
@@ -455,7 +472,7 @@ import kotlin.math.abs
         )
         val targetChrome = when {
             page == null -> neutralChrome
-            theme.style == OpenfyThemeStyle.Clay && isTintedPage -> PageChrome(
+            theme.style == OpenfyThemeStyle.Clay && isTintedPage && targetTintedClay != null -> PageChrome(
                 background = targetTintedClay.colors.bg,
                 surface = targetTintedClay.colors.surface,
                 muted = targetTintedClay.colors.textMuted
@@ -478,7 +495,7 @@ import kotlin.math.abs
         val animatedChromeBg = animateColorAsState(targetChrome.background, chromeSpec, label = "chrome bg")
         val animatedChromeSurface = animateColorAsState(targetChrome.surface, chromeSpec, label = "chrome surface")
         val animatedChromeMuted = animateColorAsState(targetChrome.muted, chromeSpec, label = "chrome muted")
-        val activeTintedClay = if (theme.style == OpenfyThemeStyle.Clay) {
+        val activeTintedClay = if (theme.style == OpenfyThemeStyle.Clay && targetTintedClay != null) {
             rememberAnimatedClayPalette(targetTintedClay, chromeSpec)
         } else null
         val artistToolbar by remember(scroll, artistColors, reducedArtistMotion, toolbarBottom, theme.style, animatedChromeBg) {
@@ -787,7 +804,7 @@ import kotlin.math.abs
             // placeholders, buttons) takes the Clásico palette (or the derived Clay palette) instead of a light theme's colours.
             val pageTheme = if (isTintedPage) {
                 when (theme.style) {
-                    OpenfyThemeStyle.Clay -> pageTintedClay?.let(::clayTintedTheme) ?: theme.darkResolvedTheme()
+                    OpenfyThemeStyle.Clay -> pageTintedClay?.let { clayTintedTheme(it, theme.darkTokens, theme.seed) } ?: theme.darkResolvedTheme()
                     OpenfyThemeStyle.Minimal -> theme.darkResolvedTheme()
                     else -> classicTheme.copy(liquid = theme.liquid)
                 }
@@ -936,7 +953,43 @@ import kotlin.math.abs
                 else -> fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
             }
         ) {
-            SettingsScreen(vm,update,effects,motion,motionUiPref,themeId,themeMode,dark,dynamic,themeColorsMap,logoChoice,fontChoice,languagePref,{ settings=false },::launchFiles,::launchFolder,notice,backEnabled=!expanded && !playerEqualizer)
+            SettingsScreen(
+                vm = vm,
+                update = update,
+                effects = effects,
+                motion = motion,
+                motionUi = motionUiPref,
+                theme = themeId,
+                themeMode = themeMode,
+                dark = dark,
+                dynamic = dynamic,
+                themeColors = themeColorsMap,
+                logo = logoChoice,
+                font = fontChoice,
+                language = languagePref,
+                dismiss = { settings = false },
+                importFiles = ::launchFiles,
+                importFolder = ::launchFolder,
+                notice = notice,
+                backEnabled = !expanded && !playerEqualizer,
+                onPreviewColor = { styleId, choice -> liveColorOverride = styleId to choice },
+                onCommitColor = { styleId, choice ->
+                    val pending = styleId to choice
+                    liveColorOverride = pending
+                    vm.run {
+                        try {
+                            vm.app.themePreferences.edit { prefs ->
+                                val current = normalizeThemeColors(prefs[ThemeColorsPref]).toMutableMap()
+                                current[styleId] = choice
+                                prefs[ThemeColorsPref] = serializeThemeColors(current)
+                            }
+                        } catch (error: Exception) {
+                            if (liveColorOverride == pending) liveColorOverride = null
+                            throw error
+                        }
+                    }
+                },
+            )
         }
         AnimatedVisibility(
             visible = expanded && current != null,
