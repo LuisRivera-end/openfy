@@ -19,6 +19,21 @@ public sealed class ReleaseNotesTests
     }
 
     [Fact]
+    public void PicksTheIntroLikeThePwa()
+    {
+        var fixture = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "release-notes-contract.json")));
+        var intros = fixture.GetProperty("intros").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
+        var releases = fixture.GetProperty("releases").EnumerateArray().Select(item => item.GetString()!).ToArray();
+        foreach (var example in fixture.GetProperty("introCases").EnumerateArray())
+        {
+            string? lastSeen = example.GetProperty("lastSeen").ValueKind == JsonValueKind.Null ? null : example.GetProperty("lastSeen").GetString();
+            string? expected = example.GetProperty("expected").ValueKind == JsonValueKind.Null ? null : example.GetProperty("expected").GetString();
+            Assert.True(expected == ReleaseNotes.IntroFor(releases, v => v, v => intros.GetValueOrDefault(v), lastSeen, example.GetProperty("current").GetString()!), example.GetProperty("name").GetString());
+        }
+        Assert.Equal("colorful", ReleaseNotes.Bundled.First(r => r.Version == "0.9.0").Intro);
+    }
+
+    [Fact]
     public void EmbedsTheNotesOfTheRunningVersion()
     {
         Assert.NotEmpty(ReleaseNotes.Bundled);

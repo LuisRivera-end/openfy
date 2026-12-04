@@ -3,6 +3,7 @@
     {
       "version": "0.9.0",
       "date": "2026-12-04",
+      "intro": "colorful",
       "summary": "Colorful: Glass, Clay y Minimal (y Material en Android) ahora se pueden pintar con 12 colores o uno personalizado.",
       "items": [
         { "type": "new", "text": "Personalización tiene una fila «Color» con 12 colores (Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y Personalizado. Cada estilo recuerda su color." },
