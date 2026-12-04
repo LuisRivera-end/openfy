@@ -391,12 +391,13 @@ public partial class App : Application
     internal async Task<bool> ApplyThemeAsync(bool fromPersonalization)
     {
         if (exiting || switchingTheme || model == null || main == null || startup.Phase != StartupPhase.Ready) return true;
-        if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode)) { themePending = false; return true; }
+        if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors)) { themePending = false; return true; }
         if (!main.Visible || fullscreen?.Visible == true) { themePending = true; return true; }
 
         switchingTheme = true;
         themePending = false;
         string prevTheme = ThemeStartup.Theme, prevMode = ThemeStartup.Mode;
+        var prevColors = Themes.Colors;
         var prevPalette = ThemePalette.Current;
         var old = main;
         var host = old.Host;
@@ -406,7 +407,7 @@ public partial class App : Application
         try
         {
             var snapshot = await CaptureDissolveAsync(old);
-            ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode);
+            ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors);
             ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, ThemePalette.Current);
             old.ReleaseForClose(releaseBackdrop: false);
@@ -436,7 +437,7 @@ public partial class App : Application
         {
             ClearDissolve();
             SessionLog.Write("theme.switch", "failed", error: error);
-            ThemeStartup.Select(prevTheme, prevMode);
+            ThemeStartup.Select(prevTheme, prevMode, prevColors);
             ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, prevPalette);
             if (next != null) { try { next.ReleaseForClose(releaseBackdrop: false); } catch { } }

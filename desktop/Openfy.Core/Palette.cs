@@ -149,6 +149,20 @@ public static partial class Palette
         TryParse(seed, out int r, out int g, out int b, out string alpha) && alpha.Length == 0
             ? string.Create(CultureInfo.InvariantCulture, $"#{r:X2}{g:X2}{b:X2}") : null;
 
+    /// <summary>OKLCH of a #RRGGBB colour (L 0–1, C, hue in degrees); used by the custom colour picker.</summary>
+    public static (double L, double C, double H) ToOklch(string hex)
+    {
+        TryParse(hex, out int r, out int g, out int b, out _);
+        return RgbToLch(r, g, b);
+    }
+
+    /// <summary>The in-gamut #RRGGBB for an OKLCH colour (chroma reduced until it fits sRGB); used by the custom colour picker.</summary>
+    public static string FromOklch(double l, double c, double h)
+    {
+        var (gl, gc, gh) = Gamut(l, c, ((h % 360) + 360) % 360);
+        return Format(gl, gc, gh, "");
+    }
+
     // --- transfer ---------------------------------------------------------------------------------
 
     private readonly record struct Shift(double K, double H0, double H1);

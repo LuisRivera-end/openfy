@@ -1072,22 +1072,25 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         await PersistAsync();
         var playback = await Store.ReadAsync<PlaybackSnapshot>("playback");
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, playback, preferences = new { effects = Settings.Effects, theme = Settings.Theme, themeMode = Settings.ThemeMode } }, Contracts.Json));
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, playback, preferences = new { effects = Settings.Effects, theme = Settings.Theme, themeMode = Settings.ThemeMode, themeColors = Settings.ThemeColors } }, Contracts.Json));
     }
     public async Task ImportSessionAsync(string path)
     {
         var json = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(path));
         bool prevEffects = Settings.Effects;
         string prevTheme = Settings.Theme, prevMode = Settings.ThemeMode;
+        string? prevSeed = Themes.IsColor(prevTheme) ? ThemeColors.Seed(ThemeColors.For(Settings.ThemeColors, prevTheme)) : null;
         if (json.TryGetProperty("preferences", out var preferences) && preferences.TryGetProperty("effects", out var effects)) Settings.Effects = effects.GetBoolean();
-        // Older sessions have no theme fields; unknown values keep the current choice.
-        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String && Themes.IsKnown(theme.GetString())) Settings.Theme = theme.GetString()!;
+        // Older sessions have no theme fields or use the closed lilac-* ids; unknown values keep the current choice.
+        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String && ThemeColors.MigrateThemeId(theme.GetString(), "windows") is { } importedTheme && Themes.IsKnown(importedTheme)) Settings.Theme = importedTheme;
+        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("themeColors", out var importedColors)) Settings.ThemeColors = ThemeColors.Normalize(importedColors);
         if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("themeMode", out var themeMode) && themeMode.ValueKind == JsonValueKind.String) Settings.ThemeMode = themeMode.GetString()!;
         var snapshot = json.TryGetProperty("playback", out var playback) ? playback : json;
         await RestoreSnapshotAsync(snapshot);
         await PersistAsync();
         if (Settings.Effects != prevEffects) NotifySettingsChanged();
-        if ((Settings.Theme != prevTheme || Settings.ThemeMode != prevMode) && Microsoft.UI.Xaml.Application.Current is App app)
+        string? nextSeed = Themes.IsColor(Settings.Theme) ? ThemeColors.Seed(ThemeColors.For(Settings.ThemeColors, Settings.Theme)) : null;
+        if ((Settings.Theme != prevTheme || Settings.ThemeMode != prevMode || nextSeed != prevSeed) && Microsoft.UI.Xaml.Application.Current is App app)
             await app.ApplyThemeAsync(fromPersonalization: false);
     }
     private async Task RestoreSnapshotAsync(JsonElement snapshot)

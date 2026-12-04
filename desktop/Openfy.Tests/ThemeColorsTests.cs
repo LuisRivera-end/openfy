@@ -42,6 +42,19 @@ public sealed class ThemeColorsTests
     }
 
     [Fact]
+    public void DesktopSettingsMigrateLegacyThemesAndKeepColours()
+    {
+        var settings = JsonSerializer.Deserialize<DesktopSettings>("{\"theme\":\"lilac-clay\",\"themeColors\":{\"clay\":{\"preset\":\"blue\"},\"glass\":{\"custom\":\"1a237e\"},\"minimal\":{\"preset\":\"nope\"}}}", Contracts.Json)!;
+        Assert.Equal("clay", settings.Theme);
+        Assert.Equal(new ColorChoice(Preset: "blue"), settings.ThemeColors["clay"]);
+        Assert.Equal(new ColorChoice(Custom: "#1A237E"), settings.ThemeColors["glass"]);
+        Assert.False(settings.ThemeColors.ContainsKey("minimal"));
+        var again = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(settings, Contracts.Json), Contracts.Json)!;
+        Assert.Equal(settings.ThemeColors.OrderBy(p => p.Key), again.ThemeColors.OrderBy(p => p.Key));
+        Assert.Equal("classic", JsonSerializer.Deserialize<DesktopSettings>("{\"theme\":\"lilac-material\"}", Contracts.Json)!.Theme);
+    }
+
+    [Fact]
     public void SerialisesOnlyTheSetField()
     {
         Assert.Equal("{\"preset\":\"blue\"}", JsonSerializer.Serialize(new ColorChoice(Preset: "blue"), Contracts.Json));

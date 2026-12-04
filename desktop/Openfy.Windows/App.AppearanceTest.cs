@@ -109,19 +109,19 @@ public partial class App
         var oldWindows = new List<WeakReference<MainWindow>>();
         async Task SwitchTo(string theme, string mode, string expectedHex)
         {
-            bool shouldRebuild = ThemeStartup.Changes(theme, mode);
+            bool shouldRebuild = ThemeStartup.Changes(theme, mode, model.Settings.ThemeColors);
             var previous = main!;
             if (shouldRebuild) oldWindows.Add(new(previous));
             model.Settings.Theme = theme; model.Settings.ThemeMode = mode;
             Require(await ApplyThemeAsync(true), $"El cambio a {theme}/{mode} falló.");
             if (shouldRebuild) Require(!ReferenceEquals(main, previous), "La ventana principal no se reconstruyó.");
             Require(ReferenceEquals(main!.Host, initialHost), "La ventana anfitriona no debe recrearse.");
-            Require(Ui.IsClay == (theme == "lilac-clay"), $"Ui.IsClay esperaba {theme == "lilac-clay"} y obtuvo {Ui.IsClay}.");
-            Require(Ui.IsMinimal == (theme == "lilac-minimal"), $"Ui.IsMinimal esperaba {theme == "lilac-minimal"} y obtuvo {Ui.IsMinimal}.");
-            bool liquid = theme is not ("lilac-clay" or "lilac-minimal");
+            Require(Ui.IsClay == (theme == "clay"), $"Ui.IsClay esperaba {theme == "clay"} y obtuvo {Ui.IsClay}.");
+            Require(Ui.IsMinimal == (theme == "minimal"), $"Ui.IsMinimal esperaba {theme == "minimal"} y obtuvo {Ui.IsMinimal}.");
+            bool liquid = theme is not ("clay" or "minimal");
             Require(Ui.IsLiquid == liquid, $"Ui.IsLiquid esperaba {liquid} y obtuvo {Ui.IsLiquid}.");
-            Require(Ui.IsGlass == (theme == "lilac-glass"), $"Ui.IsGlass esperaba {theme == "lilac-glass"} y obtuvo {Ui.IsGlass}.");
-            if (model.Settings.Logo == BrandingCatalog.AutoLogo && theme is "lilac-glass" or "lilac-clay" or "lilac-minimal")
+            Require(Ui.IsGlass == (theme == "glass"), $"Ui.IsGlass esperaba {theme == "glass"} y obtuvo {Ui.IsGlass}.");
+            if (model.Settings.Logo == BrandingCatalog.AutoLogo && theme is "glass" or "clay" or "minimal")
             {
                 string expectedPng = ThemeStartup.Light ? "Openfy-lilac-light.png" : "Openfy-lilac.png";
                 Require(ThemeStartup.Logo.IcoPath.EndsWith("Openfy-lilac.ico", StringComparison.OrdinalIgnoreCase), $"El tema {theme} no seleccionó Openfy-lilac.ico.");
@@ -136,32 +136,32 @@ public partial class App
         {
             await SwitchTo(Themes.ClassicId, "dark", ThemePalette.Classic.Bg);
             await SwitchTo(Themes.ClassicId, "light", Themes.Get(Themes.ClassicId, "light").Bg);
-            await SwitchTo("lilac-glass", "dark", Themes.Get("lilac-glass", "dark").Bg);
-            await SwitchTo("lilac-glass", "light", Themes.Get("lilac-glass", "light").Bg);
-            await SwitchTo("lilac-clay", "dark", Themes.Get("lilac-clay", "dark").Bg);
-            await SwitchTo("lilac-clay", "light", Themes.Get("lilac-clay", "light").Bg);
-            await SwitchTo("lilac-minimal", "dark", Themes.Get("lilac-minimal", "dark").Bg);
-            await SwitchTo("lilac-minimal", "light", Themes.Get("lilac-minimal", "light").Bg);
+            await SwitchTo("glass", "dark", Themes.Get("glass", "dark").Bg);
+            await SwitchTo("glass", "light", Themes.Get("glass", "light").Bg);
+            await SwitchTo("clay", "dark", Themes.Get("clay", "dark").Bg);
+            await SwitchTo("clay", "light", Themes.Get("clay", "light").Bg);
+            await SwitchTo("minimal", "dark", Themes.Get("minimal", "dark").Bg);
+            await SwitchTo("minimal", "light", Themes.Get("minimal", "light").Bg);
         }
         for (int i = 0; i < 2; i++) await Cycle();
         await SwitchTo(Themes.ClassicId, "light", Themes.Get(Themes.ClassicId, "light").Bg);
         await main!.VerifyLightModeAppearanceAsync();
-        await SwitchTo("lilac-glass", "light", Themes.Get("lilac-glass", "light").Bg);
+        await SwitchTo("glass", "light", Themes.Get("glass", "light").Bg);
         await main!.VerifyLightModeAppearanceAsync();
-        await SwitchTo("lilac-clay", "dark", Themes.Get("lilac-clay", "dark").Bg);
+        await SwitchTo("clay", "dark", Themes.Get("clay", "dark").Bg);
         main!.VerifyOpaqueAppearance();
-        await SwitchTo("lilac-clay", "light", Themes.Get("lilac-clay", "light").Bg);
+        await SwitchTo("clay", "light", Themes.Get("clay", "light").Bg);
         await main!.VerifyLightModeAppearanceAsync();
         string systemResolved = ThemeStartup.SystemDark() ? "dark" : "light";
-        if (systemResolved == "dark") await SwitchTo("lilac-clay", "light", Themes.Get("lilac-clay", "light").Bg);
-        else await SwitchTo("lilac-clay", "dark", Themes.Get("lilac-clay", "dark").Bg);
-        await SwitchTo("lilac-clay", Themes.SystemMode, Themes.Get("lilac-clay", systemResolved).Bg);
+        if (systemResolved == "dark") await SwitchTo("clay", "light", Themes.Get("clay", "light").Bg);
+        else await SwitchTo("clay", "dark", Themes.Get("clay", "dark").Bg);
+        await SwitchTo("clay", Themes.SystemMode, Themes.Get("clay", systemResolved).Bg);
         main!.VerifyOpaqueAppearance();
         steps["lightModeContrastAndGlass"] = true;
         steps["lilacClayOpaque"] = true;
         foreach (string mode in new[] { "dark", "light" })
         {
-            await SwitchTo("lilac-minimal", mode, Themes.Get("lilac-minimal", mode).Bg);
+            await SwitchTo("minimal", mode, Themes.Get("minimal", mode).Bg);
             main!.VerifyOpaqueAppearance();
         }
         steps["lilacMinimalOpaqueAndDocked"] = true;
