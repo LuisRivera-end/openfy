@@ -363,7 +363,11 @@
     "playbackMode": "Playback mode",
     "modeSong": "Song",
     "modeVideo": "Video",
-    "videoFailed": "The video couldn't load. The song keeps playing."
+    "videoFailed": "The video couldn't load. The song keeps playing.",
+    "videoPlayer": "Video player",
+    "captions": "Captions",
+    "exitFullscreen": "Exit full screen",
+    "videoLoading": "Loading video…"
   },
   "lyrics": {
     "title": "Lyrics",

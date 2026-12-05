@@ -20,7 +20,7 @@ import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
 import type { MusicVideoResult, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
-import { mapPosition } from '../../shared/utils/music-video'
+import { mapPosition, VIDEO_RETRIES } from '../../shared/utils/music-video'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
@@ -55,6 +55,10 @@ export const usePlayerStore = defineStore('player', () => {
   const videoMode = ref(false)
   const videoMatches = ref<Record<string, MusicVideoResult>>({})
   const loadedVideo = ref<MusicVideoResult | null>(null)
+  /** Video player captions (the synced lyrics line over the clip), off by default and kept for the session. */
+  const videoCaptions = ref(false)
+  /** Songs whose music video is being resolved, so the video player can wait for the answer instead of flashing the song layout. */
+  const videoResolving = ref<Set<string>>(new Set())
   const videoRequests = new Map<string, Promise<MusicVideoResult | null>>()
   const videoMisses = new Map<string, number>()
   const currentEntry = computed(() => queue.value[index.value])
@@ -209,13 +213,21 @@ export const usePlayerStore = defineStore('player', () => {
     if (!library.connected || !navigator.onLine || Date.now() - (videoMisses.get(song.videoId) ?? 0) < 300_000) return Promise.resolve(null)
     const pending = videoRequests.get(song.videoId)
     if (pending) return pending
-    const request = $fetch<MusicVideoResult>('/api/music/video/resolve', { method: 'POST', body: { song }, retry: 0 }).then(result => {
+    const request = $fetch<MusicVideoResult>('/api/music/video/resolve', {
+      method: 'POST', body: { song },
+      // Transient provider failures (a 503 from YouTube) usually clear on their own: up to five more tries.
+      retry: VIDEO_RETRIES, retryDelay: 1500, retryStatusCodes: [408, 425, 502, 503, 504],
+    }).then(result => {
       videoMatches.value[song.videoId] = result
       onVideoResolved(song.videoId)
       return result
     }).catch(() => { videoMisses.set(song.videoId, Date.now()); return null })
-      .finally(() => videoRequests.delete(song.videoId))
+      .finally(() => {
+        videoRequests.delete(song.videoId)
+        const resolving = new Set(videoResolving.value); resolving.delete(song.videoId); videoResolving.value = resolving
+      })
     videoRequests.set(song.videoId, request)
+    videoResolving.value = new Set([...videoResolving.value, song.videoId])
     return request
   }
   /** A late answer for the current song still switches it to its video while near the start. */
@@ -1497,7 +1509,7 @@ export const usePlayerStore = defineStore('player', () => {
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, activeAudio, videoMode, videoMatches, loadedVideo, setVideoMode, resolveVideo,
+  return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, loadedVideo, setVideoMode, resolveVideo,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),

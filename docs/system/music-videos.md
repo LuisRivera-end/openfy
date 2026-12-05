@@ -59,9 +59,22 @@ Todos los endpoints son aditivos. Windows ignora los campos nuevos y Android no 
 - **Modo Vídeo (`app/stores/player.ts`).** Es un estado de sesión y se mantiene al pasar de pista dentro de la cola. Una cola nueva de canciones, álbumes o listas empieza como canción; una cola iniciada desde vídeos empieza en modo Vídeo. Mientras el modo está activo, el interruptor sigue visible aunque la canción no tenga vídeo, para poder salir. La posición guardada de la sesión se convierte a la línea de tiempo de la canción. Si la canción tiene contraparte, el deck activo carga el **audio del propio videoclip** en la posición proporcional (`mapPosition`). La cola, el contexto y la escucha siguen siendo los de la canción original. La normalización usa el `loudness_db` del videoclip. Mientras el modo está activo, las transiciones son cortes limpios: no hay crossfade ni AutoMix, y los ajustes guardados no cambian. Con el modo Vídeo activo se resuelve también la siguiente pista de la cola.
 - **Respuestas tardías.** Si la coincidencia llega cuando la canción ya empezó, solo cambia al vídeo durante los primeros 5 s.
 - **`useMusicVideo`.** Resuelve solo con el reproductor expandido abierto o el modo Vídeo activo. La calidad es 360p si el navegador informa ahorro de datos o red móvil (`useMeteredNetwork`); si no, 1080p.
-- **`MusicVideo.vue`.** Un `<video muted playsinline>` que sigue al `<audio>` del deck activo. Comparten línea de tiempo porque suena el mismo vídeo. Corrige el desfase con `videoDrift`: hasta 80 ms no hace nada; entre 80 y 400 ms ajusta `playbackRate` un ±3 %; por encima, salta a la posición del audio. Si el reproductor se pliega o la pestaña se oculta, suelta su `src`. Si hay error o pasan 8 s sin fotograma, la portada vuelve, se muestra «No se pudo cargar el vídeo» y el audio sigue.
-- **Interruptor «Canción | Vídeo».** Va en la cabecera del reproductor expandido (`role="radiogroup"`). El marco 16:9 vive dentro de la ranura de la portada, así que el contrato `immersive.ts` ↔ `Immersive.cs` no cambia. El vídeo no se muestra en Escenas ni en la vista de letra del teléfono (portada de 56 px). Si se elige «Vídeo» desde esa vista, el reproductor vuelve a la portada para que se vea.
-- **Buscador y artista.** Al tocar un vídeo se reproduce la lista desde ese vídeo en modo Vídeo, sin abrir el reproductor expandido.
+- **`MusicVideo.vue`.** Un `<video muted playsinline>` que sigue al `<audio>` del deck activo. Comparten línea de tiempo porque suena el mismo vídeo. Corrige el desfase con `videoDrift`: hasta 80 ms no hace nada; entre 80 y 400 ms ajusta `playbackRate` un ±3 %; por encima, salta a la posición del audio. Si el reproductor se pliega o la pestaña se oculta, suelta su `src`.
+- **Reintentos.** Un fallo al cargar el vídeo (un 503 de YouTube, un corte de red o 8 s sin fotograma) se reintenta `VIDEO_RETRIES` = 5 veces, con esperas de 1, 2, 4, 6 y 8 s (`VIDEO_RETRY_DELAYS_MS`, `shared/utils/music-video.ts`). Solo después del último se muestra «No se pudo cargar el vídeo. La canción sigue sonando.», y el audio no se interrumpe en ningún momento. Los reintentos esperan solo 4 s al primer fotograma, así que un flujo atascado llega al aviso en menos de un minuto. La resolución (`POST /api/music/video/resolve`) también se reintenta 5 veces ante 408, 425, 502, 503 y 504; un 429 o un 500 no se reintentan.
+- **Reproductor de vídeo (`MusicVideoStage.vue`).** En modo Vídeo, cuando la canción tiene clip (o tras su fallo definitivo), el reproductor expandido deja el diseño de canción y pasa a ser un reproductor de vídeo, también en Big Picture y con Escenas activo:
+  - **Pantallas anchas y teléfonos en horizontal.** El vídeo ocupa toda la ventana sobre negro, con `object-fit: contain`. Los controles flotan sobre degradados:
+    - arriba, cerrar, título y artista, el interruptor centrado y «Más»;
+    - abajo, la barra de progreso a todo el ancho y una fila con anterior, reproducir, siguiente, volumen (solo con puntero fino), tiempo «0:01 / 4:10», repetir, subtítulos, cola, favorito y pantalla completa.
+
+    Los controles y el cursor se ocultan tras 3 s de reproducción sin actividad. No se ocultan en pausa, con el puntero sobre ellos ni con el foco de teclado dentro. Con ratón, un clic en el vídeo reproduce o pausa y el doble clic cambia la pantalla completa; un toque muestra u oculta los controles.
+  - **Teléfonos en vertical** (`orientation: portrait` y hasta 820 px). Como la app de YouTube: cabecera (cerrar, interruptor y «Más»), el vídeo 16:9 a lo ancho, título y artista con favorito, la barra con tiempos, el transporte completo (aleatorio, anterior, reproducir, siguiente y repetir), subtítulos y cola. Estos controles no se ocultan.
+  - **Letra.** No hay columna de letra. Con letra sincronizada aparece el botón «Subtítulos», desactivado al empezar. Al activarlo, la línea actual se muestra centrada sobre el vídeo, como los subtítulos de YouTube. Con una contraparte, la posición del videoclip se convierte a la de la canción (`mapPosition`) antes de elegir la línea. La elección dura la sesión (`player.videoCaptions`). El atajo «L» activa o desactiva los subtítulos mientras el reproductor de vídeo está abierto.
+  - **Accesibilidad.** Es una región «Reproductor de vídeo». Al cambiar entre canción y vídeo, el foco pasa al interruptor nuevo. Los estados de carga y de fallo se anuncian en una región `status`. Los controles ocultos siguen siendo enfocables y reaparecen al recibir el foco.
+  - **Esperando el emparejamiento.** Al pasar a una canción cuyo vídeo aún se está resolviendo, el reproductor de vídeo se queda con la portada y un indicador de carga, en vez de saltar al diseño de canción y volver.
+  - **Sin vídeo.** Sin clip, sin conexión o con el modo Canción, el reproductor expandido conserva el diseño de canción de siempre.
+  - **Big Picture del teléfono.** Con el teléfono girado («turned»), se usa siempre la disposición con controles flotantes. Si el teléfono tiene Big Picture, el botón de pantalla completa no aparece, igual que en el diseño de canción.
+- **Interruptor «Canción | Vídeo».** Va en la cabecera del reproductor expandido y en la del reproductor de vídeo (`role="radiogroup"`, flechas para cambiar). El contrato `immersive.ts` ↔ `Immersive.cs` no cambia: el reproductor de vídeo sustituye el diseño entero, no una ranura.
+- **Buscador y artista.** Al tocar un vídeo se reproduce la lista desde ese vídeo en modo Vídeo y se abre directamente el reproductor de vídeo.
 - **Service worker.** `/api/music/youtube/*/video` va directo a la red, como `/stream`.
 - **Sin conexión.** Sin conexión no hay interruptor y la canción suena como canción, con su descarga si existe.
 
@@ -71,7 +84,17 @@ Todos los endpoints son aditivos. Windows ignora los campos nuevos y Android no 
 - En modo Vídeo con contraparte, la letra sincronizada sigue los tiempos de la canción, no los del videoclip.
 - Si al cambiar al videoclip (más largo) la canción ya había alcanzado el 90 %, la sesión de escucha pasa a medir la duración del videoclip y puede dejar de contar como reproducida hasta llegar al 90 % de este.
 - Si se pierde la conexión con el videoclip en pausa, al reanudar suena la canción en la marca de tiempo del videoclip, sin convertirla.
-- Windows y Android aún no muestran vídeos. Pueden adoptarlos con los endpoints de arriba.
+- Windows y Android aún no muestran vídeos. Pueden adoptarlos con los endpoints de arriba, siguiendo la sección siguiente.
+
+## Para Windows y Android
+
+El reproductor de vídeo de la PWA es la referencia visual y de comportamiento. Para que las tres plataformas coincidan:
+
+- **Al tocar un vídeo** (buscador o artista), se abre el reproductor a pantalla completa en modo Vídeo. Big Picture en Windows y el reproductor completo en Android.
+- **Disposición.** Vídeo sobre negro con controles flotantes que se ocultan a los 3 s de reproducción sin actividad, en el mismo orden que la PWA. En Android en vertical, el vídeo arriba y los controles debajo.
+- **Letra.** Desactivada por defecto. Se ofrece como subtítulos (la línea sincronizada actual, centrada abajo) y la elección dura la sesión.
+- **Reintentos.** 5, con esperas de 1, 2, 4, 6 y 8 s, antes de mostrar el aviso de fallo. El audio nunca se detiene por un fallo del vídeo.
+- **Endpoints.** Los mismos: `/api/music/video/resolve` y `/api/music/youtube/<id>/video?q=1080|360` (vídeo sin audio, AVC). El audio sigue saliendo del deck de la plataforma con el audio del propio videoclip.
 
 ## Validación
 

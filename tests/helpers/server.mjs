@@ -29,7 +29,7 @@ let requests = 0
 const downloadFixtures = new Map(), downloadIntents = []
 const unavailableAssets = new Set(), playbackRequests = []
 const searchFixtures = new Map()
-const videoMatches = new Map(), videoFailures = new Set(), videoFixtures = new Set()
+const videoMatches = new Map(), videoFailures = new Set(), videoFixtures = new Set(), videoFailCounts = new Map()
 const fixturePaths = new Set(['/api/music/youtube/abcdefghijk/stream', '/api/music/youtube/12345678901/stream', '/api/music/youtube/Te1emetry01/stream', '/api/music/youtube/RecentCtx01/stream', '/api/music/youtube/saved000000/stream'])
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -70,6 +70,9 @@ const server = createServer(async (req, res) => {
       videoFixtures.add(fixture.videoId)
       if (fixture.fail) videoFailures.add(fixture.videoId)
       else videoFailures.delete(fixture.videoId)
+      // failTimes: the first N picture requests answer 503, like a transient YouTube failure.
+      if (fixture.failTimes) videoFailCounts.set(fixture.videoId, fixture.failTimes)
+      else videoFailCounts.delete(fixture.videoId)
       fixturePaths.add(`/api/music/youtube/${fixture.videoId}/stream`)
     }
     res.end('{"ok":true}'); return
@@ -85,7 +88,9 @@ const server = createServer(async (req, res) => {
   }
   const videoId = url.pathname.match(/^\/api\/music\/youtube\/([^/]+)\/video$/)?.[1]
   if (videoId && videoFixtures.has(videoId) && ['GET', 'HEAD'].includes(req.method)) {
-    if (videoFailures.has(videoId)) { res.statusCode = 503; res.setHeader('Cache-Control', 'no-store'); res.end(); return }
+    const failuresLeft = req.method === 'GET' ? videoFailCounts.get(videoId) ?? 0 : 0
+    if (failuresLeft > 0) videoFailCounts.set(videoId, failuresLeft - 1)
+    if (videoFailures.has(videoId) || failuresLeft > 0) { res.statusCode = 503; res.setHeader('Cache-Control', 'no-store'); res.end(); return }
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'video/mp4')
     res.setHeader('Accept-Ranges', 'bytes')
