@@ -202,6 +202,13 @@ public partial class App : Application
             if (offline >= 0 && offline + 1 < arguments.Length) { await OfflineSmokeAsync(arguments[offline + 1]); return; }
             int players = Array.IndexOf(arguments, "--visual-players");
             if (players >= 0 && players + 1 < arguments.Length) { try { await PlayerVisualAsync(arguments[players + 1]); } finally { await ShutdownAsync(); } return; }
+            int introCheck = Array.IndexOf(arguments, "--intro-check");
+            if (introCheck >= 0 && introCheck + 1 < arguments.Length)
+            {
+                try { await main.IntroCheckAsync(arguments[introCheck + 1]); }
+                finally { await ShutdownAsync(); }
+                return;
+            }
             int visual = Array.IndexOf(arguments, "--visual-check");
             if (visual >= 0 && visual + 1 < arguments.Length)
             {
@@ -227,7 +234,7 @@ public partial class App : Application
         finally { launching = false; }
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
-    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test"];
+    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test"];
     internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
     private void OpenPlayer(string kind)
     {
@@ -391,12 +398,13 @@ public partial class App : Application
     internal async Task<bool> ApplyThemeAsync(bool fromPersonalization)
     {
         if (exiting || switchingTheme || model == null || main == null || startup.Phase != StartupPhase.Ready) return true;
-        if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode)) { themePending = false; return true; }
+        if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors)) { themePending = false; return true; }
         if (!main.Visible || fullscreen?.Visible == true) { themePending = true; return true; }
 
         switchingTheme = true;
         themePending = false;
         string prevTheme = ThemeStartup.Theme, prevMode = ThemeStartup.Mode;
+        var prevColors = Themes.Colors;
         var prevPalette = ThemePalette.Current;
         var old = main;
         var host = old.Host;
@@ -406,7 +414,7 @@ public partial class App : Application
         try
         {
             var snapshot = await CaptureDissolveAsync(old);
-            ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode);
+            ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors);
             ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, ThemePalette.Current);
             old.ReleaseForClose(releaseBackdrop: false);
@@ -436,7 +444,7 @@ public partial class App : Application
         {
             ClearDissolve();
             SessionLog.Write("theme.switch", "failed", error: error);
-            ThemeStartup.Select(prevTheme, prevMode);
+            ThemeStartup.Select(prevTheme, prevMode, prevColors);
             ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, prevPalette);
             if (next != null) { try { next.ReleaseForClose(releaseBackdrop: false); } catch { } }

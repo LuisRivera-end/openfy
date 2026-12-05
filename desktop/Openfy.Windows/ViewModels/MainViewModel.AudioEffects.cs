@@ -19,7 +19,7 @@ public sealed partial class MainViewModel
 {
     private static readonly TimeSpan EffectsPersistDelay = TimeSpan.FromMilliseconds(300);
     private CancellationTokenSource? effectsPersist;
-    private double trackLoudnessDb;
+    private double trackLoudnessDb, preparedNextLoudnessDb;
     private readonly ConcurrentDictionary<string, Task<double?>> youtubeLoudness = new();
 
     /// <summary>Raised after any equalizer or normalization change (UI thread).</summary>
@@ -34,6 +34,9 @@ public sealed partial class MainViewModel
     public string EqualizerPresetName => EqualizerPresets.FirstOrDefault(preset => preset.Id == Settings.AudioEffects.Equalizer.PresetId)?.Name ?? I18n.T("settings.equalizer.manual");
     public bool EqualizerEnabled => Settings.AudioEffects.Equalizer.Enabled;
     public bool NormalizeVolume => Settings.AudioEffects.Normalize;
+    public string TransitionMode => AudioEffects.TransitionMode;
+    public double CrossfadeSeconds => AudioEffects.CrossfadeSeconds;
+    public bool SmartDuration => AudioEffects.SmartDuration;
 
     public void SetEqualizerEnabled(bool enabled) => Edit(effects => effects.Equalizer.Enabled = enabled);
 
@@ -101,6 +104,28 @@ public sealed partial class MainViewModel
     {
         Edit(effects => effects.Normalize = enabled);
         ApplyNormalization();
+    }
+
+    public void SetTransitionMode(string mode)
+    {
+        Edit(effects => effects.TransitionMode = MixAnalysis.SanitizeTransitionMode(mode));
+        failedPreload = null;
+        InvalidatePreparedNext();
+        if (TransitionMode == "off") Engine.CancelTransition();
+    }
+
+    public void SetCrossfadeSeconds(double seconds)
+    {
+        Edit(effects => effects.CrossfadeSeconds = MixAnalysis.SanitizeCrossfadeSeconds(seconds), persistDelayed: true);
+        failedPreload = null;
+        InvalidatePreparedNext();
+    }
+
+    public void SetSmartDuration(bool enabled)
+    {
+        Edit(effects => effects.SmartDuration = enabled);
+        failedPreload = null;
+        InvalidatePreparedNext();
     }
 
     private static string CleanPresetName(string? name)
@@ -181,13 +206,67 @@ public sealed partial class MainViewModel
     /// <summary>Re-evaluates the gain of the current track after the normalization switch changed.</summary>
     private void ApplyNormalization()
     {
-        if (!Settings.AudioEffects.Normalize) { Engine.SetNormalizationGain(0); return; }
-        if (Current is not { } row || engineKey != row.Key) return;
+        if (!Settings.AudioEffects.Normalize)
+        {
+            Engine.SetNormalizationGain(0);
+            if (preparedNextGeneration > 0) Engine.SetNextNormalizationGain(0, preparedNextGeneration);
+            return;
+        }
+        if (Current is { } row && engineKey == row.Key)
+        {
+            if (row.Entry.Source == "youtube")
+            {
+                if (row.Entry.Song?.VideoId is { } videoId)
+                    _ = ApplyLateLoudnessAsync(youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync), selectionGeneration);
+            }
+            else
+            {
+                trackLoudnessDb = Loudness.NormalizationGain(FindTrack(row.Entry.TrackId)?.Loudness);
+                Engine.SetNormalizationGain(trackLoudnessDb);
+            }
+        }
+        if (preparedNextGeneration > 0 && preparedNextRow is { } nextRow)
+        {
+            int nextGen = (int)preparedNextGeneration;
+            var fetch = PrepareNextNormalizationAsync(nextRow, nextGen);
+            if (fetch.IsCompletedSuccessfully) Engine.SetNextNormalizationGain(fetch.Result, preparedNextGeneration);
+        }
+    }
+
+    private Task<double> PrepareNextNormalizationAsync(SongRow row, int nextGen)
+    {
+        double gain = 0;
         if (row.Entry.Source == "youtube")
         {
-            if (row.Entry.Song?.VideoId is not { } videoId) return;
-            _ = ApplyLateLoudnessAsync(youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync), selectionGeneration);
+            if (!Settings.AudioEffects.Normalize || row.Entry.Song?.VideoId is not { } videoId)
+            {
+                if (nextGen == preparedNextGeneration) preparedNextLoudnessDb = 0;
+                return Task.FromResult(0d);
+            }
+            var fetch = youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync);
+            if (fetch.IsCompletedSuccessfully) gain = Loudness.YouTubeNormalizationGain(fetch.Result);
+            else _ = ApplyLateNextLoudnessAsync(fetch, nextGen);
         }
-        else { trackLoudnessDb = Loudness.NormalizationGain(FindTrack(row.Entry.TrackId)?.Loudness); Engine.SetNormalizationGain(trackLoudnessDb); }
+        else gain = Loudness.NormalizationGain(FindTrack(row.Entry.TrackId)?.Loudness);
+
+        if (nextGen == preparedNextGeneration) preparedNextLoudnessDb = gain;
+        return Task.FromResult(Settings.AudioEffects.Normalize ? gain : 0);
+    }
+
+    private async Task ApplyLateNextLoudnessAsync(Task<double?> fetch, int nextGen)
+    {
+        double? loudnessDb;
+        try { loudnessDb = await fetch; } catch { return; }
+        double gain = Loudness.YouTubeNormalizationGain(loudnessDb);
+        if (nextGen == preparedNextGeneration)
+        {
+            preparedNextLoudnessDb = gain;
+            if (Settings.AudioEffects.Normalize) Engine.SetNextNormalizationGain(gain, nextGen);
+        }
+        else if (nextGen == selectionGeneration)
+        {
+            trackLoudnessDb = gain;
+            if (Settings.AudioEffects.Normalize) Engine.SetNormalizationGain(gain);
+        }
     }
 }

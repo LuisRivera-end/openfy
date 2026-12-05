@@ -93,7 +93,18 @@ class UiSmokeTest {
         compose.onNodeWithTag("mobile-big-picture").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Siguiente").onLast().assertIsDisplayed()
         compose.onNodeWithContentDescription("Salir de Big Picture").assertIsDisplayed()
+        compose.onNodeWithTag("big-picture-style-toggle").assertIsDisplayed()
         capture("player-landscape")
+        compose.waitUntil(6_000) {
+            compose.onAllNodesWithContentDescription("Salir de Big Picture").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag("big-picture-style-toggle").fetchSemanticsNodes().isEmpty()
+        }
+        capture("player-landscape-compact")
+        compose.onNodeWithTag("mobile-big-picture").performTouchInput { click() }
+        compose.waitUntil(3_000) {
+            compose.onAllNodesWithContentDescription("Salir de Big Picture").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("big-picture-style-toggle").assertIsDisplayed()
         // The Big Picture queue keeps the cover's ambient tint instead of a flat panel.
         compose.onNodeWithContentDescription("Cola de reproducción").performClick()
         compose.onNodeWithText("Cola de reproducción").assertIsDisplayed()

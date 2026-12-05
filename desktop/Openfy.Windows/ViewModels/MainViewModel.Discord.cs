@@ -46,6 +46,15 @@ public sealed partial class MainViewModel
             DiscordPresencePolicy.PublicArtwork(row.Entry, original), 0, row.Duration, DateTimeOffset.UtcNow);
         discord?.Submit(presenceTrack);
     }
+    private void PromoteDiscordSelection(SongRow row, int generation, bool autoplay)
+    {
+        presenceReady = false; pendingAudioPresence = null; lastAudioPresenceSequence = 0;
+        if (autoplay) presenceStarted = true;
+        var original = row.Entry.Source == "youtube" ? FindSaved(row.Entry.Song?.VideoId)?.Song : null;
+        var state = autoplay ? PlaybackPresenceState.Playing : PlaybackPresenceState.Paused;
+        presenceTrack = new(generation, ++presenceSequence, row.Key, state, row.Title, row.Artist, row.Album,
+            DiscordPresencePolicy.PublicArtwork(row.Entry, original), Position, Duration > 0 ? Duration : row.Duration, DateTimeOffset.UtcNow);
+    }
     private void OnAudioPresence(AudioPlaybackSnapshot audio)
     {
         if (presenceClosing || audio.Generation != selectionGeneration || audio.Sequence <= lastAudioPresenceSequence) return;
@@ -64,6 +73,12 @@ public sealed partial class MainViewModel
             lastAudioPresenceSequence = Math.Max(lastAudioPresenceSequence, audio.Sequence);
             pendingAudioPresence = audio; PublishDiscord(audio);
             if (audio.State == PlaybackPresenceState.Ended) _ = RunAsync(() => AdvanceAsync(1, true, audio.Generation));
+        }
+        else if (presenceTrack != null && presenceTrack.Generation == generation && presenceTrack.State != PlaybackPresenceState.Loading && presenceStarted && !presenceClosing)
+        {
+            var fallback = new AudioPlaybackSnapshot(generation, 0, Engine.Playing ? PlaybackPresenceState.Playing : PlaybackPresenceState.Paused, Position, Duration > 0 ? Duration : presenceTrack.Duration, DateTimeOffset.UtcNow);
+            pendingAudioPresence = fallback;
+            PublishDiscord(fallback);
         }
     }
     private void FailDiscordSelection(int generation)

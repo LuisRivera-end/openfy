@@ -29,7 +29,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <section class="home-shelf" :class="{ 'home-shelf-featured': featured }" :aria-label="title">
-    <header><h2>{{ title }}</h2><div class="shelf-tools"><slot name="action" /><button :disabled="!previous" :aria-label="`Anterior en ${props.title}`" @click="move(-1)"><OIcon name="back" :size="20" /></button><button :disabled="!next" :aria-label="`Siguiente en ${props.title}`" @click="move(1)"><OIcon class="shelf-next" name="back" :size="20" /></button></div></header>
+    <header><h2>{{ title }}</h2><div class="shelf-tools"><slot name="action" /><button :disabled="!previous" :aria-label="`Anterior en ${props.title}`" @click="move(-1)"><OIcon name="back" :size="20" /></button><button :disabled="!next" :aria-label="`Siguiente en ${props.title}`" @click="move(1)"><OIcon name="forward" :size="20" /></button></div></header>
     <div ref="rail" class="home-rail" @scroll.passive="measure" @keydown="navigate"><slot /></div>
   </section>
 </template>
@@ -41,7 +41,6 @@ h2 { font-size: 22px; line-height: 1.25; letter-spacing: -.5px; }
 .shelf-tools { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .shelf-tools > button { display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; color: #c5c5ca; }
 @media (hover: hover) { .shelf-tools > button:hover:not(:disabled) { background: color-mix(in srgb, var(--overlay) 4.3%, transparent); } }
-.shelf-next { transform: rotate(180deg); }
 .home-rail { display: flex; align-items: flex-start; gap: 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 8px 8px 10px; margin: -8px -8px -10px; }
 .home-rail::-webkit-scrollbar { display: none; }
 .home-rail :deep(> *) { flex: 0 0 180px; min-width: 0; scroll-snap-align: start; }

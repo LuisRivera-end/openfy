@@ -13,7 +13,7 @@
     {
       "id": "lilac",
       "labelKey": "settings.personalization.logo.lilac",
-      "themeIds": ["lilac-glass", "lilac-material", "lilac-clay", "lilac-minimal"],
+      "themeIds": ["glass", "material", "clay", "minimal"],
       "bg": "#09090b",
       "accent": "#c3b2ee",
       "lightBg": "#e9e1f7",

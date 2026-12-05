@@ -57,4 +57,43 @@ public class LocaleTests
         Assert.NotNull(invalid);
         Assert.Equal("system", invalid!.Language);
     }
+
+    [Fact]
+    public void SettingsHubAndPersonalizationKeysResolveInBothLocales()
+    {
+        string[] keys = [
+            "desktop.personalization.modeDescription",
+            "desktop.personalization.applyErrorTitle",
+            "desktop.personalization.restartNow",
+            "desktop.personalization.restartFailed",
+            "settings.personalization.tabs.theme",
+            "settings.personalization.tabs.logo",
+            "settings.personalization.tabs.font",
+            "settings.personalization.tabs.language",
+            "settings.personalization.selectedState",
+            "settings.hub.personalizationDesc",
+            "settings.hub.desktopLibraryDesc",
+            "settings.hub.desktopPlaybackDesc",
+            "settings.hub.shortcutsDesc",
+            "settings.hub.androidDesc",
+            "settings.hub.systemTitle",
+            "settings.hub.systemDesc",
+            "settings.hub.transitionsTitle",
+            "settings.hub.transitionsDesc",
+            "settings.equalizer.transitions.smartDuration",
+            "settings.equalizer.transitions.smartDurationDesc",
+            "shortcuts.note",
+            "shortcuts.or",
+        ];
+
+        foreach (string locale in new[] { Locales.FallbackLocale, Locales.EnglishLocale })
+        {
+            foreach (string key in keys)
+            {
+                string value = Locales.T(locale, key);
+                Assert.NotEqual(key, value);
+                Assert.False(string.IsNullOrWhiteSpace(value), $"{locale}:{key} is empty");
+            }
+        }
+    }
 }

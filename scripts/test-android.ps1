@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5554',[string]$SdkRoot=$env:ANDROID_HOME,[switch]$RealProvider,[string]$SyncHost='',[switch]$GitHubUpdate)
+﻿param([string]$Serial='emulator-5554',[string]$SdkRoot=$env:ANDROID_HOME,[switch]$RealProvider,[string]$SyncHost='',[switch]$GitHubUpdate)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(-not $SdkRoot) { $SdkRoot='D:\SDK' }

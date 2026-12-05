@@ -94,7 +94,7 @@ Para pruebas, `scripts/android-sync-host.ts` levanta el protocolo real contra un
 
 ## APK y firma
 
-`package-android.ps1` ejecuta pruebas unitarias y lint, compila y verifica firma/alineación de 16 KiB. Publica APK, manifiesto SHA-256 y reportes en un directorio exclusivo de `output/android`. `-Debug` genera desarrollo; `-SkipTests` permite reutilizar verificaciones y queda registrado.
+`package-android.ps1` ejecuta pruebas unitarias y lint, compila y verifica firma/alineación de 16 KiB. Publica APK, manifiesto SHA-256 y reportes en un directorio exclusivo de `output/android`. Si R8 generó el mapeo de ofuscación, se copia como `mapping.txt` junto al APK antes de borrar `.work`; guárdalo con cada release para poder desofuscar trazas de cierres (`retrace`). `-Debug` genera desarrollo; `-SkipTests` permite reutilizar verificaciones y queda registrado.
 
 La primera compilación puede generar la clave en `%LOCALAPPDATA%\Openfy\development\android-signing`; las contraseñas se cifran con DPAPI fuera del repositorio. También admite `OPENFY_ANDROID_KEYSTORE`, `OPENFY_ANDROID_STORE_PASSWORD`, `OPENFY_ANDROID_KEY_PASSWORD` y `OPENFY_ANDROID_KEY_ALIAS`. Respaldar la clave permite firmar futuras actualizaciones. Instalar el siguiente APK sobre el anterior conserva datos; desinstalar elimina los datos privados de esa instalación.
 

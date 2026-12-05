@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
-import type { ResolvedMode, ThemeId, ThemeMode } from '../../shared/types/theme'
+import type { ColorChoice, PaletteStyle, ResolvedMode, ThemeColors, ThemeId, ThemeMode } from '../../shared/types/theme'
 import type { FontChoice, LogoChoice } from '../../shared/types/branding'
-import { DEFAULT_THEME, DEFAULT_THEME_MODE, isLiquidTheme, isThemeId, isThemeMode, resolveMode, themeById, themeColor } from '../../shared/utils/themes'
+import { DEFAULT_THEME, DEFAULT_THEME_MODE, isColorTheme, isLiquidTheme, isThemeId, isThemeMode, paletteCss, resolveMode, themeById, themePalette } from '../../shared/utils/themes'
+import { colorChoiceFor, migrateThemeId, normalizeColorChoice, normalizeThemeColors } from '../../shared/utils/theme-colors'
+import { LILAC_SEED } from '../../shared/utils/palette'
 import {
   DEFAULT_FONT,
   DEFAULT_LOGO,
@@ -19,6 +21,10 @@ export type TransparencyMode = 'default' | 'on' | 'off'
 export type DropletVariant = 'liquid' | 'clay' | 'minimal'
 const transparencyModes: readonly TransparencyMode[] = ['default', 'on', 'off']
 const APPLE_ICON_SIZES = [120, 152, 167, 180] as const
+const THEME_COLORS_KEY = 'openfy-theme-colors'
+/** Read by the boot script in nuxt.config.ts before first paint. */
+const PALETTE_CACHE_KEY = 'openfy-theme-palette'
+const PALETTE_STYLE_ID = 'openfy-palette'
 
 export const useAppearanceStore = defineStore('appearance', () => {
   const effects = ref(true)
@@ -34,6 +40,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
   /** Visual theme and colour mode, per device. Clásico Oscuro keeps the :root values of main.css (no attributes). */
   const theme = ref<ThemeId>(DEFAULT_THEME)
   const themeMode = ref<ThemeMode>(DEFAULT_THEME_MODE)
+  /** The colour each coloured style remembers (shared/utils/theme-colors.ts); missing styles use Lila. */
+  const themeColors = ref<ThemeColors>({})
   /** Per-device logo and font preferences. */
   const logo = ref<LogoChoice>(DEFAULT_LOGO)
   const customLogoDataUrl = ref<string | null>(null)
@@ -53,7 +61,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     try { effects.value = localStorage.getItem('openfy-motion') !== 'off' } catch {}
     try { motionUi.value = localStorage.getItem('openfy-motion-ui') !== 'off' } catch {}
     try { immersiveLyrics.value = localStorage.getItem('openfy-immersive-lyrics') === 'on' } catch {}
-    try { const saved = localStorage.getItem('openfy-theme'); if (isThemeId(saved)) theme.value = saved } catch {}
+    try { const saved = migrateThemeId(localStorage.getItem('openfy-theme'), 'web'); if (isThemeId(saved)) theme.value = saved } catch {}
+    try { themeColors.value = normalizeThemeColors(localStorage.getItem(THEME_COLORS_KEY)) } catch {}
     try { const saved = localStorage.getItem('openfy-theme-mode'); if (isThemeMode(saved)) themeMode.value = saved } catch {}
     try { logo.value = normalizeLogoChoice(localStorage.getItem('openfy-logo')) } catch {}
     try {
@@ -72,7 +81,19 @@ export const useAppearanceStore = defineStore('appearance', () => {
     return surface === 'liquid' || surface === 'clay' || surface === 'minimal' ? surface : null
   })
   const resolvedMode = computed<ResolvedMode>(() => resolveMode(theme.value, themeMode.value, systemDark.value))
-  const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value))
+  /** The palette shown now (Clásico as defined; a coloured style recoloured to its colour). */
+  const palette = computed(() => themePalette(theme.value, resolvedMode.value, 'web', themeColors.value))
+  /** The colour of the active style, or null for Clásico. */
+  const themeColor = computed<ColorChoice | null>(() => isColorTheme(theme.value) ? colorChoiceFor(themeColors.value, theme.value) : null)
+  /** True when a custom colour had to be corrected for contrast (the notice is never shown for presets). */
+  const themeColorAdjusted = computed(() => !!themeColor.value && 'custom' in themeColor.value && palette.value.adjusted)
+  function setThemeColor(style: PaletteStyle, choice: ColorChoice) {
+    const normalized = normalizeColorChoice(choice)
+    if (!normalized) return
+    themeColors.value = { ...themeColors.value, [style]: normalized }
+  }
+  const logoSeed = computed(() => isColorTheme(theme.value) ? palette.value.seed : undefined)
+  const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value, logoSeed.value))
   const logoUrl = computed(() => resolvedLogo.value.logoUrl)
 
   function apply() {
@@ -112,12 +133,45 @@ export const useAppearanceStore = defineStore('appearance', () => {
     else { root.dataset.theme = theme.value; root.dataset.mode = resolvedMode.value }
     if (isLiquid.value) root.dataset.surface = 'liquid'
     else delete root.dataset.surface
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColor(theme.value, resolvedMode.value))
+    applyPalette()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.value.tokens.bg)
     document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', resolvedMode.value)
     // Light themes need dark status-bar glyphs on iPhone; read by iOS when the PWA starts (pending a physical-iPhone check).
     document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', resolvedMode.value === 'light' ? 'default' : 'black-translucent')
   }
-  watch([theme, resolvedMode], applyTheme, { immediate: true, flush: 'sync' })
+  // A coloured style other than Lila adds one <style> block that overrides the generated Lila tokens on :root; descendant
+  // overrides in the style layers (tinted pages, immersive player) still win. Both modes are cached for the boot script.
+  function applyPalette() {
+    const id = theme.value
+    const recoloured = isColorTheme(id) && palette.value.seed !== LILAC_SEED
+    let tag = document.getElementById(PALETTE_STYLE_ID) as HTMLStyleElement | null
+    if (!recoloured) {
+      tag?.remove()
+      try { localStorage.removeItem(PALETTE_CACHE_KEY) } catch {}
+      return
+    }
+    // `:root:root` outranks the generated Lila block whatever the order of <style>/<link> in <head> (the boot script injects it early).
+    const scoped = (mode: ResolvedMode) => paletteCss(id, mode, themeColors.value).replace(/^:root/, ':root:root')
+    const css = scoped(resolvedMode.value)
+    if (!tag) { tag = document.createElement('style'); tag.id = PALETTE_STYLE_ID; document.head.appendChild(tag) }
+    if (tag.textContent !== css) tag.textContent = css
+    try {
+      const modes = themeById(id).modes
+      const cache = Object.fromEntries(modes.map(mode => [mode, { css: mode === resolvedMode.value ? css : scoped(mode), bg: themePalette(id, mode, 'web', themeColors.value).tokens.bg }]))
+      localStorage.setItem(PALETTE_CACHE_KEY, JSON.stringify({ theme: id, ...cache }))
+    } catch {}
+  }
+  watch([theme, resolvedMode, themeColors], applyTheme, { immediate: true, flush: 'sync', deep: true })
+  watch(themeColors, value => { try { localStorage.setItem(THEME_COLORS_KEY, JSON.stringify(value)) } catch {} }, { deep: true })
+  // Another tab changed the style or its colours: follow it, so this tab never rewrites the first-paint cache with stale colours.
+  if (import.meta.client) window.addEventListener('storage', (event) => {
+    if (event.key === THEME_COLORS_KEY) {
+      const next = normalizeThemeColors(event.newValue)
+      if (JSON.stringify(next) !== JSON.stringify(themeColors.value)) themeColors.value = next
+    }
+    else if (event.key === 'openfy-theme') { const next = migrateThemeId(event.newValue, 'web'); if (isThemeId(next) && next !== theme.value) theme.value = next }
+    else if (event.key === 'openfy-theme-mode' && isThemeMode(event.newValue) && event.newValue !== themeMode.value) themeMode.value = event.newValue
+  })
   watch(theme, value => { try { localStorage.setItem('openfy-theme', value) } catch {} })
   watch(themeMode, value => { try { localStorage.setItem('openfy-theme-mode', value) } catch {} })
   watch(immersiveLyrics, value => { try { localStorage.setItem('openfy-immersive-lyrics', value ? 'on' : 'off') } catch {} })
@@ -131,11 +185,18 @@ export const useAppearanceStore = defineStore('appearance', () => {
   function applyLogo() {
     if (!import.meta.client) return
     const current = resolvedLogo.value
+    ;(window as { __openfyBootLogo?: string }).__openfyBootLogo = current.logoUrl
+    // The colour logo is a data: SVG; cache it for the boot script so the splash shows it before hydration.
+    try {
+      if (current.faviconUrl.startsWith('data:image/svg+xml')) localStorage.setItem('openfy-logo-color', JSON.stringify({ theme: theme.value, mode: resolvedMode.value, url: current.faviconUrl }))
+      else localStorage.removeItem('openfy-logo-color')
+    } catch {}
     const iconTag = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
     if (iconTag) {
       iconTag.href = current.faviconUrl
       iconTag.type = current.isCustom ? 'image/png' : 'image/svg+xml'
     }
+    // Apple touch icons and the web manifest stay on the static PNGs per platform policy.
     const appleTags = document.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]')
     const baseDir = current.officialId === 'classic' ? '/icons' : `/icons/${current.officialId}`
     for (const tag of appleTags) {
@@ -182,6 +243,11 @@ export const useAppearanceStore = defineStore('appearance', () => {
     transparency,
     theme,
     themeMode,
+    themeColors,
+    themeColor,
+    themeColorAdjusted,
+    palette,
+    setThemeColor,
     systemDark,
     resolvedMode,
     isLiquid,

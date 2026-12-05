@@ -117,6 +117,29 @@ export function getDatabase() {
       connection!.exec('PRAGMA user_version = 7')
     })()
   }
+  if (Number(connection.pragma('user_version', { simple: true })) < 8) {
+    connection.transaction(() => {
+      // mix_scanned: 0 pending, 1 measured, 2 unmeasurable (silence, too short or unreadable file).
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('bpm')) connection!.exec('ALTER TABLE tracks ADD COLUMN bpm REAL')
+      if (!columns.has('beat_offset_ms')) connection!.exec('ALTER TABLE tracks ADD COLUMN beat_offset_ms REAL')
+      if (!columns.has('camelot')) connection!.exec('ALTER TABLE tracks ADD COLUMN camelot TEXT')
+      if (!columns.has('intro_end_ms')) connection!.exec('ALTER TABLE tracks ADD COLUMN intro_end_ms REAL')
+      if (!columns.has('outro_start_ms')) connection!.exec('ALTER TABLE tracks ADD COLUMN outro_start_ms REAL')
+      if (!columns.has('mix_analyzed_at')) connection!.exec('ALTER TABLE tracks ADD COLUMN mix_analyzed_at INTEGER')
+      if (!columns.has('mix_scanned')) connection!.exec('ALTER TABLE tracks ADD COLUMN mix_scanned INTEGER NOT NULL DEFAULT 0')
+      connection!.exec('PRAGMA user_version = 8')
+    })()
+  }
+  if (Number(connection.pragma('user_version', { simple: true })) < 9) {
+    connection.transaction(() => {
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('intro_peak_ms')) connection!.exec('ALTER TABLE tracks ADD COLUMN intro_peak_ms REAL')
+      if (!columns.has('outro_fade_start_ms')) connection!.exec('ALTER TABLE tracks ADD COLUMN outro_fade_start_ms REAL')
+      connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND outro_fade_start_ms IS NULL')
+      connection!.exec('PRAGMA user_version = 9')
+    })()
+  }
   database = drizzle(connection, { schema })
   return database
 }

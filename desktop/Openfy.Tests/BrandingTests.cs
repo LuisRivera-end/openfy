@@ -50,30 +50,30 @@ public sealed class BrandingTests
         Assert.Equal(["classic", "lilac"], BrandingCatalog.Logos.Select(l => l.Id));
         Assert.Contains(BrandingCatalog.WindowsFontPresets, f => f.Id == "openfy");
 
-        var (png, ico, variant) = BrandingCatalog.ResolveWindowsAssets("auto", "lilac-glass", "light", false);
+        var (png, ico, variant) = BrandingCatalog.ResolveWindowsAssets("auto", "glass", "light", false);
         Assert.Equal("Openfy-lilac-light.png", png);
         Assert.Equal("Openfy-lilac.ico", ico);
         Assert.Equal("lilac-light", variant);
 
-        var (clayLightPng, clayLightIco, clayLightVariant) = BrandingCatalog.ResolveWindowsAssets("auto", "lilac-clay", "light", false);
+        var (clayLightPng, clayLightIco, clayLightVariant) = BrandingCatalog.ResolveWindowsAssets("auto", "clay", "light", false);
         Assert.Equal("Openfy-lilac-light.png", clayLightPng);
         Assert.Equal("Openfy-lilac.ico", clayLightIco);
         Assert.Equal("lilac-light", clayLightVariant);
 
-        var (clayDarkPng, clayDarkIco, clayDarkVariant) = BrandingCatalog.ResolveWindowsAssets("auto", "lilac-clay", "dark", false);
+        var (clayDarkPng, clayDarkIco, clayDarkVariant) = BrandingCatalog.ResolveWindowsAssets("auto", "clay", "dark", false);
         Assert.Equal("Openfy-lilac.png", clayDarkPng);
         Assert.Equal("Openfy-lilac.ico", clayDarkIco);
         Assert.Equal("lilac", clayDarkVariant);
 
-        Assert.Equal(("Openfy-lilac-light.png", "Openfy-lilac.ico", "lilac-light"), BrandingCatalog.ResolveWindowsAssets("auto", "lilac-minimal", "light", false));
-        Assert.Equal(("Openfy-lilac.png", "Openfy-lilac.ico", "lilac"), BrandingCatalog.ResolveWindowsAssets("auto", "lilac-minimal", "dark", false));
+        Assert.Equal(("Openfy-lilac-light.png", "Openfy-lilac.ico", "lilac-light"), BrandingCatalog.ResolveWindowsAssets("auto", "minimal", "light", false));
+        Assert.Equal(("Openfy-lilac.png", "Openfy-lilac.ico", "lilac"), BrandingCatalog.ResolveWindowsAssets("auto", "minimal", "dark", false));
 
         var (cPng, cIco, _) = BrandingCatalog.ResolveWindowsAssets("custom", "classic", "dark", true);
         Assert.Equal("custom.png", cPng);
         Assert.Equal("custom.ico", cIco);
 
         var restored = JsonSerializer.Deserialize<DesktopSettings>(
-            """{"theme":"lilac-glass","logo":"lilac","font":"custom:0123456789abcdef"}""", Contracts.Json)!;
+            """{"theme":"glass","logo":"lilac","font":"custom:0123456789abcdef"}""", Contracts.Json)!;
         Assert.Equal("lilac", restored.Logo);
         Assert.Equal("custom:0123456789abcdef", restored.Font);
 

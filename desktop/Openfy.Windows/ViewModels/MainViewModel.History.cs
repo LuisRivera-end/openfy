@@ -10,6 +10,7 @@ public sealed partial class MainViewModel
         "localartist" => "localartist:" + localArtistName,
         "artist" or "album" => page + ":" + catalogId,
         "search" or "localSearch" => "search:" + page + ":" + query,
+        "settings" => string.IsNullOrEmpty(settingsSection) ? "settings" : "settings:" + settingsSection,
         _ => page,
     };
 
@@ -24,6 +25,7 @@ public sealed partial class MainViewModel
             case "localalbum": return NavigateLocalAlbumAsync(id);
             case "localartist": return NavigateLocalArtistAsync(id);
             case "playlist": return NavigateLocalAsync("playlist", id);
+            case "settings": return NavigateSettingsAsync(id);
             case "most-played": return ShowMostPlayedAsync();
             case "search":
             {

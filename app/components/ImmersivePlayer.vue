@@ -16,6 +16,14 @@ const phone = usePhone()
 const { showToast } = useMotionToast()
 const isHeartPopping = ref(false)
 const isRepeatPulsing = ref(false)
+const shuffleIcon = computed(() => player.shuffleMode === 'smart' ? 'shuffleSmart' : 'shuffle')
+const shuffleLabel = computed(() => t('player.shuffleState', {
+  mode: player.shuffleMode === 'smart'
+    ? t('player.shuffleSmart')
+    : player.shuffleMode === 'shuffle'
+      ? t('player.shuffleOn')
+      : t('player.shuffleOff'),
+}))
 let heartTimer: ReturnType<typeof setTimeout> | undefined
 let repeatTimer: ReturnType<typeof setTimeout> | undefined
 let cleanupCoverMorph: (() => void) | undefined
@@ -217,7 +225,7 @@ onBeforeUnmount(() => {
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
     <div class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
-      <header v-bind="mobile ? {} : drag">
+      <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
         <button v-else class="icon-button picture-toggle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
         <span class="immersive-handle" aria-hidden="true" />
@@ -245,7 +253,7 @@ onBeforeUnmount(() => {
       </Transition>
       <div class="immersive-seek" :class="{ 'is-seeking': isSeeking && appearance.effectiveMotionUi }" :inert="idle" :style="{ '--progress': `${progress}%` }"><input type="range" :aria-label="t('player.expandedSeek')" :aria-valuetext="formatTime(player.position)" min="0" :max="Number.isFinite(player.duration) ? player.duration : 0" :value="player.position" step="0.1" @pointerdown="onSeekPointerDown" @pointermove="turnedSeek" @pointerup="onSeekPointerEnd" @pointercancel="onSeekPointerEnd" @lostpointercapture="onSeekPointerEnd" @input="player.seek(Number(($event.target as HTMLInputElement).value))"><div><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       <div class="immersive-transport transport" :inert="idle">
-        <button class="icon-button toggle" :class="{ active: player.shuffle }" :aria-label="t('player.expandedShuffle')" :aria-pressed="player.shuffle" @click="player.toggleShuffle"><OIcon name="shuffle" :size="22" /></button>
+        <button class="icon-button toggle" :class="{ active: player.shuffle, smart: player.shuffleMode === 'smart' }" :data-shuffle-mode="player.shuffleMode" :title="shuffleLabel" :aria-label="shuffleLabel" :aria-pressed="player.shuffle" @click="player.toggleShuffle"><OIcon :name="shuffleIcon" :size="22" /></button>
         <button class="icon-button" :aria-label="t('player.expandedPrevious')" @click="player.advance(-1)"><OIcon name="previous" :size="30" /></button>
         <button class="play-button" :aria-label="player.playing ? t('player.expandedPause') : t('player.expandedPlay')" @click="player.toggle"><OIcon :name="player.playing ? 'pause' : 'play'" morph :size="30" /></button>
         <button class="icon-button" :aria-label="t('player.expandedNext')" @click="player.advance(1)"><OIcon name="next" :size="30" /></button>

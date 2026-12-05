@@ -43,6 +43,43 @@ describe('locale contract and utilities', () => {
     }
   })
 
+  it('includes matching player.shuffle* and settings.equalizer.transitions.* keys and placeholders in both locales', () => {
+    const esFlat = flatten(esMX as Tree)
+    const enFlat = flatten(enUS as Tree)
+
+    const shuffleKeys = Object.keys(esFlat).filter(key => key.startsWith('player.shuffle'))
+    const transitionKeys = Object.keys(esFlat).filter(key => key.startsWith('settings.equalizer.transitions.'))
+
+    expect(shuffleKeys).toEqual(expect.arrayContaining([
+      'player.shuffle',
+      'player.shuffleOff',
+      'player.shuffleOn',
+      'player.shuffleSmart',
+      'player.shuffleState',
+      'player.shuffleControl',
+    ]))
+    expect(transitionKeys).toEqual(expect.arrayContaining([
+      'settings.equalizer.transitions.title',
+      'settings.equalizer.transitions.description',
+      'settings.equalizer.transitions.mode',
+      'settings.equalizer.transitions.off',
+      'settings.equalizer.transitions.crossfade',
+      'settings.equalizer.transitions.automix',
+      'settings.equalizer.transitions.crossfadeDuration',
+      'settings.equalizer.transitions.crossfadeSeconds',
+      'settings.equalizer.transitions.automixDesc',
+    ]))
+
+    for (const key of [...shuffleKeys, ...transitionKeys]) {
+      expect(enFlat[key], `missing en-US key ${key}`).toBeDefined()
+      expect(esFlat[key]!.trim().length, `empty es-MX value for ${key}`).toBeGreaterThan(0)
+      expect(enFlat[key]!.trim().length, `empty en-US value for ${key}`).toBeGreaterThan(0)
+      expect(placeholders(enFlat[key]!), `placeholder mismatch for ${key}`).toEqual(placeholders(esFlat[key]!))
+    }
+    expect(placeholders(esFlat['player.shuffleState']!)).toEqual(['mode'])
+    expect(placeholders(esFlat['settings.equalizer.transitions.crossfadeSeconds']!)).toEqual(['value'])
+  })
+
   it('validates locale identifiers and preferences', () => {
     expect(DEFAULT_LOCALE_PREFERENCE).toBe('system')
     expect(FALLBACK_LOCALE).toBe('es-MX')

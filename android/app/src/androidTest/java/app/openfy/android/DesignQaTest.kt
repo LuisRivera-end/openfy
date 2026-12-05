@@ -7,12 +7,19 @@ import androidx.datastore.preferences.core.edit
 import app.openfy.android.ui.LanguagePref
 import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.ThemeClassic
+import app.openfy.android.ui.ThemeClay
+import app.openfy.android.ui.ThemeColorsPref
 import app.openfy.android.ui.ThemeDynamicPref
-import app.openfy.android.ui.ThemeLilacClay
-import app.openfy.android.ui.ThemeLilacMaterial
-import app.openfy.android.ui.ThemeLilacMinimal
+import app.openfy.android.ui.ThemeGlass
+import app.openfy.android.ui.ThemeMaterial
+import app.openfy.android.ui.ThemeMinimal
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
+import app.openfy.android.ui.isPaletteStyle
+import app.openfy.android.ui.normalizeTheme
+import app.openfy.android.ui.normalizeThemeColors
+import app.openfy.android.ui.parseColorChoiceArg
+import app.openfy.android.ui.serializeThemeColors
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
@@ -54,15 +61,21 @@ class DesignQaTest {
     private fun settle(ms: Long) { compose.waitForIdle(); Thread.sleep(ms); compose.waitForIdle() }
     private fun waitDetail(timeout: Long = 20000) { compose.waitUntil(timeout) { model.detail.value?.loading==false } ; settle(1500) }
 
-    /** Saves `designTheme=<id>`, `designMode=light|dark|system` and optional `designDynamic=true|false`. */
+    /** Saves `designTheme=<id>`, `designMode=light|dark|system`, optional `designDynamic=true|false` and optional `designColor=<preset|#RRGGBB>`. */
     @Test fun applyDesignTheme() {
-        val theme=args.getString("designTheme")
-        assumeTrue(theme!=null)
+        val rawTheme=args.getString("designTheme")
+        assumeTrue(rawTheme!=null)
+        val theme=normalizeTheme(rawTheme)
+        val colorChoice=parseColorChoiceArg(args.getString("designColor"))
         runBlocking {
             app.themePreferences.edit {
-                it[ThemePref]=theme!!
+                it[ThemePref]=theme
                 it[ThemeModePref]=args.getString("designMode") ?: "system"
                 args.getString("designDynamic")?.toBooleanStrict()?.let { dynamic -> it[ThemeDynamicPref]=dynamic }
+                if (colorChoice != null && isPaletteStyle(theme)) {
+                    val current = normalizeThemeColors(it[ThemeColorsPref])
+                    it[ThemeColorsPref] = serializeThemeColors(current + (theme to colorChoice))
+                }
             }
         }
     }
@@ -175,7 +188,7 @@ class DesignQaTest {
         // API 29 rejects injected gestures that start over the navigation area; stay mid-screen.
         fun scroll() { runCatching { compose.onRoot().performTouchInput { swipeUp(startY=bottom*0.62f,endY=bottom*0.18f,durationMillis=400) } } }
         fun captureSettings() {
-            val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
+            val activeTheme = normalizeTheme(runBlocking { app.themePreferences.data.first()[ThemePref] })
             compose.onNodeWithContentDescription("Ajustes").performClick()
             compose.waitUntil(5000) {
                 compose.onAllNodesWithText("Personalización", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -184,16 +197,16 @@ class DesignQaTest {
             capture("15-settings-hub")
             compose.onNodeWithText("Personalización", useUnmergedTree = true).performScrollTo().performClick()
             compose.waitUntil(5000) {
-                compose.onAllNodesWithText("Lila Clay", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Clay", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
             settle(300)
             compose.onNodeWithText("Material You", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Lila Clay", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Clay", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Arcilla opaca con relieve táctil", useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed()
             settle(600)
             capture("16-settings-themes")
-            if (activeTheme == ThemeLilacMaterial && android.os.Build.VERSION.SDK_INT >= 31) {
+            if (activeTheme == ThemeMaterial && android.os.Build.VERSION.SDK_INT >= 31) {
                 compose.onNodeWithText("Usa los colores de tu fondo de pantalla", useUnmergedTree = true)
                     .performScrollTo().assertIsDisplayed()
             }
@@ -353,8 +366,8 @@ class DesignQaTest {
                 }
             }
         }
-        val activeTheme = runBlocking { app.themePreferences.data.first()[ThemePref] } ?: ThemeClassic
-        if (!playerOnly && (activeTheme == ThemeLilacMaterial || activeTheme == ThemeClassic || activeTheme == ThemeLilacClay || activeTheme == ThemeLilacMinimal)) captureSettings()
+        val activeTheme = normalizeTheme(runBlocking { app.themePreferences.data.first()[ThemePref] })
+        if (!playerOnly && (activeTheme == ThemeMaterial || activeTheme == ThemeClassic || activeTheme == ThemeGlass || activeTheme == ThemeClay || activeTheme == ThemeMinimal)) captureSettings()
         } finally {
             runBlocking {
                 app.themePreferences.edit {

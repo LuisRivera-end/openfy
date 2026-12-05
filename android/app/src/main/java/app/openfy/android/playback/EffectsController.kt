@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Owns the effects processor and decides which normalization gain it runs with.
@@ -36,9 +37,12 @@ import java.util.concurrent.ConcurrentHashMap
  * yet.
  */
 @UnstableApi
-class EffectsController {
+class EffectsController(
+    private val loudness: ConcurrentHashMap<String, LoudnessInfo> = ConcurrentHashMap(),
+) {
     val processor = EffectsAudioProcessor()
-    private val loudness = ConcurrentHashMap<String, LoudnessInfo>()
+    internal val loudnessCache: ConcurrentHashMap<String, LoudnessInfo> get() = loudness
+    private val peers = CopyOnWriteArrayList<EffectsController>()
     // Everything below is read and written under [lock]: the renderer hook runs on the playback thread while settings,
     // timelines, loudness and transitions arrive on main or IO, and the gain must always come from one consistent state.
     private val lock = Any()
@@ -48,6 +52,16 @@ class EffectsController {
     private var hooksSeen = false
     private var settings = AudioEffectsSettings.DEFAULT
 
+    internal fun addLoudnessPeer(peer: EffectsController) {
+        if (peer !== this) peers.addIfAbsent(peer)
+    }
+
+    internal fun removeLoudnessPeer(peer: EffectsController) {
+        peers.remove(peer)
+    }
+
+    internal fun refreshGain() = synchronized(lock) { refresh() }
+
     fun applySettings(value: AudioEffectsSettings) {
         synchronized(lock) {
             settings = value
@@ -56,9 +70,23 @@ class EffectsController {
         }
     }
 
-    fun setLoudness(songId: String, info: LoudnessInfo) = synchronized(lock) { loudness[songId] = info; refresh() }
+    fun setMixTransition(spec: MixTransitionSpec) = processor.setMixTransition(spec)
+    fun clearMixTransition(rampMs: Double = 10.0) = processor.clearMixTransition(rampMs)
+    fun setForceLimiter(active: Boolean) = processor.setForceLimiter(active)
+
+    fun setLoudness(songId: String, info: LoudnessInfo) {
+        synchronized(lock) { loudness[songId] = info; refresh() }
+        for (peer in peers) peer.refreshGain()
+    }
     /** Records a placeholder only when nothing is known yet, so it can never erase a real measurement. */
-    fun setLoudnessIfAbsent(songId: String, info: LoudnessInfo) = synchronized(lock) { if (loudness.putIfAbsent(songId, info) == null) refresh() }
+    fun setLoudnessIfAbsent(songId: String, info: LoudnessInfo) {
+        val inserted = synchronized(lock) {
+            val added = loudness.putIfAbsent(songId, info) == null
+            if (added) refresh()
+            added
+        }
+        if (inserted) for (peer in peers) peer.refreshGain()
+    }
     fun loudnessOf(songId: String): LoudnessInfo? = loudness[songId]
     fun missing(ids: Collection<String>): List<String> = ids.filter { !loudness.containsKey(it) }
 

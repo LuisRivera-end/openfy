@@ -68,7 +68,7 @@ internal fun HomeRail(content: LazyListScope.() -> Unit) {
 @Composable
 internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -> Unit) {
     val colors = OpenfyTheme.colors
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
     val clayTokens = OpenfyTheme.clay
@@ -112,7 +112,7 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                             lilac -> entranceMod
                                 .motionPressScale(MotionPressTier.Row)
                                 .openfyFocusRing(tileShape)
-                                .openfyGlass(tileShape, colors, GlassLevel.Surface)
+                                .openfyGlass(tileShape, GlassLevel.Surface)
                             else -> entranceMod
                                 .motionPressScale(MotionPressTier.Row)
                                 .then(if (material) Modifier.openfyFocusRing(tileShape) else Modifier)
@@ -139,9 +139,9 @@ internal fun HomeQuickAccess(tiles: List<RecentContext>, open: (RecentContext) -
                             }
                             val coverSize = if (minimal) 48.dp else if (lilac || clay) 44.dp else quickTileSize
                             val coverBg = when {
-                                minimal -> minimalArtworkFallbackColor(colors)
-                                clay -> clayArtworkFallbackColor(colors, clayTokens)
-                                lilac -> lilacTileColor(colors)
+                                minimal -> minimalArtworkFallbackColor(OpenfyTheme.tokens)
+                                clay -> clayArtworkFallbackColor(colors, clayTokens, OpenfyTheme.isDark)
+                                lilac -> glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised)
                                 else -> colors.raised
                             }
                             if (tile.kind == "favorites") FavoritesCover(cover, coverSize)
@@ -173,7 +173,7 @@ internal fun HomeSuggestionsLoading() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        val loadingText = if (OpenfyTheme.colors == ClassicColors) secondaryTextColor else OpenfyTheme.colors.textMuted
+        val loadingText = if (OpenfyTheme.isClassic && OpenfyTheme.isDark) secondaryTextColor else OpenfyTheme.colors.textMuted
         Text("Buscando sugerencias…", color = loadingText, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -206,7 +206,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                     song.artwork,
                     Modifier.matchParentSize().clip(MinimalPanelShape),
                     coverPixels,
-                    background = minimalArtworkFallbackColor(colors)
+                    background = minimalArtworkFallbackColor(OpenfyTheme.tokens)
                 )
                 if (current) {
                     Box(
@@ -254,7 +254,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
             }
         }
     }
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val clayTokens = OpenfyTheme.clay
     val cardShape = when {
@@ -275,8 +275,8 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                 focusable = true
             )
         lilac -> {
-            val shadowMod = if (isLightGlass(colors)) {
-                val shadowTint = glassShadowColor(colors)
+            val shadowMod = if (isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)) {
+                val shadowTint = glassShadowColor(OpenfyTheme.style, OpenfyTheme.tokens)
                 Modifier.shadow(6.dp, cardShape, ambientColor = shadowTint, spotColor = shadowTint)
             } else Modifier
             Modifier
@@ -284,7 +284,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                 .openfyFocusRing(cardShape)
                 .then(shadowMod)
                 .clip(cardShape)
-                .border(1.dp, lilacCardBorderColor(colors), cardShape)
+                .border(1.dp, glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens), cardShape)
         }
         else -> Modifier.size(featureWidth, featureHeight)
             .then(if (material) Modifier.openfyFocusRing(cardShape) else Modifier).clip(cardShape)
@@ -307,7 +307,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
                     song.artwork,
                     Modifier.matchParentSize().clip(clayArtShape(clayTokens)),
                     coverPixels,
-                    background = clayArtworkFallbackColor(colors, clayTokens)
+                    background = clayArtworkFallbackColor(colors, clayTokens, OpenfyTheme.isDark)
                 )
                 if (current) {
                     Box(
@@ -336,7 +336,7 @@ internal fun HomeSuggestionCard(song: Song, current: Boolean, play: () -> Unit, 
         } else {
             Box(Modifier.size(featureWidth)) {
                 val coverBg = when {
-                    lilac -> lilacTileColor(colors)
+                    lilac -> glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised)
                     else -> colors.raised
                 }
                 Cover(song.artwork, Modifier.matchParentSize(), coverPixels, background = coverBg)
@@ -397,7 +397,7 @@ internal fun HomeCollectionCard(
     val colors = OpenfyTheme.colors
     val motion = LocalMotionUiConfig.current
     val view = LocalView.current
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
     val shape = if (artist) CircleShape else RoundedCornerShape(if (minimal) MinimalPanelRadius else Radii.card)
@@ -432,7 +432,7 @@ internal fun HomeCollectionCard(
         ) {
             val cover = Modifier.size(collectionSize).clip(shape)
             if (favorite) FavoritesCover(cover, collectionSize)
-            else Cover(artwork, cover, collectionSize, background = minimalArtworkFallbackColor(colors))
+            else Cover(artwork, cover, collectionSize, background = minimalArtworkFallbackColor(OpenfyTheme.tokens))
             Spacer(Modifier.height(8.dp))
             Text(
                 title,
@@ -469,7 +469,7 @@ internal fun HomeCollectionCard(
         ) {
             val cover = Modifier.size(innerCoverSize).clip(artShape)
             if (favorite) FavoritesCover(cover, innerCoverSize)
-            else Cover(artwork, cover, innerCoverSize, background = clayArtworkFallbackColor(colors, clayTokens))
+            else Cover(artwork, cover, innerCoverSize, background = clayArtworkFallbackColor(colors, clayTokens, OpenfyTheme.isDark))
             Spacer(Modifier.height(8.dp))
             Text(
                 title,
@@ -492,13 +492,13 @@ internal fun HomeCollectionCard(
                 .width(collectionSize)
                 .motionPressScale(MotionPressTier.Card)
                 .openfyFocusRing(cardShape)
-                .openfyGlass(cardShape, colors, GlassLevel.Surface)
+                .openfyGlass(cardShape, GlassLevel.Surface)
                 .then(interaction)
                 .padding(8.dp)
         ) {
             val cover = Modifier.size(innerCoverSize).clip(shape)
             if (favorite) FavoritesCover(cover, innerCoverSize)
-            else Cover(artwork, cover, innerCoverSize, background = lilacTileColor(colors))
+            else Cover(artwork, cover, innerCoverSize, background = glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised))
             Spacer(Modifier.height(8.dp))
             Text(title, color = colors.text, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotEmpty()) {

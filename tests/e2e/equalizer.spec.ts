@@ -9,14 +9,14 @@ test.use({ serviceWorkers: 'block' })
 const section = (page: Page) => page.locator('#ecualizador')
 const bands = (page: Page) => section(page).locator('.equalizer-band-editor [role=slider], .equalizer-band-range')
 const toggle = (page: Page) => section(page).getByRole('switch', { name: 'Ecualizador', exact: true })
-async function open(page: Page) { await page.goto('/settings'); await expect(section(page)).toBeVisible() }
+async function open(page: Page) { await page.goto('/settings/equalizer'); await expect(section(page)).toBeVisible() }
 async function saveDialog(page: Page) { await section(page).getByRole('button', { name: 'Guardar como preajuste' }).click(); return page.getByRole('dialog') }
 async function saveName(page: Page, name: string) { const dialog = await saveDialog(page); await dialog.locator('#equalizer-preset-name').fill(name); await dialog.getByRole('button', { name: 'Guardar', exact: true }).click() }
 
 test('section, switch, preset, keyboard, reset and persistence', async ({ page }, info) => {
   await open(page)
-  const headings = await page.locator('h2').allTextContents()
-  expect(headings.indexOf('Ecualizador')).toBe(headings.indexOf('Reproducción y apariencia') + 1)
+  await expect(page.getByRole('heading', { level: 1, name: 'Ecualizador', exact: true })).toBeVisible()
+  await expect(section(page).getByRole('heading', { level: 2, name: 'Ecualizador', exact: true })).toBeVisible()
   await expect(toggle(page)).not.toBeChecked()
   await expect(bands(page).first()).toHaveAccessibleDescription(/Desactivado/i)
   await toggle(page).press('Space')
@@ -55,7 +55,7 @@ test('section, switch, preset, keyboard, reset and persistence', async ({ page }
   await normalize.press('Space')
   await expect(normalize).toBeChecked()
   await section(page).locator('select').selectOption('rock')
-  await expect.poll(() => page.evaluate(() => new Promise(resolve => { const req = indexedDB.open('openfy'); req.onsuccess = () => { const db = req.result; const get = db.transaction('snapshots').objectStore('snapshots').get('audio-effects'); get.onsuccess = () => { resolve(get.result?.value?.equalizer?.presetId); db.close() } } }))).toBe('rock')
+  await expect.poll(() => page.evaluate(() => new Promise(resolve => { const req = indexedDB.open('openfy'); req.onsuccess = () => { const db = req.result; const get = db.transaction('snapshots').objectStore('snapshots').get('audio-effects'); get.onsuccess = () => { const v = get.result?.value; resolve(v ? { presetId: v.equalizer?.presetId, normalize: v.normalize } : null); db.close() } } }))).toEqual({ presetId: 'rock', normalize: true })
   await page.reload()
   await expect(section(page).locator('select')).toHaveValue('rock')
   await expect(toggle(page)).toBeChecked()
@@ -102,7 +102,7 @@ test('mobile chart fits and all handles are in viewport', async ({ page }, info)
 
 
 test('expanded player opens the equalizer in view', async ({ page }) => {
-  await page.goto('/settings')
+  await page.goto('/settings/equalizer')
   await expect(section(page)).toBeVisible()
   await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => { const req = indexedDB.open('openfy'); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error) })
@@ -111,18 +111,18 @@ test('expanded player opens the equalizer in view', async ({ page }) => {
     tx.objectStore('snapshots').put({ key: 'playback', value: { version: 3, queue, originalOrder: ['eq-ui'], index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false } })
     await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }); db.close()
   })
-  await page.reload()
+  await page.goto('/library')
   await page.getByRole('button', { name: 'Abrir reproductor ampliado' }).click()
   await page.getByRole('button', { name: 'Opciones de la canción en reproductor ampliado' }).click()
   await page.getByRole('button', { name: 'Abrir ecualizador' }).click()
-  await expect(page).toHaveURL(/\/settings#ecualizador/)
+  await expect(page).toHaveURL(/\/settings\/equalizer$/)
   await expect(section(page)).toBeInViewport()
 })
 
 test('theme screenshots', async ({ page }, info) => {
   test.setTimeout(120000)
   await open(page)
-  for (const theme of ['classic', 'lilac-glass', 'lilac-clay']) for (const mode of ['light', 'dark']) {
+  for (const theme of ['classic', 'glass', 'clay']) for (const mode of ['light', 'dark']) {
     await page.evaluate(([theme, mode]) => { localStorage.setItem('openfy-theme', theme!); localStorage.setItem('openfy-theme-mode', mode!) }, [theme, mode])
     await page.reload()
     await expect(section(page)).toBeVisible()

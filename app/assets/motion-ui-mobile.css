@@ -166,9 +166,9 @@
     :root[data-motion-ui="on"][data-surface="liquid"][data-theme][data-mode].page-chrome .app-shell:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
     :root[data-motion-ui="on"][data-surface="liquid"][data-theme="classic"][data-mode="light"] .app-shell:not(.artist-chrome):not(.dock-compact):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
     :root[data-motion-ui="on"][data-surface="liquid"][data-theme="classic"][data-mode="light"].page-chrome .app-shell:not(.artist-chrome):not(.dock-compact):not(:has(.artist-tinted, .library-artist-page)) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode].page-chrome .app-shell:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode] .app-shell.artist-chrome:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode].page-chrome .app-shell:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current,
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode] .app-shell.artist-chrome:not(.dock-compact) > .mobile-nav.has-liquid-droplet.is-droplet-ready > a.current {
       background: transparent;
     }
 
@@ -237,7 +237,7 @@
     }
 
     /* Lila Glass Dark */
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode="dark"] .nav-droplet[data-variant="liquid"] .nav-droplet-lens {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode="dark"] .nav-droplet[data-variant="liquid"] .nav-droplet-lens {
       background: linear-gradient(
         180deg,
         color-mix(in srgb, var(--accent) 30%, rgba(255, 255, 255, 0.14)) 0%,
@@ -245,14 +245,14 @@
       );
     }
 
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode="dark"] .nav-droplet[data-variant="liquid"] .nav-droplet-rim {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode="dark"] .nav-droplet[data-variant="liquid"] .nav-droplet-rim {
       box-shadow:
         inset 0 1px 0 rgba(242, 232, 255, 0.46),
         inset 0 -1px 0 rgba(14, 8, 28, 0.32),
         0 4px 16px color-mix(in srgb, var(--accent) 22%, rgba(0, 0, 0, 0.3));
     }
 
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode="dark"] .nav-droplet[data-variant="liquid"] .nav-droplet-specular {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode="dark"] .nav-droplet[data-variant="liquid"] .nav-droplet-specular {
       background: radial-gradient(
         115% 90% at var(--spec-x, 50%) 14%,
         color-mix(in srgb, var(--accent-soft, #e0c8ff) 48%, #ffffff),
@@ -261,7 +261,7 @@
     }
 
     /* Lila Glass Light */
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode="light"] .nav-droplet[data-variant="liquid"] .nav-droplet-lens {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode="light"] .nav-droplet[data-variant="liquid"] .nav-droplet-lens {
       background: linear-gradient(
         180deg,
         rgba(255, 255, 255, 0.96) 0%,
@@ -269,14 +269,14 @@
       );
     }
 
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode="light"] .nav-droplet[data-variant="liquid"] .nav-droplet-rim {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode="light"] .nav-droplet[data-variant="liquid"] .nav-droplet-rim {
       box-shadow:
         inset 0 1px 0 #ffffff,
         inset 0 -1px 0 color-mix(in srgb, var(--accent) 14%, transparent),
         0 4px 14px color-mix(in srgb, var(--accent) 16%, rgba(18, 12, 32, 0.1));
     }
 
-    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="lilac-glass"][data-mode="light"] .nav-droplet[data-variant="liquid"] .nav-droplet-specular {
+    :root[data-motion-ui="on"][data-surface="liquid"][data-theme="glass"][data-mode="light"] .nav-droplet[data-variant="liquid"] .nav-droplet-specular {
       background: radial-gradient(
         115% 90% at var(--spec-x, 50%) 14%,
         rgba(255, 255, 255, 0.95),
@@ -328,35 +328,35 @@
     }
 
     /* Clay sliding carved well (Lila Clay — never sets data-surface on <html>). */
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current,
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode].page-chrome .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current,
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell.artist-chrome:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current {
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current,
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode].page-chrome .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current,
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell.artist-chrome:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current {
       background-color: transparent;
       box-shadow: none;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::after {
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::after {
       content: none;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-dragging > a:active {
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-dragging > a:active {
       background-color: transparent;
       box-shadow: none;
       transform: none;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="clay"] {
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="clay"] {
       border-radius: var(--clay-radius-control);
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="clay"] > .nav-droplet-lens {
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="clay"] > .nav-droplet-lens {
       background-color: var(--clay-well);
       background-image: none;
       box-shadow: var(--lc-well-slim);
       transition: background-color 180ms ease, box-shadow 180ms ease;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="clay"] > .nav-droplet-lens::after {
+    :root[data-motion-ui="on"][data-theme="clay"][data-mode] .app-shell:not(.dock-compact) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="clay"] > .nav-droplet-lens::after {
       content: "";
       position: absolute;
       left: 50%;
@@ -369,18 +369,18 @@
       pointer-events: none;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-clay"] .nav-droplet[data-variant="clay"] > :is(.nav-droplet-rim, .nav-droplet-specular) {
+    :root[data-motion-ui="on"][data-theme="clay"] .nav-droplet[data-variant="clay"] > :is(.nav-droplet-rim, .nav-droplet-specular) {
       display: none;
     }
 
     /* Minimal sliding 2px accent indicator (Lila Minimal — never sets data-surface on <html>). */
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::before,
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::before,
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::before {
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode] .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::before,
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode].page-chrome .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::before,
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode] .app-shell.artist-chrome > .mobile-nav.has-motion-droplet.is-droplet-ready > a.current::before {
       content: none;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] {
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode] .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] {
       top: -1px;
       bottom: auto;
       height: 2px;
@@ -388,24 +388,24 @@
       z-index: 2;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode] .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] > .nav-droplet-lens {
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode] .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] > .nav-droplet-lens {
       inset: 0 16%;
       border-radius: 0;
       background-color: var(--accent);
       background-image: none;
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] > .nav-droplet-lens,
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode] .app-shell:is(.artist-chrome, :has(.artist-tinted, .library-artist-page)) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] > .nav-droplet-lens {
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode].page-chrome .app-shell > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] > .nav-droplet-lens,
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode] .app-shell:is(.artist-chrome, :has(.artist-tinted, .library-artist-page)) > .mobile-nav.has-motion-droplet.is-droplet-ready > .nav-droplet[data-variant="minimal"] > .nav-droplet-lens {
       background-color: var(--lm-tint-accent);
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode].page-chrome .app-shell > .mobile-nav.has-motion-droplet > a.is-hovered,
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"][data-mode] .app-shell:is(.artist-chrome, :has(.artist-tinted, .library-artist-page)) > .mobile-nav.has-motion-droplet > a.is-hovered {
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode].page-chrome .app-shell > .mobile-nav.has-motion-droplet > a.is-hovered,
+    :root[data-motion-ui="on"][data-theme="minimal"][data-mode] .app-shell:is(.artist-chrome, :has(.artist-tinted, .library-artist-page)) > .mobile-nav.has-motion-droplet > a.is-hovered {
       color: var(--lm-tint-strong);
     }
 
-    :root[data-motion-ui="on"][data-theme="lilac-minimal"] .nav-droplet[data-variant="minimal"] > :is(.nav-droplet-rim, .nav-droplet-specular) {
+    :root[data-motion-ui="on"][data-theme="minimal"] .nav-droplet[data-variant="minimal"] > :is(.nav-droplet-rim, .nav-droplet-specular) {
       display: none;
     }
   }

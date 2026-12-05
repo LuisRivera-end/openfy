@@ -114,9 +114,9 @@ internal fun MiniPlayer(
         return
     }
     val motion = LocalMotionUiConfig.current
-    val lilacGlass = glassColor == null && glassColorProvider == null && isLilacGlass(colors)
-    val clay = glassColor == null && glassColorProvider == null && OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val clayResolved = if (clay) clayEffectivePalette(colors, OpenfyTheme.clay, tintedClay, tintedClayPalette) else null
+    val lilacGlass = glassColor == null && glassColorProvider == null && OpenfyTheme.isGlass
+    val clay = glassColor == null && glassColorProvider == null && OpenfyTheme.isClay
+    val clayResolved = if (clay) clayEffectivePalette(colors, OpenfyTheme.clay, OpenfyTheme.isDark, tintedClay, tintedClayPalette, OpenfyTheme.darkColors, OpenfyTheme.darkClay) else null
     val clayColors = clayResolved?.colors ?: colors
     val clayTokens = clayResolved?.clay ?: OpenfyTheme.clay
     val material = glassColor == null && glassColorProvider == null && OpenfyTheme.material
@@ -167,13 +167,13 @@ internal fun MiniPlayer(
             )
         }
     } else Modifier
-    val lightGlass = lilacGlass && isLightGlass(colors)
+    val lightGlass = lilacGlass && isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)
     val containerModifier = if (lilacGlass) {
         modifier
             .then(sharedBoundsModifier)
             .then(swipeShiftModifier)
             .openfyFocusRing(activeShape)
-            .openfyGlass(activeShape, colors, GlassLevel.MiniPlayer, translucent)
+            .openfyGlass(activeShape, GlassLevel.MiniPlayer, translucent)
     } else if (clay) {
         modifier
             .then(sharedBoundsModifier)
@@ -184,10 +184,13 @@ internal fun MiniPlayer(
                 shape = activeShape,
                 colors = clayColors,
                 clay = clayTokens,
+                dark = clayResolved?.dark ?: OpenfyTheme.isDark,
                 moldedVariant = ClayMoldedVariant.Shell,
-                backgroundColor = clayPlayerSurfaceColor(clayColors, tintedClay, clayResolved),
+                backgroundColor = clayPlayerSurfaceColor(clayColors, tintedClay, clayResolved, OpenfyTheme.darkColors),
                 tinted = tintedClay,
                 tintedPalette = clayResolved,
+                darkFallbackColors = OpenfyTheme.darkColors,
+                darkFallbackClay = OpenfyTheme.darkClay,
                 focusable = true,
                 clipContent = false
             )
@@ -213,8 +216,8 @@ internal fun MiniPlayer(
         else -> Color.White.copy(alpha = 0.7f)
     }
     val coverBg = when {
-        lilacGlass -> lilacTileColor(colors)
-        clay -> clayArtworkFallbackColor(clayColors, clayTokens)
+        lilacGlass -> glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised)
+        clay -> clayArtworkFallbackColor(clayColors, clayTokens, clayResolved?.dark ?: OpenfyTheme.isDark)
         material -> colors.surface
         else -> PlayerSurface
     }
@@ -261,7 +264,7 @@ internal fun MiniPlayer(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .matchParentSize()
-                            .lilacArtworkBlur(24.dp)
+                            .glassArtworkBlur(24.dp)
                             .alpha(if (lightGlass) 0.22f else 0.24f)
                     )
                 }
@@ -486,10 +489,10 @@ private fun MinimalMiniPlayer(
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal
     )
-    val coverBg = if (isTintedPage) MinimalTintedLine else minimalArtworkFallbackColor(colors)
+    val coverBg = if (isTintedPage) MinimalTintedLine else minimalArtworkFallbackColor(OpenfyTheme.tokens)
     val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
-    val progressTrack = if (isTintedPage) MinimalTintedControlBorder else minimalControlBorderColor(colors)
-    val progressFill = minimalAccentColor(colors, isTintedPage)
+    val progressTrack = if (isTintedPage) MinimalTintedControlBorder else minimalControlBorderColor(OpenfyTheme.tokens)
+    val progressFill = minimalAccentColor(colors, OpenfyTheme.darkColors, isTintedPage)
 
     Box(
         modifier
@@ -579,7 +582,7 @@ private fun MinimalMiniPlayer(
                         .size(40.dp)
                         .clip(MinimalControlShape)
                         .background(playBg, MinimalControlShape)
-                        .border(1.dp, minimalControlBorder(colors, tinted = isTintedPage, pressed = playPressed), MinimalControlShape),
+                        .border(1.dp, minimalControlBorder(colors, OpenfyTheme.tokens, tinted = isTintedPage, pressed = playPressed), MinimalControlShape),
                     contentAlignment = Alignment.Center
                 ) {
                     MotionPlayPauseIcon(state.playing, titleColor, Modifier.size(20.dp))

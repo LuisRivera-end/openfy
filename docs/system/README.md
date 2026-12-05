@@ -10,10 +10,10 @@ Documentación de la arquitectura compartida, el servidor central Node/Nitro, la
 
 | Pieza | Ubicación | Función en el sistema |
 |---|---|---|
-| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 7`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
+| **Base SQLite** | `server/database/index.ts`, `schema.ts` | SQLite en modo WAL con migraciones idempotentes (`PRAGMA user_version = 8`), protegida por `.openfy-library.lock` (`library-lock.ts`) |
 | **Control de acceso** | `server/middleware/private.ts` | Única barrera de acceso: restringe a loopback (`127.0.0.1`) o al origen privado explícito `OPENFY_ORIGIN` (Tailscale Serve); verifica origen en mutaciones |
 | **Plugins y diagnóstico** | `server/plugins/library.ts`, `diagnostics.ts` | Inicia worker serial y puente de escritorio, emite `libraryChanged` y registra `backend.jsonl` |
-| **Worker serial** | `server/utils/workers.ts` | Cola dirigida por eventos (`wakeWorkers()`): importaciones → descargas YouTube → conversiones FLAC→AAC (pausadas durante reproducción activa vía `POST /api/activity`) → escaneo de géneros/letras/motion |
+| **Worker serial** | `server/utils/workers.ts` | Cola dirigida por eventos (`wakeWorkers()`): importaciones → descargas YouTube → conversiones FLAC→AAC (pausadas durante reproducción activa vía `POST /api/activity`) → escaneo de géneros/loudness/mix (`mix-scan.ts`)/letras/motion |
 | **Puente de escritorio** | `server/utils/desktop-bridge.ts`, `desktop-events.ts` | Canal JSON por named pipe exclusivo para Windows nativo (rutas absolutas, importaciones de disco, portadas, eventos y mantenimiento de actualizaciones) |
 | **Endpoints HTTP** | `server/api/` | Biblioteca (`/api/library`, `/api/status`), streaming/búsqueda (`/api/music/*`), descargas (`/api/music/downloads`, `/api/offline/collections`), letras (`/api/lyrics/resolve`), motion (`/api/motion/*`, `/api/albums/presentation`), telemetría (`/api/telemetry/*`), sincronización Android (`/api/sync/v1/{pair,exchange}`) |
 
@@ -21,7 +21,7 @@ Documentación de la arquitectura compartida, el servidor central Node/Nitro, la
 
 | Almacén | Dónde vive | Qué guarda |
 |---|---|---|
-| **SQLite + carpetas del PC** | `%LOCALAPPDATA%\Openfy\data` (o `OPENFY_DATA_DIR`, o XDG en Linux) | `openfy.sqlite` (v6), `originals/` (originales y descargas YouTube), `mobile/` (AAC 256 kbps), `artwork/`, `staging/`, `motion-cache/` (hasta 1 GB evictable + álbumes fijados) |
+| **SQLite + carpetas del PC** | `%LOCALAPPDATA%\Openfy\data` (o `OPENFY_DATA_DIR`, o XDG en Linux) | `openfy.sqlite` (v8), `originals/` (originales y descargas YouTube), `mobile/` (AAC 256 kbps), `artwork/`, `staging/`, `motion-cache/` (hasta 1 GB evictable + álbumes fijados) |
 | **IndexedDB (PWA)** | `app/lib/local.ts` (Dexie `openfy` v4) | Tablas `snapshots`, `downloads`, `events`, `lyrics`, `listening`, `offlineCollections`, `downloadExclusions` |
 | **Estado de Windows nativo** | `%LOCALAPPDATA%\Openfy\desktop` | `playback.json`, `settings.json`, `listening.json`, `release-notes.json` y logs temporales `session-logs/{native,backend}.jsonl` |
 | **Android nativo** | `android/.../data/` | Base Room local (canciones, playlists, descargas, letras, estadísticas, operaciones pendientes) + DataStore (sesión, efectos, filtros, tema) + caché Media3 (300 MB para motion art) |
@@ -34,6 +34,7 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 |---|---|---|---|
 | `desktop-contract.json` | `types/desktop.ts`, `utils/playback.ts`, `utils/queue.ts` | `Contracts.cs`, `CollectionQueue.cs` | — |
 | `desktop-catalog-contract.json` | `types/music.ts`, `utils/collections.ts` | `Contracts.cs`, `CollectionUpdates.cs` | — |
+| `mix-contract.json` | `types/music.ts`, `utils/mix-analysis.ts` | `Contracts.cs`, `MixAnalysis.cs`, `CollectionQueue.cs` | — |
 | `listening-contract.json` | `utils/telemetry.ts` | `Listening.cs` | `playback/ListeningClock.kt`, `data/CollectionRules.kt` |
 | `lyrics-contract.json` | `utils/lyrics.ts` | `LyricsMatching.cs` | `lyrics/LyricsRepository.kt` |
 | `artwork-contract.json` | `utils/artwork.ts` | — | `ui/ArtworkUrls.kt` |
@@ -89,5 +90,11 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 | Documento | Tipo | Qué explica |
 |---|---|---|
 | [telemetry.md](telemetry.md) | Arquitectura, API y validación | Regla del 90 %, checkpoints cada 10 s, escuchado recientemente por contexto (`listening-recent-v2`), relleno de géneros iTunes, recomendaciones y ranking |
+
+### Mixup / AutoMix y Aleatorio Inteligente
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [mixup-automix.md](mixup-automix.md) | Arquitectura, contratos y verificación | Contratos `mix-contract.json`, analizador PCM (`mix-scan.ts`) y SQLite v8, gemelo `Openfy.Core`, motor doble deck WASAPI y controles WinUI 3 de 3 estados |
 
 > **Specs y planes del sistema general:** ver [2026-11-15-recientes-por-contexto-design.md](../superpowers/specs/2026-11-15-recientes-por-contexto-design.md) y [su plan y resultados](../superpowers/plans/2026-11-15-recientes-por-contexto.md).

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$OlderInstaller, [Parameter(Mandatory)][string]$NewerInstaller, [Parameter(Mandatory)][long]$BuildNumber)
+﻿param([Parameter(Mandatory)][string]$OlderInstaller, [Parameter(Mandatory)][string]$NewerInstaller, [Parameter(Mandatory)][long]$BuildNumber)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build-maintenance.ps1')
 $sandbox = Join-Path $env:TEMP ('openfy-build-update-test-' + [Guid]::NewGuid().ToString('N'))

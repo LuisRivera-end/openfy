@@ -83,6 +83,7 @@ internal fun BrandLogoPicker(
     logoChoice: String,
     themeId: String,
     dark: Boolean,
+    themeColors: ThemeColors = emptyMap(),
     onSelectLogo: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -159,8 +160,18 @@ internal fun BrandLogoPicker(
         val isCustomPlaceholder: Boolean = false,
     )
 
+    val activeStyleIsColored = isPaletteStyle(normalizeTheme(themeId))
+    val activeColorName = remember(themeId, themeColors, strings) {
+        if (!activeStyleIsColored) null
+        else colorChoiceLabel(colorChoiceFor(themeColors, normalizeTheme(themeId)), strings, includeCustomHex = false)
+    }
+
     val cards = buildList {
-        val (autoBg, autoAccent) = BrandingCatalog.logoColors(autoVariant, dark)
+        val (autoBg, autoAccent) = if (autoVariant.id == "lilac" && activeStyleIsColored) {
+            (if (dark) Color(0xFF09090B) else colors.raised) to colors.accent
+        } else {
+            BrandingCatalog.logoColors(autoVariant, dark)
+        }
         add(
             LogoCardEntry(
                 id = LogoAuto,
@@ -171,13 +182,30 @@ internal fun BrandLogoPicker(
             ),
         )
         for (variant in activeVariants) {
-            val (bg, accent) = BrandingCatalog.logoColors(variant, dark)
-            val descKey = if (variant.id == "lilac") "settings.personalization.logo.lilacDesc" else "settings.personalization.logo.classicDesc"
+            val isColorVariant = variant.id == "lilac"
+            val (bg, accent) = if (isColorVariant && activeStyleIsColored) {
+                (if (dark) Color(0xFF09090B) else colors.raised) to colors.accent
+            } else {
+                BrandingCatalog.logoColors(variant, dark)
+            }
+            val title = if (isColorVariant) {
+                strings.tColor("settings.personalization.logo.lilac")
+            } else {
+                strings.t(variant.labelKey)
+            }
+            val subtitle = when {
+                !isColorVariant -> strings.t("settings.personalization.logo.classicDesc")
+                activeColorName != null -> strings.tColor(
+                    "settings.personalization.logo.lilacTintedDesc",
+                    "color" to activeColorName.lowercase(java.util.Locale.ROOT),
+                )
+                else -> strings.tColor("settings.personalization.logo.lilacDesc")
+            }
             add(
                 LogoCardEntry(
                     id = variant.id,
-                    title = strings.t(variant.labelKey),
-                    subtitle = strings.t(descKey),
+                    title = title,
+                    subtitle = subtitle,
                     bg = bg,
                     accent = accent,
                 ),
@@ -342,7 +370,7 @@ private fun LogoOptionCard(
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val typography = MaterialTheme.typography
     val shape = when {
         minimal -> MinimalPanelShape
@@ -351,11 +379,11 @@ private fun LogoOptionCard(
         else -> RoundedCornerShape(Radii.feature)
     }
     val borderColor = when {
-        minimal -> minimalControlBorder(colors, selected = selected)
+        minimal -> minimalControlBorder(colors, OpenfyTheme.tokens, selected = selected)
         selected -> colors.accent
         material -> MaterialTheme.colorScheme.outlineVariant
-        clay -> clayBorderColor(colors)
-        lilac -> lilacCardBorderColor(colors)
+        clay -> clayBorderColor(OpenfyTheme.clay)
+        lilac -> glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens)
         else -> colors.line
     }
     val cardFill = when {
@@ -386,12 +414,13 @@ private fun LogoOptionCard(
             shape = shape,
             colors = colors,
             clay = OpenfyTheme.clay,
+            dark = OpenfyTheme.isDark,
             moldedVariant = ClayMoldedVariant.Control
         )
         else -> modifier
             .clip(shape)
             .then(
-                if (lilac && selected) Modifier.shadow(12.dp, shape, ambientColor = glassShadowColor(colors), spotColor = glassShadowColor(colors))
+                if (lilac && selected) Modifier.shadow(12.dp, shape, ambientColor = glassShadowColor(OpenfyTheme.style, OpenfyTheme.tokens), spotColor = glassShadowColor(OpenfyTheme.style, OpenfyTheme.tokens))
                 else Modifier,
             )
             .background(cardFill, shape)
@@ -428,7 +457,7 @@ private fun LogoOptionCard(
                     .size(38.dp)
                     .clip(glyphShape)
                     .background(bg)
-                    .border(1.dp, if (clay) clayBorderColor(colors) else colors.line, glyphShape),
+                    .border(1.dp, if (clay) clayBorderColor(OpenfyTheme.clay) else colors.line, glyphShape),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -512,7 +541,7 @@ private fun LogoOptionCard(
 }
 
 @Composable
-private fun OpenfyGlyphMark(bg: Color, accent: Color, modifier: Modifier = Modifier) {
+internal fun OpenfyGlyphMark(bg: Color, accent: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -552,7 +581,7 @@ internal fun BrandFontPicker(
     val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val typography = MaterialTheme.typography
     val scope = rememberCoroutineScope()
     val fontRevision by FontStore.revision.collectAsStateWithLifecycle()
@@ -653,7 +682,7 @@ internal fun BrandFontPicker(
                     .fillMaxWidth()
                     .clip(sampleShape)
                     .background(if (material) MaterialTheme.colorScheme.surfaceContainerHigh else colors.raised.copy(alpha = if (lilac) 0.55f else 1f))
-                    .border(1.dp, if (lilac) lilacCardBorderColor(colors) else colors.line, sampleShape)
+                    .border(1.dp, if (lilac) glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens) else colors.line, sampleShape)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             }
             Box(sampleMod) {
@@ -765,7 +794,7 @@ private fun FontChoiceRow(
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val shape = when {
         minimal -> MinimalControlShape
         material -> MaterialTheme.shapes.medium
@@ -773,10 +802,10 @@ private fun FontChoiceRow(
         else -> RoundedCornerShape(Radii.card)
     }
     val borderColor = when {
-        minimal -> minimalControlBorder(colors, selected = selected)
+        minimal -> minimalControlBorder(colors, OpenfyTheme.tokens, selected = selected)
         selected -> colors.accent
-        clay -> clayBorderColor(colors)
-        lilac -> lilacCardBorderColor(colors)
+        clay -> clayBorderColor(OpenfyTheme.clay)
+        lilac -> glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens)
         else -> colors.line
     }
     val fill = when {
@@ -802,6 +831,7 @@ private fun FontChoiceRow(
                 shape = shape,
                 colors = colors,
                 clay = OpenfyTheme.clay,
+                dark = OpenfyTheme.isDark,
                 enabled = enabled,
                 moldedVariant = ClayMoldedVariant.Control
             )
@@ -874,7 +904,7 @@ private fun FontPresetCard(
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val typography = MaterialTheme.typography
     val shape = when {
         minimal -> MinimalControlShape
@@ -883,11 +913,11 @@ private fun FontPresetCard(
         else -> RoundedCornerShape(Radii.card)
     }
     val borderColor = when {
-        minimal -> minimalControlBorder(colors, selected = selected)
+        minimal -> minimalControlBorder(colors, OpenfyTheme.tokens, selected = selected)
         selected -> colors.accent
         material -> MaterialTheme.colorScheme.outlineVariant
-        clay -> clayBorderColor(colors)
-        lilac -> lilacCardBorderColor(colors)
+        clay -> clayBorderColor(OpenfyTheme.clay)
+        lilac -> glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens)
         else -> colors.line
     }
     val fill = when {

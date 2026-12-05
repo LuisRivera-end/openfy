@@ -981,8 +981,22 @@ public sealed partial class MainWindow
 
         var cover = CatalogArtworkView(song.Artwork, 44);
         cover.CornerRadius = new(6);
-        Grid.SetColumn(cover, col++);
-        row.Children.Add(cover);
+        var coverPlayIcon = Ui.Icon("play", 17);
+        Ui.Tint(coverPlayIcon, Ui.Brush("#FFFFFF"));
+        coverPlayIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        coverPlayIcon.VerticalAlignment = VerticalAlignment.Center;
+        var coverPlayOverlay = new Border
+        {
+            Background = Ui.Brush("#99000000"),
+            CornerRadius = new(6),
+            IsHitTestVisible = false,
+            Child = coverPlayIcon,
+        };
+        var coverHost = new Grid { Width = 44, Height = 44 };
+        coverHost.Children.Add(cover);
+        coverHost.Children.Add(coverPlayOverlay);
+        Grid.SetColumn(coverHost, col++);
+        row.Children.Add(coverHost);
 
         var copy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var title = CatalogTruncatedText(song.Title, 14, true);
@@ -1050,13 +1064,41 @@ public sealed partial class MainWindow
         row.Background = hoverBrush;
         Color surfaceColor = ArtistThemes.Color((artistTheme ?? PendingArtistTheme).Surface);
         PaintArtist(theme => surfaceColor = ArtistThemes.Color(theme.Surface));
-        PointerEventHandler enter = (_, _) => hoverBrush.Color = Color.FromArgb(0xCC, surfaceColor.R, surfaceColor.G, surfaceColor.B);
-        PointerEventHandler exit = (_, _) => hoverBrush.Color = Color.FromArgb(0, 0, 0, 0);
+        bool hovered = false, rowFocused = false, playHitFocused = false;
+        void UpdateCoverPlay(bool instant = false) =>
+            MotionUi.SetOpacity(coverPlayOverlay, hovered || rowFocused || playHitFocused ? 1f : 0f, durationMs: instant ? 0 : 150, requireRich: false);
+        UpdateCoverPlay(instant: true);
+        PointerEventHandler enter = (_, _) =>
+        {
+            hovered = true;
+            hoverBrush.Color = Color.FromArgb(0xCC, surfaceColor.R, surfaceColor.G, surfaceColor.B);
+            UpdateCoverPlay();
+        };
+        PointerEventHandler exit = (_, _) =>
+        {
+            hovered = false;
+            hoverBrush.Color = Color.FromArgb(0, 0, 0, 0);
+            UpdateCoverPlay();
+        };
+        RoutedEventHandler rowGotFocus = (_, _) => { rowFocused = true; UpdateCoverPlay(); };
+        RoutedEventHandler rowLostFocus = (_, _) => { rowFocused = false; UpdateCoverPlay(); };
+        RoutedEventHandler playHitGotFocus = (_, _) => { playHitFocused = true; UpdateCoverPlay(); };
+        RoutedEventHandler playHitLostFocus = (_, _) => { playHitFocused = false; UpdateCoverPlay(); };
         PointerEventHandler coverTap = (_, _) => _ = model.RunAsync(() => model.PlayAsync(song, collection, model.PageContext));
         global::Windows.Foundation.TypedEventHandler<UIElement, ContextRequestedEventArgs> ctx = (_, args) => { SongMenu(song, model.PageContext).ShowAt(row); args.Handled = true; };
-        row.PointerEntered += enter; row.PointerExited += exit; row.ContextRequested += ctx;
+        row.PointerEntered += enter; row.PointerExited += exit; row.PointerCanceled += exit; row.PointerCaptureLost += exit;
+        row.GotFocus += rowGotFocus; row.LostFocus += rowLostFocus;
+        row.ContextRequested += ctx;
+        playHit.GotFocus += playHitGotFocus; playHit.LostFocus += playHitLostFocus;
         cover.PointerPressed += coverTap;
-        Ui.OnRelease(row, () => { row.PointerEntered -= enter; row.PointerExited -= exit; row.ContextRequested -= ctx; cover.PointerPressed -= coverTap; });
+        Ui.OnRelease(row, () =>
+        {
+            row.PointerEntered -= enter; row.PointerExited -= exit; row.PointerCanceled -= exit; row.PointerCaptureLost -= exit;
+            row.GotFocus -= rowGotFocus; row.LostFocus -= rowLostFocus;
+            row.ContextRequested -= ctx;
+            cover.PointerPressed -= coverTap;
+        });
+        Ui.OnRelease(playHit, () => { playHit.GotFocus -= playHitGotFocus; playHit.LostFocus -= playHitLostFocus; });
 
         outer.Child = row;
         return outer;

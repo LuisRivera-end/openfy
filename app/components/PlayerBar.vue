@@ -40,6 +40,14 @@ const nowPlayingButtonRef = ref<HTMLButtonElement | null>(null)
 const seekRowRef = ref<HTMLDivElement | null>(null)
 const seekInputRef = ref<HTMLInputElement | null>(null)
 const volumeIcon = computed(() => player.volume <= 0 ? 'volumeMute' : player.volume < 0.5 ? 'volumeLow' : 'volume')
+const shuffleIcon = computed(() => player.shuffleMode === 'smart' ? 'shuffleSmart' : 'shuffle')
+const shuffleLabel = computed(() => t('player.shuffleState', {
+  mode: player.shuffleMode === 'smart'
+    ? t('player.shuffleSmart')
+    : player.shuffleMode === 'shuffle'
+      ? t('player.shuffleOn')
+      : t('player.shuffleOff'),
+}))
 const isRepeatPulsing = ref(false)
 let repeatPulseTimer: ReturnType<typeof setTimeout> | undefined
 watch(() => player.repeat, () => {
@@ -264,7 +272,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="player-center">
       <div class="transport">
-        <button class="icon-button desktop-control toggle" :class="{ active: player.shuffle }" :aria-label="t('player.shuffleControl')" :aria-pressed="player.shuffle" :disabled="!player.current" @click="player.toggleShuffle"><OIcon name="shuffle" :size="18" /></button>
+        <button class="icon-button desktop-control toggle" :class="{ active: player.shuffle, smart: player.shuffleMode === 'smart' }" :data-shuffle-mode="player.shuffleMode" :title="shuffleLabel" :aria-label="shuffleLabel" :aria-pressed="player.shuffle" :disabled="!player.current" @click="player.toggleShuffle"><OIcon :name="shuffleIcon" :size="18" /></button>
         <button class="icon-button desktop-control" :aria-label="t('player.previousTrack')" :disabled="!player.current" @click="player.advance(-1)"><OIcon name="previous" /></button>
         <button class="play-button" :aria-label="player.playing ? t('player.pause') : t('player.play')" :disabled="!player.current" @click="player.toggle"><OIcon :name="player.buffering ? 'loading' : player.playing ? 'pause' : 'play'" morph :class="{ spin: player.buffering }" :size="21" /></button>
         <button class="icon-button" :aria-label="t('player.nextTrack')" :disabled="!player.current" @click="player.advance(1)"><OIcon name="next" /></button>

@@ -32,6 +32,10 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
             metadata=value.toString(),favorite=previous?.favorite ?: false,addedAt=previous?.addedAt ?: System.currentTimeMillis(),
             offlineReady=previous?.offlineReady ?: false,
             loudnessLufs=previous?.loudnessLufs,truePeakDb=previous?.truePeakDb,loudnessScanned=previous?.loudnessScanned ?: 0,
+            bpm=previous?.bpm,beatOffsetMs=previous?.beatOffsetMs,camelot=previous?.camelot,
+            introEndMs=previous?.introEndMs,outroStartMs=previous?.outroStartMs,
+            introPeakMs=previous?.introPeakMs,outroFadeStartMs=previous?.outroFadeStartMs,
+            mixAnalyzedAt=previous?.mixAnalyzedAt,mixScanned=previous?.mixScanned ?: 0,
             artistId=value["artistRefs"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull,
             albumId=value["albumId"]?.jsonPrimitive?.contentOrNull,saved=previous?.saved ?: false)
         dao.putSong(song)
@@ -150,6 +154,7 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
             check(temporary.renameTo(destination!!)) { "No se pudo completar la importación" }
             try { dao.putSong(song) } catch(error: Throwable) { destination?.delete(); throw error }
             if(song.loudnessScanned==0) app.openfy.android.playback.LoudnessScanWorker.schedule(context)
+            if(song.mixScanned==0) app.openfy.android.playback.MixScanWorker.schedule(context)
         } finally { temporary.delete() }
     }
 }

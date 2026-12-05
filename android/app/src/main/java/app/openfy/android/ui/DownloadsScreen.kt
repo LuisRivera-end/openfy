@@ -62,7 +62,7 @@ internal fun LazyListScope.downloadsItems(vm: OpenfyViewModel,downloads: List<Do
                     shape=if (isMinimal) MinimalControlShape else MenuDefaults.shape,
                     tonalElevation=if (isMinimal) 0.dp else MenuDefaults.TonalElevation,
                     shadowElevation=if (isMinimal) 0.dp else MenuDefaults.ShadowElevation,
-                    border=if (isMinimal) BorderStroke(1.dp, minimalControlBorderColor(OpenfyTheme.colors)) else null,
+                    border=if (isMinimal) BorderStroke(1.dp, minimalControlBorderColor(OpenfyTheme.tokens)) else null,
                     containerColor=when {
                         isMinimal -> OpenfyTheme.colors.surface
                         isClay -> OpenfyTheme.colors.glassSolid
@@ -92,7 +92,7 @@ private fun DownloadStatus(row: DownloadRow) {
     Text(status,color=colors.textMuted,style=MaterialTheme.typography.bodySmall,maxLines=2,overflow=TextOverflow.Ellipsis)
     val isMinimal = OpenfyTheme.isMinimal
     val progressModifier=Modifier.fillMaxWidth().padding(top=4.dp,end=8.dp).height(if (isMinimal) 2.dp else 3.dp)
-    val trackColor = if (isMinimal) minimalControlBorderColor(colors) else colors.raised
+    val trackColor = if (isMinimal) minimalControlBorderColor(OpenfyTheme.tokens) else colors.raised
     val cap = if (isMinimal) StrokeCap.Butt else StrokeCap.Round
     if(row.total>0 && (row.state=="downloading" || row.state=="paused")) {
         LinearProgressIndicator(

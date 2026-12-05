@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
 
@@ -51,8 +52,8 @@ public sealed partial class MainWindow
     /// <summary>The Ajustes list, the same as the web's ShortcutGuide.</summary>
     private void ShortcutSettings()
     {
-        var section = SettingsSection("Atajos de teclado");
-        var note = Ui.Muted("Funcionan mientras Openfy está activo y no estás escribiendo.", 12); note.Margin = new(0, 0, 0, 8); section.Children.Add(note);
+        var section = SettingsSection();
+        var note = Ui.Muted(I18n.T("shortcuts.note"), 12); note.Margin = new(0, 0, 0, 8); section.Children.Add(note);
         foreach (var (keys, label) in Shortcuts.Guide)
         {
             var row = new Grid { Padding = new(0, 10, 0, 10), ColumnSpacing = 16, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 0, 0, 1) };
@@ -62,7 +63,7 @@ public sealed partial class MainWindow
             var groups = keys.Split(" · ");
             for (int group = 0; group < groups.Length; group++)
             {
-                if (group > 0) caps.Children.Add(KeyText("o"));
+                if (group > 0) caps.Children.Add(KeyText(I18n.T("shortcuts.or")));
                 var parts = groups[group].Split(" + ");
                 for (int part = 0; part < parts.Length; part++)
                 {
@@ -70,7 +71,7 @@ public sealed partial class MainWindow
                     caps.Children.Add(new Border { Padding = new(7, 3, 7, 3), MinWidth = 24, CornerRadius = new(6), BorderThickness = new(1, 1, 1, 2), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1F)), Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0F)), Child = new TextBlock { Text = parts[part], FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush(Ui.P.TextSoft), HorizontalAlignment = HorizontalAlignment.Center } });
                 }
             }
-            AutomationProperties.SetName(row, label + ": " + keys.Replace(" · ", " o "));
+            AutomationProperties.SetName(row, label + ": " + keys.Replace(" · ", $" {I18n.T("shortcuts.or")} "));
             Grid.SetColumn(caps, 1); row.Children.Add(caps); section.Children.Add(row);
         }
         static TextBlock KeyText(string text) { var block = Ui.Muted(text, 11); block.VerticalAlignment = VerticalAlignment.Center; return block; }

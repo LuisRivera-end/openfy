@@ -1,6 +1,38 @@
 {
   "releases": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-04",
+      "intro": "colorful",
+      "summary": "Colorful: Glass, Clay y Minimal (y Material en Android) ahora se pueden pintar con 12 colores o uno personalizado. Colorful nació de una idea de mile.rodrizz.",
+      "items": [
+        { "type": "new", "text": "Personalización tiene una fila «Color» con 12 colores (Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y Personalizado. Cada estilo recuerda su color." },
+        { "type": "new", "text": "El color elegido ajusta superficies, sombras, brillos, cristal y relieve del estilo, y corrige el contraste para que todo se lea bien." },
+        { "type": "new", "text": "El logotipo Color se tiñe con el color del estilo dentro de Openfy." },
+        { "type": "new", "text": "Novedades estrena una presentación animada de Colorful la primera vez que se abre." },
+        { "type": "improved", "text": "Los temas Lila Glass, Lila Clay y Lila Minimal pasan a llamarse Glass, Clay y Minimal, con Lila como color predeterminado; tu elección se conserva al actualizar." }
+      ]
+    },
+    {
+      "version": "0.8.6",
+      "date": "2026-12-03",
+      "summary": "Android ya no se cierra al abrirse tras actualizar con una cola guardada.",
+      "items": [
+        { "type": "fixed", "text": "Android: se corrigió el cierre al abrir la app después de actualizar a 0.8.5 cuando había una cola guardada, y al cambiar de lista o preparar transiciones de Crossfade/AutoMix." },
+        { "type": "fixed", "text": "Android: si la cola guardada no puede restaurarse, se descarta y la app sigue abriendo con normalidad." }
+      ]
+    },
+    {
+      "version": "0.8.5",
+      "date": "2026-12-03",
+      "summary": "Mixup / AutoMix con duración inteligente, Aleatorio inteligente de 3 estados y nueva sección Transiciones y mezclas en Windows, Android y Web/PWA.",
+      "items": [
+        { "type": "new", "text": "Mixup / AutoMix con doble deck, curvas equal-power asimétricas, bass swap de 220 Hz, beat-matching y duración inteligente adaptativa en Windows, Android y Web/PWA." },
+        { "type": "new", "text": "Botón de Aleatorio de 3 estados (Desactivado → Aleatorio → Aleatorio inteligente) con encadenado armónico por Camelot y BPM." },
+        { "type": "new", "text": "Nueva sección dedicada «Transiciones y mezclas» en Ajustes (independiente del Ecualizador) y mejoras en el hub de Ajustes y curva interactiva del ecualizador." }
+      ]
+    },
+    {
       "version": "0.8.4",
       "date": "2026-11-29",
       "summary": "Ajustes, el reproductor y el ecualizador en Android ya responden con normalidad a los toques y deslizamientos.",

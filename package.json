@@ -1,7 +1,7 @@
 {
   "name": "openfy",
   "private": true,
-  "version": "0.8.4",
+  "version": "0.9.0",
   "type": "module",
   "engines": {
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
@@ -17,7 +17,9 @@
     "test:e2e": "playwright test",
     "test:youtube": "node --env-file-if-exists=.env scripts/check-youtube.mjs",
     "icons": "node scripts/create-icons.mjs",
-    "test:audio": "node --env-file-if-exists=.env scripts/create-test-library.mjs"
+    "test:audio": "node --env-file-if-exists=.env scripts/create-test-library.mjs",
+    "mix:analyze": "node scripts/analyze-mix-library.mjs",
+    "test:mix": "node scripts/verify-mix-transitions.mjs"
   },
   "dependencies": {
     "@lucide/vue": "^1.72.0",
@@ -29,6 +31,7 @@
     "dexie": "^4.2.1",
     "drizzle-orm": "^0.45.1",
     "ffmpeg-static": "^5.3.0",
+    "gsap": "3.15.1",
     "music-metadata": "^11.12.3",
     "nuxt": "4.6.4",
     "pinia": "^3.0.4",

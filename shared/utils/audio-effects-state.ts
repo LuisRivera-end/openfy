@@ -1,3 +1,5 @@
+import type { TransitionMode } from '../types/music'
+import { sanitizeCrossfadeSeconds, sanitizeSmartDuration, sanitizeTransitionMode } from './mix-analysis'
 import {
   EQ_PRESETS, FLAT_PRESET_ID, MANUAL_PRESET_ID, MAX_CUSTOM_PRESETS, MAX_PRESET_NAME, EQ_BAND_COUNT, EQ_MAX_PREAMP_DB,
   presetSettings, sanitizeGain, sanitizeAudioEffects,
@@ -61,6 +63,15 @@ export const resetBandsState = (settings: AudioEffectsSettings) =>
   withEqualizer(settings, { presetId: FLAT_PRESET_ID, bands: new Array(EQ_BAND_COUNT).fill(0), preamp: 0 })
 
 export const setNormalizeState = (settings: AudioEffectsSettings, normalize: boolean): AudioEffectsSettings => ({ ...settings, normalize: !!normalize })
+
+export const setTransitionModeState = (settings: AudioEffectsSettings, mode: TransitionMode): AudioEffectsSettings =>
+  ({ ...settings, transitionMode: sanitizeTransitionMode(mode) })
+
+export const setCrossfadeSecondsState = (settings: AudioEffectsSettings, seconds: number): AudioEffectsSettings =>
+  ({ ...settings, crossfadeSeconds: sanitizeCrossfadeSeconds(seconds) })
+
+export const setSmartDurationState = (settings: AudioEffectsSettings, smartDuration: boolean): AudioEffectsSettings =>
+  ({ ...settings, smartDuration: sanitizeSmartDuration(smartDuration) })
 
 /** Saves the current bands and preamp as a custom preset and selects it. */
 export function saveCustomPresetState(settings: AudioEffectsSettings, name: string, makeId: () => string): { settings: AudioEffectsSettings, id: string } | { error: PresetError } {

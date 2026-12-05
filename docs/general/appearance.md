@@ -2,7 +2,7 @@
 
 > **Categoría:** General · Apariencia | **Plataformas:** Web/PWA, Windows | **Tipo:** Referencia e historial | **Estado:** Histórico vigente (Clásico como base) | **Código:** `app/assets/main.css`, `app/stores/appearance.ts`
 
-> Desde la 0.7.0 la apariencia admite temas por dispositivo (Clásico, Lila Glass y, en Android, Lila Material 3). Ver [Temas](themes.md). Lo que sigue describe la retirada de «Nuevo diseño», que sigue vigente: Clásico es esa apariencia única.
+> Desde la 0.7.0 la apariencia admite temas por dispositivo y, desde la 0.9.0, estilo más color (Clásico, Glass, Clay, Minimal y, en Android, Material 3, con 12 colores o uno personalizado; las sesiones exportadas incluyen `themeColors`). Ver [Temas](themes.md). Lo que sigue describe la retirada de «Nuevo diseño», que sigue vigente: Clásico es esa apariencia única.
 
 Windows y web/PWA utilizan la apariencia que antes se activaba mediante «Nuevo diseño». El selector, su estado y las ramas de presentación anterior se han retirado. El movimiento ambiental mantiene su preferencia independiente.
 

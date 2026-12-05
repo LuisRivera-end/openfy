@@ -9,10 +9,19 @@ public static class Contracts
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
 }
 public record TrackLoudness(double Integrated, double? TruePeak);
+public sealed record TrackMixAnalysis(
+    double Bpm,
+    double BeatOffsetMs,
+    string Camelot,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? IntroEndMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroStartMs = null,
+    long AnalyzedAt = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? IntroPeakMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? OutroFadeStartMs = null);
 public record Asset(string Id, string Mime, long Bytes, string Hash, string Variant);
 public record TrackInfo(string Id, string Title, string Artist, string AlbumArtist, string Album, string AlbumId,
     double Duration, int TrackNumber, int Disc, int? Year, string Format, string? Artwork, string[] Palette,
-    Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null);
+    Asset Original, Asset? Mobile, string Conversion, string? ConversionError, int ConversionProgress, bool Favorite, long AddedAt, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackLoudness? Loudness = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackMixAnalysis? MixAnalysis = null);
 public record Playlist(string Id, string Name, List<string> TrackIds, int Revision, long UpdatedAt);
 public record StoredYouTubeAudio(Asset Asset, double Duration, string? Artwork, string[] Palette, long DownloadedAt);
 public record SavedYouTubeSong(YouTubeSong Song, bool Favorite, long AddedAt, StoredYouTubeAudio? LocalAudio = null);
@@ -49,7 +58,7 @@ public record PlaybackEntry(string Source, [property: JsonIgnore(Condition = Jso
     [JsonIgnore]
     public string Key => Source == "local" ? TrackId ?? "" : "youtube:" + Song?.VideoId;
 }
-public record PlaybackSnapshot(int Version, List<PlaybackEntry> Queue, int Index, double Position, string Repeat, bool Shuffle, double Volume, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? OriginalOrder = null)
+public record PlaybackSnapshot(int Version, List<PlaybackEntry> Queue, int Index, double Position, string Repeat, bool Shuffle, double Volume, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? OriginalOrder = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ShuffleMode = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RepeatShuffleMigrated { get; init; }
@@ -100,7 +109,15 @@ public sealed class DesktopSettings
     public string Theme
     {
         get => theme;
-        set => theme = Themes.IsKnown(value) ? value : Themes.ClassicId;
+        set => theme = Openfy.Core.ThemeColors.MigrateThemeId(value, "windows") is { } id && Themes.IsKnown(id) ? id : Themes.ClassicId;
+    }
+    private Dictionary<string, ColorChoice> themeColors = [];
+    /// <summary>The colour each coloured style remembers ({"glass":{"preset":"blue"}}); invalid entries are dropped, missing styles use Lila.</summary>
+    [JsonConverter(typeof(ThemeColorsConverter))]
+    public Dictionary<string, ColorChoice> ThemeColors
+    {
+        get => themeColors;
+        set => themeColors = Openfy.Core.ThemeColors.Normalize(value?.ToDictionary(p => p.Key, p => (ColorChoice?)p.Value));
     }
     private string themeMode = Themes.SystemMode;
     /// <summary>"system", "light" or "dark"; anything else means "system".</summary>

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Openfy.Windows.ViewModels;
 using Openfy.Core;
+using Windows.Foundation;
 
 namespace Openfy.Windows.Views;
 
@@ -36,6 +37,45 @@ public sealed partial class MainWindow
             foreach (var text in row.Children.OfType<TextBlock>()) text.Foreground = foreground;
         }
     }
+
+    private sealed partial class CollectionWrapPanel(double horizontalGap, double verticalGap) : Panel
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double x = 0, y = 0, height = 0, width = 0;
+            foreach (var child in Children)
+            {
+                child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+                var size = child.DesiredSize;
+                if (x > 0 && x + size.Width > availableSize.Width) { y += height + verticalGap; x = 0; height = 0; }
+                width = Math.Max(width, x + size.Width); x += size.Width + horizontalGap; height = Math.Max(height, size.Height);
+            }
+            return new Size(width, y + height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            double x = 0, y = 0, height = 0;
+            var line = new List<(UIElement Child, double X, Size Size)>();
+            void ArrangeLine()
+            {
+                foreach (var item in line)
+                    item.Child.Arrange(new Rect(item.X, y + (height - item.Size.Height) / 2, item.Size.Width, item.Size.Height));
+                line.Clear();
+            }
+            foreach (var child in Children)
+            {
+                var size = child.DesiredSize;
+                if (x > 0 && x + size.Width > finalSize.Width) { ArrangeLine(); y += height + verticalGap; x = 0; height = 0; }
+                line.Add((child, x, size)); x += size.Width + horizontalGap; height = Math.Max(height, size.Height);
+            }
+            ArrangeLine();
+            return finalSize;
+        }
+    }
+
+    private static FrameworkElement WrapActionButton(Button button, bool tinted) =>
+        Ui.IsClay ? ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.PillRadius, tinted: tinted, blurRadius: 12, offsetY: 5) : button;
 
     private Panel CollectionPlaybackControls(out Action refresh)
     {
@@ -93,8 +133,10 @@ public sealed partial class MainWindow
 
     private FrameworkElement CollectionToolbar(out Action refresh)
     {
-        var toolbar = new Grid { ColumnSpacing = 12, RowSpacing = 10 };
-        toolbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var toolbar = new Grid { ColumnSpacing = 12, RowSpacing = 10, Margin = new(0, 4, 0, 20) };
+        toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        toolbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto }); toolbar.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var input = CatalogFilterInput(); input.MaxWidth = 400; input.HorizontalAlignment = HorizontalAlignment.Left;
         toolbar.Children.Add(input);
@@ -110,7 +152,10 @@ public sealed partial class MainWindow
         if (Ui.IsClay) ClayVisuals.StyleFocus(downloaded, tinted: artist || album);
         var label = Ui.Text("Solo descargadas", 14); var icon = Ui.Icon("download", 18); downloaded.Content = Ui.Row(icon, label);
         AutomationProperties.SetName(downloaded, "Solo descargadas");
-        var count = Ui.Muted("", 12); count.VerticalAlignment = VerticalAlignment.Center;
+        var count = Ui.Muted("", 12);
+        count.VerticalAlignment = VerticalAlignment.Center;
+        count.HorizontalAlignment = HorizontalAlignment.Right;
+        count.TextAlignment = TextAlignment.Right;
         var downloadedStates = Ui.IsClay ? null : StateBrushes.Register(downloaded,
             "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundPressed",
             "ToggleButtonBackgroundChecked", "ToggleButtonBackgroundCheckedPointerOver", "ToggleButtonBackgroundCheckedPressed",
@@ -128,7 +173,7 @@ public sealed partial class MainWindow
             downloaded.Background = clear;
             downloaded.BorderThickness = new(1);
             downloaded.CornerRadius = new(MinimalVisuals.ControlRadius);
-            downloadedStates
+            downloadedStates!
                 .Follow(hover, "ToggleButtonBackgroundPointerOver", "ToggleButtonBackgroundCheckedPointerOver")
                 .Follow(press, "ToggleButtonBackgroundPressed", "ToggleButtonBackgroundCheckedPressed")
                 .Follow(clear, "ToggleButtonBackgroundChecked")
@@ -206,7 +251,35 @@ public sealed partial class MainWindow
         AutomationProperties.SetLiveSetting(count, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var filterChip = Ui.IsClay ? ClayVisuals.WrapCardWithShadow(downloaded, (float)ClayVisuals.PillRadius,
             tinted: artist || album, blurRadius: 12, offsetY: 5) : (FrameworkElement)downloaded;
-        var tools = Ui.Wrap(filterChip, count); Grid.SetColumn(tools, 1); toolbar.Children.Add(tools);
+        filterChip.HorizontalAlignment = HorizontalAlignment.Left;
+        filterChip.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(filterChip, 1);
+        Grid.SetColumn(count, 2);
+        toolbar.Children.Add(filterChip);
+        toolbar.Children.Add(count);
+        void LayoutToolbar(double width)
+        {
+            if (width <= 0) return;
+            bool narrow = width < 720;
+            Grid.SetColumnSpan(input, narrow ? 3 : 1);
+            Grid.SetRow(filterChip, narrow ? 1 : 0);
+            Grid.SetColumn(filterChip, narrow ? 0 : 1);
+            Grid.SetRow(count, narrow ? 1 : 0);
+            if (narrow)
+            {
+                input.HorizontalAlignment = HorizontalAlignment.Stretch;
+                input.MaxWidth = double.PositiveInfinity;
+                input.Width = double.NaN;
+                return;
+            }
+            if (filterChip.DesiredSize.Width <= 0) filterChip.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            if (count.Visibility == Visibility.Visible) count.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            double filterWidth = filterChip.DesiredSize.Width;
+            double countWidth = count.Visibility == Visibility.Visible ? count.DesiredSize.Width : 0;
+            input.HorizontalAlignment = HorizontalAlignment.Left;
+            input.MaxWidth = 400;
+            input.Width = Math.Min(400, Math.Max(150, width - filterWidth - countWidth - 24));
+        }
         refresh = () => {
             bool active = model.Filters.Downloaded;
             downloaded.IsChecked = active;
@@ -215,11 +288,8 @@ public sealed partial class MainWindow
                 downloaded.BorderBrush = artist || album ? (active ? frameText : topbarControlBorder)
                     : Ui.Brush(active ? Ui.P.ChipSelected : Ui.P.GlassBorder);
                 label.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-                count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
-                if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
-                return;
             }
-            if (Ui.IsClay)
+            else if (Ui.IsClay)
             {
                 ClayVisuals.StyleButton(downloaded, artist || album, selected: active);
                 var ink = downloaded.Foreground;
@@ -236,17 +306,19 @@ public sealed partial class MainWindow
                 }
                 downloaded.Content = null;
                 downloaded.Content = row;
-                count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
-                if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
-                return;
+                filterChip.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
             }
-            // Album pages keep the fixed Openfy green on their tint (album-pages spec); only plain pages follow the theme.
-            var color = album ? (active ? Ui.Brush("#1ED760") : albumMuted) : Ui.Brush(artist ? ArtistSecondaryText : active ? Ui.P.Accent : Ui.P.TextMuted);
-            label.Foreground = color; Ui.Tint(icon, color);
-            downloaded.Background = album ? albumTrackSurface : Ui.Brush(artist ? (active ? "#00000066" : "#00000026") : (active ? ThemePalette.WithAlpha(Ui.P.Accent, 0x14) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B)));
-            downloaded.BorderBrush = album ? active ? Ui.Brush("#1ED760") : albumTrackSurface : Ui.Brush(artist ? (active ? "#FFFFFF9C" : "#FFFFFF40") : (active ? ThemePalette.WithAlpha(Ui.P.Accent, 0x66) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)));
+            else
+            {
+                // Album pages keep the fixed Openfy green on their tint (album-pages spec); only plain pages follow the theme.
+                var color = album ? (active ? Ui.Brush("#1ED760") : albumMuted) : Ui.Brush(artist ? ArtistSecondaryText : active ? Ui.P.Accent : Ui.P.TextMuted);
+                label.Foreground = color; Ui.Tint(icon, color);
+                downloaded.Background = album ? albumTrackSurface : Ui.Brush(artist ? (active ? "#00000066" : "#00000026") : (active ? ThemePalette.WithAlpha(Ui.P.Accent, 0x14) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0B)));
+                downloaded.BorderBrush = album ? active ? Ui.Brush("#1ED760") : albumTrackSurface : Ui.Brush(artist ? (active ? "#FFFFFF9C" : "#FFFFFF40") : (active ? ThemePalette.WithAlpha(Ui.P.Accent, 0x66) : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)));
+            }
             count.Text = (model.Filters.Query.Trim().Length > 0 || active ? model.Songs.Count + " de " + model.UnfilteredSongs.Length : model.Songs.Count.ToString()) + " canciones";
             if (album) count.Visibility = model.Filters.Query.Trim().Length > 0 || active ? Visibility.Visible : Visibility.Collapsed;
+            LayoutToolbar(toolbar.ActualWidth);
         };
         RoutedEventHandler toggle = (_, _) => {
             applyingCatalogFilter = true;
@@ -255,11 +327,7 @@ public sealed partial class MainWindow
             refreshCatalogFilter?.Invoke();
         };
         downloaded.Click += toggle; Ui.OnRelease(downloaded, () => downloaded.Click -= toggle);
-        SizeChangedEventHandler resize = (_, args) => {
-            bool narrow = args.NewSize.Width < 720;
-            Grid.SetColumn(tools, narrow ? 0 : 1); Grid.SetRow(tools, narrow ? 1 : 0);
-            input.Width = Math.Max(0, narrow ? args.NewSize.Width : Math.Min(400, args.NewSize.Width - tools.DesiredSize.Width - 12));
-        };
+        SizeChangedEventHandler resize = (_, args) => LayoutToolbar(args.NewSize.Width);
         toolbar.SizeChanged += resize; Ui.OnRelease(toolbar, () => toolbar.SizeChanged -= resize);
         if (Ui.IsClay && (artist || album)) RegisterClayTintRepaint(downloaded, refresh);
         refresh(); return toolbar;
@@ -281,7 +349,7 @@ public sealed partial class MainWindow
     {
         if (model.Page == "localalbum") { BuildAlbumPage(local: true); return; }
         bool artist = model.Page == "localartist";
-        var hero = new Grid { ColumnSpacing = 24, RowSpacing = 16, Margin = new(0, 4, 0, 0) };
+        var hero = new Grid { ColumnSpacing = 24, RowSpacing = 16, Margin = new(0, 4, 0, 8) };
         if (artist) artistHeroStage = hero;
         hero.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); hero.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         hero.RowDefinitions.Add(new() { Height = GridLength.Auto }); hero.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -296,17 +364,18 @@ public sealed partial class MainWindow
         if (artist) { kind.Foreground = detail.Foreground = Ui.Brush(ArtistSecondaryText); title.Foreground = Ui.Brush(ThemePalette.Classic.Text); }
         copy.Children.Add(detail);
         Grid.SetColumn(copy, 1); hero.Children.Add(copy);
-        var actions = new StackPanel { Spacing = 8 }; actions.Children.Add(CollectionPlaybackControls(out var refreshPlayback));
-        var secondary = Ui.Wrap();
+        var actions = new CollectionWrapPanel(12, 8);
+        actions.Children.Add(CollectionPlaybackControls(out var refreshPlayback));
         if (model.Page == "favorites") {
             var download = Ui.AsyncButton("Descargar favoritas", model, model.DownloadFavoritesAsync);
             SetCollectionButtonContent(download, "download", "Descargar favoritas");
             download.IsEnabled = model.UnfilteredSongs.Length > 0;
-            secondary.Children.Add(download);
+            actions.Children.Add(WrapActionButton(download, artist));
         }
-        if (model.CurrentOfflineKey != null) secondary.Children.Add(Ui.AsyncButton(model.CollectionDownloadLabel, model, model.ToggleCollectionDownloadAsync));
-        if (model.CurrentPlaylist is { } playlist) secondary.Children.Add(Ui.Button("Editar nombre", () => _ = model.RunAsync(async () => { var name = await AskAsync("Editar playlist", playlist.Name); if (name != null) await model.EditPlaylistAsync(playlist, name); })));
-        if (secondary.Children.Count > 0) actions.Children.Add(secondary);
+        if (model.CurrentOfflineKey != null)
+            actions.Children.Add(WrapActionButton(Ui.AsyncButton(model.CollectionDownloadLabel, model, model.ToggleCollectionDownloadAsync), artist));
+        if (model.CurrentPlaylist is { } playlist)
+            actions.Children.Add(WrapActionButton(Ui.Button("Editar nombre", () => _ = model.RunAsync(async () => { var name = await AskAsync("Editar playlist", playlist.Name); if (name != null) await model.EditPlaylistAsync(playlist, name); })), artist));
         Grid.SetColumn(actions, 1); Grid.SetRow(actions, 1); hero.Children.Add(actions);
         SizeChangedEventHandler resize = (_, args) => {
             bool narrow = args.NewSize.Width < 650; double size = args.NewSize.Width < 420 ? 88 : narrow ? 112 : 160;

@@ -191,7 +191,7 @@ internal fun WallpaperPreviewSkeleton(
             .clip(shape)
             .background(AmbientVeil)
             .then(
-                if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), shape)
+                if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), shape)
                 else Modifier.border(1.dp, colors.line.copy(alpha = 0.5f), shape)
             )
             .semantics { contentDescription = strings.t("android.wallpaper.previewAria") },

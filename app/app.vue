@@ -71,7 +71,7 @@ watch([pageChrome, () => appearance.theme], ([colors, theme]) => {
     if (colors) root.style.setProperty(`--chrome-${key}`, colors[key])
     else root.style.removeProperty(`--chrome-${key}`)
   }
-  const tinted = theme === 'lilac-clay' && colors ? clayTint(colors.background) : undefined
+  const tinted = theme === 'clay' && colors ? clayTint(colors.background) : undefined
   for (const [key, cssVar] of Object.entries(CLAY_TINT_VARS) as [keyof typeof CLAY_TINT_VARS, string][]) {
     if (tinted) root.style.setProperty(cssVar, tinted[key])
     else root.style.removeProperty(cssVar)
@@ -202,8 +202,9 @@ function onMainClick(event: MouseEvent) {
   void nextTick(() => syncMainChips(true))
 }
 const search = useSearchStore()
-watch([() => route.fullPath, () => appearance.effectiveMotionUi, () => search.category], () => {
-  void nextTick(() => syncMainChips(route.fullPath === '/search'))
+watch([() => route.path, () => route.query.tab, () => appearance.effectiveMotionUi, () => search.category, () => locale.value], ([path, , , , loc], [oldPath, , , , oldLoc]) => {
+  const sameContext = path === oldPath && loc === oldLoc
+  void nextTick(() => syncMainChips(sameContext || path === '/search'))
 }, { flush: 'post' })
 onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cancelAnimationFrame(scrollFrame); cancelAnimationFrame(themeSwitchFrame); startup.cancel(); if (polling) clearInterval(polling); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', online); window.removeEventListener('offline', offline) })
 </script>
@@ -224,7 +225,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
         <NuxtLink v-for="playlist in library.playlists" :key="playlist.id" :to="`/playlist/${playlist.id}`" class="collection-link" :class="{ current: route.path === `/playlist/${playlist.id}` }"><AlbumCover :src="library.collectionMap.get(playlist.trackIds[0] || '')?.artwork" /><span class="track-copy"><strong>{{ playlist.name }}</strong><span>{{ t('common.playlist') }} · {{ tp('counts.song', playlist.trackIds.length) }}</span></span></NuxtLink>
         <div v-if="!library.playlists.length" class="sidebar-empty"><p>{{ t('library.empty.playlistsTitle') }}</p><span>{{ t('library.empty.playlistsSidebarSubtitle') }}</span><button class="button subtle" :disabled="!library.connected" @click="playlistOpen = true">{{ t('collection.createPlaylist') }}</button></div>
       </div>
-      <footer><NuxtLink to="/settings" :class="{ current: route.path === '/settings' }"><OIcon name="settings" />{{ t('nav.settings') }}</NuxtLink><span class="connection" :class="{ connected: library.connected }"><i></i>{{ library.connected ? t('connection.pcConnected') : t('connection.pcDisconnected') }}</span></footer>
+      <footer><NuxtLink to="/settings" :class="{ current: route.path === '/settings' || route.path.startsWith('/settings/') }"><OIcon name="settings" />{{ t('nav.settings') }}</NuxtLink><span class="connection" :class="{ connected: library.connected }"><i></i>{{ library.connected ? t('connection.pcConnected') : t('connection.pcDisconnected') }}</span></footer>
     </aside>
 
     <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
@@ -253,7 +254,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
         <Transition name="notice"><div v-if="library.error || downloads.storageError || player.error" class="notice error" role="status"><span>{{ library.error || downloads.storageError || player.error }}</span><button class="icon-button" :aria-label="t('connection.closeNotice')" @click="library.error = ''; downloads.storageError = ''; player.error = ''"><OIcon name="close" :size="17" /></button></div></Transition>
         <Transition name="notice"><div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div></Transition>
         <Transition name="notice"><div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div></Transition>
-        <Transition name="notice"><div v-if="updates.available" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div></Transition>
+        <Transition name="notice"><div v-if="updates.available && route.path !== '/settings'" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div></Transition>
         <NuxtPage v-if="ready" />
       </main>
     </div>

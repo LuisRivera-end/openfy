@@ -13,15 +13,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.openfy.android.ui.ClayTintedDropAmbient
 import app.openfy.android.ui.ClayTintedDropContact
+import app.openfy.android.ui.ColorChoice
 import app.openfy.android.ui.InterFontFamily
 import app.openfy.android.ui.LilacClayClayDark
 import app.openfy.android.ui.LilacClayClayLight
 import app.openfy.android.ui.LilacClayDark
 import app.openfy.android.ui.LilacClayLight
+import app.openfy.android.ui.ModeLight
 import app.openfy.android.ui.MotionIndicatorVariant
 import app.openfy.android.ui.MotionUiConfig
 import app.openfy.android.ui.OpenfyThemeStyle
+import app.openfy.android.ui.Palette
 import app.openfy.android.ui.RubikFontFamily
+import app.openfy.android.ui.ThemeClay
 import app.openfy.android.ui.clayArtShape
 import app.openfy.android.ui.clayArtworkFallbackColor
 import app.openfy.android.ui.clayCardShape
@@ -38,9 +42,13 @@ import app.openfy.android.ui.claySheetShape
 import app.openfy.android.ui.clayShellShape
 import app.openfy.android.ui.clayTint
 import app.openfy.android.ui.clayTintedPalette
+import app.openfy.android.ui.clayTintedTheme
+import app.openfy.android.ui.clayUnresolvedTintedPalette
+import app.openfy.android.ui.colorSeed
 import app.openfy.android.ui.openfyTypography
 import app.openfy.android.ui.resolveDisplayFontFamily
 import app.openfy.android.ui.resolveDraggedTabIndex
+import app.openfy.android.ui.resolveTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -58,21 +66,21 @@ class LilacClayTest {
 
     @Test
     fun effectivePaletteForcesDarkClayAndBlackScrimOverTintedZones() {
-        val lightPlain = clayEffectivePalette(LilacClayLight, LilacClayClayLight, tinted = false)
+        val lightPlain = clayEffectivePalette(LilacClayLight, LilacClayClayLight, dark = false, tinted = false)
         assertEquals(LilacClayLight, lightPlain.colors)
         assertEquals(LilacClayClayLight, lightPlain.clay)
         assertFalse(lightPlain.dark)
         assertEquals(LilacClayClayLight.dropContact, lightPlain.dropContact)
         assertEquals(LilacClayClayLight.dropAmbient, lightPlain.dropAmbient)
 
-        val lightTinted = clayEffectivePalette(LilacClayLight, LilacClayClayLight, tinted = true)
+        val lightTinted = clayEffectivePalette(LilacClayLight, LilacClayClayLight, dark = false, tinted = true)
         assertEquals(LilacClayDark, lightTinted.colors)
         assertEquals(LilacClayClayDark, lightTinted.clay)
         assertTrue(lightTinted.dark)
         assertEquals(ClayTintedDropContact, lightTinted.dropContact)
         assertEquals(ClayTintedDropAmbient, lightTinted.dropAmbient)
 
-        val darkTinted = clayEffectivePalette(LilacClayDark, LilacClayClayDark, tinted = true)
+        val darkTinted = clayEffectivePalette(LilacClayDark, LilacClayClayDark, dark = true, tinted = true)
         assertEquals(LilacClayDark, darkTinted.colors)
         assertEquals(LilacClayClayDark, darkTinted.clay)
         assertTrue(darkTinted.dark)
@@ -80,9 +88,9 @@ class LilacClayTest {
         assertEquals(ClayTintedDropAmbient, darkTinted.dropAmbient)
 
         // Chrome helpers switch to dark clay when tinted in light mode.
-        assertEquals(LilacClayDark.raised, clayDockFillColor(LilacClayLight, tinted = true))
+        assertEquals(LilacClayDark.raised, clayDockFillColor(LilacClayLight, dark = false, tinted = true))
         assertEquals(LilacClayDark.raised, clayPlayerSurfaceColor(LilacClayLight, tinted = true))
-        assertEquals(LilacClayLight.surface, clayDockFillColor(LilacClayLight, tinted = false))
+        assertEquals(LilacClayLight.surface, clayDockFillColor(LilacClayLight, dark = false, tinted = false))
         assertEquals(LilacClayLight.raised, clayPlayerSurfaceColor(LilacClayLight, tinted = false))
     }
 
@@ -202,7 +210,8 @@ class LilacClayTest {
             Triple("light", LilacClayLight, LilacClayClayLight),
             Triple("dark", LilacClayDark, LilacClayClayDark)
         )) {
-            val fallback = clayArtworkFallbackColor(palette, clay)
+            val dark = mode == "dark"
+            val fallback = clayArtworkFallbackColor(palette, clay, dark = dark)
             assertEquals(1f, fallback.alpha, 0.001f)
             assertNotEquals("$mode artwork fallback must stand apart from card surface", palette.surface, fallback)
             assertTrue("$mode onAccent on pebbleFill >= 4.5", contrastRatio(palette.onAccent, clay.pebbleFill) >= 4.5)
@@ -315,5 +324,44 @@ class LilacClayTest {
         assertEquals(0f, resolveDraggedTabIndex(10f, 400f, 0f, 4, LayoutDirection.Ltr), 0.001f)
         assertEquals(3f, resolveDraggedTabIndex(390f, 400f, 0f, 4, LayoutDirection.Ltr), 0.001f)
         assertEquals(3f, resolveDraggedTabIndex(10f, 400f, 0f, 4, LayoutDirection.Rtl), 0.001f)
+    }
+
+    @Test
+    fun unresolvedTintedPaletteFollowsActiveSeedInsteadOfHardcodedLilac() {
+        val lilacFallback = clayUnresolvedTintedPalette(Palette.LILAC_SEED)
+        assertEquals(LilacClayDark, lilacFallback.colors)
+        assertEquals(LilacClayClayDark, lilacFallback.clay)
+        assertTrue(lilacFallback.dark)
+        assertEquals(ClayTintedDropContact, lilacFallback.dropContact)
+        assertEquals(ClayTintedDropAmbient, lilacFallback.dropAmbient)
+
+        for (choice in listOf(ColorChoice.Preset("blue"), ColorChoice.Custom("#0F766E"))) {
+            val seed = colorSeed(choice)
+            val resolvedLight = resolveTheme(
+                theme = ThemeClay,
+                mode = ModeLight,
+                systemDark = false,
+                dynamic = false,
+                sdkInt = 31,
+                themeColors = mapOf(ThemeClay to choice),
+            ) { null }
+            val bySeed = clayUnresolvedTintedPalette(seed)
+            val byTheme = clayUnresolvedTintedPalette(resolvedLight.darkColors, resolvedLight.darkClay)
+
+            assertEquals("Seed-derived unresolved palette must match theme.darkColors/darkClay", bySeed, byTheme)
+            assertTrue(bySeed.dark)
+            assertEquals(ClayTintedDropContact, bySeed.dropContact)
+            assertEquals(ClayTintedDropAmbient, bySeed.dropAmbient)
+            assertNotEquals("Unresolved bg for $seed must not stay fixed Lila", LilacClayDark.bg, bySeed.colors.bg)
+            assertNotEquals("Unresolved accent for $seed must not stay fixed Lila", LilacClayDark.accent, bySeed.colors.accent)
+            assertNotEquals("Unresolved well for $seed must not stay fixed Lila", LilacClayClayDark.well, bySeed.clay.well)
+            assertNotEquals("Unresolved pebbleFill for $seed must not stay fixed Lila", LilacClayClayDark.pebbleFill, bySeed.clay.pebbleFill)
+
+            val tintedTheme = clayTintedTheme(byTheme, resolvedLight.darkTokens, resolvedLight.seed)
+            assertEquals(resolvedLight.darkTokens, tintedTheme.tokens)
+            assertEquals(resolvedLight.seed, tintedTheme.seed)
+            assertEquals(byTheme.colors, tintedTheme.colors)
+            assertEquals(byTheme.clay, tintedTheme.clay)
+        }
     }
 }

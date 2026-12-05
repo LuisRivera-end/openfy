@@ -1,5 +1,7 @@
 package app.openfy.android
 
+import app.openfy.android.playback.AudioEffectsSettings
+import app.openfy.android.playback.TransitionMode
 import app.openfy.android.ui.BrandingCatalog
 import app.openfy.android.ui.FontStore
 import app.openfy.android.ui.LocaleEnUs
@@ -11,14 +13,16 @@ import app.openfy.android.ui.ModeSystem
 import app.openfy.android.ui.PersonalizationTab
 import app.openfy.android.ui.SettingsPage
 import app.openfy.android.ui.ThemeClassic
-import app.openfy.android.ui.ThemeLilacClay
-import app.openfy.android.ui.ThemeLilacGlass
-import app.openfy.android.ui.ThemeLilacMaterial
-import app.openfy.android.ui.ThemeLilacMinimal
+import app.openfy.android.ui.ThemeClay
+import app.openfy.android.ui.ThemeGlass
+import app.openfy.android.ui.ThemeMaterial
+import app.openfy.android.ui.ThemeMinimal
+import app.openfy.android.ui.formatTransitionSeconds
 import app.openfy.android.ui.nextBackSettingsPage
 import app.openfy.android.ui.personalizationSummary
 import app.openfy.android.ui.themeDisplayName
 import app.openfy.android.ui.themeModeDisplayName
+import app.openfy.android.ui.transitionsHubSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +52,7 @@ class SettingsPaginationTests {
     @Test
     fun backNavigationReturnsToHubFromEverySubpageAndDismissesFromHub() {
         assertNull(nextBackSettingsPage(SettingsPage.Hub))
+        assertEquals(SettingsPage.Hub, nextBackSettingsPage(SettingsPage.Transitions))
         for (page in SettingsPage.entries) {
             if (page != SettingsPage.Hub) {
                 assertEquals(SettingsPage.Hub, nextBackSettingsPage(page))
@@ -57,17 +62,77 @@ class SettingsPaginationTests {
     }
 
     @Test
+    fun transitionsHubSummaryFormatsAllModesAndDurationsInBothLocales() {
+        val off = AudioEffectsSettings(transitionMode = TransitionMode.Off)
+        assertEquals("Desactivado", transitionsHubSummary(off, esStrings))
+        assertEquals("Off", transitionsHubSummary(off, enStrings))
+
+        val crossfadeSmart = AudioEffectsSettings(
+            transitionMode = TransitionMode.Crossfade,
+            smartDuration = true,
+            crossfadeSeconds = 6.0,
+        )
+        assertEquals("Crossfade · Auto", transitionsHubSummary(crossfadeSmart, esStrings))
+        assertEquals("Crossfade · Auto", transitionsHubSummary(crossfadeSmart, enStrings))
+
+        val crossfadeManualInt = AudioEffectsSettings(
+            transitionMode = TransitionMode.Crossfade,
+            smartDuration = false,
+            crossfadeSeconds = 6.0,
+        )
+        assertEquals("Crossfade · 6 s", transitionsHubSummary(crossfadeManualInt, esStrings))
+        assertEquals("Crossfade · 6 s", transitionsHubSummary(crossfadeManualInt, enStrings))
+
+        val crossfadeManualHalf = AudioEffectsSettings(
+            transitionMode = TransitionMode.Crossfade,
+            smartDuration = false,
+            crossfadeSeconds = 6.5,
+        )
+        assertEquals("Crossfade · 6.5 s", transitionsHubSummary(crossfadeManualHalf, esStrings))
+        assertEquals("Crossfade · 6.5 s", transitionsHubSummary(crossfadeManualHalf, enStrings))
+
+        val automixSmart = AudioEffectsSettings(
+            transitionMode = TransitionMode.Automix,
+            smartDuration = true,
+            crossfadeSeconds = 8.0,
+        )
+        assertEquals("AutoMix · Auto", transitionsHubSummary(automixSmart, esStrings))
+        assertEquals("AutoMix · Auto", transitionsHubSummary(automixSmart, enStrings))
+
+        val automixManualInt = AudioEffectsSettings(
+            transitionMode = TransitionMode.Automix,
+            smartDuration = false,
+            crossfadeSeconds = 8.0,
+        )
+        assertEquals("AutoMix · 8 s", transitionsHubSummary(automixManualInt, esStrings))
+        assertEquals("AutoMix · 8 s", transitionsHubSummary(automixManualInt, enStrings))
+
+        val automixManualHalf = AudioEffectsSettings(
+            transitionMode = TransitionMode.Automix,
+            smartDuration = false,
+            crossfadeSeconds = 4.5,
+        )
+        assertEquals("AutoMix · 4.5 s", transitionsHubSummary(automixManualHalf, esStrings))
+        assertEquals("AutoMix · 4.5 s", transitionsHubSummary(automixManualHalf, enStrings))
+
+        assertEquals("2 s", formatTransitionSeconds(2.0, esStrings))
+        assertEquals("12 s", formatTransitionSeconds(12.0, enStrings))
+        assertEquals("6 s", formatTransitionSeconds(Double.NaN, esStrings))
+    }
+
+    @Test
     fun personalizationSummariesResolveEveryThemeAndModeInBothLocales() {
         assertEquals("Clásico", themeDisplayName(ThemeClassic, esStrings))
         assertEquals("Classic", themeDisplayName(ThemeClassic, enStrings))
-        assertEquals("Lila Glass", themeDisplayName(ThemeLilacGlass, esStrings))
-        assertEquals("Lilac Glass", themeDisplayName(ThemeLilacGlass, enStrings))
-        assertEquals("Lila Material 3", themeDisplayName(ThemeLilacMaterial, esStrings))
-        assertEquals("Lilac Material 3", themeDisplayName(ThemeLilacMaterial, enStrings))
-        assertEquals("Lila Clay", themeDisplayName(ThemeLilacClay, esStrings))
-        assertEquals("Lilac Clay", themeDisplayName(ThemeLilacClay, enStrings))
-        assertEquals("Lila Minimal", themeDisplayName(ThemeLilacMinimal, esStrings))
-        assertEquals("Lilac Minimal", themeDisplayName(ThemeLilacMinimal, enStrings))
+        assertEquals("Glass", themeDisplayName(ThemeGlass, esStrings))
+        assertEquals("Glass", themeDisplayName(ThemeGlass, enStrings))
+        assertEquals("Material 3", themeDisplayName(ThemeMaterial, esStrings))
+        assertEquals("Material 3", themeDisplayName(ThemeMaterial, enStrings))
+        assertEquals("Clay", themeDisplayName(ThemeClay, esStrings))
+        assertEquals("Clay", themeDisplayName(ThemeClay, enStrings))
+        assertEquals("Minimal", themeDisplayName(ThemeMinimal, esStrings))
+        assertEquals("Minimal", themeDisplayName(ThemeMinimal, enStrings))
+        assertEquals("Glass", themeDisplayName("lilac-glass", esStrings))
         assertEquals("Clásico", themeDisplayName("unknown-theme", esStrings))
 
         assertEquals("Claro", themeModeDisplayName(ModeLight, esStrings))
@@ -75,8 +140,8 @@ class SettingsPaginationTests {
         assertEquals("Sistema", themeModeDisplayName(ModeSystem, esStrings))
         assertEquals("System", themeModeDisplayName("unknown-mode", enStrings))
 
-        assertEquals("Lila Clay · Oscuro", personalizationSummary(ThemeLilacClay, ModeDark, esStrings))
-        assertEquals("Lilac Clay · Dark", personalizationSummary(ThemeLilacClay, ModeDark, enStrings))
+        assertEquals("Clay · Oscuro", personalizationSummary(ThemeClay, ModeDark, esStrings))
+        assertEquals("Clay · Dark", personalizationSummary(ThemeClay, ModeDark, enStrings))
     }
 
     @Test
@@ -90,6 +155,23 @@ class SettingsPaginationTests {
             "android.settings.tabLogo",
             "android.settings.tabFont",
             "android.settings.tabLanguage",
+            "settings.hub.transitionsTitle",
+            "settings.hub.transitionsDesc",
+            "settings.equalizer.transitions.description",
+            "settings.equalizer.transitions.mode",
+            "settings.equalizer.transitions.off",
+            "settings.equalizer.transitions.crossfade",
+            "settings.equalizer.transitions.automix",
+            "settings.equalizer.transitions.smartDuration",
+            "settings.equalizer.transitions.smartDurationDesc",
+            "settings.equalizer.transitions.manualDuration",
+            "settings.equalizer.transitions.autoReadout",
+            "settings.equalizer.transitions.autoShort",
+            "settings.equalizer.transitions.automixDesc",
+            "player.shuffleOff",
+            "player.shuffleOn",
+            "player.shuffleSmart",
+            "player.shuffleState",
         )
         for (key in keys) {
             val es = esStrings.t(key)

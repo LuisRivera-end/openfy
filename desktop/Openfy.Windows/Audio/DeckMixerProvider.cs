@@ -1,0 +1,904 @@
+using System.Runtime.InteropServices;
+using NAudio.Wave;
+using Openfy.Core;
+
+namespace Openfy.Windows.Audio;
+
+/// <summary>
+/// Per-deck audio channel feeding <see cref="DeckMixerProvider"/>. Wraps a 32-bit IEEE float
+/// <see cref="IWaveProvider"/> (mono, stereo, or multichannel at any sample rate >= 8 kHz),
+/// adapts channels to stereo, resamples with dynamic varispeed playback rate using 4-point
+/// cubic Hermite interpolation, applies per-deck LUFS normalization with a 50 ms ramp, and
+/// applies a 220 Hz low-shelf biquad filter for DJ bass-swap transitions.
+/// All methods called from <see cref="DeckMixerProvider.Read(Span{byte})"/> are lock-free and
+/// zero-allocation.
+/// </summary>
+public sealed class DeckChannel
+{
+    private const int RingCapacity = 4096;
+    private const int RingMask = RingCapacity - 1;
+    private const int PullBlockMax = 2048;
+    private const double BassSwapFrequencyHz = 220.0;
+    private const double BassSwapQ = 0.7071067811865475; // 1 / sqrt(2) Butterworth shelf
+
+    private readonly IWaveProvider source;
+    private readonly int sourceBlockAlign;
+    private readonly float[] ringL = new float[RingCapacity];
+    private readonly float[] ringR = new float[RingCapacity];
+    private readonly byte[] pullBytes;
+
+    // Control -> render lock-free normalization target and EOF signal.
+    private long targetNormGainBits;
+    private int eofMarked;
+
+    // Render-thread state only.
+    private long windowStartFrame;
+    private long bufferedEndFrame;
+    private double phaseFrames;
+    private bool hasRendered;
+    private bool eofConfirmedDry;
+    private double normCurrent, normFrom, normTo;
+    private int normRampPos;
+
+    private bool bassActive;
+    private double currentShelfGainDb;
+    private Biquad currentShelf = Biquad.Identity;
+    private double z1L, z2L, z1R, z2R;
+
+    // Render -> control lock-free telemetry.
+    private long consumedFramesBits;
+    private long bufferedEndSnapshot;
+    private int sourceDry;
+
+    public DeckChannel(IWaveProvider source, double normalizationDb = 0, long generation = 0)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var format = source.WaveFormat;
+        if (format.Encoding != WaveFormatEncoding.IeeeFloat || format.BitsPerSample != 32 || format.Channels < 1 || format.SampleRate < 8000)
+            throw new ArgumentException("DeckChannel requires 32-bit IEEE float audio at >= 8000 Hz.", nameof(source));
+
+        this.source = source;
+        WaveFormat = format;
+        SourceSampleRate = format.SampleRate;
+        SourceChannels = format.Channels;
+        sourceBlockAlign = 4 * SourceChannels;
+        Generation = generation;
+        pullBytes = new byte[PullBlockMax * sourceBlockAlign];
+
+        double initialGain = Loudness.DbToGain(SanitizeNormDb(normalizationDb));
+        targetNormGainBits = BitConverter.DoubleToInt64Bits(initialGain);
+        normCurrent = normFrom = normTo = initialGain;
+    }
+
+    public WaveFormat WaveFormat { get; }
+    public int SourceSampleRate { get; }
+    public int SourceChannels { get; }
+    public long Generation { get; }
+
+    /// <summary>Exact source frames consumed so far (updated atomically on render thread).</summary>
+    public double ConsumedSourceFrames => BitConverter.Int64BitsToDouble(Volatile.Read(ref consumedFramesBits));
+
+    /// <summary>Exact source seconds consumed so far.</summary>
+    public double ConsumedSourceSeconds => ConsumedSourceFrames / SourceSampleRate;
+
+    /// <summary>True while either source or staging ring may still produce samples.</summary>
+    public bool HasBufferedSamples
+    {
+        get
+        {
+            if (Volatile.Read(ref sourceDry) == 0) return true;
+            double consumed = ConsumedSourceFrames;
+            long end = Volatile.Read(ref bufferedEndSnapshot);
+            return consumed < end - 1e-6;
+        }
+    }
+
+    /// <summary>Marks clean decoder EOF (called by producer after pushing all samples).</summary>
+    public void MarkEof() => Volatile.Write(ref eofMarked, 1);
+
+    /// <summary>True only once clean EOF has been marked and both source and staging ring are empty.</summary>
+    public bool IsDrainedEof => Volatile.Read(ref eofMarked) != 0 && !HasBufferedSamples;
+
+    internal bool PollDrainedEof()
+    {
+        if (Volatile.Read(ref eofMarked) == 0) return false;
+        if (phaseFrames < bufferedEndFrame - 1e-6) return false;
+
+        if (!eofConfirmedDry || Volatile.Read(ref sourceDry) == 0)
+        {
+            EnsureSourceFrames((long)Math.Floor(phaseFrames) + 3);
+            Volatile.Write(ref bufferedEndSnapshot, bufferedEndFrame);
+            if (phaseFrames < bufferedEndFrame - 1e-6 || Volatile.Read(ref sourceDry) == 0)
+                return false;
+            eofConfirmedDry = true;
+        }
+
+        return true;
+    }
+
+    /// <summary>Sets per-deck normalization gain in dB; ramps smoothly over <see cref="Loudness.GainRampMs"/>.</summary>
+    public void SetNormalizationGain(double db)
+    {
+        double gain = Loudness.DbToGain(SanitizeNormDb(db));
+        Volatile.Write(ref targetNormGainBits, BitConverter.DoubleToInt64Bits(gain));
+    }
+
+    internal static double SanitizeNormDb(double db)
+    {
+        if (!double.IsFinite(db)) return 0;
+        double clamped = Math.Clamp(db, -60, 12);
+        return Math.Abs(clamped) < 0.005 ? 0 : clamped;
+    }
+
+    internal void ResetBassFilter()
+    {
+        bassActive = false;
+        currentShelfGainDb = 0;
+        currentShelf = Biquad.Identity;
+        z1L = z2L = z1R = z2R = 0;
+    }
+
+    internal void ConfigureBassFilter(double gainDb, int mixerSampleRate)
+    {
+        double cleanDb = double.IsFinite(gainDb) ? Math.Clamp(gainDb, -24.0, 12.0) : 0.0;
+        if (Math.Abs(cleanDb) < 1e-6)
+        {
+            if (!bassActive) return;
+            if (currentShelfGainDb != 0)
+            {
+                currentShelf = Equalizer.Coefficients(BiquadType.LowShelf, BassSwapFrequencyHz, 0.0, BassSwapQ, mixerSampleRate);
+                currentShelfGainDb = 0.0;
+            }
+            return;
+        }
+
+        if (!bassActive || Math.Abs(cleanDb - currentShelfGainDb) > 1e-6)
+        {
+            currentShelf = Equalizer.Coefficients(BiquadType.LowShelf, BassSwapFrequencyHz, cleanDb, BassSwapQ, mixerSampleRate);
+            currentShelfGainDb = cleanDb;
+            bassActive = true;
+        }
+    }
+
+    internal void RenderSubBlock(int count, int mixerSampleRate, double startRate, double endRate, Span<double> outL, Span<double> outR)
+    {
+        double sRate = SanitizeRate(startRate);
+        double eRate = SanitizeRate(endRate);
+        double rateStep = count > 0 ? (eRate - sRate) / count : 0.0;
+        double maxRate = Math.Max(sRate, eRate);
+        double maxStep = (SourceSampleRate / (double)mixerSampleRate) * maxRate;
+        long maxNeededEnd = (long)Math.Floor(phaseFrames + count * maxStep) + 3;
+
+        EnsureSourceFrames(maxNeededEnd);
+
+        long endFrame = bufferedEndFrame;
+        int normRampLength = Math.Max(1, JsRound(Loudness.GainRampMs / 1000.0 * mixerSampleRate));
+        double targetNorm = BitConverter.Int64BitsToDouble(Volatile.Read(ref targetNormGainBits));
+        if (!hasRendered)
+        {
+            hasRendered = true;
+            normCurrent = normFrom = normTo = targetNorm;
+            normRampPos = normRampLength;
+        }
+        else if (targetNorm != normTo)
+        {
+            normFrom = normCurrent;
+            normTo = targetNorm;
+            normRampPos = 0;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            double norm = normCurrent;
+            if (normRampPos < normRampLength)
+            {
+                double t = (double)normRampPos / normRampLength;
+                norm = normFrom + (normTo - normFrom) * t;
+                normCurrent = norm;
+                if (++normRampPos >= normRampLength) normCurrent = normTo;
+            }
+
+            double l = 0.0, r = 0.0;
+            long idx0 = (long)Math.Floor(phaseFrames);
+            if (idx0 < endFrame)
+            {
+                double frac = phaseFrames - idx0;
+                int p0 = (int)(idx0 & RingMask);
+                double l0 = ringL[p0], r0 = ringR[p0];
+                if (frac <= 1e-9)
+                {
+                    l = l0;
+                    r = r0;
+                }
+                else
+                {
+                    double lm1, rm1;
+                    if (idx0 - 1 >= windowStartFrame)
+                    {
+                        int pm1 = (int)((idx0 - 1) & RingMask);
+                        lm1 = ringL[pm1];
+                        rm1 = ringR[pm1];
+                    }
+                    else
+                    {
+                        lm1 = l0;
+                        rm1 = r0;
+                    }
+
+                    double l1 = 0.0, r1 = 0.0, l2 = 0.0, r2 = 0.0;
+                    if (idx0 + 1 < endFrame)
+                    {
+                        int p1 = (int)((idx0 + 1) & RingMask);
+                        l1 = ringL[p1];
+                        r1 = ringR[p1];
+                        if (idx0 + 2 < endFrame)
+                        {
+                            int p2 = (int)((idx0 + 2) & RingMask);
+                            l2 = ringL[p2];
+                            r2 = ringR[p2];
+                        }
+                    }
+
+                    l = Hermite(lm1, l0, l1, l2, frac);
+                    r = Hermite(rm1, r0, r1, r2, frac);
+                }
+
+                double rate = sRate + rateStep * i;
+                phaseFrames += (SourceSampleRate / (double)mixerSampleRate) * rate;
+            }
+            else
+            {
+                phaseFrames = endFrame;
+            }
+
+            l *= norm;
+            r *= norm;
+
+            if (bassActive)
+            {
+                double yl = currentShelf.B0 * l + z1L;
+                z1L = currentShelf.B1 * l - currentShelf.A1 * yl + z2L;
+                z2L = currentShelf.B2 * l - currentShelf.A2 * yl;
+                l = yl;
+
+                double yr = currentShelf.B0 * r + z1R;
+                z1R = currentShelf.B1 * r - currentShelf.A1 * yr + z2R;
+                z2R = currentShelf.B2 * r - currentShelf.A2 * yr;
+                r = yr;
+            }
+
+            outL[i] = double.IsFinite(l) ? l : 0.0;
+            outR[i] = double.IsFinite(r) ? r : 0.0;
+        }
+
+        if (bassActive)
+        {
+            if (!double.IsFinite(z1L) || Math.Abs(z1L) < 1e-30) z1L = 0.0;
+            if (!double.IsFinite(z2L) || Math.Abs(z2L) < 1e-30) z2L = 0.0;
+            if (!double.IsFinite(z1R) || Math.Abs(z1R) < 1e-30) z1R = 0.0;
+            if (!double.IsFinite(z2R) || Math.Abs(z2R) < 1e-30) z2R = 0.0;
+            if (currentShelfGainDb == 0.0
+                && Math.Abs(z1L) < 1e-12 && Math.Abs(z2L) < 1e-12
+                && Math.Abs(z1R) < 1e-12 && Math.Abs(z2R) < 1e-12)
+            {
+                ResetBassFilter();
+            }
+        }
+
+        Volatile.Write(ref bufferedEndSnapshot, endFrame);
+        Volatile.Write(ref consumedFramesBits, BitConverter.DoubleToInt64Bits(Math.Min(phaseFrames, endFrame)));
+    }
+
+    private void EnsureSourceFrames(long requiredEndFrame)
+    {
+        long keepFrom = Math.Max(0, (long)Math.Floor(phaseFrames) - 1);
+        if (keepFrom > windowStartFrame) windowStartFrame = keepFrom;
+
+        int inRing = (int)(bufferedEndFrame - windowStartFrame);
+        int free = RingCapacity - inRing;
+        long needed = requiredEndFrame - bufferedEndFrame;
+
+        while (needed > 0 && free > 0)
+        {
+            int toRead = (int)Math.Min(needed, Math.Min(free, PullBlockMax));
+            int bytesRequested = toRead * sourceBlockAlign;
+            int bytesRead = source.Read(pullBytes.AsSpan(0, bytesRequested));
+            int framesGot = bytesRead / sourceBlockAlign;
+            if (framesGot <= 0)
+            {
+                Volatile.Write(ref sourceDry, 1);
+                break;
+            }
+
+            Volatile.Write(ref sourceDry, 0);
+            var floats = MemoryMarshal.Cast<byte, float>(pullBytes.AsSpan(0, framesGot * sourceBlockAlign));
+            if (SourceChannels == 1)
+            {
+                for (int i = 0; i < framesGot; i++)
+                {
+                    float s = SanitizeSample(floats[i]);
+                    int slot = (int)((bufferedEndFrame + i) & RingMask);
+                    ringL[slot] = s;
+                    ringR[slot] = s;
+                }
+            }
+            else if (SourceChannels == 2)
+            {
+                for (int i = 0; i < framesGot; i++)
+                {
+                    int idx = i * 2;
+                    int slot = (int)((bufferedEndFrame + i) & RingMask);
+                    ringL[slot] = SanitizeSample(floats[idx]);
+                    ringR[slot] = SanitizeSample(floats[idx + 1]);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < framesGot; i++)
+                {
+                    int idx = i * SourceChannels;
+                    int slot = (int)((bufferedEndFrame + i) & RingMask);
+                    ringL[slot] = SanitizeSample(floats[idx]);
+                    ringR[slot] = SanitizeSample(floats[idx + 1]);
+                }
+            }
+
+            bufferedEndFrame += framesGot;
+            Volatile.Write(ref bufferedEndSnapshot, bufferedEndFrame);
+            needed -= framesGot;
+            free -= framesGot;
+        }
+    }
+
+    private static float SanitizeSample(float s) => float.IsFinite(s) && Math.Abs(s) <= 1e6f ? s : 0f;
+
+    private static double SanitizeRate(double rate) => double.IsFinite(rate) && rate > 0 ? Math.Clamp(rate, 0.25, 4.0) : 1.0;
+
+    private static double Hermite(double ym1, double y0, double y1, double y2, double t)
+    {
+        double c0 = y0;
+        double c1 = 0.5 * (y1 - ym1);
+        double c2 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
+        double c3 = 0.5 * (y2 - ym1) + 1.5 * (y0 - y1);
+        return ((c3 * t + c2) * t + c1) * t + c0;
+    }
+
+    internal static int JsRound(double value) => (int)Math.Floor(value + 0.5);
+}
+
+/// <summary>
+/// Dual-deck real-time audio mixer outputting 32-bit IEEE float stereo at a fixed WASAPI mix
+/// sample rate. Supports single-deck playback, DJ AutoMix equal-power crossfades, 220 Hz
+/// bass-swap filtering, dynamic varispeed beatmatch ramping, and click-free cancellation.
+/// Render-thread <see cref="Read(Span{byte})"/> is completely lock-free and allocation-free.
+/// </summary>
+public sealed class DeckMixerProvider : IWaveProvider
+{
+    private const int SubBlockFrames = 32;
+    private const int CompletedRingSize = 256;
+    private const int CompletedRingMask = CompletedRingSize - 1;
+    private const double AntiClickFadeMs = 10.0;
+    private const double EarlyDrainRampMs = 180.0;
+    private const double BassSwapCutDb = -18.0;
+
+    private readonly int antiClickFrames;
+    private readonly int earlyDrainFrames;
+    private readonly double[] activeL = new double[SubBlockFrames];
+    private readonly double[] activeR = new double[SubBlockFrames];
+    private readonly double[] outgoingL = new double[SubBlockFrames];
+    private readonly double[] outgoingR = new double[SubBlockFrames];
+
+    // Control-side serialization (NEVER taken by Read).
+    private readonly object controlLock = new();
+    private long controlOpSeq;
+    private long activeTransitionSeq;
+
+    // Lock-free MPSC command queue: control allocates nodes under controlLock, Read consumes lock-free.
+    private CommandNode cmdHead;
+    private CommandNode cmdTail;
+
+    // Lock-free SPSC completion ring: Read writes completions, control/MonitorAsync reads them.
+    private readonly long[] completedGens = new long[CompletedRingSize];
+    private long completedWriteSeq;
+    private long completedReadSeq;
+
+    // Render-thread state only.
+    private DeckChannel? renderActive;
+    private DeckChannel? renderOutgoing;
+    private RenderMode renderMode;
+    private long renderTransitionSeq;
+    private long renderTransitionGeneration;
+    private bool renderBassSwap;
+    private double renderOutCurvePower = 1.0;
+    private double renderInCurvePower = 1.0;
+    private double renderInitialRate = 1.0;
+    private double renderTargetRate = 1.0;
+    private long transitionElapsedFrames;
+    private long transitionTotalFrames;
+    private int antiClickElapsed;
+    private int cancelTotalFrames;
+    private double cancelFromOutGain;
+    private double cancelFromInGain;
+    private double cancelFromOutBassDb;
+    private double cancelFromInBassDb;
+    private double cancelFromInRate = 1.0;
+
+    public DeckMixerProvider(int sampleRate)
+    {
+        if (sampleRate < 8000) throw new ArgumentOutOfRangeException(nameof(sampleRate), "Sample rate must be >= 8000 Hz.");
+        SampleRate = sampleRate;
+        WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 2);
+        antiClickFrames = Math.Max(1, DeckChannel.JsRound(AntiClickFadeMs / 1000.0 * sampleRate));
+        earlyDrainFrames = Math.Max(1, DeckChannel.JsRound(EarlyDrainRampMs / 1000.0 * sampleRate));
+        cancelTotalFrames = antiClickFrames;
+        var sentinel = new CommandNode(default);
+        cmdHead = sentinel;
+        cmdTail = sentinel;
+    }
+
+    public WaveFormat WaveFormat { get; }
+    public int SampleRate { get; }
+    public bool IsTransitionActive => Volatile.Read(ref activeTransitionSeq) != 0;
+
+    /// <summary>Immediately activates a single deck at unity gain (10 ms anti-click fade-in when replacing live audio).</summary>
+    public void SetActiveDeck(DeckChannel? deck)
+    {
+        lock (controlLock)
+        {
+            long seq = ++controlOpSeq;
+            Volatile.Write(ref activeTransitionSeq, 0);
+            Enqueue(new Command(CommandKind.SetActive, deck, null, seq));
+        }
+    }
+
+    /// <summary>Transitions from the current active deck (now fading out) to <paramref name="incomingDeck"/> over <paramref name="plan"/>.</summary>
+    public void BeginTransition(DeckChannel incomingDeck, TransitionPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(incomingDeck);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        lock (controlLock)
+        {
+            long seq = ++controlOpSeq;
+            Volatile.Write(ref activeTransitionSeq, seq);
+            Enqueue(new Command(CommandKind.BeginTransition, incomingDeck, plan, seq));
+        }
+    }
+
+    /// <summary>Triggers a smooth 10 ms fade-out on the outgoing deck while ramping the active deck cleanly to unity gain and flat bass.</summary>
+    public void CancelTransition()
+    {
+        lock (controlLock)
+        {
+            if (Volatile.Read(ref activeTransitionSeq) == 0) return;
+            long seq = ++controlOpSeq;
+            Enqueue(new Command(CommandKind.CancelTransition, null, null, seq));
+        }
+    }
+
+    /// <summary>Immediately drops the outgoing deck when audio output is paused so resuming never plays a stale ghost deck.</summary>
+    internal void AbortTransition()
+    {
+        lock (controlLock)
+        {
+            if (Volatile.Read(ref activeTransitionSeq) == 0) return;
+            long seq = ++controlOpSeq;
+            Volatile.Write(ref activeTransitionSeq, 0);
+            Enqueue(new Command(CommandKind.AbortTransition, null, null, seq));
+        }
+    }
+
+    /// <summary>Dequeues a completed transition generation if available (never invoked on the WASAPI thread).</summary>
+    public bool ConsumeTransitionCompleted(out long completedGeneration)
+    {
+        lock (controlLock)
+        {
+            long r = Volatile.Read(ref completedReadSeq);
+            long w = Volatile.Read(ref completedWriteSeq);
+            if (r >= w)
+            {
+                completedGeneration = 0;
+                return false;
+            }
+
+            completedGeneration = completedGens[(int)(r & CompletedRingMask)];
+            Volatile.Write(ref completedReadSeq, r + 1);
+            return true;
+        }
+    }
+
+    public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<byte> data)
+    {
+        DrainCommands();
+
+        int totalFrames = data.Length / 8;
+        if (totalFrames <= 0) return 0;
+
+        var outFloats = MemoryMarshal.Cast<byte, float>(data[..(totalFrames * 8)]);
+        int frameOffset = 0;
+
+        while (frameOffset < totalFrames)
+        {
+            int n = Math.Min(SubBlockFrames, totalFrames - frameOffset);
+            RenderBlock(n, outFloats.Slice(frameOffset * 2, n * 2));
+            frameOffset += n;
+        }
+
+        return totalFrames * 8;
+    }
+
+    private void RenderBlock(int n, Span<float> outStereo)
+    {
+        var active = renderActive;
+        var outgoing = renderOutgoing;
+
+        if (active == null && outgoing == null)
+        {
+            outStereo.Clear();
+            return;
+        }
+
+        switch (renderMode)
+        {
+            case RenderMode.None:
+                if (active != null)
+                {
+                    active.ConfigureBassFilter(0.0, SampleRate);
+                    active.RenderSubBlock(n, SampleRate, renderTargetRate, renderTargetRate, activeL, activeR);
+                    WriteSingle(n, activeL, activeR, outStereo);
+                }
+                else
+                {
+                    outStereo.Clear();
+                }
+                break;
+
+            case RenderMode.ActiveFadeIn:
+                if (active != null)
+                {
+                    active.ConfigureBassFilter(0.0, SampleRate);
+                    active.RenderSubBlock(n, SampleRate, renderTargetRate, renderTargetRate, activeL, activeR);
+                    for (int i = 0; i < n; i++)
+                    {
+                        double gain = antiClickElapsed < antiClickFrames
+                            ? (double)antiClickElapsed / antiClickFrames
+                            : 1.0;
+                        if (antiClickElapsed < antiClickFrames) antiClickElapsed++;
+                        WriteFrame(outStereo, i, activeL[i] * gain, activeR[i] * gain);
+                    }
+                    if (antiClickElapsed >= antiClickFrames) renderMode = RenderMode.None;
+                }
+                else
+                {
+                    outStereo.Clear();
+                    renderMode = RenderMode.None;
+                }
+                break;
+
+            case RenderMode.Crossfading:
+                RenderCrossfadingBlock(n, outStereo, active, outgoing);
+                break;
+
+            case RenderMode.Cancelling:
+                RenderCancellingBlock(n, outStereo, active, outgoing);
+                break;
+        }
+    }
+
+    private void RenderCrossfadingBlock(int n, Span<float> outStereo, DeckChannel? active, DeckChannel? outgoing)
+    {
+        if (outgoing != null && outgoing.PollDrainedEof())
+        {
+            long remainingFrames = Math.Max(0, transitionTotalFrames - transitionElapsedFrames);
+            int rampFrames = remainingFrames > 0
+                ? (int)Math.Min(earlyDrainFrames, Math.Max(antiClickFrames, remainingFrames))
+                : antiClickFrames;
+            BeginCancelRamp(rampFrames, dropOutgoing: true);
+            RenderCancellingBlock(n, outStereo, active, null);
+            return;
+        }
+
+        double startProgress = transitionTotalFrames > 0
+            ? Math.Clamp((double)transitionElapsedFrames / transitionTotalFrames, 0.0, 1.0)
+            : 1.0;
+        double endProgress = transitionTotalFrames > 0
+            ? Math.Clamp((double)(transitionElapsedFrames + n) / transitionTotalFrames, 0.0, 1.0)
+            : 1.0;
+
+        double startInRate = renderInitialRate + (renderTargetRate - renderInitialRate) * startProgress;
+        double endInRate = renderInitialRate + (renderTargetRate - renderInitialRate) * endProgress;
+
+        if (renderBassSwap)
+        {
+            outgoing?.ConfigureBassFilter(ComputeOutgoingBassDb(startProgress), SampleRate);
+            active?.ConfigureBassFilter(ComputeIncomingBassDb(startProgress), SampleRate);
+        }
+        else
+        {
+            outgoing?.ConfigureBassFilter(0.0, SampleRate);
+            active?.ConfigureBassFilter(0.0, SampleRate);
+        }
+
+        if (outgoing != null)
+            outgoing.RenderSubBlock(n, SampleRate, 1.0, 1.0, outgoingL, outgoingR);
+        else
+        {
+            outgoingL.AsSpan(0, n).Clear();
+            outgoingR.AsSpan(0, n).Clear();
+        }
+
+        if (active != null)
+            active.RenderSubBlock(n, SampleRate, startInRate, endInRate, activeL, activeR);
+        else
+        {
+            activeL.AsSpan(0, n).Clear();
+            activeR.AsSpan(0, n).Clear();
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            double progress = transitionTotalFrames > 0
+                ? Math.Clamp((double)transitionElapsedFrames / transitionTotalFrames, 0.0, 1.0)
+                : 1.0;
+            var gains = MixAnalysis.ComputeEqualPowerGains(progress, renderOutCurvePower, renderInCurvePower);
+            double l = outgoingL[i] * gains.OutGain + activeL[i] * gains.InGain;
+            double r = outgoingR[i] * gains.OutGain + activeR[i] * gains.InGain;
+            WriteFrame(outStereo, i, l, r);
+            if (transitionElapsedFrames < transitionTotalFrames) transitionElapsedFrames++;
+        }
+
+        if (transitionElapsedFrames >= transitionTotalFrames)
+            CompleteRenderTransition();
+    }
+
+    private void RenderCancellingBlock(int n, Span<float> outStereo, DeckChannel? active, DeckChannel? outgoing)
+    {
+        int totalFrames = Math.Max(1, cancelTotalFrames);
+        double startU = Math.Clamp((double)antiClickElapsed / totalFrames, 0.0, 1.0);
+        double endU = Math.Clamp((double)(antiClickElapsed + n) / totalFrames, 0.0, 1.0);
+
+        double startInRate = cancelFromInRate + (renderTargetRate - cancelFromInRate) * startU;
+        double endInRate = cancelFromInRate + (renderTargetRate - cancelFromInRate) * endU;
+
+        outgoing?.ConfigureBassFilter(cancelFromOutBassDb, SampleRate);
+        active?.ConfigureBassFilter(cancelFromInBassDb * (1.0 - startU), SampleRate);
+
+        if (outgoing != null)
+            outgoing.RenderSubBlock(n, SampleRate, 1.0, 1.0, outgoingL, outgoingR);
+        else
+        {
+            outgoingL.AsSpan(0, n).Clear();
+            outgoingR.AsSpan(0, n).Clear();
+        }
+
+        if (active != null)
+            active.RenderSubBlock(n, SampleRate, startInRate, endInRate, activeL, activeR);
+        else
+        {
+            activeL.AsSpan(0, n).Clear();
+            activeR.AsSpan(0, n).Clear();
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            double u = Math.Clamp((double)antiClickElapsed / totalFrames, 0.0, 1.0);
+            double outGain = cancelFromOutGain * (1.0 - u);
+            double inGain = cancelFromInGain + (1.0 - cancelFromInGain) * u;
+            double l = outgoingL[i] * outGain + activeL[i] * inGain;
+            double r = outgoingR[i] * outGain + activeR[i] * inGain;
+            WriteFrame(outStereo, i, l, r);
+            if (antiClickElapsed < totalFrames) antiClickElapsed++;
+        }
+
+        if (antiClickElapsed >= totalFrames)
+            CompleteRenderTransition();
+    }
+
+    private void BeginCancelRamp(int rampFrames, bool dropOutgoing)
+    {
+        double p = transitionTotalFrames > 0
+            ? Math.Clamp((double)transitionElapsedFrames / transitionTotalFrames, 0.0, 1.0)
+            : 1.0;
+        var gains = MixAnalysis.ComputeEqualPowerGains(p, renderOutCurvePower, renderInCurvePower);
+        cancelFromOutGain = !dropOutgoing && double.IsFinite(gains.OutGain) ? gains.OutGain : 0.0;
+        cancelFromInGain = double.IsFinite(gains.InGain) ? gains.InGain : 1.0;
+        cancelFromOutBassDb = !dropOutgoing && renderBassSwap ? ComputeOutgoingBassDb(p) : 0.0;
+        cancelFromInBassDb = renderBassSwap ? ComputeIncomingBassDb(p) : 0.0;
+        cancelFromInRate = renderInitialRate + (renderTargetRate - renderInitialRate) * p;
+        renderOutCurvePower = 1.0;
+        renderInCurvePower = 1.0;
+        antiClickElapsed = 0;
+        cancelTotalFrames = Math.Max(1, rampFrames);
+        if (dropOutgoing) renderOutgoing = null;
+        renderMode = RenderMode.Cancelling;
+    }
+
+    private void CompleteRenderTransition()
+    {
+        renderOutgoing = null;
+        renderMode = RenderMode.None;
+        renderBassSwap = false;
+        renderOutCurvePower = 1.0;
+        renderInCurvePower = 1.0;
+        renderActive?.ConfigureBassFilter(0.0, SampleRate);
+        Interlocked.CompareExchange(ref activeTransitionSeq, 0, renderTransitionSeq);
+        PushCompleted(renderTransitionGeneration);
+    }
+
+    private void PushCompleted(long generation)
+    {
+        long w = Volatile.Read(ref completedWriteSeq);
+        long r = Volatile.Read(ref completedReadSeq);
+        if (w - r >= CompletedRingSize) return;
+        completedGens[(int)(w & CompletedRingMask)] = generation;
+        Volatile.Write(ref completedWriteSeq, w + 1);
+    }
+
+    private void Enqueue(Command cmd)
+    {
+        var node = new CommandNode(cmd);
+        Volatile.Write(ref cmdTail.Next, node);
+        cmdTail = node;
+    }
+
+    private void DrainCommands()
+    {
+        while (Volatile.Read(ref cmdHead.Next) is { } next)
+        {
+            cmdHead = next;
+            var cmd = next.Cmd;
+            next.Cmd = default;
+            ApplyCommand(cmd);
+        }
+    }
+
+    private void ApplyCommand(Command cmd)
+    {
+        switch (cmd.Kind)
+        {
+            case CommandKind.SetActive:
+            {
+                bool hadLiveAudio = cmd.Deck != null && (renderActive != null || renderOutgoing != null);
+                renderOutgoing = null;
+                renderActive = cmd.Deck;
+                renderBassSwap = false;
+                renderOutCurvePower = 1.0;
+                renderInCurvePower = 1.0;
+                renderInitialRate = 1.0;
+                renderTargetRate = 1.0;
+                renderTransitionSeq = 0;
+                renderTransitionGeneration = 0;
+                renderActive?.ResetBassFilter();
+                if (hadLiveAudio)
+                {
+                    renderMode = RenderMode.ActiveFadeIn;
+                    antiClickElapsed = 0;
+                }
+                else
+                {
+                    renderMode = RenderMode.None;
+                }
+                break;
+            }
+
+            case CommandKind.BeginTransition:
+            {
+                if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
+                    PushCompleted(renderTransitionGeneration);
+
+                var incoming = cmd.Deck!;
+                var plan = cmd.Plan!;
+                renderOutgoing = renderActive;
+                renderActive = incoming;
+                renderActive.ResetBassFilter();
+                renderTransitionSeq = cmd.Seq;
+                renderTransitionGeneration = incoming.Generation;
+                renderTargetRate = double.IsFinite(plan.TargetPlaybackRate) && plan.TargetPlaybackRate > 0
+                    ? Math.Clamp(plan.TargetPlaybackRate, 0.25, 4.0)
+                    : 1.0;
+                renderInitialRate = double.IsFinite(plan.InitialPlaybackRate) && plan.InitialPlaybackRate > 0
+                    ? Math.Clamp(plan.InitialPlaybackRate, 0.25, 4.0)
+                    : 1.0;
+                renderBassSwap = plan.BassSwap;
+                renderOutCurvePower = double.IsFinite(plan.OutCurvePower) && plan.OutCurvePower > 0 ? plan.OutCurvePower : 1.0;
+                renderInCurvePower = double.IsFinite(plan.InCurvePower) && plan.InCurvePower > 0 ? plan.InCurvePower : 1.0;
+
+                if (renderOutgoing == null || plan.DurationSec <= 0)
+                {
+                    renderOutgoing = null;
+                    renderMode = RenderMode.None;
+                    renderBassSwap = false;
+                    renderOutCurvePower = 1.0;
+                    renderInCurvePower = 1.0;
+                    Interlocked.CompareExchange(ref activeTransitionSeq, 0, renderTransitionSeq);
+                    PushCompleted(renderTransitionGeneration);
+                    break;
+                }
+
+                transitionElapsedFrames = 0;
+                transitionTotalFrames = Math.Max(1, DeckChannel.JsRound(plan.DurationSec * SampleRate));
+                renderMode = RenderMode.Crossfading;
+                break;
+            }
+
+            case CommandKind.CancelTransition:
+                if (renderMode == RenderMode.Crossfading) BeginCancelRamp(antiClickFrames, dropOutgoing: false);
+                break;
+
+            case CommandKind.AbortTransition:
+            {
+                if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
+                {
+                    renderOutgoing = null;
+                    renderBassSwap = false;
+                    renderOutCurvePower = 1.0;
+                    renderInCurvePower = 1.0;
+                    renderActive?.ResetBassFilter();
+                    renderMode = RenderMode.ActiveFadeIn;
+                    antiClickElapsed = 0;
+                }
+                break;
+            }
+        }
+    }
+
+    private static double ComputeOutgoingBassDb(double progress)
+    {
+        if (progress <= 0.15) return 0.0;
+        if (progress >= 0.75) return BassSwapCutDb;
+        return BassSwapCutDb * ((progress - 0.15) / (0.75 - 0.15));
+    }
+
+    private static double ComputeIncomingBassDb(double progress)
+    {
+        if (progress <= 0.25) return BassSwapCutDb;
+        if (progress >= 0.85) return 0.0;
+        return BassSwapCutDb * (1.0 - (progress - 0.25) / (0.85 - 0.25));
+    }
+
+    private static void WriteSingle(int n, double[] l, double[] r, Span<float> outStereo)
+    {
+        for (int i = 0; i < n; i++) WriteFrame(outStereo, i, l[i], r[i]);
+    }
+
+    private static void WriteFrame(Span<float> outStereo, int frame, double l, double r)
+    {
+        float fl = (float)l;
+        float fr = (float)r;
+        outStereo[frame * 2] = float.IsFinite(fl) ? fl : 0f;
+        outStereo[frame * 2 + 1] = float.IsFinite(fr) ? fr : 0f;
+    }
+
+    private enum RenderMode
+    {
+        None,
+        ActiveFadeIn,
+        Crossfading,
+        Cancelling
+    }
+
+    private enum CommandKind
+    {
+        None,
+        SetActive,
+        BeginTransition,
+        CancelTransition,
+        AbortTransition
+    }
+
+    private readonly struct Command(CommandKind kind, DeckChannel? deck, TransitionPlan? plan, long seq)
+    {
+        public readonly CommandKind Kind = kind;
+        public readonly DeckChannel? Deck = deck;
+        public readonly TransitionPlan? Plan = plan;
+        public readonly long Seq = seq;
+    }
+
+    private sealed class CommandNode(Command cmd)
+    {
+        public Command Cmd = cmd;
+        public CommandNode? Next;
+    }
+}

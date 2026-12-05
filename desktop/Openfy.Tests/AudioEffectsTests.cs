@@ -116,6 +116,9 @@ public sealed class AudioEffectsTests
         Assert.True(eq.GetProperty("bands").EnumerateArray().Select(value => value.GetDouble()).SequenceEqual(actual.Equalizer.Bands), label + " bands");
         Assert.True(eq.GetProperty("preamp").GetDouble() == actual.Equalizer.Preamp, label + " preamp");
         Assert.True(expected.GetProperty("normalize").GetBoolean() == actual.Normalize, label + " normalize");
+        Assert.True(expected.GetProperty("transitionMode").GetString() == actual.TransitionMode, label + " transitionMode");
+        Assert.True(expected.GetProperty("crossfadeSeconds").GetDouble() == actual.CrossfadeSeconds, label + " crossfadeSeconds");
+        Assert.True(expected.GetProperty("smartDuration").GetBoolean() == actual.SmartDuration, label + " smartDuration");
         var presets = expected.GetProperty("customPresets").EnumerateArray().ToArray();
         Assert.True(presets.Length == actual.CustomPresets.Count, label + " custom preset count");
         for (int i = 0; i < presets.Length; i++)
@@ -130,19 +133,26 @@ public sealed class AudioEffectsTests
     [Fact]
     public void WrongTypedStoredValuesNeverBreakTheSettingsFile()
     {
-        foreach (var json in new[] { """{"audioEffects":5}""", """{"audioEffects":null}""", """{"audioEffects":"x"}""", """{"audioEffects":{"equalizer":{"enabled":"yes","bands":"no","preamp":{}},"normalize":7,"customPresets":3}}""", """{"theme":"classic"}""" })
+        foreach (var json in new[] { """{"audioEffects":5}""", """{"audioEffects":null}""", """{"audioEffects":"x"}""", """{"audioEffects":{"equalizer":{"enabled":"yes","bands":"no","preamp":{}},"normalize":7,"customPresets":3,"smartDuration":"false"}}""", """{"theme":"classic"}""" })
         {
             var settings = JsonSerializer.Deserialize<DesktopSettings>(json, Contracts.Json)!;
             Assert.False(settings.AudioEffects.Equalizer.Enabled);
             Assert.False(settings.AudioEffects.Normalize);
             Assert.Equal(Equalizer.BandCount, settings.AudioEffects.Equalizer.Bands.Length);
+            Assert.True(settings.AudioEffects.SmartDuration);
         }
         var stored = JsonSerializer.Deserialize<DesktopSettings>("""{"audioEffects":{"equalizer":{"enabled":true,"presetId":"rock","bands":[5,4,3,1,-1,-1,1,3,4,5],"preamp":-3},"customPresets":[],"normalize":true}}""", Contracts.Json)!;
         Assert.True(stored.AudioEffects.Equalizer.Enabled);
         Assert.True(stored.AudioEffects.Normalize);
+        Assert.Equal("off", stored.AudioEffects.TransitionMode);
+        Assert.Equal(6.0, stored.AudioEffects.CrossfadeSeconds);
+        Assert.True(stored.AudioEffects.SmartDuration);
         var again = JsonSerializer.Deserialize<DesktopSettings>(JsonSerializer.Serialize(stored, Contracts.Json), Contracts.Json)!;
         Assert.Equal("rock", again.AudioEffects.Equalizer.PresetId);
         Assert.Equal(-3, again.AudioEffects.Equalizer.Preamp);
+        Assert.Equal("off", again.AudioEffects.TransitionMode);
+        Assert.Equal(6.0, again.AudioEffects.CrossfadeSeconds);
+        Assert.True(again.AudioEffects.SmartDuration);
     }
 
     [Fact]

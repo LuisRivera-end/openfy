@@ -188,7 +188,8 @@ public sealed partial class PlayerWindow : Window
 
         var transport = new Grid { Margin = new Thickness(0, full ? 12 : 8, 0, full ? 17 : 0), ColumnSpacing = mini ? 2 : 8 };
         for (int i = 0; i < 5; i++) transport.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        shuffle = Ui.IconButton("shuffle", "Reproducción aleatoria", model.Shuffle, 44, Fixed);
+        shuffle = Ui.IconButton("shuffle", I18n.T("player.shuffleState", ("mode", I18n.T("player.shuffleOff"))), model.Shuffle, 44, Fixed);
+        Ui.SetIcon(shuffle, "shuffle", 18);
         var previous = Ui.IconButton("previous", "Canción anterior", () => _ = model.RunAsync(() => model.AdvanceAsync(-1)), 44, Fixed);
         play = Ui.PlayButton(() => _ = model.RunAsync(model.ToggleAsync), full ? 68 : 44, palette: Fixed);
         var next = Ui.IconButton("next", "Canción siguiente", () => _ = model.RunAsync(() => model.AdvanceAsync(1)), 44, Fixed);
@@ -468,7 +469,22 @@ public sealed partial class PlayerWindow : Window
     {
         bool enabled = model.Current != null; play.IsEnabled = shuffle.IsEnabled = repeat.IsEnabled = enabled;
         Ui.SetIcon(play, model.Playing ? "pause" : "play", Full ? 28 : 20); AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
-        Ui.SetActive(shuffle, model.ShuffleEnabled, Fixed); Ui.SetActive(repeat, model.RepeatMode != "off", Fixed); Ui.SetIcon(repeat, model.RepeatMode == "one" ? "repeatOne" : "repeat", 18);
+        string shuffleIcon = model.ShuffleMode == "smart" ? "shuffleSmart" : "shuffle";
+        if (!string.Equals(shuffle.Tag as string, shuffleIcon, StringComparison.Ordinal))
+            Ui.SetIcon(shuffle, shuffleIcon, 18);
+        Ui.SetActive(shuffle, model.ShuffleEnabled, Fixed);
+        string shuffleModeText = model.ShuffleMode switch
+        {
+            "smart" => I18n.T("player.shuffleSmart"),
+            "shuffle" => I18n.T("player.shuffleOn"),
+            _ => I18n.T("player.shuffleOff"),
+        };
+        string shuffleLabel = I18n.T("player.shuffleState", ("mode", shuffleModeText));
+        AutomationProperties.SetName(shuffle, shuffleLabel); ToolTipService.SetToolTip(shuffle, shuffleLabel);
+        string repeatIcon = model.RepeatMode == "one" ? "repeatOne" : "repeat";
+        if (!string.Equals(repeat.Tag as string, repeatIcon, StringComparison.Ordinal))
+            Ui.SetIcon(repeat, repeatIcon, 18);
+        Ui.SetActive(repeat, model.RepeatMode != "off", Fixed);
         string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción"); AutomationProperties.SetName(repeat, repeatLabel); ToolTipService.SetToolTip(repeat, repeatLabel);
         if (Full) source.Text = model.Current?.Entry.Source == "youtube" ? "YouTube Music" : "De tu biblioteca";
         if (favorite != null) { bool local = model.Current?.Entry.Source == "local"; favorite.Visibility = local ? Visibility.Visible : Visibility.Collapsed; Ui.SetActive(favorite, local && model.Library.Tracks.Any(track => track.Id == model.Current?.Entry.TrackId && track.Favorite), Fixed); }
@@ -693,7 +709,7 @@ public sealed partial class PlayerWindow : Window
 
     private void PositionChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
+        if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
         if (HoldingBigPicture) { StopSweep(); return; }
         if (hidden) return;
         if (args.PropertyName != nameof(model.Position) || model.Lyrics is not { Status: "synced" } lyrics || !LyricsOn) return;

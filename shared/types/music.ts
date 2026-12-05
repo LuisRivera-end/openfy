@@ -8,6 +8,21 @@ export interface Asset {
   variant: 'original' | 'mobile'
 }
 
+export type ShuffleMode = 'off' | 'shuffle' | 'smart'
+
+export type TransitionMode = 'off' | 'crossfade' | 'automix'
+
+export interface TrackMixAnalysis {
+  bpm: number
+  beatOffsetMs: number
+  camelot: string
+  introEndMs?: number
+  introPeakMs?: number
+  outroFadeStartMs?: number
+  outroStartMs?: number
+  analyzedAt: number
+}
+
 export interface Track {
   genres?: string[]
   id: string
@@ -32,6 +47,8 @@ export interface Track {
   addedAt: number
   /** EBU R128 measurement of the original file; absent until measured. */
   loudness?: TrackLoudness
+  /** Tempo, beat grid, key and mix cue points; absent until analyzed. */
+  mixAnalysis?: TrackMixAnalysis
 }
 
 export interface TrackLoudness {
@@ -197,11 +214,13 @@ export interface PlaybackSnapshotV3 extends Omit<PlaybackSnapshotV2, 'version'> 
   version: 3
   originalOrder: string[]
   repeatShuffleMigrated?: boolean
+  shuffleMode?: ShuffleMode
 }
 
 export type NowPlaying = Pick<Track, 'id' | 'title' | 'artist' | 'album' | 'artwork' | 'palette' | 'duration' | 'favorite' | 'format'> & {
   genres?: string[]
   source: 'local' | 'youtube'
+  mixAnalysis?: TrackMixAnalysis
 }
 
 /** Body of POST /api/motion/resolve for an artist's editorial header video (16:9). Album titles disambiguate namesakes. */

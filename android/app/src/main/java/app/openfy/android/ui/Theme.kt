@@ -36,11 +36,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.openfy.android.R
 
-internal const val ThemeClassic = "classic"
-internal const val ThemeLilacGlass = "lilac-glass"
-internal const val ThemeLilacClay = "lilac-clay"
-internal const val ThemeLilacMaterial = "lilac-material"
-internal const val ThemeLilacMinimal = "lilac-minimal"
 internal const val ModeSystem = "system"
 internal const val ModeLight = "light"
 internal const val ModeDark = "dark"
@@ -50,11 +45,9 @@ internal enum class OpenfyThemeStyle { Plain, Glass, Clay, Material, Minimal }
 internal val ThemePref = stringPreferencesKey("theme")
 internal val ThemeModePref = stringPreferencesKey("themeMode")
 internal val ThemeDynamicPref = booleanPreferencesKey("themeDynamic")
+internal val ThemeColorsPref = stringPreferencesKey("themeColors")
 
-internal fun normalizeTheme(theme: String?): String = when (theme) {
-    ThemeClassic, ThemeLilacGlass, ThemeLilacClay, ThemeLilacMaterial, ThemeLilacMinimal -> theme
-    else -> ThemeClassic
-}
+internal fun normalizeTheme(theme: String?): String = migrateThemeId(theme, "android") ?: ThemeClassic
 
 internal fun normalizeThemeMode(mode: String?): String = when (mode) {
     ModeSystem, ModeLight, ModeDark -> mode
@@ -70,6 +63,143 @@ internal fun resolveMode(theme: String, mode: String, systemDark: Boolean): Stri
     }
 }
 
+/**
+ * Companion tokens derived from [Palette.derive] alongside [OpenfyColors] so styles never rely on
+ * hardcoded Lila companion constants.
+ */
+@Immutable
+internal data class OpenfyStyleTokens(
+    val glassBorder: Color,
+    val cardBorder: Color,
+    val glassShadow: Color,
+    val tile: Color,
+    val accentSoft: Color,
+    val accentHover: Color,
+    val accentPressed: Color,
+    val artworkFallback: Color,
+    val frameEdge: Color,
+    val favoritesTint: Color,
+    val atmosphereGlow: Color,
+)
+
+internal fun openfyColorsFromTokens(tokens: Map<String, String>): OpenfyColors = OpenfyColors(
+    bg = parsePaletteColor(tokens.getValue("bg")),
+    surface = parsePaletteColor(tokens.getValue("surface")),
+    raised = parsePaletteColor(tokens.getValue("raised")),
+    line = parsePaletteColor(tokens.getValue("line")),
+    text = parsePaletteColor(tokens.getValue("text")),
+    textMuted = parsePaletteColor(tokens.getValue("textMuted")),
+    accent = parsePaletteColor(tokens.getValue("accent")),
+    onAccent = parsePaletteColor(tokens.getValue("onAccent")),
+    focus = parsePaletteColor(tokens.getValue("focus")),
+    overlay = parsePaletteColor(tokens.getValue("overlay")),
+    scrim = parsePaletteColor(tokens.getValue("scrim")),
+    glass = parsePaletteColor(tokens.getValue("glass")),
+    glassSolid = parsePaletteColor(tokens.getValue("glassSolid")),
+)
+
+internal fun openfyClayTokensFromPalette(
+    tokens: Map<String, String>,
+    clay: Map<String, String>,
+): OpenfyClayTokens = OpenfyClayTokens(
+    radiusShell = LilacClayClayDark.radiusShell,
+    radiusCard = LilacClayClayDark.radiusCard,
+    radiusArt = LilacClayClayDark.radiusArt,
+    radiusControl = LilacClayClayDark.radiusControl,
+    well = parsePaletteColor(clay.getValue("well")),
+    raised = parsePaletteColor(tokens.getValue("raised")),
+    boundary = parsePaletteColor(clay.getValue("boundary")),
+    dropContact = parsePaletteColor(clay.getValue("dropContact")),
+    dropAmbient = parsePaletteColor(clay.getValue("dropAmbient")),
+    highlight = parsePaletteColor(clay.getValue("highlight")),
+    shade = parsePaletteColor(clay.getValue("shade")),
+    pressed = parsePaletteColor(clay.getValue("pressed")),
+    pebbleFill = parsePaletteColor(clay.getValue("pebble.fill")),
+    pebbleGloss = parsePaletteColor(clay.getValue("pebble.gloss")),
+    pebbleBounce = parsePaletteColor(clay.getValue("pebble.bounce")),
+)
+
+internal fun openfyStyleTokensFromPalette(
+    style: OpenfyThemeStyle,
+    dark: Boolean,
+    tokens: Map<String, String>,
+    glassFavoritesTint: Color? = null,
+): OpenfyStyleTokens {
+    val line = parsePaletteColor(tokens.getValue("line"))
+    val accent = parsePaletteColor(tokens.getValue("accent"))
+    val glassBorder = parsePaletteColor(tokens["glassBorder"] ?: tokens.getValue("line"), line)
+    val cardBorder = if (style == OpenfyThemeStyle.Glass) {
+        glassBorder.copy(alpha = if (dark) 0x1a / 255f else 0x26 / 255f)
+    } else {
+        parsePaletteColor(tokens["frameEdge"] ?: tokens.getValue("line"), line)
+    }
+    val glassShadow = extractShadowColor(tokens["glassShadow"], Color.Black)
+    val tile = parsePaletteColor(tokens["tile"] ?: tokens.getValue("raised"))
+    val accentSoft = parsePaletteColor(tokens["accentSoft"] ?: tokens.getValue("accent"), accent)
+    val accentHover = parsePaletteColor(tokens["accentHover"] ?: tokens.getValue("accent"), accent)
+    val accentPressed = parsePaletteColor(tokens["accentPressed"] ?: tokens.getValue("accent"), accent)
+    val artworkFallback = parsePaletteColor(tokens["artworkFallback"] ?: tokens.getValue("raised"))
+    val frameEdge = parsePaletteColor(tokens["frameEdge"] ?: tokens.getValue("line"), line)
+    val favoritesTint = when {
+        style == OpenfyThemeStyle.Plain && dark -> FavoriteArtworkColor
+        style == OpenfyThemeStyle.Glass && dark -> glassFavoritesTint ?: accentSoft
+        else -> accent
+    }
+    val atmosphereGlow = when {
+        style == OpenfyThemeStyle.Glass && !dark -> accent.copy(alpha = 0.06f)
+        style == OpenfyThemeStyle.Glass && dark -> accentSoft.copy(alpha = 0.16f)
+        else -> Color.Transparent
+    }
+    return OpenfyStyleTokens(
+        glassBorder = glassBorder,
+        cardBorder = cardBorder,
+        glassShadow = glassShadow,
+        tile = tile,
+        accentSoft = accentSoft,
+        accentHover = accentHover,
+        accentPressed = accentPressed,
+        artworkFallback = artworkFallback,
+        frameEdge = frameEdge,
+        favoritesTint = favoritesTint,
+        atmosphereGlow = atmosphereGlow,
+    )
+}
+
+internal fun defaultStyleTokens(
+    style: OpenfyThemeStyle,
+    dark: Boolean,
+    colors: OpenfyColors,
+): OpenfyStyleTokens {
+    val paletteKey = when (style) {
+        OpenfyThemeStyle.Glass -> ThemeGlass
+        OpenfyThemeStyle.Clay -> ThemeClay
+        OpenfyThemeStyle.Minimal -> ThemeMinimal
+        else -> null
+    }
+    if (paletteKey != null) {
+        val mode = if (dark) ModeDark else ModeLight
+        val derived = Palette.derive(paletteKey, mode, Palette.LILAC_SEED)
+        val glassFav = if (style == OpenfyThemeStyle.Glass) {
+            val lightDerived = if (!dark) derived else Palette.derive(ThemeGlass, ModeLight, Palette.LILAC_SEED)
+            parsePaletteColor(lightDerived.tokens["accentPressed"].orEmpty(), colors.accent)
+        } else null
+        return openfyStyleTokensFromPalette(style, dark, derived.tokens, glassFav)
+    }
+    return OpenfyStyleTokens(
+        glassBorder = colors.line,
+        cardBorder = Color.Transparent,
+        glassShadow = Color.Black,
+        tile = colors.raised,
+        accentSoft = colors.accent,
+        accentHover = colors.accent,
+        accentPressed = colors.accent,
+        artworkFallback = colors.raised,
+        frameEdge = colors.line,
+        favoritesTint = if (style == OpenfyThemeStyle.Plain && dark) FavoriteArtworkColor else colors.accent,
+        atmosphereGlow = Color.Transparent,
+    )
+}
+
 internal data class ResolvedTheme(
     val colors: OpenfyColors,
     val scheme: ColorScheme,
@@ -77,59 +207,150 @@ internal data class ResolvedTheme(
     val material: Boolean,
     val liquid: Boolean = true,
     val style: OpenfyThemeStyle = if (material) OpenfyThemeStyle.Material else OpenfyThemeStyle.Plain,
-    val clay: OpenfyClayTokens = if (dark) LilacClayClayDark else LilacClayClayLight
+    val clay: OpenfyClayTokens = if (dark) LilacClayClayDark else LilacClayClayLight,
+    val tokens: OpenfyStyleTokens = defaultStyleTokens(style, dark, colors),
+    val darkColors: OpenfyColors = colors,
+    val darkTokens: OpenfyStyleTokens = tokens,
+    val darkClay: OpenfyClayTokens = clay,
+    val adjusted: Boolean = false,
+    val seed: String = Palette.LILAC_SEED,
+) {
+    /** Dark counterpart for fixed-dark zones (tinted album/artist pages and FullPlayer). */
+    fun darkResolvedTheme(): ResolvedTheme = if (dark) this else ResolvedTheme(
+        colors = darkColors,
+        scheme = openfyColorScheme(darkColors, dark = true, style = style, tokens = darkTokens),
+        dark = true,
+        material = material,
+        liquid = liquid,
+        style = style,
+        clay = darkClay,
+        tokens = darkTokens,
+        darkColors = darkColors,
+        darkTokens = darkTokens,
+        darkClay = darkClay,
+        adjusted = adjusted,
+        seed = seed,
+    )
+}
+
+internal fun resolveTheme(
+    theme: String,
+    mode: String,
+    systemDark: Boolean,
+    dynamic: Boolean,
+    sdkInt: Int,
+    dynamicScheme: (dark: Boolean) -> ColorScheme?,
+): ResolvedTheme = resolveTheme(
+    theme = theme,
+    mode = mode,
+    systemDark = systemDark,
+    dynamic = dynamic,
+    sdkInt = sdkInt,
+    themeColors = emptyMap(),
+    dynamicScheme = dynamicScheme,
 )
 
 internal fun resolveTheme(
-    theme: String, mode: String, systemDark: Boolean, dynamic: Boolean, sdkInt: Int,
-    dynamicScheme: (dark: Boolean) -> ColorScheme?
+    theme: String,
+    mode: String,
+    systemDark: Boolean,
+    dynamic: Boolean,
+    sdkInt: Int,
+    themeColors: ThemeColors,
+    dynamicScheme: (dark: Boolean) -> ColorScheme?,
 ): ResolvedTheme {
     val dark = resolveMode(theme, mode, systemDark) == ModeDark
     val normalized = normalizeTheme(theme)
-    if (normalized == ThemeLilacMaterial) {
+    if (normalized == ThemeMaterial) {
+        val choice = colorChoiceFor(themeColors, ThemeMaterial)
+        val seed = colorSeed(choice)
         val system = if (dynamic && sdkInt >= Build.VERSION_CODES.S) dynamicScheme(dark) else null
-        val scheme = system ?: if (dark) LilacMaterialDark else LilacMaterialLight
+        val scheme = system ?: materialColorSchemeFromSeed(seed, dark)
+        val darkScheme = if (dark) {
+            scheme
+        } else {
+            (if (dynamic && sdkInt >= Build.VERSION_CODES.S) dynamicScheme(true) else null)
+                ?: materialColorSchemeFromSeed(seed, true)
+        }
+        val colors = materialOpenfyColors(scheme, dark)
+        val darkColors = materialOpenfyColors(darkScheme, true)
+        val tokens = defaultStyleTokens(OpenfyThemeStyle.Material, dark, colors)
+        val darkTokens = defaultStyleTokens(OpenfyThemeStyle.Material, true, darkColors)
         return ResolvedTheme(
-            colors = materialOpenfyColors(scheme, dark),
+            colors = colors,
             scheme = scheme,
             dark = dark,
             material = true,
             liquid = false,
-            style = OpenfyThemeStyle.Material
+            style = OpenfyThemeStyle.Material,
+            tokens = tokens,
+            darkColors = darkColors,
+            darkTokens = darkTokens,
+            adjusted = false,
+            seed = seed,
         )
     }
-    if (normalized == ThemeLilacClay) {
-        val colors = if (dark) LilacClayDark else LilacClayLight
-        val clay = if (dark) LilacClayClayDark else LilacClayClayLight
+    if (normalized == ThemeClay || normalized == ThemeMinimal || normalized == ThemeGlass) {
+        val style = when (normalized) {
+            ThemeClay -> OpenfyThemeStyle.Clay
+            ThemeMinimal -> OpenfyThemeStyle.Minimal
+            else -> OpenfyThemeStyle.Glass
+        }
+        val choice = colorChoiceFor(themeColors, normalized)
+        val seed = colorSeed(choice)
+        val modeName = if (dark) ModeDark else ModeLight
+        val derived = Palette.derive(normalized, modeName, seed)
+        val darkDerived = if (dark) derived else Palette.derive(normalized, ModeDark, seed)
+        val glassFav = if (style == OpenfyThemeStyle.Glass) {
+            val lightDerived = if (!dark) derived else Palette.derive(ThemeGlass, ModeLight, seed)
+            parsePaletteColor(lightDerived.tokens["accentPressed"].orEmpty(), parsePaletteColor(darkDerived.tokens.getValue("accent")))
+        } else null
+        val colors = openfyColorsFromTokens(derived.tokens)
+        val darkColors = openfyColorsFromTokens(darkDerived.tokens)
+        val tokens = openfyStyleTokensFromPalette(style, dark, derived.tokens, glassFav)
+        val darkTokens = openfyStyleTokensFromPalette(style, true, darkDerived.tokens, glassFav)
+        val clay = if (style == OpenfyThemeStyle.Clay) {
+            openfyClayTokensFromPalette(derived.tokens, derived.clay!!)
+        } else {
+            if (dark) LilacClayClayDark else LilacClayClayLight
+        }
+        val darkClay = if (style == OpenfyThemeStyle.Clay) {
+            openfyClayTokensFromPalette(darkDerived.tokens, darkDerived.clay!!)
+        } else {
+            LilacClayClayDark
+        }
         return ResolvedTheme(
             colors = colors,
-            scheme = openfyColorScheme(colors, dark),
+            scheme = openfyColorScheme(colors, dark, style, tokens),
             dark = dark,
             material = false,
-            liquid = false,
-            style = OpenfyThemeStyle.Clay,
-            clay = clay
+            liquid = style == OpenfyThemeStyle.Glass,
+            style = style,
+            clay = clay,
+            tokens = tokens,
+            darkColors = darkColors,
+            darkTokens = darkTokens,
+            darkClay = darkClay,
+            adjusted = derived.adjusted,
+            seed = seed,
         )
     }
-    if (normalized == ThemeLilacMinimal) {
-        val colors = if (dark) LilacMinimalDark else LilacMinimalLight
-        return ResolvedTheme(
-            colors = colors,
-            scheme = openfyColorScheme(colors, dark),
-            dark = dark,
-            material = false,
-            liquid = false,
-            style = OpenfyThemeStyle.Minimal
-        )
-    }
-    val isGlass = normalized == ThemeLilacGlass
-    val colors = if (isGlass) {
-        if (dark) LilacGlassDark else LilacGlassLight
-    } else {
-        if (dark) ClassicColors else ClassicLight
-    }
-    val style = if (isGlass) OpenfyThemeStyle.Glass else OpenfyThemeStyle.Plain
-    return ResolvedTheme(colors, openfyColorScheme(colors, dark), dark, material = false, liquid = true, style = style)
+    val colors = if (dark) ClassicColors else ClassicLight
+    val tokens = defaultStyleTokens(OpenfyThemeStyle.Plain, dark, colors)
+    val darkTokens = defaultStyleTokens(OpenfyThemeStyle.Plain, true, ClassicColors)
+    return ResolvedTheme(
+        colors = colors,
+        scheme = openfyColorScheme(colors, dark, OpenfyThemeStyle.Plain, tokens),
+        dark = dark,
+        material = false,
+        liquid = true,
+        style = OpenfyThemeStyle.Plain,
+        tokens = tokens,
+        darkColors = ClassicColors,
+        darkTokens = darkTokens,
+        adjusted = false,
+        seed = Palette.LILAC_SEED,
+    )
 }
 
 internal fun systemColorScheme(context: Context, dark: Boolean): ColorScheme? = when {
@@ -161,11 +382,7 @@ internal val ClassicColors = OpenfyColors(
     glass = Color(0xd9202024), glassSolid = Color(0xff202024)
 )
 
-// Control-outline tokens for Lila Minimal (spec: 3.4:1 light, 3.6:1 dark on bg); the generated palettes carry only the decorative line.
-internal val LilacMinimalControlBorderLight = Color(0xff8c8698)
-internal val LilacMinimalControlBorderDark = Color(0xff6e697a)
-internal fun minimalControlBorderColor(colors: OpenfyColors): Color =
-    if (colors == LilacMinimalDark) LilacMinimalControlBorderDark else LilacMinimalControlBorderLight
+internal fun minimalControlBorderColor(tokens: OpenfyStyleTokens): Color = tokens.glassBorder
 
 internal val LocalOpenfyColors = staticCompositionLocalOf { ClassicColors }
 internal val LocalOpenfyDark = staticCompositionLocalOf { true }
@@ -174,6 +391,10 @@ internal val LocalOpenfyMaterial = staticCompositionLocalOf { false }
 internal val LocalOpenfyLiquid = staticCompositionLocalOf { true }
 internal val LocalOpenfyStyle = staticCompositionLocalOf { OpenfyThemeStyle.Plain }
 internal val LocalOpenfyClay = staticCompositionLocalOf { LilacClayClayDark }
+internal val LocalOpenfyTokens = staticCompositionLocalOf { defaultStyleTokens(OpenfyThemeStyle.Plain, true, ClassicColors) }
+internal val LocalOpenfyDarkColors = staticCompositionLocalOf { ClassicColors }
+internal val LocalOpenfyDarkTokens = staticCompositionLocalOf { defaultStyleTokens(OpenfyThemeStyle.Plain, true, ClassicColors) }
+internal val LocalOpenfyDarkClay = staticCompositionLocalOf { LilacClayClayDark }
 internal val LocalOpenfyMotionUi = staticCompositionLocalOf { true }
 
 internal object OpenfyTheme {
@@ -191,33 +412,57 @@ internal object OpenfyTheme {
         @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current
     val clay: OpenfyClayTokens
         @Composable @ReadOnlyComposable get() = LocalOpenfyClay.current
+    val tokens: OpenfyStyleTokens
+        @Composable @ReadOnlyComposable get() = LocalOpenfyTokens.current
+    val darkColors: OpenfyColors
+        @Composable @ReadOnlyComposable get() = LocalOpenfyDarkColors.current
+    val darkTokens: OpenfyStyleTokens
+        @Composable @ReadOnlyComposable get() = LocalOpenfyDarkTokens.current
+    val darkClay: OpenfyClayTokens
+        @Composable @ReadOnlyComposable get() = LocalOpenfyDarkClay.current
+    val isGlass: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current == OpenfyThemeStyle.Glass
+    val isClay: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current == OpenfyThemeStyle.Clay
     val isMinimal: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current == OpenfyThemeStyle.Minimal
+    val isClassic: Boolean
+        @Composable @ReadOnlyComposable get() = LocalOpenfyStyle.current == OpenfyThemeStyle.Plain
     val motionUi: Boolean
         @Composable @ReadOnlyComposable get() = LocalOpenfyMotionUi.current
 }
 
 internal object Radii {
-    val tile=6.dp
-    val row=8.dp
-    val card=12.dp
-    val feature=16.dp
-    val player=18.dp
+    val tile = 6.dp
+    val row = 8.dp
+    val card = 12.dp
+    val feature = 16.dp
+    val player = 18.dp
 }
 
-internal val Gutter=20.dp
-internal val SectionGap=28.dp
+internal val Gutter = 20.dp
+internal val SectionGap = 28.dp
 
-private val classicColorScheme=darkColorScheme(primary=ClassicColors.accent,onPrimary=ClassicColors.onAccent,secondary=ClassicColors.accent,tertiary=ClassicColors.accent,
-    secondaryContainer=Color(0xff1c3528),onSecondaryContainer=ClassicColors.accent,surfaceTint=ClassicColors.accent,outline=ClassicColors.line,
-    background=ClassicColors.bg,surface=ClassicColors.surface,onSurface=ClassicColors.text,onBackground=ClassicColors.text)
+private val classicColorScheme = darkColorScheme(
+    primary = ClassicColors.accent, onPrimary = ClassicColors.onAccent,
+    secondary = ClassicColors.accent, tertiary = ClassicColors.accent,
+    secondaryContainer = Color(0xff1c3528), onSecondaryContainer = ClassicColors.accent,
+    surfaceTint = ClassicColors.accent, outline = ClassicColors.line,
+    background = ClassicColors.bg, surface = ClassicColors.surface,
+    onSurface = ClassicColors.text, onBackground = ClassicColors.text
+)
 
-internal val classicTheme = ResolvedTheme(ClassicColors, classicColorScheme, dark = true, material = false)
+internal val classicTheme = ResolvedTheme(ClassicColors, classicColorScheme, dark = true, material = false, style = OpenfyThemeStyle.Plain)
 
-internal fun openfyColorScheme(colors: OpenfyColors, dark: Boolean): ColorScheme = when {
-    colors == ClassicColors && dark -> classicColorScheme
-    colors == LilacMinimalDark || colors == LilacMinimalLight -> {
-        val controlBorder = minimalControlBorderColor(colors)
+internal fun openfyColorScheme(
+    colors: OpenfyColors,
+    dark: Boolean,
+    style: OpenfyThemeStyle = OpenfyThemeStyle.Plain,
+    tokens: OpenfyStyleTokens = defaultStyleTokens(style, dark, colors),
+): ColorScheme = when {
+    style == OpenfyThemeStyle.Plain && dark -> classicColorScheme
+    style == OpenfyThemeStyle.Minimal -> {
+        val controlBorder = minimalControlBorderColor(tokens)
         if (dark) darkColorScheme(
             primary = colors.accent, onPrimary = colors.onAccent,
             secondary = colors.accent, onSecondary = colors.onAccent,
@@ -301,14 +546,14 @@ internal fun ComponentActivity.applyEdgeToEdgeBars(dark: Boolean) {
 
 // Inter (SIL Open Font License 1.1, https://github.com/rsms/inter) stands in for the web's Segoe UI Variable,
 // which is a Microsoft font and cannot be shipped on Android. Files: res/font/inter_*.ttf (static 4.0 cuts).
-internal val InterFontFamily=FontFamily(
-    Font(R.font.inter_regular,FontWeight.Normal),
-    Font(R.font.inter_medium,FontWeight.Medium),
-    Font(R.font.inter_semibold,FontWeight.SemiBold),
-    Font(R.font.inter_bold,FontWeight.Bold)
+internal val InterFontFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold)
 )
 
-// Rubik Variable (SIL Open Font License 1.1, packaged in provider/NOTICE.txt) for Lila Clay display, headline
+// Rubik Variable (SIL Open Font License 1.1, packaged in provider/NOTICE.txt) for Clay display, headline
 // and title styles when the user keeps the default "openfy" font preset.
 @OptIn(ExperimentalTextApi::class)
 internal val RubikFontFamily = FontFamily(
@@ -372,26 +617,26 @@ internal fun openfyTypography(
 ) = Typography().withFontFamilies(bodyFamily = fontFamily, displayFamily = displayFontFamily).run {
     if (minimal) {
         copy(
-            headlineMedium=headlineMedium.copy(fontSize=28.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.5).sp),
-            titleLarge=titleLarge.copy(fontSize=20.sp,fontWeight=FontWeight.SemiBold),
-            titleMedium=titleMedium.copy(fontSize=18.sp,fontWeight=FontWeight.SemiBold,lineHeight=24.sp),
-            titleSmall=titleSmall.copy(fontSize=15.sp,fontWeight=FontWeight.SemiBold),
-            bodyLarge=bodyLarge.copy(fontSize=16.sp,fontWeight=FontWeight.Normal),
-            bodyMedium=bodyMedium.copy(fontSize=14.sp,fontWeight=FontWeight.Normal),
-            bodySmall=bodySmall.copy(fontSize=12.sp,fontWeight=FontWeight.Normal),
-            labelLarge=labelLarge.copy(fontSize=14.sp,fontWeight=FontWeight.SemiBold),
-            labelMedium=labelMedium.copy(fontSize=13.sp,fontWeight=FontWeight.Normal),
-            labelSmall=labelSmall.copy(fontSize=11.sp,fontWeight=FontWeight.Normal)
+            headlineMedium = headlineMedium.copy(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+            titleLarge = titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+            titleMedium = titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp),
+            titleSmall = titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+            bodyLarge = bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.Normal),
+            bodyMedium = bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Normal),
+            bodySmall = bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal),
+            labelLarge = labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            labelMedium = labelMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Normal),
+            labelSmall = labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal)
         )
     } else {
         copy(
-            headlineMedium=headlineMedium.copy(fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.5).sp),
-            titleLarge=titleLarge.copy(fontSize=22.sp,fontWeight=FontWeight.SemiBold),
-            titleMedium=titleMedium.copy(fontSize=20.sp,fontWeight=FontWeight.SemiBold,lineHeight=26.sp),
-            titleSmall=titleSmall.copy(fontSize=15.sp,fontWeight=FontWeight.Medium),
-            bodyMedium=bodyMedium.copy(fontSize=14.sp),
-            bodySmall=bodySmall.copy(fontSize=12.sp),
-            labelSmall=labelSmall.copy(fontSize=11.sp)
+            headlineMedium = headlineMedium.copy(fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+            titleLarge = titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
+            titleMedium = titleMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp),
+            titleSmall = titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            bodyMedium = bodyMedium.copy(fontSize = 14.sp),
+            bodySmall = bodySmall.copy(fontSize = 12.sp),
+            labelSmall = labelSmall.copy(fontSize = 11.sp)
         )
     }
 }
@@ -399,29 +644,26 @@ internal fun openfyTypography(
 @Composable internal fun OpenfyTheme(
     colors: OpenfyColors = ClassicColors,
     dark: Boolean = true,
+    style: OpenfyThemeStyle = OpenfyThemeStyle.Plain,
     effects: Boolean = true,
     motionUi: Boolean = true,
     fontFamily: FontFamily = InterFontFamily,
     isDefaultFont: Boolean = fontFamily === InterFontFamily,
-    content: @Composable ()->Unit
+    content: @Composable () -> Unit
 ) {
-    val scheme = remember(colors, dark) { openfyColorScheme(colors, dark) }
-    val style = when {
-        isLilacGlass(colors) -> OpenfyThemeStyle.Glass
-        colors == LilacClayDark || colors == LilacClayLight -> OpenfyThemeStyle.Clay
-        colors == LilacMinimalDark || colors == LilacMinimalLight -> OpenfyThemeStyle.Minimal
-        else -> OpenfyThemeStyle.Plain
-    }
+    val tokens = remember(style, dark, colors) { defaultStyleTokens(style, dark, colors) }
+    val scheme = remember(colors, dark, style, tokens) { openfyColorScheme(colors, dark, style, tokens) }
     val clay = if (dark) LilacClayClayDark else LilacClayClayLight
     OpenfyTheme(
         ResolvedTheme(
             colors = colors,
             scheme = scheme,
             dark = dark,
-            material = false,
+            material = style == OpenfyThemeStyle.Material,
             liquid = style == OpenfyThemeStyle.Plain || style == OpenfyThemeStyle.Glass,
             style = style,
-            clay = clay
+            clay = clay,
+            tokens = tokens,
         ),
         effects,
         motionUi,
@@ -453,8 +695,12 @@ internal fun openfyTypography(
         LocalOpenfyLiquid provides theme.liquid,
         LocalOpenfyStyle provides theme.style,
         LocalOpenfyClay provides theme.clay,
+        LocalOpenfyTokens provides theme.tokens,
+        LocalOpenfyDarkColors provides theme.darkColors,
+        LocalOpenfyDarkTokens provides theme.darkTokens,
+        LocalOpenfyDarkClay provides theme.darkClay,
         LocalOpenfyMotionUi provides motionUi
     ) {
-        MaterialTheme(colorScheme=theme.scheme,typography=typography,content=content)
+        MaterialTheme(colorScheme = theme.scheme, typography = typography, content = content)
     }
 }

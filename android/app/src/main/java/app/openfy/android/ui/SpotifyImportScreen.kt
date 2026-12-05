@@ -155,7 +155,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
     }
 
     val colors = OpenfyTheme.colors
-    val lilac = isLilacGlass(colors)
+    val lilac = OpenfyTheme.isGlass
     val reduced = LocalReducedMotion.current
     var backProgress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(enabled = true) { progress ->
@@ -190,7 +190,7 @@ fun SpotifyImportScreen(vm: OpenfyViewModel, onClose: () -> Unit) {
             shadowElevation = 0.dp
         ) {
             val isMinimal = OpenfyTheme.isMinimal
-            Column(Modifier.fillMaxSize().lilacAtmosphere(colors, active = lilac).safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().glassAtmosphere(OpenfyTheme.style, OpenfyTheme.tokens, active = lilac).safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -285,7 +285,7 @@ private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: (
     val cardMod = when {
         isMinimal -> Modifier
         isClay -> Modifier.clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
-        isLilacGlass(colors) -> Modifier.openfyGlass(shape, colors, GlassLevel.Surface)
+        OpenfyTheme.isGlass -> Modifier.openfyGlass(shape, GlassLevel.Surface)
         else -> Modifier
     }
     Surface(
@@ -293,7 +293,7 @@ private fun ImportPreview(library: SpotifyLibrary, enabled: Boolean, onImport: (
         color = when {
             isMinimal -> colors.surface
             isClay -> Color.Transparent
-            isLilacGlass(colors) -> colors.surface
+            OpenfyTheme.isGlass -> colors.surface
             else -> colors.raised
         },
         shape = shape,
@@ -326,8 +326,8 @@ private fun ImportProgress(work: WorkInfo, total: Int) {
             else -> "Esperando para iniciar"
         }, style = MaterialTheme.typography.titleSmall)
         if (isMinimal) {
-            if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(colors), strokeCap = StrokeCap.Butt)
-            else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(colors), strokeCap = StrokeCap.Butt, gapSize = 0.dp, drawStopIndicator = {})
+            if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(OpenfyTheme.tokens), strokeCap = StrokeCap.Butt)
+            else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth().height(2.dp), color = colors.accent, trackColor = minimalControlBorderColor(OpenfyTheme.tokens), strokeCap = StrokeCap.Butt, gapSize = 0.dp, drawStopIndicator = {})
         } else {
             if (total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
             else LinearProgressIndicator(progress = { processed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
@@ -373,7 +373,7 @@ private fun ImportResultRow(
     val cardMod = when {
         isMinimal -> Modifier
         isClay -> Modifier.clay(shape, colors, OpenfyTheme.clay, backgroundColor = colors.surface, borderColor = colors.line, elevation = 5.dp)
-        isLilacGlass(colors) -> Modifier.openfyGlass(shape, colors, GlassLevel.Surface)
+        OpenfyTheme.isGlass -> Modifier.openfyGlass(shape, GlassLevel.Surface)
         else -> Modifier
     }
     Surface(
@@ -381,7 +381,7 @@ private fun ImportResultRow(
         color = when {
             isMinimal -> Color.Transparent
             isClay -> Color.Transparent
-            isLilacGlass(colors) -> colors.surface
+            OpenfyTheme.isGlass -> colors.surface
             else -> colors.raised
         },
         shape = shape,

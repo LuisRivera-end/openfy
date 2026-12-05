@@ -67,9 +67,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private bool refreshPending;
     private readonly List<PlaybackEntry> originalQueue = [];
     private SongRow[]? nextShuffleRound;
-    private int index, selectionGeneration, lyricsGeneration;
-    private string repeat = "off", heading = "Tu música, a tu manera.", status = "Iniciando Openfy…", error = "", title = "Tu música, contigo", artist = "Elige una canción para empezar", album = "", cover = "", query = "", page = "home";
-    private bool shuffle, busy, initialized;
+    private int index, selectionGeneration, generationSeed, lyricsGeneration;
+    private string shuffleMode = "off", repeat = "off", heading = "Tu música, a tu manera.", status = "Iniciando Openfy…", error = "", title = "Tu música, contigo", artist = "Elige una canción para empezar", album = "", cover = "", query = "", page = "home", settingsSection = "";
+    private bool busy, initialized;
+    private long preparedNextGeneration;
+    private string? preparedNextKey, preparedNextQueueId;
+    private SongRow? preparedNextRow;
+    private int preparedNextIndex = -1;
+    private bool preparedNextStartsNewRound;
+    private SongRow[]? preparedNextRoundSnapshot;
+    private TransitionPlan? preparedNextPlan;
+    private bool preparingNext, suppressQueueInvalidation;
+    private (string Key, string? QueueId, int SelectionGeneration)? failedPreload;
     private double position, duration, volume = .75;
     private LyricsResult? lyrics;
     private string? nextCursor, artistCursor, albumCursor, releaseCursor, singlesCursor, catalogId;
@@ -108,11 +117,34 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public string Cover { get => cover; private set { cover = value; Notify(); } }
     public string Query { get => query; set { query = value; Notify(); } }
     public string Page => page;
+    public string SettingsSection => settingsSection;
+    public static string NormalizeSettingsSection(string? section) => section switch
+    {
+        "personalization" or "library" or "playback" or "equalizer" or "transitions" or "shortcuts" or "android" or "system" => section,
+        _ => "",
+    };
+    private static string SettingsHeading(string section) => NormalizeSettingsSection(section) switch
+    {
+        "personalization" => I18n.T("settings.personalization.title"),
+        "library" => I18n.T("settings.library.title"),
+        "playback" => I18n.T("settings.playbackAndAppearance.title"),
+        "equalizer" => I18n.T("settings.equalizer.title"),
+        "transitions" => I18n.T("settings.hub.transitionsTitle"),
+        "shortcuts" => I18n.T("shortcuts.title"),
+        "android" => I18n.T("desktop.settings.androidSection"),
+        "system" => I18n.T("settings.hub.systemTitle"),
+        _ => I18n.T("settings.title"),
+    };
+    private string? CurrentLocalId => page == "settings" ? settingsSection : null;
     public bool Busy { get => busy; private set { busy = value; Notify(); } }
     public bool Playing => Engine.Playing;
     public string PlayLabel => Playing ? "Pausar" : "Reproducir";
-    public bool ShuffleEnabled => shuffle;
+    public string ShuffleMode => shuffleMode;
+    public bool ShuffleEnabled => shuffleMode != "off";
+    public bool SmartShuffleEnabled => shuffleMode == "smart";
     public string RepeatMode => repeat;
+    private TrackMixAnalysis? TrackAnalysisFor(SongRow? row)
+        => row?.Entry.Source == "local" ? FindTrack(row.Entry.TrackId)?.MixAnalysis : null;
     public SongRow? NextAutomatic {
         get {
             if (Immersive.NextIndex(Queue.Count, index, repeat) is not int next) return null;
@@ -154,7 +186,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public void NotifySettingsChanged() => SettingsChanged?.Invoke();
     public MainViewModel(Action<Action> dispatch)
     {
-        Queue.CollectionChanged += (_, _) => { nextShuffleRound = null; queueRevision++; };
+        Queue.CollectionChanged += (_, _) => {
+            nextShuffleRound = null;
+            queueRevision++;
+            if (!suppressQueueInvalidation) {
+                failedPreload = null;
+                InvalidatePreparedNext();
+            }
+        };
         ui = dispatch; Host = new(Api); Engine = new(Api); Listening = new(Api, Store);
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
         Host.Status += value => ui(() => Status = value);
@@ -168,8 +207,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 }
                 Library = Library with { };
                 describedSongs = null;
-                if (IsLocalPage && !ContentLoading) ShowLocal(page);
+                if (IsLocalPage && !ContentLoading) ShowLocal(page, CurrentLocalId);
                 Notify(nameof(Library));
+                if (!Engine.IsTransitionActive) { failedPreload = null; _ = MaybePrepareNextAsync(); }
             });
             if (type == "libraryChanged") ui(() => _ = RunAsync(RefreshAsync));
             if (type == "lyricsChanged") ui(() => { if (WantsLyrics && Current?.Key == payload.GetProperty("key").GetString()) _ = RunAsync(() => LoadLyricsAsync()); });
@@ -178,9 +218,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             if (type == "conversionProgress") ui(() => Status = "Preparando audio para iPhone: " + payload.GetProperty("progress").GetInt32() + "%");
             if (type == "downloadProgress") ui(() => OnDownloadProgress(payload));
         };
-        Host.Reconnected += () => ui(() => { if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); if (WantsLyrics && NeedsLyricsRefresh) await LoadLyricsAsync(); }); });
+        Host.Reconnected += () => ui(() => { failedPreload = null; if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); if (WantsLyrics && NeedsLyricsRefresh) await LoadLyricsAsync(); }); });
         Engine.PresenceChanged += snapshot => ui(() => OnAudioPresence(snapshot));
-        Engine.Changed += () => ui(() => { SampleListening(); if (!Engine.Playing) _ = Listening.CheckpointAsync(); Notify(nameof(Playing)); Notify(nameof(PlayLabel)); _ = ActivityAsync(); });
+        Engine.Changed += () => ui(() => { SampleListening(); if (!Engine.Playing) _ = Listening.CheckpointAsync(); Notify(nameof(Playing)); Notify(nameof(PlayLabel)); _ = ActivityAsync(); _ = MaybePrepareNextAsync(); });
+        Engine.TransitionStarted += gen => ui(() => OnTransitionStarted(gen));
+        Engine.TransitionCompleted += gen => ui(() => OnTransitionCompleted(gen));
     }
     private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs args)
     {
@@ -233,7 +275,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         RecentListening = recent ?? RecentListening;
         var discovery = await Store.ReadAsync<Recommendations>("listening-discovery-v2", cancellation);
         if (discovery?.AlgorithmVersion == Openfy.Core.Recommendations.CurrentAlgorithm) Recommendations = discovery;
-        if (IsLocalPage) ShowLocal(page);
+        if (IsLocalPage) ShowLocal(page, CurrentLocalId);
         var history = RefreshListeningAsync(cancellation);
         var suggestions = LoadRecommendationsAsync(cancellation: cancellation);
         await Task.WhenAll(recent == null || statistics == null ? history : Task.CompletedTask, discovery?.AlgorithmVersion == Openfy.Core.Recommendations.CurrentAlgorithm ? Task.CompletedTask : suggestions);
@@ -268,7 +310,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 SampleListening(); await Listening.CheckpointAsync();
                 await LoadCurrentAsync(Playing, Engine.Position, true);
             }
-            if (IsLocalPage && !ContentLoading) ShowLocal(page);
+            if (IsLocalPage && !ContentLoading) ShowLocal(page, CurrentLocalId);
             else if (page == "album") ContentChanged?.Invoke();
             Notify(nameof(Library));
         } while (refreshPending);
@@ -306,10 +348,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             Settings.LibraryFilters[key] = Filters; libraryFilter = Filters.Query;
             if (previousFilters != null && previousFilters != Filters) _ = PersistAsync();
         }
-        page = target; if (id != null) playlistId = id;
+        page = target;
+        if (target == "playlist" && id != null) playlistId = id;
+        settingsSection = target == "settings" ? NormalizeSettingsSection(id) : "";
         Busy = false; Artists.Clear(); Albums.Clear(); Singles.Clear(); nextCursor = artistCursor = null;
         IEnumerable<TrackInfo> tracks = Library.Tracks;
-        Heading = target switch { "home" => "Tu música, a tu manera.", "downloads" => "Descargas", "settings" => "Ajustes", "favorites" => "Tus favoritas", "localSearch" => "Encuentra tu próxima canción", "playlist" => Library.Playlists.Find(item => item.Id == playlistId)?.Name ?? "Playlist", "localalbum" => Library.Tracks.Find(track => track.AlbumId == localAlbumId)?.Album ?? Library.SavedSongs.FirstOrDefault(saved => SavedAlbumKey(saved.Song) == localAlbumId)?.Song.Album ?? "Álbum no disponible", "localartist" => localArtistName ?? "Artista no disponible", _ => "Tu biblioteca" };
+        Heading = target switch { "home" => "Tu música, a tu manera.", "downloads" => "Descargas", "settings" => SettingsHeading(settingsSection), "favorites" => "Tus favoritas", "localSearch" => "Encuentra tu próxima canción", "playlist" => Library.Playlists.Find(item => item.Id == playlistId)?.Name ?? "Playlist", "localalbum" => Library.Tracks.Find(track => track.AlbumId == localAlbumId)?.Album ?? Library.SavedSongs.FirstOrDefault(saved => SavedAlbumKey(saved.Song) == localAlbumId)?.Song.Album ?? "Álbum no disponible", "localartist" => localArtistName ?? "Artista no disponible", _ => "Tu biblioteca" };
         if (target == "favorites") tracks = tracks.Where(track => track.Favorite);
         if (target == "localalbum") tracks = tracks.Where(track => track.AlbumId == localAlbumId).OrderBy(track => track.Disc).ThenBy(track => track.TrackNumber);
         if (target == "localartist") tracks = tracks.Where(track => track.Artist == localArtistName);
@@ -352,13 +396,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         // Hidden pages keep the last collection's containers and rows ready for
         // returning to it; Home renders its own shelves from LibrarySongs.
         if (target is not ("home" or "downloads" or "settings")) { UseLocalSongs(key); Replace(Songs, rows); }
-        Notify(nameof(Page)); Notify(nameof(LibraryFilter));
+        Notify(nameof(Page)); Notify(nameof(SettingsSection)); Notify(nameof(Route)); Notify(nameof(LibraryFilter));
         ContentChanged?.Invoke();
     }
     private bool IsLocalPage => page is "home" or "settings" or "downloads" or "library" or "favorites" or "playlist" or "localSearch" or "localalbum" or "localartist";
     public void ShowLocalAlbum(string id) { if (localAlbumId != id) libraryFilter = ""; localAlbumId = id; ShowLocal("localalbum"); }
     public void ShowLocalArtist(string name) { if (localArtistName != name) libraryFilter = ""; localArtistName = name; ShowLocal("localartist"); }
-    public void FilterLibrary(string value) { libraryFilter = value; Filters.Query = value; if (IsLocalPage) ShowLocal(page); _ = PersistAsync(); }
+    public void FilterLibrary(string value) { libraryFilter = value; Filters.Query = value; if (IsLocalPage) ShowLocal(page, CurrentLocalId); _ = PersistAsync(); }
     public static bool MatchesFilter(string text, string filter)
     {
         if (string.IsNullOrWhiteSpace(filter)) return true;
@@ -479,20 +523,27 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private async Task StartCollectionAsync(SongRow[] rows, int start, bool shuffled, ListeningContext? context)
     {
         if (rows.Length == 0) return;
+        Engine.CancelTransition();
+        failedPreload = null;
+        InvalidatePreparedNext();
         SampleListening(); await Listening.CheckpointAsync();
         Engine.Pause();
         index = start;
         Replace(Queue, rows.Select(row => row with { Entry = row.Entry with { QueueId = Guid.NewGuid().ToString(), Context = context } }));
-        originalQueue.Clear(); originalQueue.AddRange(Queue.Select(item => item.Entry)); shuffle = shuffled;
-        if (shuffled) Replace(Queue, CollectionQueue.Mix(Queue));
-        Notify(nameof(ShuffleEnabled));
+        originalQueue.Clear(); originalQueue.AddRange(Queue.Select(item => item.Entry));
+        shuffleMode = shuffled ? (shuffleMode == "smart" ? "smart" : "shuffle") : "off";
+        if (shuffled)
+            Replace(Queue, shuffleMode == "smart"
+                ? CollectionQueue.SmartMix(Queue.ToArray(), TrackAnalysisFor)
+                : CollectionQueue.Mix(Queue));
+        Notify(nameof(ShuffleMode)); Notify(nameof(ShuffleEnabled)); Notify(nameof(SmartShuffleEnabled)); Notify(nameof(NextAutomatic));
         Listening.Select(Current!.Entry);
         await LoadCurrentAsync(true, 0);
     }
     public void Enqueue(SongRow song) => Enqueue(song, ItemContext);
     public void Enqueue(SongRow song, ListeningContext? context) { var row = song with { Entry = song.Entry with { QueueId = Guid.NewGuid().ToString(), Context = context } }; Queue.Add(row); originalQueue.Add(row.Entry); RefreshQueue(); _ = PersistAsync(); }
-    public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
-    public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
+    public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
+    public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
     public async Task ToggleAsync()
     {
         if (Current == null) return;
@@ -502,11 +553,17 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     private async Task LoadCurrentAsync(bool autoplay, double restore, bool prepare = false)
     {
+        failedPreload = null;
+        Engine.CancelTransition();
+        InvalidatePreparedNext();
         Listening.Reset(restore);
         var row = Current; if (row == null) return;
         // A download may have completed since the queue was created.
-        row = Describe(row.Entry); Queue[index] = row;
-        int own = ++selectionGeneration;
+        row = Describe(row.Entry);
+        suppressQueueInvalidation = true;
+        try { Queue[index] = row; }
+        finally { suppressQueueInvalidation = false; }
+        int own = selectionGeneration = ++generationSeed;
         BeginDiscordSelection(row, own, autoplay);
         try {
         lyricsGeneration++;
@@ -549,13 +606,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             if (row.Entry.Source == "youtube" && row.Entry.Song is { } song)
             {
                 var entry = row.Entry with { Song = song with { Duration = Duration } };
-                for (int i = 0; i < Queue.Count; i++) if (Queue[i].Key == row.Key) Queue[i] = Describe(Queue[i].Entry with { Song = entry.Song });
+                suppressQueueInvalidation = true;
+                try { for (int i = 0; i < Queue.Count; i++) if (Queue[i].Key == row.Key) Queue[i] = Describe(Queue[i].Entry with { Song = entry.Song }); }
+                finally { suppressQueueInvalidation = false; }
                 for (int i = 0; i < Songs.Count; i++) if (Songs[i].Key == row.Key) Songs[i] = Describe(Songs[i].Entry with { Song = entry.Song });
             }
         }
         else Engine.Pause();
         CompleteDiscordSelection(own);
-        Notify(nameof(Current)); RefreshQueue();
+        Notify(nameof(Current)); Notify(nameof(NextAutomatic)); RefreshQueue();
         if (WantsLyrics) await LoadLyricsAsync();
         await PersistAsync();
         } catch { FailDiscordSelection(own); throw; }
@@ -573,6 +632,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public async Task SeekAsync(double seconds)
     {
+        Engine.CancelTransition();
+        failedPreload = null;
+        InvalidatePreparedNext();
         SampleListening(); await Listening.CheckpointAsync();
         bool playing = Playing;
         if (Current == null) return;
@@ -586,20 +648,31 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         SampleListening(); await Listening.CheckpointAsync();
         if (expectedGeneration.HasValue && expectedGeneration.Value != selectionGeneration) return;
         if (direction < 0 && Position > 3) { await SeekAsync(0); return; }
+        Engine.CancelTransition();
+        failedPreload = null;
+        InvalidatePreparedNext();
         int next = automatic ? Immersive.NextIndex(Queue.Count, index, repeat) ?? Queue.Count : index + direction;
         if (next >= Queue.Count) { if (repeat == "all") next = 0; else { Engine.Pause(); return; } }
         if (Queue.Count == 0) return;
         if ((automatic || direction > 0) && StartsNewShuffleRound(next)) Replace(Queue, NextShuffleRound());
         index = Math.Max(0, next); Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0);
     }
-    private bool StartsNewShuffleRound(int next) => shuffle && repeat == "all" && Queue.Count > 1 && index == Queue.Count - 1 && next == 0;
+    private bool StartsNewShuffleRound(int next) => ShuffleEnabled && repeat == "all" && Queue.Count > 1 && index == Queue.Count - 1 && next == 0;
     private SongRow[] NextShuffleRound()
     {
         if (nextShuffleRound != null) return nextShuffleRound;
-        var mixed = CollectionQueue.Mix(Queue);
-        if (mixed[0].Entry.QueueId == Current!.Entry.QueueId) {
-            int other = Random.Shared.Next(1, mixed.Length);
-            (mixed[0], mixed[other]) = (mixed[other], mixed[0]);
+        SongRow[] mixed;
+        if (shuffleMode == "smart")
+        {
+            mixed = CollectionQueue.SmartNextRound(Queue.ToArray(), row => row.Entry.QueueId, TrackAnalysisFor);
+        }
+        else
+        {
+            mixed = CollectionQueue.Mix(Queue);
+            if (mixed[0].Entry.QueueId == Current!.Entry.QueueId) {
+                int other = Random.Shared.Next(1, mixed.Length);
+                (mixed[0], mixed[other]) = (mixed[other], mixed[0]);
+            }
         }
         // Big Picture previews the same round that transport will start.
         return nextShuffleRound = mixed;
@@ -608,24 +681,35 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         if (Current == null) return;
         nextShuffleRound = null;
-        if (!shuffle) {
+        failedPreload = null;
+        InvalidatePreparedNext();
+        string nextMode = MixAnalysis.NextShuffleMode(shuffleMode);
+        if (shuffleMode == "off") {
             originalQueue.Clear(); originalQueue.AddRange(Queue.Select(row => row.Entry));
             MixUpcoming();
+        } else if (nextMode == "smart") {
+            var upcoming = Queue.Skip(index + 1).ToArray();
+            Replace(Queue, Queue.Take(index + 1).Concat(CollectionQueue.SmartMix(upcoming, TrackAnalysisFor, seedAnchor: TrackAnalysisFor(Current), hasAnchor: true)));
         } else {
             var ranks = originalQueue.Select((entry, i) => (entry.QueueId, i)).ToDictionary(pair => pair.QueueId!, pair => pair.i);
             var remaining = Queue.Skip(index + 1).OrderBy(row => ranks.GetValueOrDefault(row.Entry.QueueId!, int.MaxValue));
             Replace(Queue, Queue.Take(index + 1).Concat(remaining));
         }
-        shuffle = !shuffle; Notify(nameof(ShuffleEnabled)); RefreshQueue(); _ = PersistAsync();
+        shuffleMode = nextMode;
+        Notify(nameof(ShuffleMode)); Notify(nameof(ShuffleEnabled)); Notify(nameof(SmartShuffleEnabled)); Notify(nameof(NextAutomatic));
+        RefreshQueue(); _ = PersistAsync();
     }
     private void MixUpcoming() => Replace(Queue, Queue.Take(index + 1).Concat(CollectionQueue.Mix(Queue.Skip(index + 1))));
     public void ReorderUpcoming(IEnumerable<string> ids)
     {
+        failedPreload = null;
+        InvalidatePreparedNext();
         var remaining = Queue.Skip(index + 1).ToDictionary(row => row.Entry.QueueId!);
         var order = ids.Distinct().Where(remaining.ContainsKey).Select(id => remaining[id]).ToArray();
         if (order.Length != remaining.Count) return;
         Replace(Queue, Queue.Take(index + 1).Concat(order));
-        if (!shuffle) { originalQueue.Clear(); originalQueue.AddRange(Queue.Select(row => row.Entry)); }
+        if (!ShuffleEnabled) { originalQueue.Clear(); originalQueue.AddRange(Queue.Select(row => row.Entry)); }
+        Notify(nameof(NextAutomatic));
         RefreshQueue(); _ = PersistAsync();
     }
     public void MoveUpcoming(string id, int direction)
@@ -634,7 +718,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (from < 0 || to < 0 || to >= ids.Count) return;
         ids.RemoveAt(from); ids.Insert(to, id); ReorderUpcoming(ids);
     }
-    public void CycleRepeat() { nextShuffleRound = null; repeat = repeat == "off" ? "all" : repeat == "all" ? "one" : "off"; Notify(nameof(RepeatMode)); Status = "Repetición: " + (repeat == "off" ? "desactivada" : repeat == "all" ? "toda la cola" : "una canción"); _ = PersistAsync(); }
+    public void CycleRepeat() { nextShuffleRound = null; failedPreload = null; InvalidatePreparedNext(); repeat = repeat == "off" ? "all" : repeat == "all" ? "one" : "off"; Notify(nameof(RepeatMode)); Notify(nameof(NextAutomatic)); Status = "Repetición: " + (repeat == "off" ? "desactivada" : repeat == "all" ? "toda la cola" : "una canción"); _ = PersistAsync(); }
     public async Task FavoriteAsync(SongRow song)
     {
         bool favorite = !Library.IsFavorite(song.Entry);
@@ -682,19 +766,272 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         SampleListening();
         if (initialized && DateTime.UtcNow - lastListeningSave > TimeSpan.FromSeconds(10)) { lastListeningSave = DateTime.UtcNow; _ = SaveListeningAsync(); }
         if (Engine.Playing && Engine.Duration > 0 && engineKey == Current?.Key) { Position = Engine.Position; Duration = Engine.Duration; }
+        _ = MaybePrepareNextAsync();
         // The snapshot carries the whole queue; transport changes persist immediately, so the periodic checkpoint only keeps the position fresh.
         if (initialized && Playing && DateTime.UtcNow - lastSave > TimeSpan.FromSeconds(10)) { lastSave = DateTime.UtcNow; if (PlaybackSignature() != persistedSignature) _ = PersistAsync(); }
         if (initialized && Playing && DateTime.UtcNow - lastActivityBeat > TimeSpan.FromSeconds(30)) { lastActivityBeat = DateTime.UtcNow; _ = ActivityAsync(); }
     }
+    private void InvalidatePreparedNext(bool cancelEngine = true)
+    {
+        preparedNextGeneration = 0;
+        preparedNextKey = null;
+        preparedNextQueueId = null;
+        preparedNextRow = null;
+        preparedNextIndex = -1;
+        preparedNextStartsNewRound = false;
+        preparedNextRoundSnapshot = null;
+        preparedNextPlan = null;
+        preparingNext = false;
+        preparedNextLoudnessDb = 0;
+        if (cancelEngine) Engine.CancelPreparedNext();
+    }
+    private async Task MaybePrepareNextAsync()
+    {
+        if (disposed || !initialized || !Playing) return;
+        if (AudioEffects.TransitionMode == "off" || RepeatMode == "one")
+        {
+            if (preparedNextGeneration != 0) InvalidatePreparedNext();
+            return;
+        }
+        if (Current is not { } current || engineKey != current.Key || Duration <= 2.0) return;
+        if (Engine.IsTransitionActive) return;
+
+        if (Immersive.NextIndex(Queue.Count, index, repeat) is not int nextIdx)
+        {
+            if (preparedNextGeneration != 0) InvalidatePreparedNext();
+            return;
+        }
+
+        bool startsNewRound = StartsNewShuffleRound(nextIdx);
+        SongRow[]? roundSnapshot = startsNewRound ? NextShuffleRound() : null;
+        SongRow nextRow = roundSnapshot != null ? roundSnapshot[0] : Describe(Queue[nextIdx].Entry);
+        if (nextRow.Entry.Source == "local" && FindTrack(nextRow.Entry.TrackId) == null)
+        {
+            if (preparedNextGeneration != 0) InvalidatePreparedNext();
+            return;
+        }
+
+        var plan = MixAnalysis.ComputeTransitionPlan(
+            new TransitionTrackInput(Duration, TrackAnalysisFor(current)),
+            new TransitionTrackInput(nextRow.Duration, TrackAnalysisFor(nextRow)),
+            new TransitionOptions(AudioEffects.TransitionMode, AudioEffects.CrossfadeSeconds, AudioEffects.SmartDuration));
+
+        if (plan.Kind == "none")
+        {
+            if (preparedNextGeneration != 0) InvalidatePreparedNext();
+            return;
+        }
+
+        double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
+        if (Position < preloadAt || Duration - Position < 0.2) return;
+
+        if (preparingNext || preparedNextGeneration != 0)
+        {
+            if (preparedNextKey == nextRow.Key
+                && preparedNextQueueId == nextRow.Entry.QueueId
+                && preparedNextIndex == nextIdx
+                && preparedNextStartsNewRound == startsNewRound
+                && preparedNextPlan == plan)
+                return;
+            InvalidatePreparedNext();
+        }
+
+        if (failedPreload is { } failed
+            && failed.Key == nextRow.Key
+            && failed.QueueId == nextRow.Entry.QueueId
+            && failed.SelectionGeneration == selectionGeneration)
+            return;
+
+        int nextGen = ++generationSeed;
+        int originSelection = selectionGeneration;
+        preparedNextGeneration = nextGen;
+        preparedNextKey = nextRow.Key;
+        preparedNextQueueId = nextRow.Entry.QueueId;
+        preparedNextRow = nextRow;
+        preparedNextIndex = nextIdx;
+        preparedNextStartsNewRound = startsNewRound;
+        preparedNextRoundSnapshot = roundSnapshot;
+        preparedNextPlan = plan;
+        preparingNext = true;
+
+        try
+        {
+            double nextGain = await PrepareNextNormalizationAsync(nextRow, nextGen);
+            if (nextGen != preparedNextGeneration || disposed) return;
+
+            if (nextRow.Entry.Source == "youtube")
+            {
+                var local = Library.AudioFor(nextRow.Entry);
+                if (local != null)
+                {
+                    var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id });
+                    if (nextGen != preparedNextGeneration || disposed) return;
+                    await Engine.PrepareNextAsync(path.Path, false, plan.IncomingStartSec, nextGain, nextGen, plan);
+                }
+                else
+                {
+                    string streamUrl = $"http://127.0.0.1:{Host.Port}/api/music/youtube/{nextRow.Entry.Song!.VideoId}/stream";
+                    await Engine.PrepareNextAsync(streamUrl, true, plan.IncomingStartSec, nextGain, nextGen, plan);
+                }
+            }
+            else
+            {
+                var track = Library.Tracks.Find(item => item.Id == nextRow.Entry.TrackId)
+                    ?? throw new IOException("La canción ya no está en la biblioteca.");
+                var original = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Original.Id });
+                if (nextGen != preparedNextGeneration || disposed) return;
+                try
+                {
+                    await Engine.PrepareNextAsync(original.Path, false, plan.IncomingStartSec, nextGain, nextGen, plan);
+                }
+                catch when (track.Mobile != null && track.Mobile.Id != track.Original.Id)
+                {
+                    var mobile = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Mobile.Id });
+                    if (nextGen != preparedNextGeneration || disposed) return;
+                    await Engine.PrepareNextAsync(mobile.Path, false, plan.IncomingStartSec, nextGain, nextGen, plan);
+                }
+            }
+
+            if (nextGen != preparedNextGeneration || disposed)
+            {
+                if (preparedNextGeneration == 0) Engine.CancelPreparedNext();
+                return;
+            }
+            preparingNext = false;
+        }
+        catch (Exception failure)
+        {
+            SessionLog.Write("audio.preload", "failed", nextRow.Key, error: failure);
+            if (nextGen == preparedNextGeneration)
+            {
+                failedPreload = (nextRow.Key, nextRow.Entry.QueueId, originSelection);
+                InvalidatePreparedNext();
+            }
+        }
+    }
+    private void OnTransitionStarted(long incomingGen)
+    {
+        if (disposed || incomingGen <= 0 || incomingGen != preparedNextGeneration) return;
+
+        int targetIndex = preparedNextIndex;
+        string? targetKey = preparedNextKey;
+        string? targetQueueId = preparedNextQueueId;
+        bool startsNewRound = preparedNextStartsNewRound;
+        SongRow[]? roundSnapshot = preparedNextRoundSnapshot;
+        TransitionPlan? plan = preparedNextPlan;
+        double promotedLoudnessDb = preparedNextLoudnessDb;
+
+        bool valid = targetIndex >= 0 && (startsNewRound
+            ? roundSnapshot != null && targetIndex < roundSnapshot.Length && roundSnapshot[targetIndex].Key == targetKey
+            : targetIndex < Queue.Count && Queue[targetIndex].Key == targetKey && (targetQueueId == null || Queue[targetIndex].Entry.QueueId == targetQueueId));
+
+        if (!valid)
+        {
+            InvalidatePreparedNext();
+            Engine.CancelTransition();
+            return;
+        }
+
+        if (engineKey == Current?.Key)
+        {
+            double outgoingPosition = Math.Max(Position, plan?.OutgoingStartSec ?? Position);
+            if (Duration > 0) outgoingPosition = Math.Min(Duration, outgoingPosition);
+            Listening.Sample(outgoingPosition, Duration, Engine.Playing && !Engine.Buffering);
+        }
+        _ = Listening.CheckpointAsync();
+
+        InvalidatePreparedNext(cancelEngine: false);
+        failedPreload = null;
+
+        SongRow row;
+        suppressQueueInvalidation = true;
+        try
+        {
+            if (startsNewRound && roundSnapshot != null)
+            {
+                Replace(Queue, roundSnapshot);
+                nextShuffleRound = null;
+            }
+            index = targetIndex;
+            row = Describe(Queue[index].Entry);
+            Queue[index] = row;
+
+            int promotedGen = (int)incomingGen;
+            selectionGeneration = promotedGen;
+            if (generationSeed < promotedGen) generationSeed = promotedGen;
+            engineKey = row.Key;
+            engineRemote = row.Entry.Source == "youtube" && Library.AudioFor(row.Entry) == null;
+            trackLoudnessDb = promotedLoudnessDb;
+
+            lyricsGeneration++;
+            Error = "";
+            Title = row.Title;
+            Artist = row.Artist;
+            Album = row.Album;
+            Duration = Engine.Duration > 0 ? Engine.Duration : row.Duration;
+            Position = Math.Max(0, Engine.Position > 0 || (plan?.IncomingStartSec ?? 0) <= 0 ? Engine.Position : plan!.IncomingStartSec);
+
+            if (row.Entry.Source == "youtube" && row.Entry.Song is { } song && Duration > 0 && song.Duration != Duration)
+            {
+                var updatedSong = song with { Duration = Duration };
+                for (int i = 0; i < Queue.Count; i++)
+                    if (Queue[i].Key == row.Key) Queue[i] = Describe(Queue[i].Entry with { Song = updatedSong });
+                for (int i = 0; i < Songs.Count; i++)
+                    if (Songs[i].Key == row.Key) Songs[i] = Describe(Songs[i].Entry with { Song = updatedSong });
+                row = Queue[index];
+            }
+        }
+        finally
+        {
+            suppressQueueInvalidation = false;
+        }
+
+        int finalGen = selectionGeneration;
+        if (artworkIdentity != row.Artwork)
+        {
+            artworkIdentity = row.Artwork;
+            Cover = "";
+            Palette = ["#28483e", "#18212e", "#111113"];
+            AmbientPixels = null;
+            ArtworkPending = row.Artwork != null;
+            ArtworkChanged?.Invoke();
+        }
+        LyricsLoadFailed = false;
+        pendingLyricsKey = null;
+        Lyrics = null;
+        LyricsPending = WantsLyrics;
+        LyricsChanged?.Invoke();
+        if (row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, finalGen);
+
+        Listening.Select(row.Entry);
+        if (Position > 0) Listening.Reset(Position, Engine.Playing && !Engine.Buffering);
+
+        PromoteDiscordSelection(row, finalGen, Engine.Playing);
+        CompleteDiscordSelection(finalGen);
+
+        Notify(nameof(Current));
+        Notify(nameof(NextAutomatic));
+        RefreshQueue();
+        if (WantsLyrics) _ = LoadLyricsAsync();
+        _ = PersistAsync();
+    }
+    private void OnTransitionCompleted(long incomingGen)
+    {
+        if (disposed || incomingGen != selectionGeneration) return;
+        if (Engine.Duration > 0 && engineKey == Current?.Key)
+            Duration = Engine.Duration;
+        Notify(nameof(NextAutomatic));
+        _ = MaybePrepareNextAsync();
+    }
     private long queueRevision, persistedSignature = -1;
     private DateTime lastActivityBeat = DateTime.MinValue;
     private byte[]? persistedSettings;
-    private long PlaybackSignature() => HashCode.Combine(queueRevision, Queue.Count, originalQueue.Count, index, Math.Round(Position, 1), repeat, shuffle, Volume);
+    private long PlaybackSignature() => HashCode.Combine(queueRevision, Queue.Count, originalQueue.Count, index, Math.Round(Position, 1), repeat, shuffleMode, Volume);
     public async Task PersistAsync()
     {
         long signature = PlaybackSignature();
-        await Store.WriteAsync("playback", new PlaybackSnapshot(3, Queue.Select(row => row.Entry).ToList(), index, Position, repeat, shuffle, Volume, originalQueue.Select(entry => entry.QueueId!).ToList()) {
-            RepeatShuffleMigrated = shuffle && repeat == "all" && Queue.Count - index > RepeatShuffleRecoveryMatches,
+        await Store.WriteAsync("playback", new PlaybackSnapshot(3, Queue.Select(row => row.Entry).ToList(), index, Position, repeat, ShuffleEnabled, Volume, originalQueue.Select(entry => entry.QueueId!).ToList(), shuffleMode) {
+            RepeatShuffleMigrated = ShuffleEnabled && repeat == "all" && Queue.Count - index > RepeatShuffleRecoveryMatches,
         });
         persistedSignature = signature;
         // Settings rarely change: skip identical rewrites.
@@ -705,19 +1042,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public async Task RestoreAsync(PlaybackSnapshot saved)
     {
+        Engine.CancelTransition();
+        failedPreload = null;
+        InvalidatePreparedNext();
         var seen = new HashSet<string>();
         var identified = saved.Queue.Select(entry => entry with { QueueId = entry.QueueId is { } id && seen.Add(id) ? id : Guid.NewGuid().ToString() }).ToArray();
         string? selected = identified.ElementAtOrDefault(saved.Index)?.QueueId;
         Replace(Queue, identified.Where(entry => entry.Source == "youtube" && entry.Song != null || Library.Tracks.Any(track => track.Id == entry.TrackId)).Select(Describe));
-        index = Math.Max(0, Queue.ToList().FindIndex(row => row.Entry.QueueId == selected)); repeat = saved.Repeat; shuffle = saved.Shuffle; Volume = saved.Volume;
+        index = Math.Max(0, Queue.ToList().FindIndex(row => row.Entry.QueueId == selected)); repeat = saved.Repeat; shuffleMode = MixAnalysis.NormalizeShuffleMode(saved.ShuffleMode, saved.Shuffle); Volume = saved.Volume;
         var rank = (saved.OriginalOrder ?? []).Select((id, i) => (id, i)).DistinctBy(pair => pair.id).ToDictionary(pair => pair.id, pair => pair.i);
         originalQueue.Clear(); originalQueue.AddRange(Queue.OrderBy(row => rank.GetValueOrDefault(row.Entry.QueueId!, int.MaxValue)).Select(row => row.Entry));
         // Old builds wrapped into the original prefix. Require five pending matches before repairing it.
         int prefixLength = index + 1 + RepeatShuffleRecoveryMatches;
-        if (shuffle && repeat == "all" && !saved.RepeatShuffleMigrated && saved.OriginalOrder != null && Queue.Count >= prefixLength
+        if (ShuffleEnabled && repeat == "all" && !saved.RepeatShuffleMigrated && saved.OriginalOrder != null && Queue.Count >= prefixLength
             && Queue.Take(prefixLength).Select(row => row.Entry.QueueId).SequenceEqual(originalQueue.Take(prefixLength).Select(entry => entry.QueueId)))
-            MixUpcoming();
-        Notify(nameof(ShuffleEnabled)); Notify(nameof(RepeatMode));
+        {
+            if (shuffleMode == "smart")
+            {
+                var upcoming = Queue.Skip(index + 1).ToArray();
+                Replace(Queue, Queue.Take(index + 1).Concat(CollectionQueue.SmartMix(upcoming, TrackAnalysisFor, seedAnchor: TrackAnalysisFor(Current), hasAnchor: true)));
+            }
+            else MixUpcoming();
+        }
+        Notify(nameof(ShuffleMode)); Notify(nameof(ShuffleEnabled)); Notify(nameof(SmartShuffleEnabled)); Notify(nameof(RepeatMode)); Notify(nameof(NextAutomatic));
         RefreshQueue();
         if (Current != null) { Listening.Select(Current.Entry, true); await LoadCurrentAsync(false, saved.Position); }
     }
@@ -725,22 +1072,25 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         await PersistAsync();
         var playback = await Store.ReadAsync<PlaybackSnapshot>("playback");
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, playback, preferences = new { effects = Settings.Effects, theme = Settings.Theme, themeMode = Settings.ThemeMode } }, Contracts.Json));
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { version = 1, playback, preferences = new { effects = Settings.Effects, theme = Settings.Theme, themeMode = Settings.ThemeMode, themeColors = Settings.ThemeColors } }, Contracts.Json));
     }
     public async Task ImportSessionAsync(string path)
     {
         var json = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(path));
         bool prevEffects = Settings.Effects;
         string prevTheme = Settings.Theme, prevMode = Settings.ThemeMode;
+        string? prevSeed = Themes.IsColor(prevTheme) ? ThemeColors.Seed(ThemeColors.For(Settings.ThemeColors, prevTheme)) : null;
         if (json.TryGetProperty("preferences", out var preferences) && preferences.TryGetProperty("effects", out var effects)) Settings.Effects = effects.GetBoolean();
-        // Older sessions have no theme fields; unknown values keep the current choice.
-        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String && Themes.IsKnown(theme.GetString())) Settings.Theme = theme.GetString()!;
+        // Older sessions have no theme fields or use the closed lilac-* ids; unknown values keep the current choice.
+        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("theme", out var theme) && theme.ValueKind == JsonValueKind.String && ThemeColors.MigrateThemeId(theme.GetString(), "windows") is { } importedTheme && Themes.IsKnown(importedTheme)) Settings.Theme = importedTheme;
+        if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("themeColors", out var importedColors)) Settings.ThemeColors = ThemeColors.Normalize(importedColors);
         if (preferences.ValueKind == JsonValueKind.Object && preferences.TryGetProperty("themeMode", out var themeMode) && themeMode.ValueKind == JsonValueKind.String) Settings.ThemeMode = themeMode.GetString()!;
         var snapshot = json.TryGetProperty("playback", out var playback) ? playback : json;
         await RestoreSnapshotAsync(snapshot);
         await PersistAsync();
         if (Settings.Effects != prevEffects) NotifySettingsChanged();
-        if ((Settings.Theme != prevTheme || Settings.ThemeMode != prevMode) && Microsoft.UI.Xaml.Application.Current is App app)
+        string? nextSeed = Themes.IsColor(Settings.Theme) ? ThemeColors.Seed(ThemeColors.For(Settings.ThemeColors, Settings.Theme)) : null;
+        if ((Settings.Theme != prevTheme || Settings.ThemeMode != prevMode || nextSeed != prevSeed) && Microsoft.UI.Xaml.Application.Current is App app)
             await app.ApplyThemeAsync(fromPersonalization: false);
     }
     private async Task RestoreSnapshotAsync(JsonElement snapshot)
@@ -763,7 +1113,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         networkDebounce = null;
         EndAlbumPresentation();
         await CloseDiscordAsync();
-        SampleListening(); Engine.Pause();
+        SampleListening(); Engine.CancelTransition(); InvalidatePreparedNext(); Engine.Pause();
         if (initialized) { await Listening.CheckpointAsync(); using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)); await Listening.FlushAsync(deadline.Token); await PersistAsync(); await ActivityAsync(true); }
         await Engine.DisposeAsync(); await Host.DisposeAsync(); Api.Dispose();
     }

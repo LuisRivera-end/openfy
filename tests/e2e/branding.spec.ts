@@ -11,10 +11,10 @@ const SAMPLE_PNG = Buffer.from(
 test.describe('personalization branding (logo & fonts)', () => {
   test('selecting Lila logo updates brand mark, favicon, cookie, and dynamic manifest before paint', async ({ page, request }) => {
     await page.emulateMedia({ colorScheme: 'dark' })
-    await page.goto('/settings')
+    await page.goto('/settings/personalization?tab=logo')
     await expect(page.getByRole('heading', { name: 'Logotipo', exact: true })).toBeVisible()
 
-    const lilacBtn = page.getByRole('button', { name: /^Logotipo Lila/ })
+    const lilacBtn = page.getByRole('button', { name: /^Logotipo Color/ })
     await lilacBtn.click()
     await expect(lilacBtn).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
@@ -39,12 +39,12 @@ test.describe('personalization branding (logo & fonts)', () => {
 
     // Reload with Nuxt JS blocked verifies the inline <head> script restores favicon before app runs
     await page.route('**/_nuxt/**', route => route.abort())
-    await page.goto('/settings', { waitUntil: 'domcontentloaded' })
+    await page.goto('/settings/personalization?tab=logo', { waitUntil: 'domcontentloaded' })
     await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
   })
 
   test('importing a custom TTF font applies it immediately, persists across reloads, and can be deleted', async ({ page }) => {
-    await page.goto('/settings')
+    await page.goto('/settings/personalization?tab=font')
     await expect(page.getByRole('heading', { name: 'Fuente', exact: true })).toBeVisible()
 
     const ttfPath = join(process.cwd(), 'android/app/src/main/res/font/inter_regular.ttf')
@@ -69,7 +69,7 @@ test.describe('personalization branding (logo & fonts)', () => {
   })
 
   test('importing a custom logo updates favicon and startup screen, and switching theme preserves auto behavior', async ({ page }) => {
-    await page.goto('/settings')
+    await page.goto('/settings/personalization?tab=logo')
     await page.getByTestId('logo-file-input').setInputFiles({
       name: 'custom-logo.png',
       mimeType: 'image/png',

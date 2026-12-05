@@ -42,7 +42,7 @@ import java.util.Collections
     val sheetBg = when {
         isMinimal -> colors.surface
         isClay -> colors.surface
-        isLilacGlass(colors) -> colors.glassSolid
+        OpenfyTheme.isGlass -> colors.glassSolid
         else -> colors.surface
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -67,14 +67,14 @@ import java.util.Collections
         contentColor=colors.text,
         dragHandle=when {
             isMinimal -> null
-            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) })
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(OpenfyTheme.clay)) })
             else -> ({ BottomSheetDefaults.DragHandle() })
         }
     ) {
-        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(colors)) else Modifier)) {
+        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)) {
             if (isMinimal) {
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(colors)))
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
                 }
             }
             Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
@@ -126,7 +126,7 @@ import java.util.Collections
         }
         return
     }
-    val rowBg = if (isLilacGlass(colors) || isClay) Color.Transparent else colors.surface
+    val rowBg = if (OpenfyTheme.isGlass || isClay) Color.Transparent else colors.surface
     ListItem(
         headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },
         leadingContent={ Icon(icon,null) },
@@ -146,7 +146,7 @@ import java.util.Collections
     val sheetBg = when {
         isMinimal -> colors.surface
         isClay -> colors.surface
-        isLilacGlass(colors) -> colors.glassSolid
+        OpenfyTheme.isGlass -> colors.glassSolid
         else -> colors.surface
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -170,15 +170,15 @@ import java.util.Collections
         contentColor=colors.text,
         dragHandle=when {
             isMinimal -> null
-            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) })
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(OpenfyTheme.clay)) })
             else -> ({ BottomSheetDefaults.DragHandle() })
         },
         sheetState=sheetState
     ) {
-        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(colors)) else Modifier)) {
+        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)) {
             if (isMinimal) {
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(colors)))
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
                 }
             }
             Text("Añadir a tu biblioteca",style=MaterialTheme.typography.titleLarge,
@@ -217,20 +217,20 @@ import java.util.Collections
         containerColor=when {
             isMinimal -> colors.surface
             isClay -> colors.surface
-            isLilacGlass(colors) -> colors.glassSolid
+            OpenfyTheme.isGlass -> colors.glassSolid
             else -> BottomSheetDefaults.ContainerColor
         },
         contentColor=if (isClay || isMinimal) colors.text else contentColorFor(BottomSheetDefaults.ContainerColor),
         dragHandle=when {
             isMinimal -> null
-            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(colors)) })
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(OpenfyTheme.clay)) })
             else -> ({ BottomSheetDefaults.DragHandle() })
         }
     ) {
-        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(colors)) else Modifier)) {
+        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)) {
             if (isMinimal) {
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(colors)))
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
                 }
             }
             Text("Añadir a playlist",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(24.dp))
@@ -270,7 +270,7 @@ import java.util.Collections
     var name by rememberSaveable(playlist?.id) { mutableStateOf(playlist?.name.orEmpty()) }
     AlertDialog(
         onDismissRequest=dismiss,
-        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalDialogShape) else Modifier,
         shape=when {
             isMinimal -> MinimalDialogShape
             isClay -> clayDialogShape()
@@ -280,7 +280,7 @@ import java.util.Collections
         containerColor=when {
             isMinimal -> colors.surface
             isClay -> colors.surface
-            isLilacGlass(colors) -> colors.glassSolid
+            OpenfyTheme.isGlass -> colors.glassSolid
             else -> AlertDialogDefaults.containerColor
         },
         titleContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
@@ -362,13 +362,13 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
         isClay -> CheckboxDefaults.colors(
             checkedColor = colors.accent,
             checkmarkColor = colors.onAccent,
-            uncheckedColor = clayBorderColor(colors)
+            uncheckedColor = clayBorderColor(OpenfyTheme.clay)
         )
         else -> CheckboxDefaults.colors()
     }
     AlertDialog(
         onDismissRequest=dismiss,
-        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalDialogShape) else Modifier,
         shape=when {
             isMinimal -> MinimalDialogShape
             isClay -> clayDialogShape()
@@ -378,7 +378,7 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
         containerColor=when {
             isMinimal -> colors.surface
             isClay -> colors.surface
-            isLilacGlass(colors) -> colors.glassSolid
+            OpenfyTheme.isGlass -> colors.glassSolid
             else -> AlertDialogDefaults.containerColor
         },
         titleContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
@@ -410,7 +410,7 @@ internal data class Filters(val source: String = "all",val downloaded: Boolean =
                     shape=if (isMinimal) MinimalControlShape else MenuDefaults.shape,
                     tonalElevation=if (isMinimal) 0.dp else MenuDefaults.TonalElevation,
                     shadowElevation=if (isMinimal) 0.dp else MenuDefaults.ShadowElevation,
-                    border=if (isMinimal) BorderStroke(1.dp, minimalControlBorderColor(colors)) else null,
+                    border=if (isMinimal) BorderStroke(1.dp, minimalControlBorderColor(OpenfyTheme.tokens)) else null,
                     containerColor=when {
                         isMinimal -> colors.surface
                         isClay -> colors.glassSolid

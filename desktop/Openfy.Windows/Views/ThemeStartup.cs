@@ -42,7 +42,7 @@ public static class ThemeStartup
         try
         {
             var settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(Path.Combine(stateDirectory, "settings.json")), Contracts.Json);
-            Select(settings?.Theme ?? Themes.ClassicId, settings?.ThemeMode ?? Themes.SystemMode);
+            Select(settings?.Theme ?? Themes.ClassicId, settings?.ThemeMode ?? Themes.SystemMode, settings?.ThemeColors);
             SelectLogo(settings?.Logo ?? BrandingCatalog.AutoLogo, stateDirectory);
             SelectFont(settings?.Font ?? BrandingCatalog.DefaultFont, stateDirectory);
         }
@@ -58,9 +58,16 @@ public static class ThemeStartup
     /// <summary>Why the saved theme could not be read (logged once the session log exists); null when there was simply no file.</summary>
     public static Exception? LoadError { get; private set; }
 
-    public static void Select(string theme, string mode)
+    /// <summary>The seed the active style is shown with (null for Clásico).</summary>
+    public static string? Seed { get; private set; }
+
+    /// <summary>Selects style, mode and (when given) the per-style colours; the palette is recoloured by <see cref="Themes"/>.</summary>
+    public static void Select(string theme, string mode, IReadOnlyDictionary<string, ColorChoice>? colors = null)
     {
-        Theme = Themes.IsKnown(theme) ? theme : Themes.ClassicId;
+        if (colors != null) Themes.Colors = new Dictionary<string, ColorChoice>(colors);
+        string migrated = ThemeColors.MigrateThemeId(theme, "windows") ?? theme;
+        Theme = Themes.IsKnown(migrated) ? migrated : Themes.ClassicId;
+        Seed = Themes.Seed(Theme);
         Mode = mode is "light" or "dark" ? mode : Themes.SystemMode;
         Resolved = Themes.ResolveMode(Theme, Mode, SystemDark());
         ThemePalette.Current = Themes.Get(Theme, Resolved);
@@ -79,8 +86,12 @@ public static class ThemeStartup
         CustomFont = singleFont;
     }
 
-    public static bool Changes(string theme, string mode) =>
-        Themes.Changes(Theme, Resolved, theme, mode, SystemDark());
+    /// <summary>True when style, shown mode or the style's colour would change.</summary>
+    public static bool Changes(string theme, string mode, IReadOnlyDictionary<string, ColorChoice> colors)
+    {
+        string? toSeed = Themes.IsColor(theme) ? ThemeColors.Seed(ThemeColors.For(colors, theme)) : null;
+        return Themes.Changes(Theme, Resolved, Seed, theme, mode, toSeed, SystemDark());
+    }
 
     public static bool FontChanges(string fontChoice, string stateDirectory)
     {

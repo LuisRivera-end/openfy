@@ -1,0 +1,607 @@
+{
+  "tolerance": 1e-9,
+  "constants": {
+    "defaultTransitionMode": "off",
+    "defaultCrossfadeSeconds": 6,
+    "minCrossfadeSeconds": 2,
+    "maxCrossfadeSeconds": 12,
+    "beatmatchMaxDiff": 0.08,
+    "preloadLeadSeconds": 15,
+    "defaultSmartDuration": true,
+    "minSmartDurationSeconds": 1,
+    "maxSmartOutroWindowSeconds": 25
+  },
+  "camelotDistance": [
+    { "name": "same-key", "a": "8A", "b": "8A", "expectedDistance": 0, "expectedScore": 1 },
+    { "name": "relative-major-minor", "a": "8A", "b": "8B", "expectedDistance": 1, "expectedScore": 0.9 },
+    { "name": "adjacent-wheel", "a": "8A", "b": "9A", "expectedDistance": 1, "expectedScore": 0.9 },
+    { "name": "wheel-wrap-12a-to-1a", "a": "12A", "b": "1A", "expectedDistance": 1, "expectedScore": 0.9 },
+    { "name": "wheel-wrap-diagonal-12b-to-1a", "a": "12B", "b": "1A", "expectedDistance": 2, "expectedScore": 0.65 },
+    { "name": "three-steps", "a": "8A", "b": "11A", "expectedDistance": 3, "expectedScore": 0.4 },
+    { "name": "four-steps", "a": "8A", "b": "12A", "expectedDistance": 4, "expectedScore": 0.2 },
+    { "name": "opposite-wheel", "a": "8A", "b": "2A", "expectedDistance": 6, "expectedScore": 0.1 },
+    { "name": "case-insensitive-trimmed", "a": " 8a ", "b": "8b", "expectedDistance": 1, "expectedScore": 0.9 },
+    { "name": "invalid-code", "a": "invalid", "b": "8A", "expectedDistance": null, "expectedScore": 0.5 },
+    { "name": "out-of-range-13a", "a": "13A", "b": "8A", "expectedDistance": null, "expectedScore": 0.5 },
+    { "name": "zero-code", "a": "0A", "b": "8A", "expectedDistance": null, "expectedScore": 0.5 },
+    { "name": "missing-both", "a": null, "b": null, "expectedDistance": null, "expectedScore": 0.5 }
+  ],
+  "bpmCompatibility": [
+    {
+      "name": "identical",
+      "fromBpm": 120,
+      "toBpm": 120,
+      "expectedMatch": { "matchedToBpm": 120, "ratio": 1, "diffFraction": 0 },
+      "expectedScore": 1
+    },
+    {
+      "name": "within-2pct-exact",
+      "fromBpm": 100,
+      "toBpm": 102,
+      "expectedMatch": { "matchedToBpm": 102, "ratio": 0.9803921568627451, "diffFraction": 0.02 },
+      "expectedScore": 1
+    },
+    {
+      "name": "plus-4pct",
+      "fromBpm": 125,
+      "toBpm": 130,
+      "expectedMatch": { "matchedToBpm": 130, "ratio": 0.9615384615384616, "diffFraction": 0.04 },
+      "expectedScore": 0.9066666666666666
+    },
+    {
+      "name": "minus-4pct",
+      "fromBpm": 125,
+      "toBpm": 120,
+      "expectedMatch": { "matchedToBpm": 120, "ratio": 1.0416666666666667, "diffFraction": 0.04 },
+      "expectedScore": 0.9066666666666666
+    },
+    {
+      "name": "plus-8pct-boundary",
+      "fromBpm": 125,
+      "toBpm": 135,
+      "expectedMatch": { "matchedToBpm": 135, "ratio": 0.9259259259259259, "diffFraction": 0.08 },
+      "expectedScore": 0.72
+    },
+    {
+      "name": "double-time-64-128",
+      "fromBpm": 64,
+      "toBpm": 128,
+      "expectedMatch": { "matchedToBpm": 64, "ratio": 1, "diffFraction": 0 },
+      "expectedScore": 1
+    },
+    {
+      "name": "double-time-128-64",
+      "fromBpm": 128,
+      "toBpm": 64,
+      "expectedMatch": { "matchedToBpm": 128, "ratio": 1, "diffFraction": 0 },
+      "expectedScore": 1
+    },
+    {
+      "name": "half-time-140-70",
+      "fromBpm": 140,
+      "toBpm": 70,
+      "expectedMatch": { "matchedToBpm": 140, "ratio": 1, "diffFraction": 0 },
+      "expectedScore": 1
+    },
+    {
+      "name": "half-time-70-140",
+      "fromBpm": 70,
+      "toBpm": 140,
+      "expectedMatch": { "matchedToBpm": 70, "ratio": 1, "diffFraction": 0 },
+      "expectedScore": 1
+    },
+    {
+      "name": "medium-12pct",
+      "fromBpm": 100,
+      "toBpm": 112,
+      "expectedMatch": { "matchedToBpm": 112, "ratio": 0.8928571428571429, "diffFraction": 0.12 },
+      "expectedScore": 0.535
+    },
+    {
+      "name": "gt-16pct",
+      "fromBpm": 100,
+      "toBpm": 125,
+      "expectedMatch": { "matchedToBpm": 125, "ratio": 0.8, "diffFraction": 0.25 },
+      "expectedScore": 0.242
+    },
+    {
+      "name": "missing-bpm",
+      "fromBpm": null,
+      "toBpm": 120,
+      "expectedMatch": null,
+      "expectedScore": 0.5
+    },
+    {
+      "name": "non-positive-bpm",
+      "fromBpm": 0,
+      "toBpm": 120,
+      "expectedMatch": null,
+      "expectedScore": 0.5
+    }
+  ],
+  "transitionPlans": [
+    {
+      "name": "off",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "analyzedAt": 1000 }
+      },
+      "options": { "mode": "off", "crossfadeSeconds": 6 },
+      "expected": {
+        "kind": "none",
+        "durationSec": 0,
+        "outgoingStartSec": 200,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 0,
+        "compatibilityScore": 1,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    },
+    {
+      "name": "crossfade",
+      "outgoing": { "durationSec": 200, "analysis": null },
+      "incoming": { "durationSec": 180, "analysis": null },
+      "options": { "mode": "crossfade", "crossfadeSeconds": 8 },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 8,
+        "outgoingStartSec": 192,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.5,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    },
+    {
+      "name": "automix-beatmatch-with-cues",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 100, "camelot": "8A", "outroStartMs": 190000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 126, "beatOffsetMs": 250, "camelot": "9A", "introEndMs": 8000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 8 },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 8,
+        "outgoingStartSec": 190,
+        "incomingStartSec": 7.869047619047619,
+        "bassSwap": true,
+        "initialPlaybackRate": 0.9523809523809523,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.878,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    },
+    {
+      "name": "automix-crossfade-bassSwap",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 132, "beatOffsetMs": 0, "camelot": "8A", "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6 },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 6,
+        "outgoingStartSec": 194,
+        "incomingStartSec": 0,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.795125,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    },
+    {
+      "name": "automix-low-compat-fade",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 90, "beatOffsetMs": 0, "camelot": "1A", "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 128, "beatOffsetMs": 0, "camelot": "7B", "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 10 },
+      "expected": {
+        "kind": "fade",
+        "durationSec": 4,
+        "outgoingStartSec": 196,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.15243333333333337,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    },
+    {
+      "name": "short-track-clamp",
+      "outgoing": { "durationSec": 10, "analysis": null },
+      "incoming": { "durationSec": 200, "analysis": null },
+      "options": { "mode": "crossfade", "crossfadeSeconds": 12 },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 3.5,
+        "outgoingStartSec": 6.5,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 6.5,
+        "compatibilityScore": 0.5,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    },
+    {
+      "name": "very-short-track-none",
+      "outgoing": { "durationSec": 1.2, "analysis": null },
+      "incoming": { "durationSec": 180, "analysis": null },
+      "options": { "mode": "crossfade", "crossfadeSeconds": 6 },
+      "expected": {
+        "kind": "none",
+        "durationSec": 0,
+        "outgoingStartSec": 1.2,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 0,
+        "compatibilityScore": 0.5,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    }
+  ],
+  "smartTransitionPlans": [
+    {
+      "name": "smart-automix-gradual-long",
+      "outgoing": {
+        "durationSec": 240,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "outroFadeStartMs": 215000, "outroStartMs": 233000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 220,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "introEndMs": 2000, "introPeakMs": 18000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 16,
+        "outgoingStartSec": 217,
+        "incomingStartSec": 2,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 22,
+        "compatibilityScore": 1,
+        "outCurvePower": 0.85,
+        "inCurvePower": 0.82
+      }
+    },
+    {
+      "name": "smart-automix-abrupt-pop",
+      "outgoing": {
+        "durationSec": 180,
+        "analysis": { "bpm": 124, "beatOffsetMs": 50, "camelot": "9B", "outroFadeStartMs": 178500, "outroStartMs": 180000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 190,
+        "analysis": { "bpm": 124, "beatOffsetMs": 50, "camelot": "9B", "introPeakMs": 1200, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 1.935483870967742,
+        "outgoingStartSec": 178.06451612903226,
+        "incomingStartSec": 0,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 1,
+        "outCurvePower": 1.25,
+        "inCurvePower": 1.25
+      }
+    },
+    {
+      "name": "smart-automix-asymmetric-gradual-out-punchy-in",
+      "outgoing": {
+        "durationSec": 210,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "outroFadeStartMs": 190000, "outroStartMs": 206000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "introPeakMs": 1000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 6,
+        "outgoingStartSec": 200,
+        "incomingStartSec": 0,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 1,
+        "outCurvePower": 0.85,
+        "inCurvePower": 1.25
+      }
+    },
+    {
+      "name": "smart-automix-asymmetric-punchy-out-gradual-in",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "outroFadeStartMs": 198500, "outroStartMs": 200000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 220,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "introEndMs": 1000, "introPeakMs": 17000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 6,
+        "outgoingStartSec": 194,
+        "incomingStartSec": 1,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 1,
+        "outCurvePower": 1.25,
+        "inCurvePower": 0.82
+      }
+    },
+    {
+      "name": "smart-automix-beatmatch-phrase-quantization-long",
+      "outgoing": {
+        "durationSec": 260,
+        "analysis": { "bpm": 128, "beatOffsetMs": 120, "camelot": "8A", "outroFadeStartMs": 235000, "outroStartMs": 256000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 250,
+        "analysis": { "bpm": 124, "beatOffsetMs": 250, "camelot": "9A", "introEndMs": 3000, "introPeakMs": 20000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 22.5,
+        "outgoingStartSec": 233.5,
+        "incomingStartSec": 3.153225806451613,
+        "bassSwap": true,
+        "initialPlaybackRate": 1.032258064516129,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 28.5,
+        "compatibilityScore": 0.9261250000000001,
+        "outCurvePower": 0.85,
+        "inCurvePower": 0.82
+      }
+    },
+    {
+      "name": "smart-automix-crossfade-compat-long",
+      "outgoing": {
+        "durationSec": 220,
+        "analysis": { "bpm": 100, "beatOffsetMs": 0, "camelot": "8A", "outroFadeStartMs": 195000, "outroStartMs": 215000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 220,
+        "analysis": { "bpm": 110, "beatOffsetMs": 0, "camelot": "8A", "introPeakMs": 18000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 16.235,
+        "outgoingStartSec": 198.765,
+        "incomingStartSec": 0,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 22.235,
+        "compatibilityScore": 0.7951250000000001,
+        "outCurvePower": 0.85,
+        "inCurvePower": 0.82
+      }
+    },
+    {
+      "name": "smart-automix-unanalyzed-youtube",
+      "outgoing": { "durationSec": 200, "analysis": null },
+      "incoming": { "durationSec": 180, "analysis": null },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 6.961500000000001,
+        "outgoingStartSec": 193.0385,
+        "incomingStartSec": 0,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.5,
+        "outCurvePower": 0.9763157894736842,
+        "inCurvePower": 1.0372631578947369
+      }
+    },
+    {
+      "name": "smart-automix-low-compat-fade",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 90, "beatOffsetMs": 0, "camelot": "1A", "outroFadeStartMs": 192000, "outroStartMs": 198000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 128, "beatOffsetMs": 0, "camelot": "7B", "introPeakMs": 5000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "fade",
+        "durationSec": 2.7750000000000004,
+        "outgoingStartSec": 195.225,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 0.15243333333333337,
+        "outCurvePower": 1.1026315789473684,
+        "inCurvePower": 1.1368421052631579
+      }
+    },
+    {
+      "name": "smart-crossfade-with-cues",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "outroFadeStartMs": 186000, "outroStartMs": 196000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 135, "beatOffsetMs": 0, "camelot": "2B", "introEndMs": 2500, "introPeakMs": 10500, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "crossfade", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "crossfade",
+        "durationSec": 9.1,
+        "outgoingStartSec": 186.9,
+        "incomingStartSec": 2.5,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15.1,
+        "compatibilityScore": 0.32653125,
+        "outCurvePower": 0.9342105263157894,
+        "inCurvePower": 1.0010526315789474
+      }
+    },
+    {
+      "name": "smart-legacy-v8-only-intro-outro",
+      "outgoing": {
+        "durationSec": 200,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "outroStartMs": 195000, "analyzedAt": 1000 }
+      },
+      "incoming": {
+        "durationSec": 180,
+        "analysis": { "bpm": 120, "beatOffsetMs": 0, "camelot": "8A", "introEndMs": 3000, "analyzedAt": 1000 }
+      },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "beatmatch",
+        "durationSec": 6,
+        "outgoingStartSec": 189,
+        "incomingStartSec": 3,
+        "bassSwap": true,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 15,
+        "compatibilityScore": 1,
+        "outCurvePower": 1.0605263157894738,
+        "inCurvePower": 1.1096842105263158
+      }
+    },
+    {
+      "name": "smart-very-short-track-none",
+      "outgoing": { "durationSec": 1, "analysis": null },
+      "incoming": { "durationSec": 180, "analysis": null },
+      "options": { "mode": "automix", "crossfadeSeconds": 6, "smartDuration": true },
+      "expected": {
+        "kind": "none",
+        "durationSec": 0,
+        "outgoingStartSec": 1,
+        "incomingStartSec": 0,
+        "bassSwap": false,
+        "initialPlaybackRate": 1,
+        "targetPlaybackRate": 1,
+        "preloadLeadSec": 0,
+        "compatibilityScore": 0.5,
+        "outCurvePower": 1,
+        "inCurvePower": 1
+      }
+    }
+  ],
+  "equalPower": [
+    { "progress": 0, "outGain": 1, "inGain": 0 },
+    { "progress": 0.25, "outGain": 0.9238795325112867, "inGain": 0.3826834323650898 },
+    { "progress": 0.5, "outGain": 0.7071067811865476, "inGain": 0.7071067811865475 },
+    { "progress": 0.75, "outGain": 0.38268343236508984, "inGain": 0.9238795325112867 },
+    { "progress": 1, "outGain": 0, "inGain": 1 }
+  ],
+  "equalPowerCurved": [
+    { "progress": 0, "outCurvePower": 0.85, "inCurvePower": 1.25, "outGain": 1, "inGain": 0 },
+    { "progress": 0.25, "outCurvePower": 0.85, "inCurvePower": 1.25, "outGain": 0.8853875465875555, "inGain": 0.27412543481996204 },
+    { "progress": 0.5, "outCurvePower": 0.85, "inCurvePower": 1.25, "outGain": 0.6437146652587262, "inGain": 0.6134632047267948 },
+    { "progress": 0.75, "outCurvePower": 0.85, "inCurvePower": 1.25, "outGain": 0.33419277630587857, "inGain": 0.8895426128961624 },
+    { "progress": 1, "outCurvePower": 0.85, "inCurvePower": 1.25, "outGain": 0, "inGain": 1 },
+    { "progress": 0.3, "outCurvePower": 1.25, "inCurvePower": 0.82, "outGain": 0.9397986173063897, "inGain": 0.5524278821727682 },
+    { "progress": 0.7, "outCurvePower": 1.25, "inCurvePower": 0.82, "outGain": 0.5354502761939949, "inGain": 0.9217099240309912 },
+    { "progress": 0.5, "outCurvePower": 0.2, "inCurvePower": 3.5, "outGain": 0.4440158403262133, "inGain": 0.3826834323650898 }
+  ],
+  "shuffleModes": {
+    "normalize": [
+      { "mode": null, "legacyShuffle": false, "expected": "off" },
+      { "mode": null, "legacyShuffle": true, "expected": "shuffle" },
+      { "mode": "off", "legacyShuffle": true, "expected": "off" },
+      { "mode": "shuffle", "legacyShuffle": false, "expected": "shuffle" },
+      { "mode": "smart", "legacyShuffle": false, "expected": "smart" },
+      { "mode": " SMART ", "legacyShuffle": false, "expected": "smart" },
+      { "mode": "unknown", "legacyShuffle": true, "expected": "shuffle" },
+      { "mode": "unknown", "legacyShuffle": false, "expected": "off" }
+    ],
+    "cycle": [
+      { "current": "off", "next": "shuffle" },
+      { "current": "shuffle", "next": "smart" },
+      { "current": "smart", "next": "off" }
+    ]
+  },
+  "transitionSettings": {
+    "modeSanitize": [
+      { "input": "off", "expected": "off" },
+      { "input": "crossfade", "expected": "crossfade" },
+      { "input": "automix", "expected": "automix" },
+      { "input": "invalid", "expected": "off" },
+      { "input": null, "expected": "off" }
+    ],
+    "crossfadeSanitize": [
+      { "input": null, "expected": 6 },
+      { "input": 0, "expected": 2 },
+      { "input": 2, "expected": 2 },
+      { "input": 8.3, "expected": 8.5 },
+      { "input": 8.24, "expected": 8 },
+      { "input": 8.25, "expected": 8.5 },
+      { "input": 12, "expected": 12 },
+      { "input": 20, "expected": 12 }
+    ],
+    "smartDurationSanitize": [
+      { "input": true, "expected": true },
+      { "input": false, "expected": false },
+      { "input": null, "expected": true },
+      { "input": "false", "expected": true },
+      { "input": 0, "expected": true },
+      { "input": 1, "expected": true }
+    ]
+  }
+}

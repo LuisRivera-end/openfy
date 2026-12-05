@@ -1,4 +1,4 @@
-param([int]$Runs = 3, [int]$Seconds = 12, [string]$Data = '', [string]$Executable = '', [string[]]$Scenarios = @('idle','playback','animated','limited'), [string]$ReportName = 'results.json')
+﻿param([int]$Runs = 3, [int]$Seconds = 12, [string]$Data = '', [string]$Executable = '', [string[]]$Scenarios = @('idle','playback','animated','limited'), [string]$ReportName = 'results.json')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'resolve-node.ps1')

@@ -61,10 +61,11 @@ public sealed partial class MainWindow
         if (model.Page == "localartist") _ = LoadArtistThemeAsync(ArtistThemeKey, model.CatalogArtwork);
         lastCatalogBuild = DateTime.UtcNow;
         refreshCatalogFilter = null;
-        bool pageChanged = renderedCatalogPage != model.Page;
+        string catalogRoute = model.Page == "settings" ? model.Route : model.Page;
+        bool pageChanged = renderedCatalogPage != catalogRoute;
         if (pageChanged) pageScroll.ChangeView(null, 0, null, true);
         else ConsumeNavNudge();
-        renderedCatalogPage = model.Page;
+        renderedCatalogPage = catalogRoute;
         UpdateNavigation();
         if (pageChanged && pagePanel != null) MotionUi.AnimatePageEntrance(pagePanel, ConsumeNavNudge());
         trackSection.Visibility = model.Songs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -115,6 +116,8 @@ public sealed partial class MainWindow
             cachedFavoritesStatistics = renderedFavoritesStatistics; cachedFavoritesFilter = renderedFavoritesFilter;
             cachedFavoritesRefresh = refreshCatalogFilter; catalog.Children.Clear();
         } else ClearCatalogPanel(catalog);
+        if (renderedCatalogPage == "settings:personalization" && (model.Page != "settings" || model.SettingsSection != "personalization"))
+            MotionSelectionPill.ClearRememberedGroup("personalizationTabs");
         ClearCatalogPanel(catalogTail);
         ClearCatalogPanel(artistPopularHeading);
         ClearCatalogPanel(artistLatestRelease);
@@ -752,7 +755,7 @@ public sealed partial class MainWindow
     {
         var artwork = new Grid(); var placeholder = Ui.Icon(favorite ? "heart" : "music", Math.Min(46, size * .4)); placeholder.HorizontalAlignment = HorizontalAlignment.Center; placeholder.VerticalAlignment = VerticalAlignment.Center; placeholder.Opacity = favorite ? 1 : .55; artwork.Children.Add(placeholder);
         if (favorite && placeholder is Viewbox box && box.Child is Panel shapes) foreach (var shape in shapes.Children.OfType<Shape>()) { shape.Fill = Ui.Brush("#FFFFFF"); shape.Stroke = Ui.Brush("#FFFFFF"); }
-        var fallbackBg = favorite ? Ui.Gradient("#5142A4", "#A7BFB6") : ThemeStartup.Light ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile) : Ui.Gradient("#28483E", "#151B23");
+        var fallbackBg = favorite ? (ThemeStartup.Seed is { } favoriteSeed && favoriteSeed != Palette.LilacSeed ? Ui.Gradient(Ui.P.AccentPressed, Ui.P.AccentSoft) : Ui.Gradient("#5142A4", "#A7BFB6")) : ThemeStartup.Light ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile) : Ui.Gradient("#28483E", "#151B23");
         var border = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(round ? (Ui.IsClay ? size / 2 : 1000) : Ui.IsClay ? ClayVisuals.ArtRadius : 7), Background = fallbackBg, Child = artwork };
         if (!string.IsNullOrWhiteSpace(url))
         {

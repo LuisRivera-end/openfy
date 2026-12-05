@@ -49,7 +49,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@pinia/nuxt', '@vite-pwa/nuxt'],
   // Theme layers load after main.css; each one only applies under its own data-theme.
-  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/lilac-glass.css', '~/assets/themes/lilac-clay.css', '~/assets/themes/lilac-clay-font.css', '~/assets/themes/lilac-minimal.css'],
+  css: ['~/assets/main.css', '~/assets/themes/classic-light.css', '~/assets/themes/glass.css', '~/assets/themes/clay.css', '~/assets/themes/clay-font.css', '~/assets/themes/minimal.css'],
   vite: { plugins: [tailwindcss()] },
   app: {
     // Page transitions; main.css limits the visible animation to the phone layout (iOS-style push and tab fade).
@@ -84,7 +84,8 @@ try {
   var themeRegistry = ${JSON.stringify(themeRegistry)};
   var liquidThemes = ${JSON.stringify(liquidThemes)};
   var themeColors = ${JSON.stringify(themeColors)};
-  try { var t = localStorage.getItem('openfy-theme'), m = localStorage.getItem('openfy-theme-mode'), x = localStorage.getItem('openfy-transparency'); if (t && Object.prototype.hasOwnProperty.call(themeRegistry, t)) theme = t; if (m === 'light' || m === 'dark') mode = m; if (x === 'on' || x === 'off') transparency = x } catch {}
+  var legacyThemes = { 'lilac-glass': 'glass', 'lilac-clay': 'clay', 'lilac-minimal': 'minimal' };
+  try { var t = localStorage.getItem('openfy-theme'), m = localStorage.getItem('openfy-theme-mode'), x = localStorage.getItem('openfy-transparency'); if (t && legacyThemes[t]) t = legacyThemes[t]; if (t && Object.prototype.hasOwnProperty.call(themeRegistry, t)) theme = t; if (m === 'light' || m === 'dark') mode = m; if (x === 'on' || x === 'off') transparency = x } catch {}
   var systemDark = matchMedia('(prefers-color-scheme: dark)').matches, reduced = matchMedia('(prefers-reduced-transparency: reduce)').matches;
   var supportedModes = themeRegistry[theme].modes;
   var wantedMode = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
@@ -93,6 +94,15 @@ try {
   if (liquidThemes.indexOf(theme) !== -1) root.dataset.surface = 'liquid';
   root.classList.toggle('transparency-off', transparency === 'off' || (transparency === 'default' && reduced));
   var color = (themeColors[theme] && themeColors[theme][resolved]) || (resolved === 'light' ? '#f5f5f7' : '#09090b');
+  // A recoloured style (app/stores/appearance.ts applyPalette) caches its CSS for both modes; apply it before first paint.
+  try {
+    var cached = JSON.parse(localStorage.getItem('openfy-theme-palette') || 'null');
+    if (cached && cached.theme === theme && cached[resolved] && typeof cached[resolved].css === 'string') {
+      var paletteTag = document.createElement('style'); paletteTag.id = 'openfy-palette'; paletteTag.textContent = cached[resolved].css;
+      document.head.appendChild(paletteTag);
+      if (/^#[0-9a-f]{6}$/i.test(cached[resolved].bg)) color = cached[resolved].bg;
+    }
+  } catch {}
   // The static metas are emitted after this script, so create them here: the first one of each name is the one browsers read.
   var meta = function (name, value) { var tag = document.querySelector('meta[name="' + name + '"]'); if (!tag) { tag = document.createElement('meta'); tag.setAttribute('name', name); document.head.appendChild(tag) } tag.setAttribute('content', value) };
   meta('theme-color', color); meta('color-scheme', resolved);
@@ -119,6 +129,9 @@ try {
   }
   var useLight = !isCustomLogo && resolved === 'light' && officialLogos[officialId] && officialLogos[officialId].hasLight;
   var faviconHref = isCustomLogo ? customLogo : (officialId === 'classic' ? '/icons/openfy.svg' : '/icons/' + (useLight ? officialId + '-light' : officialId) + '/openfy.svg');
+  if (!isCustomLogo && officialId !== 'classic') {
+    try { var colorLogo = JSON.parse(localStorage.getItem('openfy-logo-color') || 'null'); if (colorLogo && colorLogo.theme === theme && colorLogo.mode === resolved && typeof colorLogo.url === 'string' && colorLogo.url.indexOf('data:image/svg+xml') === 0) faviconHref = colorLogo.url } catch {}
+  }
   window.__openfyBootLogo = faviconHref;
   window.__openfyBootLogoCustom = !!isCustomLogo;
   var iconTag = document.querySelector('link[rel="icon"]');
@@ -182,7 +195,7 @@ try {
     manifest: false,
     injectManifest: {
       buildPlugins: { vite: [{ name: 'openfy-sw-release', config: () => ({ define: { __OPENFY_RELEASE__: JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)) } }) }] },
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/audio/colorful-intro.m4a'],
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
     },
     devOptions: { enabled: false },

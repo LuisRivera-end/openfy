@@ -47,6 +47,7 @@ public sealed partial class PlayerWindow
         else RequireCentred("completa");
         await Task.Delay(Immersive.IdleMilliseconds + 400);
         Require(pictureIdle && PictureDocks.All(dock => ((FrameworkElement)dock.Children[0]).Visibility == Visibility.Collapsed), "El dock no se ocultó después de cuatro segundos en pausa.");
+        Require(PictureHeaderControls.All(control => control.Visibility == Visibility.Collapsed), "Los botones superiores no se ocultaron en modo compacto.");
         Require(miniProgress?.Visibility == Visibility.Visible, "No apareció la línea compacta.");
         await CaptureAsync(Path.Combine(directory, split ? "windows-compact.png" : "windows-cover-compact.png"));
         Require(Math.Abs(presentationArtBounds.Width / normalSide - Immersive.CompactScale) < .01, "La portada compacta no aumentó un 20 %.");
@@ -58,6 +59,7 @@ public sealed partial class PlayerWindow
         else RequireCentred("compacta");
         PictureActivity();
         Require(!pictureIdle && PictureDocks.All(dock => ((FrameworkElement)dock.Children[0]).Visibility == Visibility.Visible), "La actividad no recuperó el dock.");
+        Require(PictureHeaderControls.All(control => control.Visibility == Visibility.Visible), "La actividad no recuperó los botones superiores.");
         // A pointer drag writes the slider's value locally before the seek; the bar must keep following playback afterwards.
         var dockSeek = ((Microsoft.UI.Xaml.Controls.Panel)((Microsoft.UI.Xaml.Controls.Panel)seekBlock!).Children[0]).Children[0] as Microsoft.UI.Xaml.Controls.Slider ?? throw new InvalidOperationException("No se encontró la barra de Big Picture.");
         dockSeek.Value = 5; await model.SeekAsync(dockSeek.Value);

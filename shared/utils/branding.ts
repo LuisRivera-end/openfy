@@ -2,6 +2,31 @@ import logosData from '../branding/logos.json'
 import fontsData from '../fonts/catalog.json'
 import type { FontCatalogEntry, FontChoice, LogoChoice, OfficialLogoDefinition } from '../types/branding'
 import type { ResolvedMode, ThemeId } from '../types/theme'
+import { LILAC_SEED, normalizeSeed } from './palette'
+import { colorLogo } from './theme-colors'
+
+const BASE_LOGO_SVG = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <rect width="512" height="512" rx="112" fill="#09090b"/>
+  <circle cx="256" cy="256" r="155" fill="#1ed760"/>
+  <circle cx="256" cy="256" r="91" fill="none" stroke="#09090b" stroke-width="18"/>
+  <circle cx="256" cy="256" r="29" fill="#09090b"/>
+  <path d="M304 161v111" stroke="#1ed760" stroke-width="33" stroke-linecap="round"/>
+</svg>`
+
+/** Builds the colour-tinted official Openfy SVG, matching scripts/create-icons.mjs for the Lila seed. */
+export function colorLogoSvg(seed: string, resolvedMode: ResolvedMode): string {
+  const colors = colorLogo(seed)
+  const bg = (resolvedMode === 'light' ? colors.lightBg : colors.bg).toLowerCase()
+  const accent = (resolvedMode === 'light' ? colors.lightAccent : colors.accent).toLowerCase()
+  return BASE_LOGO_SVG
+    .replace(/#09090b/gi, bg)
+    .replace(/#1ed760/gi, accent)
+}
+
+/** Encodes the colour-tinted official SVG as a data URL for in-app marks, favicons, and boot screens. */
+export function colorLogoDataUrl(seed: string, resolvedMode: ResolvedMode): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(colorLogoSvg(seed, resolvedMode))}`
+}
 
 export const OFFICIAL_LOGOS = logosData.logos as readonly OfficialLogoDefinition[]
 export const FONT_CATALOG = fontsData.fonts as readonly FontCatalogEntry[]
@@ -43,6 +68,7 @@ export function resolveWebLogo(
   theme: ThemeId,
   resolvedMode: ResolvedMode,
   customDataUrl?: string | null,
+  seed?: string | null,
 ): ResolvedLogoWeb {
   if (choice === 'custom' && customDataUrl) {
     return {
@@ -59,11 +85,14 @@ export function resolveWebLogo(
     : officialLogoById(choice)
   const useLight = resolvedMode === 'light' && Boolean(official.lightBg && official.lightAccent)
   const isClassic = official.id === 'classic'
+  const normalizedSeed = seed ? normalizeSeed(seed) : undefined
   const svgUrl = isClassic
     ? '/icons/openfy.svg'
-    : useLight
-      ? `/icons/${official.id}-light/openfy.svg`
-      : `/icons/${official.id}/openfy.svg`
+    : official.id === 'lilac' && normalizedSeed && normalizedSeed !== LILAC_SEED
+      ? colorLogoDataUrl(normalizedSeed, resolvedMode)
+      : useLight
+        ? `/icons/${official.id}-light/openfy.svg`
+        : `/icons/${official.id}/openfy.svg`
   return {
     variant: useLight ? `${official.id}-light` : official.id,
     officialId: official.id,

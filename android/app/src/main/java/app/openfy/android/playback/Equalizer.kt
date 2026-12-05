@@ -140,6 +140,9 @@ data class AudioEffectsSettings(
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val customPresets: List<CustomPreset> = emptyList(),
     val normalize: Boolean = false,
+    val transitionMode: TransitionMode = MixConstants.DEFAULT_TRANSITION_MODE,
+    val crossfadeSeconds: Double = MixConstants.DEFAULT_CROSSFADE_SECONDS,
+    val smartDuration: Boolean = MixConstants.DEFAULT_SMART_DURATION,
 ) {
     /** True when the filters can be skipped: disabled, or every band and the preamp are 0. */
     val equalizerIsFlat: Boolean get() = !equalizer.enabled || (equalizer.preamp == 0.0 && equalizer.bands.all { it == 0.0 })
@@ -147,6 +150,15 @@ data class AudioEffectsSettings(
     /** Built-in presets first, then the user's own. */
     val selectedPreset: EqPreset? get() = EQ_PRESETS.firstOrNull { it.id == equalizer.presetId }
         ?: customPresets.firstOrNull { it.id == equalizer.presetId }?.let { EqPreset(it.id, it.name, it.bands) }
+
+    fun withTransitionMode(mode: TransitionMode): AudioEffectsSettings =
+        copy(transitionMode = sanitizeTransitionMode(mode))
+
+    fun withCrossfadeSeconds(seconds: Double): AudioEffectsSettings =
+        copy(crossfadeSeconds = sanitizeCrossfadeSeconds(seconds))
+
+    fun withSmartDuration(smart: Boolean): AudioEffectsSettings =
+        copy(smartDuration = sanitizeSmartDuration(smart))
 
     fun toJson(): String = effectsJson.encodeToString(this)
 
@@ -164,6 +176,13 @@ private fun JsonElement?.asNumber(): Double? {
 }
 private fun JsonElement?.asString(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
 private fun JsonElement?.isTrue(): Boolean = (this as? JsonPrimitive)?.let { it !is JsonNull && !it.isString && it.content == "true" } == true
+private fun JsonElement?.asBooleanOrNull(): Boolean? = (this as? JsonPrimitive)?.let {
+    if (it !is JsonNull && !it.isString) when (it.content) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    } else null
+}
 private fun JsonElement?.asObject(): JsonObject? = this as? JsonObject
 
 /** JavaScript's Math.round: halves round toward +infinity (exact, unlike floor(x + 0.5) near 0.49999999999999994). */
@@ -263,6 +282,9 @@ fun sanitizeAudioEffects(raw: JsonElement?): AudioEffectsSettings = try {
         EqualizerSettings(eq["enabled"].isTrue(), presetId, sanitizeBands(eq["bands"]), sanitizeGain(eq["preamp"], Eq.MAX_PREAMP_DB)),
         customPresets,
         source["normalize"].isTrue(),
+        sanitizeTransitionMode(source["transitionMode"].asString()),
+        sanitizeCrossfadeSeconds(source["crossfadeSeconds"].asNumber()),
+        sanitizeSmartDuration(source["smartDuration"].asBooleanOrNull()),
     )
 } catch (_: Exception) { AudioEffectsSettings.DEFAULT }
 
@@ -316,6 +338,12 @@ object EqualizerEdits {
     fun reset(s: AudioEffectsSettings) = s.copy(equalizer = s.equalizer.copy(presetId = Eq.FLAT_PRESET_ID, bands = List(Eq.BAND_COUNT) { 0.0 }, preamp = 0.0))
 
     fun setNormalize(s: AudioEffectsSettings, on: Boolean) = s.copy(normalize = on)
+
+    fun setTransitionMode(s: AudioEffectsSettings, mode: TransitionMode) = s.withTransitionMode(mode)
+
+    fun setCrossfadeSeconds(s: AudioEffectsSettings, seconds: Double) = s.withCrossfadeSeconds(seconds)
+
+    fun setSmartDuration(s: AudioEffectsSettings, smartDuration: Boolean) = s.withSmartDuration(smartDuration)
 
     private fun validateName(s: AudioEffectsSettings, raw: String, builtInNames: Collection<String>, ignoreId: String? = null): Result<String> {
         val name = sanitizeName(raw)

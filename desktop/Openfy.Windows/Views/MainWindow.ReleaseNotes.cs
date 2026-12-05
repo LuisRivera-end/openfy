@@ -18,11 +18,22 @@ public sealed partial class MainWindow
         var pending = ReleaseNotes.Since(ReleaseNotes.Bundled, state?.LastSeen, current);
         if (pending.Count == 0) { if (state?.LastSeen != current) await model.Store.WriteAsync(ReleaseNotesFile, new ReleaseNotesState(current)); return; }
         string? since = pending.Count > 1 && ReleaseNotes.Parse(state?.LastSeen) != null ? state!.LastSeen : null;
+        // The release intro (shared rule: the newest pending release that declares one) plays once, before the list.
+        if (ReleaseNotes.IntroFor(ReleaseNotes.Bundled, state?.LastSeen, current) == "colorful" && pending.FirstOrDefault(r => r.Intro == "colorful") is { } introRelease)
+            await PlayColorfulIntroAsync(introRelease);
         // Recorded only once the dialog was actually closed, so a crash or exit before that shows it again.
         if (await ShowReleaseNotesAsync(pending, since)) await model.Store.WriteAsync(ReleaseNotesFile, new ReleaseNotesState(current));
     }
 
-    private async Task ShowReleaseNotesHistoryAsync() => await ShowReleaseNotesAsync(ReleaseNotes.Since(ReleaseNotes.Bundled, "0.0.0", ReleaseInfo.Current.Version), null);
+    private async Task ShowReleaseNotesHistoryAsync()
+    {
+        string current = ReleaseInfo.Current.Version;
+        var releases = ReleaseNotes.Since(ReleaseNotes.Bundled, "0.0.0", current);
+        // Ajustes → Novedades replays the intro only while the running version is the one that declares it (0.9.0).
+        if (ReleaseNotes.HistoryIntroFor(ReleaseNotes.Bundled, current) == "colorful" && releases.FirstOrDefault(r => r.Intro == "colorful") is { } introRelease)
+            await PlayColorfulIntroAsync(introRelease);
+        await ShowReleaseNotesAsync(releases, null);
+    }
 
     private async Task<bool> ShowReleaseNotesAsync(IReadOnlyList<ReleaseNote> releases, string? since)
     {

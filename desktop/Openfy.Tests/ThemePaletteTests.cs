@@ -47,7 +47,7 @@ public sealed class ThemePaletteTests
     [InlineData("light")]
     public void Clay_switch_on_thumb_meets_contrast_against_accent_track(string mode)
     {
-        var palette = Themes.Get("lilac-clay", mode);
+        var palette = Themes.Get("clay", mode);
         double ratio = Contrast(palette.Raised, palette.Accent);
         Assert.True(ratio >= 3.0, $"Clay {mode} switch thumb ({palette.Raised}) on track ({palette.Accent}) contrast {ratio:F2} < 3.0");
     }

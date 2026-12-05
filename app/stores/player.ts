@@ -1,15 +1,28 @@
 import { defineStore } from 'pinia'
-import { connectAudioAnalysis, ambientAnalysis, setNormalizationGain } from '../lib/audio-graph'
+import {
+  ambientAnalysis,
+  cancelMixTransition,
+  cancelPreparedMixGraph,
+  connectAudioDecks,
+  finishMixTransition,
+  prepareMixGraph,
+  scheduleMixTransition,
+  setActiveAudioDeck,
+  setDeckNormalizationGain,
+  type AudioDeckId,
+} from '../lib/audio-graph'
 import { normalizationGain, youtubeLoudnessToLufs } from '../../shared/utils/loudness'
 import { parseLoudness, rememberLoudness, serializeLoudness } from '../../shared/utils/loudness-cache'
+import { computeTransitionPlan, equalPowerGains, nextShuffleMode, normalizeShuffleMode, type TransitionPlan } from '../../shared/utils/mix-analysis'
 import { identifyQueue, restoreQueue, reorderPending, orderPending, mixNextRound, repeatShuffleRecoveryMatches } from '../../shared/utils/queue'
 import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
-import { describePlayback, playbackKey, restorePlayback, youtubeStreamUrl } from '../../shared/utils/playback'
-import type { PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, YouTubeSong } from '../../shared/types/music'
+import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
+import type { PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
+import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
 
 export const usePlayerStore = defineStore('player', () => {
   const appearance = useAppearanceStore()
@@ -24,7 +37,8 @@ export const usePlayerStore = defineStore('player', () => {
   const playing = ref(false)
   const buffering = ref(false)
   const repeat = ref<PlaybackSnapshot['repeat']>('off')
-  const shuffle = ref(false)
+  const shuffleMode = ref<ShuffleMode>('off')
+  const shuffle = computed(() => shuffleMode.value !== 'off')
   const volume = ref(0.75)
   const error = ref('')
   const localAudioUnavailable = 'No se pudo abrir la copia descargada. Vuelve a descargar esta canción.'
@@ -36,7 +50,16 @@ export const usePlayerStore = defineStore('player', () => {
   const current = computed(() => describeEntry(currentEntry.value))
   const queueTracks = computed(() => queue.value.map(describeEntry))
   const upcoming = computed(() => queue.value.slice(index.value + 1).map((entry, i) => ({ entry, track: describeEntry(entry), index: index.value + 1 + i })))
-  const nextShuffleRound = computed(() => shuffle.value && repeat.value === 'all' && queue.value.length > 1 ? mixNextRound(queue.value) : undefined)
+
+  function mixAnalysisFor(entry?: PlaybackEntry): TrackMixAnalysis | null | undefined {
+    return entry?.source === 'local' ? library.trackMap.get(entry.trackId)?.mixAnalysis : undefined
+  }
+
+  const nextShuffleRound = computed(() =>
+    shuffle.value && repeat.value === 'all' && queue.value.length > 1
+      ? mixNextRound(queue.value, shuffleMode.value === 'smart' ? 'smart' : 'shuffle', mixAnalysisFor)
+      : undefined,
+  )
   const automaticStart = computed(() => repeat.value === 'one' ? index.value : index.value + 1)
   function* playbackCandidates(start: number) {
     const entries = queue.value
@@ -53,7 +76,22 @@ export const usePlayerStore = defineStore('player', () => {
     }
     return null
   })
-  let audio: HTMLAudioElement | undefined
+
+  let deckA: HTMLAudioElement | undefined
+  let deckB: HTMLAudioElement | undefined
+  let activeDeckKey: AudioDeckId = 'a'
+  const deckElement = (key: AudioDeckId) => key === 'a' ? deckA : deckB
+  const otherDeckKey = (key: AudioDeckId): AudioDeckId => key === 'a' ? 'b' : 'a'
+  const activeAudio = () => deckElement(activeDeckKey)
+  const standbyAudio = () => deckElement(otherDeckKey(activeDeckKey))
+  function setActiveDeckElement(nextActive: AudioDeckId) {
+    activeDeckKey = nextActive
+    const activeEl = deckElement(nextActive)
+    const standbyEl = deckElement(otherDeckKey(nextActive))
+    if (activeEl) activeEl.dataset.testid = 'audio-engine'
+    if (standbyEl) standbyEl.dataset.testid = 'audio-engine-standby'
+  }
+
   let originalQueue: PlaybackEntry[] = []
   let currentAsset = ''
   let failedTracks = new Set<string>()
@@ -63,7 +101,7 @@ export const usePlayerStore = defineStore('player', () => {
   const tabResumeKey = 'openfy-update-session'
   function sessionSnapshot(): PlaybackSnapshotV3 {
     return { version: 3, queue: queue.value, originalOrder: originalQueue.map(entry => entry.queueId!), index: index.value,
-      position: position.value, repeat: repeat.value, shuffle: shuffle.value, volume: volume.value,
+      position: position.value, repeat: repeat.value, shuffle: shuffle.value, shuffleMode: shuffleMode.value, volume: volume.value,
       ...(shuffle.value && repeat.value === 'all' && queue.value.length - index.value > repeatShuffleRecoveryMatches ? { repeatShuffleMigrated: true } : {}) }
   }
   function checkpointTab() {
@@ -82,6 +120,47 @@ export const usePlayerStore = defineStore('player', () => {
   let pendingSeekPosition: number | null = null
   let seekAttempts = 0
   let startedCurrent = false
+  let selectionGeneration = 0
+
+  // Double-deck preload & transition state
+  let preparedEntry: PlaybackEntry | null = null
+  let preparedKey: string | null = null
+  let preparedQueueId: string | null = null
+  let preparedIndex = -1
+  let preparedStartsNewRound = false
+  let preparedRoundSnapshot: PlaybackEntry[] | undefined
+  let preparedPlan: TransitionPlan | null = null
+  let preparedAsset = ''
+  let preparedReady = false
+  let preparedSeekPending: number | null = null
+  let preparedSeekAttempts = 0
+  let preparedDuration = 0
+  let preparedGeneration = 0
+  let failedPreload: { key: string; queueId?: string; generation: number } | null = null
+
+  let fadingOutDeckKey: AudioDeckId | null = null
+  let transitionStarting = false
+  let transitionFinishTimer: ReturnType<typeof setTimeout> | undefined
+  let transitionTriggerTimer: ReturnType<typeof setTimeout> | undefined
+  let cancelFadePauseTimer: ReturnType<typeof setTimeout> | undefined
+  let fallbackMixTimer: ReturnType<typeof setInterval> | undefined
+  let beatmatchRaf = 0
+  let beatmatchState: {
+    deck: AudioDeckId
+    initialRate: number
+    targetRate: number
+    startedAt: number
+    durationMs: number
+  } | null = null
+
+  const preparedDeckKey = (): AudioDeckId | null => preparedKey ? otherDeckKey(activeDeckKey) : null
+
+  function setPlaybackRate(el: HTMLAudioElement, rate: number) {
+    const mediaEl = el as HTMLAudioElement & { webkitPreservesPitch?: boolean }
+    if ('preservesPitch' in mediaEl) mediaEl.preservesPitch = true
+    if ('webkitPreservesPitch' in mediaEl) mediaEl.webkitPreservesPitch = true
+    el.playbackRate = rate
+  }
 
   function songDuration(song: YouTubeSong) { return youtubeDurations.value[song.videoId] ?? song.duration }
 
@@ -94,22 +173,26 @@ export const usePlayerStore = defineStore('player', () => {
       palette: saved?.localAudio?.palette || track.palette, favorite: saved?.favorite ?? false } : track
   }
 
+  function syncYoutubeDuration(entry: PlaybackEntry | undefined, dur: number) {
+    if (entry?.source !== 'youtube' || !Number.isFinite(dur) || dur <= 0) return
+    youtubeDurations.value[entry.song.videoId] = dur
+    // Save the measured length for paused restoration and duplicate queue entries.
+    for (const item of [...queue.value, ...originalQueue]) {
+      if (item.source === 'youtube' && item.song.videoId === entry.song.videoId) item.song.duration = dur
+    }
+  }
+
   function syncDuration() {
+    const audio = activeAudio()
     if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return
     duration.value = audio.duration
-    const entry = currentEntry.value
-    if (entry?.source === 'youtube') {
-      youtubeDurations.value[entry.song.videoId] = audio.duration
-      // Save the measured length for paused restoration and duplicate queue entries.
-      for (const item of [...queue.value, ...originalQueue]) {
-        if (item.source === 'youtube' && item.song.videoId === entry.song.videoId) item.song.duration = audio.duration
-      }
-    }
+    syncYoutubeDuration(currentEntry.value, audio.duration)
     updateMediaPosition()
     void persist()
   }
 
   function applyPendingSeek() {
+    const audio = activeAudio()
     if (!audio || pendingSeekPosition === null || audio.readyState < 2 || audio.seeking || seekAttempts >= 3) return
     if (Math.abs(audio.currentTime - pendingSeekPosition) <= 0.1) {
       pendingSeekPosition = null
@@ -160,7 +243,14 @@ export const usePlayerStore = defineStore('player', () => {
 
   function updateMediaPosition() {
     if (!navigator.mediaSession || !Number.isFinite(duration.value) || duration.value <= 0) return
-    try { navigator.mediaSession.setPositionState({ duration: duration.value, position: Math.min(position.value, duration.value), playbackRate: 1 }) } catch { /* Optional in Safari. */ }
+    const rate = activeAudio()?.playbackRate
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: duration.value,
+        position: Math.min(position.value, duration.value),
+        playbackRate: rate && Number.isFinite(rate) && rate > 0 ? rate : 1,
+      })
+    } catch { /* Optional in Safari. */ }
   }
 
   /** Lock screen and Control Center artwork: sized square renditions so the system can choose one. */
@@ -206,7 +296,8 @@ export const usePlayerStore = defineStore('player', () => {
     if (record?.state === 'ready') return record.assetId
     if (!library.connected) return null
     const isPhone = /iPhone|iPad|iPod/i.test(navigator.userAgent)
-    if (track.format === 'FLAC' && !isPhone && audio?.canPlayType(track.original.mime)) return track.original.id
+    const active = activeAudio()
+    if (track.format === 'FLAC' && !isPhone && active?.canPlayType(track.original.mime)) return track.original.id
     return track.mobile?.id || null
   }
 
@@ -228,13 +319,13 @@ export const usePlayerStore = defineStore('player', () => {
   const youtubeLoudness = new Map<string, number>(), youtubeLoudnessMisses = new Map<string, number>()
   let youtubeLoudnessSave: ReturnType<typeof setTimeout> | undefined
   const youtubeGain = (loudnessDb: number | undefined) => loudnessDb === undefined ? 0 : normalizationGain({ integrated: youtubeLoudnessToLufs(loudnessDb), truePeak: null })
-  function applyNormalization() {
+
+  function applyDeckNormalization(entry: PlaybackEntry | undefined, deck: AudioDeckId, expectedPrepGen?: number) {
     try {
-      const entry = currentEntry.value
-      if (!entry || !effects.normalize) { setNormalizationGain(0, false); return }
-      if (entry.source === 'local') { setNormalizationGain(normalizationGain(library.trackMap.get(entry.trackId)?.loudness), true); return }
+      if (!entry || !effects.normalize) { setDeckNormalizationGain(deck, 0, false); return }
+      if (entry.source === 'local') { setDeckNormalizationGain(deck, normalizationGain(library.trackMap.get(entry.trackId)?.loudness), true); return }
       const videoId = entry.song.videoId, known = youtubeLoudness.get(videoId)
-      setNormalizationGain(youtubeGain(known), true)
+      setDeckNormalizationGain(deck, youtubeGain(known), true)
       // Retry unknown values at most every 5 minutes.
       if (known !== undefined || !library.connected || !navigator.onLine || Date.now() - (youtubeLoudnessMisses.get(videoId) ?? 0) < 300_000) return
       youtubeLoudnessMisses.set(videoId, Date.now())
@@ -243,16 +334,542 @@ export const usePlayerStore = defineStore('player', () => {
         rememberLoudness(youtubeLoudness, videoId, reply.loudnessDb)
         clearTimeout(youtubeLoudnessSave)
         youtubeLoudnessSave = setTimeout(() => { void writeLocal('youtube-loudness', serializeLoudness(youtubeLoudness)).catch(() => {}) }, 1000)
+        if (!effects.normalize) return
+        if (expectedPrepGen !== undefined) {
+          if (preparedGeneration === expectedPrepGen && preparedEntry?.source === 'youtube' && preparedEntry.song.videoId === videoId) {
+            setDeckNormalizationGain(otherDeckKey(activeDeckKey), youtubeGain(reply.loudnessDb), true)
+            return
+          }
+          const now = currentEntry.value
+          if (now?.source === 'youtube' && now.song.videoId === videoId && deck === activeDeckKey) {
+            setDeckNormalizationGain(activeDeckKey, youtubeGain(reply.loudnessDb), true)
+          }
+          return
+        }
         const now = currentEntry.value
-        if (now?.source === 'youtube' && now.song.videoId === videoId && effects.normalize) setNormalizationGain(youtubeGain(reply.loudnessDb), true)
+        if (now?.source === 'youtube' && now.song.videoId === videoId) setDeckNormalizationGain(activeDeckKey, youtubeGain(reply.loudnessDb), true)
       }).catch(() => {})
     } catch { /* Normalization is optional; playback goes on at 0 dB. */ }
   }
 
+  function applyNormalization() {
+    applyDeckNormalization(currentEntry.value, activeDeckKey)
+    if (preparedEntry && preparedKey) {
+      applyDeckNormalization(preparedEntry, otherDeckKey(activeDeckKey), preparedGeneration)
+    }
+  }
+
+  function resetDeckElement(el: HTMLAudioElement | undefined) {
+    if (!el) return
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
+    setPlaybackRate(el, 1)
+    el.preload = 'metadata'
+    el.volume = volume.value
+  }
+
+  function clearTransitionTimers() {
+    clearTimeout(transitionFinishTimer); transitionFinishTimer = undefined
+    clearTimeout(transitionTriggerTimer); transitionTriggerTimer = undefined
+    clearTimeout(cancelFadePauseTimer); cancelFadePauseTimer = undefined
+    clearInterval(fallbackMixTimer); fallbackMixTimer = undefined
+    cancelAnimationFrame(beatmatchRaf); beatmatchRaf = 0
+    beatmatchState = null
+    transitionStarting = false
+  }
+
+  function clearPreparedFields() {
+    preparedGeneration++
+    preparedEntry = null
+    preparedKey = null
+    preparedQueueId = null
+    preparedIndex = -1
+    preparedStartsNewRound = false
+    preparedRoundSnapshot = undefined
+    preparedPlan = null
+    preparedAsset = ''
+    preparedReady = false
+    preparedSeekPending = null
+    preparedSeekAttempts = 0
+    preparedDuration = 0
+  }
+
+  function invalidatePreparedNext() {
+    clearTimeout(transitionTriggerTimer); transitionTriggerTimer = undefined
+    const hadPrepared = preparedKey !== null
+    clearPreparedFields()
+    if (!fadingOutDeckKey && !transitionStarting) {
+      const standbyKey = otherDeckKey(activeDeckKey)
+      if (hadPrepared || deckElement(standbyKey)?.getAttribute('src')) {
+        resetDeckElement(deckElement(standbyKey))
+      }
+      setDeckNormalizationGain(standbyKey, 0, false)
+      // Release any pre-wired limiter if effects are otherwise flat/off.
+      if (hadPrepared) cancelPreparedMixGraph()
+    }
+  }
+
+  function completeActiveTransition(outKey: AudioDeckId, inKey: AudioDeckId, recoveryMs = 10) {
+    if (fadingOutDeckKey !== outKey || activeDeckKey !== inKey) return
+    clearTimeout(transitionFinishTimer); transitionFinishTimer = undefined
+    clearInterval(fallbackMixTimer); fallbackMixTimer = undefined
+    cancelAnimationFrame(beatmatchRaf); beatmatchRaf = 0
+    beatmatchState = null
+    const inEl = deckElement(inKey)
+    if (inEl) {
+      setPlaybackRate(inEl, 1)
+      inEl.volume = volume.value
+    }
+    const outEl = deckElement(outKey)
+    fadingOutDeckKey = null
+    resetDeckElement(outEl)
+    finishMixTransition(inKey, recoveryMs)
+    updateMediaPosition()
+    void maybePreloadOrTransition()
+  }
+
+  function abortActiveTransition(immediatePauseOutgoing = true) {
+    const wasStarting = transitionStarting
+    clearTransitionTimers()
+    const activeEl = activeAudio()
+    if (activeEl) {
+      setPlaybackRate(activeEl, 1)
+      activeEl.volume = volume.value
+    }
+    if (fadingOutDeckKey) {
+      const outKey = fadingOutDeckKey
+      const outEl = deckElement(outKey)
+      fadingOutDeckKey = null
+      cancelMixTransition(activeDeckKey)
+      if (immediatePauseOutgoing || typeof AudioContext === 'undefined') {
+        resetDeckElement(outEl)
+      } else {
+        cancelFadePauseTimer = setTimeout(() => {
+          cancelFadePauseTimer = undefined
+          if (activeDeckKey !== outKey && fadingOutDeckKey !== outKey && preparedDeckKey() !== outKey) resetDeckElement(outEl)
+        }, 25)
+      }
+      updateMediaPosition()
+    } else if (wasStarting) {
+      cancelMixTransition(activeDeckKey)
+    }
+  }
+
+  function findNextAutomatic() {
+    for (const candidate of playbackCandidates(automaticStart.value)) {
+      if (chooseAsset(candidate.entry)) {
+        return {
+          entry: candidate.entry,
+          index: candidate.index,
+          nextRound: candidate.nextRound,
+          track: describeEntry(candidate.entry),
+        }
+      }
+    }
+    return null
+  }
+
+  function syncStandbyDuration(standbyEl: HTMLAudioElement) {
+    if (!Number.isFinite(standbyEl.duration) || standbyEl.duration <= 0 || !preparedEntry) return
+    preparedDuration = standbyEl.duration
+    syncYoutubeDuration(preparedEntry, standbyEl.duration)
+    const activeEl = activeAudio()
+    const activeDur = activeEl && Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
+    if (activeDur > 1 && preparedPlan) {
+      const updatedPlan = computeTransitionPlan(
+        { durationSec: activeDur, analysis: mixAnalysisFor(currentEntry.value) },
+        { durationSec: preparedDuration, analysis: mixAnalysisFor(preparedEntry) },
+        { mode: effects.transitionMode, crossfadeSeconds: effects.crossfadeSeconds, smartDuration: effects.smartDuration },
+      )
+      if (updatedPlan.kind === 'none' || updatedPlan.durationSec <= 0) {
+        invalidatePreparedNext()
+        return
+      }
+      preparedPlan = updatedPlan
+      if (updatedPlan.incomingStartSec > 0.05 && Math.abs(standbyEl.currentTime - updatedPlan.incomingStartSec) > 0.25) {
+        preparedSeekPending = updatedPlan.incomingStartSec
+        preparedSeekAttempts = 0
+      }
+    }
+  }
+
+  function applyPreparedSeek() {
+    const standbyEl = standbyAudio()
+    if (!standbyEl || preparedSeekPending === null || standbyEl.readyState < 2 || standbyEl.seeking || preparedSeekAttempts >= 3) return
+    if (Math.abs(standbyEl.currentTime - preparedSeekPending) <= 0.15) {
+      preparedSeekPending = null
+      return
+    }
+    preparedSeekAttempts++
+    const maxSeek = Number.isFinite(standbyEl.duration) && standbyEl.duration > 0.5 ? standbyEl.duration - 0.5 : preparedSeekPending
+    standbyEl.currentTime = Math.max(0, Math.min(preparedSeekPending, maxSeek))
+  }
+
+  function checkStandbyReady(standbyEl: HTMLAudioElement) {
+    if (!preparedKey || !preparedPlan) return
+    if (
+      standbyEl.readyState >= 2
+      && !standbyEl.seeking
+      && (preparedSeekPending === null || Math.abs(standbyEl.currentTime - preparedSeekPending) <= 0.25)
+    ) {
+      preparedSeekPending = null
+      preparedReady = true
+      const activeEl = activeAudio()
+      if (activeEl) {
+        const activeDur = Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
+        maybeTriggerPreparedTransition(activeEl, activeDur)
+      }
+    }
+  }
+
+  function handlePreparedError(standbyEl: HTMLAudioElement) {
+    if (!preparedEntry || !preparedKey) return
+    const entry = preparedEntry
+    if (entry.source === 'local') {
+      const track = library.trackMap.get(entry.trackId)
+      if (track?.mobile && preparedAsset === track.original.id && track.mobile.id !== preparedAsset) {
+        preparedAsset = track.mobile.id
+        standbyEl.src = mediaUrl(preparedAsset)
+        standbyEl.load()
+        return
+      }
+    }
+    failedPreload = { key: preparedKey, queueId: preparedQueueId ?? undefined, generation: selectionGeneration }
+    invalidatePreparedNext()
+  }
+
+  function stepBeatmatch(now: number) {
+    beatmatchRaf = 0
+    if (!beatmatchState) return
+    const el = deckElement(beatmatchState.deck)
+    if (!el || activeDeckKey !== beatmatchState.deck || !playing.value) {
+      beatmatchState = null
+      return
+    }
+    const p = Math.min(1, Math.max(0, (now - beatmatchState.startedAt) / beatmatchState.durationMs))
+    const rate = beatmatchState.initialRate + (beatmatchState.targetRate - beatmatchState.initialRate) * p
+    setPlaybackRate(el, rate)
+    if (p < 1) beatmatchRaf = requestAnimationFrame(stepBeatmatch)
+    else beatmatchState = null
+  }
+
+  async function startPreparedTransition() {
+    if (
+      transitionStarting
+      || fadingOutDeckKey !== null
+      || !playing.value
+      || buffering.value
+      || pendingSeekPosition !== null
+      || pendingRestorePosition > 0
+      || !preparedEntry
+      || !preparedPlan
+      || !preparedReady
+      || effects.transitionMode === 'off'
+      || repeat.value === 'one'
+    ) return
+
+    const outgoingKey = activeDeckKey
+    const incomingKey = otherDeckKey(outgoingKey)
+    const outgoingEl = deckElement(outgoingKey)
+    const incomingEl = deckElement(incomingKey)
+    if (!outgoingEl || !incomingEl || !deckA || !deckB) return
+
+    const activeDur = Number.isFinite(outgoingEl.duration) && outgoingEl.duration > 0 ? outgoingEl.duration : duration.value
+    const remaining = activeDur - outgoingEl.currentTime
+    if (!Number.isFinite(remaining) || remaining < 0.5) {
+      invalidatePreparedNext()
+      return
+    }
+
+    const clampedDuration = Math.min(preparedPlan.durationSec, remaining)
+    if (clampedDuration < 0.5) {
+      invalidatePreparedNext()
+      return
+    }
+
+    const plan: TransitionPlan = clampedDuration === preparedPlan.durationSec
+      ? preparedPlan
+      : { ...preparedPlan, durationSec: clampedDuration }
+
+    const targetEntry = preparedEntry
+    const targetIndex = preparedIndex
+    const targetStartsNewRound = preparedStartsNewRound
+    const targetRoundSnapshot = preparedRoundSnapshot
+    const targetAsset = preparedAsset
+    const targetTrackDuration = preparedDuration
+    const ownPrepGen = preparedGeneration
+    const ownSelection = selectionGeneration
+    const originKey = preparedKey
+    const originQueueId = preparedQueueId
+
+    if (Math.abs(incomingEl.currentTime - plan.incomingStartSec) > 0.15) {
+      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : plan.incomingStartSec
+      incomingEl.currentTime = Math.max(0, Math.min(plan.incomingStartSec, maxIn))
+    }
+
+    const initialRate = plan.kind === 'beatmatch' && Math.abs(plan.initialPlaybackRate - 1) > 0.002
+      ? plan.initialPlaybackRate
+      : 1
+    setPlaybackRate(incomingEl, initialRate)
+    const hasWebAudio = typeof AudioContext !== 'undefined'
+    incomingEl.volume = hasWebAudio ? volume.value : 0
+
+    transitionStarting = true
+    try {
+      connectAudioDecks(deckA, deckB)
+      prepareMixGraph()
+      await incomingEl.play()
+    } catch {
+      if (!transitionStarting || preparedGeneration !== ownPrepGen || activeDeckKey !== outgoingKey) return
+      transitionStarting = false
+      resetDeckElement(incomingEl)
+      cancelMixTransition(outgoingKey)
+      if (originKey) failedPreload = { key: originKey, queueId: originQueueId ?? undefined, generation: ownSelection }
+      invalidatePreparedNext()
+      return
+    }
+
+    if (preparedGeneration !== ownPrepGen || activeDeckKey !== outgoingKey) {
+      if (activeDeckKey === outgoingKey) transitionStarting = false
+      return
+    }
+    if (!transitionStarting || !playing.value || outgoingEl.ended || outgoingEl.paused) {
+      transitionStarting = false
+      resetDeckElement(incomingEl)
+      cancelMixTransition(outgoingKey)
+      invalidatePreparedNext()
+      return
+    }
+
+    const liveRemaining = activeDur - outgoingEl.currentTime
+    if (!Number.isFinite(liveRemaining) || liveRemaining < 0.35) {
+      transitionStarting = false
+      resetDeckElement(incomingEl)
+      cancelMixTransition(outgoingKey)
+      invalidatePreparedNext()
+      return
+    }
+
+    const finalDuration = Math.min(plan.durationSec, liveRemaining)
+    const finalPlan: TransitionPlan = finalDuration === plan.durationSec ? plan : { ...plan, durationSec: finalDuration }
+
+    transitionStarting = false
+    const outgoingPos = activeDur > 0
+      ? Math.min(activeDur, Math.max(position.value, finalPlan.outgoingStartSec))
+      : Math.max(position.value, finalPlan.outgoingStartSec)
+    telemetry.sample(outgoingPos, activeDur, playing.value && !buffering.value)
+    void telemetry.checkpoint()
+
+    scheduleMixTransition(outgoingKey, incomingKey, finalPlan)
+
+    if (!hasWebAudio) {
+      const startedAt = performance.now()
+      const durationMs = Math.max(1, finalPlan.durationSec * 1000)
+      clearInterval(fallbackMixTimer)
+      fallbackMixTimer = setInterval(() => {
+        const p = Math.min(1, Math.max(0, (performance.now() - startedAt) / durationMs))
+        const gains = equalPowerGains(p, finalPlan.outCurvePower, finalPlan.inCurvePower)
+        outgoingEl.volume = Math.max(0, Math.min(1, volume.value * gains.outGain))
+        incomingEl.volume = Math.max(0, Math.min(1, volume.value * gains.inGain))
+        if (p >= 1) {
+          clearInterval(fallbackMixTimer)
+          fallbackMixTimer = undefined
+        }
+      }, 30)
+    }
+
+    clearPreparedFields()
+    if (targetStartsNewRound && targetRoundSnapshot) queue.value = targetRoundSnapshot
+    index.value = targetIndex
+
+    fadingOutDeckKey = outgoingKey
+    setActiveDeckElement(incomingKey)
+    applyDeckNormalization(targetEntry, incomingKey)
+    currentAsset = targetAsset
+    startedCurrent = true
+    buffering.value = false
+    playing.value = true
+    error.value = ''
+    pendingRestorePosition = 0
+    pendingSeekPosition = null
+    seekAttempts = 0
+    selectionGeneration++
+    failedTracks.clear()
+
+    const incomingPos = Math.max(0, incomingEl.currentTime > 0 || finalPlan.incomingStartSec <= 0 ? incomingEl.currentTime : finalPlan.incomingStartSec)
+    const incomingDur = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0 ? incomingEl.duration : (targetTrackDuration || 0)
+    duration.value = incomingDur
+    position.value = incomingPos
+    syncYoutubeDuration(targetEntry, incomingDur)
+
+    telemetry.select(targetEntry)
+    if (incomingPos > 0) telemetry.reset(incomingPos, true)
+    updateMediaMetadata()
+    updateMediaPosition()
+    registerMediaActions()
+    void persist()
+    log('mix-transition', finalPlan.kind)
+
+    if (initialRate !== 1) {
+      beatmatchState = {
+        deck: incomingKey,
+        initialRate,
+        targetRate: finalPlan.targetPlaybackRate || 1,
+        startedAt: performance.now(),
+        durationMs: Math.max(1, finalPlan.durationSec * 1000),
+      }
+      beatmatchRaf = requestAnimationFrame(stepBeatmatch)
+    }
+
+    clearTimeout(transitionFinishTimer)
+    transitionFinishTimer = setTimeout(() => {
+      completeActiveTransition(outgoingKey, incomingKey)
+    }, finalPlan.durationSec * 1000 + 80)
+  }
+
+  function maybeTriggerPreparedTransition(activeEl: HTMLAudioElement, activeDur: number) {
+    if (
+      !preparedEntry
+      || !preparedPlan
+      || !preparedReady
+      || !playing.value
+      || buffering.value
+      || transitionStarting
+      || fadingOutDeckKey !== null
+      || effects.transitionMode === 'off'
+      || repeat.value === 'one'
+    ) return
+    const timeUntilStart = preparedPlan.outgoingStartSec - activeEl.currentTime
+    if (timeUntilStart <= 0.03) {
+      clearTimeout(transitionTriggerTimer); transitionTriggerTimer = undefined
+      void startPreparedTransition()
+    } else if (timeUntilStart <= 0.45 && activeDur - activeEl.currentTime >= 0.5) {
+      prepareMixGraph()
+      clearTimeout(transitionTriggerTimer)
+      transitionTriggerTimer = setTimeout(() => {
+        transitionTriggerTimer = undefined
+        void startPreparedTransition()
+      }, Math.max(0, timeUntilStart * 1000))
+    }
+  }
+
+  function maybePreloadOrTransition() {
+    if (
+      !deckA
+      || !deckB
+      || !playing.value
+      || buffering.value
+      || pendingSeekPosition !== null
+      || pendingRestorePosition > 0
+      || fadingOutDeckKey !== null
+      || transitionStarting
+    ) return
+
+    if (effects.transitionMode === 'off' || repeat.value === 'one') {
+      if (preparedKey) invalidatePreparedNext()
+      return
+    }
+
+    const activeEl = activeAudio()
+    const curEntry = currentEntry.value
+    if (!activeEl || !curEntry || activeEl.seeking) return
+    const activeDur = Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
+    if (!Number.isFinite(activeDur) || activeDur <= 2.0) return
+
+    const candidate = findNextAutomatic()
+    if (!candidate) {
+      if (preparedKey) invalidatePreparedNext()
+      return
+    }
+
+    const candidateKey = playbackKey(candidate.entry)
+    const candidateDur = candidate.track?.duration
+      || (candidate.entry.source === 'local' ? library.trackMap.get(candidate.entry.trackId)?.duration : songDuration(candidate.entry.song))
+      || 0
+    const nextDur = preparedKey === candidateKey && preparedQueueId === (candidate.entry.queueId ?? null) && preparedDuration > 0
+      ? preparedDuration
+      : candidateDur
+
+    const plan = computeTransitionPlan(
+      { durationSec: activeDur, analysis: mixAnalysisFor(curEntry) },
+      { durationSec: nextDur, analysis: mixAnalysisFor(candidate.entry) },
+      { mode: effects.transitionMode, crossfadeSeconds: effects.crossfadeSeconds, smartDuration: effects.smartDuration },
+    )
+
+    if (plan.kind === 'none' || plan.durationSec <= 0) {
+      if (preparedKey) invalidatePreparedNext()
+      return
+    }
+
+    const pos = activeEl.currentTime
+    const remaining = activeDur - pos
+    const preloadAt = Math.max(0, plan.outgoingStartSec - plan.preloadLeadSec)
+    if (remaining < 0.2 || (pos < preloadAt && remaining > plan.preloadLeadSec + 2)) return
+
+    const startsNewRound = !!candidate.nextRound
+    if (
+      preparedKey === candidateKey
+      && preparedQueueId === (candidate.entry.queueId ?? null)
+      && preparedIndex === candidate.index
+      && preparedStartsNewRound === startsNewRound
+    ) {
+      preparedPlan = plan
+      maybeTriggerPreparedTransition(activeEl, activeDur)
+      return
+    }
+
+    if (
+      failedPreload
+      && failedPreload.key === candidateKey
+      && failedPreload.queueId === candidate.entry.queueId
+      && failedPreload.generation === selectionGeneration
+    ) return
+
+    invalidatePreparedNext()
+    const asset = chooseAsset(candidate.entry)
+    if (!asset) return
+
+    const standbyKey = otherDeckKey(activeDeckKey)
+    const standbyEl = deckElement(standbyKey)
+    if (!standbyEl) return
+
+    clearTimeout(cancelFadePauseTimer); cancelFadePauseTimer = undefined
+    const ownGen = ++preparedGeneration
+    preparedEntry = candidate.entry
+    preparedKey = candidateKey
+    preparedQueueId = candidate.entry.queueId ?? null
+    preparedIndex = candidate.index
+    preparedStartsNewRound = startsNewRound
+    preparedRoundSnapshot = candidate.nextRound
+    preparedPlan = plan
+    preparedAsset = asset
+    preparedDuration = nextDur
+    preparedReady = false
+    preparedSeekPending = plan.incomingStartSec > 0.05 ? plan.incomingStartSec : null
+    preparedSeekAttempts = 0
+
+    standbyEl.pause()
+    setPlaybackRate(standbyEl, 1)
+    standbyEl.volume = volume.value
+    standbyEl.preload = 'auto'
+    applyDeckNormalization(candidate.entry, standbyKey, ownGen)
+    standbyEl.src = mediaUrl(asset)
+    standbyEl.load()
+  }
+
   function loadCurrent(autoplay: boolean, restorePosition = 0) {
-    if (!audio || !current.value) return
+    const audio = activeAudio()
+    if (!audio || !current.value) return false
+    abortActiveTransition(true)
+    invalidatePreparedNext()
+    setActiveAudioDeck(activeDeckKey)
+    setPlaybackRate(audio, 1)
+    audio.volume = volume.value
+    audio.preload = 'metadata'
     applyNormalization()
-    if (autoplay) connectAudioAnalysis(audio)
+    if (autoplay && deckA && deckB) connectAudioDecks(deckA, deckB)
+    selectionGeneration++
     telemetry.reset(restorePosition)
     wantsPlayback = autoplay
     startedCurrent = false
@@ -296,14 +913,15 @@ export const usePlayerStore = defineStore('player', () => {
 
   function requestPlay() {
     if (serverMaintenance) { error.value = 'Openfy está reiniciando el servidor. Vuelve a intentarlo en unos segundos.'; void activity(); return }
+    const audio = activeAudio()
     if (!audio || !current.value) return
     if (!audio.getAttribute('src') || audio.error) { loadCurrent(true, position.value); return }
     wantsPlayback = true
     error.value = ''
     const requestedSource = audio.getAttribute('src')
-    connectAudioAnalysis(audio)
+    if (deckA && deckB) connectAudioDecks(deckA, deckB)
     void audio.play().catch((reason: DOMException) => {
-      if (reason.name === 'AbortError' || audio?.getAttribute('src') !== requestedSource) return
+      if (reason.name === 'AbortError' || activeAudio()?.getAttribute('src') !== requestedSource) return
       buffering.value = false
       playing.value = false
       error.value = reason.name === 'NotAllowedError' ? 'Toca reproducir para continuar.'
@@ -324,23 +942,32 @@ export const usePlayerStore = defineStore('player', () => {
 
   function startQueue(entries: PlaybackEntry[], start: number, shuffled = false, context?: ListeningContext) {
     if (!entries.length) return
-    audio?.pause()
+    abortActiveTransition(true)
+    invalidatePreparedNext()
+    activeAudio()?.pause()
     queue.value = identifyQueue(entries.map(({ context: _context, queueId: _queueId, ...entry }) => ({ ...entry, ...(context ? { context: { ...context } } : {}) })))
     originalQueue = [...queue.value]
-    if (shuffled) queue.value = orderPending(queue.value, -1, [], true)
+    const nextMode: ShuffleMode = shuffled ? (shuffleMode.value === 'smart' ? 'smart' : 'shuffle') : 'off'
+    if (shuffled) queue.value = orderPending(queue.value, -1, [], nextMode, mixAnalysisFor)
     index.value = Math.max(0, Math.min(start, entries.length - 1))
     telemetry.select(queue.value[index.value]!)
-    shuffle.value = shuffled
+    shuffleMode.value = nextMode
     failedTracks.clear()
     loadCurrent(true)
     log('queue-started')
   }
 
   function toggle() {
+    const audio = activeAudio()
     if (!audio || !current.value) return
     // A pause during buffering never gets a 'playing' event to clear the flag.
-    if (playing.value) { wantsPlayback = false; audio.pause(); buffering.value = false }
-    else {
+    if (playing.value) {
+      wantsPlayback = false
+      abortActiveTransition(true)
+      invalidatePreparedNext()
+      audio.pause()
+      buffering.value = false
+    } else {
       failedTracks.clear()
       if (!audio.getAttribute('src') || audio.error || chooseAsset() !== currentAsset) loadCurrent(true, position.value)
       else requestPlay()
@@ -348,8 +975,11 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function advance(direction: number, automatic = false) {
+    const audio = activeAudio()
     if (!audio || !queue.value.length) return
     if (direction === -1 && position.value > 3) { seek(0); return }
+    abortActiveTransition(true)
+    invalidatePreparedNext()
     const start = automatic ? automaticStart.value : Math.max(0, index.value + direction)
     if (start >= queue.value.length && repeat.value !== 'all') {
       wantsPlayback = false; audio.pause(); buffering.value = false; log('queue-ended'); return
@@ -368,7 +998,10 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function seek(seconds: number) {
+    const audio = activeAudio()
     if (!audio) return
+    abortActiveTransition(true)
+    invalidatePreparedNext()
     telemetry.sample(audio.currentTime, audio.duration, playing.value && !buffering.value)
     void telemetry.checkpoint()
     const target = Math.max(0, Math.min(Number.isFinite(duration.value) ? duration.value : 0, seconds))
@@ -387,25 +1020,36 @@ export const usePlayerStore = defineStore('player', () => {
 
   function toggleShuffle() {
     if (!currentEntry.value) return
-    if (!shuffle.value) originalQueue = [...queue.value]
-    queue.value = orderPending(queue.value, index.value, originalQueue.map(entry => entry.queueId!), !shuffle.value)
-    shuffle.value = !shuffle.value
+    invalidatePreparedNext()
+    const nextMode = nextShuffleMode(shuffleMode.value)
+    if (shuffleMode.value === 'off') originalQueue = [...queue.value]
+    queue.value = orderPending(queue.value, index.value, originalQueue.map(entry => entry.queueId!), nextMode, mixAnalysisFor)
+    shuffleMode.value = nextMode
     void persist()
+    void maybePreloadOrTransition()
   }
   function moveInQueue(id: string, beforeId?: string) {
+    invalidatePreparedNext()
     queue.value = reorderPending(queue.value, index.value, id, beforeId)
     if (!shuffle.value) originalQueue = [...queue.value]
     void persist()
+    void maybePreloadOrTransition()
   }
 
   function cycleRepeat() {
     repeat.value = repeat.value === 'off' ? 'all' : repeat.value === 'all' ? 'one' : 'off'
+    invalidatePreparedNext()
+    if (repeat.value === 'one') abortActiveTransition(false)
     void persist()
+    void maybePreloadOrTransition()
   }
 
   function setVolume(value: number) {
     volume.value = Math.min(1, Math.max(0, value))
-    if (audio) audio.volume = volume.value
+    const active = activeAudio()
+    if (active && !fallbackMixTimer) active.volume = volume.value
+    const standby = standbyAudio()
+    if (standby && !fadingOutDeckKey && !fallbackMixTimer) standby.volume = volume.value
     void persist()
   }
 
@@ -414,131 +1058,231 @@ export const usePlayerStore = defineStore('player', () => {
   function enqueueEntry(entry: PlaybackEntry) {
     queue.value.push({ ...entry, queueId: crypto.randomUUID() })
     originalQueue.push(queue.value[queue.value.length - 1]!)
+    invalidatePreparedNext()
     void persist()
+    void maybePreloadOrTransition()
   }
-  function jump(i: number) { if (i >= 0 && i < queue.value.length) { audio?.pause(); index.value = i; telemetry.select(queue.value[i]!); failedTracks.clear(); loadCurrent(true) } }
+  function jump(i: number) {
+    if (i >= 0 && i < queue.value.length) {
+      abortActiveTransition(true)
+      invalidatePreparedNext()
+      activeAudio()?.pause()
+      index.value = i
+      telemetry.select(queue.value[i]!)
+      failedTracks.clear()
+      loadCurrent(true)
+    }
+  }
   function removeFromQueue(i: number) {
     if (i < 0 || i >= queue.value.length || i === index.value) return
+    invalidatePreparedNext()
     const entry = queue.value[i]
     queue.value.splice(i, 1)
     const originalIndex = originalQueue.findIndex(item => item.queueId === entry?.queueId)
     if (originalIndex !== -1) originalQueue.splice(originalIndex, 1)
     if (i < index.value) index.value--
     void persist()
+    void maybePreloadOrTransition()
+  }
+
+  function createDeckElement(id: AudioDeckId) {
+    const el = new Audio()
+    el.volume = volume.value
+    el.hidden = true
+    el.dataset.testid = id === 'a' ? 'audio-engine' : 'audio-engine-standby'
+    el.crossOrigin = 'anonymous'
+    document.body.appendChild(el)
+    el.preload = 'metadata'
+    el.setAttribute('playsinline', '')
+    return el
   }
 
   async function initialize() {
-    if (audio) return
+    if (deckA) return
     const effectsReady = effects.initialize()
     for (const [id, db] of await readLocal<unknown>('youtube-loudness').then(parseLoudness).catch(() => new Map<string, number>())) rememberLoudness(youtubeLoudness, id, db)
     // The toggle and the local track's measurement (it arrives after a scan) both change the current gain.
     watch([() => effects.normalize, () => library.trackMap.get((currentEntry.value as { trackId?: string } | undefined)?.trackId ?? '')?.loudness], applyNormalization)
+    watch(() => effects.transitionMode, (mode) => {
+      failedPreload = null
+      invalidatePreparedNext()
+      if (mode === 'off') abortActiveTransition(false)
+      else void maybePreloadOrTransition()
+    })
+    watch([() => effects.crossfadeSeconds, () => effects.smartDuration], () => {
+      failedPreload = null
+      invalidatePreparedNext()
+      void maybePreloadOrTransition()
+    })
     clientId = await readLocal<string>('clientId') || crypto.randomUUID()
     await writeLocal('clientId', clientId)
     await telemetry.initialize(clientId)
     events.value = await localDatabase().events.orderBy('at').toArray().catch(() => [])
-    audio = new Audio()
-    audio.volume = volume.value
+    deckA = createDeckElement('a')
+    deckB = createDeckElement('b')
+    activeDeckKey = 'a'
     const reduced = matchMedia('(prefers-reduced-motion: reduce)')
     const updateAmbient = () => ambientAnalysis(expanded.value && playing.value && appearance.effects && !document.hidden && !reduced.matches)
     watch([expanded, playing, () => appearance.effects], updateAmbient)
     document.addEventListener('visibilitychange', updateAmbient); reduced.addEventListener('change', updateAmbient)
-    audio.addEventListener('playing', updateAmbient)
-    audio.hidden = true
-    audio.dataset.testid = 'audio-engine'
-    audio.crossOrigin = 'anonymous'
-    document.body.appendChild(audio)
-    audio.preload = 'metadata'
-    audio.setAttribute('playsinline', '')
     const sessionNavigator = navigator as Navigator & { audioSession?: { type: string } }
     if (sessionNavigator.audioSession) { try { sessionNavigator.audioSession.type = 'playback' } catch { /* Experimental API. */ } }
-    audio.addEventListener('play', () => { playing.value = true; activity(); log('play'); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing' })
-    audio.addEventListener('pause', () => { telemetry.sample(audio!.currentTime, audio!.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused' })
-    audio.addEventListener('playing', () => { telemetry.sample(audio!.currentTime, audio!.duration, true); startedCurrent = true; buffering.value = false; failedTracks.clear(); log('playing') })
-    audio.addEventListener('waiting', () => { telemetry.sample(audio!.currentTime, audio!.duration, false); buffering.value = true; log('waiting') })
-    audio.addEventListener('seeking', () => telemetry.reset(audio!.currentTime))
-    audio.addEventListener('durationchange', syncDuration)
-    audio.addEventListener('loadedmetadata', () => {
-      syncDuration()
-      if ((pendingRestorePosition || pendingSeekPosition !== null) && Number.isFinite(duration.value)) {
-        const target = Math.min(pendingSeekPosition ?? pendingRestorePosition, duration.value)
-        pendingSeekPosition = Math.abs(audio!.currentTime - target) < 0.01 ? null : target
-        position.value = target
-        pendingRestorePosition = 0
-        applyPendingSeek()
-      }
-      updateMediaPosition()
-    })
-    audio.addEventListener('loadeddata', applyPendingSeek)
-    audio.addEventListener('canplay', applyPendingSeek)
-    audio.addEventListener('progress', applyPendingSeek)
-    audio.addEventListener('timeupdate', () => {
-      // Safari can emit a zero timeupdate while an asynchronous seek is pending.
-      // Keep the requested position in the snapshot until the seek completes.
-      if (pendingRestorePosition || pendingSeekPosition !== null) return
-      position.value = audio!.currentTime
-      telemetry.sample(audio!.currentTime, audio!.duration, playing.value && !buffering.value && !audio!.seeking)
-      if (Date.now() - lastSaved > 2500) { lastSaved = Date.now(); void persist(); updateMediaPosition() }
-    })
-    audio.addEventListener('seeked', () => {
-      if (pendingSeekPosition !== null && Math.abs(audio!.currentTime - pendingSeekPosition) > 0.5) { applyPendingSeek(); return }
-      pendingSeekPosition = null
-      telemetry.reset(audio!.currentTime, !audio!.paused && !buffering.value)
-      position.value = audio!.currentTime
-      updateMediaPosition()
-      void persist()
-    })
-    audio.addEventListener('ended', () => {
-      telemetry.sample(audio!.currentTime, audio!.duration, false); void telemetry.checkpoint()
-      if (!wantsPlayback) return
-      // Some native decoders report completion without ever starting playback.
-      // Keep that failure on the selected song instead of exhausting the queue.
-      if (!startedCurrent) {
-        wantsPlayback = false; audio!.pause(); playing.value = false; buffering.value = false
-        error.value = 'Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.'
-        activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: audio!.readyState, duration: audio!.duration, currentTime: audio!.currentTime })); return
-      }
-      log('ended'); advance(1, true)
-    })
-    audio.addEventListener('error', () => {
-      telemetry.sample(audio!.currentTime, audio!.duration, false); void telemetry.checkpoint()
-      buffering.value = false
-      const entry = currentEntry.value
-      const track = entry?.source === 'local' ? library.trackMap.get(entry.trackId) : undefined
-      if (!wantsPlayback) { log('restore-unavailable'); return }
-      if (entry?.source === 'youtube' && currentAsset.startsWith('/api/assets/')) {
-        void downloads.invalidate(playbackKey(entry))
-        error.value = localAudioUnavailable
-        wantsPlayback = false; playing.value = false; activity(); log('youtube-local-unavailable'); return
-      }
-      if (track?.mobile && currentAsset === track.original.id && track.mobile.id !== currentAsset) {
-        currentAsset = track.mobile.id
-        audio!.src = mediaUrl(currentAsset)
-        requestPlay()
-        log('mobile-fallback')
-        return
-      }
-      log('media-error', JSON.stringify({ source: current.value?.source, code: audio?.error?.code,
-        message: audio?.error?.message, readyState: audio?.readyState, networkState: audio?.networkState, startedCurrent }))
-      if (entry) failedTracks.add(playbackKey(entry))
-      if (entry?.source === 'youtube') {
-        error.value = 'No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.'
-        wantsPlayback = false; playing.value = false; activity(); return
-      }
-      if (failedTracks.size < queue.value.length && index.value < queue.value.length - 1) advance(1, true)
-      else { error.value = 'No se pudo reproducir esta canción. Comprueba la descarga o la conexión con el PC.'; playing.value = false; activity() }
-    })
+
+    const bindDeckEvents = (id: AudioDeckId, el: HTMLAudioElement) => {
+      el.addEventListener('play', () => {
+        if (id !== activeDeckKey) return
+        registerMediaActions()
+        playing.value = true; activity(); log('play'); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'
+      })
+      el.addEventListener('pause', () => {
+        if (id !== activeDeckKey) return
+        telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
+      })
+      el.addEventListener('playing', () => {
+        if (id !== activeDeckKey) return
+        registerMediaActions()
+        updateAmbient()
+        telemetry.sample(el.currentTime, el.duration, true); startedCurrent = true; buffering.value = false; failedTracks.clear(); log('playing')
+        void maybePreloadOrTransition()
+      })
+      el.addEventListener('waiting', () => {
+        if (id !== activeDeckKey) return
+        telemetry.sample(el.currentTime, el.duration, false); buffering.value = true; log('waiting')
+      })
+      el.addEventListener('seeking', () => {
+        if (id !== activeDeckKey) return
+        telemetry.reset(el.currentTime)
+      })
+      el.addEventListener('durationchange', () => {
+        if (id === activeDeckKey) syncDuration()
+        else if (id === preparedDeckKey()) syncStandbyDuration(el)
+      })
+      el.addEventListener('loadedmetadata', () => {
+        if (id === activeDeckKey) {
+          registerMediaActions()
+          syncDuration()
+          if ((pendingRestorePosition || pendingSeekPosition !== null) && Number.isFinite(duration.value)) {
+            const target = Math.min(pendingSeekPosition ?? pendingRestorePosition, duration.value)
+            pendingSeekPosition = Math.abs(el.currentTime - target) < 0.01 ? null : target
+            position.value = target
+            pendingRestorePosition = 0
+            applyPendingSeek()
+          }
+          updateMediaPosition()
+          void maybePreloadOrTransition()
+        } else if (id === preparedDeckKey()) {
+          syncStandbyDuration(el)
+          applyPreparedSeek()
+          checkStandbyReady(el)
+        }
+      })
+      el.addEventListener('loadeddata', () => {
+        if (id === activeDeckKey) applyPendingSeek()
+        else if (id === preparedDeckKey()) { applyPreparedSeek(); checkStandbyReady(el) }
+      })
+      el.addEventListener('canplay', () => {
+        if (id === activeDeckKey) { applyPendingSeek(); void maybePreloadOrTransition() }
+        else if (id === preparedDeckKey()) { applyPreparedSeek(); checkStandbyReady(el) }
+      })
+      el.addEventListener('progress', () => {
+        if (id === activeDeckKey) applyPendingSeek()
+      })
+      el.addEventListener('timeupdate', () => {
+        if (id !== activeDeckKey) return
+        // Safari can emit a zero timeupdate while an asynchronous seek is pending.
+        // Keep the requested position in the snapshot until the seek completes.
+        if (pendingRestorePosition || pendingSeekPosition !== null) return
+        position.value = el.currentTime
+        telemetry.sample(el.currentTime, el.duration, playing.value && !buffering.value && !el.seeking)
+        if (Date.now() - lastSaved > 2500) { lastSaved = Date.now(); void persist(); updateMediaPosition() }
+        void maybePreloadOrTransition()
+      })
+      el.addEventListener('seeked', () => {
+        if (id === activeDeckKey) {
+          if (pendingSeekPosition !== null && Math.abs(el.currentTime - pendingSeekPosition) > 0.5) { applyPendingSeek(); return }
+          pendingSeekPosition = null
+          telemetry.reset(el.currentTime, !el.paused && !buffering.value)
+          position.value = el.currentTime
+          updateMediaPosition()
+          void persist()
+          void maybePreloadOrTransition()
+        } else if (id === preparedDeckKey()) {
+          if (preparedSeekPending !== null && Math.abs(el.currentTime - preparedSeekPending) > 0.5) { applyPreparedSeek(); return }
+          preparedSeekPending = null
+          checkStandbyReady(el)
+        }
+      })
+      el.addEventListener('ended', () => {
+        if (id === fadingOutDeckKey) {
+          completeActiveTransition(id, activeDeckKey, 180)
+          return
+        }
+        if (id !== activeDeckKey) return
+        telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint()
+        if (!wantsPlayback) return
+        // Some native decoders report completion without ever starting playback.
+        // Keep that failure on the selected song instead of exhausting the queue.
+        if (!startedCurrent) {
+          abortActiveTransition(true)
+          invalidatePreparedNext()
+          wantsPlayback = false; el.pause(); playing.value = false; buffering.value = false
+          error.value = 'Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.'
+          activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: el.readyState, duration: el.duration, currentTime: el.currentTime })); return
+        }
+        log('ended'); advance(1, true)
+      })
+      el.addEventListener('error', () => {
+        if (id === fadingOutDeckKey) {
+          completeActiveTransition(id, activeDeckKey, 180)
+          return
+        }
+        if (id === preparedDeckKey() && el.getAttribute('src')) {
+          handlePreparedError(el)
+          return
+        }
+        if (id !== activeDeckKey) return
+        telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint()
+        buffering.value = false
+        const entry = currentEntry.value
+        const track = entry?.source === 'local' ? library.trackMap.get(entry.trackId) : undefined
+        if (!wantsPlayback) { log('restore-unavailable'); return }
+        abortActiveTransition(true)
+        invalidatePreparedNext()
+        if (entry?.source === 'youtube' && currentAsset.startsWith('/api/assets/')) {
+          void downloads.invalidate(playbackKey(entry))
+          error.value = localAudioUnavailable
+          wantsPlayback = false; playing.value = false; activity(); log('youtube-local-unavailable'); return
+        }
+        if (track?.mobile && currentAsset === track.original.id && track.mobile.id !== currentAsset) {
+          currentAsset = track.mobile.id
+          el.src = mediaUrl(currentAsset)
+          requestPlay()
+          log('mobile-fallback')
+          return
+        }
+        log('media-error', JSON.stringify({ source: current.value?.source, code: el.error?.code,
+          message: el.error?.message, readyState: el.readyState, networkState: el.networkState, startedCurrent }))
+        if (entry) failedTracks.add(playbackKey(entry))
+        if (entry?.source === 'youtube') {
+          error.value = 'No se pudo reproducir esta canción de YouTube. Comprueba la conexión y toca reproducir para reintentar.'
+          wantsPlayback = false; playing.value = false; activity(); return
+        }
+        if (failedTracks.size < queue.value.length && index.value < queue.value.length - 1) advance(1, true)
+        else { error.value = 'No se pudo reproducir esta canción. Comprueba la descarga o la conexión con el PC.'; playing.value = false; activity() }
+      })
+    }
+
+    bindDeckEvents('a', deckA)
+    bindDeckEvents('b', deckB)
+
     mediaActions = {
-      play: () => requestPlay(), pause: () => { wantsPlayback = false; audio?.pause() },
+      play: () => requestPlay(),
+      pause: () => { wantsPlayback = false; abortActiveTransition(true); invalidatePreparedNext(); activeAudio()?.pause() },
       nexttrack: () => advance(1), previoustrack: () => advance(-1),
       seekto: details => seek(details.seekTime || 0),
     }
     registerMediaActions()
-    // WebKit drops handlers registered before the element is "Now Playing" and whenever that
-    // session restarts (first sound, new source), then shows its default ±10 s skips.
-    audio.addEventListener('play', registerMediaActions)
-    audio.addEventListener('playing', registerMediaActions)
-    audio.addEventListener('loadedmetadata', registerMediaActions)
+
     let tabSnapshot: PlaybackSnapshotV3 | undefined
     try { const value = sessionStorage.getItem(tabResumeKey); if (value) tabSnapshot = JSON.parse(value) } catch { /* Normal restoration uses IndexedDB. */ }
     const stored = tabSnapshot ?? await readLocal<PlaybackSnapshot | PlaybackSnapshotV2 | PlaybackSnapshotV3>('playback')
@@ -550,9 +1294,12 @@ export const usePlayerStore = defineStore('player', () => {
       return entry?.source === 'youtube' ? library.youtubeSongMap.get(entry.song.videoId)?.localAudio?.asset.id : undefined
     }, id => {
       const entry = currentEntry.value
-      if (!id || entry?.source !== 'youtube' || currentAsset !== youtubeStreamUrl(entry.song.videoId) || !audio?.getAttribute('src')) return
-      const resume = wantsPlayback, at = audio.currentTime
-      audio.pause()
+      const active = activeAudio()
+      if (!id || entry?.source !== 'youtube' || currentAsset !== youtubeStreamUrl(entry.song.videoId) || !active?.getAttribute('src')) return
+      const resume = wantsPlayback, at = active.currentTime
+      abortActiveTransition(true)
+      invalidatePreparedNext()
+      active.pause()
       loadCurrent(resume, at)
       log('youtube-downloaded')
     })
@@ -560,10 +1307,19 @@ export const usePlayerStore = defineStore('player', () => {
     document.addEventListener('toggle', event => { if (event.target instanceof HTMLDialogElement) void activity() }, true)
     // The 10 s heartbeat also keeps the server's 90 s client expiry from dropping a live page.
     activity(); setInterval(activity, 10000)
-    setInterval(() => { if (audio) telemetry.sample(audio.currentTime, audio.duration, !audio.paused && !audio.seeking && !buffering.value); void telemetry.checkpoint() }, 10000)
-    document.addEventListener('visibilitychange', () => { if (audio) telemetry.sample(audio.currentTime, audio.duration, !audio.paused && !audio.seeking && !buffering.value); void telemetry.checkpoint(); log('visibility'); activity(); void persist() })
+    setInterval(() => {
+      const active = activeAudio()
+      if (active) telemetry.sample(active.currentTime, active.duration, !active.paused && !active.seeking && !buffering.value)
+      void telemetry.checkpoint()
+    }, 10000)
+    document.addEventListener('visibilitychange', () => {
+      const active = activeAudio()
+      if (active) telemetry.sample(active.currentTime, active.duration, !active.paused && !active.seeking && !buffering.value)
+      void telemetry.checkpoint(); log('visibility'); activity(); void persist()
+    })
     window.addEventListener('pagehide', () => {
-      if (audio) telemetry.sample(audio.currentTime, audio.duration, !audio.paused && !audio.seeking && !buffering.value)
+      const active = activeAudio()
+      if (active) telemetry.sample(active.currentTime, active.duration, !active.paused && !active.seeking && !buffering.value)
       void telemetry.checkpoint()
       void persist()
       if (clientId) navigator.sendBeacon('/api/activity', new Blob([JSON.stringify({ clientId: activityId, playing: false, closed: true })], { type: 'application/json' }))
@@ -588,11 +1344,15 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function restoreSession(snapshot: PlaybackSnapshot | PlaybackSnapshotV2 | PlaybackSnapshotV3) {
     const saved = restoreQueue(snapshot, library.trackMap)
-    audio?.pause()
+    abortActiveTransition(true)
+    invalidatePreparedNext()
+    activeAudio()?.pause()
     queue.value = saved.queue
     const byId = new Map(saved.queue.map(entry => [entry.queueId, entry]))
     originalQueue = saved.originalOrder.map(id => byId.get(id)!).filter(Boolean)
-    index.value = saved.index; repeat.value = saved.repeat; shuffle.value = saved.shuffle
+    index.value = saved.index
+    repeat.value = saved.repeat
+    shuffleMode.value = saved.shuffleMode ?? normalizeShuffleMode(undefined, saved.shuffle)
     setVolume(saved.volume)
     if (currentEntry.value) telemetry.select(currentEntry.value, true)
     loadCurrent(false, saved.position)
@@ -607,8 +1367,10 @@ export const usePlayerStore = defineStore('player', () => {
         !entry || !snapshot.version || (entry.source === 'local' ? !entry.trackId : entry.source !== 'youtube' || !entry.song?.videoId))) throw Error()
       await restoreSession(snapshot)
       if (typeof report.preferences?.effects === 'boolean') appearance.effects = report.preferences.effects
-      // Older sessions have no theme fields; unknown values keep the current choice.
-      if (isThemeId(report.preferences?.theme)) appearance.theme = report.preferences.theme
+      // Older sessions have no theme fields or use the closed lilac-* ids; unknown values keep the current choice.
+      const importedTheme = migrateThemeId(report.preferences?.theme, 'web')
+      if (isThemeId(importedTheme)) appearance.theme = importedTheme
+      if (report.preferences?.themeColors !== undefined) appearance.themeColors = normalizeThemeColors(report.preferences.themeColors)
       if (isThemeMode(report.preferences?.themeMode)) appearance.themeMode = report.preferences.themeMode
       await savePlayback()
     } catch { error.value = 'No se pudo importar la sesión. Comprueba el archivo de Openfy.' }
@@ -617,7 +1379,7 @@ export const usePlayerStore = defineStore('player', () => {
     await savePlayback()
     const report = { version: 1, exportedAt: new Date().toISOString(),
       playback: await readLocal<PlaybackSnapshotV3>('playback'),
-      preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode } }
+      preferences: { effects: appearance.effects, theme: appearance.theme, themeMode: appearance.themeMode, themeColors: appearance.themeColors } }
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
     anchor.href = url; anchor.download = 'openfy-sesion-escritorio.json'; anchor.click()
@@ -625,8 +1387,11 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   /** Playback clock read every frame by per-word lyrics; timeupdate alone is too coarse for a word sweep. */
-  function livePosition() { return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value) }
-  return { livePosition, queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, volume, error, expanded, queueOpen, current, events, songDuration,
+  function livePosition() {
+    const audio = activeAudio()
+    return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
+  }
+  return { livePosition, queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
     toggle, advance, seek, toggleShuffle, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, exportDiagnostics, exportDesktopSession, importSession }

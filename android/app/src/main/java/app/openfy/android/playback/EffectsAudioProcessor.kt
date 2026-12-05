@@ -7,6 +7,7 @@ import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Media3 wrapper around [EffectsEngine]: equalizer, normalization gain and safety limiter on the decoded PCM.
@@ -26,11 +27,18 @@ import java.nio.ByteBuffer
  */
 @UnstableApi
 class EffectsAudioProcessor : BaseAudioProcessor() {
+    private class TransitionCommand(val seq: Long, val spec: MixTransitionSpec?, val isClear: Boolean, val clearRampMs: Double)
+
     @Volatile private var equalizer: EqParams = EqParams.OFF
     @Volatile private var trackGainDb: Double = 0.0
+    @Volatile private var forceLimiter: Boolean = false
+    private val transitionSeq = AtomicLong(0L)
+    @Volatile private var latestTransition = TransitionCommand(0L, null, isClear = true, clearRampMs = 0.0)
     private var engine: EffectsEngine? = null
     private var appliedEqualizer: EqParams? = null
     private var appliedGain = Double.NaN
+    private var appliedForceLimiter = false
+    private var appliedTransitionSeq = 0L
     private var failed = false
     private var scratchIn = DoubleArray(0)
     private var scratchOut = DoubleArray(0)
@@ -41,6 +49,20 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
     fun setEqualizer(params: EqParams) { equalizer = params }
     /** Normalization gain (dB) of the track being processed; ramped over 50 ms at the next buffer. */
     fun setTrackGainDb(db: Double) { trackGainDb = db }
+    /** Forces the -1 dBTP safety limiter active (e.g., while two decks are summing). */
+    fun setForceLimiter(active: Boolean) { forceLimiter = active }
+    /** Arms or updates a per-deck mix transition snapshot to apply from the next buffer on. */
+    fun setMixTransition(spec: MixTransitionSpec) {
+        if (spec.role == MixTransitionRole.None) {
+            clearMixTransition(10.0)
+        } else {
+            latestTransition = TransitionCommand(transitionSeq.incrementAndGet(), spec, isClear = false, clearRampMs = 0.0)
+        }
+    }
+    /** Smoothly clears the active mix transition over [rampMs] ms back to unity gain and flat bass. */
+    fun clearMixTransition(rampMs: Double = 10.0) {
+        latestTransition = TransitionCommand(transitionSeq.incrementAndGet(), null, isClear = true, clearRampMs = rampMs)
+    }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         val supported = (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
@@ -55,6 +77,9 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
         engine = if (format.sampleRate > 0 && format.channelCount > 0) EffectsEngine(format.sampleRate, format.channelCount) else null
         appliedEqualizer = null
         appliedGain = Double.NaN
+        appliedForceLimiter = false
+        val cmd = latestTransition
+        appliedTransitionSeq = if (cmd.isClear) cmd.seq else 0L
         failed = false
     }
 
@@ -74,6 +99,14 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
             if (eq !== appliedEqualizer) { current.setEqualizer(eq); appliedEqualizer = eq }
             val gain = trackGainDb
             if (gain != appliedGain) { current.setNormalizationDb(gain); appliedGain = gain }
+            val fl = forceLimiter
+            if (fl != appliedForceLimiter) { current.setForceLimiter(fl); appliedForceLimiter = fl }
+            val trans = latestTransition
+            if (trans.seq != appliedTransitionSeq) {
+                if (trans.isClear) current.clearMixTransition(trans.clearRampMs)
+                else trans.spec?.let { current.setMixTransition(it) }
+                appliedTransitionSeq = trans.seq
+            }
             val produced = current.process(scratchIn, frames, scratchOut)
             if (produced > 0) encode(replaceOutputBuffer(produced * frameSize), scratchOut, produced * current.channels).flip()
         } catch (error: Throwable) {

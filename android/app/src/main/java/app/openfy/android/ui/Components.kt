@@ -231,7 +231,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     val isMinimal = OpenfyTheme.isMinimal
     AlertDialog(
         onDismissRequest=dismiss,
-        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalDialogShape) else Modifier,
+        modifier=if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalDialogShape) else Modifier,
         shape=when {
             isMinimal -> MinimalDialogShape
             isClay -> clayDialogShape(OpenfyTheme.clay)
@@ -241,7 +241,7 @@ internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
         containerColor=when {
             isMinimal -> colors.surface
             isClay -> colors.surface
-            isLilacGlass(colors) -> colors.glassSolid
+            OpenfyTheme.isGlass -> colors.glassSolid
             else -> AlertDialogDefaults.containerColor
         },
         titleContentColor=if (isClay || isMinimal) colors.text else AlertDialogDefaults.titleContentColor,
@@ -294,15 +294,15 @@ internal fun formatTrackDuration(durationMs: Long): String {
     val isTinted = albumTint != null || artistColors != null
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
-    val clayResolved = if (isClay) clayEffectivePalette(colors, OpenfyTheme.clay, isTinted, LocalClayTintedPalette.current) else null
-    val lilacPlain = !isTinted && isLilacGlass(colors)
+    val clayResolved = if (isClay) clayEffectivePalette(colors, OpenfyTheme.clay, OpenfyTheme.isDark, isTinted, LocalClayTintedPalette.current, OpenfyTheme.darkColors, OpenfyTheme.darkClay) else null
+    val lilacPlain = !isTinted && OpenfyTheme.isGlass
     val primaryText = when {
         isClay && isTinted -> clayResolved!!.colors.text
         isTinted -> TintedPageText
         else -> colors.text
     }
     val accent = when {
-        isMinimal -> minimalAccentColor(colors, isTinted)
+        isMinimal -> minimalAccentColor(colors, OpenfyTheme.darkColors, isTinted)
         isClay -> clayResolved!!.colors.accent
         artistColors != null -> Color.White
         albumTint != null -> TintedPageAccent
@@ -341,10 +341,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
             .border(2.dp, if (focused) Color.White else Color.Transparent, rowShape)
             .onFocusChanged { focused = it.isFocused }
         lilacPlain -> {
-            val activeBg = if (isCurrent) colors.accent.copy(alpha = if (isLightGlass(colors)) 0.10f else 0.14f) else Color.Transparent
+            val activeBg = if (isCurrent) colors.accent.copy(alpha = if (isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)) 0.10f else 0.14f) else Color.Transparent
             val activeBorder = when {
                 focused -> Modifier.border(2.dp, colors.focus, rowShape)
-                isCurrent -> Modifier.border(1.dp, colors.accent.copy(alpha = if (isLightGlass(colors)) 0.24f else 0.28f), rowShape)
+                isCurrent -> Modifier.border(1.dp, colors.accent.copy(alpha = if (isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)) 0.24f else 0.28f), rowShape)
                 else -> Modifier
             }
             Modifier
@@ -390,10 +390,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
     ) {
         if(trackNumber==null) {
             val coverBg = when {
-                isMinimal -> if (isTinted) MinimalTintedLine else minimalArtworkFallbackColor(colors)
+                isMinimal -> if (isTinted) MinimalTintedLine else minimalArtworkFallbackColor(OpenfyTheme.tokens)
                 artistColors != null -> artistColors.surface
-                isClay -> clayArtworkFallbackColor(clayResolved!!.colors, clayResolved.clay)
-                lilacPlain -> lilacTileColor(colors)
+                isClay -> clayArtworkFallbackColor(clayResolved!!.colors, clayResolved.clay, clayResolved.dark)
+                lilacPlain -> glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised)
                 else -> colors.surface
             }
             val thumbShape = RoundedCornerShape(if (isClay) 10.dp else Radii.row)
@@ -502,7 +502,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Cover(song.artwork, Modifier.size(size).clip(MinimalPanelShape), size, background = minimalArtworkFallbackColor(colors))
+            Cover(song.artwork, Modifier.size(size).clip(MinimalPanelShape), size, background = minimalArtworkFallbackColor(OpenfyTheme.tokens))
             Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.text,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(locale))
             Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.textMuted, style = MaterialTheme.typography.bodySmall)
@@ -532,7 +532,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                 song.artwork,
                 Modifier.size(innerSize).clip(clayArtShape(clay)),
                 innerSize,
-                background = clayArtworkFallbackColor(colors, clay)
+                background = clayArtworkFallbackColor(colors, clay, OpenfyTheme.isDark)
             )
             Text(
                 song.title,
@@ -545,15 +545,15 @@ internal fun formatTrackDuration(durationMs: Long): String {
         }
         return
     }
-    if (isLilacGlass(colors)) {
+    if (OpenfyTheme.isGlass) {
         val cardShape = RoundedCornerShape(Radii.feature)
         val innerSize = size - 16.dp
         Column(
-            Modifier.width(size).motionPressScale(MotionPressTier.Card).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
+            Modifier.width(size).motionPressScale(MotionPressTier.Card).openfyFocusRing(cardShape).openfyGlass(cardShape, GlassLevel.Surface)
                 .combinedClickable(onClick=play,onLongClick={ MotionHaptics.longPress(view, motion); more() }).padding(8.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)
         ) {
-            Cover(song.artwork,Modifier.size(innerSize).clip(RoundedCornerShape(Radii.card)),innerSize,background=lilacTileColor(colors))
+            Cover(song.artwork,Modifier.size(innerSize).clip(RoundedCornerShape(Radii.card)),innerSize,background=glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised))
             Text(song.title,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.text,style=MaterialTheme.typography.titleSmall)
             Text(song.artist,maxLines=1,overflow=TextOverflow.Ellipsis,color=colors.textMuted,style=MaterialTheme.typography.bodySmall)
         }
@@ -577,10 +577,10 @@ internal fun formatTrackDuration(durationMs: Long): String {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
     val clay = OpenfyTheme.clay
-    val lilac=artistSurface == null && isLilacGlass(colors)
+    val lilac=artistSurface == null && OpenfyTheme.isGlass
     val size=if (kind == "artist" && centerArtistLabel) 124.dp else 144.dp
     val shape=if(kind=="artist") CircleShape else RoundedCornerShape(if (isMinimal) MinimalPanelRadius else Radii.card)
-    val coverBg = artistSurface ?: if (isMinimal) minimalArtworkFallbackColor(colors) else colors.raised
+    val coverBg = artistSurface ?: if (isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else colors.raised
     val locale = LocalStrings.current.locale
     CardRow {
         items(cards,key={ it.getValue("id").jsonPrimitive.content }) { card ->
@@ -616,7 +616,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                 }
             } else if (isClay) {
                 val tintedClay = artistSurface != null
-                val eff = clayEffectivePalette(colors, clay, tintedClay, LocalClayTintedPalette.current)
+                val eff = clayEffectivePalette(colors, clay, OpenfyTheme.isDark, tintedClay, LocalClayTintedPalette.current, OpenfyTheme.darkColors, OpenfyTheme.darkClay)
                 val cardShape = clayCardShape(eff.clay)
                 val artShape = if (kind == "artist") CircleShape else clayArtShape(eff.clay)
                 val innerSize = size - 16.dp
@@ -642,7 +642,7 @@ internal fun formatTrackDuration(durationMs: Long): String {
                         card["artwork"]?.jsonPrimitive?.contentOrNull,
                         Modifier.size(innerSize).clip(artShape),
                         innerSize,
-                        background = clayArtworkFallbackColor(eff.colors, eff.clay)
+                        background = clayArtworkFallbackColor(eff.colors, eff.clay, eff.dark)
                     )
                     Text(
                         name,
@@ -660,11 +660,11 @@ internal fun formatTrackDuration(durationMs: Long): String {
                 val cardShape = RoundedCornerShape(Radii.feature)
                 val innerSize = size - 16.dp
                 Column(
-                    Modifier.width(size).motionPressScale(MotionPressTier.Card).openfyFocusRing(cardShape).openfyGlass(cardShape, colors, GlassLevel.Surface)
+                    Modifier.width(size).motionPressScale(MotionPressTier.Card).openfyFocusRing(cardShape).openfyGlass(cardShape, GlassLevel.Surface)
                         .clickable { open(kind,card.getValue("id").jsonPrimitive.content,name) }.padding(8.dp),
                     verticalArrangement=Arrangement.spacedBy(8.dp)
                 ) {
-                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(innerSize).clip(shape),innerSize,background=lilacTileColor(colors))
+                    Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,Modifier.size(innerSize).clip(shape),innerSize,background=glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised))
                     Text(name,maxLines=2,overflow=TextOverflow.Ellipsis,color=colors.text,style=MaterialTheme.typography.titleSmall)
                 }
             } else {
@@ -707,37 +707,37 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         Box(
             modifier
                 .background(colors.surface)
-                .border(1.dp, minimalControlBorderColor(colors), MinimalPanelShape),
+                .border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalPanelShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Default.FavoriteBorder, null, Modifier.size(size * 0.44f), tint = colors.text)
         }
         return
     }
-    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
-        val bg = clayArtworkFallbackColor(colors, OpenfyTheme.clay)
+    if (OpenfyTheme.isClay) {
+        val bg = clayArtworkFallbackColor(colors, OpenfyTheme.clay, OpenfyTheme.isDark)
         Box(modifier.background(bg), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Favorite, null, Modifier.size(size * 0.42f), tint = colors.accent)
         }
         return
     }
-    if (colors == ClassicColors) {
+    if (OpenfyTheme.isClassic && OpenfyTheme.isDark) {
         Box(modifier.background(FavoriteArtworkColor),contentAlignment=Alignment.Center) {
             Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=PlayerAccent)
         }
         return
     }
-    if (colors == ClassicLight) {
+    if (OpenfyTheme.isClassic && !OpenfyTheme.isDark) {
         Box(modifier.background(FavoriteArtworkColorLight),contentAlignment=Alignment.Center) {
             Icon(Icons.Default.Favorite,null,Modifier.size(size*0.42f),tint=colors.accent)
         }
         return
     }
-    val light = isLightGlass(colors)
+    val light = isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)
     val bgModifier = if (light) {
-        Modifier.background(lilacTileColor(colors))
+        Modifier.background(glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised))
     } else {
-        Modifier.background(Brush.linearGradient(listOf(lilacAccentSoft(colors), colors.accent)))
+        Modifier.background(Brush.linearGradient(listOf(glassAccentSoft(OpenfyTheme.style, OpenfyTheme.tokens, colors.accent), colors.accent)))
     }
     val heartTint = if (light) colors.accent else colors.onAccent
     Box(modifier.then(bgModifier),contentAlignment=Alignment.Center) {
@@ -747,23 +747,24 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
 
 @Composable internal fun ArtworkMosaic(artwork: List<String>,modifier: Modifier,size: Dp) {
     val colors=OpenfyTheme.colors
-    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isClay = OpenfyTheme.isClay
     val isMinimal = OpenfyTheme.isMinimal
+    val isGlassStyle = OpenfyTheme.isGlass
     val tileFill = when {
         isMinimal -> colors.surface
-        isClay -> clayArtworkFallbackColor(colors, OpenfyTheme.clay)
-        isLilacGlass(colors) -> lilacTileColor(colors)
+        isClay -> clayArtworkFallbackColor(colors, OpenfyTheme.clay, OpenfyTheme.isDark)
+        isGlassStyle -> glassTileColor(OpenfyTheme.style, OpenfyTheme.tokens, colors.raised)
         else -> colors.raised
     }
     if(artwork.isEmpty()) {
         Box(
-            modifier.background(tileFill).then(if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(colors), MinimalPanelShape) else Modifier),
+            modifier.background(tileFill).then(if (isMinimal) Modifier.border(1.dp, minimalControlBorderColor(OpenfyTheme.tokens), MinimalPanelShape) else Modifier),
             contentAlignment=Alignment.Center
         ) {
             val iconTint = when {
                 isMinimal -> colors.text
                 isClay -> colors.accent
-                isLilacGlass(colors) -> colors.accent
+                isGlassStyle -> colors.accent
                 else -> colors.textMuted
             }
             Icon(Icons.Default.BarChart,null,Modifier.size(size*0.55f),tint=iconTint)
@@ -777,8 +778,8 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
                     val index=row*2+column
                     val source=artwork.getOrNull(index)
                     val tile=Modifier.weight(1f).fillMaxHeight()
-                    if(source!=null) Cover(source,tile,size/2,background=if(isMinimal) minimalArtworkFallbackColor(colors) else if(isLilacGlass(colors) || isClay) tileFill else colors.surface)
-                    else Box(tile.background(if (isMinimal) minimalArtworkFallbackColor(colors) else tileFill))
+                    if(source!=null) Cover(source,tile,size/2,background=if(isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else if(isGlassStyle || isClay) tileFill else colors.surface)
+                    else Box(tile.background(if (isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else tileFill))
                 }
             }
         }
@@ -840,8 +841,8 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         }
         return
     }
-    val classic = !isLilacGlass(colors)
-    val lightClassic = colors == ClassicLight
+    val classic = !OpenfyTheme.isGlass
+    val lightClassic = OpenfyTheme.isClassic && !OpenfyTheme.isDark
     val background=when {
         !selected && !classic -> colors.surface
         !selected -> colors.raised
@@ -858,11 +859,11 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
         else -> Color.Black
     }
     val pillModifier = if (!classic) {
-        val shadowMod = if (!selected && isLightGlass(colors)) {
-            val shadowTint = glassShadowColor(colors)
+        val shadowMod = if (!selected && isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark)) {
+            val shadowTint = glassShadowColor(OpenfyTheme.style, OpenfyTheme.tokens)
             Modifier.shadow(2.dp, CircleShape, ambientColor = shadowTint, spotColor = shadowTint)
         } else Modifier
-        val borderMod = if (!selected) Modifier.border(1.dp, lilacCardBorderColor(colors), CircleShape) else Modifier
+        val borderMod = if (!selected) Modifier.border(1.dp, glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens), CircleShape) else Modifier
         Modifier.heightIn(min=32.dp).then(shadowMod).background(background,CircleShape).then(borderMod)
             .padding(horizontal=12.dp,vertical=7.dp)
     } else {
@@ -928,12 +929,12 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
     val isMinimal = OpenfyTheme.isMinimal
     val clay = OpenfyTheme.clay
     val isTinted = artistColors != null || surfaceColor != null
-    val lilacPlain = !isTinted && isLilacGlass(colors)
+    val lilacPlain = !isTinted && OpenfyTheme.isGlass
     val keyboard=LocalSoftwareKeyboardController.current
     val reduced = LocalReducedMotion.current
     val endPadding by animateDpAsState(if (query.isEmpty()) 14.dp else 0.dp, if (reduced) snap() else tween(150), label = "searchPillEnd")
     if (isClay) {
-        val eff = clayEffectivePalette(colors, clay, isTinted, LocalClayTintedPalette.current)
+        val eff = clayEffectivePalette(colors, clay, OpenfyTheme.isDark, isTinted, LocalClayTintedPalette.current, OpenfyTheme.darkColors, OpenfyTheme.darkClay)
         val inputShape = clayInputShape(eff.clay)
         val textColor = eff.colors.text
         val hintColor = eff.colors.textMuted
@@ -1005,27 +1006,27 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
     var focused by remember { mutableStateOf(false) }
     val fieldShape = if (isMinimal) MinimalControlShape else CircleShape
     val accent = when {
-        isMinimal -> minimalAccentColor(colors, isTinted)
+        isMinimal -> minimalAccentColor(colors, OpenfyTheme.darkColors, isTinted)
         !isTinted -> colors.accent
         else -> Color.White
     }
     val secondary = if (isTinted) ArtistSecondaryText else colors.textMuted
     val focusRingColor = when {
-        isMinimal -> minimalFocusColor(colors, isTinted)
+        isMinimal -> minimalFocusColor(colors, OpenfyTheme.darkColors, isTinted)
         lilacPlain -> colors.focus
         else -> accent
     }
     val borderMod = when {
         isMinimal && focused -> Modifier.border(2.dp, focusRingColor, fieldShape)
-        isMinimal -> Modifier.border(1.dp, minimalControlBorder(colors, tinted = isTinted), fieldShape)
+        isMinimal -> Modifier.border(1.dp, minimalControlBorder(colors, OpenfyTheme.tokens, tinted = isTinted), fieldShape)
         focused -> Modifier.border(2.dp, focusRingColor, fieldShape)
-        lilacPlain -> Modifier.border(1.dp, lilacCardBorderColor(colors), fieldShape)
+        lilacPlain -> Modifier.border(1.dp, glassCardBorderColor(OpenfyTheme.style, OpenfyTheme.tokens), fieldShape)
         else -> Modifier
     }
     val shadowMod = when {
         isMinimal -> Modifier
-        lilacPlain && isLightGlass(colors) -> {
-            val shadowTint = glassShadowColor(colors)
+        lilacPlain && isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> {
+            val shadowTint = glassShadowColor(OpenfyTheme.style, OpenfyTheme.tokens)
             Modifier.shadow(3.dp, fieldShape, ambientColor = shadowTint, spotColor = shadowTint)
         }
         else -> Modifier
@@ -1080,7 +1081,7 @@ internal fun LazyListScope.collectionFilterItem(
             SearchPill(query,onQuery,placeholder,Modifier.weight(1f),artistColors=artistColors,surfaceColor=surfaceColor)
             Spacer(Modifier.width(if (isClay) 6.dp else 4.dp))
             val isMinimal = OpenfyTheme.isMinimal
-            val lilacFilter = !isTinted && isLilacGlass(colors)
+            val lilacFilter = !isTinted && OpenfyTheme.isGlass
             if (isMinimal) {
                 Box(contentAlignment = Alignment.Center) {
                     MinimalIconButton(
@@ -1096,7 +1097,7 @@ internal fun LazyListScope.collectionFilterItem(
                                 .align(Alignment.TopEnd)
                                 .padding(top = 8.dp, end = 8.dp)
                                 .size(6.dp)
-                                .background(minimalAccentColor(colors, isTinted))
+                                .background(minimalAccentColor(colors, OpenfyTheme.darkColors, isTinted))
                         )
                     }
                 }
@@ -1114,7 +1115,7 @@ internal fun LazyListScope.collectionFilterItem(
                 modifier=Modifier.size(48.dp).then(if (lilacFilter) Modifier.openfyFocusRing(CircleShape, offset = (-1).dp) else Modifier)
             ) {
                 val pillMod = when {
-                    lilacFilter -> Modifier.size(42.dp).openfyGlass(CircleShape, colors, GlassLevel.Control, isGlassTranslucent())
+                    lilacFilter -> Modifier.size(42.dp).openfyGlass(CircleShape, GlassLevel.Control, isGlassTranslucent())
                     else -> Modifier
                 }
                 Box(pillMod, contentAlignment = Alignment.Center) {

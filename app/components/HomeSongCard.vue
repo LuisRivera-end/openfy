@@ -7,8 +7,12 @@ defineEmits<{ play: [] }>()
 const player = usePlayerStore()
 const menu = ref(false)
 const press = useLongPress()
+// Featured cards continue in the cover's own sampled colour (as on Windows); catalog songs only carry a
+// fixed green placeholder palette, so it is never used here. A neutral tone covers the wait.
+const artworkSource = useLocalArtwork(() => props.item.artwork)
+const artworkTint = useArtworkTint(() => artworkSource.value, () => !!props.featured)
 const cardStyle = computed(() => ({
-  ...(props.featured ? { '--card-tint': props.item.palette?.[0] || '#28483e' } : {}),
+  ...(props.featured ? { '--card-tint': artworkTint.value || '#3f3f46' } : {}),
   ...(props.staggerIndex !== undefined ? { '--i': Math.min(props.staggerIndex, 9) } : {}),
 }))
 </script>
@@ -47,7 +51,7 @@ const cardStyle = computed(() => ({
 @media (prefers-reduced-motion: reduce) { .home-song-play-icon { transition: none; transform: none; } }
 .home-song-featured .home-song-play { aspect-ratio: 4 / 5; overflow: hidden; border: 1px solid #ffffff14; border-radius: 10px;
   /* The full square cover sits on top; the lower band continues in the cover's own colour instead of cropping it. */
-  --card-surface: color-mix(in srgb, var(--card-tint) 32%, #09090b); background: var(--card-surface); }
+  --card-surface: color-mix(in srgb, var(--card-tint) 32%, #09090b); background: var(--card-surface); transition: background-color .3s ease; }
 .home-song-featured .home-song-play :deep(.album-cover) { position: absolute; inset: 0 0 auto; width: 100%; aspect-ratio: 1; border-radius: 0; }
 .home-song-featured .home-song-copy { position: absolute; inset: auto 0 0; min-height: 54%; justify-content: flex-end; padding: 0 50px 20px 18px;
   background: linear-gradient(color-mix(in srgb, var(--card-surface) 0%, transparent), color-mix(in srgb, var(--card-surface) 84%, transparent) 45%, var(--card-surface) 72%); }

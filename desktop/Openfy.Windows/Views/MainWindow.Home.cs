@@ -211,6 +211,22 @@ public sealed partial class MainWindow
         var name = CatalogTruncatedText(song.Title, featured ? 19 : 14, true);
         if (featured) { name.TextWrapping = TextWrapping.Wrap; name.MaxLines = 2; name.LineHeight = 25; name.Foreground = Ui.Brush("#FFFFFF"); }
         copy.Children.Add(name); var artist = CatalogTruncatedText(song.Artist, featured ? 13 : 12); if (featured) artist.Foreground = Ui.Brush("#E0E0E5"); copy.Children.Add(artist);
+        double badgeSize = featured ? 40 : 32;
+        var playIcon = Ui.Icon("play", featured ? 18 : 16);
+        playIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        playIcon.VerticalAlignment = VerticalAlignment.Center;
+        var playBadge = new Border
+        {
+            Width = badgeSize,
+            Height = badgeSize,
+            CornerRadius = new(badgeSize / 2),
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = featured ? VerticalAlignment.Top : VerticalAlignment.Bottom,
+            Margin = featured ? new(0, 14, 14, 0) : new(0, 0, 10, 10),
+            Child = playIcon,
+            Tag = ClayVisuals.KeepGeometryTag
+        };
         if (featured)
         {
             // The full square cover sits on top; the lower band continues in the cover's own colour,
@@ -229,14 +245,18 @@ public sealed partial class MainWindow
             var artwork = CatalogArtworkView(song.Artwork, width, palette: colors => Paint(Tint(colors.FirstOrDefault()))); artwork.Height = width; artwork.VerticalAlignment = VerticalAlignment.Top; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10, Ui.IsClay ? ClayVisuals.ArtRadius : 10, 0, 0); artwork.Tag = "home-artwork"; layers.Children.Add(artwork);
             copy.Padding = new(18, 0, 50, 20); copy.VerticalAlignment = VerticalAlignment.Bottom;
             layers.Children.Add(new Border { Height = 190, Background = shade, VerticalAlignment = VerticalAlignment.Bottom, Child = copy, Tag = "home-artwork" });
+            layers.Children.Add(playBadge);
             content.Children.Add(surface);
         }
         else
         {
             var artwork = CatalogArtworkView(song.Artwork, width); artwork.Height = width; artwork.Tag = "home-artwork"; artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 8);
+            var artworkHost = new Grid { Width = width, Height = width };
+            artworkHost.Children.Add(artwork);
+            artworkHost.Children.Add(playBadge);
             copy.Padding = new(0, 10, 30, 2);
             content.RowDefinitions.Add(new() { Height = GridLength.Auto }); content.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            content.Children.Add(artwork); Grid.SetRow(copy, 1); content.Children.Add(copy);
+            content.Children.Add(artworkHost); Grid.SetRow(copy, 1); content.Children.Add(copy);
         }
         var play = Ui.Button(song.Title, () => _ = model.RunAsync(() => model.PlayAsync(song, collection, listening)), "Reproducir " + song.Title);
         HomeCardChrome(play);
@@ -261,6 +281,80 @@ public sealed partial class MainWindow
         var menu = Ui.IconButton("more", "Opciones de " + song.Title, () => { }, 32); menu.HorizontalAlignment = HorizontalAlignment.Right; menu.VerticalAlignment = VerticalAlignment.Bottom; menu.Margin = featured ? new(0, 0, 18, 24) : new(0, 0, Ui.IsClay ? 8 : 4, Ui.IsClay ? ClayVisuals.ArtRadius : 12); if (featured) { menu.Background = Ui.Brush("#00000066"); menu.Foreground = Ui.Brush("#FFFFFF"); Ui.Tint((FrameworkElement)menu.Content, menu.Foreground); }
         AutomationProperties.SetAutomationId(menu, "options:" + song.Key);
         RoutedEventHandler open = (_, _) => SongMenu(song, listening).ShowAt(menu); menu.Click += open; Ui.OnRelease(menu, () => menu.Click -= open); card.Children.Add(menu);
+        bool cardHovered = false, playHovered = false, playFocused = play.FocusState != FocusState.Unfocused;
+        bool? lastVisible = null;
+        bool lastPlayHovered = false;
+        void PaintPlayBadge()
+        {
+            var palette = Ui.IsClay ? ClayVisuals.EffectivePalette(false) : Ui.P;
+            playBadge.CornerRadius = new(badgeSize / 2);
+            playBadge.Background = Ui.Brush(playHovered ? palette.AccentHover : palette.Accent);
+            Ui.Tint(playIcon, Ui.Brush(palette.OnAccent));
+        }
+        Appearance.SetStyle(playBadge, PaintPlayBadge);
+        MotionUi.EnsureVisual(playBadge, MotionUi.GetOrCreate(playBadge));
+        void UpdatePlayBadge(bool instant = false)
+        {
+            bool visible = cardHovered || playFocused || model.Current?.Key == song.Key;
+            if (lastVisible != visible)
+            {
+                lastVisible = visible;
+                MotionUi.SetOpacity(playBadge, visible ? 1f : 0f, durationMs: instant ? 0 : 160, requireRich: false);
+            }
+            if (lastPlayHovered != playHovered)
+            {
+                lastPlayHovered = playHovered;
+                PaintPlayBadge();
+            }
+        }
+        UpdatePlayBadge(instant: true);
+        PointerEventHandler cardEntered = (_, _) => { cardHovered = true; UpdatePlayBadge(); };
+        PointerEventHandler cardExited = (_, _) => { cardHovered = false; playHovered = false; UpdatePlayBadge(); };
+        PointerEventHandler playEntered = (_, _) => { playHovered = true; UpdatePlayBadge(); };
+        PointerEventHandler playExited = (_, _) => { playHovered = false; UpdatePlayBadge(); };
+        RoutedEventHandler gotFocus = (_, _) => { playFocused = true; UpdatePlayBadge(); };
+        RoutedEventHandler lostFocus = (_, _) => { playFocused = false; UpdatePlayBadge(); };
+        System.ComponentModel.PropertyChangedEventHandler currentChanged = (_, args) => { if (args.PropertyName == nameof(model.Current)) UpdatePlayBadge(); };
+        RoutedEventHandler cardLoaded = (_, _) =>
+        {
+            model.PropertyChanged -= currentChanged;
+            model.PropertyChanged += currentChanged;
+            playFocused = play.FocusState != FocusState.Unfocused;
+            UpdatePlayBadge(instant: true);
+        };
+        RoutedEventHandler cardUnloaded = (_, _) =>
+        {
+            model.PropertyChanged -= currentChanged;
+            cardHovered = false;
+            playHovered = false;
+            playFocused = false;
+            UpdatePlayBadge(instant: true);
+        };
+        card.PointerEntered += cardEntered;
+        card.PointerExited += cardExited;
+        card.PointerCanceled += cardExited;
+        play.PointerEntered += playEntered;
+        play.PointerExited += playExited;
+        play.PointerCanceled += playExited;
+        play.GotFocus += gotFocus;
+        play.LostFocus += lostFocus;
+        card.Loaded += cardLoaded;
+        card.Unloaded += cardUnloaded;
+        if (card.IsLoaded) model.PropertyChanged += currentChanged;
+        Ui.OnRelease(card, () =>
+        {
+            model.PropertyChanged -= currentChanged;
+            card.PointerEntered -= cardEntered;
+            card.PointerExited -= cardExited;
+            card.PointerCanceled -= cardExited;
+            play.PointerEntered -= playEntered;
+            play.PointerExited -= playExited;
+            play.PointerCanceled -= playExited;
+            play.GotFocus -= gotFocus;
+            play.LostFocus -= lostFocus;
+            card.Loaded -= cardLoaded;
+            card.Unloaded -= cardUnloaded;
+        });
         return card;
     }
 

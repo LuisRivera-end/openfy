@@ -149,7 +149,7 @@ public sealed partial class MainWindow
             searchState = "Focused";
             await OpenArtistFromSearchAsync();
             int albumRequests = fixture.AlbumRequests;
-            var open = FindButton(artistLatestRelease, "Abrir Álbum del artista") ?? FindButton(catalogTail, "Abrir Álbum del artista")
+            var open = FindButton(catalog, "Abrir Álbum del artista") ?? FindButton(artistLatestRelease, "Abrir Álbum del artista") ?? FindButton(catalogTail, "Abrir Álbum del artista")
                 ?? throw new IOException("La ficha de artista no muestra su álbum.");
             var (albumText, albumSkeleton) = await LeaveArtistAsync(open, "album");
             if (fixture.AlbumRequests != albumRequests + 1 || model.Songs.Count != 30)

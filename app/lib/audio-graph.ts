@@ -1,15 +1,19 @@
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_Q, bandType, equalizerIsFlat, DEFAULT_AUDIO_EFFECTS, type AudioEffectsSettings } from '../../shared/utils/equalizer'
 import { GAIN_RAMP_MS, LIMITER, dbToGain, gainToDb } from '../../shared/utils/loudness'
+import { equalPowerGains, type TransitionPlan } from '../../shared/utils/mix-analysis'
 import { limiterMakeupGain } from './limiter-curve'
 
-let context: AudioContext | undefined, analyser: AnalyserNode | undefined, source: MediaElementAudioSourceNode | undefined
+export type AudioDeckId = 'a' | 'b'
+
+let context: AudioContext | undefined, analyser: AnalyserNode | undefined, mixBus: GainNode | undefined
 let spectrum: Uint8Array<ArrayBuffer> | undefined, animation = 0, previous = 0, bass = 0, mid = 0, high = 0
 
 /**
- * Chain (docs/superpowers/specs/2026-11-27-audio-effects-design.md):
- *   source > preamp > 10 biquads > normalization > limiter > limiter trim > safety clip > analyser > destination
- * When the equalizer is flat and the normalization gain is 0 dB the effect nodes are disconnected and the graph is
- * exactly source > analyser > destination, as before effects existed.
+ * Dual-deck chain:
+ *   deckA/deckB -> normGain (50 ms) -> bassFilter (220 Hz lowshelf) -> mixGain -> mixBus
+ *   mixBus -> [preamp -> 10 biquads -> limiter (-1 dB) -> limiter trim -> safety clip] -> analyser -> destination
+ * When the equalizer is flat, normalization is off/0 dB on the active deck, and no mix transition is active or
+ * prepared, the effect nodes are disconnected and the graph is mixBus -> analyser -> destination.
  *
  * A DynamicsCompressorNode multiplies its output by an automatic makeup gain, (1 / fullRangeGain) ^ 0.6 (Web Audio
  * specification). `LIMITER_MAKEUP` evaluates that formula for threshold -1 dB, knee 0 and ratio 20; the trim node
@@ -18,6 +22,9 @@ let spectrum: Uint8Array<ArrayBuffer> | undefined, animation = 0, previous = 0, 
 const LIMITER_RATIO = 20
 const LIMITER_MAKEUP = limiterMakeupGain({ thresholdDb: LIMITER.thresholdDb, kneeDb: 0, ratio: LIMITER_RATIO })
 const PARAM_SMOOTHING = 0.015
+const BASS_SWAP_FREQUENCY_HZ = 220
+const BASS_SWAP_CUT_DB = -18
+const CURVE_SAMPLES = 128
 /**
  * The compressor (ratio 20) is not a brick wall, so a final WaveShaper holds the ceiling: its curve is the identity up to
  * +-CEILING (the limiter threshold) and flat beyond it; inputs outside [-1, 1] take the end values, which are +-CEILING.
@@ -29,28 +36,51 @@ function clipCurve() {
   for (let i = 0; i < size; i++) curve[i] = Math.max(-CEILING, Math.min(CEILING, -1 + 2 * i / (size - 1)))
   return curve
 }
-interface EffectNodes { preamp: GainNode, filters: BiquadFilterNode[], normalization: GainNode, limiter: DynamicsCompressorNode, trim: GainNode, clip: WaveShaperNode }
+interface DeckNodes {
+  element: HTMLAudioElement
+  source: MediaElementAudioSourceNode
+  normGain: GainNode
+  bassFilter: BiquadFilterNode
+  mixGain: GainNode
+}
+interface EffectNodes { preamp: GainNode, filters: BiquadFilterNode[], limiter: DynamicsCompressorNode, trim: GainNode, clip: WaveShaperNode }
+
+const decks: Partial<Record<AudioDeckId, DeckNodes>> = {}
+const connectedElements = new WeakSet<HTMLAudioElement>()
 let nodes: EffectNodes | undefined
 let effects: AudioEffectsSettings = DEFAULT_AUDIO_EFFECTS
-let normalizationDb = 0
+let activeDeck: AudioDeckId = 'a'
+let mixActive = false
+let mixPrepared = false
+const deckNormDb: Record<AudioDeckId, number> = { a: 0, b: 0 }
+const deckNormOn: Record<AudioDeckId, boolean> = { a: false, b: false }
 let wired = false, bypassTimer: ReturnType<typeof setTimeout> | undefined, rewireTimer: ReturnType<typeof setTimeout> | undefined
 let media: HTMLAudioElement | undefined, fade: GainNode | undefined
-/** "Ajustar volumen" is on: the effect path stays wired (neutral gains) so a late per-track gain never rewires mid-track. */
-let normalizationOn = false
 
-const wantsEffects = () => !equalizerIsFlat(effects) || normalizationOn || normalizationDb !== 0
-const playing = () => !!media && !media.paused && !media.ended
+const otherDeck = (deck: AudioDeckId): AudioDeckId => deck === 'a' ? 'b' : 'a'
+const deckNeedsEffects = (deck: AudioDeckId) => deckNormOn[deck] || deckNormDb[deck] !== 0
+const wantsEffects = () =>
+  !equalizerIsFlat(effects)
+  || mixActive
+  || mixPrepared
+  || deckNeedsEffects(activeDeck)
+  || (mixActive && deckNeedsEffects(otherDeck(activeDeck)))
+const deckPlaying = (deck: AudioDeckId) => {
+  const el = decks[deck]?.element
+  return !!el && !el.paused && !el.ended
+}
+const playing = () => deckPlaying('a') || deckPlaying('b') || (!!media && !media.paused && !media.ended)
 
 function wire(withEffects: boolean) {
-  if (!context || !analyser || !source) return
-  source.disconnect(); analyser.disconnect()
-  if (nodes) { nodes.preamp.disconnect(); nodes.filters.forEach(filter => filter.disconnect()); nodes.normalization.disconnect(); nodes.limiter.disconnect(); nodes.trim.disconnect(); nodes.clip.disconnect() }
+  if (!context || !analyser || !mixBus) return
+  mixBus.disconnect(); analyser.disconnect()
+  if (nodes) { nodes.preamp.disconnect(); nodes.filters.forEach(filter => filter.disconnect()); nodes.limiter.disconnect(); nodes.trim.disconnect(); nodes.clip.disconnect() }
   if (withEffects && nodes) {
-    let previousNode: AudioNode = source
-    for (const node of [nodes.preamp, ...nodes.filters, nodes.normalization, nodes.limiter, nodes.trim, nodes.clip]) { previousNode.connect(node); previousNode = node }
+    let previousNode: AudioNode = mixBus
+    for (const node of [nodes.preamp, ...nodes.filters, nodes.limiter, nodes.trim, nodes.clip]) { previousNode.connect(node); previousNode = node }
     previousNode.connect(analyser)
     wired = true
-  } else { source.connect(analyser); wired = false }
+  } else { mixBus.connect(analyser); wired = false }
   analyser.connect(fade ?? context.destination)
 }
 
@@ -58,11 +88,11 @@ function wire(withEffects: boolean) {
  * The compressor delays the signal by about 6 ms (lookahead), so swapping the path while audio plays would insert a gap or
  * skip a few milliseconds. While idle (track load, paused) the path changes immediately; while playing the output is
  * faded out over 10 ms, rewired and faded back in. The fade node is a zero-latency unity gain created only on demand, so
- * default users keep source > analyser > destination.
+ * default users keep mixBus > analyser > destination.
  */
 const FADE_SECONDS = 0.01
 function syncWiring() {
-  if (!context || !nodes || !analyser || rewireTimer) return
+  if (!context || !nodes || !analyser || !mixBus || rewireTimer) return
   const want = wantsEffects()
   if (want === wired) return
   if (!playing() || context.state !== 'running') { wire(want); return }
@@ -71,13 +101,14 @@ function syncWiring() {
     analyser.disconnect(); analyser.connect(fade)
   }
   const gain = fade.gain, now = context.currentTime
-  gain.cancelScheduledValues(now); gain.setValueAtTime(gain.value, now); gain.linearRampToValueAtTime(0, now + FADE_SECONDS)
+  gain.cancelScheduledValues(0); gain.setValueAtTime(gain.value, now); gain.linearRampToValueAtTime(0, now + FADE_SECONDS)
   rewireTimer = setTimeout(() => {
     rewireTimer = undefined
     try {
-      wire(wantsEffects())
+      const next = wantsEffects()
+      if (next !== wired) wire(next)
       const at = context!.currentTime
-      gain.cancelScheduledValues(at); gain.setValueAtTime(0, at); gain.linearRampToValueAtTime(1, at + FADE_SECONDS)
+      gain.cancelScheduledValues(0); gain.setValueAtTime(0, at); gain.linearRampToValueAtTime(1, at + FADE_SECONDS)
     } catch { try { gain.cancelScheduledValues(0); gain.value = 1 } catch { /* Keep the current path. */ } }
   }, FADE_SECONDS * 1000 + 5)
 }
@@ -87,8 +118,20 @@ function ramp(param: AudioParam, value: number, linearMs = 0, immediate = false)
   if (!context) return
   if (immediate || context.state !== 'running') { param.cancelScheduledValues(0); param.value = value; return }
   const now = context.currentTime
-  param.cancelScheduledValues(now)
-  if (linearMs > 0) { param.setValueAtTime(param.value, now); param.linearRampToValueAtTime(value, now + linearMs / 1000) }
+  const current = param.value
+  let held = false
+  if (typeof param.cancelAndHoldAtTime === 'function') {
+    try {
+      param.cancelAndHoldAtTime(now)
+      held = true
+    } catch {
+      param.cancelScheduledValues(0)
+    }
+  } else {
+    param.cancelScheduledValues(0)
+  }
+  if (!held) param.setValueAtTime(current, now)
+  if (linearMs > 0) param.linearRampToValueAtTime(value, now + linearMs / 1000)
   else param.setTargetAtTime(value, now, PARAM_SMOOTHING)
 }
 
@@ -101,7 +144,12 @@ function applyEffects(immediate = false) {
     const flat = equalizerIsFlat(effects)
     nodes.filters.forEach((filter, i) => ramp(filter.gain, flat ? 0 : effects.equalizer.bands[i] ?? 0, 0, idle))
     ramp(nodes.preamp.gain, flat ? 1 : dbToGain(effects.equalizer.preamp), 0, idle)
-    ramp(nodes.normalization.gain, dbToGain(normalizationDb), GAIN_RAMP_MS, idle)
+    for (const id of ['a', 'b'] as const) {
+      const channel = decks[id]
+      if (!channel) continue
+      const deckIdle = immediate || !deckPlaying(id)
+      ramp(channel.normGain.gain, dbToGain(deckNormDb[id]), GAIN_RAMP_MS, deckIdle)
+    }
     if (!wantsEffects() && wired) {
       // Leave the effect nodes out of the path: right away while idle, else once the gains have settled back to neutral.
       if (idle) syncWiring()
@@ -116,53 +164,283 @@ export function setAudioEffects(settings: AudioEffectsSettings) {
   applyEffects()
 }
 
-/** Per-track normalization gain in dB (`enabled`: the setting is on), applied with a `GAIN_RAMP_MS` ramp. Safe to call before the graph exists. */
-export function setNormalizationGain(db: number, enabled = db !== 0) {
-  normalizationDb = Number.isFinite(db) ? db : 0
-  normalizationOn = enabled
+/** Per-deck normalization gain in dB (`enabled`: the setting is on), applied with a `GAIN_RAMP_MS` ramp. Safe to call before the graph exists. */
+export function setDeckNormalizationGain(deck: AudioDeckId, db: number, enabled = db !== 0) {
+  const on = !!enabled
+  deckNormOn[deck] = on
+  deckNormDb[deck] = on && Number.isFinite(db) ? db : 0
   applyEffects()
+}
+
+/** Active-deck normalization gain in dB; keeps existing single-deck callers working. */
+export function setNormalizationGain(db: number, enabled = db !== 0) {
+  setDeckNormalizationGain(activeDeck, db, enabled)
+}
+
+/** Switches the active deck cleanly at unity gain and silences standby without scheduling curves. */
+export function setActiveAudioDeck(deck: AudioDeckId) {
+  const standby = otherDeck(deck)
+  activeDeck = deck
+  mixActive = false
+  mixPrepared = false
+  deckNormOn[standby] = false
+  deckNormDb[standby] = 0
+  media = decks[deck]?.element ?? media
+  try {
+    if (context) {
+      const activeNodes = decks[deck]
+      const standbyNodes = decks[standby]
+      if (activeNodes) {
+        activeNodes.mixGain.gain.cancelScheduledValues(0)
+        activeNodes.mixGain.gain.value = 1
+        activeNodes.bassFilter.gain.cancelScheduledValues(0)
+        activeNodes.bassFilter.gain.value = 0
+      }
+      if (standbyNodes) {
+        standbyNodes.mixGain.gain.cancelScheduledValues(0)
+        standbyNodes.mixGain.gain.value = 0
+        standbyNodes.bassFilter.gain.cancelScheduledValues(0)
+        standbyNodes.bassFilter.gain.value = 0
+        standbyNodes.normGain.gain.cancelScheduledValues(0)
+        standbyNodes.normGain.gain.value = 1
+      }
+    }
+    applyEffects(!playing())
+  } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Ensures the effects/limiter chain is wired before a crossfade starts to prevent mid-crossfade rewire clicks. */
+export function prepareMixGraph() {
+  clearTimeout(bypassTimer); bypassTimer = undefined
+  mixPrepared = true
+  try {
+    if (!context) return
+    if (context.state === 'suspended') void context.resume().catch(() => {})
+    if (wantsEffects() && !wired) syncWiring()
+  } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Releases a pre-wired mix preparation flag when a preloaded transition is invalidated before starting. */
+export function cancelPreparedMixGraph() {
+  mixPrepared = false
+  applyEffects()
+}
+
+/** Schedules sample-accurate equal-power curves and 220 Hz bass-swap filters across `outgoing` and `incoming`. */
+export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeckId, plan: TransitionPlan) {
+  clearTimeout(bypassTimer); bypassTimer = undefined
+  activeDeck = incoming
+  mixPrepared = false
+  media = decks[incoming]?.element ?? media
+  const durationSec = Number.isFinite(plan.durationSec) ? plan.durationSec : 0
+  if (durationSec <= 0.01) {
+    finishMixTransition(incoming)
+    return
+  }
+  mixActive = true
+  try {
+    if (!context) return
+    if (context.state === 'suspended') void context.resume().catch(() => {})
+    const outDeck = decks[outgoing]
+    const inDeck = decks[incoming]
+    if (!outDeck || !inDeck) {
+      applyEffects()
+      return
+    }
+    if (wantsEffects() && !wired) syncWiring()
+
+    const now = context.currentTime
+    const outCurve = new Float32Array(CURVE_SAMPLES)
+    const inCurve = new Float32Array(CURVE_SAMPLES)
+    for (let i = 0; i < CURVE_SAMPLES; i++) {
+      const p = i / (CURVE_SAMPLES - 1)
+      const gains = equalPowerGains(p, plan.outCurvePower, plan.inCurvePower)
+      outCurve[i] = i === 0 ? 1 : i === CURVE_SAMPLES - 1 ? 0 : Math.max(0, Math.min(1, gains.outGain))
+      inCurve[i] = i === 0 ? 0 : i === CURVE_SAMPLES - 1 ? 1 : Math.max(0, Math.min(1, gains.inGain))
+    }
+
+    outDeck.mixGain.gain.cancelScheduledValues(0)
+    outDeck.mixGain.gain.setValueCurveAtTime(outCurve, now, durationSec)
+
+    inDeck.mixGain.gain.cancelScheduledValues(0)
+    inDeck.mixGain.gain.setValueCurveAtTime(inCurve, now, durationSec)
+
+    outDeck.bassFilter.gain.cancelScheduledValues(0)
+    inDeck.bassFilter.gain.cancelScheduledValues(0)
+    if (plan.bassSwap) {
+      outDeck.bassFilter.gain.setValueAtTime(0, now)
+      outDeck.bassFilter.gain.setValueAtTime(0, now + durationSec * 0.15)
+      outDeck.bassFilter.gain.linearRampToValueAtTime(BASS_SWAP_CUT_DB, now + durationSec * 0.75)
+
+      inDeck.bassFilter.gain.setValueAtTime(BASS_SWAP_CUT_DB, now)
+      inDeck.bassFilter.gain.setValueAtTime(BASS_SWAP_CUT_DB, now + durationSec * 0.25)
+      inDeck.bassFilter.gain.linearRampToValueAtTime(0, now + durationSec * 0.85)
+    } else {
+      outDeck.bassFilter.gain.setValueAtTime(0, now)
+      inDeck.bassFilter.gain.setValueAtTime(0, now)
+    }
+  } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Completes a mix transition, resetting the standby channel and releasing the limiter if no longer needed. */
+export function finishMixTransition(active: AudioDeckId, recoveryMs = FADE_SECONDS * 1000) {
+  const standby = otherDeck(active)
+  activeDeck = active
+  mixActive = false
+  mixPrepared = false
+  deckNormOn[standby] = false
+  deckNormDb[standby] = 0
+  media = decks[active]?.element ?? media
+  try {
+    if (context) {
+      const activeNodes = decks[active]
+      const standbyNodes = decks[standby]
+      const live = playing() && context.state === 'running'
+      if (activeNodes) {
+        if (Math.abs(activeNodes.mixGain.gain.value - 1) > 0.005 && live) {
+          ramp(activeNodes.mixGain.gain, 1, recoveryMs, false)
+        } else {
+          activeNodes.mixGain.gain.cancelScheduledValues(0)
+          activeNodes.mixGain.gain.value = 1
+        }
+        if (Math.abs(activeNodes.bassFilter.gain.value) > 0.05 && live) {
+          ramp(activeNodes.bassFilter.gain, 0, recoveryMs, false)
+        } else {
+          activeNodes.bassFilter.gain.cancelScheduledValues(0)
+          activeNodes.bassFilter.gain.value = 0
+        }
+      }
+      if (standbyNodes) {
+        standbyNodes.mixGain.gain.cancelScheduledValues(0)
+        standbyNodes.mixGain.gain.value = 0
+        standbyNodes.bassFilter.gain.cancelScheduledValues(0)
+        standbyNodes.bassFilter.gain.value = 0
+        standbyNodes.normGain.gain.cancelScheduledValues(0)
+        standbyNodes.normGain.gain.value = 1
+      }
+    }
+    applyEffects()
+  } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Cancels scheduled mix curves on both decks with a 10 ms anti-click ramp toward `keepDeck`. */
+export function cancelMixTransition(keepDeck: AudioDeckId) {
+  const other = otherDeck(keepDeck)
+  activeDeck = keepDeck
+  mixActive = false
+  mixPrepared = false
+  deckNormOn[other] = false
+  deckNormDb[other] = 0
+  media = decks[keepDeck]?.element ?? media
+  try {
+    if (context) {
+      const idle = !playing() || context.state !== 'running'
+      const keepNodes = decks[keepDeck]
+      const otherNodes = decks[other]
+      if (keepNodes) {
+        ramp(keepNodes.mixGain.gain, 1, FADE_SECONDS * 1000, idle)
+        ramp(keepNodes.bassFilter.gain, 0, FADE_SECONDS * 1000, idle)
+      }
+      if (otherNodes) {
+        ramp(otherNodes.mixGain.gain, 0, FADE_SECONDS * 1000, idle)
+        ramp(otherNodes.bassFilter.gain, 0, FADE_SECONDS * 1000, idle)
+        otherNodes.normGain.gain.cancelScheduledValues(0)
+        otherNodes.normGain.gain.value = 1
+      }
+    }
+    applyEffects()
+  } catch { /* Playback remains the primary capability. */ }
 }
 
 /** Read-only diagnostic of the real graph (AudioParam values), for tests and support. */
 export function audioGraphState() {
   const round = (value: number) => Math.round(value * 100) / 100 + 0
+  const activeChannel = decks[activeDeck]
+  const normLinear = activeChannel?.normGain.gain.value
   return {
-    connected: !!context && !!source,
+    connected: !!context && (!!decks.a || !!decks.b),
     active: wired,
     bands: nodes ? nodes.filters.map(filter => round(filter.gain.value)) : new Array<number>(EQ_BAND_COUNT).fill(0),
     preamp: nodes ? round(gainToDb(nodes.preamp.gain.value)) : 0,
-    normalizationDb: nodes ? round(gainToDb(nodes.normalization.gain.value)) : 0,
+    normalizationDb: normLinear && normLinear > 0 ? round(gainToDb(normLinear)) : 0,
     limiter: wired,
+    mixActive,
+    activeDeck,
   }
 }
 if (typeof globalThis !== 'undefined') (globalThis as Record<string, unknown>).__openfyAudioGraph = audioGraphState
 
-/** This graph is attached once. Never suspend it while the media element can play. */
+function ensureContext() {
+  if (typeof AudioContext === 'undefined') return undefined
+  if (!context) {
+    const ctx = context = new AudioContext()
+    mixBus = ctx.createGain()
+    analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0
+    mixBus.connect(analyser); analyser.connect(ctx.destination)
+    spectrum = new Uint8Array(analyser.frequencyBinCount)
+    try {
+      const limiter = ctx.createDynamicsCompressor()
+      limiter.threshold.value = LIMITER.thresholdDb; limiter.knee.value = 0; limiter.ratio.value = LIMITER_RATIO
+      limiter.attack.value = LIMITER.attackMs / 1000; limiter.release.value = LIMITER.releaseMs / 1000
+      const trim = ctx.createGain(); trim.gain.value = 1 / LIMITER_MAKEUP
+      const clip = ctx.createWaveShaper(); clip.curve = clipCurve(); clip.oversample = 'none'
+      nodes = {
+        preamp: ctx.createGain(), limiter, trim, clip,
+        filters: EQ_BANDS.map((frequency, i) => {
+          const filter = ctx.createBiquadFilter()
+          filter.type = bandType(i); filter.frequency.value = frequency; filter.Q.value = EQ_Q; filter.gain.value = 0
+          return filter
+        }),
+      }
+    } catch { nodes = undefined; wire(false) /* Effects unavailable: stay on the plain path. */ }
+  }
+  return context
+}
+
+function attachDeck(id: AudioDeckId, audio: HTMLAudioElement): boolean {
+  if (!context || !mixBus || decks[id]?.element === audio || connectedElements.has(audio)) return false
+  connectedElements.add(audio)
+  audio.addEventListener('pause', () => applyEffects(), { passive: true } as AddEventListenerOptions)
+  const source = context.createMediaElementSource(audio)
+  const normGain = context.createGain()
+  normGain.gain.value = dbToGain(deckNormDb[id])
+  const bassFilter = context.createBiquadFilter()
+  bassFilter.type = 'lowshelf'
+  bassFilter.frequency.value = BASS_SWAP_FREQUENCY_HZ
+  bassFilter.Q.value = Math.SQRT1_2
+  bassFilter.gain.value = 0
+  const mixGain = context.createGain()
+  mixGain.gain.value = id === activeDeck ? 1 : 0
+  source.connect(normGain)
+  normGain.connect(bassFilter)
+  bassFilter.connect(mixGain)
+  mixGain.connect(mixBus)
+  decks[id] = { element: audio, source, normGain, bassFilter, mixGain }
+  return true
+}
+
+/** Attaches both deck elements once into the dual-deck mixer graph. Never suspend it while media can play. */
+export function connectAudioDecks(deckA: HTMLAudioElement, deckB: HTMLAudioElement) {
+  try {
+    const ctx = ensureContext()
+    if (!ctx) return
+    const attachedA = attachDeck('a', deckA)
+    const attachedB = attachDeck('b', deckB)
+    media = decks[activeDeck]?.element ?? deckA
+    if (attachedA || attachedB) applyEffects(!playing())
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+  } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Single-deck fallback; attaches `audio` once and preserves the dual-deck topology. */
 export function connectAudioAnalysis(audio: HTMLAudioElement) {
   try {
-    if (!context) {
-      const ctx = context = new AudioContext()
-      media = audio
-      audio.addEventListener('pause', () => applyEffects(), { passive: true } as AddEventListenerOptions)
-      analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0
-      source = ctx.createMediaElementSource(audio); source.connect(analyser); analyser.connect(ctx.destination)
-      spectrum = new Uint8Array(analyser.frequencyBinCount)
-      try {
-        const limiter = ctx.createDynamicsCompressor()
-        limiter.threshold.value = LIMITER.thresholdDb; limiter.knee.value = 0; limiter.ratio.value = LIMITER_RATIO
-        limiter.attack.value = LIMITER.attackMs / 1000; limiter.release.value = LIMITER.releaseMs / 1000
-        const trim = ctx.createGain(); trim.gain.value = 1 / LIMITER_MAKEUP
-        const clip = ctx.createWaveShaper(); clip.curve = clipCurve(); clip.oversample = 'none'
-        nodes = { preamp: ctx.createGain(), normalization: ctx.createGain(), limiter, trim, clip,
-          filters: EQ_BANDS.map((frequency, i) => {
-            const filter = ctx.createBiquadFilter()
-            filter.type = bandType(i); filter.frequency.value = frequency; filter.Q.value = EQ_Q; filter.gain.value = 0
-            return filter
-          }) }
-        applyEffects(true)
-      } catch { nodes = undefined; wire(false) /* Effects unavailable: stay on the plain path. */ }
-    }
-    if (context.state === 'suspended') void context.resume().catch(() => {})
+    const ctx = ensureContext()
+    if (!ctx) return
+    if (!decks[activeDeck]) attachDeck(activeDeck, audio)
+    media = decks[activeDeck]?.element ?? audio
+    applyEffects(true)
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
   } catch { /* Playback remains the primary capability. */ }
 }
 /**

@@ -11,6 +11,39 @@ export function trackLoudness(row: { loudnessLufs: number | null; truePeakDb: nu
   return row.loudnessScanned === 1 && row.loudnessLufs !== null ? { loudness: { integrated: row.loudnessLufs, truePeak: row.truePeakDb } } : {}
 }
 
+/** Exposes mix analysis when scanned (1) or queued for contour re-scan from v8 (0) with valid core metrics; unmeasurable/empty rows stay without `mixAnalysis`. */
+export function trackMixAnalysis(row: {
+  bpm: number | null
+  beatOffsetMs: number | null
+  camelot: string | null
+  introEndMs: number | null
+  introPeakMs: number | null
+  outroFadeStartMs: number | null
+  outroStartMs: number | null
+  mixAnalyzedAt: number | null
+  mixScanned: number
+}): Pick<Track, 'mixAnalysis'> {
+  if (
+    (row.mixScanned !== 1 && row.mixScanned !== 0)
+    || row.bpm === null
+    || row.beatOffsetMs === null
+    || row.camelot === null
+    || row.mixAnalyzedAt === null
+  ) return {}
+  return {
+    mixAnalysis: {
+      bpm: row.bpm,
+      beatOffsetMs: row.beatOffsetMs,
+      camelot: row.camelot,
+      ...(row.introEndMs != null ? { introEndMs: row.introEndMs } : {}),
+      ...(row.introPeakMs != null ? { introPeakMs: row.introPeakMs } : {}),
+      ...(row.outroFadeStartMs != null ? { outroFadeStartMs: row.outroFadeStartMs } : {}),
+      ...(row.outroStartMs != null ? { outroStartMs: row.outroStartMs } : {}),
+      analyzedAt: row.mixAnalyzedAt,
+    },
+  }
+}
+
 export async function readLibraryAsync(): Promise<Library> { return readLibrary(await readStoredAudioAsync()) }
 
 export function readLibrary(verifiedAudio?: Map<string, StoredYouTubeAudio> | 'on-demand'): Library {
@@ -45,6 +78,7 @@ export function readLibrary(verifiedAudio?: Map<string, StoredYouTubeAudio> | 'o
       conversionError: row.conversionError,
       conversionProgress: row.conversionProgress,
       ...trackLoudness(row),
+      ...trackMixAnalysis(row),
     })).sort((a, b) => b.addedAt - a.addedAt),
     playlists: db.select().from(playlists).orderBy(desc(playlists.updatedAt)).all(),
     youtubeSongs: db.select({ song: youtubeSongs.song, favorite: youtubeSongs.favorite, addedAt: youtubeSongs.addedAt })
@@ -81,6 +115,6 @@ export function readTracks(ids: string[]): Track[] {
     const { filename: _originalPath, ...originalAsset } = original
     const mobileAsset = mobile ? (({ filename: _filename, ...asset }) => asset)(mobile) : null
     return [{ ...row.metadata, original: originalAsset, mobile: mobileAsset, favorite: row.favorite,
-      conversion: row.conversion, conversionError: row.conversionError, conversionProgress: row.conversionProgress, ...trackLoudness(row) }]
+      conversion: row.conversion, conversionError: row.conversionError, conversionProgress: row.conversionProgress, ...trackLoudness(row), ...trackMixAnalysis(row) }]
   })
 }

@@ -21,7 +21,7 @@ public static partial class Ui
     /// <summary>The active theme uses a liquid glass surface (Clásico or Lila Glass): glass/acrylic brushes and glass borders apply.</summary>
     public static bool IsLiquid => Themes.IsLiquid(ThemeStartup.Theme);
     /// <summary>Lila Glass is active.</summary>
-    public static bool IsGlass => ThemeStartup.Theme == "lilac-glass";
+    public static bool IsGlass => ThemeStartup.Theme == "glass";
     /// <summary>Lila Clay (opaque claymorphic surface) is active.</summary>
     public static bool IsClay => Themes.IsClay(ThemeStartup.Theme);
     /// <summary>Lila Minimal (flat, opaque, hairline surface) is active: no atmosphere, glass, shadows or blur.</summary>
@@ -149,7 +149,7 @@ public static partial class Ui
         return button;
     }
     private const string Solid = "solid";
-    private static readonly HashSet<string> ToggleIcons = ["shuffle", "repeat", "repeatOne"];
+    private static readonly HashSet<string> ToggleIcons = ["shuffle", "shuffleSmart", "repeat", "repeatOne"];
     public static void SetIcon(Button button, string name, double size = 20)
     {
         string? previous = button.Tag as string;

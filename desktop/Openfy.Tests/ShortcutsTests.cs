@@ -36,6 +36,7 @@ public sealed class ShortcutsTests
     [InlineData("the replayed page is not a new visit", "visit home|visit library|back home|visit home|forward library")]
     [InlineData("search keeps one entry while typing", "visit home|visit search:ro|visit search:rosalia|back home|forward search:rosalia")]
     [InlineData("a failed replay does not swallow the next visit", "visit home|visit library|back home|visit settings|back home")]
+    [InlineData("settings hub and subpages keep separate history entries", "visit home|visit settings|visit settings:personalization|visit settings:equalizer|back settings:personalization|back settings|back home|forward settings|forward settings:personalization")]
     public void KeepsTheNavigationHistory(string name, string steps)
     {
         var history = new NavigationHistory();

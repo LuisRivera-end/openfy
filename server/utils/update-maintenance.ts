@@ -33,7 +33,7 @@ export function updateReadiness(owner?: string, confirm = false) {
 }
 export function countOperation() { operations++; let ended = false; return () => { if (!ended) { ended = true; operations-- } } }
 export function isMaintenance() { return frozen }
-export async function beginMaintenance(owner: string, minSchema = 1, maxSchema = 7) {
+export async function beginMaintenance(owner: string, minSchema = 1, maxSchema = 9) {
   const state = updateReadiness(owner, true)
   if (!state.ready) throw new Error(state.reason)
   const dataRoot = dataPaths().root

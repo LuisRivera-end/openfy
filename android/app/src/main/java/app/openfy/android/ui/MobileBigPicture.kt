@@ -305,49 +305,57 @@ internal fun MobileBigPicture(
         }
         val safe = WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)
         Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                ActionIcon(Icons.Default.FullscreenExit, "Salir de Big Picture", tint = PlayerText, action = exit)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val toggleLabel = strings.t("player.toggleBigPictureStyle")
-                    val stateLabel = strings.t(
-                        if (isScenes) "settings.playbackAndAppearance.bigPictureStyleScenes"
-                        else "settings.playbackAndAppearance.bigPictureStyleClassic"
-                    )
-                    IconToggleButton(
-                        checked = isScenes,
-                        onCheckedChange = { toggleStyle() },
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .semantics {
-                                testTag = "big-picture-style-toggle"
-                                contentDescription = toggleLabel
-                                stateDescription = stateLabel
-                            }
-                    ) {
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .then(
-                                    if (isScenes) {
-                                        Modifier
-                                            .background(PlayerAccent.copy(alpha = 0.18f))
-                                            .border(1.dp, PlayerAccent, CircleShape)
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = if (isScenes) PlayerAccent else PlayerText
+            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !idle,
+                    enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { -it / 2 },
+                    exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { -it / 2 }
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        ActionIcon(Icons.Default.FullscreenExit, "Salir de Big Picture", tint = PlayerText, action = exit)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val toggleLabel = strings.t("player.toggleBigPictureStyle")
+                            val stateLabel = strings.t(
+                                if (isScenes) "settings.playbackAndAppearance.bigPictureStyleScenes"
+                                else "settings.playbackAndAppearance.bigPictureStyleClassic"
                             )
+                            IconToggleButton(
+                                checked = isScenes,
+                                onCheckedChange = { toggleStyle() },
+                                modifier = Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .semantics {
+                                        testTag = "big-picture-style-toggle"
+                                        contentDescription = toggleLabel
+                                        stateDescription = stateLabel
+                                    }
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .then(
+                                            if (isScenes) {
+                                                Modifier
+                                                    .background(PlayerAccent.copy(alpha = 0.18f))
+                                                    .border(1.dp, PlayerAccent, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = if (isScenes) PlayerAccent else PlayerText
+                                    )
+                                }
+                            }
+                            ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, "Cola de reproducción", tint = PlayerText, action = queue)
+                            ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
                         }
                     }
-                    ActionIcon(Icons.AutoMirrored.Filled.QueueMusic, "Cola de reproducción", tint = PlayerText, action = queue)
-                    ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
                 }
             }
             val scenesWithLyrics = scenesController != null && (scenesLines != null || !lyricsLoaded)

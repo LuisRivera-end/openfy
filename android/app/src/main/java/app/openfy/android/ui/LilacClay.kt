@@ -130,15 +130,32 @@ internal data class ClayResolvedPalette(
 internal val ClayTintedDropContact: Color = Color.Black.copy(alpha = 0.60f)
 internal val ClayTintedDropAmbient: Color = Color.Black.copy(alpha = 0.40f)
 
-internal val ClayUnresolvedTintedPalette: ClayResolvedPalette by lazy {
-    ClayResolvedPalette(
-        colors = LilacClayDark,
-        clay = LilacClayClayDark,
-        dark = true,
-        dropContact = ClayTintedDropContact,
-        dropAmbient = ClayTintedDropAmbient
+/**
+ * Fallback [ClayResolvedPalette] for tinted album/artist zones before artwork tint resolves (or
+ * when no artwork exists), derived from the active dark Clay family for [seed].
+ */
+internal fun clayUnresolvedTintedPalette(seed: String = Palette.LILAC_SEED): ClayResolvedPalette {
+    val derived = Palette.derive(ThemeClay, ModeDark, seed)
+    return clayUnresolvedTintedPalette(
+        darkColors = openfyColorsFromTokens(derived.tokens),
+        darkClay = openfyClayTokensFromPalette(derived.tokens, derived.clay!!),
     )
 }
+
+/**
+ * Fallback [ClayResolvedPalette] built from an already-resolved active dark Clay family
+ * (avoiding an extra [Palette.derive] pass when [ResolvedTheme] is in hand).
+ */
+internal fun clayUnresolvedTintedPalette(
+    darkColors: OpenfyColors,
+    darkClay: OpenfyClayTokens,
+): ClayResolvedPalette = ClayResolvedPalette(
+    colors = darkColors,
+    clay = darkClay,
+    dark = true,
+    dropContact = ClayTintedDropContact,
+    dropAmbient = ClayTintedDropAmbient,
+)
 
 internal val LocalClayTintedPalette = staticCompositionLocalOf<ClayResolvedPalette?> { null }
 
@@ -204,14 +221,23 @@ internal fun clayTintedPalette(tint: ClayTint): ClayResolvedPalette {
     )
 }
 
-internal fun clayTintedTheme(palette: ClayResolvedPalette): ResolvedTheme = ResolvedTheme(
+internal fun clayTintedTheme(
+    palette: ClayResolvedPalette,
+    tokens: OpenfyStyleTokens = defaultStyleTokens(OpenfyThemeStyle.Clay, dark = true, palette.colors),
+    seed: String = Palette.LILAC_SEED,
+): ResolvedTheme = ResolvedTheme(
     colors = palette.colors,
-    scheme = openfyColorScheme(palette.colors, dark = true),
+    scheme = openfyColorScheme(palette.colors, dark = true, style = OpenfyThemeStyle.Clay, tokens = tokens),
     dark = true,
     material = false,
     liquid = false,
     style = OpenfyThemeStyle.Clay,
-    clay = palette.clay
+    clay = palette.clay,
+    tokens = tokens,
+    darkColors = palette.colors,
+    darkTokens = tokens,
+    darkClay = palette.clay,
+    seed = seed,
 )
 
 @Composable
@@ -316,53 +342,54 @@ internal fun claySheetShape(clay: OpenfyClayTokens = LilacClayClayDark): Shape =
 internal val lilacClayDarkTheme by lazy {
     ResolvedTheme(
         colors = LilacClayDark,
-        scheme = openfyColorScheme(LilacClayDark, dark = true),
+        scheme = openfyColorScheme(LilacClayDark, dark = true, style = OpenfyThemeStyle.Clay),
         dark = true,
         material = false,
         liquid = false,
         style = OpenfyThemeStyle.Clay,
-        clay = LilacClayClayDark
+        clay = LilacClayClayDark,
+        darkColors = LilacClayDark,
+        darkClay = LilacClayClayDark,
     )
 }
 
-internal fun isClayTheme(style: OpenfyThemeStyle): Boolean = style == OpenfyThemeStyle.Clay
+internal fun isClay(style: OpenfyThemeStyle): Boolean = style == OpenfyThemeStyle.Clay
 
-internal fun isLilacClayColors(colors: OpenfyColors): Boolean = colors == LilacClayDark || colors == LilacClayLight
+internal fun isClayTheme(style: OpenfyThemeStyle): Boolean = isClay(style)
 
-internal fun isLightClay(colors: OpenfyColors): Boolean = colors == LilacClayLight
+internal fun isLightClay(style: OpenfyThemeStyle, dark: Boolean): Boolean = isClay(style) && !dark
 
-/** Lila Glass or Lila Clay: the two themes that draw their own card surfaces. */
-internal fun isLilacSurface(colors: OpenfyColors): Boolean = isLilacGlass(colors) || isLilacClayColors(colors)
-
-internal fun clayTokensFor(colors: OpenfyColors): OpenfyClayTokens =
-    if (colors == LilacClayLight) LilacClayClayLight else LilacClayClayDark
+/** Glass or Clay: the two themes that draw their own card surfaces. */
+internal fun isSurfaceStyle(style: OpenfyThemeStyle): Boolean = isGlass(style) || isClay(style)
 
 /**
  * Resolves the effective clay palette for a surface.
  * Over tinted album/artist pages (`tinted = true` with [tintedPalette] supplied), uses the derived
  * clay tint family; when no tint is provided (`tintedPalette == null`, e.g. unresolved fallback or
- * fixed-dark zones such as FullPlayer), falls back to the dark clay family with black-scrim drops.
+ * fixed-dark zones such as FullPlayer), falls back to the active dark clay family with black-scrim drops.
  */
 internal fun clayEffectivePalette(
     colors: OpenfyColors,
-    clay: OpenfyClayTokens = clayTokensFor(colors),
+    clay: OpenfyClayTokens,
+    dark: Boolean = true,
     tinted: Boolean = false,
-    tintedPalette: ClayResolvedPalette? = null
+    tintedPalette: ClayResolvedPalette? = null,
+    darkFallbackColors: OpenfyColors = LilacClayDark,
+    darkFallbackClay: OpenfyClayTokens = LilacClayClayDark,
 ): ClayResolvedPalette {
     if (tinted && tintedPalette != null) return tintedPalette
-    val effColors = if (tinted) LilacClayDark else colors
-    val effClay = if (tinted) LilacClayClayDark else clay
-    val dark = !isLightClay(effColors)
+    val effColors = if (tinted) darkFallbackColors else colors
+    val effClay = if (tinted) darkFallbackClay else clay
+    val effDark = if (tinted) true else dark
     val contact = if (tinted) ClayTintedDropContact else effClay.dropContact
     val ambient = if (tinted) ClayTintedDropAmbient else effClay.dropAmbient
-    return ClayResolvedPalette(effColors, effClay, dark, contact, ambient)
+    return ClayResolvedPalette(effColors, effClay, effDark, contact, ambient)
 }
 
 /** Explicit >= 3:1 control/well boundary token from OpenfyClayTokens. */
-internal fun clayControlBorderColor(dark: Boolean): Color =
-    if (dark) LilacClayClayDark.boundary else LilacClayClayLight.boundary
+internal fun clayControlBorderColor(clay: OpenfyClayTokens): Color = clay.boundary
 
-internal fun clayBorderColor(colors: OpenfyColors): Color = clayTokensFor(colors).boundary
+internal fun clayBorderColor(clay: OpenfyClayTokens): Color = clay.boundary
 
 internal fun clayPreviewBorderColor(isLightClay: Boolean, clayTokens: OpenfyClayTokens): Color =
     if (isLightClay) clayTokens.boundary.copy(alpha = 0.55f) else clayTokens.highlight
@@ -371,72 +398,100 @@ internal fun clayPreviewBorderColor(isLightClay: Boolean, clayTokens: OpenfyClay
 internal fun clayPlayerSurfaceColor(
     colors: OpenfyColors,
     tinted: Boolean = false,
-    tintedPalette: ClayResolvedPalette? = null
+    tintedPalette: ClayResolvedPalette? = null,
+    darkFallbackColors: OpenfyColors = LilacClayDark,
 ): Color = when {
     tinted && tintedPalette != null -> tintedPalette.colors.raised
-    tinted -> LilacClayDark.raised
+    tinted -> darkFallbackColors.raised
     else -> colors.raised
 }
 
 /** Dock shell chrome fill: `surface` in light, `raised` in dark/tinted. */
 internal fun clayDockFillColor(
     colors: OpenfyColors,
+    dark: Boolean,
     tinted: Boolean = false,
-    tintedPalette: ClayResolvedPalette? = null
+    tintedPalette: ClayResolvedPalette? = null,
+    darkFallbackColors: OpenfyColors = LilacClayDark,
 ): Color = when {
     tinted && tintedPalette != null -> tintedPalette.colors.raised
-    tinted -> LilacClayDark.raised
-    isLightClay(colors) -> colors.surface
+    tinted -> darkFallbackColors.raised
+    !dark -> colors.surface
     else -> colors.raised
 }
 
 /** Opaque artwork fallback tile that stays distinct from `colors.surface` cards in both modes. */
-internal fun clayArtworkFallbackColor(colors: OpenfyColors, clay: OpenfyClayTokens = clayTokensFor(colors)): Color =
-    if (isLightClay(colors)) clay.well else colors.raised
+internal fun clayArtworkFallbackColor(colors: OpenfyColors, clay: OpenfyClayTokens, dark: Boolean): Color =
+    if (!dark) clay.well else colors.raised
 
 /** Selected chip fill is the carved well token, never a near-black or near-white pill. */
-internal fun claySelectedChipBackground(colors: OpenfyColors): Color = clayTokensFor(colors).well
+internal fun claySelectedChipBackground(clay: OpenfyClayTokens): Color = clay.well
 
 /** Selected chip ink is the accent token (verified >= 4.5:1 on `well` in both light and dark modes). */
 internal fun claySelectedChipContent(colors: OpenfyColors): Color = colors.accent
 
 /** Switch track uses the carved well token. */
-internal fun claySwitchOffTrackColor(colors: OpenfyColors): Color = clayTokensFor(colors).well
+internal fun claySwitchOffTrackColor(clay: OpenfyClayTokens): Color = clay.well
 
-/** Clay accent used where Clasico would paint its green (player and tinted pages). */
+/** Clay accent used where Clásico would paint its green (player and tinted pages). */
 @Composable
 internal fun playerAccent(): Color =
-    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.accent else PlayerAccent
+    if (OpenfyTheme.isClay) OpenfyTheme.darkColors.accent else PlayerAccent
 
 @Composable
 internal fun playerPrimaryContainer(): Color =
-    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.accent else Color.White
+    if (OpenfyTheme.isClay) OpenfyTheme.darkColors.accent else Color.White
 
 @Composable
 internal fun playerPrimaryContent(): Color =
-    if (OpenfyTheme.style == OpenfyThemeStyle.Clay) OpenfyTheme.colors.onAccent else Color.Black
+    if (OpenfyTheme.isClay) OpenfyTheme.darkColors.onAccent else Color.Black
 
 /** Border for cards that already own a glass border; clay cards use the token boundary. */
-internal fun cardBorderColor(colors: OpenfyColors): Color =
-    if (isLilacClayColors(colors)) clayBorderColor(colors) else lilacCardBorderColor(colors)
+internal fun cardBorderColor(
+    style: OpenfyThemeStyle,
+    clay: OpenfyClayTokens,
+    tokens: OpenfyStyleTokens,
+): Color = if (isClay(style)) clayBorderColor(clay) else glassCardBorderColor(style, tokens)
 
 /**
- * Glass surface for Lila Glass, opaque v2 clay for Lila Clay and a no-op for every other theme.
+ * Glass surface for Glass, opaque v2 clay for Clay and a no-op for every other theme.
  */
+@Composable
+internal fun Modifier.openfySurface(
+    shape: Shape,
+    level: GlassLevel = GlassLevel.Surface,
+    translucent: Boolean = isGlassTranslucent(),
+    interactive: Boolean = false
+): Modifier = openfySurface(
+    shape = shape,
+    colors = OpenfyTheme.colors,
+    style = OpenfyTheme.style,
+    dark = OpenfyTheme.isDark,
+    tokens = OpenfyTheme.tokens,
+    clay = OpenfyTheme.clay,
+    level = level,
+    translucent = translucent,
+    interactive = interactive,
+)
+
+@Composable
 internal fun Modifier.openfySurface(
     shape: Shape,
     colors: OpenfyColors,
+    style: OpenfyThemeStyle,
+    dark: Boolean,
+    tokens: OpenfyStyleTokens,
+    clay: OpenfyClayTokens,
     level: GlassLevel = GlassLevel.Surface,
     translucent: Boolean = isGlassTranslucent(),
     interactive: Boolean = false
 ): Modifier {
-    if (!isLilacClayColors(colors)) return openfyGlass(shape, colors, level, translucent)
-    val tokens = clayTokensFor(colors)
+    if (!isClay(style)) return openfyGlass(shape, colors, style, dark, tokens, level, translucent)
     val clayShape: Shape = when {
         shape === CircleShape -> shape
-        level == GlassLevel.Dock -> clayShellShape(tokens)
-        level == GlassLevel.Control -> clayControlShape(tokens)
-        else -> clayCardShape(tokens)
+        level == GlassLevel.Dock -> clayShellShape(clay)
+        level == GlassLevel.Control -> clayControlShape(clay)
+        else -> clayCardShape(clay)
     }
     val variant = when (level) {
         GlassLevel.Surface -> ClayMoldedVariant.Surface
@@ -444,16 +499,17 @@ internal fun Modifier.openfySurface(
         GlassLevel.Dock, GlassLevel.MiniPlayer -> ClayMoldedVariant.Shell
     }
     val bg = when (level) {
-        GlassLevel.Dock -> clayDockFillColor(colors)
+        GlassLevel.Dock -> clayDockFillColor(colors, dark)
         GlassLevel.MiniPlayer -> clayPlayerSurfaceColor(colors)
         else -> null
     }
-    val pressMod = if (interactive) clayPressFeedback(tokens, clayShape, scaleTarget = 0.97f) else this
+    val pressMod = if (interactive) clayPressFeedback(clay, clayShape, scaleTarget = 0.97f) else this
     return pressMod.clay(
         tier = ClayTier.Molded,
         shape = clayShape,
         colors = colors,
-        clay = tokens,
+        clay = clay,
+        dark = dark,
         moldedVariant = variant,
         backgroundColor = bg
     )
@@ -539,7 +595,7 @@ private class ClayFocusRingNode(
         drawContent()
         if (!focused || size.width <= 0f || size.height <= 0f) return
         val ringColor = focusColor ?: (
-            if (tinted) (currentValueOf(LocalClayTintedPalette)?.colors ?: LilacClayDark)
+            if (tinted) (currentValueOf(LocalClayTintedPalette)?.colors ?: currentValueOf(LocalOpenfyDarkColors))
             else currentValueOf(LocalOpenfyColors)
         ).focus
         if (
@@ -590,6 +646,7 @@ internal fun Modifier.clay(
     shape = shape,
     colors = OpenfyTheme.colors,
     clay = OpenfyTheme.clay,
+    dark = OpenfyTheme.isDark,
     moldedVariant = moldedVariant,
     backgroundColor = backgroundColor,
     backgroundBrush = backgroundBrush,
@@ -597,6 +654,8 @@ internal fun Modifier.clay(
     accentRim = accentRim,
     tinted = tinted,
     tintedPalette = if (tinted) LocalClayTintedPalette.current else null,
+    darkFallbackColors = OpenfyTheme.darkColors,
+    darkFallbackClay = OpenfyTheme.darkClay,
     enabled = enabled,
     selected = selected,
     pressed = pressed,
@@ -606,7 +665,7 @@ internal fun Modifier.clay(
 )
 
 /**
- * Lila Clay v2 four-tier surface modifier ported from `mockups/lib/styles.mjs`:
+ * Clay v2 four-tier surface modifier ported from `mockups/lib/styles.mjs`:
  * - [ClayTier.Slab]: flat canvas with zero shadow or rim.
  * - [ClayTier.Molded]: two-layer outer drop (contact + ambient RenderNode `.shadow()` pair) + cached clipped
  *   inner top-left highlight, dark lit top rim, and bottom-right shade.
@@ -615,18 +674,22 @@ internal fun Modifier.clay(
  * - [ClayTier.Well]: `well` fill + carved inner top-left cast shadow + bottom-right catch light + 1.5 dp
  *   `boundary` inset rim (or 2 dp `accent` rim when [accentRim] is true).
  */
+@Composable
 internal fun Modifier.clay(
     tier: ClayTier,
     shape: Shape,
     colors: OpenfyColors,
     clay: OpenfyClayTokens,
+    dark: Boolean = OpenfyTheme.isDark,
     moldedVariant: ClayMoldedVariant = ClayMoldedVariant.Surface,
     backgroundColor: Color? = null,
     backgroundBrush: (() -> Brush)? = null,
     slimWell: Boolean = false,
     accentRim: Boolean = false,
     tinted: Boolean = false,
-    tintedPalette: ClayResolvedPalette? = null,
+    tintedPalette: ClayResolvedPalette? = if (tinted) LocalClayTintedPalette.current else null,
+    darkFallbackColors: OpenfyColors = OpenfyTheme.darkColors,
+    darkFallbackClay: OpenfyClayTokens = OpenfyTheme.darkClay,
     enabled: Boolean = true,
     selected: Boolean = false,
     pressed: Boolean = false,
@@ -634,7 +697,7 @@ internal fun Modifier.clay(
     focusOffset: Dp = 3.dp,
     clipContent: Boolean = true
 ): Modifier {
-    val resolved = clayEffectivePalette(colors, clay, tinted, tintedPalette)
+    val resolved = clayEffectivePalette(colors, clay, dark, tinted, tintedPalette, darkFallbackColors, darkFallbackClay)
     val effColors = resolved.colors
     val effClay = resolved.clay
     val dark = resolved.dark
@@ -980,6 +1043,7 @@ private fun clayBlurPaint(color: Color, blurPx: Float): android.graphics.Paint =
  * Backward-compatible overload used by screens outside the I3 write list (WallpaperSettings, SpotifyImportScreen).
  * Delegates cleanly to the v2 [ClayTier.Molded] engine without reading animated lambdas during composition.
  */
+@Composable
 @Suppress("UNUSED_PARAMETER")
 internal fun Modifier.clay(
     shape: Shape = clayCardShape(),
@@ -1057,11 +1121,13 @@ internal fun Modifier.clay(
  * unselected cards are molded neutral; selected cards carve into a well with an accent rim.
  * Press feedback wraps `.clay(...)` so the entire clay surface and shadow squash together.
  */
+@Composable
 internal fun Modifier.claySelectableCard(
     selected: Boolean,
     shape: Shape,
     colors: OpenfyColors,
     clay: OpenfyClayTokens,
+    dark: Boolean = OpenfyTheme.isDark,
     enabled: Boolean = true,
     moldedVariant: ClayMoldedVariant = ClayMoldedVariant.Control
 ): Modifier = this
@@ -1071,6 +1137,7 @@ internal fun Modifier.claySelectableCard(
         shape = shape,
         colors = colors,
         clay = clay,
+        dark = dark,
         moldedVariant = moldedVariant,
         accentRim = selected,
         enabled = enabled,
@@ -1383,7 +1450,15 @@ internal fun ClayIconPillButton(
     iconSize: Dp = 21.dp,
     modifier: Modifier = Modifier
 ) {
-    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted, tintedPalette)
+    val resolved = clayEffectivePalette(
+        OpenfyTheme.colors,
+        OpenfyTheme.clay,
+        OpenfyTheme.isDark,
+        tinted,
+        tintedPalette,
+        OpenfyTheme.darkColors,
+        OpenfyTheme.darkClay
+    )
     val colors = resolved.colors
     val clay = resolved.clay
     val iconTint = when {
@@ -1413,6 +1488,7 @@ internal fun ClayIconPillButton(
                     shape = CircleShape,
                     colors = colors,
                     clay = clay,
+                    dark = resolved.dark,
                     moldedVariant = ClayMoldedVariant.Control,
                     slimWell = selected,
                     tinted = tinted,
@@ -1443,7 +1519,15 @@ internal fun ClayPrimaryButton(
     tintedPalette: ClayResolvedPalette? = LocalClayTintedPalette.current,
     content: @Composable RowScope.() -> Unit
 ) {
-    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted, tintedPalette)
+    val resolved = clayEffectivePalette(
+        OpenfyTheme.colors,
+        OpenfyTheme.clay,
+        OpenfyTheme.isDark,
+        tinted,
+        tintedPalette,
+        OpenfyTheme.darkColors,
+        OpenfyTheme.darkClay
+    )
     val colors = resolved.colors
     val clay = resolved.clay
     val shape = clayControlShape(clay)
@@ -1458,6 +1542,7 @@ internal fun ClayPrimaryButton(
                 shape = shape,
                 colors = colors,
                 clay = clay,
+                dark = resolved.dark,
                 moldedVariant = ClayMoldedVariant.Accent,
                 tinted = tinted,
                 tintedPalette = resolved,
@@ -1492,7 +1577,15 @@ internal fun ClaySecondaryButton(
     tintedPalette: ClayResolvedPalette? = LocalClayTintedPalette.current,
     content: @Composable RowScope.() -> Unit
 ) {
-    val resolved = clayEffectivePalette(OpenfyTheme.colors, OpenfyTheme.clay, tinted, tintedPalette)
+    val resolved = clayEffectivePalette(
+        OpenfyTheme.colors,
+        OpenfyTheme.clay,
+        OpenfyTheme.isDark,
+        tinted,
+        tintedPalette,
+        OpenfyTheme.darkColors,
+        OpenfyTheme.darkClay
+    )
     val colors = resolved.colors
     val clay = resolved.clay
     val shape = clayControlShape(clay)
@@ -1507,6 +1600,7 @@ internal fun ClaySecondaryButton(
                 shape = shape,
                 colors = colors,
                 clay = clay,
+                dark = resolved.dark,
                 moldedVariant = ClayMoldedVariant.Control,
                 tinted = tinted,
                 tintedPalette = resolved,
@@ -1668,8 +1762,10 @@ internal fun ClaySwitchRow(
 }
 
 @Composable
-internal fun clayTextFieldColors(colors: OpenfyColors): TextFieldColors {
-    val clay = clayTokensFor(colors)
+internal fun clayTextFieldColors(
+    colors: OpenfyColors,
+    clay: OpenfyClayTokens = OpenfyTheme.clay
+): TextFieldColors {
     return OutlinedTextFieldDefaults.colors(
         focusedTextColor = colors.text,
         unfocusedTextColor = colors.text,

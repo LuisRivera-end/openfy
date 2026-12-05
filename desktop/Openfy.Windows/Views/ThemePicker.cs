@@ -11,12 +11,171 @@ namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
 {
     private static readonly string[] ThemeModes = ["light", "dark", "system"];
+    private string personalizationTab = "theme";
 
-    /// <summary>Ajustes → Personalización: theme cards, light/dark/system mode, logo, and font, applied immediately.</summary>
+    private static string NormalizePersonalizationTab(string? tab) => tab switch
+    {
+        "logo" or "font" or "language" => tab,
+        _ => "theme",
+    };
+
+    /// <summary>Ajustes → Personalización: tabbed theme/mode, logo, font, and language settings, applied immediately.</summary>
     private void PersonalizationSettings()
     {
+        personalizationTab = NormalizePersonalizationTab(personalizationTab);
+        catalog.Children.Add(PersonalizationTabBar());
+        var section = personalizationSection = SettingsSection();
+
+        var restart = new InfoBar
+        {
+            IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Informational,
+            Title = I18n.T("desktop.personalization.applyErrorTitle"),
+            Margin = new(0, 12, 0, 0)
+        };
+        Button? restartButton = null;
+        restartButton = Ui.Button(I18n.T("desktop.personalization.restartNow"), async () =>
+        {
+            restartButton!.IsEnabled = false;
+            if (await ((App)Application.Current).RestartAsync()) return;
+            restartButton.IsEnabled = true; restart.Severity = InfoBarSeverity.Error;
+            restart.Message = I18n.T("desktop.personalization.restartFailed");
+        });
+        restart.ActionButton = restartButton;
+
+        switch (personalizationTab)
+        {
+            case "logo":
+                LogoSettingsSection(section);
+                break;
+            case "font":
+                FontSettingsSection(section, restart);
+                section.Children.Add(restart);
+                break;
+            case "language":
+                LanguageSettingsSection(section);
+                break;
+            default:
+                ThemeSettingsSection(section, restart);
+                break;
+        }
+    }
+
+    private FrameworkElement PersonalizationTabBar()
+    {
+        var tabDefs = new[]
+        {
+            ("theme", I18n.T("settings.personalization.tabs.theme")),
+            ("logo", I18n.T("settings.personalization.tabs.logo")),
+            ("font", I18n.T("settings.personalization.tabs.font")),
+            ("language", I18n.T("settings.personalization.tabs.language")),
+        };
+        var tabs = Ui.Wrap();
+        void SelectTab(string key)
+        {
+            if (personalizationTab == key) return;
+            personalizationTab = key;
+            BuildCatalog();
+            Appearance.Apply(catalog);
+        }
+
+        if (Ui.IsClay)
+        {
+            var tabGroup = new ClayVisuals.ClayChoiceGroup { Margin = new(0, 0, 0, 8), Children = { tabs } };
+            AutomationProperties.SetName(tabGroup, I18n.T("settings.personalization.title"));
+            foreach (var (key, name) in tabDefs)
+            {
+                var tab = Ui.Button(name, () => SelectTab(key), name, choice: true);
+                bool selected = personalizationTab == key;
+                ClayVisuals.StyleChoice(tab, selected);
+                tabs.Children.Add(selected ? tab : ClayVisuals.WrapCardWithShadow(tab, (float)ClayVisuals.PillRadius, blurRadius: 12, offsetY: 5));
+            }
+            return tabGroup;
+        }
+
+        Button? selectedTab = null;
+        var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
+        var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
+        var transparentColor = ArtistThemes.Color(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+        MotionSelectionPill? pill = null;
+        FrameworkElement tabsHost = Ui.IsMinimal
+            ? MotionSelectionPill.Wrap(tabs, out pill, ArtistThemes.Color(Ui.P.Accent), cornerRadius: 0f, groupKey: "personalizationTabs", underlineHeight: 2f)
+            : MotionSelectionPill.Wrap(tabs, out pill, chipBg, cornerRadius: 20f, groupKey: "personalizationTabs");
+        tabsHost.Margin = new(0, 0, 0, 8);
+        foreach (var (key, name) in tabDefs)
+        {
+            var tab = Ui.Button(name, () => SelectTab(key), name);
+            var tabStates = StateBrushes.Register(tab, TrackHeadingStateKeys);
+            if (Ui.IsMinimal)
+            {
+                if (personalizationTab == key) selectedTab = tab;
+                MinimalVisuals.Tab(tab, personalizationTab == key, showStaticUnderline: !(pill?.IsActive == true));
+            }
+            else if (personalizationTab == key)
+            {
+                selectedTab = tab;
+                tab.Background = new SolidColorBrush(pill!.IsActive ? transparentColor : chipBg);
+                tab.Foreground = new SolidColorBrush(chipFg);
+                var hoverBg = pill!.IsActive ? transparentColor : chipBg;
+                tabStates.Set(hoverBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed")
+                    .Set(chipFg, "ButtonForegroundPointerOver", "ButtonForegroundPressed");
+            }
+            AutomationProperties.SetItemStatus(tab, personalizationTab == key ? I18n.T("settings.personalization.selectedState") : "");
+            tabs.Children.Add(tab);
+        }
+        Action? syncTab = null;
+        syncTab = () =>
+        {
+            if (selectedTab == null || pill == null) return;
+            if (Ui.IsMinimal)
+            {
+                selectedTab.BorderThickness = new(0, 0, 0, pill.IsActive ? 0 : 2);
+            }
+            else
+            {
+                selectedTab.Background = new SolidColorBrush(pill.IsActive ? transparentColor : chipBg);
+                StateBrushes.Of(selectedTab)?.Set(pill.IsActive ? transparentColor : chipBg, "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
+            }
+            pill.Select(selectedTab);
+        };
+        if (pill != null)
+        {
+            MotionUi.Changed += syncTab;
+            Ui.OnRelease(tabsHost, () => MotionUi.Changed -= syncTab);
+            pill.Select(selectedTab);
+        }
+        return tabsHost;
+    }
+
+    private void LanguageSettingsSection(StackPanel section)
+    {
+        var languageModes = Locales.Preferences;
+        var languageCombo = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("locale.system"), I18n.T("locale.esMX"), I18n.T("locale.enUS") },
+            SelectedIndex = Math.Max(0, Array.IndexOf(languageModes, model.Settings.Language)),
+        };
+        if (Ui.IsClay) ClayVisuals.StyleInput(languageCombo);
+        AutomationProperties.SetName(languageCombo, I18n.T("locale.title"));
+        SelectionChangedEventHandler languageChanged = (_, _) =>
+        {
+            if (languageCombo.SelectedIndex < 0) return;
+            var chosen = languageModes[languageCombo.SelectedIndex];
+            if (chosen == model.Settings.Language) return;
+            model.Settings.Language = chosen;
+            _ = model.RunAsync(async () =>
+            {
+                await model.PersistAsync();
+                await ((App)Application.Current).ApplyLanguageAsync(fromPersonalization: true);
+            });
+        };
+        languageCombo.SelectionChanged += languageChanged;
+        Ui.OnRelease(languageCombo, () => languageCombo.SelectionChanged -= languageChanged);
+        section.Children.Add(SettingRow(I18n.T("locale.title"), I18n.T("locale.description"), languageCombo));
+    }
+
+    private void ThemeSettingsSection(StackPanel section, InfoBar restart)
+    {
         var themeModeLabels = new[] { I18n.T("settings.personalization.modes.light"), I18n.T("settings.personalization.modes.dark"), I18n.T("settings.personalization.modes.system") };
-        var section = personalizationSection = SettingsSection(I18n.T("settings.personalization.title"));
         section.Children.Add(Ui.Muted(I18n.T("settings.personalization.subtitle"), 12));
         Grid cards = Ui.IsClay ? new ClayVisuals.ClayChoiceGroup() : new Grid();
         cards.ColumnSpacing = cards.RowSpacing = 14;
@@ -38,15 +197,6 @@ public sealed partial class MainWindow
             modeControl = well;
         }
         var modeNote = Ui.Muted("", 12);
-        var restart = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Informational, Title = "No se pudo aplicar el cambio", Margin = new(0, 12, 0, 0) };
-        Button? restartButton = null;
-        restartButton = Ui.Button("Reiniciar ahora", async () => {
-            restartButton!.IsEnabled = false;
-            if (await ((App)Application.Current).RestartAsync()) return;
-            restartButton.IsEnabled = true; restart.Severity = InfoBarSeverity.Error;
-            restart.Message = "No se pudo reiniciar. Cierra Openfy desde la bandeja y vuelve a abrirlo.";
-        });
-        restart.ActionButton = restartButton;
         bool updating = false, switching = false;
 
         static Button? CardButton(UIElement element) => element as Button ?? Ui.Find<Button>(element);
@@ -84,7 +234,7 @@ public sealed partial class MainWindow
         {
             Refresh();
             await model.PersistAsync();
-            if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode)) { restart.IsOpen = false; return; }
+            if (!ThemeStartup.Changes(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors)) { restart.IsOpen = false; return; }
             switching = true; SetControlsEnabled(false);
             bool applied = false;
             try { applied = await ((App)Application.Current).ApplyThemeAsync(fromPersonalization: true); }
@@ -145,6 +295,13 @@ public sealed partial class MainWindow
         SizeChangedEventHandler resized = (_, args) => Layout(args.NewSize.Width);
         cards.SizeChanged += resized; Ui.OnRelease(cards, () => cards.SizeChanged -= resized);
         section.Children.Add(cards);
+        if (Themes.IsColor(model.Settings.Theme))
+            section.Children.Add(ThemeColorSection(model.Settings.Theme, choice => model.RunAsync(async () =>
+            {
+                if (switching) return;
+                model.Settings.ThemeColors = new Dictionary<string, ColorChoice>(model.Settings.ThemeColors) { [model.Settings.Theme] = choice };
+                await ApplyChoiceAsync();
+            })));
 
         SelectionChangedEventHandler modeChanged = (_, _) => {
             if (updating || switching || mode.SelectedIndex < 0 || !mode.IsEnabled) return;
@@ -153,17 +310,14 @@ public sealed partial class MainWindow
         };
         mode.SelectionChanged += modeChanged; Ui.OnRelease(mode, () => mode.SelectionChanged -= modeChanged);
         var modeBlock = new StackPanel { Spacing = 6 }; modeBlock.Children.Add(modeControl); modeBlock.Children.Add(modeNote);
-        section.Children.Add(SettingRow("Modo", "Claro, oscuro o el mismo que Windows. Disponible en los temas con aspecto claro y oscuro.", modeBlock));
+        section.Children.Add(SettingRow(I18n.T("settings.personalization.modeTitle"), I18n.T("desktop.personalization.modeDescription"), modeBlock));
         section.Children.Add(restart);
         Refresh();
-
-        LogoSettingsSection(section);
-        FontSettingsSection(section, restart);
     }
 
     private void LogoSettingsSection(StackPanel section)
     {
-        var block = new StackPanel { Spacing = 12, Margin = new(0, 22, 0, 0), Padding = new(0, 20, 0, 0), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) };
+        var block = new StackPanel { Spacing = 12, Margin = new(0), Padding = new(0, 4, 0, 16) };
         var head = new Grid { ColumnSpacing = 16 };
         head.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -211,7 +365,7 @@ public sealed partial class MainWindow
             foreach (var item in entries)
             {
                 bool selected = model.Settings.Logo == item.Id;
-                var box = new Border { Height = 72, CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10), Background = Ui.Brush(Ui.P.Raised), BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)), BorderThickness = new(1), Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null };
+                var box = new Border { Height = 72, CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10), Background = Ui.Brush(Ui.P.Raised), BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)), BorderThickness = new(1), Tag = ClayVisuals.KeepGeometryTag };
                 if (item.PngPath != null)
                 {
                     var img = Ui.Image(44);
@@ -348,7 +502,7 @@ public sealed partial class MainWindow
 
     private void FontSettingsSection(StackPanel section, InfoBar restart)
     {
-        var block = new StackPanel { Spacing = 12, Margin = new(0, 22, 0, 0), Padding = new(0, 20, 0, 0), BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) };
+        var block = new StackPanel { Spacing = 12, Margin = new(0), Padding = new(0, 4, 0, 16) };
         var head = new Grid { ColumnSpacing = 16 };
         head.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -434,7 +588,7 @@ public sealed partial class MainWindow
                         Background = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)),
                         BorderBrush = Ui.IsClay ? Ui.Brush(Ui.P.GlassBorder) : null,
                         BorderThickness = new(Ui.IsClay ? 1 : 0),
-                        Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null,
+                        Tag = ClayVisuals.KeepGeometryTag,
                         Child = Ui.Muted(I18n.T("settings.personalization.font.importedGroup"), 11)
                     });
                 }
@@ -453,7 +607,7 @@ public sealed partial class MainWindow
                 Grid.SetColumn(sample, 1);
                 copy.Children.Add(sample);
 
-                var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = selected ? Visibility.Visible : Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+                var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = selected ? Visibility.Visible : Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center, Tag = ClayVisuals.KeepGeometryTag };
                 Ui.Tint((FrameworkElement)check.Child, Ui.Brush(Ui.P.OnAccent));
                 Grid.SetColumn(check, 2);
                 copy.Children.Add(check);
@@ -468,6 +622,7 @@ public sealed partial class MainWindow
                     Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0)),
                     BorderThickness = new(0),
                 };
+                if (Ui.IsClay) ClayVisuals.StyleFocus(optionBtn);
                 AutomationProperties.SetName(optionBtn, item.Label + (selected ? ", " + I18n.T("settings.personalization.selectedState") : ""));
                 RoutedEventHandler chooseClick = (_, _) => _ = model.RunAsync(() => ApplyFontSelectionAsync(item.Id));
                 optionBtn.Click += chooseClick;
@@ -589,21 +744,35 @@ public sealed partial class MainWindow
         if (Themes.IsMinimal(id)) preview = MinimalPreview(palette);
 
         var name = Ui.Text(Themes.Name(id), 14, true);
-        var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.IsClay ? null : Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = "theme-check" };
+        var check = new Border { Name = "ThemeCheck", Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.IsClay ? null : Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = ClayVisuals.KeepGeometryTag };
         Ui.Tint((FrameworkElement)check.Child, Ui.Brush(Ui.IsClay ? Ui.P.Accent : Ui.P.OnAccent));
         var heading = new Grid(); heading.Children.Add(name); heading.Children.Add(check);
         var text = new StackPanel { Spacing = 4 }; text.Children.Add(heading);
         var philosophy = Ui.Row(Ui.Muted(Themes.Philosophy(id), 12));
+        FrameworkElement? colorTagElement = null;
+        if (Themes.IsColor(id))
+        {
+            var choice = ThemeColors.For(model.Settings.ThemeColors, id);
+            bool spanish = I18n.CurrentLocale.StartsWith("es", StringComparison.OrdinalIgnoreCase);
+            string colorName = choice.Preset is { } presetId && Palette.Presets.FirstOrDefault(p => p.Id == presetId) is { } preset
+                ? preset.Name.GetValueOrDefault(spanish ? "es" : "en") ?? preset.Id
+                : I18n.T("settings.personalization.color.custom");
+            var colorTag = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new(0, 2, 0, 0) };
+            colorTag.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new(4), Background = Ui.Brush(palette.Accent), VerticalAlignment = VerticalAlignment.Center, Tag = ClayVisuals.KeepGeometryTag });
+            colorTag.Children.Add(Ui.Muted(colorName, 11));
+            colorTagElement = colorTag;
+        }
         if (Themes.Modes(id).Count == 1) philosophy.Children.Add(new Border
         {
             CornerRadius = new(10), Padding = new(8, 2, 8, 2),
             Background = Ui.Brush(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12)),
             BorderBrush = Ui.IsClay ? Ui.Brush(Ui.P.GlassBorder) : null,
             BorderThickness = new(Ui.IsClay ? 1 : 0),
-            Tag = Ui.IsClay ? ClayVisuals.KeepGeometryTag : null,
+            Tag = ClayVisuals.KeepGeometryTag,
             Child = Ui.Muted("Solo oscuro", 11)
         });
         text.Children.Add(philosophy);
+        if (colorTagElement != null) text.Children.Add(colorTagElement);
         var content = new StackPanel { Spacing = 12 }; content.Children.Add(preview); content.Children.Add(text);
         Button card = Ui.IsClay ? new ClayVisuals.ClayChoice() : new Button();
         card.Tag = id;
@@ -656,7 +825,7 @@ public sealed partial class MainWindow
         var check = heading?.Children.OfType<Border>().FirstOrDefault();
         if (!Ui.IsClay && check == null)
             check = Ui.Find<StackPanel>(card)?.Children.OfType<StackPanel>().FirstOrDefault()?.Children.OfType<Grid>()
-                .FirstOrDefault()?.Children.OfType<Border>().FirstOrDefault(border => Equals(border.Tag, "theme-check"));
+                .FirstOrDefault()?.Children.OfType<Border>().FirstOrDefault(border => border.Name == "ThemeCheck");
         if (Ui.IsClay && heading?.Children.FirstOrDefault() is TextBlock label)
         {
             label.Foreground = card.Foreground;
