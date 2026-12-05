@@ -80,18 +80,28 @@ const particlePool = Array.from({ length: PARTICLE_COUNT }, (_, index) => ({
   initialColor: hueOrderedSpectrum[index % hueOrderedSpectrum.length]!,
 }))
 
+interface CardColors { accent: string, bg: string, text: string, border: string, label: string }
+
+const presetName = (preset: (typeof PALETTE_PRESETS)[number]) => preset.name.es
+
 const styleCards = computed(() => {
   const highlightedId = isColorTheme(appearance.theme) ? appearance.theme : 'glass'
   return THEMES.filter(theme => isColorTheme(theme.id)).map((theme) => {
-    const { tokens } = themePalette(theme.id, 'dark', 'web', appearance.themeColors)
+    const colorsOf = (colors: typeof appearance.themeColors, label: string): CardColors => {
+      const { tokens } = themePalette(theme.id, 'dark', 'web', colors)
+      return { accent: tokens.accent, bg: tokens.bg, text: tokens.text, border: tokens.glassBorder || tokens.line, label }
+    }
+    const choice = appearance.themeColors[theme.id as keyof typeof appearance.themeColors]
+    const userPreset = choice && 'preset' in choice ? PALETTE_PRESETS.find(p => p.id === choice.preset) : undefined
+    const baseLabel = choice && 'custom' in choice ? 'Personalizado' : presetName(userPreset ?? PALETTE_PRESETS[0]!)
+    const base = colorsOf(appearance.themeColors, baseLabel)
     return {
       id: theme.id,
       name: t(`settings.personalization.themes.${theme.id}.name`),
       highlighted: theme.id === highlightedId,
-      accent: tokens.accent,
-      bg: tokens.bg,
-      text: tokens.text,
-      border: tokens.glassBorder || tokens.line,
+      ...base,
+      base,
+      presets: PALETTE_PRESETS.map(preset => colorsOf({ [theme.id]: { preset: preset.id } }, presetName(preset))),
     }
   })
 })
@@ -109,6 +119,96 @@ const newItems = computed(() =>
       color: spectrum[(index * 4 + 1) % spectrum.length]!,
     })),
 )
+
+// --- 30 s schedule (seconds) shared in spirit with Windows and Android ---------------------------------------
+const LETTER_STEPS = [6.0, 7.0, 8.0] as const
+const CURTAIN = 8.6
+const CARDS_IN = 9.5
+const SHOW_START = 10.5
+const SHOW_SECONDS = 12 // one preset per second across every style
+const CHORUS_STEPS = [22.5, 23.5] as const
+const SETTLE = 24.5
+const HIGHLIGHT = 24.6
+const CARDS_EXIT = 25.4
+const FEATURES = 25.9
+const FEATURE_STEPS = [26.9, 27.9, 28.9] as const
+const CTA = 27.2
+const CTA_BURST = 27.75
+const CTA_SHEEN = 28.3
+const CREDIT = 28.8
+const INTERACTIVE = 29.5
+const TIMELINE_END = 30
+const COLOR_FADE = 0.4
+
+type ColorEvent<T> = { at: number, value: T }
+
+/** The value of a colour track at time t: the last event that has started, cross-faded from the previous one. */
+function colorTrack<T extends string>(events: ColorEvent<T>[], base: T, time: number): string {
+  let current = -1
+  for (let i = 0; i < events.length; i++) if (events[i]!.at <= time) current = i
+  if (current < 0) return base
+  const from = current > 0 ? events[current - 1]!.value : base
+  const p = Math.min(1, (time - events[current]!.at) / COLOR_FADE)
+  return gsap.utils.interpolate(from, events[current]!.value, -(Math.cos(Math.PI * p) - 1) / 2) as string
+}
+
+function lastEvent<T>(events: ColorEvent<T>[], time: number): T | undefined {
+  let found: T | undefined
+  for (const event of events) if (event.at <= time) found = event.value
+  return found
+}
+
+/** Spotlight slot of each card: the 12 presets are split evenly across the coloured styles. */
+const slotSeconds = computed(() => SHOW_SECONDS / Math.max(1, styleCards.value.length))
+
+/** Colour events of every style card: its spotlight presets, the chorus and the return to the user's colour. */
+const cardEvents = computed(() => styleCards.value.map((card, index) => {
+  const events: ColorEvent<CardColors>[] = []
+  const count = styleCards.value.length
+  for (let k = 0; k < SHOW_SECONDS; k++) {
+    if (Math.floor(k / slotSeconds.value) === index) events.push({ at: SHOW_START + k, value: card.presets[k % card.presets.length]! })
+  }
+  const slotEnd = SHOW_START + (index + 1) * slotSeconds.value
+  if (index < count - 1) events.push({ at: slotEnd, value: card.base })
+  CHORUS_STEPS.forEach((at, step) => events.push({ at, value: card.presets[(2 + step * 5 + index * 3) % card.presets.length]! }))
+  events.push({ at: SETTLE, value: card.base })
+  return events.sort((a, b) => a.at - b.at)
+}))
+
+const letterEvents = titleLetters.map((_, index) =>
+  LETTER_STEPS.map((at, step) => ({ at, value: letterSeeds[(index + step + 1) % letterSeeds.length]! })))
+
+const featureEvents = computed(() => newItems.value.map((item, index) => [
+  ...FEATURE_STEPS.slice(0, -1).map((at, step) => ({ at, value: spectrum[(index * 4 + step * 3 + 3) % spectrum.length]! })),
+  { at: FEATURE_STEPS[FEATURE_STEPS.length - 1]!, value: item.color },
+]))
+
+let colorEls: { cards: HTMLElement[], labels: HTMLElement[], paints: HTMLElement[], accents: HTMLElement[], swatches: HTMLElement[] } | null = null
+
+/** Writes every cross-faded colour for timeline time t straight onto the elements (no Vue re-render per frame). */
+function applyColors(time: number) {
+  if (!colorEls) return
+  styleCards.value.forEach((card, index) => {
+    const el = colorEls!.cards[index]
+    if (!el) return
+    const events = cardEvents.value[index]!
+    const pick = (key: keyof Omit<CardColors, 'label'>) => colorTrack(events.map(e => ({ at: e.at, value: e.value[key] })), card.base[key], time)
+    el.style.setProperty('--ci-sw-accent', pick('accent'))
+    el.style.setProperty('--ci-sw-bg', pick('bg'))
+    el.style.setProperty('--ci-sw-text', pick('text'))
+    el.style.setProperty('--ci-sw-border', pick('border'))
+    const label = colorEls!.labels[index]
+    const text = (lastEvent(events, time) ?? card.base).label
+    if (label && label.textContent !== text) label.textContent = text
+  })
+  colorEls.paints.forEach((el, index) => { el.style.color = colorTrack(letterEvents[index]!, titleLetters[index]!.color, time) })
+  newItems.value.forEach((item, index) => {
+    const color = colorTrack(featureEvents.value[index]!, item.color, time)
+    const accent = colorEls!.accents[index], swatch = colorEls!.swatches[index]
+    if (accent) accent.style.backgroundColor = color
+    if (swatch) swatch.style.backgroundColor = color
+  })
+}
 
 let ctx: gsap.Context | null = null
 let activeTimeline: gsap.core.Timeline | null = null
@@ -305,8 +405,16 @@ function buildTimeline() {
   gsap.set('.ci-credit', { opacity: 0, y: 8 })
 
   const swatchCenter = (styleCards.value.length - 1) / 2
+  colorEls = {
+    cards: q('.ci-swatch') as HTMLElement[],
+    labels: q('.ci-swatch-color') as HTMLElement[],
+    paints: q('.ci-letter-paint') as HTMLElement[],
+    accents: q('.ci-card-accent') as HTMLElement[],
+    swatches: q('.ci-card-swatch') as HTMLElement[],
+  }
   const tl = gsap.timeline({
     defaults: { ease: 'power3.out' },
+    onUpdate: () => applyColors(tl.time()),
     onComplete: () => {
       animating.value = false
     },
@@ -492,8 +600,10 @@ function buildTimeline() {
     }
   })
 
-  // Phase 9 (6.00 - 7.10): 8-stripe skewed (-12 deg) curtain wipes up from center, then clears upward.
-  tl.addLabel('curtain', 6.0)
+  // Letters keep cycling: every second each painted letter cross-fades to its neighbour's colour (6.0 - 8.4).
+  // Phase 9 (8.60 - 9.70): 8-stripe skewed (-12 deg) curtain wipes up from center, then clears upward.
+  const curtainSwap = CURTAIN + 0.55
+  tl.addLabel('curtain', CURTAIN)
     .to(
       '.ci-wipe-stripe',
       {
@@ -504,8 +614,8 @@ function buildTimeline() {
       },
       'curtain',
     )
-    .set(['.ci-title', '.ci-kicker', '.ci-logo'], { opacity: 0 }, 6.55)
-    .set('.ci-wipe-stripe', { transformOrigin: 'top' }, 6.55)
+    .set(['.ci-title', '.ci-kicker', '.ci-logo'], { opacity: 0 }, curtainSwap)
+    .set('.ci-wipe-stripe', { transformOrigin: 'top' }, curtainSwap)
     .to(
       '.ci-wipe-stripe',
       {
@@ -514,11 +624,11 @@ function buildTimeline() {
         stagger: { each: 0.05, from: 'center' },
         ease: 'power3.out',
       },
-      6.55,
+      curtainSwap,
     )
 
-  // Phase 10 (6.90 - 8.60): Style cards deal in with 3D flip and fan rotation; active style rises at 7.90.
-  tl.addLabel('styleCards', 6.9)
+  // Phase 10 (9.50 - 10.40): style cards deal in with 3D flip and fan rotation.
+  tl.addLabel('styleCards', CARDS_IN)
     .fromTo(
       '.ci-swatch',
       {
@@ -541,41 +651,66 @@ function buildTimeline() {
       },
       'styleCards',
     )
-    .to(
-      '.ci-swatch',
-      {
-        y: (i: number) => (styleCards.value[i]?.highlighted ? -24 : 0),
-        scale: (i: number) => (styleCards.value[i]?.highlighted ? 1.12 : 0.94),
-        opacity: (i: number) => (styleCards.value[i]?.highlighted ? 1 : 0.7),
-        duration: 0.45,
-        ease: 'power3.out',
-      },
-      7.9,
-    )
-    .to('.ci-swatch.is-highlighted .ci-swatch-ring', { opacity: 1, duration: 0.45, ease: 'power3.out' }, 7.9)
+
+  // Phase 11 (10.50 - 22.50): each style takes the spotlight in turn and shows a new preset every second.
+  const swatchEls = q('.ci-swatch') as HTMLElement[]
+  const faceEls = q('.ci-swatch-face') as HTMLElement[]
+  styleCards.value.forEach((_, index) => {
+    const at = SHOW_START + index * slotSeconds.value
+    tl.to(swatchEls, {
+      y: (i: number) => (i === index ? -18 : 0),
+      scale: (i: number) => (i === index ? 1.14 : 0.9),
+      opacity: (i: number) => (i === index ? 1 : 0.45),
+      duration: 0.35,
+      ease: 'power3.out',
+    }, at)
+  })
+  cardEvents.value.forEach((events, index) => {
+    const face = faceEls[index]
+    if (!face) return
+    for (const event of events) {
+      tl.fromTo(face, { scale: 1.07 }, { scale: 1, duration: 0.45, ease: 'power2.out', immediateRender: false }, event.at)
+    }
+  })
+
+  // Phase 12 (22.50 - 24.50): chorus — every card changes colour together, then returns to the user's colour.
+  tl.to(swatchEls, { y: 0, scale: 1, opacity: 1, duration: 0.35, ease: 'power3.out' }, CHORUS_STEPS[0])
+
+  // Phase 13 (24.60 - 25.05): the active style rises with its ring and halo.
+  tl.to(
+    swatchEls,
+    {
+      y: (i: number) => (styleCards.value[i]?.highlighted ? -24 : 0),
+      scale: (i: number) => (styleCards.value[i]?.highlighted ? 1.12 : 0.94),
+      opacity: (i: number) => (styleCards.value[i]?.highlighted ? 1 : 0.7),
+      duration: 0.45,
+      ease: 'power3.out',
+    },
+    HIGHLIGHT,
+  )
+    .to('.ci-swatch.is-highlighted .ci-swatch-ring', { opacity: 1, duration: 0.45, ease: 'power3.out' }, HIGHLIGHT)
     .fromTo(
       '.ci-swatch.is-highlighted .ci-swatch-halo',
       { opacity: 0, scale: 0.85 },
       { opacity: 0.6, scale: 1.05, duration: 0.5, ease: 'power3.out', immediateRender: false },
-      7.9,
+      HIGHLIGHT,
     )
 
-  // Phase 11 (8.70 - 9.20): Style cards sweep upward out of frame.
-  tl.addLabel('cardsExit', 8.7)
-    .to(
-      '.ci-swatch',
-      {
-        y: -80,
-        opacity: 0,
-        duration: 0.4,
-        stagger: 0.05,
-        ease: 'power2.in',
-      },
-      'cardsExit',
-    )
+  // Phase 14 (25.40 - 25.95): style cards sweep upward out of frame.
+  tl.to(
+    swatchEls,
+    {
+      y: -80,
+      opacity: 0,
+      duration: 0.4,
+      stagger: 0.05,
+      ease: 'power2.in',
+    },
+    CARDS_EXIT,
+  )
 
-  // Phase 12 (9.20 - 10.60): Feature cards slide in with icon pop and growing left accent bar.
-  tl.addLabel('features', 9.2)
+  // Phase 15 (25.90 - 29.30): feature cards slide in, then their colours change every second.
+  tl.addLabel('features', FEATURES)
     .fromTo(
       '.ci-card',
       { x: -40, opacity: 0 },
@@ -586,17 +721,20 @@ function buildTimeline() {
       '.ci-card-swatch',
       { scale: 0 },
       { scale: 1, duration: 0.55, stagger: 0.18, ease: 'back.out(3)', immediateRender: false },
-      9.35,
+      FEATURES + 0.15,
     )
     .fromTo(
       '.ci-card-accent',
       { scaleY: 0 },
       { scaleY: 1, duration: 0.55, stagger: 0.18, ease: 'power3.out', immediateRender: false },
-      9.25,
+      FEATURES + 0.05,
     )
+  for (const at of FEATURE_STEPS) {
+    tl.fromTo('.ci-card-swatch', { scale: 1.25 }, { scale: 1, duration: 0.45, ease: 'power2.out', immediateRender: false }, at)
+  }
 
-  // Phase 13 (10.50 - 11.20 + burst + sheen loop): CTA lands, bursts 16 spectrum particles, then loops sheen.
-  tl.addLabel('cta', 10.5)
+  // Phase 16 (27.20 - 28.30 + burst + sheen loop): CTA lands, bursts 16 spectrum particles, then loops sheen.
+  tl.addLabel('cta', CTA)
     .fromTo(
       '.ci-cta',
       { y: 20, opacity: 0, scale: 0.9 },
@@ -604,11 +742,10 @@ function buildTimeline() {
       'cta',
     )
 
-  const burstAt = 11.05
   particleEls.forEach((el, index) => {
     const angle = (index / PARTICLE_COUNT) * Math.PI * 2 + (index % 2 === 0 ? 0.08 : -0.06)
     const dist = CTA_BURST_DIST[index] ?? 90
-    tl.set(el, { backgroundColor: burstColorAt(index) }, burstAt)
+    tl.set(el, { backgroundColor: burstColorAt(index) }, CTA_BURST)
     tl.fromTo(
       el,
       { x: ctaCenter.x, y: ctaCenter.y, scale: 1, opacity: 1 },
@@ -621,13 +758,13 @@ function buildTimeline() {
         ease: 'expo.out',
         immediateRender: false,
       },
-      burstAt,
+      CTA_BURST,
     )
   })
-  tl.call(startCtaSheenLoop, undefined, 11.5)
+  tl.call(startCtaSheenLoop, undefined, CTA_SHEEN)
 
-  // Phase 14 (11.00 - 11.50): Credit enters and final stage becomes interactive.
-  tl.addLabel('credit', 11.0)
+  // Phase 17 (28.80 - 30.00): credit enters, the final stage becomes interactive and the timeline ends at 30 s.
+  tl.addLabel('credit', CREDIT)
     .fromTo(
       '.ci-credit',
       { y: 8, opacity: 0 },
@@ -636,7 +773,8 @@ function buildTimeline() {
     )
     .call(() => {
       if (!finished) finalStageInteractive.value = true
-    }, undefined, 11.5)
+    }, undefined, INTERACTIVE)
+    .set({}, {}, TIMELINE_END)
 
   return tl
 }
@@ -753,6 +891,7 @@ onUnmounted(() => {
         <span class="ci-swatch-halo" aria-hidden="true" />
         <div class="ci-swatch-face">
           <span class="ci-swatch-ring" aria-hidden="true" />
+          <span class="ci-swatch-color">{{ card.label }}</span>
           <span class="ci-swatch-name">{{ card.name }}</span>
         </div>
       </div>
@@ -1090,6 +1229,13 @@ onUnmounted(() => {
   border: 2px solid var(--ci-sw-accent);
   opacity: 0;
   pointer-events: none;
+}
+
+.ci-swatch-color {
+  font-size: clamp(0.6875rem, 1.8vw, 0.8125rem);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
 }
 
 .ci-swatch-name {

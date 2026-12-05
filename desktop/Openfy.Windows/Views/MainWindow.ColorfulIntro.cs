@@ -14,7 +14,7 @@ namespace Openfy.Windows.Views;
 /// The animated «Colorful» presentation (release intro "colorful", Openfy 0.9.0, v2 choreography), played once before
 /// the Novedades dialog. Driven by a single <see cref="CompositionTarget.Rendering"/> clock as pure functions of elapsed
 /// time over <see cref="CompositeTransform"/>, <see cref="PlaneProjection"/>, <see cref="UIElement.Opacity"/> and gradient
-/// stop offsets, matching the 14-phase timeline across web, Windows and Android. Reduced motion jumps straight to the
+/// stop offsets, matching the 30 s, 17-phase timeline across web, Windows and Android (every style shows a new preset each second). Reduced motion jumps straight to the
 /// final frame without particles, shimmers or loops.
 /// </summary>
 public sealed partial class MainWindow
@@ -165,10 +165,22 @@ public sealed partial class MainWindow
         string highlighted = Themes.IsColor(ThemeStartup.Theme) ? ThemeStartup.Theme : "glass";
         var styleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         var styleCards = new List<(Grid Slot, Border Card, Border AccentBorder, Border Halo, PlaneProjection Projection, string Id)>();
+        var cardLooks = new List<IntroCardLook>();
         foreach (var id in Themes.Ids.Where(Themes.IsColor))
         {
             var palette = Themes.Get(id, "dark");
-            var accentColor = Ui.Brush(palette.Accent).Color;
+            var choice = ThemeColors.For(Themes.Colors, id);
+            string baseLabel = choice.Custom is not null ? "Personalizado" : (Palette.Presets.FirstOrDefault(p => p.Id == choice.Preset) ?? Palette.Presets[0]).Name.GetValueOrDefault("es", "");
+            var baseColors = new IntroCardColors(Ui.Brush(palette.Accent).Color, Ui.Brush(palette.Bg).Color, Ui.Brush(palette.Text).Color, Ui.Brush(palette.GlassBorder).Color, baseLabel);
+            var reference = Themes.Reference(id, "dark");
+            var presetColors = Palette.Presets.Select(preset =>
+            {
+                var tokens = Palette.Transfer(reference.Tokens, reference.Clay, preset.Seed).Tokens;
+                string border = tokens.GetValueOrDefault("glassBorder") is { Length: > 0 } glassBorder && glassBorder.StartsWith('#') ? glassBorder : tokens["line"];
+                return new IntroCardColors(Ui.Brush(tokens["accent"]).Color, Ui.Brush(tokens["bg"]).Color, Ui.Brush(tokens["text"]).Color, Ui.Brush(border).Color, preset.Name.GetValueOrDefault("es", preset.Id));
+            }).ToArray();
+
+            var accentColor = baseColors.Accent;
             var haloBrush = new RadialGradientBrush();
             haloBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(190, accentColor.R, accentColor.G, accentColor.B), Offset = 0 });
             haloBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, accentColor.R, accentColor.G, accentColor.B), Offset = 1 });
@@ -176,21 +188,29 @@ public sealed partial class MainWindow
 
             var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
             gradient.GradientStops.Add(new GradientStop { Color = accentColor, Offset = 0 });
-            gradient.GradientStops.Add(new GradientStop { Color = Ui.Brush(palette.Bg).Color, Offset = 1 });
+            gradient.GradientStops.Add(new GradientStop { Color = baseColors.Bg, Offset = 1 });
 
-            var name = new TextBlock { Text = Themes.Name(id), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush(palette.Text), VerticalAlignment = VerticalAlignment.Bottom, Margin = new(18) };
-            var accentBorder = new Border { CornerRadius = new(22), BorderBrush = new SolidColorBrush(accentColor), BorderThickness = new(2), IsHitTestVisible = false, Opacity = 0 };
+            var textBrush = new SolidColorBrush(baseColors.Text);
+            var colorLabel = new TextBlock { Text = baseLabel, FontSize = 12, CharacterSpacing = 40, Opacity = 0.8, Foreground = textBrush };
+            var name = new TextBlock { Text = Themes.Name(id), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = textBrush };
+            var labels = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(18) };
+            labels.Children.Add(colorLabel);
+            labels.Children.Add(name);
+            var accentBrush = new SolidColorBrush(accentColor);
+            var accentBorder = new Border { CornerRadius = new(22), BorderBrush = accentBrush, BorderThickness = new(2), IsHitTestVisible = false, Opacity = 0 };
             var cardContent = new Grid();
-            cardContent.Children.Add(name);
+            cardContent.Children.Add(labels);
             cardContent.Children.Add(accentBorder);
 
             var projection = new PlaneProjection { CenterOfRotationX = 0.5, CenterOfRotationY = 0.5 };
-            var card = new Border { Width = 170, Height = 230, CornerRadius = new(22), Background = gradient, BorderBrush = Ui.Brush(palette.GlassBorder), BorderThickness = new(1), Projection = projection, Child = cardContent };
+            var borderBrush = new SolidColorBrush(baseColors.Border);
+            var card = new Border { Width = 170, Height = 230, CornerRadius = new(22), Background = gradient, BorderBrush = borderBrush, BorderThickness = new(1), Projection = projection, Child = cardContent };
             var slot = new Grid { Width = 170, Height = 230, Opacity = 0 };
             slot.Children.Add(halo);
             slot.Children.Add(card);
             styleRow.Children.Add(slot);
             styleCards.Add((slot, card, accentBorder, halo, projection, id));
+            cardLooks.Add(new IntroCardLook(baseColors, presetColors, gradient, textBrush, borderBrush, accentBrush, haloBrush, colorLabel));
         }
         overlay.Children.Add(styleRow);
 
@@ -201,7 +221,7 @@ public sealed partial class MainWindow
         for (int i = 0; i < items.Length; i++)
         {
             string itemColor = spectrum[(i * 4 + 1) % spectrum.Length];
-            var dot = new Border { Width = 40, Height = 40, CornerRadius = new(12), Background = Ui.Brush(itemColor), VerticalAlignment = VerticalAlignment.Top, Opacity = 0 };
+            var dot = new Border { Width = 40, Height = 40, CornerRadius = new(12), Background = new SolidColorBrush(Ui.Brush(itemColor).Color), VerticalAlignment = VerticalAlignment.Top, Opacity = 0 };
             var text = new TextBlock { Text = items[i].Text, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Brush("#ECEAF2"), LineHeight = 20 };
             var row = new Grid { ColumnSpacing = 14, Margin = new(16) };
             row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -212,7 +232,7 @@ public sealed partial class MainWindow
             {
                 Width = 2,
                 CornerRadius = new(1),
-                Background = Ui.Brush(itemColor),
+                Background = new SolidColorBrush(Ui.Brush(itemColor).Color),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Margin = new(0, 10, 0, 10),
@@ -442,6 +462,20 @@ public sealed partial class MainWindow
         }
 
         var spectrumColors = spectrum.Select(hex => Ui.Brush(hex).Color).ToArray();
+        var letterTracks = letters.Select(letter => new IntroColorTrack(letter.TargetColor)).ToArray();
+        var newsTracks = newsCards.Select(news => new IntroColorTrack(((SolidColorBrush)news.Dot.Background).Color)).ToArray();
+
+        void ApplyColors(double t)
+        {
+            for (int i = 0; i < letters.Count; i++) ((SolidColorBrush)letters[i].Paint.Foreground).Color = letterTracks[i].At(t);
+            foreach (var look in cardLooks) look.Apply(t);
+            for (int i = 0; i < newsCards.Count; i++)
+            {
+                var color = newsTracks[i].At(t);
+                ((SolidColorBrush)newsCards[i].Dot.Background).Color = color;
+                ((SolidColorBrush)newsCards[i].AccentBar.Background).Color = color;
+            }
+        }
         var cardRotY = new double[styleCards.Count];
         var cardSlotOpacity = new double[styleCards.Count];
         var cardRotYTracks = new List<(double Start, double Duration, double From, double To, Func<double, double> Ease)>[styleCards.Count];
@@ -595,11 +629,11 @@ public sealed partial class MainWindow
                     }
                 }
             }
-            else if (t >= 10.95 && t <= 11.80)
+            else if (t >= IntroCtaBurst && t <= IntroCtaBurst + 0.85)
             {
                 // Phase 13: 16-particle radial burst from the Explorar button (60..120 px, 0.8s, expo.out).
                 activeCount = 16;
-                double p = Math.Clamp((t - 10.95) / 0.80, 0, 1);
+                double p = Math.Clamp((t - IntroCtaBurst) / 0.80, 0, 1);
                 double ease = ExpoOut(p);
                 for (int i = 0; i < 16; i++)
                 {
@@ -624,12 +658,12 @@ public sealed partial class MainWindow
 
         void ApplyExploreShimmer(double t)
         {
-            if (t < 11.80)
+            if (t < IntroCtaSheen)
             {
                 if (exploreShimmer.Opacity != 0) exploreShimmer.Opacity = 0;
                 return;
             }
-            double cycle = (t - 11.80) % 2.50;
+            double cycle = (t - IntroCtaSheen) % 2.50;
             if (cycle > 0.85)
             {
                 if (exploreShimmer.Opacity != 0) exploreShimmer.Opacity = 0;
@@ -644,7 +678,7 @@ public sealed partial class MainWindow
             exploreShimmer.Opacity = Math.Sin(Math.PI * (cycle / 0.85));
         }
 
-        const double TimelineEnd = 11.80;
+        const double TimelineEnd = IntroEnd;
         bool mainSettled = false;
         bool? stripesPivotTop = null;
         void Apply(double t)
@@ -689,7 +723,7 @@ public sealed partial class MainWindow
                 }
 
                 // Phase 9: flip stripe pivot from bottom to top at 6.55s once the screen is covered.
-                bool pivotTop = mainT >= 6.55;
+                bool pivotTop = mainT >= IntroCurtainSwap;
                 if (stripesPivotTop != pivotTop)
                 {
                     stripesPivotTop = pivotTop;
@@ -698,9 +732,10 @@ public sealed partial class MainWindow
 
                 ApplyTitleShimmer(mainT);
                 ApplyParticles(mainT);
+                ApplyColors(mainT);
             }
 
-            if (t >= 11.5 && !finalStageInteractive)
+            if (t >= IntroInteractive && !finalStageInteractive)
             {
                 finalStageInteractive = true;
                 explore.IsTabStop = true;
@@ -777,74 +812,119 @@ public sealed partial class MainWindow
                 Tween(box, "Scale", 1.12, 1, start + 0.225, 0.225, SineInOut);
             }
 
-            // Phase 9: 8-stripe diagonal curtain from center (6.00..7.10), hiding hero at 6.55.
+            // Letters keep cycling (6.0, 7.0, 8.0): each painted letter cross-fades to its neighbour's colour.
+            for (int i = 0; i < letters.Count; i++)
+            {
+                for (int step = 0; step < IntroLetterSteps.Length; step++)
+                    letterTracks[i].Add(IntroLetterSteps[step], Ui.Brush(letterSeeds[(i + step + 1) % letterSeeds.Length]).Color);
+            }
+
+            // Phase 9: 8-stripe diagonal curtain from center (8.60..9.70), hiding hero at 9.15.
             for (int i = 0; i < stripes.Count; i++)
             {
                 int rank = (int)Math.Abs(i - (stripes.Count - 1) / 2.0);
-                double inAt = 6.00 + rank * 0.05;
-                double outAt = 6.55 + rank * 0.05;
+                double inAt = IntroCurtain + rank * 0.05;
+                double outAt = IntroCurtainSwap + rank * 0.05;
                 Tween(stripes[i], "ScaleY", 0, 1, inAt, 0.40, Power3In);
                 Tween(stripes[i], "ScaleY", 1, 0, outAt, 0.40, Power3Out);
             }
-            Tween(logo, "Opacity", 1, 0, 6.55, 0.01, Power3Out);
-            Tween(kicker, "Opacity", 0.85, 0, 6.55, 0.01, Power3Out);
+            Tween(logo, "Opacity", 1, 0, IntroCurtainSwap, 0.01, Power3Out);
+            Tween(kicker, "Opacity", 0.85, 0, IntroCurtainSwap, 0.01, Power3Out);
             Tween(title, "Opacity", 1, 1, 0, 0, Power3Out);
-            Tween(title, "Opacity", 1, 0, 6.55, 0.01, Power3Out);
+            Tween(title, "Opacity", 1, 0, IntroCurtainSwap, 0.01, Power3Out);
 
-            // Phase 10 & 11: style cards deal in with 3D flip (6.90..8.60) and exit upward (8.70..9.20).
+            // Phase 10: style cards deal in with 3D flip (9.50..10.40).
             double centerCard = (styleCards.Count - 1) / 2.0;
+            double slotSeconds = IntroShowSeconds / Math.Max(1, styleCards.Count);
+            var slotY = new double[styleCards.Count];
+            var slotScale = new double[styleCards.Count];
+            var slotOpacity = new double[styleCards.Count];
+            void Move(int i, double y, double scale, double opacity, double at, double duration, Func<double, double> ease)
+            {
+                var slot = styleCards[i].Slot;
+                Tween(slot, "Y", slotY[i], y, at, duration, ease);
+                Tween(slot, "Scale", slotScale[i], scale, at, duration, ease);
+                Tween(slot, "Opacity", slotOpacity[i], opacity, at, duration, ease);
+                (slotY[i], slotScale[i], slotOpacity[i]) = (y, scale, opacity);
+            }
             for (int i = 0; i < styleCards.Count; i++)
             {
-                var (slot, _, accentBorder, halo, _, id) = styleCards[i];
-                bool isHighlighted = id == highlighted;
-                double at = 6.90 + i * 0.12;
+                var (slot, card, _, _, _, _) = styleCards[i];
+                double at = IntroCardsIn + i * 0.12;
                 double fanAngle = (i - centerCard) * 6.0;
-
                 Tween(slot, "Y", height * 0.60, 0, at, 0.78, BackOut(1.3));
                 Tween(slot, "Rotation", fanAngle * 2.2, fanAngle, at, 0.78, BackOut(1.3));
                 Tween(slot, "Opacity", 0, 1, at + 0.18, 0.35, Power3Out);
                 Tween(slot, "Scale", 0.92, 1, at, 0.78, BackOut(1.3));
                 cardRotYTracks[i].Add((at, 0.75, 180, 0, BackOut(1.15)));
-
-                // Start the lift after this card's own deal-in ends, so later cards do not jump.
-                double lift = Math.Max(7.90, at + 0.78);
-                if (isHighlighted)
-                {
-                    Tween(slot, "Y", 0, -24, lift, 0.45, Power3Out);
-                    Tween(slot, "Scale", 1, 1.12, lift, 0.45, Power3Out);
-                    Tween(accentBorder, "Opacity", 0, 1, 7.90, 0.38, Power3Out);
-                    Tween(halo, "Opacity", 0, 0.6, 7.90, 0.45, Power3Out);
-                    Tween(halo, "Opacity", 0.6, 0, 8.70 + i * 0.05, 0.35, Power2In);
-                }
-                else
-                {
-                    Tween(slot, "Scale", 1, 0.94, lift, 0.45, Power3Out);
-                    Tween(slot, "Opacity", 1, 0.7, 7.90, 0.45, Power3Out);
-                }
-
-                double exitAt = 8.70 + i * 0.05;
-                Tween(slot, "Y", isHighlighted ? -24 : 0, -80, exitAt, 0.40, Power2In);
-                Tween(slot, "Opacity", isHighlighted ? 1 : 0.7, 0, exitAt, 0.40, Power2In);
+                (slotY[i], slotScale[i], slotOpacity[i]) = (0, 1, 1);
+                Tween(card, "Scale", 1, 1, 0, 0, Power2Out);
             }
 
-            // Phase 12: news items slide in, left 2 px accent bar grows scaleY, icon pops (back.out(3)).
+            // Phase 11 (10.50..22.50): each style takes the spotlight in turn and shows a new preset every second.
+            for (int s = 0; s < styleCards.Count; s++)
+            {
+                double at = IntroShowStart + s * slotSeconds;
+                for (int i = 0; i < styleCards.Count; i++)
+                    Move(i, i == s ? -18 : 0, i == s ? 1.14 : 0.9, i == s ? 1 : 0.45, at, 0.35, Power3Out);
+            }
+            for (int i = 0; i < styleCards.Count; i++)
+            {
+                var look = cardLooks[i];
+                for (int k = 0; k < (int)IntroShowSeconds; k++)
+                {
+                    if ((int)Math.Floor(k / slotSeconds) == i) look.Add(IntroShowStart + k, look.Presets[k % look.Presets.Length]);
+                }
+                if (i < styleCards.Count - 1) look.Add(IntroShowStart + (i + 1) * slotSeconds, look.Base);
+                for (int step = 0; step < IntroChorusSteps.Length; step++)
+                    look.Add(IntroChorusSteps[step], look.Presets[(2 + step * 5 + i * 3) % look.Presets.Length]);
+                look.Add(IntroSettle, look.Base);
+                foreach (double at in look.Events.Select(e => e.At))
+                    Tween(styleCards[i].Card, "Scale", 1.07, 1, at, 0.45, Power2Out);
+            }
+
+            // Phase 12 (22.50..24.50): chorus, every card changes colour together, then returns to the user's colour.
+            for (int i = 0; i < styleCards.Count; i++) Move(i, 0, 1, 1, IntroChorusSteps[0], 0.35, Power3Out);
+
+            // Phase 13 (24.60): the active style rises with its ring and halo; Phase 14 (25.40): cards sweep up.
+            for (int i = 0; i < styleCards.Count; i++)
+            {
+                var (_, _, accentBorder, halo, _, id) = styleCards[i];
+                bool isHighlighted = id == highlighted;
+                Move(i, isHighlighted ? -24 : 0, isHighlighted ? 1.12 : 0.94, isHighlighted ? 1 : 0.7, IntroHighlight, 0.45, Power3Out);
+                if (isHighlighted)
+                {
+                    Tween(accentBorder, "Opacity", 0, 1, IntroHighlight, 0.38, Power3Out);
+                    Tween(halo, "Opacity", 0, 0.6, IntroHighlight, 0.45, Power3Out);
+                    Tween(halo, "Opacity", 0.6, 0, IntroCardsExit + i * 0.05, 0.35, Power2In);
+                }
+                Move(i, -80, slotScale[i], 0, IntroCardsExit + i * 0.05, 0.40, Power2In);
+            }
+
+            // Phase 15: news items slide in (25.90), then their colours change every second (26.9, 27.9, 28.9).
             for (int i = 0; i < newsCards.Count; i++)
             {
                 var (card, dot, accentBar) = newsCards[i];
-                double at = 9.20 + i * 0.18;
+                double at = IntroFeatures + i * 0.18;
                 Tween(card, "X", -40, 0, at, 0.55, Power3Out);
                 Tween(card, "Opacity", 0, 1, at, 0.55, Power3Out);
                 Tween(accentBar, "ScaleY", 0, 1, at + 0.08, 0.48, Power3Out);
                 Tween(dot, "Opacity", 0, 1, at + 0.15, 0.18, Power3Out);
                 Tween(dot, "Scale", 0, 1, at + 0.15, 0.48, BackOut(3.0));
+                for (int step = 0; step < IntroFeatureSteps.Length; step++)
+                {
+                    bool last = step == IntroFeatureSteps.Length - 1;
+                    newsTracks[i].Add(IntroFeatureSteps[step], last ? newsTracks[i].Base : spectrumColors[(i * 4 + step * 3 + 3) % spectrumColors.Length]);
+                    Tween(dot, "Scale", 1.25, 1, IntroFeatureSteps[step], 0.45, Power2Out);
+                }
             }
 
-            // Phase 13 & 14: Explorar CTA enters (10.50..11.05) + credit enters (11.00..11.50).
-            Tween(exploreWrap, "Y", 20, 0, 10.50, 0.55, BackOut(2.0));
-            Tween(exploreWrap, "Scale", 0.9, 1, 10.50, 0.55, BackOut(2.0));
-            Tween(exploreWrap, "Opacity", 0, 1, 10.50, 0.35, Power3Out);
-            Tween(credit, "Y", 8, 0, 11.00, 0.50, Power3Out);
-            Tween(credit, "Opacity", 0, 1, 11.00, 0.50, Power3Out);
+            // Phase 16 & 17: Explorar CTA enters (27.20) + credit enters (28.80); interactive at 29.50, end at 30.
+            Tween(exploreWrap, "Y", 20, 0, IntroCta, 0.55, BackOut(2.0));
+            Tween(exploreWrap, "Scale", 0.9, 1, IntroCta, 0.55, BackOut(2.0));
+            Tween(exploreWrap, "Opacity", 0, 1, IntroCta, 0.35, Power3Out);
+            Tween(credit, "Y", 8, 0, IntroCredit, 0.50, Power3Out);
+            Tween(credit, "Opacity", 0, 1, IntroCredit, 0.50, Power3Out);
 
             Apply(0);
             clock.Start();
@@ -854,6 +934,81 @@ public sealed partial class MainWindow
 
         root.Children.Add(overlay);
         return done.Task;
+    }
+
+    // --- 30 s schedule (seconds), the same on web and Android ----------------------------------------------------
+    private static readonly double[] IntroLetterSteps = [6.0, 7.0, 8.0];
+    private const double IntroCurtain = 8.60;
+    private const double IntroCurtainSwap = IntroCurtain + 0.55;
+    private const double IntroCardsIn = 9.50;
+    private const double IntroShowStart = 10.50;
+    private const double IntroShowSeconds = 12; // one preset per second across every style
+    private static readonly double[] IntroChorusSteps = [22.5, 23.5];
+    private const double IntroSettle = 24.50;
+    private const double IntroHighlight = 24.60;
+    private const double IntroCardsExit = 25.40;
+    private const double IntroFeatures = 25.90;
+    private static readonly double[] IntroFeatureSteps = [26.9, 27.9, 28.9];
+    private const double IntroCta = 27.20;
+    private const double IntroCtaBurst = 27.75;
+    private const double IntroCtaSheen = 28.30;
+    private const double IntroCredit = 28.80;
+    private const double IntroInteractive = 29.50;
+    private const double IntroEnd = 30.0;
+    private const double IntroColorFade = 0.4;
+
+    private static double IntroFade(double at, double t) => -(Math.Cos(Math.PI * Math.Clamp((t - at) / IntroColorFade, 0, 1)) - 1) / 2;
+
+    private static global::Windows.UI.Color IntroMix(global::Windows.UI.Color a, global::Windows.UI.Color b, double p)
+    {
+        static byte Lerp(byte x, byte y, double q) => (byte)Math.Round(x + (y - x) * q);
+        return global::Windows.UI.Color.FromArgb(Lerp(a.A, b.A, p), Lerp(a.R, b.R, p), Lerp(a.G, b.G, p), Lerp(a.B, b.B, p));
+    }
+
+    /// <summary>A colour that changes at fixed times, cross-fading from the previous value.</summary>
+    private sealed class IntroColorTrack(global::Windows.UI.Color baseColor)
+    {
+        private readonly List<(double At, global::Windows.UI.Color Color)> events = [];
+        public global::Windows.UI.Color Base { get; } = baseColor;
+        public void Add(double at, global::Windows.UI.Color color) { events.Add((at, color)); events.Sort((x, y) => x.At.CompareTo(y.At)); }
+        public global::Windows.UI.Color At(double t)
+        {
+            int current = -1;
+            for (int i = 0; i < events.Count; i++) if (events[i].At <= t) current = i;
+            if (current < 0) return Base;
+            var from = current > 0 ? events[current - 1].Color : Base;
+            return IntroMix(from, events[current].Color, IntroFade(events[current].At, t));
+        }
+    }
+
+    private sealed record IntroCardColors(global::Windows.UI.Color Accent, global::Windows.UI.Color Bg, global::Windows.UI.Color Text, global::Windows.UI.Color Border, string Label);
+
+    /// <summary>Colours of one style card over time and the brushes they are written to.</summary>
+    private sealed class IntroCardLook(IntroCardColors baseColors, IntroCardColors[] presets, LinearGradientBrush gradient, SolidColorBrush text, SolidColorBrush border, SolidColorBrush accent, RadialGradientBrush halo, TextBlock label)
+    {
+        private readonly List<(double At, IntroCardColors Colors)> events = [];
+        public IntroCardColors Base { get; } = baseColors;
+        public IntroCardColors[] Presets { get; } = presets;
+        public IReadOnlyList<(double At, IntroCardColors Colors)> Events => events;
+        public void Add(double at, IntroCardColors colors) { events.Add((at, colors)); events.Sort((x, y) => x.At.CompareTo(y.At)); }
+
+        public void Apply(double t)
+        {
+            int current = -1;
+            for (int i = 0; i < events.Count; i++) if (events[i].At <= t) current = i;
+            var to = current < 0 ? Base : events[current].Colors;
+            var from = current > 0 ? events[current - 1].Colors : Base;
+            double p = current < 0 ? 1 : IntroFade(events[current].At, t);
+            var accentColor = IntroMix(from.Accent, to.Accent, p);
+            gradient.GradientStops[0].Color = accentColor;
+            gradient.GradientStops[1].Color = IntroMix(from.Bg, to.Bg, p);
+            text.Color = IntroMix(from.Text, to.Text, p);
+            border.Color = IntroMix(from.Border, to.Border, p);
+            accent.Color = accentColor;
+            halo.GradientStops[0].Color = global::Windows.UI.Color.FromArgb(190, accentColor.R, accentColor.G, accentColor.B);
+            halo.GradientStops[1].Color = global::Windows.UI.Color.FromArgb(0, accentColor.R, accentColor.G, accentColor.B);
+            if (label.Text != to.Label) label.Text = to.Label;
+        }
     }
 
     /// <summary>
@@ -867,7 +1022,7 @@ public sealed partial class MainWindow
         var frames = new Dictionary<string, object>();
         var playing = PlayColorfulIntroAsync(release, force: true);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (double at in new[] { 0.4, 1.2, 1.7, 2.7, 3.2, 4.3, 5.0, 6.5, 7.4, 8.2, 8.9, 9.8, 11.1, 12.1 })
+        foreach (double at in new[] { 1.7, 4.3, 5.4, 6.2, 7.2, 9.0, 10.2, 11.0, 12.3, 15.2, 19.3, 22.8, 23.8, 25.0, 26.5, 27.3, 28.2, 29.9 })
         {
             var wait = TimeSpan.FromSeconds(at) - clock.Elapsed;
             if (wait > TimeSpan.Zero) await Task.Delay(wait);

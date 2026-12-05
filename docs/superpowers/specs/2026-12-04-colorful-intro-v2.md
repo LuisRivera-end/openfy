@@ -35,3 +35,21 @@ Fecha: 2026-12-04. Sustituye la coreografía de la intro 0.9.0 (copia directa de
 - **Movimiento reducido** (sistema o preferencia de Openfy): fotograma final directo, sin partículas, sin bucles y sin destellos.
 - **Rendimiento:** usar `will-change`/`force3D` solo durante la animación. Las partículas se crean una vez y se reciclan, y los bucles se matan en `finish()` y al desmontar.
 - La paleta mostrada sigue el color activo del usuario (tarjeta destacada = estilo activo), como ahora.
+
+## Revisión de 30 s (2026-12-04, pedido del dueño)
+
+La intro dura ahora 30 s. Cada elemento tiene una animación corta y usa un fundido de color como transición. Cada estilo muestra un color distinto cada segundo. Los tiempos son los mismos en web (`ColorfulIntro.vue`), Windows (`MainWindow.ColorfulIntro.cs`) y Android (`ColorfulIntro.kt`).
+
+| Inicio (s) | Fase |
+|---|---|
+| 0.0–5.6 | Fases 1–8 sin cambios: chispa, logo, título y ola de color. |
+| 6.0, 7.0, 8.0 | Cada letra pintada pasa, con un fundido de 0.4 s, al color de la letra vecina. |
+| 8.6 | Cortina de 8 franjas; el título desaparece a las 9.15. |
+| 9.5 | Las tarjetas de estilo entran en abanico. |
+| 10.5–22.5 | Foco: cada estilo pasa al frente por turno (12 s ÷ número de estilos) y muestra un preset nuevo cada segundo, con un fundido de 0.4 s y un pulso de escala. En total aparecen los 12 presets. La tarjeta muestra el nombre del color. |
+| 22.5, 23.5 | Coro: todas las tarjetas cambian de color a la vez, cada una a un preset distinto. |
+| 24.5–24.6 | Las tarjetas vuelven al color del usuario y el estilo activo se eleva con su anillo y su halo. |
+| 25.4 | Las tarjetas salen hacia arriba. |
+| 25.9 | Entran las novedades. Sus colores cambian a las 26.9 y a las 27.9, y a las 28.9 vuelven a su color propio. |
+| 27.2 / 27.75 | Entra «Explorar Colorful» y estallan las partículas. El brillo en bucle empieza a las 28.3. |
+| 28.8 | Crédito. El escenario final se vuelve interactivo a las 29.5 y la línea de tiempo termina a las 30.0. |

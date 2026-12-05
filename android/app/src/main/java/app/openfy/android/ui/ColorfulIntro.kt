@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -108,7 +109,26 @@ private const val TwoPi = (2.0 * PI).toFloat()
 private const val CurtainSkewTan = 0.21255656f // tan(12 deg)
 private const val SheenCos20 = 0.9396926f // cos(20 deg)
 private const val SheenSin20 = 0.34202015f // sin(20 deg)
-private const val FinalInteractiveSec = 11.5f
+private const val FinalInteractiveSec = 29.5f
+
+// --- 30 s schedule (seconds), the same on web and Windows ----------------------------------------
+private val IntroLetterSteps = floatArrayOf(6.0f, 7.0f, 8.0f)
+private const val IntroCurtain = 8.60f
+private const val IntroCurtainSwap = IntroCurtain + 0.55f
+private const val IntroCardsIn = 9.50f
+private const val IntroShowStart = 10.50f
+private const val IntroShowSeconds = 12 // one preset per second across every style
+private val IntroChorusSteps = floatArrayOf(22.5f, 23.5f)
+private const val IntroSettle = 24.50f
+private const val IntroHighlight = 24.60f
+private const val IntroCardsExit = 25.40f
+private const val IntroFeatures = 25.90f
+private val IntroFeatureSteps = floatArrayOf(26.9f, 27.9f, 28.9f)
+private const val IntroCta = 27.20f
+private const val IntroCtaBurst = 27.75f
+private const val IntroCtaSheen = 28.30f
+private const val IntroCredit = 28.80f
+private const val IntroColorFade = 0.4f
 
 // --- Pure GSAP-equivalent easing functions (zero allocations per frame) -------------------------
 
@@ -121,6 +141,8 @@ private fun lerpF(start: Float, end: Float, fraction: Float): Float =
     start + (end - start) * fraction
 
 private fun easePower2In(p: Float): Float = p * p
+
+private fun easePower2Out(p: Float): Float = 1f - (1f - p) * (1f - p)
 
 private fun easePower2InOut(p: Float): Float =
     if (p < 0.5f) {
@@ -156,6 +178,57 @@ private fun easeBackOut(p: Float, overshoot: Float): Float {
     return t * t * ((overshoot + 1f) * t + overshoot) + 1f
 }
 
+private data class IntroColorEvent<T>(val at: Float, val value: T)
+
+private fun introFade(at: Float, t: Float): Float = easeSineInOut(progress(t, at, at + IntroColorFade))
+
+/** Index of the last event that has started, or -1. */
+private fun <T> List<IntroColorEvent<T>>.currentIndex(t: Float): Int {
+    var current = -1
+    for (i in indices) if (this[i].at <= t) current = i
+    return current
+}
+
+/** A colour that changes at fixed times, cross-fading from the previous value. */
+private fun introColorAt(events: List<IntroColorEvent<Color>>, base: Color, t: Float): Color {
+    val current = events.currentIndex(t)
+    if (current < 0) return base
+    val from = if (current > 0) events[current - 1].value else base
+    return lerpColor(from, events[current].value, introFade(events[current].at, t))
+}
+
+private fun introCardColorsAt(events: List<IntroColorEvent<IntroCardColors>>, base: IntroCardColors, t: Float): IntroCardColors {
+    val current = events.currentIndex(t)
+    if (current < 0) return base
+    val to = events[current].value
+    val from = if (current > 0) events[current - 1].value else base
+    val p = introFade(events[current].at, t)
+    return IntroCardColors(
+        accent = lerpColor(from.accent, to.accent, p),
+        bg = lerpColor(from.bg, to.bg, p),
+        text = lerpColor(from.text, to.text, p),
+        border = lerpColor(from.border, to.border, p),
+        label = to.label,
+    )
+}
+
+/** Spotlight presets, chorus and return to the user's colour of every style card. */
+private fun introCardEvents(cards: List<IntroStyleCardData>): List<List<IntroColorEvent<IntroCardColors>>> {
+    val slot = IntroShowSeconds.toFloat() / cards.size.coerceAtLeast(1)
+    return cards.mapIndexed { index, card ->
+        val events = ArrayList<IntroColorEvent<IntroCardColors>>()
+        for (k in 0 until IntroShowSeconds) {
+            if ((k / slot).toInt() == index) events += IntroColorEvent(IntroShowStart + k, card.presets[k % card.presets.size])
+        }
+        if (index < cards.size - 1) events += IntroColorEvent(IntroShowStart + (index + 1) * slot, card.base)
+        IntroChorusSteps.forEachIndexed { step, at ->
+            events += IntroColorEvent(at, card.presets[(2 + step * 5 + index * 3) % card.presets.size])
+        }
+        events += IntroColorEvent(IntroSettle, card.base)
+        events.sortedBy { it.at }
+    }
+}
+
 private data class IntroBlobSpec(
     val color: Color,
     val alignment: Alignment,
@@ -175,13 +248,19 @@ private data class IntroLetterScatter(
     val centerRank: Int,
 )
 
-private data class IntroStyleCardData(
-    val id: String,
-    val name: String,
+private data class IntroCardColors(
     val accent: Color,
     val bg: Color,
     val text: Color,
     val border: Color,
+    val label: String,
+)
+
+private data class IntroStyleCardData(
+    val id: String,
+    val name: String,
+    val base: IntroCardColors,
+    val presets: List<IntroCardColors>,
 )
 
 private val LetterScatterSpecs = listOf(
@@ -200,23 +279,12 @@ private fun buildIntroStyleCards(
     strings: OpenfyStrings,
 ): List<IntroStyleCardData> = PaletteStyles.map { styleId ->
     val choice = colorChoiceFor(themeColors, styleId)
-    val seed = colorSeed(choice)
-    val name = themeDisplayName(styleId, strings)
-    if (styleId == ThemeMaterial) {
+    fun colorsFor(seed: String, label: String): IntroCardColors = if (styleId == ThemeMaterial) {
         val scheme = materialColorSchemeFromSeed(seed, dark = true)
-        IntroStyleCardData(
-            id = styleId,
-            name = name,
-            accent = scheme.primary,
-            bg = scheme.surface,
-            text = scheme.onSurface,
-            border = scheme.outlineVariant,
-        )
+        IntroCardColors(scheme.primary, scheme.surface, scheme.onSurface, scheme.outlineVariant, label)
     } else {
         val derived = Palette.derive(styleId, ModeDark, seed)
-        IntroStyleCardData(
-            id = styleId,
-            name = name,
+        IntroCardColors(
             accent = parsePaletteColor(derived.tokens.getValue("accent")),
             bg = parsePaletteColor(derived.tokens.getValue("bg")),
             text = parsePaletteColor(derived.tokens.getValue("text")),
@@ -224,12 +292,23 @@ private fun buildIntroStyleCards(
                 derived.tokens["glassBorder"] ?: derived.tokens.getValue("line"),
                 Color(0x33FFFFFF),
             ),
+            label = label,
         )
     }
+    val baseLabel = when (choice) {
+        is ColorChoice.Custom -> "Personalizado"
+        is ColorChoice.Preset -> (Palette.presets.firstOrNull { it.id == choice.preset } ?: Palette.presets.first()).nameEs
+    }
+    IntroStyleCardData(
+        id = styleId,
+        name = themeDisplayName(styleId, strings),
+        base = colorsFor(colorSeed(choice), baseLabel),
+        presets = Palette.presets.map { colorsFor(it.seed, it.nameEs) },
+    )
 }
 
 /**
- * Full-screen animated presentation for Openfy 0.9.0 («Colorful»), implementing the v2 14-phase
+ * Full-screen animated presentation for Openfy 0.9.0 («Colorful»), implementing the 30 s, 17-phase (every style shows a new preset each second)
  * choreography driven by a single monotonic frame clock to avoid per-frame recompositions.
  *
  * Skips directly to the static final frame (no particles, no ambient loops, no sheen) when system
@@ -263,6 +342,7 @@ internal fun ColorfulIntroOverlay(
         if (isPaletteStyle(activeThemeId)) activeThemeId else ThemeGlass
     }
     val styleCards = remember(themeColors, strings) { buildIntroStyleCards(themeColors, strings) }
+    val cardEvents = remember(styleCards) { introCardEvents(styleCards) }
     val newItems = remember(release) { release.items.filter { it.type == "new" }.take(3) }
 
     // 8 hues evenly distributed across the spectrum wheel for letter paint and diagonal curtain.
@@ -409,7 +489,7 @@ internal fun ColorfulIntroOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = if (clockSec.floatValue < 6.55f) 1f else 0f
+                        alpha = if (clockSec.floatValue < IntroCurtainSwap) 1f else 0f
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -554,6 +634,14 @@ internal fun ColorfulIntroOverlay(
                             val enterEnd = enterStart + 1.00f
                             val waveStart = 4.60f + index * 0.06f
                             val waveEnd = waveStart + 0.45f
+                            val letterEvents = remember(letterPaintColor) {
+                                IntroLetterSteps.mapIndexed { step, at ->
+                                    IntroColorEvent(at, hueWheel8[(index + step + 1) % hueWheel8.size])
+                                }
+                            }
+                            val letterNow by remember(letterEvents) {
+                                derivedStateOf { introColorAt(letterEvents, letterPaintColor, clockSec.floatValue) }
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -640,7 +728,7 @@ internal fun ColorfulIntroOverlay(
                                 // Phase 8 painted letter layer (crossfades cleanly via alpha only).
                                 Text(
                                     text = ch.toString(),
-                                    color = letterPaintColor,
+                                    color = letterNow,
                                     style = letterStyle,
                                     modifier = Modifier.graphicsLayer {
                                         alpha = easeSineInOut(
@@ -673,6 +761,8 @@ internal fun ColorfulIntroOverlay(
                         styleCards.forEachIndexed { index, card ->
                             IntroStyleCard(
                                 card = card,
+                                events = cardEvents[index],
+                                count = styleCards.size,
                                 index = index,
                                 centerIndex = cardCenterIndex,
                                 highlighted = card.id == highlightedStyle,
@@ -701,6 +791,8 @@ internal fun ColorfulIntroOverlay(
                                         val card = styleCards[index]
                                         IntroStyleCard(
                                             card = card,
+                                            events = cardEvents[index],
+                                            count = styleCards.size,
                                             index = index,
                                             centerIndex = cardCenterIndex,
                                             highlighted = card.id == highlightedStyle,
@@ -749,8 +841,19 @@ internal fun ColorfulIntroOverlay(
                 )
                 newItems.forEachIndexed { index, item ->
                     val swatch = spectrum[(index * 4 + 1) % spectrum.size]
-                    val iconTint = if (swatch.luminance() > 0.36f) IntroCtaInk else Color.White
-                    val cardStart = 9.20f + index * 0.18f
+                    val featureEvents = remember(index, swatch) {
+                        IntroFeatureSteps.mapIndexed { step, at ->
+                            IntroColorEvent(
+                                at,
+                                if (step == IntroFeatureSteps.lastIndex) swatch else spectrum[(index * 4 + step * 3 + 3) % spectrum.size],
+                            )
+                        }
+                    }
+                    val swatchNow by remember(featureEvents, reducedMotion) {
+                        derivedStateOf { if (reducedMotion) swatch else introColorAt(featureEvents, swatch, clockSec.floatValue) }
+                    }
+                    val iconTint = if (swatchNow.luminance() > 0.36f) IntroCtaInk else Color.White
+                    val cardStart = IntroFeatures + index * 0.18f
                     val iconStart = cardStart + 0.15f
                     val barStart = cardStart + 0.10f
 
@@ -784,7 +887,7 @@ internal fun ColorfulIntroOverlay(
                                 if (barScale > 0.001f) {
                                     val barW = 2.dp.toPx()
                                     drawRect(
-                                        color = swatch,
+                                        color = swatchNow,
                                         topLeft = Offset.Zero,
                                         size = Size(barW, size.height * barScale),
                                     )
@@ -805,14 +908,18 @@ internal fun ColorfulIntroOverlay(
                                     } else {
                                         val t = clockSec.floatValue
                                         val pIcon = progress(t, iconStart, iconStart + 0.55f)
-                                        val s = easeBackOut(pIcon, 3.0f).coerceAtLeast(0f)
+                                        var pulse = 1f
+                                        for (step in IntroFeatureSteps) {
+                                            if (t >= step) pulse = 1f + 0.25f * (1f - easePower2Out(progress(t, step, step + 0.45f)))
+                                        }
+                                        val s = easeBackOut(pIcon, 3.0f).coerceAtLeast(0f) * pulse
                                         scaleX = s
                                         scaleY = s
                                         alpha = progress(t, iconStart, iconStart + 0.12f)
                                     }
                                 }
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(swatch),
+                                .background(swatchNow),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -862,20 +969,20 @@ internal fun ColorfulIntroOverlay(
                                 alpha = 1f
                             } else {
                                 val t = clockSec.floatValue
-                                val pCta = progress(t, 10.50f, 11.20f)
+                                val pCta = progress(t, IntroCta, IntroCta + 0.70f)
                                 val eCta = easeBackOut(pCta, 2.0f)
                                 val s = lerpF(0.9f, 1f, eCta).coerceAtLeast(0.01f)
                                 translationY = lerpF(20.dp.toPx(), 0f, eCta)
                                 scaleX = s
                                 scaleY = s
-                                alpha = easePower3Out(progress(t, 10.50f, 10.85f))
+                                alpha = easePower3Out(progress(t, IntroCta, IntroCta + 0.35f))
                             }
                         }
                         .clip(CircleShape)
                         .drawWithContent {
                             drawContent()
                             if (!reducedMotion) {
-                                val loopDt = clockSec.floatValue - 11.80f
+                                val loopDt = clockSec.floatValue - IntroCtaSheen
                                 if (loopDt >= 0f) {
                                     val cycle = loopDt % 2.50f
                                     if (cycle < 0.65f) {
@@ -908,7 +1015,7 @@ internal fun ColorfulIntroOverlay(
                     )
                 }
 
-                // Phase 14: Credit line enters at 11.00..11.50 s.
+                // Phase 17: Credit line enters at 28.80..29.30 s.
                 Text(
                     text = IntroCreditLine,
                     color = IntroCreditInk,
@@ -924,7 +1031,7 @@ internal fun ColorfulIntroOverlay(
                                 alpha = 1f
                                 translationY = 0f
                             } else {
-                                val p = easePower3Out(progress(clockSec.floatValue, 11.00f, 11.50f))
+                                val p = easePower3Out(progress(clockSec.floatValue, IntroCredit, IntroCredit + 0.50f))
                                 alpha = p
                                 translationY = lerpF(8.dp.toPx(), 0f, p)
                             }
@@ -1033,8 +1140,8 @@ internal fun ColorfulIntroOverlay(
                 }
 
                 // Phase 13: 16-particle radial spectrum burst from the «Explorar» button (0.8 s, expo.out).
-                if (t in 10.95f..11.80f) {
-                    val pBurst = progress(t, 10.95f, 11.75f)
+                if (t in IntroCtaBurst..(IntroCtaBurst + 0.85f)) {
+                    val pBurst = progress(t, IntroCtaBurst, IntroCtaBurst + 0.80f)
                     if (pBurst > 0f && pBurst < 1f) {
                         val ePos = easeExpoOut(pBurst)
                         val alpha = 1f - easeExpoOut(pBurst) * 0.85f - pBurst * 0.15f
@@ -1070,7 +1177,7 @@ internal fun ColorfulIntroOverlay(
                     .clearAndSetSemantics {},
             ) {
                 val t = clockSec.floatValue
-                if (t in 6.00f..7.12f) {
+                if (t in IntroCurtain..(IntroCurtain + 1.12f)) {
                     val w = size.width
                     val h = size.height
                     val skewShift = h * CurtainSkewTan
@@ -1083,13 +1190,13 @@ internal fun ColorfulIntroOverlay(
                         val offset = centerRank * 0.05f
                         val yTop: Float
                         val yBottom: Float
-                        if (t < 6.55f) {
-                            val s = easePower3In(progress(t, 6.00f + offset, 6.38f + offset))
+                        if (t < IntroCurtainSwap) {
+                            val s = easePower3In(progress(t, IntroCurtain + offset, IntroCurtain + 0.38f + offset))
                             if (s <= 0.001f) continue
                             yBottom = h
                             yTop = h * (1f - s)
                         } else {
-                            val s = 1f - easePower3Out(progress(t, 6.55f + offset, 6.95f + offset))
+                            val s = 1f - easePower3Out(progress(t, IntroCurtainSwap + offset, IntroCurtainSwap + 0.40f + offset))
                             if (s <= 0.001f) continue
                             yTop = 0f
                             yBottom = h * s
@@ -1143,9 +1250,38 @@ internal fun ColorfulIntroOverlay(
     }
 }
 
+/** One step of a style card's spotlight choreography: target translation (dp), scale and alpha. */
+private data class IntroCardMove(
+    val at: Float,
+    val duration: Float,
+    val yDp: Float,
+    val scale: Float?,
+    val alpha: Float,
+    val easeIn: Boolean = false,
+)
+
+private fun introCardMoves(index: Int, count: Int, highlighted: Boolean): List<IntroCardMove> {
+    val slot = IntroShowSeconds.toFloat() / count.coerceAtLeast(1)
+    val moves = ArrayList<IntroCardMove>()
+    for (s in 0 until count) {
+        val spot = s == index
+        moves += IntroCardMove(IntroShowStart + s * slot, 0.35f, if (spot) -18f else 0f, if (spot) 1.14f else 0.9f, if (spot) 1f else 0.45f)
+    }
+    moves += IntroCardMove(IntroChorusSteps[0], 0.35f, 0f, 1f, 1f)
+    moves += if (highlighted) {
+        IntroCardMove(IntroHighlight, 0.45f, -24f, 1.12f, 1f)
+    } else {
+        IntroCardMove(IntroHighlight, 0.45f, 0f, 0.94f, 0.7f)
+    }
+    moves += IntroCardMove(IntroCardsExit + index * 0.05f, 0.40f, -80f, null, 0f, easeIn = true)
+    return moves
+}
+
 @Composable
 private fun IntroStyleCard(
     card: IntroStyleCardData,
+    events: List<IntroColorEvent<IntroCardColors>>,
+    count: Int,
     index: Int,
     centerIndex: Float,
     highlighted: Boolean,
@@ -1156,11 +1292,14 @@ private fun IntroStyleCard(
     clockProvider: () -> Float,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val enterStart = 6.90f + index * 0.12f
+    val enterStart = IntroCardsIn + index * 0.12f
     val enterEnd = enterStart + 0.62f
-    val exitStart = 8.70f + index * 0.05f
-    val exitEnd = exitStart + 0.35f
+    val exitStart = IntroCardsExit + index * 0.05f
+    val exitEnd = exitStart + 0.40f
     val fanAngle = (index - centerIndex) * 6f
+    val moves = remember(index, count, highlighted) { introCardMoves(index, count, highlighted) }
+    // Recomposes only while a colour is fading; constant colours keep the same value.
+    val look by remember(events, card) { derivedStateOf { introCardColorsAt(events, card.base, clockProvider()) } }
 
     Box(
         modifier = Modifier
@@ -1175,42 +1314,45 @@ private fun IntroStyleCard(
                 }
                 val pIn = progress(t, enterStart, enterEnd)
                 val eIn = easeBackOut(pIn, 1.3f)
-                val pHi = easePower3Out(progress(t, 7.90f, 8.35f))
-                val pOut = easePower2In(progress(t, exitStart, exitEnd))
-
                 val rotY = lerpF(180f, 0f, eIn)
                 val frontAlpha = if (abs(rotY) >= 90f) {
                     0f
                 } else {
                     ((90f - abs(rotY)) / 18f).coerceIn(0f, 1f)
                 }
-                val focusAlpha = if (highlighted) 1f else lerpF(1f, 0.7f, pHi)
-                val finalAlpha = frontAlpha * focusAlpha * (1f - pOut)
 
-                val enterY = lerpF(stageHeightPx * 0.60f, 0f, eIn)
-                val highlightY = if (highlighted) lerpF(0f, -24.dp.toPx(), pHi) else 0f
-                val exitY = lerpF(0f, -80.dp.toPx(), pOut)
-
-                val scale = if (highlighted) {
-                    lerpF(1f, 1.12f, pHi)
-                } else {
-                    lerpF(1f, 0.94f, pHi)
+                // Spotlight, chorus, highlight and exit: each move starts from where the previous one ended.
+                var y = 0f
+                var scale = 1f
+                var moveAlpha = 1f
+                for (move in moves) {
+                    if (t < move.at) break
+                    val raw = progress(t, move.at, move.at + move.duration)
+                    val p = if (move.easeIn) easePower2In(raw) else easePower3Out(raw)
+                    y = lerpF(y, move.yDp, p)
+                    scale = lerpF(scale, move.scale ?: scale, p)
+                    moveAlpha = lerpF(moveAlpha, move.alpha, p)
+                }
+                // A quick pulse every time the card changes colour.
+                var pulse = 1f
+                for (event in events) {
+                    if (t >= event.at) pulse = 1f + 0.07f * (1f - easePower2Out(progress(t, event.at, event.at + 0.45f)))
                 }
 
                 cameraDistance = cameraDistancePx
-                alpha = finalAlpha
-                translationY = enterY + highlightY + exitY
+                alpha = frontAlpha * moveAlpha
+                translationY = lerpF(stageHeightPx * 0.60f, 0f, eIn) + y.dp.toPx()
                 rotationY = rotY
                 rotationZ = fanAngle
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale * pulse
+                scaleY = scale * pulse
             }
             .drawBehind {
-                // Phase 10 accent halo behind the highlighted style card (0 -> 0.6).
+                // Accent halo behind the highlighted style card (0 -> 0.6) once the colour settles.
                 if (!highlighted) return@drawBehind
                 val t = clockProvider()
-                if (t < 7.90f || t > exitEnd) return@drawBehind
-                val pHi = easePower3Out(progress(t, 7.90f, 8.35f))
+                if (t < IntroHighlight || t > exitEnd) return@drawBehind
+                val pHi = easePower3Out(progress(t, IntroHighlight, IntroHighlight + 0.45f))
                 val pOut = easePower2In(progress(t, exitStart, exitEnd))
                 val haloAlpha = 0.6f * pHi * (1f - pOut)
                 if (haloAlpha > 0.002f) {
@@ -1218,8 +1360,8 @@ private fun IntroStyleCard(
                     val center = Offset(size.width / 2f, size.height / 2f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0f to card.accent.copy(alpha = haloAlpha),
-                            0.55f to card.accent.copy(alpha = haloAlpha * 0.35f),
+                            0f to look.accent.copy(alpha = haloAlpha),
+                            0.55f to look.accent.copy(alpha = haloAlpha * 0.35f),
                             1f to Color.Transparent,
                             center = center,
                             radius = radius,
@@ -1232,21 +1374,21 @@ private fun IntroStyleCard(
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    0f to card.accent.copy(alpha = 0.65f),
-                    0.52f to card.bg,
-                    1f to card.bg,
+                    0f to look.accent.copy(alpha = 0.65f),
+                    0.52f to look.bg,
+                    1f to look.bg,
                 ),
             )
             .drawWithContent {
                 drawContent()
                 val t = clockProvider()
-                val pHi = easePower3Out(progress(t, 7.90f, 8.35f))
-                val borderColor = if (highlighted) {
-                    card.accent.copy(alpha = lerpF(0.45f, 1f, pHi))
+                val pHi = easePower3Out(progress(t, IntroHighlight, IntroHighlight + 0.45f))
+                val borderColor = if (highlighted && t >= IntroHighlight) {
+                    look.accent.copy(alpha = lerpF(0.45f, 1f, pHi))
                 } else {
-                    card.border
+                    look.border
                 }
-                val strokePx = (if (highlighted) 1.5.dp else 1.dp).toPx()
+                val strokePx = (if (highlighted && t >= IntroHighlight) 1.5.dp else 1.dp).toPx()
                 val cornerPx = 22.dp.toPx()
                 drawRoundRect(
                     color = borderColor,
@@ -1263,18 +1405,29 @@ private fun IntroStyleCard(
                 .align(Alignment.TopStart)
                 .size(14.dp)
                 .clip(CircleShape)
-                .background(card.accent),
+                .background(look.accent),
         )
-        Text(
-            text = card.name,
-            color = card.text,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart),
-        )
+        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+            Text(
+                text = look.label,
+                color = look.text.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.sp,
+                    letterSpacing = 0.5.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = card.name,
+                color = look.text,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
