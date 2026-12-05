@@ -2,11 +2,8 @@ package app.openfy.android.ui
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Animatable as ColorAnimatable
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,22 +43,33 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,8 +80,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.isActive
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
 
 private val IntroStageBg = Color(0xFF0B0A10)
 private val IntroKickerInk = Color(0xFFC8C4D4)
@@ -91,10 +104,57 @@ private val IntroLogoAccent = Color(0xFFC3B2EE)
 private const val IntroTitleWord = "Colorful"
 private const val IntroCreditLine = "Colorful nació de una idea de mile.rodrizz"
 
-private val Power3Out = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
-private val BackOut = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
-private val InOutCubic = CubicBezierEasing(0.645f, 0.045f, 0.355f, 1f)
-private val EaseInCubic = CubicBezierEasing(0.55f, 0.055f, 0.675f, 0.19f)
+private const val TwoPi = (2.0 * PI).toFloat()
+private const val CurtainSkewTan = 0.21255656f // tan(12 deg)
+private const val SheenCos20 = 0.9396926f // cos(20 deg)
+private const val SheenSin20 = 0.34202015f // sin(20 deg)
+private const val FinalInteractiveSec = 11.5f
+
+// --- Pure GSAP-equivalent easing functions (zero allocations per frame) -------------------------
+
+private fun progress(t: Float, start: Float, end: Float): Float {
+    if (end <= start) return if (t >= start) 1f else 0f
+    return ((t - start) / (end - start)).coerceIn(0f, 1f)
+}
+
+private fun lerpF(start: Float, end: Float, fraction: Float): Float =
+    start + (end - start) * fraction
+
+private fun easePower2In(p: Float): Float = p * p
+
+private fun easePower2InOut(p: Float): Float =
+    if (p < 0.5f) {
+        2f * p * p
+    } else {
+        val inv = -2f * p + 2f
+        1f - (inv * inv) / 2f
+    }
+
+private fun easePower3In(p: Float): Float = p * p * p
+
+private fun easePower3Out(p: Float): Float {
+    val inv = 1f - p
+    return 1f - inv * inv * inv
+}
+
+private fun easePower4Out(p: Float): Float {
+    val inv = 1f - p
+    return 1f - inv * inv * inv * inv
+}
+
+private fun easeExpoOut(p: Float): Float = when {
+    p <= 0f -> 0f
+    p >= 1f -> 1f
+    else -> 1f - 2f.pow(-10f * p)
+}
+
+private fun easeSineInOut(p: Float): Float =
+    -(cos(PI.toFloat() * p) - 1f) / 2f
+
+private fun easeBackOut(p: Float, overshoot: Float): Float {
+    val t = p - 1f
+    return t * t * ((overshoot + 1f) * t + overshoot) + 1f
+}
 
 private data class IntroBlobSpec(
     val color: Color,
@@ -102,6 +162,17 @@ private data class IntroBlobSpec(
     val size: Dp,
     val driftX: Dp,
     val driftY: Dp,
+    val loopPeriodSec: Float,
+    val loopSignX: Float,
+    val loopSignY: Float,
+    val loopSignRot: Float,
+)
+
+private data class IntroLetterScatter(
+    val initXdp: Float,
+    val initYdp: Float,
+    val initRotateY: Float,
+    val centerRank: Int,
 )
 
 private data class IntroStyleCardData(
@@ -111,6 +182,17 @@ private data class IntroStyleCardData(
     val bg: Color,
     val text: Color,
     val border: Color,
+)
+
+private val LetterScatterSpecs = listOf(
+    IntroLetterScatter(initXdp = -58f, initYdp = -112f, initRotateY = -40f, centerRank = 3),
+    IntroLetterScatter(initXdp = -42f, initYdp = 116f, initRotateY = 34f, centerRank = 2),
+    IntroLetterScatter(initXdp = -28f, initYdp = -96f, initRotateY = -30f, centerRank = 1),
+    IntroLetterScatter(initXdp = -16f, initYdp = 120f, initRotateY = 24f, centerRank = 0),
+    IntroLetterScatter(initXdp = 16f, initYdp = -118f, initRotateY = -24f, centerRank = 0),
+    IntroLetterScatter(initXdp = 28f, initYdp = 102f, initRotateY = 30f, centerRank = 1),
+    IntroLetterScatter(initXdp = 42f, initYdp = -108f, initRotateY = -34f, centerRank = 2),
+    IntroLetterScatter(initXdp = 58f, initYdp = 112f, initRotateY = 40f, centerRank = 3),
 )
 
 private fun buildIntroStyleCards(
@@ -147,11 +229,12 @@ private fun buildIntroStyleCards(
 }
 
 /**
- * Full-screen animated presentation for Openfy 0.9.0 («Colorful»), matching the choreography and
- * timings of `MainWindow.ColorfulIntro.cs` and `colorful-intro-demo.html`.
+ * Full-screen animated presentation for Openfy 0.9.0 («Colorful»), implementing the v2 14-phase
+ * choreography driven by a single monotonic frame clock to avoid per-frame recompositions.
  *
- * Skips directly to the static final frame when system reduced motion or Openfy's UI motion
- * preference is disabled. Tap anywhere, press Back, «Saltar», or «Explorar Colorful» to finish.
+ * Skips directly to the static final frame (no particles, no ambient loops, no sheen) when system
+ * reduced motion or Openfy's UI motion preference is disabled. Tap anywhere, press Back, «Saltar»,
+ * or «Explorar Colorful» to finish.
  */
 @Composable
 internal fun ColorfulIntroOverlay(
@@ -181,56 +264,66 @@ internal fun ColorfulIntroOverlay(
     }
     val styleCards = remember(themeColors, strings) { buildIntroStyleCards(themeColors, strings) }
     val newItems = remember(release) { release.items.filter { it.type == "new" }.take(3) }
-    val wipeColors = remember(spectrum) { listOf(spectrum[9], spectrum[6], spectrum[3], spectrum[0]) }
+
+    // 8 hues evenly distributed across the spectrum wheel for letter paint and diagonal curtain.
+    val hueWheel8 = remember(spectrum) {
+        listOf(
+            spectrum[9],
+            spectrum[8],
+            spectrum[6],
+            spectrum[5],
+            spectrum[3],
+            spectrum[2],
+            spectrum[1],
+            spectrum[0],
+        )
+    }
     val blobs = remember(spectrum) {
         listOf(
-            IntroBlobSpec(spectrum[9], Alignment.TopStart, 340.dp, 72.dp, 56.dp),
-            IntroBlobSpec(spectrum[6], Alignment.TopEnd, 300.dp, (-72).dp, 56.dp),
-            IntroBlobSpec(spectrum[2], Alignment.BottomStart, 310.dp, 72.dp, (-56).dp),
-            IntroBlobSpec(spectrum[0], Alignment.BottomEnd, 350.dp, (-72).dp, (-56).dp),
+            IntroBlobSpec(spectrum[9], Alignment.TopStart, 340.dp, 72.dp, 56.dp, 5.2f, 1f, 1f, 1f),
+            IntroBlobSpec(spectrum[6], Alignment.TopEnd, 300.dp, (-72).dp, 56.dp, 5.9f, -1f, 1f, -1f),
+            IntroBlobSpec(spectrum[2], Alignment.BottomStart, 310.dp, 72.dp, (-56).dp, 6.4f, 1f, -1f, -1f),
+            IntroBlobSpec(spectrum[0], Alignment.BottomEnd, 350.dp, (-72).dp, (-56).dp, 7.0f, -1f, -1f, 1f),
         )
     }
 
-    // --- Animation state -----------------------------------------------------------------------
-    val blobAlpha = remember { Animatable(if (reducedMotion) 0.72f else 0f) }
-    val blobDrift = remember { Animatable(0f) }
+    // Single monotonic timeline clock (seconds since start). Read only inside graphicsLayer / draw
+    // lambdas so frames update on the render pass without recomposing UI subtrees.
+    val clockSec = remember(reducedMotion) {
+        mutableFloatStateOf(if (reducedMotion) FinalInteractiveSec else 0f)
+    }
 
-    val logoScale = remember { Animatable(0f) }
-    val logoRotation = remember { Animatable(-180f) }
-    val logoOffsetY = remember { Animatable(0f) }
-    val kickerAlpha = remember { Animatable(0f) }
-    val introGroupAlpha = remember { Animatable(if (reducedMotion) 0f else 1f) }
-
-    val letterOffsetY = remember { List(IntroTitleWord.length) { Animatable(80f) } }
-    val letterAlpha = remember { List(IntroTitleWord.length) { Animatable(0f) } }
-    val letterColor = remember { List(IntroTitleWord.length) { ColorAnimatable(Color.White) } }
-
-    val stripeScaleY = remember { List(wipeColors.size) { Animatable(0f) } }
-    val stripeOriginBottom = remember { List(wipeColors.size) { mutableStateOf(true) } }
-
-    val styleOffsetY = remember { List(styleCards.size) { Animatable(120f) } }
-    val styleAlpha = remember { List(styleCards.size) { Animatable(0f) } }
-    val styleRotation = remember {
-        List(styleCards.size) { idx ->
-            Animatable((idx - (styleCards.size - 1) / 2f) * 8f)
+    LaunchedEffect(reducedMotion, finished) {
+        if (reducedMotion || finished) return@LaunchedEffect
+        var startNanos = -1L
+        while (isActive && !finished) {
+            withFrameNanos { frameNanos ->
+                if (startNanos < 0L) startNanos = frameNanos
+                clockSec.floatValue = (frameNanos - startNanos) / 1_000_000_000f
+            }
         }
     }
-    val styleScale = remember { List(styleCards.size) { Animatable(1f) } }
 
-    val newsOffsetX = remember(newItems.size) {
-        List(newItems.size) { Animatable(if (reducedMotion) 0f else -40f) }
+    // Flips once when the main choreography completes so TalkBack sees final actions only on arrival.
+    val finalStageInteractive by remember(reducedMotion) {
+        derivedStateOf { reducedMotion || clockSec.floatValue >= FinalInteractiveSec }
     }
-    val newsAlpha = remember(newItems.size) {
-        List(newItems.size) { Animatable(if (reducedMotion) 1f else 0f) }
-    }
-    val ctaOffsetY = remember { Animatable(if (reducedMotion) 0f else 20f) }
-    val ctaAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
-    val creditAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+    // Non-state anchor coordinates (stage-local px) captured on layout for exact particle origins.
+    val rootOrigin = remember { floatArrayOf(0f, 0f) }
+    val letterCenters = remember { Array(IntroTitleWord.length) { Offset.Zero } }
+    val ctaCenter = remember { floatArrayOf(0f, 0f) }
+    val stripePath = remember { Path() }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(IntroStageBg)
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                rootOrigin[0] = pos.x
+                rootOrigin[1] = pos.y
+            }
             .semantics { contentDescription = "Novedades: Colorful" }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -239,119 +332,20 @@ internal fun ColorfulIntroOverlay(
             ) { finishOnce() },
     ) {
         val stageWidth = maxWidth
+        val stageWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(320f) }
         val stageHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(600f) }
         val isWide = stageWidth >= 560.dp
+        val logoSize = if (isWide) 128.dp else 108.dp
+        val logoSizePx = with(density) { logoSize.toPx() }
+        val perspectiveCamera = 12f * density.density
 
-        LaunchedEffect(reducedMotion, stageHeightPx, newItems.size) {
-            if (reducedMotion) {
-                blobAlpha.snapTo(0.72f)
-                blobDrift.snapTo(0f)
-                introGroupAlpha.snapTo(0f)
-                stripeScaleY.forEach { it.snapTo(0f) }
-                styleAlpha.forEach { it.snapTo(0f) }
-                newsOffsetX.forEach { it.snapTo(0f) }
-                newsAlpha.forEach { it.snapTo(1f) }
-                ctaOffsetY.snapTo(0f)
-                ctaAlpha.snapTo(1f)
-                creditAlpha.snapTo(1f)
-                return@LaunchedEffect
-            }
-
-            // 1. Logo spins in with a bounce while the blobs fade in and drift (0.0 s).
-            launch { logoScale.animateTo(1f, tween(900, easing = BackOut)) }
-            launch { logoRotation.animateTo(0f, tween(900, easing = BackOut)) }
-            launch {
-                delay(200)
-                launch { blobAlpha.animateTo(1f, tween(1400, easing = Power3Out)) }
-                launch { blobDrift.animateTo(1f, tween(11_000, easing = InOutCubic)) }
-            }
-
-            // 2. Logo rises (1.9 s); «Colorful» enters letter by letter (2.3 s) and paints (3.4 s).
-            launch {
-                delay(1900)
-                launch { logoOffsetY.animateTo(-stageHeightPx * 0.28f, tween(700, easing = InOutCubic)) }
-                launch { logoScale.animateTo(0.45f, tween(700, easing = InOutCubic)) }
-            }
-            for (i in IntroTitleWord.indices) {
-                launch {
-                    delay(2300L + i * 60L)
-                    launch { letterOffsetY[i].animateTo(0f, tween(600, easing = BackOut)) }
-                    launch { letterAlpha[i].animateTo(1f, tween(600, easing = Power3Out)) }
-                }
-                launch {
-                    delay(3400L + i * 80L)
-                    letterColor[i].animateTo(spectrum[(i * 3) % spectrum.size], tween(350))
-                }
-            }
-            launch {
-                delay(2800)
-                kickerAlpha.animateTo(0.85f, tween(500, easing = Power3Out))
-            }
-
-            // 3. Colour wipe of 4 vertical stripes (4.6 s); intro group exits at 5.2 s underneath.
-            for (i in wipeColors.indices) {
-                launch {
-                    delay(4600L + i * 70L)
-                    stripeOriginBottom[i].value = true
-                    stripeScaleY[i].animateTo(1f, tween(495, easing = EaseInCubic))
-                    delay(110)
-                    stripeOriginBottom[i].value = false
-                    stripeScaleY[i].animateTo(0f, tween(495, easing = Power3Out))
-                }
-            }
-            launch {
-                delay(5200)
-                introGroupAlpha.animateTo(0f, tween(50, easing = Power3Out))
-            }
-
-            // 4. Coloured style cards fan in (6.0 s), highlight active style (7.6 s), exit (8.5 s).
-            for (i in styleCards.indices) {
-                val cardId = styleCards[i].id
-                launch {
-                    delay(6000L + i * 100L)
-                    launch { styleOffsetY[i].animateTo(0f, tween(800, easing = BackOut)) }
-                    launch { styleAlpha[i].animateTo(1f, tween(500, easing = Power3Out)) }
-                    launch { styleRotation[i].animateTo(0f, tween(800, easing = BackOut)) }
-                }
-                launch {
-                    delay(7600)
-                    val targetScale = if (cardId == highlightedStyle) 1.12f else 0.92f
-                    styleScale[i].animateTo(targetScale, tween(400, easing = Power3Out))
-                }
-                launch {
-                    delay(8500L + i * 60L)
-                    launch { styleOffsetY[i].animateTo(-60f, tween(500, easing = EaseInCubic)) }
-                    launch { styleAlpha[i].animateTo(0f, tween(500, easing = EaseInCubic)) }
-                }
-            }
-
-            // 5. Release highlights enter with a stagger (9.2 s), then CTA and credit appear.
-            for (i in newItems.indices) {
-                launch {
-                    delay(9200L + i * 150L)
-                    launch { newsOffsetX[i].animateTo(0f, tween(600, easing = Power3Out)) }
-                    launch { newsAlpha[i].animateTo(1f, tween(600, easing = Power3Out)) }
-                }
-            }
-            val ctaDelay = 9900L + newItems.size * 150L
-            launch {
-                delay(ctaDelay)
-                launch { ctaOffsetY.animateTo(0f, tween(500, easing = BackOut)) }
-                launch { ctaAlpha.animateTo(1f, tween(500, easing = Power3Out)) }
-            }
-            launch {
-                delay(10_400L + newItems.size * 150L)
-                creditAlpha.animateTo(1f, tween(500, easing = Power3Out))
-            }
-        }
-
-        // Layer 1: Drifting soft colour blobs.
+        // Layer 1: Ambient soft colour blobs (Phase 4: spread at 1.40s, then sine.inOut drift loop).
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clearAndSetSemantics {},
         ) {
-            blobs.forEach { blob ->
+            blobs.forEachIndexed { index, blob ->
                 val insetOffsetX = when (blob.alignment) {
                     Alignment.TopStart, Alignment.BottomStart -> -blob.size / 4
                     else -> blob.size / 4
@@ -371,10 +365,26 @@ internal fun ColorfulIntroOverlay(
                         .offset(x = insetOffsetX, y = insetOffsetY)
                         .size(blob.size)
                         .graphicsLayer {
-                            alpha = blobAlpha.value
-                            val p = blobDrift.value
-                            translationX = blob.driftX.toPx() * p
-                            translationY = blob.driftY.toPx() * p
+                            if (reducedMotion) {
+                                alpha = 0.72f
+                                translationX = 0f
+                                translationY = 0f
+                                rotationZ = 0f
+                            } else {
+                                val t = clockSec.floatValue
+                                val start = 1.40f + index * 0.10f
+                                val spread = easePower3Out(progress(t, start, start + 1.40f))
+                                alpha = spread
+                                val loopDt = (t - start).coerceAtLeast(0f)
+                                val loopRamp = easeSineInOut(progress(t, start, start + 1.60f))
+                                val phaseX = (loopDt / blob.loopPeriodSec) * TwoPi
+                                val phaseY = (loopDt / (blob.loopPeriodSec * 1.12f)) * TwoPi
+                                val loopX = sin(phaseX) * stageWidthPx * 0.06f * blob.loopSignX * loopRamp
+                                val loopY = sin(phaseY) * stageHeightPx * 0.06f * blob.loopSignY * loopRamp
+                                translationX = blob.driftX.toPx() * spread + loopX
+                                translationY = blob.driftY.toPx() * spread + loopY
+                                rotationZ = sin(phaseX) * 8f * blob.loopSignRot * loopRamp
+                            }
                         }
                         .then(blurMod)
                         .drawBehind {
@@ -392,131 +402,315 @@ internal fun ColorfulIntroOverlay(
             }
         }
 
-        // Layer 2: Logo, kicker, and «Colorful» wordmark.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = introGroupAlpha.value },
-            contentAlignment = Alignment.Center,
-        ) {
+        // Layer 2: Shockwave rings + logo halo (Phase 3), logo (Phases 2, 5), kicker & 3D title
+        // (Phases 6, 7, 8). Hidden cleanly under the diagonal curtain at 6.55 s (Phase 9).
+        if (!reducedMotion) {
             Box(
                 modifier = Modifier
-                    .size(if (isWide) 128.dp else 108.dp)
+                    .fillMaxSize()
                     .graphicsLayer {
-                        val s = logoScale.value
-                        scaleX = s
-                        scaleY = s
-                        rotationZ = logoRotation.value
-                        translationY = logoOffsetY.value
-                    }
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(IntroLogoBg)
-                    .border(1.5.dp, IntroLogoAccent.copy(alpha = 0.42f), RoundedCornerShape(30.dp))
-                    .clearAndSetSemantics {},
+                        alpha = if (clockSec.floatValue < 6.55f) 1f else 0f
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                OpenfyGlyphMark(
-                    bg = IntroLogoBg,
-                    accent = IntroLogoAccent,
-                    modifier = Modifier.size(if (isWide) 84.dp else 72.dp),
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(horizontal = 24.dp),
-            ) {
-                Text(
-                    text = "Novedades · Openfy ${release.version}",
-                    color = IntroKickerInk,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 14.sp,
-                        letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    modifier = Modifier.graphicsLayer { alpha = kickerAlpha.value },
-                )
-
-                val wordFontSize = when {
-                    stageWidth >= 600.dp -> 82.sp
-                    stageWidth >= 380.dp -> 60.sp
-                    else -> 50.sp
-                }
-                Row(
-                    modifier = Modifier.clearAndSetSemantics { contentDescription = IntroTitleWord },
-                    verticalAlignment = Alignment.CenterVertically,
+                // Phase 3: Two shockwave rings (spectrum[9] & spectrum[3]) + logo brightness halo.
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clearAndSetSemantics {},
                 ) {
-                    IntroTitleWord.forEachIndexed { index, ch ->
-                        Text(
-                            text = ch.toString(),
-                            color = letterColor[index].value,
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = wordFontSize,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-1.5).sp,
-                                lineHeight = wordFontSize * 1.05f,
-                            ),
-                            modifier = Modifier.graphicsLayer {
-                                translationY = letterOffsetY[index].value.dp.toPx()
-                                alpha = letterAlpha[index].value
-                            },
-                        )
+                    val t = clockSec.floatValue
+                    if (t in 1.50f..2.35f) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val baseRadius = logoSizePx * 0.5f
+                        val ringStroke = Stroke(width = 2.dp.toPx())
+
+                        // Ring 1: spectrum[9], 1.50..2.18 s.
+                        val p1 = progress(t, 1.50f, 2.18f)
+                        if (p1 > 0f && p1 < 1f) {
+                            val e1 = easeExpoOut(p1)
+                            val r1 = baseRadius * lerpF(0.3f, 3.2f, e1)
+                            val a1 = lerpF(0.9f, 0f, e1)
+                            drawCircle(
+                                color = spectrum[9].copy(alpha = a1),
+                                radius = r1,
+                                center = center,
+                                style = ringStroke,
+                            )
+                        }
+
+                        // Ring 2: spectrum[3], 0.12 s later (1.62..2.30 s).
+                        val p2 = progress(t, 1.62f, 2.30f)
+                        if (p2 > 0f && p2 < 1f) {
+                            val e2 = easeExpoOut(p2)
+                            val r2 = baseRadius * lerpF(0.3f, 3.2f, e2)
+                            val a2 = lerpF(0.9f, 0f, e2)
+                            drawCircle(
+                                color = spectrum[3].copy(alpha = a2),
+                                radius = r2,
+                                center = center,
+                                style = ringStroke,
+                            )
+                        }
+
+                        // Radial halo pulse behind the logo (0 -> 0.8 -> 0).
+                        val haloAlpha = if (t < 1.78f) {
+                            easePower3Out(progress(t, 1.50f, 1.78f)) * 0.8f
+                        } else {
+                            (1f - easePower2InOut(progress(t, 1.78f, 2.30f))) * 0.8f
+                        }
+                        if (haloAlpha > 0.002f) {
+                            val haloRadius = logoSizePx * 1.45f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to Color.White.copy(alpha = haloAlpha * 0.65f),
+                                    0.42f to IntroLogoAccent.copy(alpha = haloAlpha),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = haloRadius,
+                                ),
+                                radius = haloRadius,
+                                center = center,
+                            )
+                        }
+                    }
+                }
+
+                // Phase 2 (1.50s bounce-in) & Phase 5 (2.40..3.10s rise to -28vh, scale 0.4).
+                Box(
+                    modifier = Modifier
+                        .size(logoSize)
+                        .graphicsLayer {
+                            val t = clockSec.floatValue
+                            if (t < 1.50f) {
+                                alpha = 0f
+                                scaleX = 0f
+                                scaleY = 0f
+                                rotationZ = -120f
+                                translationY = 0f
+                            } else {
+                                val pEnter = progress(t, 1.50f, 2.15f)
+                                val eEnter = easeBackOut(pEnter, 2.2f)
+                                val pMove = easePower2InOut(progress(t, 2.40f, 3.10f))
+                                val scale = if (t < 2.40f) {
+                                    eEnter.coerceAtLeast(0f)
+                                } else {
+                                    lerpF(1f, 0.4f, pMove)
+                                }
+                                alpha = progress(t, 1.50f, 1.58f)
+                                scaleX = scale
+                                scaleY = scale
+                                rotationZ = lerpF(-120f, 0f, eEnter)
+                                translationY = lerpF(0f, -stageHeightPx * 0.28f, pMove)
+                            }
+                        }
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(IntroLogoBg)
+                        .border(1.5.dp, IntroLogoAccent.copy(alpha = 0.42f), RoundedCornerShape(30.dp))
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OpenfyGlyphMark(
+                        bg = IntroLogoBg,
+                        accent = IntroLogoAccent,
+                        modifier = Modifier.size(if (isWide) 84.dp else 72.dp),
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    // Phase 6 kicker enters at 3.40..3.90 s.
+                    Text(
+                        text = "Novedades · Openfy ${release.version}",
+                        color = IntroKickerInk,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 14.sp,
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        modifier = Modifier.graphicsLayer {
+                            val p = easePower3Out(progress(clockSec.floatValue, 3.40f, 3.90f))
+                            alpha = p * 0.85f
+                            translationY = lerpF(12.dp.toPx(), 0f, p)
+                        },
+                    )
+
+                    val wordFontSize = when {
+                        stageWidth >= 600.dp -> 82.sp
+                        stageWidth >= 380.dp -> 60.sp
+                        else -> 50.sp
+                    }
+                    Row(
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = IntroTitleWord },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IntroTitleWord.forEachIndexed { index, ch ->
+                            val scatter = LetterScatterSpecs[index]
+                            val letterPaintColor = hueWheel8[index % hueWheel8.size]
+                            val enterStart = 2.70f + scatter.centerRank * 0.05f
+                            val enterEnd = enterStart + 1.00f
+                            val waveStart = 4.60f + index * 0.06f
+                            val waveEnd = waveStart + 0.45f
+
+                            Box(
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        val pos = coords.positionInRoot()
+                                        letterCenters[index] = Offset(
+                                            x = pos.x - rootOrigin[0] + coords.size.width / 2f,
+                                            y = pos.y - rootOrigin[1] + coords.size.height / 2f,
+                                        )
+                                    }
+                                    .graphicsLayer {
+                                        val t = clockSec.floatValue
+                                        val pIn = progress(t, enterStart, enterEnd)
+                                        val eIn = easeBackOut(pIn, 1.6f)
+                                        val pWave = progress(t, waveStart, waveEnd)
+                                        val bell = if (pWave <= 0.5f) {
+                                            easeSineInOut(pWave * 2f)
+                                        } else {
+                                            easeSineInOut((1f - pWave) * 2f)
+                                        }
+                                        val enterScale = lerpF(0.6f, 1f, eIn)
+                                        val waveScale = 1f + 0.12f * bell
+                                        val totalScale = (enterScale * waveScale).coerceAtLeast(0.01f)
+                                        val scatterScale = if (isWide) 1f else 0.78f
+
+                                        cameraDistance = perspectiveCamera
+                                        alpha = easePower3Out(progress(t, enterStart, enterStart + 0.35f))
+                                        translationX = lerpF(scatter.initXdp.dp.toPx() * scatterScale, 0f, eIn)
+                                        translationY = lerpF(scatter.initYdp.dp.toPx() * scatterScale, 0f, eIn) -
+                                            18.dp.toPx() * bell
+                                        rotationX = lerpF(-100f, 0f, eIn)
+                                        rotationY = lerpF(scatter.initRotateY, 0f, eIn)
+                                        scaleX = totalScale
+                                        scaleY = totalScale
+                                    },
+                            ) {
+                                val letterStyle = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = wordFontSize,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-1.5).sp,
+                                    lineHeight = wordFontSize * 1.05f,
+                                )
+
+                                // Base letter layer with Phase 7 diagonal white gleam (-20 deg, 4.00..4.70s).
+                                Text(
+                                    text = ch.toString(),
+                                    color = IntroKickerInk,
+                                    style = letterStyle,
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            compositingStrategy = CompositingStrategy.Offscreen
+                                            val pPaint = easeSineInOut(
+                                                progress(clockSec.floatValue, waveStart, waveEnd),
+                                            )
+                                            alpha = 1f - pPaint
+                                        }
+                                        .drawWithContent {
+                                            drawContent()
+                                            val t = clockSec.floatValue
+                                            if (t in 4.00f..4.70f) {
+                                                val pBeam = easePower2InOut(progress(t, 4.00f, 4.70f))
+                                                val beamSlot = lerpF(-1.6f, IntroTitleWord.length + 0.6f, pBeam)
+                                                val localCenterX = (beamSlot - index) * size.width
+                                                val halfBand = size.width * 1.35f
+                                                if (abs(localCenterX) < halfBand + size.width) {
+                                                    val cy = size.height / 2f
+                                                    val dx = halfBand * SheenCos20
+                                                    val dy = halfBand * SheenSin20
+                                                    drawRect(
+                                                        brush = Brush.linearGradient(
+                                                            0f to Color.Transparent,
+                                                            0.5f to Color.White.copy(alpha = 0.85f),
+                                                            1f to Color.Transparent,
+                                                            start = Offset(localCenterX - dx, cy - dy),
+                                                            end = Offset(localCenterX + dx, cy + dy),
+                                                        ),
+                                                        blendMode = BlendMode.SrcAtop,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                )
+
+                                // Phase 8 painted letter layer (crossfades cleanly via alpha only).
+                                Text(
+                                    text = ch.toString(),
+                                    color = letterPaintColor,
+                                    style = letterStyle,
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = easeSineInOut(
+                                            progress(clockSec.floatValue, waveStart, waveEnd),
+                                        )
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Layer 3: Coloured style cards (Glass, Clay, Minimal, Material 3).
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isWide) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    styleCards.forEachIndexed { index, card ->
-                        IntroStyleCard(
-                            card = card,
-                            highlighted = card.id == highlightedStyle,
-                            width = 138.dp,
-                            height = 188.dp,
-                            offsetY = { styleOffsetY[index].value },
-                            alphaProvider = { styleAlpha[index].value },
-                            rotationProvider = { styleRotation[index].value },
-                            scaleProvider = { styleScale[index].value },
-                        )
+        // Layer 3: Coloured style cards (Phase 10 hand-of-cards deal & highlight; Phase 11 sweep out).
+        if (!reducedMotion) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp)
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+                val cardCenterIndex = (styleCards.size - 1) / 2f
+                if (isWide) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        styleCards.forEachIndexed { index, card ->
+                            IntroStyleCard(
+                                card = card,
+                                index = index,
+                                centerIndex = cardCenterIndex,
+                                highlighted = card.id == highlightedStyle,
+                                width = 138.dp,
+                                height = 188.dp,
+                                stageHeightPx = stageHeightPx,
+                                cameraDistancePx = perspectiveCamera,
+                                clockProvider = { clockSec.floatValue },
+                            )
+                        }
                     }
-                }
-            } else {
-                val cardWidth = ((stageWidth - 56.dp) / 2f).coerceIn(124.dp, 168.dp)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    for (rowIndex in 0 until 2) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            for (colIndex in 0 until 2) {
-                                val index = rowIndex * 2 + colIndex
-                                if (index < styleCards.size) {
-                                    val card = styleCards[index]
-                                    IntroStyleCard(
-                                        card = card,
-                                        highlighted = card.id == highlightedStyle,
-                                        width = cardWidth,
-                                        height = 132.dp,
-                                        offsetY = { styleOffsetY[index].value },
-                                        alphaProvider = { styleAlpha[index].value },
-                                        rotationProvider = { styleRotation[index].value },
-                                        scaleProvider = { styleScale[index].value },
-                                    )
+                } else {
+                    val cardWidth = ((stageWidth - 56.dp) / 2f).coerceIn(124.dp, 168.dp)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        for (rowIndex in 0 until 2) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                for (colIndex in 0 until 2) {
+                                    val index = rowIndex * 2 + colIndex
+                                    if (index < styleCards.size) {
+                                        val card = styleCards[index]
+                                        IntroStyleCard(
+                                            card = card,
+                                            index = index,
+                                            centerIndex = cardCenterIndex,
+                                            highlighted = card.id == highlightedStyle,
+                                            width = cardWidth,
+                                            height = 132.dp,
+                                            stageHeightPx = stageHeightPx,
+                                            cameraDistancePx = perspectiveCamera,
+                                            clockProvider = { clockSec.floatValue },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -525,7 +719,7 @@ internal fun ColorfulIntroOverlay(
             }
         }
 
-        // Layer 4: Final frame — 3 «Nuevo» items, «Explorar Colorful» CTA, and credit line.
+        // Layer 4: Final frame — 3 «Nuevo» items (Phase 12), CTA (Phase 13), and credit (Phase 14).
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -534,11 +728,17 @@ internal fun ColorfulIntroOverlay(
                 .padding(top = 64.dp, bottom = 24.dp, start = 20.dp, end = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val finalSemanticsMod = if (finalStageInteractive) {
+                Modifier
+            } else {
+                Modifier.clearAndSetSemantics {}
+            }
             Column(
                 modifier = Modifier
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .then(finalSemanticsMod),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -550,16 +750,46 @@ internal fun ColorfulIntroOverlay(
                 newItems.forEachIndexed { index, item ->
                     val swatch = spectrum[(index * 4 + 1) % spectrum.size]
                     val iconTint = if (swatch.luminance() > 0.36f) IntroCtaInk else Color.White
+                    val cardStart = 9.20f + index * 0.18f
+                    val iconStart = cardStart + 0.15f
+                    val barStart = cardStart + 0.10f
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
-                                translationX = newsOffsetX[index].value.dp.toPx()
-                                alpha = newsAlpha[index].value
+                                if (reducedMotion) {
+                                    translationX = 0f
+                                    alpha = 1f
+                                } else {
+                                    val p = easePower3Out(
+                                        progress(clockSec.floatValue, cardStart, cardStart + 0.55f),
+                                    )
+                                    translationX = lerpF(-40.dp.toPx(), 0f, p)
+                                    alpha = p
+                                }
                             }
                             .clip(RoundedCornerShape(16.dp))
                             .background(IntroCardBg)
                             .border(1.dp, IntroCardBorder, RoundedCornerShape(16.dp))
+                            .drawWithContent {
+                                drawContent()
+                                val barScale = if (reducedMotion) {
+                                    1f
+                                } else {
+                                    easePower3Out(
+                                        progress(clockSec.floatValue, barStart, barStart + 0.55f),
+                                    )
+                                }
+                                if (barScale > 0.001f) {
+                                    val barW = 2.dp.toPx()
+                                    drawRect(
+                                        color = swatch,
+                                        topLeft = Offset.Zero,
+                                        size = Size(barW, size.height * barScale),
+                                    )
+                                }
+                            }
                             .padding(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.Top,
@@ -567,6 +797,20 @@ internal fun ColorfulIntroOverlay(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .graphicsLayer {
+                                    if (reducedMotion) {
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        alpha = 1f
+                                    } else {
+                                        val t = clockSec.floatValue
+                                        val pIcon = progress(t, iconStart, iconStart + 0.55f)
+                                        val s = easeBackOut(pIcon, 3.0f).coerceAtLeast(0f)
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = progress(t, iconStart, iconStart + 0.12f)
+                                    }
+                                }
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(swatch),
                             contentAlignment = Alignment.Center,
@@ -594,6 +838,7 @@ internal fun ColorfulIntroOverlay(
 
                 Spacer(Modifier.height(6.dp))
 
+                // Phase 13: «Explorar Colorful» CTA entrance + 2.5 s periodic diagonal sheen loop.
                 Button(
                     onClick = finishOnce,
                     shape = CircleShape,
@@ -604,9 +849,54 @@ internal fun ColorfulIntroOverlay(
                     contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            ctaCenter[0] = pos.x - rootOrigin[0] + coords.size.width / 2f
+                            ctaCenter[1] = pos.y - rootOrigin[1] + coords.size.height / 2f
+                        }
                         .graphicsLayer {
-                            translationY = ctaOffsetY.value.dp.toPx()
-                            alpha = ctaAlpha.value
+                            if (reducedMotion) {
+                                translationY = 0f
+                                scaleX = 1f
+                                scaleY = 1f
+                                alpha = 1f
+                            } else {
+                                val t = clockSec.floatValue
+                                val pCta = progress(t, 10.50f, 11.20f)
+                                val eCta = easeBackOut(pCta, 2.0f)
+                                val s = lerpF(0.9f, 1f, eCta).coerceAtLeast(0.01f)
+                                translationY = lerpF(20.dp.toPx(), 0f, eCta)
+                                scaleX = s
+                                scaleY = s
+                                alpha = easePower3Out(progress(t, 10.50f, 10.85f))
+                            }
+                        }
+                        .clip(CircleShape)
+                        .drawWithContent {
+                            drawContent()
+                            if (!reducedMotion) {
+                                val loopDt = clockSec.floatValue - 11.80f
+                                if (loopDt >= 0f) {
+                                    val cycle = loopDt % 2.50f
+                                    if (cycle < 0.65f) {
+                                        val pSheen = easePower2InOut(cycle / 0.65f)
+                                        val cx = lerpF(-size.width * 0.45f, size.width * 1.45f, pSheen)
+                                        val cy = size.height / 2f
+                                        val halfBand = size.height * 0.85f
+                                        val dx = halfBand * SheenCos20
+                                        val dy = halfBand * SheenSin20
+                                        drawRect(
+                                            brush = Brush.linearGradient(
+                                                0f to Color.Transparent,
+                                                0.5f to Color.White.copy(alpha = 0.55f),
+                                                1f to Color.Transparent,
+                                                start = Offset(cx - dx, cy - dy),
+                                                end = Offset(cx + dx, cy + dy),
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
                         },
                 ) {
                     Text(
@@ -618,6 +908,7 @@ internal fun ColorfulIntroOverlay(
                     )
                 }
 
+                // Phase 14: Credit line enters at 11.00..11.50 s.
                 Text(
                     text = IntroCreditLine,
                     color = IntroCreditInk,
@@ -628,36 +919,200 @@ internal fun ColorfulIntroOverlay(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .padding(top = 2.dp)
-                        .graphicsLayer { alpha = creditAlpha.value },
+                        .graphicsLayer {
+                            if (reducedMotion) {
+                                alpha = 1f
+                                translationY = 0f
+                            } else {
+                                val p = easePower3Out(progress(clockSec.floatValue, 11.00f, 11.50f))
+                                alpha = p
+                                translationY = lerpF(8.dp.toPx(), 0f, p)
+                            }
+                        },
                 )
             }
         }
 
-        // Layer 5: 4-stripe colour wipe transition.
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .clearAndSetSemantics {},
-        ) {
-            wipeColors.forEachIndexed { index, stripeColor ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            scaleY = stripeScaleY[index].value
-                            transformOrigin = if (stripeOriginBottom[index].value) {
-                                TransformOrigin(0.5f, 1f)
-                            } else {
-                                TransformOrigin(0.5f, 0f)
+        // Layer 5: Single unified Particle Canvas (max 16 simultaneous particles <= 24 cap).
+        // Renders Phase 1-2 ignition + orbit/fusion (12), Phase 8 letter sparks (16), and Phase 13
+        // CTA radial burst (16). Omitted completely under reduced motion.
+        if (!reducedMotion) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clearAndSetSemantics {},
+            ) {
+                val t = clockSec.floatValue
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val vmin = min(size.width, size.height)
+
+                // Phases 1 & 2: White ignition light point + 12 spectrum particles orbiting & fusing.
+                if (t in 0.0f..1.65f) {
+                    val coreGrow = easePower4Out(progress(t, 0.00f, 0.50f))
+                    val coreFade = 1f - easePower3In(progress(t, 1.38f, 1.56f))
+                    val coreScale = coreGrow * coreFade
+                    if (coreScale > 0.002f) {
+                        val glowR = 26.dp.toPx() * coreScale
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to Color.White.copy(alpha = 0.95f * coreFade),
+                                0.35f to Color.White.copy(alpha = 0.45f * coreFade),
+                                1f to Color.Transparent,
+                                center = center,
+                                radius = glowR,
+                            ),
+                            radius = glowR,
+                            center = center,
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = coreFade),
+                            radius = 4.5.dp.toPx() * coreScale,
+                            center = center,
+                        )
+                    }
+
+                    val maxRingRadius = vmin * 0.22f
+                    val orbitAngle = lerpF(
+                        0f,
+                        (120.0 * PI / 180.0).toFloat(),
+                        easePower2InOut(progress(t, 0.60f, 1.50f)),
+                    )
+                    val converge = easePower3In(progress(t, 0.78f, 1.50f))
+                    val fuseAlpha = 1f - progress(t, 1.44f, 1.56f)
+
+                    for (i in 0 until 12) {
+                        val launchStart = 0.05f + i * 0.03f
+                        val pLaunch = progress(t, launchStart, launchStart + 0.52f)
+                        if (pLaunch <= 0f) continue
+                        val eLaunch = easeExpoOut(pLaunch)
+                        val r = maxRingRadius * eLaunch * (1f - converge)
+                        val baseAngle = (i / 12f) * TwoPi - (PI / 2.0).toFloat()
+                        val angle = baseAngle + orbitAngle
+                        val px = center.x + cos(angle) * r
+                        val py = center.y + sin(angle) * r
+                        val pScale = lerpF(0.35f, 1f, eLaunch) * lerpF(1f, 0.4f, converge)
+                        val pAlpha = (pLaunch / 0.15f).coerceIn(0f, 1f) * fuseAlpha
+                        if (pAlpha > 0.005f) {
+                            drawCircle(
+                                color = spectrum[i % spectrum.size].copy(alpha = pAlpha),
+                                radius = 3.8.dp.toPx() * pScale,
+                                center = Offset(px, py),
+                            )
+                        }
+                    }
+                }
+
+                // Phase 8: 2 coloured particles popping upward from each letter as it paints (16 total).
+                if (t in 4.60f..5.75f) {
+                    val fallbackSpread = (size.width * 0.62f) / IntroTitleWord.length
+                    val fallbackStartX = center.x - (IntroTitleWord.length - 1) * fallbackSpread * 0.5f
+                    for (i in IntroTitleWord.indices) {
+                        val sparkStart = 4.60f + i * 0.06f + 0.04f
+                        val pSpark = progress(t, sparkStart, sparkStart + 0.60f)
+                        if (pSpark <= 0f || pSpark >= 1f) continue
+                        val eMove = easePower3Out(pSpark)
+                        val alpha = 1f - easePower2In(pSpark)
+                        val origin = if (letterCenters[i] != Offset.Zero) {
+                            letterCenters[i]
+                        } else {
+                            Offset(fallbackStartX + i * fallbackSpread, center.y)
+                        }
+                        val color = hueWheel8[i % hueWheel8.size].copy(alpha = alpha)
+                        for (k in 0 until 2) {
+                            val dir = if (k == 0) -1f else 1f
+                            val dx = dir * (14f + (i % 3) * 3f).dp.toPx() * eMove
+                            val dy = -(36f + k * 8f).dp.toPx() * eMove
+                            val radius = (3.0f + k * 0.6f).dp.toPx() * (1f - 0.35f * pSpark)
+                            drawCircle(
+                                color = color,
+                                radius = radius,
+                                center = Offset(origin.x + dx, origin.y + dy),
+                            )
+                        }
+                    }
+                }
+
+                // Phase 13: 16-particle radial spectrum burst from the «Explorar» button (0.8 s, expo.out).
+                if (t in 10.95f..11.80f) {
+                    val pBurst = progress(t, 10.95f, 11.75f)
+                    if (pBurst > 0f && pBurst < 1f) {
+                        val ePos = easeExpoOut(pBurst)
+                        val alpha = 1f - easeExpoOut(pBurst) * 0.85f - pBurst * 0.15f
+                        val origin = if (ctaCenter[0] > 0f || ctaCenter[1] > 0f) {
+                            Offset(ctaCenter[0], ctaCenter[1])
+                        } else {
+                            Offset(center.x, size.height * 0.72f)
+                        }
+                        if (alpha > 0.005f) {
+                            for (k in 0 until 16) {
+                                val angle = (k / 16f) * TwoPi + ((k % 3) - 1) * 0.08f
+                                val distance = (60f + ((k * 37) % 61)).dp.toPx() * ePos
+                                val px = origin.x + cos(angle) * distance
+                                val py = origin.y + sin(angle) * distance
+                                val dotR = (2.6f + (k % 3) * 0.8f).dp.toPx() * (1f - 0.3f * pBurst)
+                                drawCircle(
+                                    color = spectrum[k % spectrum.size].copy(alpha = alpha.coerceIn(0f, 1f)),
+                                    radius = dotR,
+                                    center = Offset(px, py),
+                                )
                             }
                         }
-                        .background(stripeColor),
-                )
+                    }
+                }
             }
         }
 
-        // Layer 6: Top-end «Saltar» button (48 dp minimum target).
+        // Layer 6: Phase 9 diagonal 8-stripe colour curtain (-12 deg, centre-out stagger 0.05s).
+        if (!reducedMotion) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clearAndSetSemantics {},
+            ) {
+                val t = clockSec.floatValue
+                if (t in 6.00f..7.12f) {
+                    val w = size.width
+                    val h = size.height
+                    val skewShift = h * CurtainSkewTan
+                    val xLeft = -skewShift - 16f
+                    val totalSpan = w + 2f * skewShift + 32f
+                    val stripeW = totalSpan / hueWheel8.size
+
+                    for (i in hueWheel8.indices) {
+                        val centerRank = (abs(i - 3.5f) - 0.5f).toInt().coerceAtLeast(0)
+                        val offset = centerRank * 0.05f
+                        val yTop: Float
+                        val yBottom: Float
+                        if (t < 6.55f) {
+                            val s = easePower3In(progress(t, 6.00f + offset, 6.38f + offset))
+                            if (s <= 0.001f) continue
+                            yBottom = h
+                            yTop = h * (1f - s)
+                        } else {
+                            val s = 1f - easePower3Out(progress(t, 6.55f + offset, 6.95f + offset))
+                            if (s <= 0.001f) continue
+                            yTop = 0f
+                            yBottom = h * s
+                        }
+
+                        val u0 = xLeft + i * stripeW
+                        val u1 = u0 + stripeW + 1.5f
+                        val dxTop = -(yTop - h * 0.5f) * CurtainSkewTan
+                        val dxBottom = -(yBottom - h * 0.5f) * CurtainSkewTan
+
+                        stripePath.reset()
+                        stripePath.moveTo(u0 + dxTop, yTop)
+                        stripePath.lineTo(u1 + dxTop, yTop)
+                        stripePath.lineTo(u1 + dxBottom, yBottom)
+                        stripePath.lineTo(u0 + dxBottom, yBottom)
+                        stripePath.close()
+                        drawPath(path = stripePath, color = hueWheel8[i])
+                    }
+                }
+            }
+        }
+
+        // Layer 7: Top-end «Saltar» button (48 dp minimum target).
         Surface(
             onClick = finishOnce,
             shape = CircleShape,
@@ -691,31 +1146,88 @@ internal fun ColorfulIntroOverlay(
 @Composable
 private fun IntroStyleCard(
     card: IntroStyleCardData,
+    index: Int,
+    centerIndex: Float,
     highlighted: Boolean,
     width: Dp,
     height: Dp,
-    offsetY: () -> Float,
-    alphaProvider: () -> Float,
-    rotationProvider: () -> Float,
-    scaleProvider: () -> Float,
+    stageHeightPx: Float,
+    cameraDistancePx: Float,
+    clockProvider: () -> Float,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val borderStroke = if (highlighted) {
-        BorderStroke(1.5.dp, card.accent.copy(alpha = 0.85f))
-    } else {
-        BorderStroke(1.dp, card.border)
-    }
+    val enterStart = 6.90f + index * 0.12f
+    val enterEnd = enterStart + 0.62f
+    val exitStart = 8.70f + index * 0.05f
+    val exitEnd = exitStart + 0.35f
+    val fanAngle = (index - centerIndex) * 6f
+
     Box(
         modifier = Modifier
+            .zIndex(if (highlighted) 2f else 1f)
             .width(width)
             .height(height)
             .graphicsLayer {
-                translationY = offsetY().dp.toPx()
-                alpha = alphaProvider()
-                rotationZ = rotationProvider()
-                val s = scaleProvider()
-                scaleX = s
-                scaleY = s
+                val t = clockProvider()
+                if (t < enterStart || t > exitEnd) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                val pIn = progress(t, enterStart, enterEnd)
+                val eIn = easeBackOut(pIn, 1.3f)
+                val pHi = easePower3Out(progress(t, 7.90f, 8.35f))
+                val pOut = easePower2In(progress(t, exitStart, exitEnd))
+
+                val rotY = lerpF(180f, 0f, eIn)
+                val frontAlpha = if (abs(rotY) >= 90f) {
+                    0f
+                } else {
+                    ((90f - abs(rotY)) / 18f).coerceIn(0f, 1f)
+                }
+                val focusAlpha = if (highlighted) 1f else lerpF(1f, 0.7f, pHi)
+                val finalAlpha = frontAlpha * focusAlpha * (1f - pOut)
+
+                val enterY = lerpF(stageHeightPx * 0.60f, 0f, eIn)
+                val highlightY = if (highlighted) lerpF(0f, -24.dp.toPx(), pHi) else 0f
+                val exitY = lerpF(0f, -80.dp.toPx(), pOut)
+
+                val scale = if (highlighted) {
+                    lerpF(1f, 1.12f, pHi)
+                } else {
+                    lerpF(1f, 0.94f, pHi)
+                }
+
+                cameraDistance = cameraDistancePx
+                alpha = finalAlpha
+                translationY = enterY + highlightY + exitY
+                rotationY = rotY
+                rotationZ = fanAngle
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                // Phase 10 accent halo behind the highlighted style card (0 -> 0.6).
+                if (!highlighted) return@drawBehind
+                val t = clockProvider()
+                if (t < 7.90f || t > exitEnd) return@drawBehind
+                val pHi = easePower3Out(progress(t, 7.90f, 8.35f))
+                val pOut = easePower2In(progress(t, exitStart, exitEnd))
+                val haloAlpha = 0.6f * pHi * (1f - pOut)
+                if (haloAlpha > 0.002f) {
+                    val radius = size.maxDimension * 0.85f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to card.accent.copy(alpha = haloAlpha),
+                            0.55f to card.accent.copy(alpha = haloAlpha * 0.35f),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
             }
             .clip(shape)
             .background(
@@ -725,7 +1237,25 @@ private fun IntroStyleCard(
                     1f to card.bg,
                 ),
             )
-            .border(borderStroke, shape)
+            .drawWithContent {
+                drawContent()
+                val t = clockProvider()
+                val pHi = easePower3Out(progress(t, 7.90f, 8.35f))
+                val borderColor = if (highlighted) {
+                    card.accent.copy(alpha = lerpF(0.45f, 1f, pHi))
+                } else {
+                    card.border
+                }
+                val strokePx = (if (highlighted) 1.5.dp else 1.dp).toPx()
+                val cornerPx = 22.dp.toPx()
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    style = Stroke(width = strokePx),
+                )
+            }
             .padding(16.dp),
     ) {
         Box(
