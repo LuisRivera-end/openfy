@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ListeningContext } from '../../../../shared/types/telemetry'
 import { Info } from '@lucide/vue'
-import type { YouTubeAlbum, YouTubeArtistProfile, YouTubeSong } from '../../../../shared/types/music'
+import type { YouTubeAlbum, YouTubeArtistProfile, YouTubeSong, YouTubeVideo } from '../../../../shared/types/music'
 import { useArtistHeaderState, useArtistTheme } from '../../../composables/useArtistTheme'
 import { useArtistMotion } from '../../../composables/useArtistMotion'
 
@@ -13,12 +13,13 @@ const library = useLibraryStore()
 const player = usePlayerStore()
 const biographyOpen = ref(false)
 const songsExpanded = ref(false)
-const expandedShelves = reactive<Record<'albums' | 'singles', boolean>>({ albums: false, singles: false })
+const expandedShelves = reactive<Record<'albums' | 'singles' | 'videos', boolean>>({ albums: false, singles: false, videos: false })
 watch(id, () => {
   biographyOpen.value = false
   songsExpanded.value = false
   expandedShelves.albums = false
   expandedShelves.singles = false
+  expandedShelves.videos = false
 })
 
 const { data: artist, status, error, refresh } = await useFetch<YouTubeArtistProfile>(() => `/api/music/artists/${encodeURIComponent(id.value)}`, { lazy: true, timeout: 20000, retry: 0 })
@@ -27,8 +28,14 @@ useStartupContent(() => disconnected.value || status.value === 'success' || stat
 const songs = useMusicCollection<YouTubeSong>(() => `/api/music/artists/${encodeURIComponent(id.value)}/songs`, 'songs')
 const albums = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'albums' })
 const singles = useMusicCollection<YouTubeAlbum>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'albums', { kind: 'singles' })
+const videos = useMusicCollection<YouTubeVideo>(() => `/api/music/artists/${encodeURIComponent(id.value)}/releases`, 'videos', { kind: 'videos' })
 
 const visibleSongs = computed(() => songs.started ? songs.items : artist.value?.topSongs || [])
+const visibleVideos = computed(() => videos.started ? videos.items : artist.value?.videos || [])
+const videosExpandable = computed(() => !!artist.value?.expandable.videos)
+const hasVideosSection = computed(() => visibleVideos.value.length > 0 || videosExpandable.value)
+const videosHasMore = computed(() => videos.started ? !!videos.cursor : videosExpandable.value)
+const lowerVideosTitle = computed(() => t('catalog.musicVideos').toLocaleLowerCase('es'))
 const releases = computed(() => [
   { kind: 'albums' as const, title: t('search.albums'), collection: albums, preview: artist.value?.albums || [] },
   { kind: 'singles' as const, title: t('catalog.singlesAndEps'), collection: singles, preview: artist.value?.singles || [] },
@@ -64,9 +71,9 @@ function expandSongs() {
   if (!songs.started && artist.value?.expandable.songs) void songs.load()
 }
 
-function expandShelf(kind: 'albums' | 'singles') {
+function expandShelf(kind: 'albums' | 'singles' | 'videos') {
   expandedShelves[kind] = true
-  const collection = kind === 'albums' ? albums : singles
+  const collection = kind === 'albums' ? albums : kind === 'singles' ? singles : videos
   if (!collection.started && artist.value?.expandable[kind]) void collection.load()
 }
 
@@ -137,7 +144,9 @@ const stageRef = ref<HTMLElement>()
 const titleRef = ref<HTMLElement>()
 const overviewRef = ref<HTMLElement>()
 const releasesWrapRef = ref<HTMLElement>()
+const videosRef = ref<HTMLElement>()
 const similarRef = ref<HTMLElement>()
+const videoGridRef = ref<{ canPrev: boolean; canNext: boolean; move: (direction: number) => void } | null>(null)
 
 const stopPopular = ref('520px')
 const stopReleases = ref('980px')
@@ -175,7 +184,7 @@ function updateStops() {
   const bottom = (element: HTMLElement) => `${Math.round(element.getBoundingClientRect().bottom - origin)}px`
   if (overviewRef.value) stopPopular.value = bottom(overviewRef.value)
   if (releasesWrapRef.value) stopReleases.value = bottom(releasesWrapRef.value)
-  const finalSection = similarRef.value || releasesWrapRef.value || overviewRef.value
+  const finalSection = similarRef.value || videosRef.value || releasesWrapRef.value || overviewRef.value
   if (finalSection) {
     stopAbout.value = bottom(finalSection)
     stopEnd.value = `${Math.round(finalSection.getBoundingClientRect().bottom - origin + 180)}px`
@@ -188,7 +197,7 @@ let titleObserver: IntersectionObserver | undefined
 let resizeObserver: ResizeObserver | undefined
 
 /** The sections render only once the profile has loaded, so observers follow the elements instead of the mount. */
-watch(() => [heroRef.value, titleRef.value, overviewRef.value, releasesWrapRef.value, similarRef.value] as const, elements => {
+watch(() => [heroRef.value, titleRef.value, overviewRef.value, releasesWrapRef.value, videosRef.value, similarRef.value] as const, elements => {
   if (!import.meta.client) return
   heroObserver?.disconnect(); titleObserver?.disconnect(); resizeObserver?.disconnect()
   const [hero, titleEl] = elements
@@ -363,6 +372,85 @@ onBeforeUnmount(() => {
           @more="release.collection.load(release.collection.expired)"
         />
       </div>
+
+      <section
+        v-if="hasVideosSection"
+        ref="videosRef"
+        class="artist-shelf artist-videos-shelf"
+        :class="{ 'is-expanded': expandedShelves.videos }"
+        aria-labelledby="artist-videos-title"
+      >
+        <header class="artist-shelf-header">
+          <button
+            v-if="videosExpandable || expandedShelves.videos"
+            type="button"
+            class="artist-shelf-title-button"
+            :aria-expanded="expandedShelves.videos"
+            @click="expandedShelves.videos ? (expandedShelves.videos = false) : expandShelf('videos')"
+          >
+            <h2 id="artist-videos-title">{{ t('catalog.musicVideos') }}</h2>
+            <OIcon class="artist-shelf-chevron" :class="{ rotated: expandedShelves.videos }" name="forward" :size="18" />
+          </button>
+          <h2 v-else id="artist-videos-title" class="artist-shelf-title">{{ t('catalog.musicVideos') }}</h2>
+
+          <div class="artist-shelf-tools">
+            <button
+              v-if="expandedShelves.videos"
+              type="button"
+              class="catalog-text-button artist-shelf-collapse"
+              @click="expandedShelves.videos = false"
+            >
+              Mostrar menos
+            </button>
+            <template v-else>
+              <button
+                v-if="videosExpandable"
+                type="button"
+                class="catalog-text-button artist-shelf-collapse"
+                :disabled="videos.busy"
+                @click="expandShelf('videos')"
+              >
+                {{ t('search.seeAll') }}
+              </button>
+              <template v-if="videoGridRef?.canPrev || videoGridRef?.canNext">
+                <button
+                  type="button"
+                  class="artist-shelf-arrow"
+                  :disabled="!videoGridRef?.canPrev"
+                  :aria-label="`Anterior en ${t('catalog.musicVideos')}`"
+                  @click="videoGridRef?.move(-1)"
+                >
+                  <OIcon name="back" :size="18" />
+                </button>
+                <button
+                  type="button"
+                  class="artist-shelf-arrow"
+                  :disabled="!videoGridRef?.canNext"
+                  :aria-label="`Siguiente en ${t('catalog.musicVideos')}`"
+                  @click="videoGridRef?.move(1)"
+                >
+                  <OIcon name="forward" :size="18" />
+                </button>
+              </template>
+            </template>
+          </div>
+        </header>
+
+        <VideoGrid
+          ref="videoGridRef"
+          :videos="visibleVideos"
+          :context="listeningContext"
+          :rail="!expandedShelves.videos"
+        />
+
+        <div v-if="expandedShelves.videos && (videos.busy || videos.error || videosHasMore)" class="catalog-more">
+          <p v-if="videos.error" role="status">{{ videos.error }}</p>
+          <p v-if="videos.busy" role="status">Cargando {{ lowerVideosTitle }}…</p>
+          <button v-else type="button" class="button subtle" @click="videos.load(videos.expired)">
+            {{ videos.error ? (videos.expired ? `Actualizar ${lowerVideosTitle}` : `Reintentar ${lowerVideosTitle}`) : `Ver más ${lowerVideosTitle}` }}
+          </button>
+        </div>
+      </section>
 
       <div v-if="similar.length" ref="similarRef">
         <ArtistShelf

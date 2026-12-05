@@ -85,6 +85,12 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 |---|---|---|
 | [motion-art.md](motion-art.md) | Arquitectura, API y verificación | Resolución no oficial de portadas animadas, vídeo de cabecera de artista, presentación de álbum (`/api/albums/presentation`), `motion-cache/` y clientes Web/Windows/Android |
 
+### Videos musicales
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [music-videos.md](music-videos.md) | Arquitectura, API y validación | Interruptor «Canción \| Vídeo», pestaña Vídeos y vídeos del artista: emparejamiento heurístico sin contraparte oficial, vídeo mudo H.264 por rangos y endpoints para futuros clientes nativos |
+
 ### Telemetría, recientes y descubrimiento
 
 | Documento | Tipo | Qué explica |

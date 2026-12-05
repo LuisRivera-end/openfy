@@ -66,8 +66,8 @@ test('localizes the Colorful intro in English (Update, Skip, Explore Colorful, c
   await expect(novedadesDialog(page, "What's new")).toBeVisible()
 })
 
-test('does not show intro or Novedades when 0.9.0 was already seen', async ({ page }) => {
-  await seedReleaseSeen(page, '0.9.0', 'es-MX')
+test('does not show intro or Novedades when 0.10.0 was already seen', async ({ page }) => {
+  await seedReleaseSeen(page, '0.10.0', 'es-MX')
   await page.goto('/')
 
   await expect(page.locator('#main')).toBeFocused()

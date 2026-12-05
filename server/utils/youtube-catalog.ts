@@ -1,6 +1,7 @@
 import { YTMusic, YTNodes } from 'youtubei.js'
-import type { AlbumSearchResults, ArtistSearchResults, ArtistReleaseResults, MusicSearchResults, YouTubeAlbum, YouTubeAlbumDetail, YouTubeArtist, YouTubeArtistRef, YouTubeArtistProfile, YouTubeSong } from '../../shared/types/music'
-import { artistReferences, headerArtistReferences, musicArtwork, musicText, normalizeAlbums, normalizeArtists, normalizeCatalogSongs as normalizeSongs, validAlbumId, validArtistId } from './music-normalize'
+import type { AlbumSearchResults, ArtistSearchResults, ArtistReleaseResults, ArtistVideoResults, MusicSearchResults, VideoSearchResults, YouTubeAlbum, YouTubeAlbumDetail, YouTubeArtist, YouTubeArtistRef, YouTubeArtistProfile, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
+import { rankVideoResults } from '../../shared/utils/music-video'
+import { artistReferences, headerArtistReferences, musicArtwork, musicText, normalizeAlbums, normalizeArtists, normalizeCatalogSongs as normalizeSongs, normalizeCatalogVideos as normalizeVideos, validAlbumId, validArtistId } from './music-normalize'
 import { MusicPageCache, type PageBatch } from './music-search'
 import { MusicProviderError, logMusicFailure } from './music-errors'
 import { youtubeSession } from './youtube-music'
@@ -10,6 +11,7 @@ type ArtistSections = YTMusic.Artist['sections']
 type SongItems = Parameters<typeof normalizeSongs>[0]
 type AlbumItems = Parameters<typeof normalizeAlbums>[0]
 type ArtistItems = Parameters<typeof normalizeArtists>[0]
+type VideoItems = Parameters<typeof normalizeVideos>[0]
 type ReleaseKind = 'albums' | 'singles'
 
 /** Bounded metadata cache; failed requests are never retained. */
@@ -40,7 +42,9 @@ async function artistPage(id: string) {
 }
 
 /** Section contents identify their purpose; localized labels only distinguish release kinds. */
-export function artistSection(sections: ArtistSections, kind: 'songs' | ReleaseKind) {
+export function artistSection(sections: ArtistSections, kind: 'songs' | 'videos' | ReleaseKind) {
+  // The first video carousel is «Vídeos»; later ones are live performances or features.
+  if (kind === 'videos') return sections.find(section => section instanceof YTNodes.MusicCarouselShelf && section.contents.some(item => 'item_type' in item && item.item_type === 'video'))
   if (kind === 'songs') return sections.find(section => section instanceof YTNodes.MusicShelf && section.contents.some(item => item.item_type === 'song'))
   return sections.find(section => {
     if (!(section instanceof YTNodes.MusicCarouselShelf) || !section.contents.some(item => 'item_type' in item && item.item_type === 'album')) return false
@@ -97,6 +101,21 @@ export async function searchYouTubeAlbums(query: string, cursor?: string): Promi
   return { albums: page.items, nextCursor: page.nextCursor }
 }
 
+function videoSearchBatch(page: SearchPage): PageBatch<YouTubeVideo> {
+  const items = page instanceof YTMusic.Search
+    ? page.contents?.filterType(YTNodes.MusicShelf).flatMap(shelf => [...shelf.contents]) || []
+    : [...(page.contents?.contents || [])]
+  // Official music videos first within each provider batch; the rest keep YouTube's order.
+  return { items: rankVideoResults(normalizeVideos(items as VideoItems)), next: page.has_continuation ? async () => videoSearchBatch(await page.getContinuation()) : null }
+}
+const videoSearches = new MusicPageCache(async query => videoSearchBatch(await (await youtubeSession()).music.search(query, { type: 'video' })), {
+  initialSize: 20, nextSize: 10, identity: video => video.videoId, key: query => query.trim().toLocaleLowerCase('es'),
+})
+export async function searchYouTubeVideos(query: string, cursor?: string): Promise<VideoSearchResults> {
+  const page = await videoSearches.page(query, cursor)
+  return { videos: page.items, nextCursor: page.nextCursor }
+}
+
 export interface DiscoveryArtist {
   artist: YouTubeArtistRef
   similar: YouTubeArtistRef[]
@@ -129,6 +148,8 @@ export async function getYouTubeArtist(id: string): Promise<YouTubeArtistProfile
   const songSection = artistSection(page.sections, 'songs')
   const albumSection = artistSection(page.sections, 'albums')
   const singleSection = artistSection(page.sections, 'singles')
+  const videoSection = artistSection(page.sections, 'videos')
+  const videos = normalizeVideos((videoSection?.contents || []) as VideoItems)
   const refs = [{ id, name: artist.name }]
   const initialAlbums = normalizeAlbums((albumSection?.contents || []) as AlbumItems, refs)
   const initialSingles = normalizeAlbums((singleSection?.contents || []) as AlbumItems, refs)
@@ -160,7 +181,9 @@ export async function getYouTubeArtist(id: string): Promise<YouTubeArtistProfile
   }
   return { ...artist, description: description || null, topSongs,
     albums: initialAlbums.slice(0, 12), singles: initialSingles.slice(0, 12), similar: similarArtists(page, id).slice(0, 12),
-    expandable: { songs: !!sectionEndpoint(songSection), albums: initialAlbums.length > 12 || !!sectionEndpoint(albumSection), singles: initialSingles.length > 12 || !!sectionEndpoint(singleSection) } }
+    videos: videos.slice(0, 12),
+    expandable: { songs: !!sectionEndpoint(songSection), albums: initialAlbums.length > 12 || !!sectionEndpoint(albumSection), singles: initialSingles.length > 12 || !!sectionEndpoint(singleSection),
+      videos: videos.length > 12 || !!sectionEndpoint(videoSection) } }
 }
 function playlistBatch(page: YTMusic.Playlist, album?: YouTubeAlbum): PageBatch<YouTubeSong> {
   return { items: normalizeSongs(page.items.filterType(YTNodes.MusicResponsiveListItem), album),
@@ -173,6 +196,34 @@ const artistSongs = new MusicPageCache<YouTubeSong>(async id => {
   if (!endpoint?.payload.browseId) return { items: normalizeSongs((section?.contents || []) as SongItems), next: null }
   return playlistBatch(await (await youtubeSession()).music.getPlaylist(endpoint.payload.browseId))
 }, { initialSize: 20, nextSize: 10, identity: song => song.videoId })
+function videoPlaylistBatch(page: YTMusic.Playlist): PageBatch<YouTubeVideo> {
+  return { items: normalizeVideos(page.items.filterType(YTNodes.MusicResponsiveListItem) as VideoItems),
+    next: page.has_continuation ? async () => videoPlaylistBatch(await page.getContinuation()) : null }
+}
+/** The «Vídeos» shelf links to a playlist holding the artist's whole video list (about 100). */
+const artistVideos = new MusicPageCache<YouTubeVideo>(async id => {
+  const artist = await artistPage(id)
+  const section = artistSection(artist.sections, 'videos')
+  const browseId = sectionEndpoint(section)?.payload.browseId
+  if (!browseId) return { items: normalizeVideos((section?.contents || []) as VideoItems), next: null }
+  return videoPlaylistBatch(await (await youtubeSession()).music.getPlaylist(browseId))
+}, { initialSize: 12, nextSize: 12, identity: video => video.videoId })
+export async function getYouTubeArtistVideos(id: string, cursor?: string): Promise<ArtistVideoResults> {
+  checkArtist(id)
+  const page = await artistVideos.page(id, cursor)
+  return { videos: page.items, nextCursor: page.nextCursor }
+}
+/** Up to `limit` of the artist's videos, for matching a song to its music video. */
+export async function allYouTubeArtistVideos(id: string, limit = 200): Promise<YouTubeVideo[]> {
+  const videos: YouTubeVideo[] = []
+  let cursor: string | undefined
+  do {
+    const page = await getYouTubeArtistVideos(id, cursor)
+    videos.push(...page.videos)
+    cursor = page.nextCursor || undefined
+  } while (cursor && videos.length < limit)
+  return videos.slice(0, limit)
+}
 export async function getYouTubeArtistSongs(id: string, cursor?: string): Promise<MusicSearchResults> {
   checkArtist(id)
   const page = await artistSongs.page(id, cursor)

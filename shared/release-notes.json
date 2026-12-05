@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.10.0",
+      "date": "2026-12-05",
+      "summary": "Videos musicales en Web/PWA: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor expandido.",
+      "items": [
+        { "type": "new", "text": "El reproductor expandido tiene un interruptor «Canción | Vídeo» en las canciones de YouTube Music que tienen videoclip oficial." },
+        { "type": "new", "text": "El buscador tiene una pestaña «Vídeos», con los videoclips oficiales primero." },
+        { "type": "new", "text": "La página de cada artista muestra sus «Vídeos musicales». Al tocar uno, empieza a sonar en modo Vídeo." },
+        { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." }
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-04",
       "intro": "colorful",

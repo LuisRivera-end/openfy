@@ -1,24 +1,26 @@
-import type { YouTubeAlbum, YouTubeArtist, YouTubeSong } from '../../shared/types/music'
-export type SearchKind = 'song' | 'artist' | 'album'
+import type { YouTubeAlbum, YouTubeArtist, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
+export type SearchKind = 'song' | 'video' | 'artist' | 'album'
 export type SearchCategory = 'all' | SearchKind
-type SearchItem = YouTubeSong | YouTubeArtist | YouTubeAlbum
+type SearchItem = YouTubeSong | YouTubeVideo | YouTubeArtist | YouTubeAlbum
 interface SearchBucket { items: SearchItem[]; cursor: string | null; status: 'idle' | 'loading' | 'success' | 'error'; error: string; expired: boolean }
 const emptyBucket = (): SearchBucket => ({ items: [], cursor: null, status: 'idle', error: '', expired: false })
 export const searchCategories: { key: SearchCategory; label: string }[] = [
-  { key: 'all', label: 'Todo' }, { key: 'song', label: 'Canciones' }, { key: 'artist', label: 'Artistas' }, { key: 'album', label: 'Álbumes' },
+  { key: 'all', label: 'Todo' }, { key: 'song', label: 'Canciones' }, { key: 'video', label: 'Vídeos' }, { key: 'artist', label: 'Artistas' }, { key: 'album', label: 'Álbumes' },
 ]
-const fields = { song: 'songs', artist: 'artists', album: 'albums' } as const
+const fields = { song: 'songs', video: 'videos', artist: 'artists', album: 'albums' } as const
+const kinds = ['song', 'video', 'artist', 'album'] as const
 const normalize = (value: string) => value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es')
 /** Shared by the persistent shell field and the results. Provider cursors live only for this session. */
 export const useSearchStore = defineStore('search', () => {
   const library = useLibraryStore()
   const query = ref(''), category = ref<SearchCategory>('all')
-  const buckets = reactive<Record<SearchKind, SearchBucket>>({ song: emptyBucket(), artist: emptyBucket(), album: emptyBucket() })
-  const positions = reactive<Record<SearchCategory, number>>({ all: 0, song: 0, artist: 0, album: 0 })
+  const buckets = reactive<Record<SearchKind, SearchBucket>>({ song: emptyBucket(), video: emptyBucket(), artist: emptyBucket(), album: emptyBucket() })
+  const positions = reactive<Record<SearchCategory, number>>({ all: 0, song: 0, video: 0, artist: 0, album: 0 })
   const online = ref(true), active = ref(false)
   const disconnected = computed(() => !online.value || (!library.connected && !library.loading))
   const valid = computed(() => query.value.trim().length >= 2)
   const songs = computed(() => buckets.song.items as YouTubeSong[])
+  const videos = computed(() => buckets.video.items as YouTubeVideo[])
   const artists = computed(() => buckets.artist.items as YouTubeArtist[])
   const albums = computed(() => buckets.album.items as YouTubeAlbum[])
   const settled = computed(() => Object.values(buckets).every(bucket => bucket.status === 'success' || bucket.status === 'error'))
@@ -49,7 +51,7 @@ export const useSearchStore = defineStore('search', () => {
     const controller = new AbortController(); controllers.set(kind, controller)
     bucket.status = 'loading'; bucket.error = ''
     try {
-      const result = await $fetch<{ songs?: YouTubeSong[]; artists?: YouTubeArtist[]; albums?: YouTubeAlbum[]; nextCursor?: string | null }>('/api/music/search', {
+      const result = await $fetch<{ songs?: YouTubeSong[]; videos?: YouTubeVideo[]; artists?: YouTubeArtist[]; albums?: YouTubeAlbum[]; nextCursor?: string | null }>('/api/music/search', {
         query: { q: query.value.trim(), ...(kind !== 'song' ? { type: kind } : {}), ...(cursor ? { cursor } : {}) },
         signal: controller.signal, timeout: 20000, retry: 0,
       })
@@ -70,13 +72,13 @@ export const useSearchStore = defineStore('search', () => {
   function resume(immediate = false) {
     clearTimeout(timer)
     if (!active.value || !valid.value || disconnected.value || !library.connected) return
-    const run = () => { for (const kind of ['song', 'artist', 'album'] as const) if (buckets[kind].status === 'idle') void load(kind) }
+    const run = () => { for (const kind of kinds) if (buckets[kind].status === 'idle') void load(kind) }
     if (immediate) run(); else timer = setTimeout(run, 350)
   }
   function edit(value: string) {
     if (value === query.value) return
     cancel(); query.value = value.slice(0, 200)
-    for (const kind of ['song', 'artist', 'album'] as const) Object.assign(buckets[kind], emptyBucket())
+    for (const kind of kinds) Object.assign(buckets[kind], emptyBucket())
     for (const key of Object.keys(positions) as SearchCategory[]) positions[key] = 0
     if (!query.value.trim()) category.value = 'all'
     resume()
@@ -84,5 +86,5 @@ export const useSearchStore = defineStore('search', () => {
   function activate() { active.value = true; resume() }
   function deactivate() { active.value = false; cancel() }
   watch([() => library.connected, online], () => { if (disconnected.value) cancel(); else resume() })
-  return { query, category, buckets, positions, online, active, disconnected, valid, songs, artists, albums, settled, featured, edit, load, resume, activate, deactivate }
+  return { query, category, buckets, positions, online, active, disconnected, valid, songs, videos, artists, albums, settled, featured, edit, load, resume, activate, deactivate }
 })
