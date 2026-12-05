@@ -17,14 +17,48 @@ const exploreBtnRef = ref<HTMLButtonElement>()
 const initialReduced = !appearance.effectiveMotionUi
   || (import.meta.client && matchMedia('(prefers-reduced-motion: reduce)').matches)
 const animating = ref(false)
+const loopsActive = ref(false)
 const finalStageInteractive = ref(initialReduced)
 
 const BLOB_X = [-25, 25, -20, 20] as const
 const BLOB_Y = [-20, -15, 20, 18] as const
+const BLOB_DRIFT_X = [6, -6, 5, -5] as const
+const BLOB_DRIFT_Y = [-5, 6, -6, 5] as const
+const BLOB_DRIFT_ROT = [8, -8, 7, -7] as const
+// Half-cycle durations with yoyo: true yield full periods of 5.2s, 5.9s, 6.4s, and 7.0s.
+const BLOB_DRIFT_HALF = [2.6, 2.95, 3.2, 3.5] as const
+
+const LETTER_SCATTER_X = [-60, -44, -26, -12, 12, 26, 44, 60] as const
+const LETTER_SCATTER_Y = [110, -95, 120, -105, 105, -120, 95, -110] as const
+const LETTER_SCATTER_RY = [-40, -28, -18, -10, 10, 18, 28, 40] as const
+
+const PARTICLE_COUNT = 16
+const PARTICLE_SIZES = [6, 8, 5, 9, 7, 10, 4, 8, 6, 9, 5, 7, 8, 6, 10, 5] as const
+const CTA_BURST_DIST = [72, 112, 86, 118, 64, 104, 92, 120, 68, 108, 82, 116, 62, 100, 88, 114] as const
 
 const spectrum = PALETTE_PRESETS.map(preset => preset.seed)
+const hueOrderedSpectrum = [...spectrum].sort((a, b) => {
+  const [ha, sa] = gsap.utils.splitColor(a, true) as [number, number, number]
+  const [hb, sb] = gsap.utils.splitColor(b, true) as [number, number, number]
+  // Keep low-saturation neutrals at the end of the hue wheel.
+  if (sa < 8 && sb >= 8) return 1
+  if (sb < 8 && sa >= 8) return -1
+  return ha - hb
+})
+
 const blobs = [spectrum[9]!, spectrum[6]!, spectrum[2]!, spectrum[0]!]
-const wipeColors = [spectrum[9]!, spectrum[6]!, spectrum[3]!, spectrum[0]!]
+const shockwaveColors = [spectrum[9]!, spectrum[3]!] as const
+// Eight chromatic stripes distributed around the hue circle.
+const wipeColors = [
+  spectrum[10]!,
+  spectrum[9]!,
+  spectrum[8]!,
+  spectrum[6]!,
+  spectrum[5]!,
+  spectrum[3]!,
+  spectrum[2]!,
+  spectrum[0]!,
+]
 const letterSeeds = [
   spectrum[9]!,
   spectrum[8]!,
@@ -38,6 +72,12 @@ const letterSeeds = [
 const titleLetters = [...'Colorful'].map((char, index) => ({
   char,
   color: letterSeeds[index % letterSeeds.length]!,
+}))
+
+const particlePool = Array.from({ length: PARTICLE_COUNT }, (_, index) => ({
+  id: index,
+  size: PARTICLE_SIZES[index]!,
+  initialColor: hueOrderedSpectrum[index % hueOrderedSpectrum.length]!,
 }))
 
 const styleCards = computed(() => {
@@ -56,6 +96,10 @@ const styleCards = computed(() => {
   })
 })
 
+const activeAccent = computed(
+  () => styleCards.value.find(card => card.highlighted)?.accent ?? spectrum[0]!,
+)
+
 const newItems = computed(() =>
   props.release.items
     .filter(item => item.type === 'new')
@@ -68,14 +112,22 @@ const newItems = computed(() =>
 
 let ctx: gsap.Context | null = null
 let activeTimeline: gsap.core.Timeline | null = null
+let loopTweens: gsap.core.Animation[] = []
 let finished = false
+
+function killAnimations() {
+  animating.value = false
+  loopsActive.value = false
+  activeTimeline?.kill()
+  activeTimeline = null
+  for (const tween of loopTweens) tween.kill()
+  loopTweens = []
+}
 
 function finish() {
   if (finished) return
   finished = true
-  animating.value = false
-  activeTimeline?.kill()
-  activeTimeline = null
+  killAnimations()
   emit('done')
 }
 
@@ -115,35 +167,142 @@ function onFocusIn(event: FocusEvent) {
 }
 
 function setFinalFrame() {
-  animating.value = false
+  killAnimations()
   finalStageInteractive.value = true
   gsap.set('.ci-blob', {
     opacity: 0.48,
     x: (i: number) => `${BLOB_X[i] ?? 0}vw`,
     y: (i: number) => `${BLOB_Y[i] ?? 0}vh`,
+    rotation: 0,
   })
-  gsap.set(['.ci-logo', '.ci-kicker', '.ci-title', '.ci-swatch'], { opacity: 0 })
+  gsap.set(
+    [
+      '.ci-spark',
+      '.ci-ring',
+      '.ci-logo-halo',
+      '.ci-particle',
+      '.ci-logo',
+      '.ci-kicker',
+      '.ci-title',
+      '.ci-letter-sheen',
+      '.ci-swatch',
+      '.ci-swatch-halo',
+      '.ci-swatch-ring',
+      '.ci-cta-sheen',
+    ],
+    { opacity: 0 },
+  )
+  gsap.set('.ci-orbit-ring', { rotation: 0 })
   gsap.set('.ci-wipe-stripe', { scaleY: 0, transformOrigin: 'top' })
   gsap.set('.ci-card', { x: 0, opacity: 1 })
+  gsap.set('.ci-card-swatch', { scale: 1, opacity: 1 })
+  gsap.set('.ci-card-accent', { scaleY: 1, opacity: 1 })
   gsap.set('.ci-cta', { y: 0, opacity: 1, scale: 1 })
   gsap.set('.ci-credit', { y: 0, opacity: 1 })
 }
 
+function startAmbientLoop() {
+  if (finished || !rootEl.value) return
+  loopsActive.value = true
+  const blobEls = gsap.utils.toArray<HTMLElement>('.ci-blob', rootEl.value)
+  blobEls.forEach((el, index) => {
+    const baseX = BLOB_X[index] ?? 0
+    const baseY = BLOB_Y[index] ?? 0
+    const dx = BLOB_DRIFT_X[index] ?? 5
+    const dy = BLOB_DRIFT_Y[index] ?? 5
+    const rot = BLOB_DRIFT_ROT[index] ?? 7
+    const halfPeriod = BLOB_DRIFT_HALF[index] ?? 3
+    const tween = gsap.to(el, {
+      x: `${baseX + dx}vw`,
+      y: `${baseY + dy}vh`,
+      rotation: rot,
+      duration: halfPeriod,
+      ease: 'sine.inOut',
+      yoyo: true,
+      repeat: -1,
+    })
+    loopTweens.push(tween)
+  })
+}
+
+function startCtaSheenLoop() {
+  if (finished || !rootEl.value) return
+  loopsActive.value = true
+  const sheenEl = rootEl.value.querySelector<HTMLElement>('.ci-cta-sheen')
+  if (!sheenEl) return
+  const tween = gsap.fromTo(
+    sheenEl,
+    { xPercent: -160, skewX: -20, opacity: 0.85 },
+    {
+      xPercent: 340,
+      skewX: -20,
+      opacity: 0.85,
+      duration: 0.75,
+      ease: 'power2.inOut',
+      repeat: -1,
+      repeatDelay: 1.75,
+    },
+  )
+  loopTweens.push(tween)
+}
+
 function buildTimeline() {
+  killAnimations()
   animating.value = true
   finalStageInteractive.value = false
-  gsap.set('.ci-blob', { opacity: 0, x: 0, y: 0 })
-  gsap.set('.ci-logo', { scale: 0, rotate: -120, y: 0, opacity: 1 })
-  gsap.set('.ci-kicker', { opacity: 0, y: 10 })
+
+  const scope = rootEl.value!
+  const q = gsap.utils.selector(scope)
+
+  // Batch all layout reads at identity transform before GSAP writes to avoid layout thrashing.
+  const stageRect = scope.getBoundingClientRect()
+  const stageW = stageRect.width || window.innerWidth
+  const stageH = stageRect.height || window.innerHeight
+  const stageCx = stageRect.left + stageW / 2
+  const stageCy = stageRect.top + stageH / 2
+  const ignitionRadius = Math.min(stageW, stageH) * 0.22
+
+  const letterEls = q('.ci-letter') as HTMLElement[]
+  const letterCenters = letterEls.map((el, index) => {
+    const r = el.getBoundingClientRect()
+    if (!r.width && !r.height) return { x: (index - 3.5) * 44, y: 0 }
+    return { x: r.left + r.width / 2 - stageCx, y: r.top + r.height / 2 - stageCy }
+  })
+
+  const ctaRect = exploreBtnRef.value?.getBoundingClientRect()
+  const ctaCenter = ctaRect && (ctaRect.width || ctaRect.height)
+    ? { x: ctaRect.left + ctaRect.width / 2 - stageCx, y: ctaRect.top + ctaRect.height / 2 - stageCy }
+    : { x: 0, y: 120 }
+
+  const particleEls = q('.ci-particle') as HTMLElement[]
+  const ignitionCount = hueOrderedSpectrum.length
+  const ignitionParticles = particleEls.slice(0, ignitionCount)
+  const burstColorAt = gsap.utils.wrap(hueOrderedSpectrum)
+
+  // Initial state for every animated element.
+  gsap.set('.ci-spark', { scale: 0, opacity: 0 })
+  gsap.set('.ci-orbit-ring', { rotation: 0 })
+  gsap.set(particleEls, { x: 0, y: 0, scale: 0, opacity: 0 })
+  gsap.set('.ci-ring', { scale: 0.3, opacity: 0 })
+  gsap.set('.ci-logo-halo', { scale: 0.6, opacity: 0 })
+  gsap.set('.ci-blob', { opacity: 0, x: 0, y: 0, rotation: 0 })
+  gsap.set('.ci-logo', { scale: 0, rotation: -120, y: 0, opacity: 0 })
+  gsap.set('.ci-kicker', { opacity: 0, y: 12 })
   gsap.set('.ci-title', { opacity: 1 })
-  gsap.set('.ci-letter', { opacity: 0 })
+  gsap.set('.ci-letter', { opacity: 0, x: 0, y: 0, rotationX: 0, rotationY: 0, scale: 1 })
   gsap.set('.ci-letter-base', { opacity: 1 })
+  gsap.set('.ci-letter-sheen', { opacity: 0, backgroundPosition: '100% 0%' })
   gsap.set('.ci-letter-paint', { opacity: 0 })
   gsap.set('.ci-wipe-stripe', { scaleY: 0, transformOrigin: 'bottom' })
   gsap.set('.ci-swatch', { opacity: 0 })
-  gsap.set('.ci-card', { opacity: 0 })
-  gsap.set('.ci-cta', { opacity: 0 })
-  gsap.set('.ci-credit', { opacity: 0 })
+  gsap.set('.ci-swatch-ring', { opacity: 0 })
+  gsap.set('.ci-swatch-halo', { opacity: 0, scale: 0.85 })
+  gsap.set('.ci-card', { opacity: 0, x: -40 })
+  gsap.set('.ci-card-swatch', { scale: 0, opacity: 1 })
+  gsap.set('.ci-card-accent', { scaleY: 0, transformOrigin: 'top', opacity: 1 })
+  gsap.set('.ci-cta', { opacity: 0, y: 20, scale: 0.9 })
+  gsap.set('.ci-cta-sheen', { opacity: 0, xPercent: -160, skewX: -20 })
+  gsap.set('.ci-credit', { opacity: 0, y: 8 })
 
   const swatchCenter = (styleCards.value.length - 1) / 2
   const tl = gsap.timeline({
@@ -153,71 +312,331 @@ function buildTimeline() {
     },
   })
 
-  // 1. Logo spins in with a bounce while blurred colour blobs drift.
-  tl.to('.ci-logo', { scale: 1, rotate: 0, duration: 0.9, ease: 'back.out(1.8)' })
-    .to('.ci-blob', {
-      opacity: 0.55,
-      duration: 1.4,
-      x: (i: number) => `${BLOB_X[i] ?? 0}vw`,
-      y: (i: number) => `${BLOB_Y[i] ?? 0}vh`,
-      stagger: 0.1,
-    }, '<')
-    .to('.ci-logo', { scale: 0.4, y: '-28vh', duration: 0.7, ease: 'power2.inOut' }, '+=0.3')
+  // Phase 1 (0.00 - 0.90): Ignition spark and 12 hue-ordered spectrum particles expanding to 22 vmin.
+  tl.addLabel('ignition', 0)
+    .to('.ci-spark', { scale: 1, opacity: 1, duration: 0.45, ease: 'power4.out' }, 'ignition')
+    .to(
+      ignitionParticles,
+      {
+        x: (i: number) => Math.cos((i / ignitionCount) * Math.PI * 2 - Math.PI / 2) * ignitionRadius,
+        y: (i: number) => Math.sin((i / ignitionCount) * Math.PI * 2 - Math.PI / 2) * ignitionRadius,
+        scale: 1,
+        opacity: 1,
+        duration: 0.55,
+        stagger: 0.03,
+        ease: 'expo.out',
+      },
+      'ignition',
+    )
 
-    // 2. Title letters enter, then crossfade opacity to each preset seed colour.
-    .fromTo('.ci-letter', { y: 80, opacity: 0, rotateX: -90 }, {
-      y: 0,
-      opacity: 1,
-      rotateX: 0,
-      duration: 0.7,
-      stagger: 0.05,
-    }, '-=0.3')
-    .fromTo('.ci-kicker', { opacity: 0, y: 10 }, { opacity: 0.85, y: 0, duration: 0.5 }, '-=0.4')
-    .to('.ci-letter-paint', { opacity: 1, duration: 0.6, stagger: 0.04 }, '+=0.2')
-    .to('.ci-letter-base', { opacity: 0, duration: 0.6, stagger: 0.04 }, '<')
+  // Phase 2 (0.60 - 1.70+): Particles orbit 120 deg and converge to center; logo pops in at 1.50.
+  tl.addLabel('orbit', 0.6)
+    .to('.ci-orbit-ring', { rotation: 120, duration: 0.9, ease: 'power2.inOut' }, 'orbit')
+    .to(
+      ignitionParticles,
+      {
+        x: 0,
+        y: 0,
+        scale: 0.4,
+        duration: 0.6,
+        ease: 'power3.in',
+      },
+      0.9,
+    )
+    .to(['.ci-spark', ...ignitionParticles], { opacity: 0, scale: 0, duration: 0.14, ease: 'power2.in' }, 1.44)
+    .set('.ci-orbit-ring', { rotation: 0 }, 1.6)
+    .to('.ci-logo', { opacity: 1, duration: 0.12, ease: 'power2.out' }, 1.5)
+    .to('.ci-logo', { scale: 1, rotation: 0, duration: 0.7, ease: 'back.out(2.2)' }, 1.5)
 
-    // 3. Four-stripe colour wipe (scaleY bottom then top).
-    .to('.ci-wipe-stripe', { scaleY: 1, duration: 0.5, stagger: 0.07, ease: 'power2.in' }, '+=0.5')
-    .set(['.ci-title', '.ci-kicker', '.ci-logo'], { opacity: 0 })
-    .to('.ci-wipe-stripe', { scaleY: 0, transformOrigin: 'top', duration: 0.5, stagger: 0.07, ease: 'power2.out' })
+  // Phase 3 (1.50 - 2.30): Dual shockwave rings and radial logo glow pulse.
+  tl.addLabel('shockwave', 1.5)
+    .fromTo(
+      '.ci-ring',
+      { scale: 0.3, opacity: 0.9 },
+      {
+        scale: 3.2,
+        opacity: 0,
+        duration: 0.68,
+        stagger: 0.12,
+        ease: 'expo.out',
+        immediateRender: false,
+      },
+      'shockwave',
+    )
+    .to('.ci-logo-halo', { opacity: 0.8, scale: 1.35, duration: 0.28, ease: 'power2.out' }, 'shockwave')
+    .to('.ci-logo-halo', { opacity: 0, scale: 1.6, duration: 0.52, ease: 'power2.inOut' }, 1.78)
 
-    // 4. Coloured style cards fan in, active style (or Glass) stands out, then exit.
-    .fromTo('.ci-swatch', {
-      y: 120,
-      opacity: 0,
-      rotate: (i: number) => (i - swatchCenter) * 8,
-    }, {
-      y: 0,
-      opacity: 1,
-      rotate: (i: number) => (i - swatchCenter) * 4,
-      duration: 0.7,
-      stagger: 0.1,
-      ease: 'back.out(1.4)',
-    }, '-=0.3')
-    .to('.ci-swatch', {
-      scale: (i: number) => (styleCards.value[i]?.highlighted ? 1.12 : 0.92),
-      duration: 0.4,
-      stagger: 0,
-    }, '+=0.6')
-    .to('.ci-swatch', {
-      y: -60,
-      opacity: 0,
-      duration: 0.5,
-      stagger: 0.06,
-      ease: 'power2.in',
-    }, '+=0.5')
+  // Phase 4 (1.40 - loop): Ambient blobs spread out, then drift continuously until dismissed.
+  tl.addLabel('ambient', 1.4)
+    .to(
+      '.ci-blob',
+      {
+        opacity: 0.55,
+        duration: 1.4,
+        x: (i: number) => `${BLOB_X[i] ?? 0}vw`,
+        y: (i: number) => `${BLOB_Y[i] ?? 0}vh`,
+        stagger: 0.1,
+      },
+      'ambient',
+    )
+    .call(startAmbientLoop, undefined, 3.1)
 
-    // 5. New-item cards enter with a stagger, then CTA and credit appear.
-    .call(() => { finalStageInteractive.value = true })
-    .fromTo('.ci-card', { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, stagger: 0.15 })
-    .fromTo('.ci-cta', { y: 20, opacity: 0, scale: 0.9 }, {
-      y: 0,
-      opacity: 1,
-      scale: 1,
-      duration: 0.5,
-      ease: 'back.out(2)',
-    }, '-=0.2')
-    .fromTo('.ci-credit', { y: 8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, '-=0.1')
+  // Phase 5 (2.40 - 3.10): Logo moves up and shrinks out of the way.
+  tl.addLabel('logoExit', 2.4)
+    .to('.ci-logo', { scale: 0.4, y: '-28vh', duration: 0.7, ease: 'power2.inOut' }, 'logoExit')
+
+  // Phase 6 (2.70 - 3.90): 3D scattered title letters converge from center; kicker enters at 3.40.
+  tl.addLabel('title3d', 2.7)
+    .fromTo(
+      '.ci-letter',
+      {
+        x: (i: number) => LETTER_SCATTER_X[i] ?? 0,
+        y: (i: number) => LETTER_SCATTER_Y[i] ?? 100,
+        rotationX: -100,
+        rotationY: (i: number) => LETTER_SCATTER_RY[i] ?? 0,
+        scale: 0.6,
+        opacity: 0,
+      },
+      {
+        x: 0,
+        y: 0,
+        rotationX: 0,
+        rotationY: 0,
+        scale: 1,
+        opacity: 1,
+        duration: 1.05,
+        stagger: { each: 0.05, from: 'center' },
+        ease: 'back.out(1.6)',
+        immediateRender: false,
+      },
+      'title3d',
+    )
+    .fromTo(
+      '.ci-kicker',
+      { opacity: 0, y: 12 },
+      { opacity: 0.85, y: 0, duration: 0.5, ease: 'power3.out', immediateRender: false },
+      3.4,
+    )
+
+  // Phase 7 (4.00 - 4.70): Diagonal -20 deg white sheen sweeps left-to-right over base letters.
+  tl.addLabel('sheen', 4.0)
+    .set('.ci-letter-sheen', { opacity: 1 }, 'sheen')
+    .fromTo(
+      '.ci-letter-sheen',
+      { backgroundPosition: '100% 0%' },
+      {
+        backgroundPosition: '0% 0%',
+        duration: 0.35,
+        stagger: 0.05,
+        ease: 'power1.inOut',
+        immediateRender: false,
+      },
+      'sheen',
+    )
+    .set('.ci-letter-sheen', { opacity: 0 }, 4.7)
+
+  // Phase 8 (4.60 - 5.60): Color wave paints letters one by one with bounce and 2 rising particles each.
+  tl.addLabel('colorWave', 4.6)
+    .to('.ci-letter-paint', { opacity: 1, duration: 0.55, stagger: 0.06, ease: 'power2.out' }, 'colorWave')
+    .to('.ci-letter-base', { opacity: 0, duration: 0.55, stagger: 0.06, ease: 'power2.out' }, 'colorWave')
+    .to(
+      '.ci-letter',
+      {
+        y: -18,
+        scale: 1.12,
+        duration: 0.225,
+        ease: 'sine.inOut',
+        stagger: { each: 0.06, repeat: 1, yoyo: true },
+      },
+      'colorWave',
+    )
+
+  titleLetters.forEach((letter, index) => {
+    const startAt = 4.6 + index * 0.06
+    const origin = letterCenters[index] ?? { x: (index - 3.5) * 44, y: 0 }
+    const leftParticle = particleEls[index * 2]
+    const rightParticle = particleEls[index * 2 + 1]
+    if (leftParticle) {
+      tl.set(leftParticle, { backgroundColor: letter.color }, startAt)
+      tl.fromTo(
+        leftParticle,
+        { x: origin.x - 4, y: origin.y - 6, scale: 0.9, opacity: 1 },
+        {
+          x: origin.x - 20,
+          y: origin.y - 46,
+          scale: 0.35,
+          opacity: 0,
+          duration: 0.6,
+          ease: 'power2.out',
+          immediateRender: false,
+        },
+        startAt,
+      )
+    }
+    if (rightParticle) {
+      tl.set(rightParticle, { backgroundColor: letter.color }, startAt)
+      tl.fromTo(
+        rightParticle,
+        { x: origin.x + 4, y: origin.y - 6, scale: 0.9, opacity: 1 },
+        {
+          x: origin.x + 20,
+          y: origin.y - 46,
+          scale: 0.35,
+          opacity: 0,
+          duration: 0.6,
+          ease: 'power2.out',
+          immediateRender: false,
+        },
+        startAt,
+      )
+    }
+  })
+
+  // Phase 9 (6.00 - 7.10): 8-stripe skewed (-12 deg) curtain wipes up from center, then clears upward.
+  tl.addLabel('curtain', 6.0)
+    .to(
+      '.ci-wipe-stripe',
+      {
+        scaleY: 1,
+        duration: 0.4,
+        stagger: { each: 0.05, from: 'center' },
+        ease: 'power3.in',
+      },
+      'curtain',
+    )
+    .set(['.ci-title', '.ci-kicker', '.ci-logo'], { opacity: 0 }, 6.55)
+    .set('.ci-wipe-stripe', { transformOrigin: 'top' }, 6.55)
+    .to(
+      '.ci-wipe-stripe',
+      {
+        scaleY: 0,
+        duration: 0.4,
+        stagger: { each: 0.05, from: 'center' },
+        ease: 'power3.out',
+      },
+      6.55,
+    )
+
+  // Phase 10 (6.90 - 8.60): Style cards deal in with 3D flip and fan rotation; active style rises at 7.90.
+  tl.addLabel('styleCards', 6.9)
+    .fromTo(
+      '.ci-swatch',
+      {
+        y: '60vh',
+        rotationY: 180,
+        rotation: (i: number) => (i - swatchCenter) * 10,
+        scale: 0.9,
+        opacity: 0,
+      },
+      {
+        y: 0,
+        rotationY: 0,
+        rotation: (i: number) => (i - swatchCenter) * 6,
+        scale: 1,
+        opacity: 1,
+        duration: 0.72,
+        stagger: 0.12,
+        ease: 'back.out(1.3)',
+        immediateRender: false,
+      },
+      'styleCards',
+    )
+    .to(
+      '.ci-swatch',
+      {
+        y: (i: number) => (styleCards.value[i]?.highlighted ? -24 : 0),
+        scale: (i: number) => (styleCards.value[i]?.highlighted ? 1.12 : 0.94),
+        opacity: (i: number) => (styleCards.value[i]?.highlighted ? 1 : 0.7),
+        duration: 0.45,
+        ease: 'power3.out',
+      },
+      7.9,
+    )
+    .to('.ci-swatch.is-highlighted .ci-swatch-ring', { opacity: 1, duration: 0.45, ease: 'power3.out' }, 7.9)
+    .fromTo(
+      '.ci-swatch.is-highlighted .ci-swatch-halo',
+      { opacity: 0, scale: 0.85 },
+      { opacity: 0.6, scale: 1.05, duration: 0.5, ease: 'power3.out', immediateRender: false },
+      7.9,
+    )
+
+  // Phase 11 (8.70 - 9.20): Style cards sweep upward out of frame.
+  tl.addLabel('cardsExit', 8.7)
+    .to(
+      '.ci-swatch',
+      {
+        y: -80,
+        opacity: 0,
+        duration: 0.4,
+        stagger: 0.05,
+        ease: 'power2.in',
+      },
+      'cardsExit',
+    )
+
+  // Phase 12 (9.20 - 10.60): Feature cards slide in with icon pop and growing left accent bar.
+  tl.addLabel('features', 9.2)
+    .fromTo(
+      '.ci-card',
+      { x: -40, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.55, stagger: 0.18, ease: 'power3.out', immediateRender: false },
+      'features',
+    )
+    .fromTo(
+      '.ci-card-swatch',
+      { scale: 0 },
+      { scale: 1, duration: 0.55, stagger: 0.18, ease: 'back.out(3)', immediateRender: false },
+      9.35,
+    )
+    .fromTo(
+      '.ci-card-accent',
+      { scaleY: 0 },
+      { scaleY: 1, duration: 0.55, stagger: 0.18, ease: 'power3.out', immediateRender: false },
+      9.25,
+    )
+
+  // Phase 13 (10.50 - 11.20 + burst + sheen loop): CTA lands, bursts 16 spectrum particles, then loops sheen.
+  tl.addLabel('cta', 10.5)
+    .fromTo(
+      '.ci-cta',
+      { y: 20, opacity: 0, scale: 0.9 },
+      { y: 0, opacity: 1, scale: 1, duration: 0.55, ease: 'back.out(2)', immediateRender: false },
+      'cta',
+    )
+
+  const burstAt = 11.05
+  particleEls.forEach((el, index) => {
+    const angle = (index / PARTICLE_COUNT) * Math.PI * 2 + (index % 2 === 0 ? 0.08 : -0.06)
+    const dist = CTA_BURST_DIST[index] ?? 90
+    tl.set(el, { backgroundColor: burstColorAt(index) }, burstAt)
+    tl.fromTo(
+      el,
+      { x: ctaCenter.x, y: ctaCenter.y, scale: 1, opacity: 1 },
+      {
+        x: ctaCenter.x + Math.cos(angle) * dist,
+        y: ctaCenter.y + Math.sin(angle) * dist,
+        scale: 0.35,
+        opacity: 0,
+        duration: 0.8,
+        ease: 'expo.out',
+        immediateRender: false,
+      },
+      burstAt,
+    )
+  })
+  tl.call(startCtaSheenLoop, undefined, 11.5)
+
+  // Phase 14 (11.00 - 11.50): Credit enters and final stage becomes interactive.
+  tl.addLabel('credit', 11.0)
+    .fromTo(
+      '.ci-credit',
+      { y: 8, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.5, ease: 'power3.out', immediateRender: false },
+      'credit',
+    )
+    .call(() => {
+      if (!finished) finalStageInteractive.value = true
+    }, undefined, 11.5)
 
   return tl
 }
@@ -242,6 +661,9 @@ onMounted(() => {
           return
         }
         activeTimeline = buildTimeline()
+        return () => {
+          killAnimations()
+        }
       },
       rootEl.value,
     )
@@ -251,8 +673,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown, true)
   document.removeEventListener('focusin', onFocusIn, true)
-  activeTimeline?.kill()
-  activeTimeline = null
+  killAnimations()
   ctx?.revert()
   ctx = null
 })
@@ -262,7 +683,8 @@ onUnmounted(() => {
   <div
     ref="rootEl"
     class="ci-stage"
-    :class="{ 'is-animating': animating }"
+    :class="{ 'is-animating': animating, 'is-looping': loopsActive }"
+    :style="{ '--ci-active-accent': activeAccent }"
     role="dialog"
     aria-modal="true"
     aria-label="Novedades: Colorful"
@@ -276,6 +698,18 @@ onUnmounted(() => {
         :style="{ '--ci-blob-color': color }"
       />
     </div>
+
+    <div class="ci-rings" aria-hidden="true">
+      <div
+        v-for="(color, index) in shockwaveColors"
+        :key="index"
+        class="ci-ring"
+        :style="{ '--ci-ring-color': color }"
+      />
+    </div>
+
+    <div class="ci-logo-halo" aria-hidden="true" />
+    <div class="ci-spark" aria-hidden="true" />
 
     <div class="ci-logo" aria-hidden="true">
       <img
@@ -298,6 +732,7 @@ onUnmounted(() => {
         aria-hidden="true"
       >
         <span class="ci-letter-base">{{ letter.char }}</span>
+        <span class="ci-letter-sheen">{{ letter.char }}</span>
         <span class="ci-letter-paint" :style="{ color: letter.color }">{{ letter.char }}</span>
       </span>
     </div>
@@ -315,13 +750,18 @@ onUnmounted(() => {
           '--ci-sw-border': card.border,
         }"
       >
-        <span class="ci-swatch-name">{{ card.name }}</span>
+        <span class="ci-swatch-halo" aria-hidden="true" />
+        <div class="ci-swatch-face">
+          <span class="ci-swatch-ring" aria-hidden="true" />
+          <span class="ci-swatch-name">{{ card.name }}</span>
+        </div>
       </div>
     </div>
 
     <div class="ci-final" :class="{ 'is-interactive': finalStageInteractive }">
       <ul class="ci-cards" aria-label="Novedades de Colorful">
         <li v-for="(item, index) in newItems" :key="index" class="ci-card">
+          <span class="ci-card-accent" :style="{ backgroundColor: item.color }" aria-hidden="true" />
           <span class="ci-card-swatch" :style="{ backgroundColor: item.color }" aria-hidden="true" />
           <p class="ci-card-text">{{ item.text }}</p>
         </li>
@@ -335,10 +775,26 @@ onUnmounted(() => {
         :aria-hidden="finalStageInteractive ? undefined : 'true'"
         @click.stop="finish"
       >
-        Explorar Colorful
+        <span class="ci-cta-label">Explorar Colorful</span>
+        <span class="ci-cta-sheen" aria-hidden="true" />
       </button>
 
       <p class="ci-credit">Colorful nació de una idea de mile.rodrizz</p>
+    </div>
+
+    <div class="ci-particles" aria-hidden="true">
+      <div class="ci-orbit-ring">
+        <span
+          v-for="particle in particlePool"
+          :key="particle.id"
+          class="ci-particle"
+          :style="{
+            width: `${particle.size}px`,
+            height: `${particle.size}px`,
+            backgroundColor: particle.initialColor,
+          }"
+        />
+      </div>
     </div>
 
     <div class="ci-wipe" aria-hidden="true">
@@ -403,6 +859,7 @@ onUnmounted(() => {
 .ci-blobs {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -419,13 +876,66 @@ onUnmounted(() => {
   mix-blend-mode: screen;
 }
 
+.ci-rings {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ci-ring {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2px solid var(--ci-ring-color);
+  opacity: 0;
+}
+
+.ci-logo-halo {
+  position: absolute;
+  z-index: 1;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    var(--ci-ink) 0%,
+    color-mix(in srgb, var(--ci-active-accent) 60%, transparent) 42%,
+    transparent 72%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ci-spark {
+  position: absolute;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.72) 38%,
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
 .ci-logo {
   position: absolute;
+  z-index: 2;
   width: 96px;
   height: 96px;
   display: grid;
   place-items: center;
   border-radius: 26px;
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -444,6 +954,7 @@ onUnmounted(() => {
 
 .ci-kicker {
   position: absolute;
+  z-index: 2;
   top: calc(50% - clamp(58px, 11vw, 116px));
   margin: 0;
   padding: 0 16px;
@@ -458,6 +969,7 @@ onUnmounted(() => {
 
 .ci-title {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: baseline;
   justify-content: center;
@@ -484,6 +996,25 @@ onUnmounted(() => {
   color: transparent;
 }
 
+.ci-letter-sheen {
+  position: absolute;
+  inset: 0;
+  display: inline-block;
+  background: linear-gradient(
+    110deg,
+    transparent 34%,
+    rgba(255, 255, 255, 0.85) 50%,
+    transparent 66%
+  );
+  background-size: 320% 100%;
+  background-position: 100% 0%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .ci-letter-paint {
   position: absolute;
   inset: 0;
@@ -493,18 +1024,40 @@ onUnmounted(() => {
 
 .ci-swatches {
   position: absolute;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: clamp(10px, 3vw, 22px);
   max-width: calc(100vw - 24px);
   padding: 0 12px;
+  perspective: 900px;
   pointer-events: none;
 }
 
 .ci-swatch {
+  position: relative;
   width: min(27vw, 168px);
   aspect-ratio: 3 / 4;
+  backface-visibility: hidden;
+  opacity: 0;
+}
+
+.ci-swatch-halo {
+  position: absolute;
+  inset: -24px;
+  z-index: 0;
+  border-radius: 36px;
+  background: radial-gradient(circle, var(--ci-sw-accent) 0%, transparent 68%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ci-swatch-face {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   border-radius: 22px;
   padding: clamp(10px, 2.5vw, 18px);
   display: flex;
@@ -514,10 +1067,9 @@ onUnmounted(() => {
   color: var(--ci-sw-text);
   border: 1px solid var(--ci-sw-border);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-  opacity: 0;
 }
 
-.ci-swatch--clay {
+.ci-swatch--clay .ci-swatch-face {
   border-radius: 26px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
@@ -525,10 +1077,19 @@ onUnmounted(() => {
     0 18px 42px rgba(0, 0, 0, 0.45);
 }
 
-.ci-swatch--minimal {
+.ci-swatch--minimal .ci-swatch-face {
   border-radius: 14px;
   background: linear-gradient(160deg, color-mix(in srgb, var(--ci-sw-accent) 42%, var(--ci-sw-bg)) 0%, var(--ci-sw-bg) 78%);
   box-shadow: none;
+}
+
+.ci-swatch-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid var(--ci-sw-accent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .ci-swatch-name {
@@ -566,6 +1127,7 @@ onUnmounted(() => {
 }
 
 .ci-card {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 14px;
@@ -574,7 +1136,18 @@ onUnmounted(() => {
   background: var(--ci-surface);
   border: 1px solid var(--ci-border);
   backdrop-filter: blur(18px);
+  overflow: hidden;
   opacity: 0;
+}
+
+.ci-card-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform-origin: top;
+  pointer-events: none;
 }
 
 .ci-card-swatch {
@@ -594,6 +1167,8 @@ onUnmounted(() => {
 }
 
 .ci-cta {
+  position: relative;
+  overflow: hidden;
   margin-top: 6px;
   min-height: 44px;
   min-width: 44px;
@@ -606,6 +1181,28 @@ onUnmounted(() => {
   cursor: pointer;
   opacity: 0;
   transition: filter 150ms ease;
+}
+
+.ci-cta-label {
+  position: relative;
+  z-index: 1;
+}
+
+.ci-cta-sheen {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  z-index: 2;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.58) 50%,
+    transparent 100%
+  );
+  opacity: 0;
+  pointer-events: none;
 }
 
 .ci-cta:hover {
@@ -626,16 +1223,41 @@ onUnmounted(() => {
   opacity: 0;
 }
 
-.ci-wipe {
+.ci-particles {
   position: absolute;
   inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ci-orbit-ring {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ci-particle {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.ci-wipe {
+  position: absolute;
+  inset: -4vh -28vh;
   z-index: 4;
   display: flex;
+  transform: skewX(-12deg);
   pointer-events: none;
 }
 
 .ci-wipe-stripe {
   flex: 1;
+  margin-inline: -1px;
   transform: scaleY(0);
   transform-origin: bottom;
 }
@@ -667,6 +1289,11 @@ onUnmounted(() => {
   outline-offset: 3px;
 }
 
+.ci-stage.is-animating .ci-spark,
+.ci-stage.is-animating .ci-ring,
+.ci-stage.is-animating .ci-logo-halo,
+.ci-stage.is-animating .ci-orbit-ring,
+.ci-stage.is-animating .ci-particle,
 .ci-stage.is-animating .ci-blob,
 .ci-stage.is-animating .ci-logo,
 .ci-stage.is-animating .ci-kicker,
@@ -675,10 +1302,19 @@ onUnmounted(() => {
 .ci-stage.is-animating .ci-letter-paint,
 .ci-stage.is-animating .ci-wipe-stripe,
 .ci-stage.is-animating .ci-swatch,
+.ci-stage.is-animating .ci-swatch-halo,
+.ci-stage.is-animating .ci-swatch-ring,
 .ci-stage.is-animating .ci-card,
+.ci-stage.is-animating .ci-card-swatch,
+.ci-stage.is-animating .ci-card-accent,
 .ci-stage.is-animating .ci-cta,
 .ci-stage.is-animating .ci-credit {
   will-change: transform, opacity;
+}
+
+.ci-stage.is-looping .ci-blob,
+.ci-stage.is-looping .ci-cta-sheen {
+  will-change: transform;
 }
 
 @media (max-width: 480px) {
