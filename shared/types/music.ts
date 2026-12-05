@@ -176,7 +176,17 @@ export interface YouTubeSong {
   duration: number | null
   artistRefs?: YouTubeArtistRef[]
   albumId?: string | null
+  /** YouTube Music's musicVideoType: ATV is a song (static cover), OMV an official music video, UGC an uploaded video. */
+  videoType?: MusicVideoType
 }
+
+export type MusicVideoType = 'ATV' | 'OMV' | 'UGC'
+/** A video result: `artwork` is its 16:9 thumbnail and `videoType` is always OMV or UGC. */
+export interface YouTubeVideo extends YouTubeSong { views: string | null }
+export interface VideoSearchResults { videos: YouTubeVideo[]; nextCursor: string | null }
+export interface ArtistVideoResults { videos: YouTubeVideo[]; nextCursor: string | null }
+/** Body of POST /api/music/video/resolve's answer: the music video to show for a song, if any. */
+export interface MusicVideoResult { videoId: string | null; duration: number | null; kind: 'self' | 'counterpart' | null }
 
 export interface MusicSearchResults { songs: YouTubeSong[]; nextCursor: string | null }
 
@@ -199,7 +209,9 @@ export interface YouTubeArtistProfile extends YouTubeArtist {
   topSongs: YouTubeSong[]
   albums: YouTubeAlbum[]
   singles: YouTubeAlbum[]
-  expandable: { songs: boolean; albums: boolean; singles: boolean }
+  /** Optional: older servers and cached profiles have none. */
+  videos?: YouTubeVideo[]
+  expandable: { songs: boolean; albums: boolean; singles: boolean; videos?: boolean }
 }
 export interface YouTubeAlbumDetail extends YouTubeAlbum { songs: YouTubeSong[]; description?: string | null }
 export interface ArtistReleaseResults { albums: YouTubeAlbum[]; nextCursor: string | null }
