@@ -2054,3 +2054,494 @@ h1, h2 { text-wrap: balance; }
   .settings-category-row { transition: none; }
   :is(.settings-category-row, .filter-chips button):active { transform: none; }
 }
+
+/* ==========================================================================
+   Music videos: immersive toggle, 16:9 video frame, failure notice & VideoGrid
+   ========================================================================== */
+
+/* Segmented Song / Video mode toggle centred in the expanded player header. */
+.immersive-content > header { position: relative; }
+.playback-mode {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: fit-content;
+  height: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--scrim) 36%, color-mix(in srgb, var(--overlay) 12%, transparent));
+  border: 1px solid color-mix(in srgb, var(--overlay) 18%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+:root.transparency-off .playback-mode {
+  background: color-mix(in srgb, var(--scrim) 74%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.playback-mode > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 66px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--text-strong) 84%, transparent);
+  background: transparent;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+/* Expand vertical hit area from 32 px visual height to 44 px touch target. */
+.playback-mode > button::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.playback-mode > button[aria-checked="true"] {
+  background: var(--overlay);
+  color: var(--scrim);
+}
+@media (hover: hover) {
+  .playback-mode > button[aria-checked="false"]:hover {
+    color: var(--text-strong);
+    background: color-mix(in srgb, var(--overlay) 12%, transparent);
+  }
+}
+.playback-mode > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+/* 16:9 music video frame inside the cover (like .motion-art), so Big Picture placement, morphs
+   and the pause "breathing" scale move it with the cover. The slot geometry is untouched. */
+.immersive-artwork-slot { --immersive-artwork-radius: 12px; }
+.immersive-artwork-slot.has-video .immersive-artwork { transition: background-color 280ms cubic-bezier(.2, 0, .2, 1), box-shadow 280ms cubic-bezier(.2, 0, .2, 1); }
+.immersive-artwork-slot.has-video .immersive-artwork > img { transition: opacity 280ms cubic-bezier(.2, 0, .2, 1); }
+.immersive-artwork-slot.is-video-ready .immersive-artwork { background: transparent; box-shadow: none; }
+.immersive-artwork-slot.is-video-ready .immersive-artwork > :is(img, svg) { opacity: 0; }
+.immersive-video-frame {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--immersive-artwork-radius, 12px);
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+  transition: opacity 250ms ease;
+}
+.music-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 280ms cubic-bezier(.2, 0, .2, 1);
+  pointer-events: none;
+}
+.music-video.is-ready {
+  opacity: 1;
+}
+.music-video-notice {
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 10px;
+  z-index: 2;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--scrim) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--overlay) 18%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+}
+:root.transparency-off .music-video-notice {
+  background: color-mix(in srgb, var(--scrim) 90%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.layout-stacked .music-video-notice { display: none; }
+
+/* VideoGrid: 16:9 widescreen cards in responsive container-query grid or horizontal rail. */
+.video-grid-host { container-type: inline-size; min-width: 0; }
+.video-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+@container (min-width: 480px) {
+  .video-grid:not(.is-rail) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 16px;
+  }
+}
+@container (min-width: 900px) {
+  .video-grid:not(.is-rail) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px 18px;
+  }
+}
+@container (min-width: 1240px) {
+  .video-grid:not(.is-rail) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px 20px;
+  }
+}
+.video-grid.is-rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: 264px;
+  gap: 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding: 6px 6px 12px;
+  margin: -6px -6px -12px;
+}
+.video-grid.is-rail::-webkit-scrollbar { display: none; }
+.video-grid.is-rail > .video-grid-item { scroll-snap-align: start; }
+.video-grid-item { min-width: 0; display: flex; }
+
+.video-card {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  color: inherit;
+  border: 1px solid transparent;
+}
+@media (hover: hover) {
+  .video-card:hover {
+    background: color-mix(in srgb, var(--overlay) 3.5%, transparent);
+  }
+}
+.video-card:active { transform: scale(.985); }
+.video-card.is-playing {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.video-card.is-playing .video-title { color: var(--accent); }
+
+.video-thumb {
+  --video-scrim-ink: var(--text-strong);
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--artwork-fallback, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--overlay) 8%, transparent);
+}
+:root[data-mode="light"] .video-thumb {
+  --video-scrim-ink: var(--on-text);
+}
+.video-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.video-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.video-play-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--scrim) 34%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+.video-play-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--video-scrim-ink);
+  background: color-mix(in srgb, var(--scrim) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--video-scrim-ink) 24%, transparent);
+}
+.video-card:is(:focus-visible, .is-playing) .video-play-overlay { opacity: 1; }
+@media (hover: hover) {
+  .video-card:hover .video-play-overlay { opacity: 1; }
+}
+.video-card.is-playing .video-play-badge {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+.video-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .01em;
+  color: var(--video-scrim-ink);
+  background: color-mix(in srgb, var(--scrim) 84%, transparent);
+  pointer-events: none;
+}
+.video-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.video-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.32;
+  color: inherit;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.video-artist,
+.video-views {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.video-views { font-size: 12px; }
+
+/* Artist profile music videos shelf: mirrors ArtistShelf typography and controls over tinted backdrop. */
+.artist-videos-shelf { min-width: 0; margin-top: 34px; }
+.artist-videos-shelf .artist-shelf-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  margin-bottom: 14px;
+}
+.artist-videos-shelf .artist-shelf-title,
+.artist-videos-shelf .artist-shelf-title-button h2 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -.45px;
+  color: inherit;
+  line-height: 1.2;
+}
+.artist-videos-shelf .artist-shelf-title-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 2px 6px 2px 0;
+  color: inherit;
+  border-radius: 8px;
+}
+.artist-videos-shelf .artist-shelf-chevron {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  transition: transform .18s ease, color .18s ease;
+}
+.artist-videos-shelf .artist-shelf-chevron.rotated { transform: rotate(90deg); }
+@media (hover: hover) {
+  .artist-videos-shelf .artist-shelf-title-button:hover .artist-shelf-chevron {
+    color: inherit;
+    transform: translateX(2px);
+  }
+  .artist-videos-shelf .artist-shelf-title-button:hover .artist-shelf-chevron.rotated {
+    transform: rotate(90deg);
+  }
+}
+.artist-videos-shelf .artist-shelf-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.artist-videos-shelf .artist-shelf-arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+@media (hover: hover) {
+  .artist-videos-shelf .artist-shelf-arrow:hover:not(:disabled) {
+    background: color-mix(in srgb, currentColor 15%, transparent);
+  }
+}
+.artist-videos-shelf .artist-shelf-arrow:disabled { opacity: .28; }
+.artist-videos-shelf .artist-shelf-collapse {
+  min-height: 44px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.artist-page .video-thumb {
+  background: var(--artist-surface, var(--raised));
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--scrim) 34%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--video-scrim-ink) 10%, transparent);
+}
+@media (hover: hover) {
+  .artist-page .video-card:hover {
+    background: var(--artist-surface, color-mix(in srgb, var(--overlay) 8%, transparent));
+  }
+}
+.artist-page .video-card.is-playing {
+  background: var(--artist-surface, color-mix(in srgb, var(--overlay) 10%, transparent));
+}
+.artist-page .video-card.is-playing .video-title { color: inherit; }
+.artist-page .video-card.is-playing .video-play-badge {
+  background: var(--video-scrim-ink);
+  color: var(--artist-deep, var(--scrim));
+}
+
+/* Theme adjustments kept here so app/assets/themes/*.css stay untouched. */
+:root[data-theme="glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card {
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: var(--lg-card-shadow, var(--glass-shadow));
+}
+:root[data-theme="glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-thumb {
+  border-radius: 11px;
+}
+@media (hover: hover) {
+  :root[data-theme="glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card:hover {
+    background: var(--raised);
+    border-color: var(--glass-border);
+  }
+}
+:root[data-theme="glass"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card.is-playing {
+  background: var(--raised);
+  border-color: var(--accent);
+}
+
+:root[data-theme="clay"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card {
+  background: var(--surface);
+  border-color: transparent;
+  border-radius: var(--clay-radius-card, 22px);
+  padding: 10px;
+  box-shadow: var(--lc-molded-card-light);
+}
+:root[data-theme="clay"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-thumb {
+  border-radius: var(--clay-radius-art, 14px);
+}
+:root[data-theme="clay"] .video-grid.is-rail {
+  padding-block: 14px 28px;
+  margin-block: -14px -28px;
+}
+@media (hover: hover) {
+  :root[data-theme="clay"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card:hover {
+    background: var(--raised);
+    box-shadow: var(--lc-molded-card-light-hover);
+    transform: var(--lc-hover-lift-sm);
+  }
+}
+:root[data-theme="clay"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card.is-playing {
+  background: var(--clay-well);
+  box-shadow: var(--lc-well-selected-card);
+}
+
+:root[data-theme="minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card {
+  border-radius: var(--lm-radius-panel, 8px);
+  box-shadow: none;
+}
+:root[data-theme="minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-thumb {
+  border-radius: var(--lm-radius-art, 8px);
+  border: 1px solid var(--line);
+}
+@media (hover: hover) {
+  :root[data-theme="minimal"] .page-content:not(.album-page, .artist-page, .library-artist-page) .video-card:hover {
+    background: var(--raised);
+  }
+}
+:root[data-theme="minimal"] .video-card:is(:hover, :active) { transform: none; }
+:root[data-theme="minimal"] .video-card:focus-visible { outline-offset: -2px; }
+
+/* Responsive adjustments for phone viewports and touch devices. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .immersive-content > header:has(.playback-mode) > .immersive-handle {
+    position: absolute;
+    inset-inline: 0;
+    top: -8px;
+    margin-inline: auto;
+  }
+  .video-grid.is-rail {
+    grid-auto-columns: 236px;
+    gap: 12px;
+    margin-inline: calc(-1 * (var(--gutter, 20px) + var(--safe-left))) calc(-1 * (var(--gutter, 20px) + var(--safe-right)));
+    padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right));
+    scroll-padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right));
+  }
+  .video-card { padding: 4px; }
+  .artist-videos-shelf { margin-top: 28px; }
+  .artist-videos-shelf .artist-shelf-title,
+  .artist-videos-shelf .artist-shelf-title-button h2 { font-size: 20px; }
+}
+/* Very narrow phones: start the switch after the close button so it never reaches the header tools. */
+@media (max-width: 360px) {
+  .playback-mode { inset: 0 auto 0 52px; margin: auto 0; }
+}
+@media (max-width: 400px) {
+  .playback-mode > button {
+    min-width: 58px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+}
+@media (hover: none) {
+  .artist-videos-shelf .artist-shelf-arrow { display: none; }
+}
+
+/* Motion preferences: disable video crossfade, toggle and card transitions. */
+:root.reduce-motion :is(.immersive-artwork-slot.has-video .immersive-artwork, .immersive-artwork-slot.has-video .immersive-artwork > img, .music-video, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron),
+:root[data-motion-ui="off"] :is(.immersive-artwork-slot.has-video .immersive-artwork, .immersive-artwork-slot.has-video .immersive-artwork > img, .music-video, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron) {
+  transition: none;
+}
+:root.reduce-motion .video-card:active,
+:root[data-motion-ui="off"] .video-card:active {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.immersive-artwork-slot.has-video .immersive-artwork, .immersive-artwork-slot.has-video .immersive-artwork > img, .music-video, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron) {
+    transition: none;
+  }
+  .video-card:active { transform: none; }
+}

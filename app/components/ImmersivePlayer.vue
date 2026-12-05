@@ -84,6 +84,26 @@ watch(() => [lyrics.result?.status ?? null, lyrics.loading, morphing.value] as c
 const lyricsPaneMotion = () => bigPicture.value && layoutSlides.value && !prefersReducedMotion()
 // Every large cover animates, phones included; the 56 px cover of the stacked layout stays static.
 const motion = useMotionArt(computed(() => layout.value !== 'stacked'), sceneEntry)
+// Music videos: offered for YouTube songs with a clip; never in the 56 px cover of the stacked layout or in Escenas.
+const musicVideo = useMusicVideo(computed(() => player.expanded))
+const videoSrc = computed(() => layout.value !== 'stacked' && !scenes.value ? musicVideo.src.value : null)
+const videoReady = ref(false)
+watch(videoSrc, () => { videoReady.value = false })
+const modeSwitch = computed(() => musicVideo.available.value && !scenes.value)
+const videoFailedNotice = computed(() => musicVideo.failed.value && player.videoMode && layout.value !== 'stacked')
+/** Choosing Vídeo from the phone lyrics view (56 px cover) brings the artwork back so the clip is visible. */
+function chooseMode(video: boolean) {
+  if (video && layout.value === 'stacked') appearance.immersiveLyrics = false
+  player.setVideoMode(video)
+}
+function onModeKey(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  // currentTarget is cleared once dispatch ends; keep the group for the focus move.
+  const group = event.currentTarget as HTMLElement
+  chooseMode(!player.videoMode)
+  void nextTick(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+}
 const lyricsAnchorOffset = useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), morphing, layout, layoutSlides, columnBounds)
 const progress = computed(() => Number.isFinite(player.duration) && player.duration > 0 ? Math.max(0, Math.min(100, player.position / player.duration * 100)) : 0)
 
@@ -229,6 +249,10 @@ onBeforeUnmount(() => {
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
         <button v-else class="icon-button picture-toggle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
         <span class="immersive-handle" aria-hidden="true" />
+        <div v-if="modeSwitch" class="playback-mode" role="radiogroup" :aria-label="t('player.playbackMode')" @keydown="onModeKey">
+          <button type="button" role="radio" :aria-checked="!player.videoMode" :tabindex="player.videoMode ? -1 : 0" @click="chooseMode(false)">{{ t('player.modeSong') }}</button>
+          <button type="button" role="radio" :aria-checked="player.videoMode" :tabindex="player.videoMode ? 0 : -1" @click="chooseMode(true)">{{ t('player.modeVideo') }}</button>
+        </div>
         <div class="immersive-header-tools">
           <button v-if="bigPicture" class="icon-button toggle big-picture-style-toggle" :class="{ active: scenes }" :aria-label="t('player.toggleBigPictureStyle')" :aria-pressed="scenes" @click="toggleBigPictureStyle"><OIcon name="scenes" /></button>
           <button v-if="mobileAvailable && !mobile" class="icon-button picture-toggle" :aria-label="t('player.enterBigPicture')" @click="enter"><OIcon name="expand" /></button>
@@ -236,9 +260,14 @@ onBeforeUnmount(() => {
           <button class="icon-button" :aria-label="t('player.expandedSongOptions')" @click="openMenu"><OIcon name="more" :size="24" /></button>
         </div>
       </header>
-      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
-        <MotionArt v-if="motion.url.value" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
-      </AlbumCover></div>
+      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot" :class="{ 'has-video': !!videoSrc, 'is-video-ready': !!videoSrc && videoReady }"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
+        <MotionArt v-if="motion.url.value && !videoSrc" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
+        <div v-if="videoSrc" class="immersive-video-frame"><MusicVideo :key="videoSrc" :src="videoSrc" :visible="player.expanded" @ready="videoReady = $event" @failed="musicVideo.markFailed" /></div>
+        <p v-if="videoFailedNotice" class="music-video-notice" aria-hidden="true">{{ t('player.videoFailed') }}</p>
+      </AlbumCover>
+        <!-- Always present so VoiceOver announces the text when it changes. -->
+        <p class="sr-only" role="status">{{ videoFailedNotice ? t('player.videoFailed') : '' }}</p>
+      </div>
       <div ref="infoSlotRef" class="immersive-info-slot" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
         <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" class="mini-track"><span :style="{ transform: `scaleX(${progress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       </div></div>

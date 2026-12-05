@@ -19,7 +19,8 @@ import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
-import type { PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
+import type { MusicVideoResult, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
+import { mapPosition } from '../../shared/utils/music-video'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
@@ -46,6 +47,16 @@ export const usePlayerStore = defineStore('player', () => {
   const queueOpen = ref(false)
   const events = ref<PlaybackEvent[]>([])
   const youtubeDurations = ref<Record<string, number>>({})
+  /**
+   * Music videos (session only). In video mode a YouTube song plays its matched clip's own audio
+   * on the active deck (another edit can be longer), and MusicVideo.vue shows the muted picture
+   * in step with it. The queue, context and listening stay with the original song.
+   */
+  const videoMode = ref(false)
+  const videoMatches = ref<Record<string, MusicVideoResult>>({})
+  const loadedVideo = ref<MusicVideoResult | null>(null)
+  const videoRequests = new Map<string, Promise<MusicVideoResult | null>>()
+  const videoMisses = new Map<string, number>()
   const currentEntry = computed(() => queue.value[index.value])
   const current = computed(() => describeEntry(currentEntry.value))
   const queueTracks = computed(() => queue.value.map(describeEntry))
@@ -99,9 +110,15 @@ export const usePlayerStore = defineStore('player', () => {
   const activityId = crypto.randomUUID()
   let resumingUpdate = false
   const tabResumeKey = 'openfy-update-session'
+  /** Saved sessions restore as songs, so a clip position is stored in the song's timeline. */
+  function songTimelinePosition() {
+    const entry = currentEntry.value, clip = loadedVideo.value
+    if (entry?.source !== 'youtube' || clip?.kind !== 'counterpart') return position.value
+    return mapPosition(position.value, clip.duration, songDuration(entry.song))
+  }
   function sessionSnapshot(): PlaybackSnapshotV3 {
     return { version: 3, queue: queue.value, originalOrder: originalQueue.map(entry => entry.queueId!), index: index.value,
-      position: position.value, repeat: repeat.value, shuffle: shuffle.value, shuffleMode: shuffleMode.value, volume: volume.value,
+      position: songTimelinePosition(), repeat: repeat.value, shuffle: shuffle.value, shuffleMode: shuffleMode.value, volume: volume.value,
       ...(shuffle.value && repeat.value === 'all' && queue.value.length - index.value > repeatShuffleRecoveryMatches ? { repeatShuffleMigrated: true } : {}) }
   }
   function checkpointTab() {
@@ -164,6 +181,81 @@ export const usePlayerStore = defineStore('player', () => {
 
   function songDuration(song: YouTubeSong) { return youtubeDurations.value[song.videoId] ?? song.duration }
 
+  function videoMatch(entry: PlaybackEntry | undefined): (MusicVideoResult & { videoId: string }) | null {
+    if (entry?.source !== 'youtube') return null
+    const match = videoMatches.value[entry.song.videoId]
+    return match?.videoId ? match as MusicVideoResult & { videoId: string } : null
+  }
+  /** The clip whose audio the deck plays for this entry in video mode, when it is another recording than the song. */
+  function videoCounterpart(entry: PlaybackEntry | undefined) {
+    const match = videoMode.value ? videoMatch(entry) : null
+    return match?.kind === 'counterpart' && library.connected && navigator.onLine ? match : null
+  }
+  /** Id of the recording whose audio the deck plays: the song, or its music video in video mode. */
+  function audibleVideoId(entry: PlaybackEntry & { source: 'youtube' }) { return videoCounterpart(entry)?.videoId ?? entry.song.videoId }
+  /** A video can only be shown while streaming with a connection; offline, the song plays as a song. */
+  function videoShownFor(entry: PlaybackEntry | undefined) {
+    const match = videoMode.value ? videoMatch(entry) : null
+    return match && library.connected && navigator.onLine ? match : null
+  }
+  function resolveVideo(song: YouTubeSong): Promise<MusicVideoResult | null> {
+    const known = videoMatches.value[song.videoId]
+    if (known) return Promise.resolve(known)
+    if (song.videoType === 'OMV' || song.videoType === 'UGC') {
+      const self: MusicVideoResult = { videoId: song.videoId, duration: song.duration, kind: 'self' }
+      videoMatches.value[song.videoId] = self
+      return Promise.resolve(self)
+    }
+    if (!library.connected || !navigator.onLine || Date.now() - (videoMisses.get(song.videoId) ?? 0) < 300_000) return Promise.resolve(null)
+    const pending = videoRequests.get(song.videoId)
+    if (pending) return pending
+    const request = $fetch<MusicVideoResult>('/api/music/video/resolve', { method: 'POST', body: { song }, retry: 0 }).then(result => {
+      videoMatches.value[song.videoId] = result
+      onVideoResolved(song.videoId)
+      return result
+    }).catch(() => { videoMisses.set(song.videoId, Date.now()); return null })
+      .finally(() => videoRequests.delete(song.videoId))
+    videoRequests.set(song.videoId, request)
+    return request
+  }
+  /** A late answer for the current song still switches it to its video while near the start. */
+  function onVideoResolved(videoId: string) {
+    const entry = currentEntry.value
+    if (!videoMode.value || entry?.source !== 'youtube' || entry.song.videoId !== videoId) return
+    const counterpart = videoCounterpart(entry)
+    if (counterpart && loadedVideo.value?.videoId !== counterpart.videoId && position.value < 5 && currentAsset) switchDeckRecording(position.value)
+    else if (!counterpart) loadedVideo.value = videoShownFor(entry)
+  }
+  /** Reload the active deck with the other recording of the same entry, at the proportional position. */
+  function switchDeckRecording(fromPosition: number) {
+    const audio = activeAudio()
+    const entry = currentEntry.value
+    if (!audio || entry?.source !== 'youtube') return
+    const fromDuration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration.value
+    const target = videoCounterpart(entry)
+    const toDuration = target ? target.duration : songDuration(entry.song)
+    telemetry.sample(audio.currentTime, audio.duration, playing.value && !buffering.value)
+    void telemetry.checkpoint()
+    const resume = playing.value || wantsPlayback
+    loadCurrent(resume, mapPosition(fromPosition, fromDuration || null, toDuration))
+  }
+  function setVideoMode(on: boolean) {
+    if (videoMode.value === on) return
+    const entry = currentEntry.value
+    const before = entry?.source === 'youtube' ? audibleVideoId(entry) : null
+    videoMode.value = on
+    // Clean cuts while video mode is on: two clips' intros and outros do not mix well.
+    failedPreload = null
+    invalidatePreparedNext()
+    if (on) abortActiveTransition(false)
+    if (entry?.source !== 'youtube') return
+    if (on && !videoMatches.value[entry.song.videoId]) void resolveVideo(entry.song)
+    if (before !== audibleVideoId(entry)) switchDeckRecording(activeAudio()?.getAttribute('src') ? livePosition() : pendingRestorePosition || position.value)
+    else loadedVideo.value = videoShownFor(entry)
+    if (!on) void maybePreloadOrTransition()
+  }
+  const transitionsOff = () => effects.transitionMode === 'off' || (videoMode.value && currentEntry.value?.source === 'youtube')
+
   function describeEntry(entry: PlaybackEntry | undefined) {
     const track = describePlayback(entry, library.trackMap)
     const saved = entry?.source === 'youtube' ? library.youtubeSongMap.get(entry.song.videoId) : undefined
@@ -175,6 +267,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   function syncYoutubeDuration(entry: PlaybackEntry | undefined, dur: number) {
     if (entry?.source !== 'youtube' || !Number.isFinite(dur) || dur <= 0) return
+    if (loadedVideo.value?.kind === 'counterpart' && entry === currentEntry.value) return
     youtubeDurations.value[entry.song.videoId] = dur
     // Save the measured length for paused restoration and duplicate queue entries.
     for (const item of [...queue.value, ...originalQueue]) {
@@ -283,6 +376,8 @@ export const usePlayerStore = defineStore('player', () => {
 
   function chooseAsset(entry = currentEntry.value) {
     if (entry?.source === 'youtube') {
+      const counterpart = videoCounterpart(entry)
+      if (counterpart) return youtubeStreamUrl(counterpart.videoId)
       const record = downloads.records[playbackKey(entry)]
       if (record?.state === 'ready') return assetUrl(record.assetId)
       if (record?.state === 'error' && record.assetId) return null
@@ -324,7 +419,7 @@ export const usePlayerStore = defineStore('player', () => {
     try {
       if (!entry || !effects.normalize) { setDeckNormalizationGain(deck, 0, false); return }
       if (entry.source === 'local') { setDeckNormalizationGain(deck, normalizationGain(library.trackMap.get(entry.trackId)?.loudness), true); return }
-      const videoId = entry.song.videoId, known = youtubeLoudness.get(videoId)
+      const videoId = audibleVideoId(entry), known = youtubeLoudness.get(videoId)
       setDeckNormalizationGain(deck, youtubeGain(known), true)
       // Retry unknown values at most every 5 minutes.
       if (known !== undefined || !library.connected || !navigator.onLine || Date.now() - (youtubeLoudnessMisses.get(videoId) ?? 0) < 300_000) return
@@ -336,18 +431,18 @@ export const usePlayerStore = defineStore('player', () => {
         youtubeLoudnessSave = setTimeout(() => { void writeLocal('youtube-loudness', serializeLoudness(youtubeLoudness)).catch(() => {}) }, 1000)
         if (!effects.normalize) return
         if (expectedPrepGen !== undefined) {
-          if (preparedGeneration === expectedPrepGen && preparedEntry?.source === 'youtube' && preparedEntry.song.videoId === videoId) {
+          if (preparedGeneration === expectedPrepGen && preparedEntry?.source === 'youtube' && audibleVideoId(preparedEntry) === videoId) {
             setDeckNormalizationGain(otherDeckKey(activeDeckKey), youtubeGain(reply.loudnessDb), true)
             return
           }
           const now = currentEntry.value
-          if (now?.source === 'youtube' && now.song.videoId === videoId && deck === activeDeckKey) {
+          if (now?.source === 'youtube' && audibleVideoId(now) === videoId && deck === activeDeckKey) {
             setDeckNormalizationGain(activeDeckKey, youtubeGain(reply.loudnessDb), true)
           }
           return
         }
         const now = currentEntry.value
-        if (now?.source === 'youtube' && now.song.videoId === videoId) setDeckNormalizationGain(activeDeckKey, youtubeGain(reply.loudnessDb), true)
+        if (now?.source === 'youtube' && audibleVideoId(now) === videoId) setDeckNormalizationGain(activeDeckKey, youtubeGain(reply.loudnessDb), true)
       }).catch(() => {})
     } catch { /* Normalization is optional; playback goes on at 0 dB. */ }
   }
@@ -565,7 +660,7 @@ export const usePlayerStore = defineStore('player', () => {
       || !preparedEntry
       || !preparedPlan
       || !preparedReady
-      || effects.transitionMode === 'off'
+      || transitionsOff()
       || repeat.value === 'one'
     ) return
 
@@ -737,7 +832,7 @@ export const usePlayerStore = defineStore('player', () => {
       || buffering.value
       || transitionStarting
       || fadingOutDeckKey !== null
-      || effects.transitionMode === 'off'
+      || transitionsOff()
       || repeat.value === 'one'
     ) return
     const timeUntilStart = preparedPlan.outgoingStartSec - activeEl.currentTime
@@ -766,7 +861,7 @@ export const usePlayerStore = defineStore('player', () => {
       || transitionStarting
     ) return
 
-    if (effects.transitionMode === 'off' || repeat.value === 'one') {
+    if (transitionsOff() || repeat.value === 'one') {
       if (preparedKey) invalidatePreparedNext()
       return
     }
@@ -876,11 +971,18 @@ export const usePlayerStore = defineStore('player', () => {
     pendingSeekPosition = null
     seekAttempts = 0
     error.value = ''
+    loadedVideo.value = videoShownFor(currentEntry.value)
+    if (videoMode.value && currentEntry.value?.source === 'youtube') {
+      void resolveVideo(currentEntry.value.song)
+      // Look ahead so the next song can start as its video.
+      const next = queue.value[automaticStart.value]
+      if (next?.source === 'youtube') void resolveVideo(next.song)
+    }
     if (current.value.source === 'youtube' && !autoplay) {
       currentAsset = ''
       pendingRestorePosition = restorePosition
       position.value = restorePosition
-      duration.value = current.value.duration
+      duration.value = loadedVideo.value?.kind === 'counterpart' && loadedVideo.value.duration ? loadedVideo.value.duration : current.value.duration
       buffering.value = false
       audio.removeAttribute('src')
       audio.load()
@@ -901,7 +1003,7 @@ export const usePlayerStore = defineStore('player', () => {
     currentAsset = asset
     pendingRestorePosition = restorePosition
     position.value = restorePosition
-    duration.value = current.value.duration
+    duration.value = loadedVideo.value?.kind === 'counterpart' && loadedVideo.value.duration ? loadedVideo.value.duration : current.value.duration
     buffering.value = autoplay
     updateMediaMetadata()
     audio.src = mediaUrl(asset)
@@ -936,14 +1038,18 @@ export const usePlayerStore = defineStore('player', () => {
     startQueue(ids.map(trackId => ({ source: 'local', trackId })), start, false, context)
   }
 
-  function playYouTube(songs: YouTubeSong[], start = 0, context?: ListeningContext) {
-    startQueue(songs.map(song => ({ source: 'youtube', song })), start, false, context)
+  /** `videoMode` starts tapped music videos as videos (their own audio is the clip's). */
+  function playYouTube(songs: YouTubeSong[], start = 0, context?: ListeningContext, options: { videoMode?: boolean } = {}) {
+    if (options.videoMode) for (const song of songs) if (song.videoType === 'OMV' || song.videoType === 'UGC') void resolveVideo(song)
+    startQueue(songs.map(song => ({ source: 'youtube', song })), start, false, context, !!options.videoMode)
   }
 
-  function startQueue(entries: PlaybackEntry[], start: number, shuffled = false, context?: ListeningContext) {
+  /** A new queue keeps video mode only when it was started from videos; songs and albums start as songs. */
+  function startQueue(entries: PlaybackEntry[], start: number, shuffled = false, context?: ListeningContext, asVideos = false) {
     if (!entries.length) return
     abortActiveTransition(true)
     invalidatePreparedNext()
+    videoMode.value = asVideos
     activeAudio()?.pause()
     queue.value = identifyQueue(entries.map(({ context: _context, queueId: _queueId, ...entry }) => ({ ...entry, ...(context ? { context: { ...context } } : {}) })))
     originalQueue = [...queue.value]
@@ -1391,7 +1497,8 @@ export const usePlayerStore = defineStore('player', () => {
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
+  return { livePosition, activeAudio, videoMode, videoMatches, loadedVideo, setVideoMode, resolveVideo,
+    currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
     toggle, advance, seek, toggleShuffle, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, exportDiagnostics, exportDesktopSession, importSession }

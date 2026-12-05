@@ -6,6 +6,7 @@ const search = useSearchStore()
 const categoryLabels = computed<Record<SearchCategory, string>>(() => ({
   all: t('search.catAll'),
   song: t('search.songs'),
+  video: t('search.videos'),
   artist: t('search.artists'),
   album: t('search.albums'),
 }))
@@ -75,11 +76,13 @@ onBeforeUnmount(() => {
           </section>
           <section aria-labelledby="search-songs-title"><div class="section-heading"><h2 id="search-songs-title">{{ t('search.songs') }}</h2><button class="search-see-all" @click="selectCategory('song')">{{ t('search.seeAllFem') }}</button></div><YouTubeTrackList v-if="search.songs.length" :songs="search.songs" :end="4" compact :label="t('search.topYouTubeSongs')" /><SearchResultStatus kind="song" /></section>
         </div>
+        <section class="search-preview" aria-labelledby="search-videos-title"><div class="section-heading"><h2 id="search-videos-title">{{ t('search.videos') }}</h2><button class="search-see-all" @click="selectCategory('video')">{{ t('search.seeAll') }}</button></div><VideoGrid :videos="search.videos" :limit="6" rail /><SearchResultStatus kind="video" /></section>
         <section class="search-preview" aria-labelledby="search-artists-title"><div class="section-heading"><h2 id="search-artists-title">{{ t('search.artists') }}</h2><button class="search-see-all" @click="selectCategory('artist')">{{ t('search.seeAll') }}</button></div><SearchArtistGrid :artists="search.artists.slice(0, 6)" class="search-rail" /><SearchResultStatus kind="artist" /></section>
         <section class="search-preview" aria-labelledby="search-albums-title"><div class="section-heading"><h2 id="search-albums-title">{{ t('search.albums') }}</h2><button class="search-see-all" @click="selectCategory('album')">{{ t('search.seeAll') }}</button></div><MusicReleaseGrid :albums="search.albums.slice(0, 6)" show-artist class="search-rail" /><SearchResultStatus kind="album" /></section>
       </template>
       <template v-else>
         <YouTubeTrackList v-if="search.category === 'song' && search.songs.length" :songs="search.songs" />
+        <VideoGrid v-else-if="search.category === 'video'" :videos="search.videos" />
         <SearchArtistGrid v-else-if="search.category === 'artist'" :artists="search.artists" />
         <MusicReleaseGrid v-else-if="search.category === 'album'" :albums="search.albums" show-artist />
         <div ref="loadMoreTrigger" class="search-more" data-testid="search-more"><SearchResultStatus :kind="search.category" end /></div>
