@@ -4,7 +4,13 @@ import { parseByteRange } from './range'
 import { MusicProviderError, logMusicFailure } from './music-errors'
 
 interface StreamOptions { method: 'GET' | 'HEAD'; range?: string; signal: AbortSignal }
-interface StreamDependencies { resolve: (id: string, renew?: boolean) => Promise<ResolvedAudio>; fetch: typeof fetch }
+interface StreamDependencies {
+  resolve: (id: string, renew?: boolean) => Promise<ResolvedAudio>; fetch: typeof fetch
+  /** Accepted upstream content type; audio by default. The muted music-video stream passes VIDEO_MIME. */
+  mime?: RegExp
+}
+export const AUDIO_MIME = /^audio\/(mp4|x-m4a)/i
+export const VIDEO_MIME = /^video\/mp4/i
 const CHUNK_BYTES = 1024 * 1024
 
 /** Stream bounded upstream ranges: Google can reject full-file and open-ended requests. */
@@ -51,7 +57,7 @@ export async function openYouTubeStream(id: string, options: StreamOptions,
       const validStatus = response.status === 206 || (response.status === 200 && first === 0 && last === total! - 1)
       const contentRange = response.headers.get('content-range')
       const validRange = response.status !== 206 || contentRange === `bytes ${first}-${last}/${total}`
-      if (!validStatus || !validRange || !response.body || !/^audio\/(mp4|x-m4a)/i.test(response.headers.get('content-type') || '')) {
+      if (!validStatus || !validRange || !response.body || !(dependencies.mime ?? AUDIO_MIME).test(response.headers.get('content-type') || '')) {
         await response.body?.cancel()
         throw new MusicProviderError('STREAM_REJECTED', 'YouTube no permitió reproducir esta canción. Puedes reintentar o elegir otra.', 503,
           { upstreamStatus: response.status, start: first, end: last, contentType: response.headers.get('content-type') || 'missing' })
