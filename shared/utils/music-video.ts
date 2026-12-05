@@ -130,3 +130,10 @@ export function videoDrift(audioTime: number, videoTime: number): VideoDrift {
   if (size <= 0.4) return { action: 'nudge', rate: delta > 0 ? 1.03 : 0.97 }
   return { action: 'seek', to: audioTime }
 }
+
+/**
+ * Transient failures (a 503 from YouTube, a dropped connection) usually clear on their own, so a music video
+ * is retried this many more times before the "couldn't load" notice stays. The delays grow between tries.
+ */
+export const VIDEO_RETRIES = 5
+export const VIDEO_RETRY_DELAYS_MS = [1000, 2000, 4000, 6000, 8000] as const

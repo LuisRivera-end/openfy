@@ -2122,26 +2122,8 @@ h1, h2 { text-wrap: balance; }
   z-index: 1;
 }
 
-/* 16:9 music video frame inside the cover (like .motion-art), so Big Picture placement, morphs
-   and the pause "breathing" scale move it with the cover. The slot geometry is untouched. */
-.immersive-artwork-slot { --immersive-artwork-radius: 12px; }
-.immersive-artwork-slot.has-video .immersive-artwork { transition: background-color 280ms cubic-bezier(.2, 0, .2, 1), box-shadow 280ms cubic-bezier(.2, 0, .2, 1); }
-.immersive-artwork-slot.has-video .immersive-artwork > img { transition: opacity 280ms cubic-bezier(.2, 0, .2, 1); }
-.immersive-artwork-slot.is-video-ready .immersive-artwork { background: transparent; box-shadow: none; }
-.immersive-artwork-slot.is-video-ready .immersive-artwork > :is(img, svg) { opacity: 0; }
-.immersive-video-frame {
-  position: absolute;
-  inset-inline: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--immersive-artwork-radius, 12px);
-  overflow: hidden;
-  background: transparent;
-  pointer-events: none;
-  transition: opacity 250ms ease;
-}
+/* Video player (MusicVideoStage): in video mode the clip takes the whole expanded player on black, with floating
+   controls over gradients that fade out while it plays. Phones in portrait stack the 16:9 clip above the controls. */
 .music-video {
   display: block;
   width: 100%;
@@ -2152,33 +2134,163 @@ h1, h2 { text-wrap: balance; }
   transition: opacity 280ms cubic-bezier(.2, 0, .2, 1);
   pointer-events: none;
 }
-.music-video.is-ready {
-  opacity: 1;
-}
-.music-video-notice {
-  position: absolute;
-  inset-inline: 10px;
-  bottom: 10px;
+.music-video.is-ready { opacity: 1; }
+.immersive.is-video-stage { overflow: hidden; }
+.video-stage {
+  position: fixed;
+  inset: 0;
   z-index: 2;
+  overflow: hidden;
+  color: #fff;
+  background: #000;
+}
+.video-stage.is-chrome-hidden { cursor: none; }
+.video-stage-screen { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.video-stage-screen > :is(.music-video, .video-stage-poster) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.video-stage-poster { opacity: .55; transition: opacity 280ms cubic-bezier(.2, 0, .2, 1); user-select: none; }
+.video-stage-poster.is-hidden { opacity: 0; }
+.video-stage-spinner { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; pointer-events: none; }
+.video-stage-top, .video-stage-bottom {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 3;
+  transition: opacity 250ms cubic-bezier(.2, 0, .2, 1);
+}
+.video-stage.is-chrome-hidden :is(.video-stage-top, .video-stage-bottom) { opacity: 0; pointer-events: none; }
+.video-stage-top {
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(12px + var(--safe-top)) max(16px, var(--safe-right)) 56px max(12px, var(--safe-left));
+  background: linear-gradient(to bottom, rgb(0 0 0 / .66), rgb(0 0 0 / .3) 55%, transparent);
+}
+.video-stage-top .playback-mode { inset: calc(12px + var(--safe-top)) 0 auto; margin: 6px auto 0; }
+/* The switch sits on video, not on the theme's surface: always light on dark, whatever the theme. */
+.immersive .video-stage .playback-mode { background: rgb(0 0 0 / .46); border-color: rgb(255 255 255 / .2); }
+.immersive .video-stage .playback-mode > button { color: rgb(255 255 255 / .86); }
+.immersive .video-stage .playback-mode > button[aria-checked="true"] { background: #fff; color: #111; }
+@media (hover: hover) { .immersive .video-stage .playback-mode > button[aria-checked="false"]:hover { color: #fff; background: rgb(255 255 255 / .14); } }
+.video-stage-title { flex: 1 1 auto; min-width: 0; max-width: calc(50% - 150px); }
+.video-stage-title h1 { margin: 0; overflow: hidden; font-size: 18px; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; white-space: nowrap; text-overflow: ellipsis; }
+.video-stage-title p { margin: 2px 0 0; overflow: hidden; color: rgb(255 255 255 / .74); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.video-stage-more { margin-left: auto; }
+.video-stage .icon-button { color: rgb(255 255 255 / .94); }
+.video-stage .icon-button.active { color: var(--green); }
+@media (hover: hover) { .video-stage .icon-button:hover:not(:disabled) { background: rgb(255 255 255 / .12); } }
+.video-stage .icon-button:focus-visible, .video-stage .play-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.video-stage-bottom {
+  bottom: 0;
+  padding: 64px max(16px, var(--safe-right)) calc(8px + var(--safe-bottom)) max(16px, var(--safe-left));
+  background: linear-gradient(to top, rgb(0 0 0 / .72), rgb(0 0 0 / .32) 60%, transparent);
+}
+.video-stage-seek input {
+  display: block;
+  width: 100%;
+  height: 18px;
   margin: 0;
-  padding: 8px 12px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.video-stage-seek input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #fff var(--progress), rgb(255 255 255 / .3) var(--progress));
+}
+.video-stage-seek input::-moz-range-track { height: 4px; border-radius: 2px; background: rgb(255 255 255 / .3); }
+.video-stage-seek input::-moz-range-progress { height: 4px; border-radius: 2px; background: #fff; }
+.video-stage-seek input::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  transform: scale(0);
+  transition: transform 150ms ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.video-stage-seek input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; transform: scale(0); transition: transform 150ms ease; }
+.video-stage-seek:hover input::-webkit-slider-thumb, .video-stage-seek input:focus-visible::-webkit-slider-thumb, .video-stage.is-portrait .video-stage-seek input::-webkit-slider-thumb { transform: scale(1); }
+.video-stage-seek:hover input::-moz-range-thumb, .video-stage-seek input:focus-visible::-moz-range-thumb, .video-stage.is-portrait .video-stage-seek input::-moz-range-thumb { transform: scale(1); }
+.video-stage-seek input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.video-stage-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.video-stage-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.video-stage-play svg { fill: currentColor; }
+.video-stage-volume { display: inline-flex; align-items: center; gap: 8px; margin-inline: 6px 4px; color: rgb(255 255 255 / .94); }
+.video-stage-time { margin-left: 10px; color: rgb(255 255 255 / .92); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.video-stage-caption {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 118px;
+  z-index: 2;
+  margin: 0 auto;
+  max-width: min(84%, 960px);
+  text-align: center;
+  pointer-events: none;
+  transition: bottom 250ms cubic-bezier(.2, 0, .2, 1);
+}
+.video-stage.is-chrome-hidden .video-stage-caption { bottom: calc(36px + var(--safe-bottom)); }
+.video-stage-caption > span {
+  padding: 3px 10px;
+  border-radius: 4px;
+  color: #fff;
+  background: rgb(8 8 8 / .76);
+  font-size: clamp(17px, 2.1vw, 28px);
+  font-weight: 500;
+  line-height: 1.5;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.video-stage-notice {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  z-index: 2;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 10px 16px;
   border-radius: 10px;
-  font-size: 12px;
+  transform: translateY(-50%);
+  font-size: 14px;
   line-height: 1.4;
   text-align: center;
-  color: var(--text-strong);
-  background: color-mix(in srgb, var(--scrim) 78%, transparent);
-  border: 1px solid color-mix(in srgb, var(--overlay) 18%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  color: #fff;
+  background: rgb(0 0 0 / .72);
+  border: 1px solid rgb(255 255 255 / .16);
   pointer-events: none;
 }
-:root.transparency-off .music-video-notice {
-  background: color-mix(in srgb, var(--scrim) 90%, transparent);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+.video-stage-error { position: absolute; inset: calc(76px + var(--safe-top)) 16px auto; z-index: 4; width: fit-content; margin: 0 auto; }
+
+/* Phones in portrait: the clip at the top, title and controls below it, always visible. */
+.video-stage.is-portrait {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-bottom: var(--safe-bottom);
+  background: #050505;
 }
-.layout-stacked .music-video-notice { display: none; }
+.video-stage.is-portrait :is(.video-stage-top, .video-stage-bottom) { position: relative; inset: auto; background: none; }
+.video-stage.is-portrait .video-stage-top { min-height: calc(60px + var(--safe-top)); padding: var(--safe-top) max(8px, var(--safe-right)) 0 max(8px, var(--safe-left)); }
+.video-stage.is-portrait .video-stage-top .playback-mode { inset: var(--safe-top) 0 0; margin: auto; }
+.video-stage.is-portrait .video-stage-screen { position: relative; inset: auto; flex: 0 0 auto; width: 100%; aspect-ratio: 16 / 9; }
+.video-stage.is-portrait .video-stage-caption { bottom: 8px; max-width: 92%; }
+.video-stage.is-portrait .video-stage-caption > span { font-size: 15px; }
+.video-stage.is-portrait .video-stage-notice { inset: auto 10px 10px; top: auto; transform: none; font-size: 12px; }
+.video-stage-info { display: flex; align-items: center; gap: 12px; padding: 22px max(20px, var(--safe-right)) 6px max(20px, var(--safe-left)); }
+.video-stage-info > div { flex: 1 1 auto; min-width: 0; }
+.video-stage-info h1 { margin: 0; overflow: hidden; font-size: 21px; font-weight: 700; line-height: 1.25; white-space: nowrap; text-overflow: ellipsis; }
+.video-stage-info p { margin: 4px 0 0; overflow: hidden; color: rgb(255 255 255 / .7); font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+.video-stage.is-portrait .video-stage-bottom { padding: 6px max(20px, var(--safe-right)) 12px max(20px, var(--safe-left)); }
+.video-stage-times { display: flex; justify-content: space-between; margin-top: 2px; color: rgb(255 255 255 / .66); font-size: 12px; font-variant-numeric: tabular-nums; }
+.video-stage-transport { display: flex; align-items: center; justify-content: space-between; max-width: 340px; margin: 14px auto 8px; }
+.video-stage-transport .play-button { width: 64px; height: 64px; }
+.video-stage.is-portrait .video-stage-row { justify-content: center; }
+.video-stage.is-portrait .video-stage-tools { gap: 28px; }
 
 /* VideoGrid: 16:9 widescreen cards in responsive container-query grid or horizontal rail. */
 .video-grid-host { container-type: inline-size; min-width: 0; }
@@ -2531,8 +2643,8 @@ h1, h2 { text-wrap: balance; }
 }
 
 /* Motion preferences: disable video crossfade, toggle and card transitions. */
-:root.reduce-motion :is(.immersive-artwork-slot.has-video .immersive-artwork, .immersive-artwork-slot.has-video .immersive-artwork > img, .music-video, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron),
-:root[data-motion-ui="off"] :is(.immersive-artwork-slot.has-video .immersive-artwork, .immersive-artwork-slot.has-video .immersive-artwork > img, .music-video, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron) {
+:root.reduce-motion :is(.music-video, .video-stage-poster, .video-stage-top, .video-stage-bottom, .video-stage-caption, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron),
+:root[data-motion-ui="off"] :is(.music-video, .video-stage-poster, .video-stage-top, .video-stage-bottom, .video-stage-caption, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron) {
   transition: none;
 }
 :root.reduce-motion .video-card:active,
@@ -2540,7 +2652,7 @@ h1, h2 { text-wrap: balance; }
   transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.immersive-artwork-slot.has-video .immersive-artwork, .immersive-artwork-slot.has-video .immersive-artwork > img, .music-video, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron) {
+  :is(.music-video, .video-stage-poster, .video-stage-top, .video-stage-bottom, .video-stage-caption, .playback-mode > button, .video-play-overlay, .video-card, .artist-videos-shelf .artist-shelf-chevron) {
     transition: none;
   }
   .video-card:active { transform: none; }

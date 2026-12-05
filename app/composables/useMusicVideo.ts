@@ -37,5 +37,7 @@ export function useMusicVideo(enabled: Ref<boolean>) {
     failedIds.value = new Set([...failedIds.value, id])
     failed.value = true
   }
-  return { available, shown, src, failed, markFailed }
+  /** Video mode is waiting for this song's match: the video player shows its poster instead of the song layout. */
+  const pending = computed(() => player.videoMode && reachable.value && entry.value?.source === 'youtube' && player.videoResolving.has(entry.value.song.videoId))
+  return { available, shown, src, failed, markFailed, pending, reachable }
 }
