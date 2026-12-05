@@ -1,0 +1,186 @@
+import type { LibraryItem } from '../types/music'
+import type { ListeningSession } from '../types/telemetry'
+import type { RecapGroup, RecapKind, RecapPeriodId, RecapSummary, RecapTrack } from '../types/recap'
+import { LISTENING_TIMEZONE, listeningDay } from './telemetry'
+import { playbackKey } from './playback'
+
+/** Minimum listening for a period to get a recap. Pinned by tests/fixtures/recap-contract.json. */
+export const RECAP_THRESHOLD = { activeDays: 3, listenedMs: 30 * 60000, distinctTracks: 5 } as const
+export const RECAP_TOP = 5
+export const RECAP_TOP_NEW = 3
+
+/** What a track key resolves to. `artists` are credited one by one. */
+export interface RecapTrackMeta {
+  title: string; artists: string[]; album: string | null; albumId: string | null; artwork: string | null
+  genres: string[]; source: 'local' | 'youtube'; item: LibraryItem | null
+}
+export type RecapResolver = (key: string) => RecapTrackMeta | null
+
+const periodPattern = /^(\d{4})(?:-(0[1-9]|1[0-2]))?$/
+export function isRecapPeriodId(value: string): value is RecapPeriodId { return periodPattern.test(value) }
+
+export function periodBounds(periodId: RecapPeriodId): { kind: RecapKind; from: string; to: string } {
+  const match = periodPattern.exec(periodId)
+  if (!match) throw new Error('Período de resumen no válido.')
+  const [, year, month] = match
+  if (!month) return { kind: 'year', from: `${year}-01-01`, to: `${year}-12-31` }
+  const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+  return { kind: 'month', from: `${year}-${month}-01`, to: `${year}-${month}-${String(last).padStart(2, '0')}` }
+}
+
+/** A month opens once it has closed; a year opens on December 1 (partial) and closes after December 31. */
+export function isPeriodAvailable(periodId: RecapPeriodId, now = Date.now()) {
+  const today = listeningDay(now)
+  const { kind, to } = periodBounds(periodId)
+  return kind === 'month' ? today > to : today >= `${periodId}-12-01`
+}
+export function isPeriodClosed(periodId: RecapPeriodId, now = Date.now()) { return listeningDay(now) > periodBounds(periodId).to }
+
+const inRange = (day: string, from: string, to: string) => day >= from && day <= to
+
+export interface RecapTotalsLite { listenedMs: number; plays: number; distinctTracks: number; activeDays: number }
+/** Totals that need no metadata: enough for the threshold and the period list. */
+export function periodTotals(sessions: readonly ListeningSession[], periodId: RecapPeriodId): RecapTotalsLite {
+  const { from, to } = periodBounds(periodId)
+  const tracks = new Set<string>(); const days = new Set<string>()
+  let listenedMs = 0; let plays = 0
+  for (const session of sessions) {
+    let ms = 0
+    for (const [day, value] of Object.entries(session.days)) if (value > 0 && inRange(day, from, to)) { ms += value; days.add(day) }
+    if (ms > 0) { listenedMs += ms; tracks.add(playbackKey(session.entry)) }
+    if (session.qualifiedAt !== null && inRange(listeningDay(session.qualifiedAt), from, to)) plays++
+  }
+  return { listenedMs, plays, distinctTracks: tracks.size, activeDays: days.size }
+}
+export function meetsThreshold(totals: RecapTotalsLite) {
+  return totals.activeDays >= RECAP_THRESHOLD.activeDays && totals.listenedMs >= RECAP_THRESHOLD.listenedMs && totals.distinctTracks >= RECAP_THRESHOLD.distinctTracks
+}
+
+/** Every period (closed months, December-onward years) that currently qualifies, newest first. */
+export function availablePeriods(sessions: readonly ListeningSession[], now = Date.now()) {
+  const months = new Set<string>()
+  for (const session of sessions) for (const [day, ms] of Object.entries(session.days)) if (ms > 0) months.add(day.slice(0, 7))
+  const candidates = new Set<string>([...months, ...[...months].map(month => month.slice(0, 4))])
+  const first = firstListeningDay(sessions)
+  return [...candidates].filter(id => isPeriodAvailable(id, now)).map(id => {
+    const totals = periodTotals(sessions, id)
+    return { id, kind: periodBounds(id).kind, partial: isPartial(id, first, now), listenedMs: totals.listenedMs, activeDays: totals.activeDays, totals }
+  }).filter(period => meetsThreshold(period.totals))
+    .sort((a, b) => periodEnd(b.id).localeCompare(periodEnd(a.id)) || a.id.length - b.id.length)
+    .map(({ totals: _, ...period }) => period)
+}
+const periodEnd = (id: string) => periodBounds(id).to
+function firstListeningDay(sessions: readonly ListeningSession[]) {
+  let first: string | null = null
+  for (const session of sessions) for (const [day, ms] of Object.entries(session.days)) if (ms > 0 && (!first || day < first)) first = day
+  return first
+}
+function isPartial(periodId: string, first: string | null, now: number) {
+  const { kind, from } = periodBounds(periodId)
+  return (kind === 'year' && !isPeriodClosed(periodId, now)) || (first !== null && first > from)
+}
+
+const hourFormat = new Intl.DateTimeFormat('en-US', { timeZone: LISTENING_TIMEZONE, hour: 'numeric', hourCycle: 'h23' })
+export function listeningHour(at: number) { return Number(hourFormat.formatToParts(at).find(part => part.type === 'hour')!.value) % 24 }
+export function weekdayOf(day: string) { return new Date(day + 'T12:00:00Z').getUTCDay() }
+function nextDay(day: string) { const date = new Date(day + 'T12:00:00Z'); date.setUTCDate(date.getUTCDate() + 1); return date.toISOString().slice(0, 10) }
+
+/** Deterministic ranking: minutes, then plays, then name, then key. */
+function byListening<T extends { listenedMs: number; plays?: number }>(name: (value: T) => string, key: (value: T) => string) {
+  return (a: T, b: T) => b.listenedMs - a.listenedMs || (b.plays || 0) - (a.plays || 0) || name(a).localeCompare(name(b), 'es') || key(a).localeCompare(key(b))
+}
+const argmax = (values: number[]) => values.some(value => value > 0) ? values.indexOf(Math.max(...values)) : null
+
+export function buildRecap(sessions: readonly ListeningSession[], periodId: RecapPeriodId, resolve: RecapResolver, now = Date.now()): RecapSummary {
+  const { kind, from, to } = periodBounds(periodId)
+  const tracks = new Map<string, { listenedMs: number; plays: number }>()
+  const firstDay = new Map<string, string>()
+  const perDay = new Map<string, number>()
+  const hours = Array<number>(24).fill(0); const weekdays = Array<number>(7).fill(0)
+  for (const session of sessions) {
+    const key = playbackKey(session.entry)
+    let ms = 0
+    for (const [day, value] of Object.entries(session.days)) {
+      if (value <= 0) continue
+      if (!firstDay.has(key) || day < firstDay.get(key)!) firstDay.set(key, day)
+      if (!inRange(day, from, to)) continue
+      ms += value; perDay.set(day, (perDay.get(day) || 0) + value); weekdays[weekdayOf(day)]! += value
+    }
+    const played = session.qualifiedAt !== null && inRange(listeningDay(session.qualifiedAt), from, to)
+    if (!ms && !played) continue
+    // A session is one track, so crediting it to its start hour stays within one song of the truth.
+    hours[listeningHour(session.startedAt)]! += ms
+    const stats = tracks.get(key) || { listenedMs: 0, plays: 0 }
+    stats.listenedMs += ms; stats.plays += Number(played)
+    tracks.set(key, stats)
+  }
+
+  const artists = new Map<string, RecapGroup & { first: string }>()
+  const albums = new Map<string, RecapGroup>()
+  const genres = new Map<string, number>()
+  const ranked: RecapTrack[] = []
+  const isNew = new Set<string>()
+  let localMs = 0; let youtubeMs = 0
+  for (const [key, stats] of tracks) {
+    const meta = resolve(key)
+    if (key.startsWith('youtube:')) youtubeMs += stats.listenedMs; else localMs += stats.listenedMs
+    if (!meta) continue
+    const first = firstDay.get(key) || from
+    if (first >= from && stats.listenedMs > 0) isNew.add(key)
+    ranked.push({ key, title: meta.title, artist: meta.artists.join(', ') || 'Artista desconocido', album: meta.album, artwork: meta.artwork, source: meta.source, item: meta.item, ...stats })
+    for (const name of new Set(meta.artists.filter(Boolean))) {
+      const group = artists.get(name) || { name, subtitle: '', id: null, artwork: null, listenedMs: 0, plays: 0, first }
+      group.listenedMs += stats.listenedMs; group.plays += stats.plays; if (first < group.first) group.first = first
+      artists.set(name, group)
+    }
+    if (meta.album) {
+      const albumKey = meta.albumId || `${meta.album}|${meta.artists[0] || ''}`
+      const group = albums.get(albumKey) || { name: meta.album, subtitle: meta.artists[0] || '', id: meta.albumId, artwork: null, listenedMs: 0, plays: 0 }
+      group.listenedMs += stats.listenedMs; group.plays += stats.plays
+      albums.set(albumKey, group)
+    }
+    for (const genre of new Set(meta.genres.filter(Boolean))) genres.set(genre, (genres.get(genre) || 0) + stats.listenedMs)
+  }
+  const trackOrder = byListening<RecapTrack>(track => track.title, track => track.key)
+  ranked.sort(trackOrder)
+  // Groups take the artwork of their best track, so the order above decides it.
+  for (const track of ranked) {
+    const meta = resolve(track.key)!
+    for (const name of meta.artists) { const group = artists.get(name); if (group && !group.artwork) group.artwork = track.artwork }
+    if (meta.album) { const group = albums.get(meta.albumId || `${meta.album}|${meta.artists[0] || ''}`); if (group && !group.artwork) group.artwork = track.artwork }
+  }
+  const groupOrder = byListening<RecapGroup>(group => group.name, group => `${group.name}|${group.subtitle}`)
+  const artistList = [...artists.values()]
+
+  let longestStreak: RecapSummary['habits']['longestStreak'] = null
+  let biggestDay: RecapSummary['habits']['biggestDay'] = null
+  const activeDays = [...perDay.keys()].sort()
+  for (let index = 0; index < activeDays.length;) {
+    let end = index
+    while (end + 1 < activeDays.length && activeDays[end + 1] === nextDay(activeDays[end]!)) end++
+    const days = end - index + 1
+    if (!longestStreak || days > longestStreak.days) longestStreak = { days, from: activeDays[index]!, to: activeDays[end]! }
+    index = end + 1
+  }
+  for (const day of activeDays) if (!biggestDay || perDay.get(day)! > biggestDay.listenedMs) biggestDay = { day, listenedMs: perDay.get(day)! }
+
+  const totals = periodTotals(sessions, periodId)
+  return {
+    version: 1, periodId, kind, from, to, timezone: LISTENING_TIMEZONE,
+    partial: isPartial(periodId, firstListeningDay(sessions), now), generatedAt: now,
+    totals: { listenedMs: totals.listenedMs, plays: totals.plays, distinctTracks: totals.distinctTracks, distinctArtists: artistList.filter(group => group.listenedMs > 0).length, activeDays: totals.activeDays },
+    top: {
+      tracks: ranked.slice(0, RECAP_TOP),
+      artists: artistList.sort(groupOrder).slice(0, RECAP_TOP).map(({ first: _, ...group }) => group),
+      albums: [...albums.values()].sort(groupOrder).slice(0, RECAP_TOP),
+      genres: [...genres].map(([name, listenedMs]) => ({ name, listenedMs })).sort(byListening(genre => genre.name, genre => genre.name)).slice(0, RECAP_TOP),
+    },
+    habits: { hours: hours.map(ms => Math.round(ms / 60000)), weekdays, favoriteHour: argmax(hours), favoriteWeekday: argmax(weekdays), longestStreak, biggestDay },
+    discoveries: {
+      newTracks: isNew.size,
+      newArtists: artistList.filter(group => group.first >= from && group.listenedMs > 0).length,
+      topNew: ranked.filter(track => isNew.has(track.key)).slice(0, RECAP_TOP_NEW),
+      sources: { localMs, youtubeMs },
+    },
+  }
+}

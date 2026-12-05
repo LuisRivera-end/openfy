@@ -1,0 +1,384 @@
+{
+  "description": "Recap aggregation rules shared by shared/utils/recap.ts and Openfy.Core. Times are UTC; listening days are America/Mexico_City (UTC-6, no DST).",
+  "threshold": {
+    "activeDays": 3,
+    "listenedMs": 1800000,
+    "distinctTracks": 5
+  },
+  "now": "2026-12-05T18:00:00Z",
+  "periodId": "2026-11",
+  "tracks": {
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
+      "title": "Alba",
+      "artists": [
+        "Luz Norte"
+      ],
+      "album": "Mareas",
+      "albumId": "album-mareas",
+      "genres": [
+        "Pop"
+      ],
+      "source": "local"
+    },
+    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb": {
+      "title": "Brisa",
+      "artists": [
+        "Luz Norte"
+      ],
+      "album": "Mareas",
+      "albumId": "album-mareas",
+      "genres": [
+        "Pop",
+        "Indie"
+      ],
+      "source": "local"
+    },
+    "youtube:ccccccccccc": {
+      "title": "Cometa",
+      "artists": [
+        "Rayo",
+        "Luz Norte"
+      ],
+      "album": "Órbita",
+      "albumId": "MPREb_orbita",
+      "genres": [
+        "Electrónica"
+      ],
+      "source": "youtube"
+    },
+    "youtube:ddddddddddd": {
+      "title": "Duna",
+      "artists": [
+        "Rayo"
+      ],
+      "album": "Órbita",
+      "albumId": "MPREb_orbita",
+      "genres": [
+        "Electrónica"
+      ],
+      "source": "youtube"
+    },
+    "youtube:eeeeeeeeeee": {
+      "title": "Eco",
+      "artists": [
+        "Sal"
+      ],
+      "album": null,
+      "albumId": null,
+      "genres": [],
+      "source": "youtube"
+    },
+    "youtube:fffffffffff": {
+      "title": "Faro",
+      "artists": [
+        "Sal"
+      ],
+      "album": null,
+      "albumId": null,
+      "genres": [
+        "Indie"
+      ],
+      "source": "youtube"
+    }
+  },
+  "sessions": [
+    {
+      "name": "October first listen of Alba: Alba is not new in November",
+      "track": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "startedAt": "2026-10-20T16:00:00Z",
+      "qualifiedAt": "2026-10-20T16:03:00Z",
+      "days": {
+        "2026-10-20": 200000
+      }
+    },
+    {
+      "name": "Alba on Nov 2 at 10:00 local",
+      "track": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "startedAt": "2026-11-02T16:00:00Z",
+      "qualifiedAt": "2026-11-02T16:03:00Z",
+      "days": {
+        "2026-11-02": 600000
+      }
+    },
+    {
+      "name": "Crosses local midnight: starts Nov 10 23:50 local",
+      "track": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "startedAt": "2026-11-11T05:50:00Z",
+      "qualifiedAt": "2026-11-11T06:02:00Z",
+      "days": {
+        "2026-11-10": 600000,
+        "2026-11-11": 200000
+      }
+    },
+    {
+      "name": "Cometa Nov 11 at 20:00 local",
+      "track": "youtube:ccccccccccc",
+      "startedAt": "2026-11-12T02:00:00Z",
+      "qualifiedAt": "2026-11-12T02:04:00Z",
+      "days": {
+        "2026-11-11": 900000
+      }
+    },
+    {
+      "name": "Duna Nov 12 at 20:00 local",
+      "track": "youtube:ddddddddddd",
+      "startedAt": "2026-11-13T02:00:00Z",
+      "qualifiedAt": null,
+      "days": {
+        "2026-11-12": 300000
+      }
+    },
+    {
+      "name": "Eco ties Faro on minutes and plays; title breaks the tie",
+      "track": "youtube:eeeeeeeeeee",
+      "startedAt": "2026-11-28T15:00:00Z",
+      "qualifiedAt": "2026-11-28T15:03:00Z",
+      "days": {
+        "2026-11-28": 180000
+      }
+    },
+    {
+      "name": "Faro",
+      "track": "youtube:fffffffffff",
+      "startedAt": "2026-11-29T15:00:00Z",
+      "qualifiedAt": "2026-11-29T15:03:00Z",
+      "days": {
+        "2026-11-29": 180000
+      }
+    },
+    {
+      "name": "2026-12-01T03:00Z is still Nov 30 in Mexico",
+      "track": "youtube:ccccccccccc",
+      "startedAt": "2026-12-01T03:00:00Z",
+      "qualifiedAt": "2026-12-01T03:04:00Z",
+      "days": {
+        "2026-11-30": 300000
+      }
+    },
+    {
+      "name": "Dec 1 continues the streak but is cut from November",
+      "track": "youtube:ddddddddddd",
+      "startedAt": "2026-12-01T18:00:00Z",
+      "qualifiedAt": "2026-12-01T18:04:00Z",
+      "days": {
+        "2026-12-01": 300000
+      }
+    }
+  ],
+  "expected": {
+    "version": 1,
+    "periodId": "2026-11",
+    "kind": "month",
+    "from": "2026-11-01",
+    "to": "2026-11-30",
+    "timezone": "America/Mexico_City",
+    "partial": false,
+    "totals": {
+      "listenedMs": 3260000,
+      "plays": 6,
+      "distinctTracks": 6,
+      "distinctArtists": 3,
+      "activeDays": 7
+    },
+    "top": {
+      "tracks": [
+        {
+          "key": "youtube:ccccccccccc",
+          "title": "Cometa",
+          "artist": "Rayo, Luz Norte",
+          "album": "Órbita",
+          "artwork": "/art/Cometa.jpg",
+          "source": "youtube",
+          "listenedMs": 1200000,
+          "plays": 2
+        },
+        {
+          "key": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "title": "Brisa",
+          "artist": "Luz Norte",
+          "album": "Mareas",
+          "artwork": "/art/Brisa.jpg",
+          "source": "local",
+          "listenedMs": 800000,
+          "plays": 1
+        },
+        {
+          "key": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "title": "Alba",
+          "artist": "Luz Norte",
+          "album": "Mareas",
+          "artwork": "/art/Alba.jpg",
+          "source": "local",
+          "listenedMs": 600000,
+          "plays": 1
+        },
+        {
+          "key": "youtube:ddddddddddd",
+          "title": "Duna",
+          "artist": "Rayo",
+          "album": "Órbita",
+          "artwork": "/art/Duna.jpg",
+          "source": "youtube",
+          "listenedMs": 300000,
+          "plays": 0
+        },
+        {
+          "key": "youtube:eeeeeeeeeee",
+          "title": "Eco",
+          "artist": "Sal",
+          "album": null,
+          "artwork": "/art/Eco.jpg",
+          "source": "youtube",
+          "listenedMs": 180000,
+          "plays": 1
+        }
+      ],
+      "artists": [
+        {
+          "name": "Luz Norte",
+          "subtitle": "",
+          "id": null,
+          "artwork": "/art/Cometa.jpg",
+          "listenedMs": 2600000,
+          "plays": 4
+        },
+        {
+          "name": "Rayo",
+          "subtitle": "",
+          "id": null,
+          "artwork": "/art/Cometa.jpg",
+          "listenedMs": 1500000,
+          "plays": 2
+        },
+        {
+          "name": "Sal",
+          "subtitle": "",
+          "id": null,
+          "artwork": "/art/Eco.jpg",
+          "listenedMs": 360000,
+          "plays": 2
+        }
+      ],
+      "albums": [
+        {
+          "name": "Órbita",
+          "subtitle": "Rayo",
+          "id": "MPREb_orbita",
+          "artwork": "/art/Cometa.jpg",
+          "listenedMs": 1500000,
+          "plays": 2
+        },
+        {
+          "name": "Mareas",
+          "subtitle": "Luz Norte",
+          "id": "album-mareas",
+          "artwork": "/art/Brisa.jpg",
+          "listenedMs": 1400000,
+          "plays": 2
+        }
+      ],
+      "genres": [
+        {
+          "name": "Electrónica",
+          "listenedMs": 1500000
+        },
+        {
+          "name": "Pop",
+          "listenedMs": 1400000
+        },
+        {
+          "name": "Indie",
+          "listenedMs": 980000
+        }
+      ]
+    },
+    "habits": {
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        6,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        20,
+        5,
+        0,
+        13
+      ],
+      "weekdays": [
+        180000,
+        900000,
+        600000,
+        1100000,
+        300000,
+        0,
+        180000
+      ],
+      "favoriteHour": 20,
+      "favoriteWeekday": 3,
+      "longestStreak": {
+        "days": 3,
+        "from": "2026-11-10",
+        "to": "2026-11-12"
+      },
+      "biggestDay": {
+        "day": "2026-11-11",
+        "listenedMs": 1100000
+      }
+    },
+    "discoveries": {
+      "newTracks": 5,
+      "newArtists": 2,
+      "topNew": [
+        {
+          "key": "youtube:ccccccccccc",
+          "title": "Cometa",
+          "artist": "Rayo, Luz Norte",
+          "album": "Órbita",
+          "artwork": "/art/Cometa.jpg",
+          "source": "youtube",
+          "listenedMs": 1200000,
+          "plays": 2
+        },
+        {
+          "key": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "title": "Brisa",
+          "artist": "Luz Norte",
+          "album": "Mareas",
+          "artwork": "/art/Brisa.jpg",
+          "source": "local",
+          "listenedMs": 800000,
+          "plays": 1
+        },
+        {
+          "key": "youtube:ddddddddddd",
+          "title": "Duna",
+          "artist": "Rayo",
+          "album": "Órbita",
+          "artwork": "/art/Duna.jpg",
+          "source": "youtube",
+          "listenedMs": 300000,
+          "plays": 0
+        }
+      ],
+      "sources": {
+        "localMs": 1400000,
+        "youtubeMs": 1860000
+      }
+    }
+  }
+}
