@@ -1064,6 +1064,7 @@ import kotlin.math.abs
                     release = pending.introRelease,
                     activeThemeId = themeId,
                     themeColors = themeColorsMap,
+                    isAudioPlaying = player.playing,
                     onFinish = { releaseNotesStage = "sheet" },
                 )
             } else if (releaseNotesStage == "sheet") {

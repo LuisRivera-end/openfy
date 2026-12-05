@@ -935,5 +935,23 @@
       "openFailed": "Couldn't open the system wallpaper picker.",
       "previewAria": "Live wallpaper preview"
     }
+  },
+  "colorfulIntro": {
+    "dialogAria": "What's new: Colorful",
+    "kicker": "What's new · Openfy {version}",
+    "subtitle": "Update",
+    "skip": "Skip",
+    "mute": "Mute sound",
+    "unmute": "Unmute sound",
+    "highlightsAria": "What's new in Colorful",
+    "explore": "Explore Colorful",
+    "credit": "Colorful started from an idea by mile.rodrizz",
+    "playlistHintTitle": "A place for every mood.",
+    "playlistHintSub": "Create your first playlist.",
+    "highlights": {
+      "one": "Personalization adds a “Color” row with 12 presets (Lilac, Indigo, Blue, Teal, Mint, Green, Amber, Sand, Coral, Red, Pink, and Graphite) plus Custom. Every style remembers its own color.",
+      "two": "Your chosen color tunes surfaces, shadows, highlights, glass, and clay depth, while keeping text contrast easy to read.",
+      "three": "The Color logo tints automatically to match your active style inside Openfy."
+    }
   }
 }

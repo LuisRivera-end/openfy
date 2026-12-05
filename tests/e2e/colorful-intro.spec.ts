@@ -7,39 +7,67 @@ const notes = JSON.parse(readFileSync(new URL('../../shared/release-notes.json',
 const release090 = notes.releases.find(release => release.version === '0.9.0')!
 const firstThreeNew = release090.items.filter(item => item.type === 'new').slice(0, 3)
 
-const introDialog = (page: Page) => page.getByRole('dialog', { name: 'Novedades: Colorful', exact: true })
-const novedadesDialog = (page: Page) => page.getByRole('dialog', { name: 'Novedades', exact: true })
+const introDialog = (page: Page, name = 'Novedades: Colorful') => page.getByRole('dialog', { name, exact: true })
+const novedadesDialog = (page: Page, name = 'Novedades') => page.getByRole('dialog', { name, exact: true })
 
-async function seedReleaseSeen(page: Page, value: string) {
-  await page.addInitScript((version) => {
+async function seedReleaseSeen(page: Page, value: string, locale?: 'es-MX' | 'en-US') {
+  await page.addInitScript(({ version, loc }) => {
     if (!sessionStorage.getItem('qa-intro-seeded')) {
       localStorage.setItem('openfy-release-seen', version)
+      if (loc) localStorage.setItem('openfy-locale', loc)
       sessionStorage.setItem('qa-intro-seeded', '1')
     }
-  }, value)
+  }, { version: value, loc: locale })
 }
 
-test('shows the Colorful intro for 0.8.6 and Saltar opens Novedades', async ({ page }) => {
-  await seedReleaseSeen(page, '0.8.6')
+test('shows the Colorful intro for 0.8.6, reveals Saltar only on screen tap, and opens Novedades', async ({ page }) => {
+  await seedReleaseSeen(page, '0.8.6', 'es-MX')
   await page.goto('/')
 
   const intro = introDialog(page)
   await expect(intro).toBeVisible()
   const skip = intro.getByRole('button', { name: 'Saltar' })
-  await expect(skip).toBeVisible()
-  await expect(skip).toBeFocused()
+  // Controls stay hidden until screen interaction.
+  await expect(skip).toBeHidden()
   await expect(novedadesDialog(page)).toBeHidden()
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   expect(overflow).toBe(false)
+
+  // First tap reveals Saltar without dismissing the intro.
+  await intro.click({ position: { x: 80, y: 80 } })
+  await expect(skip).toBeVisible()
+  await expect(intro).toBeVisible()
 
   await skip.click()
   await expect(intro).toBeHidden()
   await expect(novedadesDialog(page)).toBeVisible()
 })
 
+test('localizes the Colorful intro in English (Update, Skip, Explore Colorful, credit)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await seedReleaseSeen(page, '0.8.6', 'en-US')
+  await page.goto('/')
+
+  const intro = introDialog(page, "What's new: Colorful")
+  await expect(intro).toBeVisible()
+  await expect(intro.getByText('Update')).toBeAttached()
+  await expect(intro.getByText('Colorful started from an idea by mile.rodrizz')).toBeVisible()
+
+  const skip = intro.getByRole('button', { name: 'Skip' })
+  await expect(skip).toBeHidden()
+  await intro.click({ position: { x: 80, y: 80 } })
+  await expect(skip).toBeVisible()
+
+  const explore = intro.getByRole('button', { name: 'Explore Colorful' })
+  await expect(explore).toBeVisible()
+  await explore.click()
+  await expect(intro).toBeHidden()
+  await expect(novedadesDialog(page, "What's new")).toBeVisible()
+})
+
 test('does not show intro or Novedades when 0.9.0 was already seen', async ({ page }) => {
-  await seedReleaseSeen(page, '0.9.0')
+  await seedReleaseSeen(page, '0.9.0', 'es-MX')
   await page.goto('/')
 
   await expect(page.locator('#main')).toBeFocused()
@@ -50,7 +78,7 @@ test('does not show intro or Novedades when 0.9.0 was already seen', async ({ pa
 
 test('shows the final frame statically with reduced motion and credit visible', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await seedReleaseSeen(page, '0.8.6')
+  await seedReleaseSeen(page, '0.8.6', 'es-MX')
   await page.goto('/')
 
   const intro = introDialog(page)
@@ -86,7 +114,7 @@ test('shows the final frame statically with reduced motion and credit visible', 
 })
 
 test('Escape skips the intro and opens Novedades', async ({ page }) => {
-  await seedReleaseSeen(page, '0.8.6')
+  await seedReleaseSeen(page, '0.8.6', 'es-MX')
   await page.goto('/')
 
   const intro = introDialog(page)

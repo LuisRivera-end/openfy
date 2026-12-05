@@ -195,7 +195,7 @@ try {
     manifest: false,
     injectManifest: {
       buildPlugins: { vite: [{ name: 'openfy-sw-release', config: () => ({ define: { __OPENFY_RELEASE__: JSON.stringify(metadata.version + '+' + (process.env.OPENFY_BUILD || 1)) } }) }] },
-      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf'],
+      globPatterns: ['**/*.{js,css,html,png,svg,ico}', '**/rubik-latin-wght*.ttf', '**/audio/colorful-intro.m4a'],
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
     },
     devOptions: { enabled: false },

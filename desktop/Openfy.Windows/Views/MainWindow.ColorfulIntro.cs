@@ -7,15 +7,16 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Openfy.Core;
+using Openfy.Windows.Services;
 
 namespace Openfy.Windows.Views;
 
 /// <summary>
-/// The animated «Colorful» presentation (release intro "colorful", Openfy 0.9.0, v2 choreography), played once before
-/// the Novedades dialog. Driven by a single <see cref="CompositionTarget.Rendering"/> clock as pure functions of elapsed
-/// time over <see cref="CompositeTransform"/>, <see cref="PlaneProjection"/>, <see cref="UIElement.Opacity"/> and gradient
-/// stop offsets, matching the 30 s, 17-phase timeline across web, Windows and Android (every style shows a new preset each second). Reduced motion jumps straight to the
-/// final frame without particles, shimmers or loops.
+/// The animated «Colorful» presentation (release intro "colorful", Openfy 0.9.0, v3 choreography — 18 s at 80 BPM),
+/// played once before the Novedades dialog. Driven by a single <see cref="CompositionTarget.Rendering"/> clock over
+/// <see cref="CompositeTransform"/>, <see cref="PlaneProjection"/>, <see cref="UIElement.Opacity"/> and reusable brushes.
+/// Features a faithful device-adapted Openfy Inicio showcase morphing through Glass, Clay and Minimal with real palette
+/// tokens, bilingual (ES/EN) copy, synchronized 80 BPM audio, and touch/click-revealed Skip + Mute controls.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -24,46 +25,45 @@ public sealed partial class MainWindow
         var done = new TaskCompletionSource();
         if (root.XamlRoot == null) { done.SetResult(); return done.Task; }
         bool reduced = !MotionUi.RichMotion && !force;
+        bool isEn = I18n.CurrentLocale.StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        string langKey = isEn ? "en" : "es";
+        static string L(string key, params (string Key, object? Value)[] args) => I18n.T(key, args);
 
         string[] spectrum = Palette.Presets.Select(p => p.Seed).ToArray();
-        var overlay = new Grid { Background = Ui.Brush("#0B0A10"), IsTabStop = false };
+        var overlay = new Grid { Background = Ui.Brush("#0B0A10"), IsTabStop = true };
         Grid.SetRowSpan(overlay, 99); Grid.SetColumnSpan(overlay, 99);
         Canvas.SetZIndex(overlay, 1000);
-        AutomationProperties.SetName(overlay, "Novedades: Colorful");
+        AutomationProperties.SetName(overlay, L("colorfulIntro.dialogAria"));
 
-        // Phase 4: soft colour blobs drifting behind everything.
+        // Ambient colour blobs drifting behind everything.
         var blobs = new Grid { IsHitTestVisible = false };
         var blobSpecs = new (string Color, HorizontalAlignment H, VerticalAlignment V, double Size, double Period, double SignX, double SignY)[]
         {
-            (spectrum[9], HorizontalAlignment.Left, VerticalAlignment.Top, 520, 5.2, 1, 1),
-            (spectrum[6], HorizontalAlignment.Right, VerticalAlignment.Top, 460, 6.1, -1, 1),
-            (spectrum[2], HorizontalAlignment.Left, VerticalAlignment.Bottom, 480, 6.8, 1, -1),
-            (spectrum[0], HorizontalAlignment.Right, VerticalAlignment.Bottom, 540, 5.6, -1, -1),
+            (spectrum[9], HorizontalAlignment.Left, VerticalAlignment.Top, 520, 4.8, 1, 1),
+            (spectrum[6], HorizontalAlignment.Right, VerticalAlignment.Top, 460, 5.4, -1, 1),
+            (spectrum[2], HorizontalAlignment.Left, VerticalAlignment.Bottom, 480, 5.9, 1, -1),
+            (spectrum[0], HorizontalAlignment.Right, VerticalAlignment.Bottom, 540, 6.4, -1, -1),
         };
         var blobElements = new List<Ellipse>();
         foreach (var (color, h, v, size, _, _, _) in blobSpecs)
         {
             var c = Ui.Brush(color).Color;
             var fill = new RadialGradientBrush();
-            fill.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(150, c.R, c.G, c.B), Offset = 0 });
+            fill.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(148, c.R, c.G, c.B), Offset = 0 });
             fill.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, c.R, c.G, c.B), Offset = 1 });
             var blob = new Ellipse { Width = size, Height = size, Fill = fill, HorizontalAlignment = h, VerticalAlignment = v, Margin = new(-size / 4), Opacity = 0 };
             blobs.Children.Add(blob); blobElements.Add(blob);
         }
         overlay.Children.Add(blobs);
 
-        // Phase 1 & 3: central ignition dot, logo radial glow halo, and two shockwave rings.
+        // Ignition spark, logo halo, and dual shockwave rings.
         var whiteColor = Ui.Brush("#FFFFFF").Color;
         var baseInkColor = Ui.Brush("#C8C4D4").Color;
         var ignitionDot = new Ellipse
         {
-            Width = 22,
-            Height = 22,
-            Fill = new SolidColorBrush(whiteColor),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Opacity = 0,
+            Width = 22, Height = 22, Fill = new SolidColorBrush(whiteColor),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, Opacity = 0,
         };
         var haloColor = Ui.Brush(spectrum[0]).Color;
         var logoHaloBrush = new RadialGradientBrush();
@@ -72,46 +72,46 @@ public sealed partial class MainWindow
         logoHaloBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, haloColor.R, haloColor.G, haloColor.B), Offset = 1 });
         var logoHalo = new Ellipse
         {
-            Width = 260,
-            Height = 260,
-            Fill = logoHaloBrush,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Opacity = 0,
+            Width = 240, Height = 240, Fill = logoHaloBrush,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, Opacity = 0,
         };
         var ring1 = new Ellipse
         {
-            Width = 132,
-            Height = 132,
-            Stroke = Ui.Brush(spectrum[9]),
-            StrokeThickness = 2,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Opacity = 0,
+            Width = 120, Height = 120, Stroke = Ui.Brush(spectrum[9]), StrokeThickness = 2,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, Opacity = 0,
         };
         var ring2 = new Ellipse
         {
-            Width = 132,
-            Height = 132,
-            Stroke = Ui.Brush(spectrum[3]),
-            StrokeThickness = 2,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Opacity = 0,
+            Width = 120, Height = 120, Stroke = Ui.Brush(spectrum[3]), StrokeThickness = 2,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false, Opacity = 0,
         };
         overlay.Children.Add(logoHalo);
         overlay.Children.Add(ring1);
         overlay.Children.Add(ring2);
         overlay.Children.Add(ignitionDot);
 
-        var logo = new Image { Width = 132, Height = 132, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Opacity = 0 };
-        Openfy.Windows.Services.Branding.SetLogoImage(logo, ThemeStartup.Logo.PngPath);
-        var kicker = new TextBlock { Text = $"Novedades · Openfy {release.Version}", FontSize = 14, CharacterSpacing = 120, Foreground = Ui.Brush("#C8C4D4"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, -150, 0, 0), IsHitTestVisible = false, Opacity = 0 };
+        var logo = new Image { Width = 124, Height = 124, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Opacity = 0 };
+        Branding.SetLogoImage(logo, ThemeStartup.Logo.PngPath);
+        var kicker = new TextBlock
+        {
+            Text = L("colorfulIntro.kicker", ("version", release.Version)),
+            FontSize = 14, CharacterSpacing = 120, Foreground = Ui.Brush("#C8C4D4"),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(0, -142, 0, 0), IsHitTestVisible = false, Opacity = 0,
+        };
+        var subtitle = new TextBlock
+        {
+            Text = L("colorfulIntro.subtitle").ToUpperInvariant(),
+            FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 220,
+            Foreground = Ui.Brush("#E4E0F0"),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new(0, 146, 0, 0), IsHitTestVisible = false, Opacity = 0,
+        };
 
-        // Phase 6, 7 & 8: 3D scattered letters, diagonal shimmer over base layer, and per-letter colour wave.
+        // 3D scattered «Colorful» letters with diagonal sheen and colour wave.
         var title = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         var letterSeeds = new[] { spectrum[9], spectrum[8], spectrum[6], spectrum[5], spectrum[3], spectrum[2], spectrum[1], spectrum[0] };
         var letters = new List<(Grid Box, TextBlock Base, TextBlock Paint, LinearGradientBrush ShimmerBrush, GradientStop PeakStop, global::Windows.UI.Color TargetColor)>();
@@ -119,129 +119,445 @@ public sealed partial class MainWindow
         for (int i = 0; i < word.Length; i++)
         {
             string ch = word[i].ToString();
+            var targetColor = Ui.Brush(letterSeeds[i]).Color;
             var shimmerBrush = new LinearGradientBrush
             {
-                StartPoint = new(0, 0),
-                EndPoint = new(1, 0.36),
+                StartPoint = new(0, 0), EndPoint = new(1, 0.36),
                 GradientStops =
                 {
                     new GradientStop { Color = baseInkColor, Offset = 0 },
-                    new GradientStop { Color = baseInkColor, Offset = 0.25 },
-                    new GradientStop { Color = baseInkColor, Offset = 0.5 },
-                    new GradientStop { Color = baseInkColor, Offset = 0.75 },
+                    new GradientStop { Color = baseInkColor, Offset = 0.01 },
+                    new GradientStop { Color = baseInkColor, Offset = 0.02 },
+                    new GradientStop { Color = baseInkColor, Offset = 0.03 },
                     new GradientStop { Color = baseInkColor, Offset = 1 },
                 },
             };
-            var baseText = new TextBlock
-            {
-                Text = ch,
-                FontSize = 96,
-                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                Foreground = shimmerBrush,
-            };
-            var targetColor = Ui.Brush(letterSeeds[i % letterSeeds.Length]).Color;
-            var paintText = new TextBlock
-            {
-                Text = ch,
-                FontSize = 96,
-                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                Foreground = new SolidColorBrush(targetColor),
-                Opacity = 0,
-            };
-            var box = new Grid
-            {
-                Projection = new PlaneProjection { CenterOfRotationX = 0.5, CenterOfRotationY = 0.5 },
-                Opacity = 0,
-            };
+            var baseText = new TextBlock { Text = ch, FontSize = 96, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = shimmerBrush };
+            var paintText = new TextBlock { Text = ch, FontSize = 96, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(targetColor), Opacity = 0 };
+            var box = new Grid { Projection = new PlaneProjection { CenterOfRotationX = 0.5, CenterOfRotationY = 0.5 }, Opacity = 0 };
             box.Children.Add(baseText);
             box.Children.Add(paintText);
             title.Children.Add(box);
             letters.Add((box, baseText, paintText, shimmerBrush, shimmerBrush.GradientStops[2], targetColor));
         }
         AutomationProperties.SetName(title, "Colorful");
-        overlay.Children.Add(logo); overlay.Children.Add(kicker); overlay.Children.Add(title);
+        overlay.Children.Add(logo); overlay.Children.Add(kicker); overlay.Children.Add(title); overlay.Children.Add(subtitle);
 
-        // Phase 10 & 11: style cards fanning in with 3D Y-flip (backface hidden) and active highlight halo.
-        string highlighted = Themes.IsColor(ThemeStartup.Theme) ? ThemeStartup.Theme : "glass";
-        var styleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        var styleCards = new List<(Grid Slot, Border Card, Border AccentBorder, Border Halo, PlaneProjection Projection, string Id)>();
-        var cardLooks = new List<IntroCardLook>();
-        foreach (var id in Themes.Ids.Where(Themes.IsColor))
+        // =============================================================================================================
+        // FAITHFUL DESKTOP OPENFY SHOWCASE (Glass -> Clay -> Minimal, 4 presets x 0.75 s each on 80 BPM grid)
+        // =============================================================================================================
+        string[] showcaseStyleIds = ["glass", "clay", "minimal"];
+        string[] cyclePresetIds = ["lilac", "blue", "mint", "pink"];
+        var showcaseEvents = new List<(double At, IntroShowcasePalette Palette)>();
+        for (int si = 0; si < showcaseStyleIds.Length; si++)
         {
-            var palette = Themes.Get(id, "dark");
-            var choice = ThemeColors.For(Themes.Colors, id);
-            string baseLabel = choice.Custom is not null ? "Personalizado" : (Palette.Presets.FirstOrDefault(p => p.Id == choice.Preset) ?? Palette.Presets[0]).Name.GetValueOrDefault("es", "");
-            var baseColors = new IntroCardColors(Ui.Brush(palette.Accent).Color, Ui.Brush(palette.Bg).Color, Ui.Brush(palette.Text).Color, Ui.Brush(palette.GlassBorder).Color, baseLabel);
-            var reference = Themes.Reference(id, "dark");
-            var presetColors = Palette.Presets.Select(preset =>
+            string styleId = showcaseStyleIds[si];
+            string styleSub = L($"settings.personalization.themes.{styleId}.philosophy");
+            var styleRef = Themes.Reference(styleId, "dark");
+            var clayRefBase = Themes.Reference("clay", "dark");
+            double blockStart = IntroShowStart + si * 4 * IntroBeat;
+            for (int pi = 0; pi < cyclePresetIds.Length; pi++)
             {
-                var tokens = Palette.Transfer(reference.Tokens, reference.Clay, preset.Seed).Tokens;
-                string border = tokens.GetValueOrDefault("glassBorder") is { Length: > 0 } glassBorder && glassBorder.StartsWith('#') ? glassBorder : tokens["line"];
-                return new IntroCardColors(Ui.Brush(tokens["accent"]).Color, Ui.Brush(tokens["bg"]).Color, Ui.Brush(tokens["text"]).Color, Ui.Brush(border).Color, preset.Name.GetValueOrDefault("es", preset.Id));
-            }).ToArray();
-
-            var accentColor = baseColors.Accent;
-            var haloBrush = new RadialGradientBrush();
-            haloBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(190, accentColor.R, accentColor.G, accentColor.B), Offset = 0 });
-            haloBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, accentColor.R, accentColor.G, accentColor.B), Offset = 1 });
-            var halo = new Border { Margin = new(-22), CornerRadius = new(36), Background = haloBrush, IsHitTestVisible = false, Opacity = 0 };
-
-            var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
-            gradient.GradientStops.Add(new GradientStop { Color = accentColor, Offset = 0 });
-            gradient.GradientStops.Add(new GradientStop { Color = baseColors.Bg, Offset = 1 });
-
-            var textBrush = new SolidColorBrush(baseColors.Text);
-            var colorLabel = new TextBlock { Text = baseLabel, FontSize = 12, CharacterSpacing = 40, Opacity = 0.8, Foreground = textBrush };
-            var name = new TextBlock { Text = Themes.Name(id), FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = textBrush };
-            var labels = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(18) };
-            labels.Children.Add(colorLabel);
-            labels.Children.Add(name);
-            var accentBrush = new SolidColorBrush(accentColor);
-            var accentBorder = new Border { CornerRadius = new(22), BorderBrush = accentBrush, BorderThickness = new(2), IsHitTestVisible = false, Opacity = 0 };
-            var cardContent = new Grid();
-            cardContent.Children.Add(labels);
-            cardContent.Children.Add(accentBorder);
-
-            var projection = new PlaneProjection { CenterOfRotationX = 0.5, CenterOfRotationY = 0.5 };
-            var borderBrush = new SolidColorBrush(baseColors.Border);
-            var card = new Border { Width = 170, Height = 230, CornerRadius = new(22), Background = gradient, BorderBrush = borderBrush, BorderThickness = new(1), Projection = projection, Child = cardContent };
-            var slot = new Grid { Width = 170, Height = 230, Opacity = 0 };
-            slot.Children.Add(halo);
-            slot.Children.Add(card);
-            styleRow.Children.Add(slot);
-            styleCards.Add((slot, card, accentBorder, halo, projection, id));
-            cardLooks.Add(new IntroCardLook(baseColors, presetColors, gradient, textBrush, borderBrush, accentBrush, haloBrush, colorLabel));
+                var preset = Palette.Presets.FirstOrDefault(p => p.Id == cyclePresetIds[pi]) ?? Palette.Presets[0];
+                var transferred = Palette.Transfer(styleRef.Tokens, styleRef.Clay, preset.Seed);
+                var clayTransferred = transferred.Clay ?? Palette.Transfer(clayRefBase.Tokens, clayRefBase.Clay, preset.Seed).Clay!;
+                var tk = transferred.Tokens;
+                string borderHex = tk.GetValueOrDefault("glassBorder") is { Length: > 0 } gb && gb.StartsWith('#') ? gb : tk["line"];
+                string colorName = preset.Name.GetValueOrDefault(langKey, preset.Id);
+                showcaseEvents.Add((blockStart + pi * IntroBeat, new IntroShowcasePalette(
+                    StyleId: styleId,
+                    ColorName: colorName,
+                    Subtitle: styleSub,
+                    Bg: Ui.Brush(tk["bg"]).Color,
+                    Surface: Ui.Brush(tk["surface"]).Color,
+                    Raised: Ui.Brush(tk["raised"]).Color,
+                    Sidebar: Ui.Brush(tk["sidebarGlass"]).Color,
+                    Player: Ui.Brush(tk["playerGlass"]).Color,
+                    Tile: Ui.Brush(tk["tile"]).Color,
+                    Text: Ui.Brush(tk["text"]).Color,
+                    TextStrong: Ui.Brush(tk["textStrong"]).Color,
+                    TextMuted: Ui.Brush(tk["textMuted"]).Color,
+                    Accent: Ui.Brush(tk["accent"]).Color,
+                    OnAccent: Ui.Brush(tk["onAccent"]).Color,
+                    Line: Ui.Brush(tk["line"]).Color,
+                    Border: Ui.Brush(borderHex).Color,
+                    Well: Ui.Brush(clayTransferred.Well).Color,
+                    ClayBoundary: Ui.Brush(clayTransferred.Boundary).Color,
+                    Pebble: Ui.Brush(clayTransferred.Pebble.Fill).Color)));
+            }
         }
-        overlay.Children.Add(styleRow);
 
-        // Phase 12, 13 & 14: release items (left 2 px accent bar + icon pop), CTA with looping diagonal sheen, and credit.
+        // Reusable dynamic brushes updated in-place each frame (zero allocations during Rendering).
+        var firstPal = showcaseEvents[0].Palette;
+        var bBg = new SolidColorBrush(firstPal.Bg);
+        var bSurface = new SolidColorBrush(firstPal.Surface);
+        var bRaised = new SolidColorBrush(firstPal.Raised);
+        var bSidebar = new SolidColorBrush(firstPal.Sidebar);
+        var bPlayer = new SolidColorBrush(firstPal.Player);
+        var bTile = new SolidColorBrush(firstPal.Tile);
+        var bText = new SolidColorBrush(firstPal.Text);
+        var bTextStrong = new SolidColorBrush(firstPal.TextStrong);
+        var bTextMuted = new SolidColorBrush(firstPal.TextMuted);
+        var bAccent = new SolidColorBrush(firstPal.Accent);
+        var bOnAccent = new SolidColorBrush(firstPal.OnAccent);
+        var bLine = new SolidColorBrush(firstPal.Line);
+        var bBorder = new SolidColorBrush(firstPal.Border);
+        var bActiveNavBg = new SolidColorBrush(firstPal.Raised);
+        var bActiveNavBorder = new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        var bSearchBg = new SolidColorBrush(firstPal.Surface);
+        var bSearchBorder = new SolidColorBrush(firstPal.Border);
+        var bFavBg = new SolidColorBrush(firstPal.Accent);
+        var bFavFg = new SolidColorBrush(firstPal.OnAccent);
+        var bFavBorder = new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+        var bPlayBg = new SolidColorBrush(firstPal.Accent);
+        var bAmbientBrush = new RadialGradientBrush { Center = new(0.75, 0.82), GradientOrigin = new(0.75, 0.82), RadiusX = 0.65, RadiusY = 0.65 };
+        bAmbientBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(52, firstPal.Accent.R, firstPal.Accent.G, firstPal.Accent.B), Offset = 0 });
+        bAmbientBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, firstPal.Accent.R, firstPal.Accent.G, firstPal.Accent.B), Offset = 1 });
+        var bAuraBrush = new RadialGradientBrush();
+        bAuraBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(80, firstPal.Accent.R, firstPal.Accent.G, firstPal.Accent.B), Offset = 0 });
+        bAuraBrush.GradientStops.Add(new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, firstPal.Accent.R, firstPal.Accent.G, firstPal.Accent.B), Offset = 1 });
+
+        var iconFont = new FontFamily("Segoe Fluent Icons");
+        FontIcon Glyph(string code, double size, Brush fg) => new()
+        {
+            FontFamily = iconFont, Glyph = code, FontSize = size, Foreground = fg,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        // HUD pill above the Openfy window
+        var hudPills = new Dictionary<string, (Border Pill, TextBlock Label)>();
+        var hudStylesRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        foreach (string sid in showcaseStyleIds)
+        {
+            var lbl = new TextBlock { Text = L($"settings.personalization.themes.{sid}.name"), FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush("#F4F0FB8C") };
+            var pill = new Border { CornerRadius = new(14), Padding = new(13, 5, 13, 5), Child = lbl };
+            hudStylesRow.Children.Add(pill);
+            hudPills[sid] = (pill, lbl);
+        }
+        var hudSubText = new TextBlock { Text = firstPal.Subtitle, FontSize = 12, Foreground = Ui.Brush("#F4F0FB9E"), VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 10, 0) };
+        var hudColorDot = new Ellipse { Width = 10, Height = 10, Fill = bAccent, VerticalAlignment = VerticalAlignment.Center };
+        var hudColorText = new TextBlock { Text = firstPal.ColorName, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Ui.Brush("#F4F0FB"), MinWidth = 48, VerticalAlignment = VerticalAlignment.Center };
+        var hudColorChip = new Border
+        {
+            CornerRadius = new(14), Padding = new(10, 5, 13, 5),
+            Background = Ui.Brush("#FFFFFF12"), BorderBrush = Ui.Brush("#FFFFFF1A"), BorderThickness = new(1),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { hudColorDot, hudColorText } },
+        };
+        var hudRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { hudSubText, hudColorChip } };
+        var hudGrid = new Grid();
+        hudGrid.Children.Add(hudStylesRow);
+        hudRight.HorizontalAlignment = HorizontalAlignment.Right;
+        hudGrid.Children.Add(hudRight);
+        var hudBar = new Border
+        {
+            Width = 900, CornerRadius = new(21), Padding = new(10, 7, 10, 7),
+            Background = Ui.Brush("#14111CC2"), BorderBrush = Ui.Brush("#FFFFFF24"), BorderThickness = new(1),
+            Child = hudGrid,
+        };
+
+        // Faithful Desktop Openfy Window (900 x 516 inside a Viewbox so it scales cleanly on any window size)
+        var sidebar = new Border { Width = 200, Background = bSidebar, BorderBrush = bLine, BorderThickness = new(0, 0, 1, 0), Padding = new(12, 12, 12, 10) };
+        var sideContent = new Grid();
+        sideContent.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        sideContent.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+        sideContent.RowDefinitions.Add(new() { Height = GridLength.Auto });
+
+        var brandRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new(4, 0, 0, 10) };
+        var miniLogo = new Ellipse { Width = 20, Height = 20, Fill = bAccent, Stroke = bBg, StrokeThickness = 3, VerticalAlignment = VerticalAlignment.Center };
+        var brandTitle = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        brandTitle.Children.Add(new TextBlock { Text = "openfy", FontSize = 19, FontWeight = Microsoft.UI.Text.FontWeights.ExtraBold, Foreground = bTextStrong });
+        brandTitle.Children.Add(new TextBlock { Text = ".", FontSize = 19, FontWeight = Microsoft.UI.Text.FontWeights.ExtraBold, Foreground = bAccent });
+        brandRow.Children.Add(miniLogo); brandRow.Children.Add(brandTitle);
+        sideContent.Children.Add(brandRow);
+
+        var sideMiddle = new StackPanel { Spacing = 3 };
+        var activeNavBar = new Border { Width = 3, Height = 16, CornerRadius = new(2), Background = bAccent, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        var activeNavText = new TextBlock { Text = L("nav.home"), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextStrong, Margin = new(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var activeNavInner = new Grid();
+        activeNavInner.Children.Add(activeNavBar); activeNavInner.Children.Add(activeNavText);
+        var activeNavPill = new Border { Height = 30, CornerRadius = new(10), Background = bActiveNavBg, BorderBrush = bActiveNavBorder, BorderThickness = new(1), Padding = new(8, 0, 10, 0), Child = activeNavInner };
+        sideMiddle.Children.Add(activeNavPill);
+        sideMiddle.Children.Add(new Border { Height = 28, Padding = new(16, 0, 8, 0), Child = new TextBlock { Text = L("library.title"), FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextMuted, VerticalAlignment = VerticalAlignment.Center } });
+        sideMiddle.Children.Add(new Border { Height = 1, Background = bLine, Margin = new(2, 5, 2, 5) });
+        sideMiddle.Children.Add(new TextBlock { Text = L("nav.yourCollection"), FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextMuted, Margin = new(6, 0, 0, 4) });
+
+        var favTile = new Border
+        {
+            Width = 26, Height = 26, CornerRadius = new(7), Background = bFavBg, BorderBrush = bFavBorder, BorderThickness = new(1),
+            Child = Glyph("\uEB52", 12, bFavFg),
+        };
+        Border ColTile(string glyph) => new()
+        {
+            Width = 26, Height = 26, CornerRadius = new(7), Background = bTile, BorderBrush = bLine, BorderThickness = new(1),
+            Child = Glyph(glyph, 11, bText),
+        };
+        StackPanel ColRow(Border tile, string nameText, string subText)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new(4, 2, 4, 2) };
+            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            copy.Children.Add(new TextBlock { Text = nameText, FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextStrong, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 });
+            copy.Children.Add(new TextBlock { Text = subText, FontSize = 9.5, Foreground = bTextMuted, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 });
+            row.Children.Add(tile); row.Children.Add(copy);
+            return row;
+        }
+        var colTile1 = ColTile("\uE8D6");
+        var colTile3 = ColTile("\uE896");
+        sideMiddle.Children.Add(ColRow(colTile1, L("nav.mostPlayed"), L("nav.historySubtitle")));
+        sideMiddle.Children.Add(ColRow(favTile, L("nav.favorites"), L("counts.song_other", ("count", 48))));
+        sideMiddle.Children.Add(ColRow(colTile3, L("nav.downloads"), L("nav.onThisDevice")));
+
+        sideMiddle.Children.Add(new TextBlock { Text = L("colorfulIntro.playlistHintTitle"), FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = bTextStrong, Margin = new(6, 7, 0, 0) });
+        sideMiddle.Children.Add(new TextBlock { Text = L("colorfulIntro.playlistHintSub"), FontSize = 9.5, Foreground = bTextMuted, Margin = new(6, 0, 0, 4) });
+        var createBtn = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new(4, 2, 0, 0),
+            CornerRadius = new(13), Padding = new(12, 5, 12, 5),
+            Background = bRaised, BorderBrush = bBorder, BorderThickness = new(1),
+            Child = new TextBlock { Text = L("collection.createPlaylist"), FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextStrong },
+        };
+        sideMiddle.Children.Add(createBtn);
+        Grid.SetRow(sideMiddle, 1);
+        sideContent.Children.Add(sideMiddle);
+
+        var sideFooter = new StackPanel { Spacing = 3, Padding = new(4, 6, 4, 0), BorderBrush = bLine, BorderThickness = new(0, 1, 0, 0) };
+        sideFooter.Children.Add(new TextBlock { Text = L("nav.settings"), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextMuted });
+        var pcStatus = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        pcStatus.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = bAccent, VerticalAlignment = VerticalAlignment.Center });
+        pcStatus.Children.Add(new TextBlock { Text = L("connection.pcConnected"), FontSize = 10, Foreground = bTextMuted });
+        sideFooter.Children.Add(pcStatus);
+        Grid.SetRow(sideFooter, 2);
+        sideContent.Children.Add(sideFooter);
+        sidebar.Child = sideContent;
+
+        // Top bar inside desktop window
+        var searchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        searchRow.Children.Add(Glyph("\uE721", 12, bTextMuted));
+        searchRow.Children.Add(new TextBlock { Text = L("home.welcomeTitle"), FontSize = 11.5, Foreground = bTextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        var searchBox = new Border
+        {
+            Width = 248, Height = 32, CornerRadius = new(16), Background = bSearchBg, BorderBrush = bSearchBorder, BorderThickness = new(1),
+            Padding = new(12, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = searchRow,
+        };
+        var importBtn = new Border
+        {
+            Height = 30, CornerRadius = new(15), Background = bRaised, BorderBrush = bBorder, BorderThickness = new(1), Padding = new(12, 0, 12, 0),
+            Child = new TextBlock { Text = "+ " + L("home.importMusic"), FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextStrong, VerticalAlignment = VerticalAlignment.Center },
+        };
+        var gearBtn = new Border
+        {
+            Width = 30, Height = 30, CornerRadius = new(15), Background = bRaised, BorderBrush = bBorder, BorderThickness = new(1),
+            Child = Glyph("\uE713", 13, bText),
+        };
+        var topRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { importBtn, gearBtn } };
+        var topBarGrid = new Grid();
+        topBarGrid.Children.Add(searchBox);
+        topBarGrid.Children.Add(topRight);
+        var topBar = new Border { BorderBrush = bLine, BorderThickness = new(0, 0, 0, 1), Padding = new(18, 10, 18, 10), Child = topBarGrid };
+
+        // Main Inicio shelves: 4 vertical 4:5 featured Sugerencias cards + Lanzamientos row
+        var bodyStack = new StackPanel { Spacing = 8, Margin = new(18, 10, 18, 72) };
+        bodyStack.Children.Add(new TextBlock { Text = L("home.title"), FontSize = 21, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = bTextStrong });
+
+        var sugHead = new Grid();
+        sugHead.Children.Add(new TextBlock { Text = L("home.suggestionsTitle"), FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = bTextStrong });
+        sugHead.Children.Add(new TextBlock { Text = L("common.refresh") + "   ‹  ›", FontSize = 11, Foreground = bTextMuted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        bodyStack.Children.Add(sugHead);
+
+        var featuredGrid = new Grid { ColumnSpacing = 10 };
+        var featuredCards = new List<Border>();
+        Border? featuredPlayBadge = null;
+        var featuredSpecs = new (string Title, string Artist, string TopHex, string BotHex, string SurfaceHex, bool HasPlay)[]
+        {
+            ("Ondas de Verano", "Openfy Sessions", "#3B5998", "#6D59A8", "#1F2338", true),
+            ("Sol de Medianoche", "Alba Norte", "#A8523E", "#D88F52", "#361E17", false),
+            ("Eco Cristal", "Viento Sur", "#1B5C58", "#48A999", "#132A29", false),
+            ("Pulso Nocturno", "Mirador", "#6E2B58", "#C86490", "#321728", false),
+        };
+        for (int i = 0; i < featuredSpecs.Length; i++)
+        {
+            featuredGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            var sp = featuredSpecs[i];
+            var artBrush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+            artBrush.GradientStops.Add(new GradientStop { Color = Ui.Brush(sp.TopHex).Color, Offset = 0 });
+            artBrush.GradientStops.Add(new GradientStop { Color = Ui.Brush(sp.BotHex).Color, Offset = 1 });
+            var cardInner = new Grid { Background = Ui.Brush(sp.SurfaceHex) };
+            cardInner.RowDefinitions.Add(new() { Height = new(118) });
+            cardInner.RowDefinitions.Add(new() { Height = new(46) });
+            var cover = new Grid { Background = artBrush };
+            if (sp.HasPlay)
+            {
+                featuredPlayBadge = new Border
+                {
+                    Width = 26, Height = 26, CornerRadius = new(13), Background = bPlayBg,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(8),
+                    Child = Glyph("\uE768", 11, bOnAccent),
+                };
+                cover.Children.Add(featuredPlayBadge);
+            }
+            cardInner.Children.Add(cover);
+            var copy = new StackPanel { Margin = new(10, 6, 10, 6), VerticalAlignment = VerticalAlignment.Center };
+            copy.Children.Add(new TextBlock { Text = sp.Title, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(whiteColor), TextTrimming = TextTrimming.CharacterEllipsis });
+            copy.Children.Add(new TextBlock { Text = sp.Artist, FontSize = 10, Foreground = Ui.Brush("#FFFFFFCC"), TextTrimming = TextTrimming.CharacterEllipsis });
+            Grid.SetRow(copy, 1);
+            cardInner.Children.Add(copy);
+            var fCard = new Border { CornerRadius = new(11), BorderBrush = bBorder, BorderThickness = new(1), Child = cardInner };
+            Grid.SetColumn(fCard, i);
+            featuredGrid.Children.Add(fCard);
+            featuredCards.Add(fCard);
+        }
+        bodyStack.Children.Add(featuredGrid);
+
+        int relYear = DateTime.Now.Year;
+        bodyStack.Children.Add(new TextBlock { Text = L("home.releasesOfYear", ("year", relYear)), FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = bTextStrong, Margin = new(0, 2, 0, 0) });
+
+        var relGrid = new Grid { ColumnSpacing = 9 };
+        var relCards = new List<Border>();
+        var relSpecs = new (string Title, string Sub, string HexA, string HexB)[]
+        {
+            ("Horizonte", $"Nube Azul · {relYear}", "#3B5284", "#7C93C3"),
+            ("Luz de Noche", $"Marea · {relYear}", "#7C3F58", "#D17A88"),
+            ("Bosque Claro", $"Trébol · {relYear}", "#2D6A4F", "#74C69D"),
+            ("Ámbar Vivo", $"Estación 9 · {relYear}", "#8C5A2B", "#E2B068"),
+            ("Cielo Lila", $"Brisa · {relYear}", "#4B3B75", "#9F86C0"),
+        };
+        for (int i = 0; i < relSpecs.Length; i++)
+        {
+            relGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            var rs = relSpecs[i];
+            var rBrush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+            rBrush.GradientStops.Add(new GradientStop { Color = Ui.Brush(rs.HexA).Color, Offset = 0 });
+            rBrush.GradientStops.Add(new GradientStop { Color = Ui.Brush(rs.HexB).Color, Offset = 1 });
+            var rStack = new StackPanel { Spacing = 4 };
+            rStack.Children.Add(new Border { Height = 58, CornerRadius = new(6), Background = rBrush });
+            rStack.Children.Add(new TextBlock { Text = rs.Title, FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = bTextStrong, TextTrimming = TextTrimming.CharacterEllipsis });
+            rStack.Children.Add(new TextBlock { Text = rs.Sub, FontSize = 9, Foreground = bTextMuted, TextTrimming = TextTrimming.CharacterEllipsis });
+            var rCard = new Border { CornerRadius = new(9), Background = bSurface, BorderBrush = bLine, BorderThickness = new(1), Padding = new(6), Child = rStack };
+            Grid.SetColumn(rCard, i);
+            relGrid.Children.Add(rCard);
+            relCards.Add(rCard);
+        }
+        bodyStack.Children.Add(relGrid);
+
+        var mainCol = new Grid();
+        mainCol.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        mainCol.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+        mainCol.Children.Add(topBar);
+        Grid.SetRow(bodyStack, 1);
+        mainCol.Children.Add(bodyStack);
+
+        // Desktop PlayerBar (morphs between floating pill in Glass/Clay and docked full-width bar in Minimal)
+        var playBtn = new Border
+        {
+            Width = 32, Height = 32, CornerRadius = new(16), Background = bPlayBg,
+            Child = Glyph("\uE769", 12, bOnAccent),
+        };
+        var playerProgressFill = new Border { Height = 3.5, CornerRadius = new(2), Background = bAccent, HorizontalAlignment = HorizontalAlignment.Left, Width = 72 };
+        var playerProgressTrack = new Border { Height = 3.5, CornerRadius = new(2), Background = bLine, Child = playerProgressFill };
+        var playerInfo = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        var playerTitles = new Grid();
+        playerTitles.Children.Add(new TextBlock { Text = "Ondas de Verano", FontSize = 11.5, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = bTextStrong });
+        playerTitles.Children.Add(new TextBlock { Text = "Openfy Sessions", FontSize = 10, Foreground = bTextMuted, HorizontalAlignment = HorizontalAlignment.Right });
+        playerInfo.Children.Add(playerTitles);
+        playerInfo.Children.Add(playerProgressTrack);
+
+        var playerThumbBrush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
+        playerThumbBrush.GradientStops.Add(new GradientStop { Color = Ui.Brush("#3B5998").Color, Offset = 0 });
+        playerThumbBrush.GradientStops.Add(new GradientStop { Color = Ui.Brush("#6D59A8").Color, Offset = 1 });
+        var playerInner = new Grid { ColumnSpacing = 12 };
+        playerInner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        playerInner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        playerInner.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        playerInner.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        transport.Children.Add(Glyph("\uE892", 12, bText));
+        transport.Children.Add(playBtn);
+        transport.Children.Add(Glyph("\uE893", 12, bText));
+        playerInner.Children.Add(transport);
+        var pThumb = new Border { Width = 32, Height = 32, CornerRadius = new(7), Background = playerThumbBrush, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(pThumb, 1); playerInner.Children.Add(pThumb);
+        Grid.SetColumn(playerInfo, 2); playerInner.Children.Add(playerInfo);
+        var pTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        pTools.Children.Add(Glyph("\uE90B", 13, bTextMuted));
+        pTools.Children.Add(Glyph("\uE767", 13, bTextMuted));
+        Grid.SetColumn(pTools, 3); playerInner.Children.Add(pTools);
+
+        var playerBar = new Border
+        {
+            Width = 430, Height = 52, CornerRadius = new(26), Padding = new(14, 0, 14, 0),
+            Background = bPlayer, BorderBrush = bBorder, BorderThickness = new(1),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new(200, 0, 0, 12), Child = playerInner,
+        };
+
+        var desktopAmbient = new Border { Background = bAmbientBrush, IsHitTestVisible = false };
+        var morphSheenBrush = new LinearGradientBrush
+        {
+            StartPoint = new(0, 0), EndPoint = new(1, 0.36),
+            GradientStops =
+            {
+                new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, 255, 255, 255), Offset = 0 },
+                new GradientStop { Color = global::Windows.UI.Color.FromArgb(72, 255, 255, 255), Offset = 0.14 },
+                new GradientStop { Color = global::Windows.UI.Color.FromArgb(0, 255, 255, 255), Offset = 0.28 },
+            },
+        };
+        var morphSheen = new Border { Background = morphSheenBrush, IsHitTestVisible = false, Opacity = 0 };
+
+        var desktopShellGrid = new Grid();
+        desktopShellGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        desktopShellGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        Grid.SetColumnSpan(desktopAmbient, 2);
+        desktopShellGrid.Children.Add(desktopAmbient);
+        desktopShellGrid.Children.Add(sidebar);
+        Grid.SetColumn(mainCol, 1);
+        desktopShellGrid.Children.Add(mainCol);
+        Grid.SetColumnSpan(playerBar, 2);
+        desktopShellGrid.Children.Add(playerBar);
+        Grid.SetColumnSpan(morphSheen, 2);
+        desktopShellGrid.Children.Add(morphSheen);
+
+        var desktopFrame = new Border
+        {
+            Width = 900, Height = 516, CornerRadius = new(22), Background = bBg,
+            BorderBrush = bBorder, BorderThickness = new(1), Child = desktopShellGrid,
+        };
+        var deviceAura = new Border { Margin = new(-34), CornerRadius = new(42), Background = bAuraBrush, IsHitTestVisible = false };
+        var deviceWrap = new Grid { Children = { deviceAura, desktopFrame } };
+
+        var showcaseStack = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        showcaseStack.Children.Add(hudBar);
+        showcaseStack.Children.Add(deviceWrap);
+        var showcaseHost = new Viewbox
+        {
+            Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            Margin = new(24, 20, 24, 20), MaxWidth = 960, MaxHeight = 620,
+            IsHitTestVisible = false, Opacity = 0, Child = showcaseStack,
+        };
+        overlay.Children.Add(showcaseHost);
+
+        // Final stage: Novedades + CTA + Credit
         var news = new StackPanel { Spacing = 14, Width = 520, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var newsCards = new List<(Border Card, Border Dot, Border AccentBar)>();
-        var items = release.Items.Where(item => item.Type == "new").Take(3).ToArray();
-        for (int i = 0; i < items.Length; i++)
+        string[] highlightTexts = isEn
+            ? [L("colorfulIntro.highlights.one"), L("colorfulIntro.highlights.two"), L("colorfulIntro.highlights.three")]
+            : release.Items.Where(item => item.Type == "new").Take(3).Select(i => i.Text).ToArray();
+        for (int i = 0; i < highlightTexts.Length; i++)
         {
             string itemColor = spectrum[(i * 4 + 1) % spectrum.Length];
-            var dot = new Border { Width = 40, Height = 40, CornerRadius = new(12), Background = new SolidColorBrush(Ui.Brush(itemColor).Color), VerticalAlignment = VerticalAlignment.Top, Opacity = 0 };
-            var text = new TextBlock { Text = items[i].Text, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Brush("#ECEAF2"), LineHeight = 20 };
+            var dot = new Border { Width = 16, Height = 16, CornerRadius = new(4), Background = new SolidColorBrush(Ui.Brush(itemColor).Color), VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 4, 0, 0), Opacity = 0 };
+            var text = new TextBlock { Text = highlightTexts[i], FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Brush("#ECEAF2"), LineHeight = 20 };
             var row = new Grid { ColumnSpacing = 14, Margin = new(16) };
             row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             row.Children.Add(dot); Grid.SetColumn(text, 1); row.Children.Add(text);
-
             var accentBar = new Border
             {
-                Width = 2,
-                CornerRadius = new(1),
-                Background = new SolidColorBrush(Ui.Brush(itemColor).Color),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Stretch,
-                Margin = new(0, 10, 0, 10),
-                RenderTransformOrigin = new(0.5, 0.5),
+                Width = 2.5, CornerRadius = new(1), Background = new SolidColorBrush(Ui.Brush(itemColor).Color),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new(0, 8, 0, 8), RenderTransformOrigin = new(0.5, 0.5),
             };
             var cardInner = new Grid();
-            cardInner.Children.Add(accentBar);
-            cardInner.Children.Add(row);
-
+            cardInner.Children.Add(accentBar); cardInner.Children.Add(row);
             var card = new Border { CornerRadius = new(16), Background = Ui.Brush("#FFFFFF12"), BorderBrush = Ui.Brush("#FFFFFF1F"), BorderThickness = new(1), Child = cardInner, Opacity = 0 };
             news.Children.Add(card); newsCards.Add((card, dot, accentBar));
         }
@@ -249,27 +565,18 @@ public sealed partial class MainWindow
         var exploreWrap = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 8, 0, 0), Opacity = 0 };
         var explore = new Button
         {
-            Content = "Explorar Colorful",
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MinWidth = 44,
-            MinHeight = 44,
-            Padding = new(28, 12, 28, 12),
-            CornerRadius = new(24),
-            Background = Ui.Brush(spectrum[0]),
-            Foreground = Ui.Brush("#1B1430"),
+            Content = L("colorfulIntro.explore"), HorizontalAlignment = HorizontalAlignment.Center,
+            MinWidth = 44, MinHeight = 44, Padding = new(28, 12, 28, 12), CornerRadius = new(24),
+            Background = Ui.Brush(spectrum[0]), Foreground = Ui.Brush("#1B1430"),
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            FocusVisualPrimaryBrush = new SolidColorBrush(whiteColor),
-            FocusVisualPrimaryThickness = new(2),
-            FocusVisualMargin = new(-3),
-            IsTabStop = false,
-            IsHitTestVisible = false,
+            FocusVisualPrimaryBrush = new SolidColorBrush(whiteColor), FocusVisualPrimaryThickness = new(2), FocusVisualMargin = new(-3),
+            IsTabStop = false, IsHitTestVisible = false,
         };
         var clearWhite = global::Windows.UI.Color.FromArgb(0, whiteColor.R, whiteColor.G, whiteColor.B);
         var peakWhite = global::Windows.UI.Color.FromArgb(145, whiteColor.R, whiteColor.G, whiteColor.B);
         var exploreShimmerBrush = new LinearGradientBrush
         {
-            StartPoint = new(0, 0),
-            EndPoint = new(1, 0.36),
+            StartPoint = new(0, 0), EndPoint = new(1, 0.36),
             GradientStops =
             {
                 new GradientStop { Color = clearWhite, Offset = 0 },
@@ -278,25 +585,17 @@ public sealed partial class MainWindow
             },
         };
         var exploreShimmer = new Border { CornerRadius = new(24), Background = exploreShimmerBrush, IsHitTestVisible = false, Opacity = 0 };
-        exploreWrap.Children.Add(explore);
-        exploreWrap.Children.Add(exploreShimmer);
+        exploreWrap.Children.Add(explore); exploreWrap.Children.Add(exploreShimmer);
         news.Children.Add(exploreWrap);
 
-        // Credit for the idea of Colorful (owner request, 0.9.0).
-        var credit = new TextBlock { Text = "Colorful nació de una idea de mile.rodrizz", FontSize = 11, Foreground = Ui.Brush("#A9A4B5"), HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0 };
+        var credit = new TextBlock { Text = L("colorfulIntro.credit"), FontSize = 12, Foreground = Ui.Brush("#A9A4B5"), HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0 };
         news.Children.Add(credit);
         overlay.Children.Add(news);
 
-        // Phase 9: 8-stripe diagonal curtain skewed -12 deg, wider than the screen to prevent corner gaps.
-        var wipe = new Grid
-        {
-            IsHitTestVisible = false,
-            Margin = new(-360, -40, -360, -40),
-            RenderTransformOrigin = new(0.5, 0.5),
-            RenderTransform = new CompositeTransform { SkewX = -12 },
-        };
+        // 8-stripe diagonal curtain
+        var wipe = new Grid { IsHitTestVisible = false, Margin = new(-360, -40, -360, -40), RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new CompositeTransform { SkewX = -12 } };
         var stripes = new List<Rectangle>();
-        string[] wipeColors = [spectrum[9], spectrum[8], spectrum[6], spectrum[5], spectrum[3], spectrum[2], spectrum[1], spectrum[0]];
+        string[] wipeColors = [spectrum[10], spectrum[9], spectrum[8], spectrum[6], spectrum[5], spectrum[3], spectrum[2], spectrum[0]];
         for (int i = 0; i < wipeColors.Length; i++)
         {
             wipe.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
@@ -305,8 +604,8 @@ public sealed partial class MainWindow
         }
         overlay.Children.Add(wipe);
 
-        // Reusable particle pool (max 24 simultaneous ellipses, 4 to 10 px, never allocated during playback).
-        const int ParticlePoolSize = 24;
+        // Reusable particle pool (max 16 simultaneous ellipses)
+        const int ParticlePoolSize = 16;
         var particlesLayer = new Grid { IsHitTestVisible = false };
         var particles = new Ellipse[ParticlePoolSize];
         var particleBrushes = new SolidColorBrush[ParticlePoolSize];
@@ -318,60 +617,160 @@ public sealed partial class MainWindow
             var transform = new CompositeTransform();
             var dot = new Ellipse
             {
-                Width = size,
-                Height = size,
-                Fill = brush,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                RenderTransformOrigin = new(0.5, 0.5),
-                RenderTransform = transform,
-                IsHitTestVisible = false,
-                Opacity = 0,
+                Width = size, Height = size, Fill = brush,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new(0.5, 0.5), RenderTransform = transform, IsHitTestVisible = false, Opacity = 0,
             };
-            particles[i] = dot;
-            particleBrushes[i] = brush;
-            particleTransforms[i] = transform;
+            particles[i] = dot; particleBrushes[i] = brush; particleTransforms[i] = transform;
             particlesLayer.Children.Add(dot);
         }
         overlay.Children.Add(particlesLayer);
 
+        // Touch/click-revealed top-right controls (Mute + Skip), hidden until interaction!
+        bool audioMuted = reduced || force || model.Playing;
+        var muteIcon = Glyph(audioMuted ? "\uE74F" : "\uE767", 15, new SolidColorBrush(whiteColor));
+        var muteBtn = new Button
+        {
+            Content = muteIcon,
+            MinWidth = 44, MinHeight = 44, CornerRadius = new(22), Padding = new(0),
+            Background = Ui.Brush("#FFFFFF1A"), Foreground = new SolidColorBrush(whiteColor),
+            FocusVisualPrimaryBrush = new SolidColorBrush(whiteColor), FocusVisualPrimaryThickness = new(2), FocusVisualMargin = new(-3),
+            Visibility = reduced ? Visibility.Collapsed : Visibility.Visible,
+        };
+        AutomationProperties.SetName(muteBtn, L(audioMuted ? "colorfulIntro.unmute" : "colorfulIntro.mute"));
+
         var skip = new Button
         {
-            Content = "Saltar",
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new(24),
-            MinWidth = 44,
-            MinHeight = 44,
-            Background = Ui.Brush("#FFFFFF1A"),
-            Foreground = new SolidColorBrush(whiteColor),
-            CornerRadius = new(18),
-            Padding = new(16, 8, 16, 8),
-            FocusVisualPrimaryBrush = new SolidColorBrush(whiteColor),
-            FocusVisualPrimaryThickness = new(2),
-            FocusVisualMargin = new(-3),
+            Content = L("colorfulIntro.skip"),
+            MinWidth = 44, MinHeight = 44, Background = Ui.Brush("#FFFFFF1A"), Foreground = new SolidColorBrush(whiteColor),
+            CornerRadius = new(22), Padding = new(16, 8, 16, 8),
+            FocusVisualPrimaryBrush = new SolidColorBrush(whiteColor), FocusVisualPrimaryThickness = new(2), FocusVisualMargin = new(-3),
         };
-        overlay.Children.Add(skip);
+        var controlsBar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new(24), Opacity = 0, IsHitTestVisible = false,
+            Children = { muteBtn, skip },
+        };
+        overlay.Children.Add(controlsBar);
+
+        // Optional 80 BPM soundtrack via MediaPlayer (native Media Foundation, independent of NAudio playback).
+        global::Windows.Media.Playback.MediaPlayer? mediaPlayer = null;
+        if (!reduced && !force)
+        {
+            string audioPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Audio", "colorful-intro.m4a");
+            if (File.Exists(audioPath))
+            {
+                try
+                {
+                    mediaPlayer = new global::Windows.Media.Playback.MediaPlayer
+                    {
+                        Source = global::Windows.Media.Core.MediaSource.CreateFromUri(new Uri(audioPath)),
+                        Volume = 0.85,
+                        IsMuted = audioMuted,
+                        AutoPlay = false,
+                    };
+                }
+                catch { mediaPlayer = null; }
+            }
+        }
+
+        var hideControlsTimer = DispatcherQueue.CreateTimer();
+        hideControlsTimer.Interval = TimeSpan.FromSeconds(3.0);
+        hideControlsTimer.IsRepeating = false;
+        bool controlsVisible = false;
+        bool finalStageInteractive = false;
+        var clock = new System.Diagnostics.Stopwatch();
+
+        void SetControlsVisible(bool visible)
+        {
+            controlsVisible = visible;
+            controlsBar.Opacity = visible ? 1 : 0;
+            controlsBar.IsHitTestVisible = visible;
+            skip.IsTabStop = visible;
+            muteBtn.IsTabStop = visible && !reduced;
+        }
+        SetControlsVisible(false);
+
+        void RevealControls()
+        {
+            SetControlsVisible(true);
+            hideControlsTimer.Stop();
+            if (!finalStageInteractive) hideControlsTimer.Start();
+        }
+        hideControlsTimer.Tick += (_, _) =>
+        {
+            var focused = FocusManager.GetFocusedElement(overlay.XamlRoot);
+            if (ReferenceEquals(focused, skip) || ReferenceEquals(focused, muteBtn) || finalStageInteractive) return;
+            SetControlsVisible(false);
+        };
 
         EventHandler<object>? rendering = null;
         bool closed = false;
-        bool finalStageInteractive = false;
         void StopClock() { if (rendering != null) { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= rendering; rendering = null; } }
+        void StopAudio()
+        {
+            if (mediaPlayer == null) return;
+            try { mediaPlayer.Pause(); mediaPlayer.Dispose(); } catch { }
+            mediaPlayer = null;
+        }
         void Close()
         {
             if (closed) return;
             closed = true;
+            hideControlsTimer.Stop();
             StopClock();
+            StopAudio();
             root.Children.Remove(overlay);
             done.TrySetResult();
         }
+
+        muteBtn.Click += (_, _) =>
+        {
+            audioMuted = !audioMuted;
+            muteIcon.Glyph = audioMuted ? "\uE74F" : "\uE767";
+            AutomationProperties.SetName(muteBtn, L(audioMuted ? "colorfulIntro.unmute" : "colorfulIntro.mute"));
+            if (mediaPlayer != null)
+            {
+                mediaPlayer.IsMuted = audioMuted;
+                if (audioMuted) mediaPlayer.Pause();
+                else
+                {
+                    if (clock.IsRunning && clock.Elapsed.TotalSeconds < IntroEnd - 0.3)
+                        mediaPlayer.PlaybackSession.Position = clock.Elapsed;
+                    mediaPlayer.Play();
+                }
+            }
+            RevealControls();
+        };
         explore.Click += (_, _) => Close();
         skip.Click += (_, _) => Close();
-        overlay.Tapped += (_, args) => { if (args.OriginalSource is not Button) Close(); };
+        overlay.Tapped += (_, args) =>
+        {
+            if (args.OriginalSource is DependencyObject dep)
+            {
+                var cur = dep;
+                while (cur != null)
+                {
+                    if (ReferenceEquals(cur, skip) || ReferenceEquals(cur, muteBtn) || ReferenceEquals(cur, explore)) return;
+                    cur = VisualTreeHelper.GetParent(cur);
+                }
+            }
+            RevealControls();
+        };
         overlay.KeyDown += (_, args) =>
         {
-            if (args.Key is global::Windows.System.VirtualKey.Escape or global::Windows.System.VirtualKey.Enter)
+            if (args.Key == global::Windows.System.VirtualKey.Escape)
             {
+                args.Handled = true;
+                Close();
+                return;
+            }
+            if (args.Key == global::Windows.System.VirtualKey.Enter)
+            {
+                var focused = FocusManager.GetFocusedElement(overlay.XamlRoot);
+                if (ReferenceEquals(focused, muteBtn)) return;
                 args.Handled = true;
                 Close();
                 return;
@@ -379,16 +778,24 @@ public sealed partial class MainWindow
             if (args.Key == global::Windows.System.VirtualKey.Tab)
             {
                 args.Handled = true;
-                if (!finalStageInteractive) { skip.Focus(FocusState.Keyboard); return; }
+                if (!controlsVisible && !finalStageInteractive) RevealControls();
+                var list = new List<Button>();
+                if (controlsVisible)
+                {
+                    if (!reduced) list.Add(muteBtn);
+                    list.Add(skip);
+                }
+                if (finalStageInteractive) list.Add(explore);
+                if (list.Count == 0) return;
                 bool shift = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
-                var focused = FocusManager.GetFocusedElement(overlay.XamlRoot);
-                var next = ReferenceEquals(focused, skip) ? explore : ReferenceEquals(focused, explore) ? skip : (shift ? explore : skip);
-                next.Focus(FocusState.Keyboard);
+                var focused = FocusManager.GetFocusedElement(overlay.XamlRoot) as Button;
+                int idx = focused != null ? list.IndexOf(focused) : -1;
+                int nextIdx = idx < 0 ? 0 : (idx + (shift ? -1 : 1) + list.Count) % list.Count;
+                list[nextIdx].Focus(FocusState.Keyboard);
             }
         };
 
-        // --- single-clock choreography (seconds, matching the v2 spec) ----------------------------------------------
-        // Hand-written easing functions (no chained Composition animations that would cancel each other).
+        // --- Easing & single-clock helpers --------------------------------------------------------------------------
         static double Power2In(double p) => p * p;
         static double Power2Out(double p) => 1 - (1 - p) * (1 - p);
         static double Power2InOut(double p) => p < 0.5 ? 2 * p * p : 1 - Math.Pow(-2 * p + 2, 2) / 2;
@@ -398,9 +805,6 @@ public sealed partial class MainWindow
         static double ExpoOut(double p) => p >= 1 ? 1 : 1 - Math.Pow(2, -10 * p);
         static double SineInOut(double p) => -(Math.Cos(Math.PI * p) - 1) / 2;
         static Func<double, double> BackOut(double s) => p => { double q = p - 1; return 1 + (s + 1) * q * q * q + s * q * q; };
-        static byte LerpByte(byte a, byte b, double p) => (byte)Math.Round(a + (b - a) * p);
-        static global::Windows.UI.Color MixColor(global::Windows.UI.Color a, global::Windows.UI.Color b, double p) =>
-            global::Windows.UI.Color.FromArgb(LerpByte(a.A, b.A, p), LerpByte(a.R, b.R, p), LerpByte(a.G, b.G, p), LerpByte(a.B, b.B, p));
 
         var tracks = new Dictionary<(FrameworkElement Element, string Property), List<(double Start, double Duration, double From, double To, Func<double, double> Ease)>>();
         void Tween(FrameworkElement element, string property, double from, double to, double start, double duration, Func<double, double> ease)
@@ -414,548 +818,553 @@ public sealed partial class MainWindow
             if (t < segments[0].Start) return segments[0].From;
             var segment = segments[0];
             for (int i = segments.Count - 1; i >= 0; i--)
-            {
                 if (segments[i].Start <= t) { segment = segments[i]; break; }
-            }
             double p = segment.Duration <= 0 ? 1 : Math.Clamp((t - segment.Start) / segment.Duration, 0, 1);
             return segment.From + (segment.To - segment.From) * segment.Ease(p);
         }
         static CompositeTransform TransformOf(FrameworkElement element)
         {
-            if (element.RenderTransform is not CompositeTransform transform)
-            {
-                element.RenderTransform = transform = new CompositeTransform();
-                element.RenderTransformOrigin = new(0.5, 0.5);
-            }
-            return transform;
+            if (element.RenderTransform is CompositeTransform existing) return existing;
+            element.RenderTransformOrigin = new(0.5, 0.5);
+            var created = new CompositeTransform();
+            element.RenderTransform = created;
+            return created;
         }
 
-        double width = 1000;
-        double height = 800;
-        double[] letterOffsetsX = Enumerable.Range(0, word.Length).Select(i => (i - (word.Length - 1) / 2.0) * 44).ToArray();
-        bool letterOffsetsMeasured = false;
-        double exploreOriginX = 0;
-        double exploreOriginY = 120;
-        bool exploreOriginMeasured = false;
-
-        void RefreshMeasurements()
+        string activeStyleApplied = "";
+        void ApplyStyleGeometry(string styleId)
         {
-            if (overlay.ActualWidth > 0) width = overlay.ActualWidth;
-            if (overlay.ActualHeight > 0) height = overlay.ActualHeight;
-            if (!letterOffsetsMeasured && title.ActualWidth > 0)
-            {
-                double half = title.ActualWidth / 2;
-                for (int i = 0; i < letters.Count; i++)
-                {
-                    var pt = letters[i].Box.TransformToVisual(title).TransformPoint(new(letters[i].Box.ActualWidth / 2, 0));
-                    letterOffsetsX[i] = pt.X - half;
-                }
-                letterOffsetsMeasured = true;
-            }
-            if (!exploreOriginMeasured && explore.ActualWidth > 0 && overlay.ActualWidth > 0)
-            {
-                var pt = explore.TransformToVisual(overlay).TransformPoint(new(explore.ActualWidth / 2, explore.ActualHeight / 2));
-                exploreOriginX = pt.X - overlay.ActualWidth / 2;
-                exploreOriginY = pt.Y - overlay.ActualHeight / 2;
-                exploreOriginMeasured = true;
-            }
-        }
+            if (activeStyleApplied == styleId) return;
+            activeStyleApplied = styleId;
+            bool isClay = styleId == "clay";
+            bool isMinimal = styleId == "minimal";
 
-        var spectrumColors = spectrum.Select(hex => Ui.Brush(hex).Color).ToArray();
-        var letterTracks = letters.Select(letter => new IntroColorTrack(letter.TargetColor)).ToArray();
-        var newsTracks = newsCards.Select(news => new IntroColorTrack(((SolidColorBrush)news.Dot.Background).Color)).ToArray();
+            desktopFrame.CornerRadius = new(isMinimal ? 12 : 22);
+            desktopShellGrid.Padding = isClay ? new(10) : new(0);
+            desktopShellGrid.ColumnSpacing = isClay ? 10 : 0;
+            desktopAmbient.Opacity = isMinimal ? 0 : isClay ? 0.14 : 1.0;
 
-        void ApplyColors(double t)
-        {
-            for (int i = 0; i < letters.Count; i++) ((SolidColorBrush)letters[i].Paint.Foreground).Color = letterTracks[i].At(t);
-            foreach (var look in cardLooks) look.Apply(t);
-            for (int i = 0; i < newsCards.Count; i++)
-            {
-                var color = newsTracks[i].At(t);
-                ((SolidColorBrush)newsCards[i].Dot.Background).Color = color;
-                ((SolidColorBrush)newsCards[i].AccentBar.Background).Color = color;
-            }
-        }
-        var cardRotY = new double[styleCards.Count];
-        var cardSlotOpacity = new double[styleCards.Count];
-        var cardRotYTracks = new List<(double Start, double Duration, double From, double To, Func<double, double> Ease)>[styleCards.Count];
-        var letterRotXTracks = new List<(double Start, double Duration, double From, double To, Func<double, double> Ease)>[letters.Count];
-        var letterRotYTracks = new List<(double Start, double Duration, double From, double To, Func<double, double> Ease)>[letters.Count];
-        for (int i = 0; i < styleCards.Count; i++) cardRotYTracks[i] = [];
-        for (int i = 0; i < letters.Count; i++) { letterRotXTracks[i] = []; letterRotYTracks[i] = []; }
+            sidebar.CornerRadius = new(isClay ? 24 : 0);
+            sidebar.BorderThickness = isClay ? new(1) : new(0, 0, 1, 0);
+            sidebar.Padding = new(12, 12, 12, isMinimal ? 62 : 10);
 
-        void SetFinalFrame()
-        {
-            finalStageInteractive = true;
-            explore.IsTabStop = true;
-            explore.IsHitTestVisible = true;
-            for (int i = 0; i < blobElements.Count; i++)
-            {
-                blobElements[i].Opacity = 0.72;
-                var tr = TransformOf(blobElements[i]);
-                tr.TranslateX = blobSpecs[i].SignX * width * 0.08;
-                tr.TranslateY = blobSpecs[i].SignY * height * 0.06;
-                tr.Rotation = 0;
-            }
-            ignitionDot.Opacity = 0;
-            logoHalo.Opacity = 0;
-            ring1.Opacity = 0;
-            ring2.Opacity = 0;
-            logo.Opacity = 0;
-            kicker.Opacity = 0;
-            title.Opacity = 0;
-            foreach (var stripe in stripes) TransformOf(stripe).ScaleY = 0;
-            foreach (var card in styleCards) card.Slot.Opacity = 0;
-            foreach (var p in particles) p.Opacity = 0;
-            foreach (var (card, dot, accentBar) in newsCards)
-            {
-                card.Opacity = 1;
-                TransformOf(card).TranslateX = 0;
-                dot.Opacity = 1;
-                var dotTr = TransformOf(dot); dotTr.ScaleX = 1; dotTr.ScaleY = 1;
-                TransformOf(accentBar).ScaleY = 1;
-            }
-            exploreWrap.Opacity = 1;
-            var expTr = TransformOf(exploreWrap); expTr.TranslateY = 0; expTr.ScaleX = 1; expTr.ScaleY = 1;
-            exploreShimmer.Opacity = 0;
-            credit.Opacity = 1;
-            TransformOf(credit).TranslateY = 0;
-        }
+            activeNavPill.CornerRadius = new(isClay ? 15 : isMinimal ? 4 : 10);
+            activeNavBar.Width = isMinimal ? 2 : 3;
+            activeNavBar.CornerRadius = new(isMinimal ? 0 : 2);
 
-        void ApplyAmbientBlobs(double t)
-        {
-            for (int i = 0; i < blobElements.Count; i++)
+            topBar.CornerRadius = new(isClay ? 22 : 0);
+            topBar.BorderThickness = isClay ? new(1) : new(0, 0, 0, 1);
+            topBar.Background = isClay ? bSurface : new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+
+            searchBox.CornerRadius = new(isMinimal ? 6 : 16);
+            importBtn.CornerRadius = new(isMinimal ? 6 : 15);
+            gearBtn.CornerRadius = new(isMinimal ? 6 : 15);
+            createBtn.CornerRadius = new(isMinimal ? 6 : 13);
+            importBtn.Background = isMinimal ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)) : bRaised;
+            gearBtn.Background = isMinimal ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)) : bRaised;
+            createBtn.Background = isMinimal ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)) : bRaised;
+
+            var tileRadius = new CornerRadius(isClay ? 10 : isMinimal ? 5 : 7);
+            favTile.CornerRadius = tileRadius;
+            colTile1.CornerRadius = tileRadius;
+            colTile3.CornerRadius = tileRadius;
+            colTile1.Background = isMinimal ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)) : bTile;
+            colTile3.Background = isMinimal ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)) : bTile;
+
+            foreach (var fc in featuredCards) fc.CornerRadius = new(isClay ? 18 : isMinimal ? 6 : 11);
+            if (featuredPlayBadge != null) featuredPlayBadge.CornerRadius = new(isMinimal ? 6 : 13);
+            foreach (var rc in relCards)
             {
-                var (_, _, _, _, period, sx, sy) = blobSpecs[i];
-                double spreadP = Math.Clamp((t - 1.40) / 1.40, 0, 1);
-                double spread = Power3Out(spreadP);
-                double baseOpacity = spread * 0.85;
-                double driftRamp = spreadP <= 0 ? 0 : SineInOut(Math.Clamp((t - 1.40) / 1.40, 0, 1));
-                double wave = Math.Sin(2 * Math.PI * Math.Max(0, t - 1.40) / period);
-                var tr = TransformOf(blobElements[i]);
-                tr.TranslateX = sx * 90 * spread + wave * (width * 0.06) * driftRamp * sx;
-                tr.TranslateY = sy * 70 * spread + Math.Cos(2 * Math.PI * Math.Max(0, t - 1.40) / (period * 1.13)) * (height * 0.06) * driftRamp * sy;
-                tr.Rotation = wave * 8.0 * driftRamp;
-                blobElements[i].Opacity = baseOpacity;
+                rc.CornerRadius = new(isClay ? 14 : isMinimal ? 6 : 9);
+                rc.Background = isMinimal ? new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)) : bSurface;
+            }
+
+            if (isMinimal)
+            {
+                playerBar.Width = double.NaN;
+                playerBar.HorizontalAlignment = HorizontalAlignment.Stretch;
+                playerBar.Margin = new(0);
+                playerBar.CornerRadius = new(0);
+                playerBar.BorderThickness = new(0, 1, 0, 0);
+                playerBar.Height = 54;
+                playBtn.CornerRadius = new(6);
+            }
+            else
+            {
+                playerBar.Width = 430;
+                playerBar.HorizontalAlignment = HorizontalAlignment.Center;
+                playerBar.Margin = new(200, 0, 0, 12);
+                playerBar.CornerRadius = new(isClay ? 26 : 26);
+                playerBar.BorderThickness = new(1);
+                playerBar.Height = 52;
+                playBtn.CornerRadius = new(16);
+            }
+
+            foreach (var (sid, pair) in hudPills)
+            {
+                bool active = sid == styleId;
+                pair.Pill.Background = active ? bAccent : new SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+                pair.Label.Foreground = active ? bOnAccent : Ui.Brush("#F4F0FB8C");
             }
         }
 
-        void ApplyTitleShimmer(double t)
+        void ApplyShowcaseAt(double t)
         {
-            if (t < 4.00 || t > 4.72)
-            {
-                for (int i = 0; i < letters.Count; i++)
-                {
-                    if (letters[i].PeakStop.Color != baseInkColor)
-                    {
-                        foreach (var stop in letters[i].ShimmerBrush.GradientStops) stop.Color = baseInkColor;
-                    }
-                }
-                return;
-            }
-            double sweep = SineInOut(Math.Clamp((t - 4.00) / 0.70, 0, 1));
-            for (int i = 0; i < letters.Count; i++)
-            {
-                double local = sweep * (letters.Count + 1.6) - 0.8 - i;
-                double intensity = Math.Clamp(1 - Math.Abs(local - 0.5) / 0.9, 0, 1);
-                var peak = MixColor(baseInkColor, whiteColor, 0.85 * intensity);
-                var stops = letters[i].ShimmerBrush.GradientStops;
-                stops[1].Offset = Math.Clamp(local - 0.35, 0, 1);
-                stops[2].Offset = Math.Clamp(local, 0, 1);
-                stops[2].Color = peak;
-                stops[3].Offset = Math.Clamp(local + 0.35, 0, 1);
-            }
+            int idx = 0;
+            for (int i = 0; i < showcaseEvents.Count; i++)
+                if (showcaseEvents[i].At <= t) idx = i;
+            var cur = showcaseEvents[idx];
+            var prev = idx > 0 ? showcaseEvents[idx - 1] : cur;
+            double p = idx == 0 ? 1 : IntroFade(cur.At, t);
+            var a = prev.Palette;
+            var b = cur.Palette;
+
+            ApplyStyleGeometry(b.StyleId);
+            if (hudSubText.Text != b.Subtitle) hudSubText.Text = b.Subtitle;
+            if (hudColorText.Text != b.ColorName) hudColorText.Text = b.ColorName;
+
+            bool isClay = b.StyleId == "clay";
+            bool isMinimal = b.StyleId == "minimal";
+            var bg = IntroMix(a.Bg, b.Bg, p);
+            var surface = IntroMix(a.Surface, b.Surface, p);
+            var raised = IntroMix(a.Raised, b.Raised, p);
+            var sidebarC = IntroMix(a.Sidebar, b.Sidebar, p);
+            var playerC = IntroMix(a.Player, b.Player, p);
+            var tileC = IntroMix(a.Tile, b.Tile, p);
+            var textC = IntroMix(a.Text, b.Text, p);
+            var textStrongC = IntroMix(a.TextStrong, b.TextStrong, p);
+            var textMutedC = IntroMix(a.TextMuted, b.TextMuted, p);
+            var accentC = IntroMix(a.Accent, b.Accent, p);
+            var onAccentC = IntroMix(a.OnAccent, b.OnAccent, p);
+            var lineC = IntroMix(a.Line, b.Line, p);
+            var borderC = IntroMix(a.Border, b.Border, p);
+            var wellC = IntroMix(a.Well, b.Well, p);
+            var clayBoundC = IntroMix(a.ClayBoundary, b.ClayBoundary, p);
+            var pebbleC = IntroMix(a.Pebble, b.Pebble, p);
+
+            bBg.Color = bg;
+            bSurface.Color = surface;
+            bRaised.Color = raised;
+            bSidebar.Color = isClay ? surface : isMinimal ? bg : sidebarC;
+            bPlayer.Color = isClay ? surface : isMinimal ? surface : playerC;
+            bTile.Color = tileC;
+            bText.Color = textC;
+            bTextStrong.Color = textStrongC;
+            bTextMuted.Color = textMutedC;
+            bAccent.Color = accentC;
+            bOnAccent.Color = onAccentC;
+            bLine.Color = lineC;
+            bBorder.Color = isClay ? clayBoundC : borderC;
+
+            bActiveNavBg.Color = isClay ? wellC : isMinimal ? global::Windows.UI.Color.FromArgb(0, 0, 0, 0) : raised;
+            bActiveNavBorder.Color = isClay ? clayBoundC : global::Windows.UI.Color.FromArgb(0, 0, 0, 0);
+            activeNavText.Foreground = isMinimal ? bAccent : bTextStrong;
+            bSearchBg.Color = isClay ? wellC : isMinimal ? global::Windows.UI.Color.FromArgb(0, 0, 0, 0) : surface;
+            bSearchBorder.Color = isClay ? clayBoundC : borderC;
+            bFavBg.Color = isMinimal ? global::Windows.UI.Color.FromArgb(0, 0, 0, 0) : accentC;
+            bFavFg.Color = isMinimal ? accentC : onAccentC;
+            bFavBorder.Color = isMinimal ? accentC : global::Windows.UI.Color.FromArgb(0, 0, 0, 0);
+            bPlayBg.Color = isClay ? pebbleC : accentC;
+
+            bAmbientBrush.GradientStops[0].Color = global::Windows.UI.Color.FromArgb(52, accentC.R, accentC.G, accentC.B);
+            bAmbientBrush.GradientStops[1].Color = global::Windows.UI.Color.FromArgb(0, accentC.R, accentC.G, accentC.B);
+            bAuraBrush.GradientStops[0].Color = global::Windows.UI.Color.FromArgb(80, accentC.R, accentC.G, accentC.B);
+            bAuraBrush.GradientStops[1].Color = global::Windows.UI.Color.FromArgb(0, accentC.R, accentC.G, accentC.B);
+
+            double progressRatio = Math.Clamp(0.28 + Math.Max(0, t - 4.6) * 0.042, 0.28, 0.88);
+            playerProgressFill.Width = 220 * progressRatio;
         }
 
-        void ApplyParticles(double t)
+        // Feature card colour tracks
+        var newsTracks = newsCards.Select((_, i) =>
         {
-            double vmin = Math.Min(width, height) * 0.01;
-            int activeCount = 0;
+            var baseCol = Ui.Brush(spectrum[(i * 4 + 1) % spectrum.Length]).Color;
+            var track = new IntroColorTrack(baseCol);
+            track.Add(IntroFeatureSteps[0], Ui.Brush(spectrum[(i * 4 + 3) % spectrum.Length]).Color);
+            track.Add(IntroFeatureSteps[1], baseCol);
+            return track;
+        }).ToArray();
 
-            if (t < 1.70)
+        // Ignition particles (12 hue-ordered spectrum dots)
+        var ignitionSpecs = new (double Angle, global::Windows.UI.Color Color, double Delay)[12];
+        for (int i = 0; i < 12; i++)
+            ignitionSpecs[i] = (i * Math.PI * 2 / 12.0, Ui.Brush(spectrum[i % spectrum.Length]).Color, i * 0.02);
+
+        // CTA burst particles (16)
+        var burstSpecs = new (double Angle, double Distance, global::Windows.UI.Color Color)[16];
+        for (int i = 0; i < 16; i++)
+            burstSpecs[i] = (i * Math.PI * 2 / 16.0 + (i % 2 == 0 ? 0.08 : -0.06), 62 + ((i * 23) % 58), Ui.Brush(spectrum[i % spectrum.Length]).Color);
+
+        void ApplyParticles(double t, double stageW, double stageH)
+        {
+            double vmin = Math.Min(stageW, stageH);
+            double orbitRadius = vmin * 0.22;
+            for (int i = 0; i < ParticlePoolSize; i++) particles[i].Opacity = 0;
+
+            if (t >= 0 && t < 1.06)
             {
-                // Phase 1 & 2: 12 spectrum particles emerge radially (0..0.90), orbit 120 deg & fuse (0.60..1.70).
-                activeCount = 12;
-                double maxRadius = 22 * vmin;
-                double orbitP = Power2InOut(Math.Clamp((t - 0.60) / 0.92, 0, 1));
-                double orbitAngle = orbitP * (2 * Math.PI / 3);
                 for (int i = 0; i < 12; i++)
                 {
-                    double start1 = i * 0.03;
-                    double outP = ExpoOut(Math.Clamp((t - start1) / 0.57, 0, 1));
-                    double inStart = 0.78 + i * 0.012;
-                    double inP = Power3In(Math.Clamp((t - inStart) / 0.72, 0, 1));
-                    double radius = maxRadius * outP * (1 - inP);
-                    double angle = -Math.PI / 2 + i * (2 * Math.PI / 12) + orbitAngle;
-                    double scale = 1 - 0.6 * inP;
-                    double fadeIn = Math.Clamp((t - start1) / 0.06, 0, 1);
-                    double fadeOut = 1 - Math.Clamp((t - (inStart + 0.62)) / 0.14, 0, 1);
-
-                    particleBrushes[i].Color = spectrumColors[i % spectrumColors.Length];
-                    var tr = particleTransforms[i];
-                    tr.TranslateX = radius * Math.Cos(angle);
-                    tr.TranslateY = radius * Math.Sin(angle);
-                    tr.ScaleX = scale;
-                    tr.ScaleY = scale;
-                    particles[i].Opacity = fadeIn * fadeOut;
+                    var spec = ignitionSpecs[i];
+                    if (t < spec.Delay) continue;
+                    double expandP = Math.Clamp((t - spec.Delay) / 0.38, 0, 1);
+                    double radius = orbitRadius * ExpoOut(expandP);
+                    double spin = t < 0.38 ? 0 : (120.0 * Math.PI / 180.0) * Power2InOut(Math.Clamp((t - 0.38) / 0.62, 0, 1));
+                    double scale = 1.0;
+                    double opacity = Math.Clamp(expandP * 3, 0, 1);
+                    if (t >= 0.58)
+                    {
+                        double convergeP = Math.Clamp((t - 0.58) / 0.42, 0, 1);
+                        double e = Power3In(convergeP);
+                        radius *= 1 - e;
+                        scale = 1 - 0.6 * e;
+                        if (t > 0.94) opacity = 1 - Math.Clamp((t - 0.94) / 0.12, 0, 1);
+                    }
+                    double angle = spec.Angle + spin;
+                    particleBrushes[i].Color = spec.Color;
+                    particleTransforms[i].TranslateX = Math.Cos(angle) * radius;
+                    particleTransforms[i].TranslateY = Math.Sin(angle) * radius;
+                    particleTransforms[i].ScaleX = scale;
+                    particleTransforms[i].ScaleY = scale;
+                    particles[i].Opacity = opacity;
                 }
             }
-            else if (t >= 4.60 && t <= 5.65)
+            else if (t >= 3.05 && t < 3.95)
             {
-                // Phase 8: 2 particles per painted letter jump upward (y -40, x +-20, 0.6s).
-                activeCount = letters.Count * 2;
+                double letterSpacing = 54;
+                double halfSpan = (letters.Count - 1) * letterSpacing / 2.0;
                 for (int i = 0; i < letters.Count; i++)
                 {
-                    double start = 4.60 + i * 0.06;
-                    for (int j = 0; j < 2; j++)
+                    double start = 3.05 + i * 0.04;
+                    if (t < start || t > start + 0.48) continue;
+                    double p = (t - start) / 0.48;
+                    double ease = Power2Out(p);
+                    double baseX = i * letterSpacing - halfSpan;
+                    for (int k = 0; k < 2; k++)
                     {
-                        int idx = i * 2 + j;
-                        if (t < start || t > start + 0.60)
-                        {
-                            particles[idx].Opacity = 0;
-                            continue;
-                        }
-                        double p = (t - start) / 0.60;
-                        double ease = Power2Out(p);
-                        double dx = (j == 0 ? -1 : 1) * (14 + (i % 3) * 3);
-                        particleBrushes[idx].Color = letters[i].TargetColor;
-                        var tr = particleTransforms[idx];
-                        tr.TranslateX = letterOffsetsX[i] + dx * ease;
-                        tr.TranslateY = -18 - 40 * ease;
-                        double scale = 1 - 0.45 * ease;
-                        tr.ScaleX = scale;
-                        tr.ScaleY = scale;
-                        particles[idx].Opacity = 1 - p;
+                        int slot = i * 2 + k;
+                        if (slot >= ParticlePoolSize) break;
+                        double dir = k == 0 ? -1 : 1;
+                        particleBrushes[slot].Color = letters[i].TargetColor;
+                        particleTransforms[slot].TranslateX = baseX + dir * (4 + 16 * ease);
+                        particleTransforms[slot].TranslateY = -12 - 36 * ease;
+                        particleTransforms[slot].ScaleX = 1 - 0.5 * p;
+                        particleTransforms[slot].ScaleY = 1 - 0.5 * p;
+                        particles[slot].Opacity = 1 - p;
                     }
                 }
             }
-            else if (t >= IntroCtaBurst && t <= IntroCtaBurst + 0.85)
+            else if (t >= IntroCtaBurst && t < IntroCtaBurst + 0.72)
             {
-                // Phase 13: 16-particle radial burst from the Explorar button (60..120 px, 0.8s, expo.out).
-                activeCount = 16;
-                double p = Math.Clamp((t - IntroCtaBurst) / 0.80, 0, 1);
+                double p = Math.Clamp((t - IntroCtaBurst) / 0.68, 0, 1);
                 double ease = ExpoOut(p);
+                double ctaY = 148;
                 for (int i = 0; i < 16; i++)
                 {
-                    double angle = i * (2 * Math.PI / 16) + (i % 2 == 0 ? 0.08 : -0.08);
-                    double distance = 60 + ((i * 37) % 61);
-                    particleBrushes[i].Color = spectrumColors[i % spectrumColors.Length];
-                    var tr = particleTransforms[i];
-                    tr.TranslateX = exploreOriginX + Math.Cos(angle) * distance * ease;
-                    tr.TranslateY = exploreOriginY + Math.Sin(angle) * distance * ease;
-                    double scale = 1 - 0.5 * ease;
-                    tr.ScaleX = scale;
-                    tr.ScaleY = scale;
-                    particles[i].Opacity = 1 - ease;
+                    var spec = burstSpecs[i];
+                    particleBrushes[i].Color = spec.Color;
+                    particleTransforms[i].TranslateX = Math.Cos(spec.Angle) * spec.Distance * ease;
+                    particleTransforms[i].TranslateY = ctaY + Math.Sin(spec.Angle) * spec.Distance * ease;
+                    particleTransforms[i].ScaleX = 1 - 0.45 * p;
+                    particleTransforms[i].ScaleY = 1 - 0.45 * p;
+                    particles[i].Opacity = 1 - p;
                 }
             }
-
-            for (int i = activeCount; i < ParticlePoolSize; i++)
-            {
-                if (particles[i].Opacity != 0) particles[i].Opacity = 0;
-            }
         }
 
-        void ApplyExploreShimmer(double t)
-        {
-            if (t < IntroCtaSheen)
-            {
-                if (exploreShimmer.Opacity != 0) exploreShimmer.Opacity = 0;
-                return;
-            }
-            double cycle = (t - IntroCtaSheen) % 2.50;
-            if (cycle > 0.85)
-            {
-                if (exploreShimmer.Opacity != 0) exploreShimmer.Opacity = 0;
-                return;
-            }
-            double p = Power2InOut(cycle / 0.85);
-            double center = -0.25 + 1.50 * p;
-            var stops = exploreShimmerBrush.GradientStops;
-            stops[0].Offset = center - 0.18;
-            stops[1].Offset = center;
-            stops[2].Offset = center + 0.18;
-            exploreShimmer.Opacity = Math.Sin(Math.PI * (cycle / 0.85));
-        }
-
-        const double TimelineEnd = IntroEnd;
-        bool mainSettled = false;
-        bool? stripesPivotTop = null;
         void Apply(double t)
         {
-            RefreshMeasurements();
-            ApplyAmbientBlobs(t);
-            ApplyExploreShimmer(t);
+            double stageW = overlay.ActualWidth > 0 ? overlay.ActualWidth : 1200;
+            double stageH = overlay.ActualHeight > 0 ? overlay.ActualHeight : 760;
 
-            // Rendering pauses while the window is minimised or covered; always land on the
-            // final frame once, even when the first tick after resuming is past the end.
-            if (!mainSettled)
+            foreach (var ((el, prop), segs) in tracks)
             {
-                if (t >= TimelineEnd) mainSettled = true;
-                double mainT = Math.Min(t, TimelineEnd);
-                foreach (var ((element, property), segments) in tracks)
+                double v = ValueAt(segs, t);
+                switch (prop)
                 {
-                    double value = ValueAt(segments, mainT);
-                    switch (property)
-                    {
-                        case "Opacity": element.Opacity = value; break;
-                        case "X": TransformOf(element).TranslateX = value; break;
-                        case "Y": TransformOf(element).TranslateY = value; break;
-                        case "Scale": var scale = TransformOf(element); scale.ScaleX = value; scale.ScaleY = value; break;
-                        case "ScaleY": TransformOf(element).ScaleY = value; break;
-                        case "Rotation": TransformOf(element).Rotation = value; break;
-                    }
+                    case "Opacity": el.Opacity = v; break;
+                    case "X": TransformOf(el).TranslateX = v; break;
+                    case "Y": TransformOf(el).TranslateY = v; break;
+                    case "Scale": var tr = TransformOf(el); tr.ScaleX = v; tr.ScaleY = v; break;
+                    case "ScaleY": TransformOf(el).ScaleY = v; break;
+                    case "Rotation": TransformOf(el).Rotation = v; break;
+                    case "RotX": if (el.Projection is PlaneProjection px) px.RotationX = v; break;
+                    case "RotY": if (el.Projection is PlaneProjection py) py.RotationY = v; break;
                 }
-
-                // 3D projections on letters (Phase 6) and style cards (Phase 10, hiding back faces).
-                for (int i = 0; i < letters.Count; i++)
-                {
-                    var proj = (PlaneProjection)letters[i].Box.Projection;
-                    proj.RotationX = ValueAt(letterRotXTracks[i], mainT);
-                    proj.RotationY = ValueAt(letterRotYTracks[i], mainT);
-                }
-                for (int i = 0; i < styleCards.Count; i++)
-                {
-                    cardRotY[i] = ValueAt(cardRotYTracks[i], mainT);
-                    styleCards[i].Projection.RotationY = cardRotY[i];
-                    cardSlotOpacity[i] = styleCards[i].Slot.Opacity;
-                    styleCards[i].Slot.Opacity = Math.Abs(cardRotY[i]) >= 90 ? 0 : cardSlotOpacity[i];
-                }
-
-                // Phase 9: flip stripe pivot from bottom to top at 6.55s once the screen is covered.
-                bool pivotTop = mainT >= IntroCurtainSwap;
-                if (stripesPivotTop != pivotTop)
-                {
-                    stripesPivotTop = pivotTop;
-                    for (int i = 0; i < stripes.Count; i++) stripes[i].RenderTransformOrigin = new(0.5, pivotTop ? 0 : 1);
-                }
-
-                ApplyTitleShimmer(mainT);
-                ApplyParticles(mainT);
-                ApplyColors(mainT);
             }
 
-            if (t >= IntroInteractive && !finalStageInteractive)
+            // Ambient blob drift loop
+            if (t >= 2.0)
+            {
+                double driftT = t - 2.0;
+                for (int i = 0; i < blobElements.Count; i++)
+                {
+                    var spec = blobSpecs[i];
+                    double wave = Math.Sin(driftT * Math.PI * 2 / spec.Period);
+                    var tr = TransformOf(blobElements[i]);
+                    tr.TranslateX = spec.SignX * stageW * 0.055 * wave;
+                    tr.TranslateY = spec.SignY * stageH * 0.055 * wave;
+                    tr.Rotation = spec.SignX * 7.5 * wave;
+                }
+            }
+
+            // Title diagonal shimmer (2.62 - 3.18)
+            for (int i = 0; i < letters.Count; i++)
+            {
+                var l = letters[i];
+                double ls = 2.62 + i * 0.035;
+                if (t >= ls && t <= ls + 0.28)
+                {
+                    double p = (t - ls) / 0.28;
+                    double center = -0.25 + 1.5 * p;
+                    l.ShimmerBrush.GradientStops[1].Offset = Math.Clamp(center - 0.16, 0, 1);
+                    l.ShimmerBrush.GradientStops[2].Offset = Math.Clamp(center, 0, 1);
+                    l.ShimmerBrush.GradientStops[3].Offset = Math.Clamp(center + 0.16, 0, 1);
+                    l.PeakStop.Color = IntroMix(baseInkColor, whiteColor, 0.85 * Math.Sin(p * Math.PI));
+                }
+                else
+                {
+                    l.PeakStop.Color = baseInkColor;
+                }
+            }
+
+            // Curtain origin swap at 4.45
+            var curtainOrigin = t < IntroCurtainSwap ? new global::Windows.Foundation.Point(0.5, 1) : new global::Windows.Foundation.Point(0.5, 0);
+            foreach (var stripe in stripes) stripe.RenderTransformOrigin = curtainOrigin;
+
+            // Faithful Desktop Openfy Showcase colours & style morph
+            if (t >= IntroShowIn - 0.1 && t <= IntroShowExit + 0.6)
+            {
+                ApplyShowcaseAt(t);
+            }
+
+            // Morph sheen sweep across desktop frame at 7.92 and 10.92
+            double morphOpacity = 0;
+            foreach (double ms in new[] { 7.92, 10.92 })
+            {
+                if (t >= ms && t <= ms + 0.44)
+                {
+                    double p = (t - ms) / 0.44;
+                    double center = -0.3 + 1.6 * p;
+                    morphSheenBrush.GradientStops[0].Offset = Math.Clamp(center - 0.16, 0, 1);
+                    morphSheenBrush.GradientStops[1].Offset = Math.Clamp(center, 0, 1);
+                    morphSheenBrush.GradientStops[2].Offset = Math.Clamp(center + 0.16, 0, 1);
+                    morphOpacity = Math.Sin(p * Math.PI);
+                }
+            }
+            morphSheen.Opacity = morphOpacity;
+
+            // News card colour pulse
+            for (int i = 0; i < newsCards.Count; i++)
+            {
+                var c = newsTracks[i].At(t);
+                if (newsCards[i].Dot.Background is SolidColorBrush dotBrush) dotBrush.Color = c;
+                if (newsCards[i].AccentBar.Background is SolidColorBrush barBrush) barBrush.Color = c;
+            }
+
+            // CTA looping diagonal shimmer (every 2.4 s from 16.55)
+            if (t >= IntroCtaSheen)
+            {
+                double cycle = (t - IntroCtaSheen) % 2.4;
+                if (cycle < 0.68)
+                {
+                    double p = cycle / 0.68;
+                    double center = -0.3 + 1.6 * p;
+                    exploreShimmerBrush.GradientStops[0].Offset = Math.Clamp(center - 0.16, 0, 1);
+                    exploreShimmerBrush.GradientStops[1].Offset = Math.Clamp(center, 0, 1);
+                    exploreShimmerBrush.GradientStops[2].Offset = Math.Clamp(center + 0.16, 0, 1);
+                    exploreShimmer.Opacity = 1;
+                }
+                else exploreShimmer.Opacity = 0;
+            }
+
+            ApplyParticles(t, stageW, stageH);
+
+            if (!finalStageInteractive && t >= IntroInteractive)
             {
                 finalStageInteractive = true;
                 explore.IsTabStop = true;
                 explore.IsHitTestVisible = true;
+                hideControlsTimer.Stop();
             }
         }
 
-        var clock = new System.Diagnostics.Stopwatch();
-        rendering = (_, _) => Apply(clock.Elapsed.TotalSeconds);
-        overlay.Unloaded += (_, _) => StopClock();
-        overlay.SizeChanged += (_, _) => { letterOffsetsMeasured = false; exploreOriginMeasured = false; RefreshMeasurements(); };
+        void SetFinalFrame()
+        {
+            foreach (var blob in blobElements) blob.Opacity = 0.48;
+            ignitionDot.Opacity = 0; logoHalo.Opacity = 0; ring1.Opacity = 0; ring2.Opacity = 0;
+            logo.Opacity = 0; kicker.Opacity = 0; title.Opacity = 0; subtitle.Opacity = 0;
+            showcaseHost.Opacity = 0;
+            foreach (var p in particles) p.Opacity = 0;
+            foreach (var stripe in stripes) TransformOf(stripe).ScaleY = 0;
+            foreach (var (card, dot, accentBar) in newsCards)
+            {
+                card.Opacity = 1; dot.Opacity = 1;
+                TransformOf(dot).ScaleX = 1; TransformOf(dot).ScaleY = 1;
+                TransformOf(accentBar).ScaleY = 1;
+            }
+            exploreWrap.Opacity = 1; exploreShimmer.Opacity = 0; credit.Opacity = 1;
+            finalStageInteractive = true;
+            explore.IsTabStop = true; explore.IsHitTestVisible = true;
+        }
+
+        bool settledMain = false;
+        rendering = (_, _) =>
+        {
+            if (closed) return;
+            double t = clock.Elapsed.TotalSeconds;
+            if (!settledMain && t >= IntroEnd)
+            {
+                settledMain = true;
+                Apply(IntroEnd);
+            }
+            Apply(t);
+        };
 
         overlay.Loaded += (_, _) =>
         {
-            RefreshMeasurements();
+            if (closed) return;
             if (reduced)
             {
                 SetFinalFrame();
-                skip.Focus(FocusState.Programmatic);
+                explore.Focus(FocusState.Programmatic);
                 return;
             }
 
-            // Phase 1: ignition dot at center (0.00..0.90, fades out as particles fuse at 1.50).
-            Tween(ignitionDot, "Opacity", 0, 1, 0, 0.18, Power4Out);
-            Tween(ignitionDot, "Scale", 0, 1, 0, 0.55, Power4Out);
-            Tween(ignitionDot, "Scale", 1, 1.4, 1.42, 0.16, Power3In);
-            Tween(ignitionDot, "Opacity", 1, 0, 1.42, 0.16, Power3In);
+            double stageH = overlay.ActualHeight > 0 ? overlay.ActualHeight : 760;
 
-            // Phase 2 & 3: logo pops in at 1.50 (back.out(2.2)) with two shockwave rings and radial glow halo.
-            Tween(logo, "Opacity", 0, 1, 1.50, 0.08, Power3Out);
-            Tween(logo, "Scale", 0, 1, 1.50, 0.70, BackOut(2.2));
-            Tween(logo, "Rotation", -120, 0, 1.50, 0.70, BackOut(2.2));
-            Tween(logoHalo, "Opacity", 0, 0.8, 1.50, 0.25, Power2Out);
-            Tween(logoHalo, "Opacity", 0.8, 0, 1.75, 0.55, SineInOut);
-            Tween(logoHalo, "Scale", 0.7, 1.35, 1.50, 0.80, ExpoOut);
-            Tween(ring1, "Scale", 0.3, 3.2, 1.50, 0.68, ExpoOut);
-            Tween(ring1, "Opacity", 0.9, 0, 1.50, 0.68, ExpoOut);
-            Tween(ring2, "Scale", 0.3, 3.2, 1.62, 0.68, ExpoOut);
-            Tween(ring2, "Opacity", 0.9, 0, 1.62, 0.68, ExpoOut);
+            // Opening (0.00 - 4.00 s)
+            Tween(ignitionDot, "Opacity", 0, 1, 0.00, 0.25, Power4Out);
+            Tween(ignitionDot, "Scale", 0, 1, 0.00, 0.32, Power4Out);
+            Tween(ignitionDot, "Opacity", 1, 0, 0.94, 0.12, Power2In);
 
-            // Phase 5: logo steps aside (2.40..3.10).
-            Tween(logo, "Y", 0, -height * 0.28, 2.40, 0.70, Power2InOut);
-            Tween(logo, "Scale", 1, 0.4, 2.40, 0.70, Power2InOut);
+            Tween(logo, "Opacity", 0, 1, 0.98, 0.10, Power2Out);
+            Tween(logo, "Scale", 0, 1, 0.98, 0.52, BackOut(2.2));
+            Tween(logo, "Rotation", -120, 0, 0.98, 0.52, BackOut(2.2));
+            Tween(logo, "Scale", 1, 0.4, 1.55, 0.48, Power2InOut);
+            Tween(logo, "Y", 0, -stageH * 0.28, 1.55, 0.48, Power2InOut);
+            Tween(logo, "Opacity", 1, 0, IntroCurtainSwap, 0.01, Power2In);
 
-            // Phase 6: 3D scattered title letters entering from center (2.70..3.90, back.out(1.6)) + kicker at 3.40.
-            var scatterX = new[] { -60.0, 48.0, -36.0, 28.0, -28.0, 36.0, -48.0, 60.0 };
-            var scatterY = new[] { -120.0, 108.0, -96.0, 120.0, -110.0, 96.0, -120.0, 112.0 };
-            var scatterRotY = new[] { -40.0, 36.0, -32.0, 28.0, -28.0, 32.0, -36.0, 40.0 };
+            Tween(ring1, "Scale", 0.3, 3.1, 0.98, 0.54, ExpoOut);
+            Tween(ring1, "Opacity", 0.9, 0, 0.98, 0.54, ExpoOut);
+            Tween(ring2, "Scale", 0.3, 3.1, 1.07, 0.54, ExpoOut);
+            Tween(ring2, "Opacity", 0.9, 0, 1.07, 0.54, ExpoOut);
+            Tween(logoHalo, "Opacity", 0, 0.8, 0.98, 0.22, Power2Out);
+            Tween(logoHalo, "Opacity", 0.8, 0, 1.20, 0.38, Power2InOut);
+
+            for (int i = 0; i < blobElements.Count; i++)
+                Tween(blobElements[i], "Opacity", 0, 0.52, 0.95 + i * 0.08, 1.0, Power3Out);
+
+            double letterCenter = (letters.Count - 1) / 2.0;
             for (int i = 0; i < letters.Count; i++)
             {
-                int rank = (int)Math.Abs(i - (letters.Count - 1) / 2.0);
-                double at = 2.70 + rank * 0.05;
-                var box = letters[i].Box;
-                Tween(box, "Opacity", 0, 1, at, 0.28, Power3Out);
-                Tween(box, "X", scatterX[i], 0, at, 0.82, BackOut(1.6));
-                Tween(box, "Y", scatterY[i], 0, at, 0.82, BackOut(1.6));
-                Tween(box, "Scale", 0.6, 1, at, 0.82, BackOut(1.6));
-                letterRotXTracks[i].Add((at, 0.82, -100, 0, BackOut(1.6)));
-                letterRotYTracks[i].Add((at, 0.82, scatterRotY[i], 0, BackOut(1.6)));
-            }
-            Tween(kicker, "Y", 14, 0, 3.40, 0.50, Power3Out);
-            Tween(kicker, "Opacity", 0, 0.85, 3.40, 0.50, Power3Out);
+                var l = letters[i];
+                double start = 1.75 + Math.Abs(i - letterCenter) * 0.036;
+                double signY = (i % 2 == 0) ? 1 : -1;
+                double scatterX = (i - letterCenter) * 16;
+                double scatterY = signY * 110;
+                double scatterRotY = (i - letterCenter) * 10;
+                Tween(l.Box, "X", scatterX, 0, start, 0.76, BackOut(1.6));
+                Tween(l.Box, "Y", scatterY, 0, start, 0.76, BackOut(1.6));
+                Tween(l.Box, "Scale", 0.6, 1, start, 0.76, BackOut(1.6));
+                Tween(l.Box, "RotX", -100, 0, start, 0.76, BackOut(1.6));
+                Tween(l.Box, "RotY", scatterRotY, 0, start, 0.76, BackOut(1.6));
+                Tween(l.Box, "Opacity", 0, 1, start, 0.38, Power3Out);
 
-            // Phase 8: colour wave across letters (4.60..5.60, stagger 0.06, sine.inOut wave 0.45s).
-            for (int i = 0; i < letters.Count; i++)
-            {
-                double start = 4.60 + i * 0.06;
-                var (box, baseText, paintText, _, _, _) = letters[i];
-                Tween(paintText, "Opacity", 0, 1, start, 0.35, Power2Out);
-                Tween(baseText, "Opacity", 1, 0, start, 0.35, Power2Out);
-                Tween(box, "Y", 0, -18, start, 0.225, SineInOut);
-                Tween(box, "Y", -18, 0, start + 0.225, 0.225, SineInOut);
-                Tween(box, "Scale", 1, 1.12, start, 0.225, SineInOut);
-                Tween(box, "Scale", 1.12, 1, start + 0.225, 0.225, SineInOut);
+                double waveStart = 3.05 + i * 0.04;
+                Tween(l.Paint, "Opacity", 0, 1, waveStart, 0.40, Power2Out);
+                Tween(l.Base, "Opacity", 1, 0, waveStart, 0.40, Power2Out);
+                Tween(l.Box, "Y", 0, -16, waveStart, 0.18, SineInOut);
+                Tween(l.Box, "Y", -16, 0, waveStart + 0.18, 0.18, SineInOut);
+                Tween(l.Box, "Scale", 1, 1.12, waveStart, 0.18, SineInOut);
+                Tween(l.Box, "Scale", 1.12, 1, waveStart + 0.18, 0.18, SineInOut);
             }
+            Tween(kicker, "Y", 12, 0, 2.20, 0.38, Power3Out);
+            Tween(kicker, "Opacity", 0, 0.85, 2.20, 0.38, Power3Out);
+            Tween(subtitle, "Y", 10, 0, 2.30, 0.40, Power3Out);
+            Tween(subtitle, "Opacity", 0, 0.88, 2.30, 0.40, Power3Out);
+            Tween(kicker, "Opacity", 0.85, 0, IntroCurtainSwap, 0.01, Power2In);
+            Tween(subtitle, "Opacity", 0.88, 0, IntroCurtainSwap, 0.01, Power2In);
+            Tween(title, "Opacity", 1, 0, IntroCurtainSwap, 0.01, Power2In);
 
-            // Letters keep cycling (6.0, 7.0, 8.0): each painted letter cross-fades to its neighbour's colour.
-            for (int i = 0; i < letters.Count; i++)
-            {
-                for (int step = 0; step < IntroLetterSteps.Length; step++)
-                    letterTracks[i].Add(IntroLetterSteps[step], Ui.Brush(letterSeeds[(i + step + 1) % letterSeeds.Length]).Color);
-            }
-
-            // Phase 9: 8-stripe diagonal curtain from center (8.60..9.70), hiding hero at 9.15.
+            // 8-stripe diagonal curtain (4.05 - 4.85)
+            double stripeCenter = (stripes.Count - 1) / 2.0;
             for (int i = 0; i < stripes.Count; i++)
             {
-                int rank = (int)Math.Abs(i - (stripes.Count - 1) / 2.0);
-                double inAt = IntroCurtain + rank * 0.05;
-                double outAt = IntroCurtainSwap + rank * 0.05;
-                Tween(stripes[i], "ScaleY", 0, 1, inAt, 0.40, Power3In);
-                Tween(stripes[i], "ScaleY", 1, 0, outAt, 0.40, Power3Out);
-            }
-            Tween(logo, "Opacity", 1, 0, IntroCurtainSwap, 0.01, Power3Out);
-            Tween(kicker, "Opacity", 0.85, 0, IntroCurtainSwap, 0.01, Power3Out);
-            Tween(title, "Opacity", 1, 1, 0, 0, Power3Out);
-            Tween(title, "Opacity", 1, 0, IntroCurtainSwap, 0.01, Power3Out);
-
-            // Phase 10: style cards deal in with 3D flip (9.50..10.40).
-            double centerCard = (styleCards.Count - 1) / 2.0;
-            double slotSeconds = IntroShowSeconds / Math.Max(1, styleCards.Count);
-            var slotY = new double[styleCards.Count];
-            var slotScale = new double[styleCards.Count];
-            var slotOpacity = new double[styleCards.Count];
-            void Move(int i, double y, double scale, double opacity, double at, double duration, Func<double, double> ease)
-            {
-                var slot = styleCards[i].Slot;
-                Tween(slot, "Y", slotY[i], y, at, duration, ease);
-                Tween(slot, "Scale", slotScale[i], scale, at, duration, ease);
-                Tween(slot, "Opacity", slotOpacity[i], opacity, at, duration, ease);
-                (slotY[i], slotScale[i], slotOpacity[i]) = (y, scale, opacity);
-            }
-            for (int i = 0; i < styleCards.Count; i++)
-            {
-                var (slot, card, _, _, _, _) = styleCards[i];
-                double at = IntroCardsIn + i * 0.12;
-                double fanAngle = (i - centerCard) * 6.0;
-                Tween(slot, "Y", height * 0.60, 0, at, 0.78, BackOut(1.3));
-                Tween(slot, "Rotation", fanAngle * 2.2, fanAngle, at, 0.78, BackOut(1.3));
-                Tween(slot, "Opacity", 0, 1, at + 0.18, 0.35, Power3Out);
-                Tween(slot, "Scale", 0.92, 1, at, 0.78, BackOut(1.3));
-                cardRotYTracks[i].Add((at, 0.75, 180, 0, BackOut(1.15)));
-                (slotY[i], slotScale[i], slotOpacity[i]) = (0, 1, 1);
-                Tween(card, "Scale", 1, 1, 0, 0, Power2Out);
+                double stagger = Math.Abs(i - stripeCenter) * 0.032;
+                Tween(stripes[i], "ScaleY", 0, 1, IntroCurtain + stagger, 0.32, Power3In);
+                Tween(stripes[i], "ScaleY", 1, 0, IntroCurtainSwap + stagger, 0.34, Power3Out);
             }
 
-            // Phase 11 (10.50..22.50): each style takes the spotlight in turn and shows a new preset every second.
-            for (int s = 0; s < styleCards.Count; s++)
+            // Faithful Openfy Desktop Showcase (4.55 - 14.55)
+            Tween(showcaseHost, "Opacity", 0, 1, IntroShowIn, 0.42, Power3Out);
+            Tween(showcaseHost, "Y", 32, 0, IntroShowIn, 0.52, BackOut(1.25));
+            Tween(showcaseHost, "Scale", 0.93, 1, IntroShowIn, 0.52, BackOut(1.25));
+
+            for (int i = 1; i < showcaseEvents.Count; i++)
+                Tween(hudColorChip, "Scale", 1.09, 1, showcaseEvents[i].At, 0.30, Power2Out);
+
+            foreach (double morphAt in new[] { 7.88, 10.88 })
             {
-                double at = IntroShowStart + s * slotSeconds;
-                for (int i = 0; i < styleCards.Count; i++)
-                    Move(i, i == s ? -18 : 0, i == s ? 1.14 : 0.9, i == s ? 1 : 0.45, at, 0.35, Power3Out);
-            }
-            for (int i = 0; i < styleCards.Count; i++)
-            {
-                var look = cardLooks[i];
-                for (int k = 0; k < (int)IntroShowSeconds; k++)
-                {
-                    if ((int)Math.Floor(k / slotSeconds) == i) look.Add(IntroShowStart + k, look.Presets[k % look.Presets.Length]);
-                }
-                if (i < styleCards.Count - 1) look.Add(IntroShowStart + (i + 1) * slotSeconds, look.Base);
-                for (int step = 0; step < IntroChorusSteps.Length; step++)
-                    look.Add(IntroChorusSteps[step], look.Presets[(2 + step * 5 + i * 3) % look.Presets.Length]);
-                look.Add(IntroSettle, look.Base);
-                foreach (double at in look.Events.Select(e => e.At))
-                    Tween(styleCards[i].Card, "Scale", 1.07, 1, at, 0.45, Power2Out);
+                Tween(deviceWrap, "Scale", 1, 0.964, morphAt, 0.12, Power2In);
+                Tween(deviceWrap, "Scale", 0.964, 1, morphAt + 0.12, 0.36, BackOut(1.8));
             }
 
-            // Phase 12 (22.50..24.50): chorus, every card changes colour together, then returns to the user's colour.
-            for (int i = 0; i < styleCards.Count; i++) Move(i, 0, 1, 1, IntroChorusSteps[0], 0.35, Power3Out);
+            Tween(showcaseHost, "Opacity", 1, 0, IntroShowExit, 0.45, Power2In);
+            Tween(showcaseHost, "Y", 0, -38, IntroShowExit, 0.45, Power2In);
+            Tween(showcaseHost, "Scale", 1, 0.94, IntroShowExit, 0.45, Power2In);
 
-            // Phase 13 (24.60): the active style rises with its ring and halo; Phase 14 (25.40): cards sweep up.
-            for (int i = 0; i < styleCards.Count; i++)
-            {
-                var (_, _, accentBorder, halo, _, id) = styleCards[i];
-                bool isHighlighted = id == highlighted;
-                Move(i, isHighlighted ? -24 : 0, isHighlighted ? 1.12 : 0.94, isHighlighted ? 1 : 0.7, IntroHighlight, 0.45, Power3Out);
-                if (isHighlighted)
-                {
-                    Tween(accentBorder, "Opacity", 0, 1, IntroHighlight, 0.38, Power3Out);
-                    Tween(halo, "Opacity", 0, 0.6, IntroHighlight, 0.45, Power3Out);
-                    Tween(halo, "Opacity", 0.6, 0, IntroCardsExit + i * 0.05, 0.35, Power2In);
-                }
-                Move(i, -80, slotScale[i], 0, IntroCardsExit + i * 0.05, 0.40, Power2In);
-            }
-
-            // Phase 15: news items slide in (25.90), then their colours change every second (26.9, 27.9, 28.9).
+            // Novedades cards + CTA + credit (14.68 - 18.00)
             for (int i = 0; i < newsCards.Count; i++)
             {
                 var (card, dot, accentBar) = newsCards[i];
-                double at = IntroFeatures + i * 0.18;
-                Tween(card, "X", -40, 0, at, 0.55, Power3Out);
-                Tween(card, "Opacity", 0, 1, at, 0.55, Power3Out);
-                Tween(accentBar, "ScaleY", 0, 1, at + 0.08, 0.48, Power3Out);
-                Tween(dot, "Opacity", 0, 1, at + 0.15, 0.18, Power3Out);
-                Tween(dot, "Scale", 0, 1, at + 0.15, 0.48, BackOut(3.0));
-                for (int step = 0; step < IntroFeatureSteps.Length; step++)
-                {
-                    bool last = step == IntroFeatureSteps.Length - 1;
-                    newsTracks[i].Add(IntroFeatureSteps[step], last ? newsTracks[i].Base : spectrumColors[(i * 4 + step * 3 + 3) % spectrumColors.Length]);
-                    Tween(dot, "Scale", 1.25, 1, IntroFeatureSteps[step], 0.45, Power2Out);
-                }
+                double start = IntroFeatures + i * 0.12;
+                Tween(card, "X", -36, 0, start, 0.42, Power3Out);
+                Tween(card, "Opacity", 0, 1, start, 0.42, Power3Out);
+                Tween(dot, "Opacity", 0, 1, start + 0.10, 0.10, Power2Out);
+                Tween(dot, "Scale", 0, 1, start + 0.10, 0.42, BackOut(3.0));
+                Tween(accentBar, "ScaleY", 0, 1, start + 0.04, 0.42, Power3Out);
+                foreach (double at in IntroFeatureSteps)
+                    Tween(dot, "Scale", 1.24, 1, at, 0.34, Power2Out);
             }
 
-            // Phase 16 & 17: Explorar CTA enters (27.20) + credit enters (28.80); interactive at 29.50, end at 30.
-            Tween(exploreWrap, "Y", 20, 0, IntroCta, 0.55, BackOut(2.0));
-            Tween(exploreWrap, "Scale", 0.9, 1, IntroCta, 0.55, BackOut(2.0));
-            Tween(exploreWrap, "Opacity", 0, 1, IntroCta, 0.35, Power3Out);
-            Tween(credit, "Y", 8, 0, IntroCredit, 0.50, Power3Out);
-            Tween(credit, "Opacity", 0, 1, IntroCredit, 0.50, Power3Out);
+            Tween(exploreWrap, "Y", 18, 0, IntroCta, 0.44, BackOut(2.0));
+            Tween(exploreWrap, "Scale", 0.9, 1, IntroCta, 0.44, BackOut(2.0));
+            Tween(exploreWrap, "Opacity", 0, 1, IntroCta, 0.30, Power3Out);
+            Tween(credit, "Y", 8, 0, IntroCredit, 0.40, Power3Out);
+            Tween(credit, "Opacity", 0, 1, IntroCredit, 0.40, Power3Out);
 
+            ApplyShowcaseAt(0);
             Apply(0);
             clock.Start();
+            if (mediaPlayer != null && !audioMuted)
+            {
+                try { mediaPlayer.Play(); } catch { }
+            }
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += rendering;
-            skip.Focus(FocusState.Programmatic);
+            overlay.Focus(FocusState.Programmatic);
         };
 
         root.Children.Add(overlay);
         return done.Task;
     }
 
-    // --- 30 s schedule (seconds), the same on web and Android ----------------------------------------------------
-    private static readonly double[] IntroLetterSteps = [6.0, 7.0, 8.0];
-    private const double IntroCurtain = 8.60;
-    private const double IntroCurtainSwap = IntroCurtain + 0.55;
-    private const double IntroCardsIn = 9.50;
-    private const double IntroShowStart = 10.50;
-    private const double IntroShowSeconds = 12; // one preset per second across every style
-    private static readonly double[] IntroChorusSteps = [22.5, 23.5];
-    private const double IntroSettle = 24.50;
-    private const double IntroHighlight = 24.60;
-    private const double IntroCardsExit = 25.40;
-    private const double IntroFeatures = 25.90;
-    private static readonly double[] IntroFeatureSteps = [26.9, 27.9, 28.9];
-    private const double IntroCta = 27.20;
-    private const double IntroCtaBurst = 27.75;
-    private const double IntroCtaSheen = 28.30;
-    private const double IntroCredit = 28.80;
-    private const double IntroInteractive = 29.50;
-    private const double IntroEnd = 30.0;
-    private const double IntroColorFade = 0.4;
+    // --- 18 s schedule (strict 80 BPM grid: 0.75 s per beat), shared with Web and Android -----------------------
+    private const double IntroCurtain = 4.05;
+    private const double IntroCurtainSwap = 4.45;
+    private const double IntroShowIn = 4.55;
+    private const double IntroShowStart = 5.00;
+    private const double IntroBeat = 0.75;
+    private const double IntroShowExit = 14.00;
+    private const double IntroFeatures = 14.68;
+    private static readonly double[] IntroFeatureSteps = [15.40, 16.20];
+    private const double IntroCta = 15.55;
+    private const double IntroCtaBurst = 15.95;
+    private const double IntroCtaSheen = 16.55;
+    private const double IntroCredit = 16.35;
+    private const double IntroInteractive = 16.90;
+    private const double IntroEnd = 18.00;
+    private const double IntroColorFade = 0.30;
 
     private static double IntroFade(double at, double t) => -(Math.Cos(Math.PI * Math.Clamp((t - at) / IntroColorFade, 0, 1)) - 1) / 2;
 
@@ -965,7 +1374,6 @@ public sealed partial class MainWindow
         return global::Windows.UI.Color.FromArgb(Lerp(a.A, b.A, p), Lerp(a.R, b.R, p), Lerp(a.G, b.G, p), Lerp(a.B, b.B, p));
     }
 
-    /// <summary>A colour that changes at fixed times, cross-fading from the previous value.</summary>
     private sealed class IntroColorTrack(global::Windows.UI.Color baseColor)
     {
         private readonly List<(double At, global::Windows.UI.Color Color)> events = [];
@@ -981,35 +1389,26 @@ public sealed partial class MainWindow
         }
     }
 
-    private sealed record IntroCardColors(global::Windows.UI.Color Accent, global::Windows.UI.Color Bg, global::Windows.UI.Color Text, global::Windows.UI.Color Border, string Label);
-
-    /// <summary>Colours of one style card over time and the brushes they are written to.</summary>
-    private sealed class IntroCardLook(IntroCardColors baseColors, IntroCardColors[] presets, LinearGradientBrush gradient, SolidColorBrush text, SolidColorBrush border, SolidColorBrush accent, RadialGradientBrush halo, TextBlock label)
-    {
-        private readonly List<(double At, IntroCardColors Colors)> events = [];
-        public IntroCardColors Base { get; } = baseColors;
-        public IntroCardColors[] Presets { get; } = presets;
-        public IReadOnlyList<(double At, IntroCardColors Colors)> Events => events;
-        public void Add(double at, IntroCardColors colors) { events.Add((at, colors)); events.Sort((x, y) => x.At.CompareTo(y.At)); }
-
-        public void Apply(double t)
-        {
-            int current = -1;
-            for (int i = 0; i < events.Count; i++) if (events[i].At <= t) current = i;
-            var to = current < 0 ? Base : events[current].Colors;
-            var from = current > 0 ? events[current - 1].Colors : Base;
-            double p = current < 0 ? 1 : IntroFade(events[current].At, t);
-            var accentColor = IntroMix(from.Accent, to.Accent, p);
-            gradient.GradientStops[0].Color = accentColor;
-            gradient.GradientStops[1].Color = IntroMix(from.Bg, to.Bg, p);
-            text.Color = IntroMix(from.Text, to.Text, p);
-            border.Color = IntroMix(from.Border, to.Border, p);
-            accent.Color = accentColor;
-            halo.GradientStops[0].Color = global::Windows.UI.Color.FromArgb(190, accentColor.R, accentColor.G, accentColor.B);
-            halo.GradientStops[1].Color = global::Windows.UI.Color.FromArgb(0, accentColor.R, accentColor.G, accentColor.B);
-            if (label.Text != to.Label) label.Text = to.Label;
-        }
-    }
+    private sealed record IntroShowcasePalette(
+        string StyleId,
+        string ColorName,
+        string Subtitle,
+        global::Windows.UI.Color Bg,
+        global::Windows.UI.Color Surface,
+        global::Windows.UI.Color Raised,
+        global::Windows.UI.Color Sidebar,
+        global::Windows.UI.Color Player,
+        global::Windows.UI.Color Tile,
+        global::Windows.UI.Color Text,
+        global::Windows.UI.Color TextStrong,
+        global::Windows.UI.Color TextMuted,
+        global::Windows.UI.Color Accent,
+        global::Windows.UI.Color OnAccent,
+        global::Windows.UI.Color Line,
+        global::Windows.UI.Color Border,
+        global::Windows.UI.Color Well,
+        global::Windows.UI.Color ClayBoundary,
+        global::Windows.UI.Color Pebble);
 
     /// <summary>
     /// --intro-check &lt;dir&gt;: plays the Colorful intro (even with reduced motion) and renders frames in memory at fixed times
@@ -1022,7 +1421,7 @@ public sealed partial class MainWindow
         var frames = new Dictionary<string, object>();
         var playing = PlayColorfulIntroAsync(release, force: true);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        foreach (double at in new[] { 1.7, 4.3, 5.4, 6.2, 7.2, 9.0, 10.2, 11.0, 12.3, 15.2, 19.3, 22.8, 23.8, 25.0, 26.5, 27.3, 28.2, 29.9 })
+        foreach (double at in new[] { 1.2, 2.8, 3.6, 4.4, 5.4, 6.2, 8.5, 9.8, 11.5, 13.6, 15.2, 16.2, 17.5 })
         {
             var wait = TimeSpan.FromSeconds(at) - clock.Elapsed;
             if (wait > TimeSpan.Zero) await Task.Delay(wait);
