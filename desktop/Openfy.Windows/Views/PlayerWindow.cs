@@ -285,6 +285,7 @@ public sealed partial class PlayerWindow : Window
             WindowsIntegration.AnimationsEnabledChanged -= animationsChanged;
         });
         model.ArtworkChanged += ArtworkChanged; model.LyricsChanged += BuildLyrics; model.PropertyChanged += PositionChanged; model.ContentChanged += UpdatePlayback;
+        if (full) { model.VideoChanged += SyncVideoStage; SyncVideoStage(); }
         ArtworkChanged(); UpdatePlayback(); BuildLyrics();
         if (full) { model.LyricsVisible = true; _ = model.RunAsync(() => model.LoadLyricsAsync()); }
         AppWindow.Changed += SavePlacement; AppWindow.Closing += OnClosing; Closed += OnClosed;
@@ -536,7 +537,7 @@ public sealed partial class PlayerWindow : Window
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args) { if (!destroying) { args.Cancel = true; Close(); } }
     public new void Close()
     {
-        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering();
+        StopBigPicture(); PauseMotion(); StopSweep(); hidden = true; StopScenesRendering(); if (Full) ReleaseVideo();
         CancelWindowVisibilityBatch();
         int own = ++windowVisibilityGeneration;
         var visual = ElementCompositionPreview.GetElementVisual(rootElement);
@@ -578,7 +579,7 @@ public sealed partial class PlayerWindow : Window
             if (lyricsStale) { lyricsStale = false; BuildLyrics(); }
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
         } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
-        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); }
+        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); videoStageApplied = null; SyncVideoStage(); }
         AnimateWindowReveal();
     }
     internal void SeekLyricsForCheck() { active = null; PositionChanged(null, new(nameof(model.Position))); }
@@ -617,10 +618,30 @@ public sealed partial class PlayerWindow : Window
     private void ReleaseResources()
     {
         if (released) return; released = true;
-        StopSweep(); ReleaseMotion();
+        StopSweep(); ReleaseMotion(); if (Full) { model.VideoChanged -= SyncVideoStage; DisposeVideo(); }
         AppWindow.Changed -= SavePlacement; AppWindow.Closing -= OnClosing;
         surface?.Dispose(); surface = null; model.ArtworkChanged -= ArtworkChanged; model.LyricsChanged -= BuildLyrics; model.PropertyChanged -= PositionChanged; model.ContentChanged -= UpdatePlayback;
         if (Content is DependencyObject root) Ui.ReleaseTree(root); Content = null;
+    }
+    private bool? videoStageApplied;
+    /// <summary>
+    /// In video mode the stage replaces the Big Picture layouts: the Direct3D background, Scenes, motion art and the
+    /// layout's own chrome stop, and they come back with the chosen layout when the mode returns to «Canción».
+    /// </summary>
+    private void SyncVideoStage()
+    {
+        if (!Full || released) return;
+        bool on = VideoStageOn;
+        if (videoStageApplied != on) {
+            videoStageApplied = on;
+            var shown = on ? Visibility.Collapsed : Visibility.Visible;
+            layer.Visibility = shown;
+            if (picturePresentation != null) picturePresentation.Visibility = shown;
+            if (pictureOverlay != null) pictureOverlay.Visibility = shown;
+            if (on) { StopBigPicture(); StopScenesRendering(); RefreshMotion(); surface?.Suspend(); }
+            else if (!hidden) { surface?.Resume(); ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); RefreshMotion(); }
+        }
+        UpdateVideoStage();
     }
     private void ArtworkChanged() { if (hidden) { artworkStale = true; return; } if (!HoldingBigPicture) Ui.Cover(artwork, model.Cover); }
 

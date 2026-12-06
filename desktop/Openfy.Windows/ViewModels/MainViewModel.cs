@@ -95,7 +95,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private bool artistSongsStarted;
     private bool albumsStarted, singlesStarted;
     private SearchSnapshot? savedSearch;
-    private record SearchSnapshot(string Query, SongRow[] Songs, YouTubeArtist[] Artists, YouTubeAlbum[] Albums, string? Cursor, string? ArtistCursor, string? AlbumCursor);
+    private record SearchSnapshot(string Query, SongRow[] Songs, YouTubeArtist[] Artists, YouTubeAlbum[] Albums, string? Cursor, string? ArtistCursor, string? AlbumCursor, YouTubeVideo[] Videos, string? VideoCursor);
     public SongRow? Current => index >= 0 && index < Queue.Count ? Queue[index] : null;
     public string Heading { get => heading; private set { heading = value; Notify(); } }
     public string Description { get; private set; } = "";
@@ -490,7 +490,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         finally { FinishContentNavigation(own); }
     }
     public async Task MoreAsync() { if (page == "search" && nextCursor != null) await SearchAsync(true); else if (page == "artist" && (!artistSongsStarted || nextCursor != null)) await ArtistSongsAsync(); }
-    private void SaveSearch() { if (page == "search" && Songs.Count + Artists.Count + Albums.Count > 0) { SearchLeaving?.Invoke(); savedSearch = new(Query, Songs.ToArray(), Artists.ToArray(), Albums.ToArray(), nextCursor, artistCursor, albumCursor); } }
+    private void SaveSearch() { if (page == "search" && Songs.Count + Artists.Count + Albums.Count + Videos.Count > 0) { SearchLeaving?.Invoke(); savedSearch = new(Query, Songs.ToArray(), Artists.ToArray(), Albums.ToArray(), nextCursor, artistCursor, albumCursor, Videos.ToArray(), videoCursor); } }
     public bool RestoreSearch()
     {
         if (savedSearch == null) return false;
@@ -498,7 +498,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         UseRemoteSongs();
         ContentLoading = false; PageLoadError = ""; SearchSongsLoading = SearchArtistsLoading = SearchAlbumsLoading = false;
         contentGeneration++; searchCancellation?.Cancel(); searchCancellation?.Dispose(); searchCancellation = new(); CancelSearchLoads(); Busy = false; page = "search"; Heading = "Buscar música"; Description = ""; CatalogArtwork = null; CatalogSubtitle = ""; CatalogKind = ""; Query = savedSearch.Query;
-        Replace(Songs, savedSearch.Songs); Replace(Artists, savedSearch.Artists); Replace(Albums, savedSearch.Albums); Singles.Clear(); SimilarArtists.Clear(); nextCursor = savedSearch.Cursor; artistCursor = savedSearch.ArtistCursor; albumCursor = savedSearch.AlbumCursor; ContentChanged?.Invoke(); return true;
+        Replace(Songs, savedSearch.Songs); Replace(Artists, savedSearch.Artists); Replace(Albums, savedSearch.Albums); Replace(Videos, savedSearch.Videos); videoCursor = savedSearch.VideoCursor; SearchVideosLoading = false; Singles.Clear(); SimilarArtists.Clear(); nextCursor = savedSearch.Cursor; artistCursor = savedSearch.ArtistCursor; albumCursor = savedSearch.AlbumCursor; ContentChanged?.Invoke(); return true;
     }
     public void EmptySearch()
     {

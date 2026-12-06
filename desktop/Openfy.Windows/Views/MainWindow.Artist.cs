@@ -48,7 +48,7 @@ public sealed partial class MainWindow
     private LoopingVideo? artistVideo;
     private Action<double, bool>? layoutLatestRelease;
     private Action<double>? layoutArtistOverview;
-    private bool artistSongsExpanded, artistAlbumsExpanded, artistSinglesExpanded;
+    private bool artistSongsExpanded, artistAlbumsExpanded, artistSinglesExpanded, artistVideosExpanded;
 
     private bool ArtistSurfacePage => model.Page is "artist" or "localartist";
     private string? ArtistThemeKey => model.Page == "artist" ? model.PageContext?.Id : model.Page == "localartist" && model.PageContext?.Id is { } name ? "local:" + name : null;
@@ -137,7 +137,7 @@ public sealed partial class MainWindow
             ReleaseArtistVideo();
             artistThemeKey = key;
             artistTheme = ArtistThemes.Cached(key);
-            artistSongsExpanded = artistAlbumsExpanded = artistSinglesExpanded = false;
+            artistSongsExpanded = artistAlbumsExpanded = artistSinglesExpanded = artistVideosExpanded = false;
             artistShelfOffsets.Clear();
         }
         LayoutPageInsets();
@@ -295,6 +295,8 @@ public sealed partial class MainWindow
             catalogTail.Children.Add(ArtistReleaseShelf("Álbumes", model.Albums, singles: false));
         if (model.Singles.Count > 0 || model.MoreSinglesAvailable)
             catalogTail.Children.Add(ArtistReleaseShelf("Singles y EPs", model.Singles, singles: true));
+        if (model.Videos.Count > 0)
+            catalogTail.Children.Add(ArtistVideoShelf());
         if (model.SimilarArtists.Count > 0)
         {
             var similarShelf = ArtistSimilarShelf("Fans también escuchan", model.SimilarArtists);
@@ -1181,13 +1183,70 @@ public sealed partial class MainWindow
         return ArtistHorizontalShelf(title, cards, canExpand ? Toggle : null);
     }
 
+    private FrameworkElement ArtistVideoShelf()
+    {
+        string title = I18n.T("catalog.musicVideos");
+        var items = model.Videos.ToArray();
+        bool expanded = artistVideosExpanded;
+        bool moreAvailable = model.MoreArtistVideosAvailable;
+        bool canExpand = expanded || moreAvailable || items.Length > 4;
+
+        void Toggle()
+        {
+            artistVideosExpanded = !artistVideosExpanded;
+            if (artistVideosExpanded && moreAvailable)
+            {
+                BuildCatalog();
+                _ = model.RunAsync(() => model.ArtistVideosAsync());
+            }
+            else
+            {
+                BuildCatalog();
+            }
+        }
+
+        if (expanded)
+        {
+            var section = new StackPanel { Spacing = 14, Margin = new(0, 24, 0, 0) };
+            AutomationProperties.SetName(section, title);
+            var heading = new Grid { ColumnSpacing = 12, MinHeight = 36 };
+            heading.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            heading.Children.Add(ArtistShelfTitleButton(title, true, Toggle));
+            var collapse = Ui.Button("Mostrar menos", Toggle);
+            collapse.FontSize = 13; collapse.Background = Ui.Brush("#00000000"); collapse.BorderThickness = new(0);
+            StyleArtistCatalogButton(collapse);
+            Grid.SetColumn(collapse, 1);
+            heading.Children.Add(collapse);
+            section.Children.Add(heading);
+
+            var grid = CatalogResponsiveGrid(220, 16);
+            for (int i = 0; i < items.Length; i++)
+                grid.Children.Add(VideoCard(items[i], () => model.Videos.ToArray(), i, model.PageContext));
+            section.Children.Add(grid);
+
+            if (moreAvailable)
+            {
+                var more = Ui.Button("Ver más " + title.ToLowerInvariant(), () => _ = model.RunAsync(() => model.ArtistVideosAsync()));
+                more.HorizontalAlignment = HorizontalAlignment.Center;
+                more.Margin = new(0, 8, 0, 0);
+                ArtistGlass(more);
+                section.Children.Add(more);
+            }
+            return section;
+        }
+
+        var cards = items.Select((video, index) => VideoCard(video, () => model.Videos.ToArray(), index, model.PageContext, fixedWidth: 248)).ToArray();
+        return ArtistHorizontalShelf(title, cards, canExpand ? Toggle : null, canExpand ? I18n.T("search.seeAll") : null);
+    }
+
     private FrameworkElement ArtistSimilarShelf(string title, IEnumerable<YouTubeArtist> artists)
     {
         var cards = artists.Select(ArtistSimilarCard).ToArray();
         return ArtistHorizontalShelf(title, cards, onToggleExpand: null);
     }
 
-    private FrameworkElement ArtistHorizontalShelf(string title, FrameworkElement[] cards, Action? onToggleExpand)
+    private FrameworkElement ArtistHorizontalShelf(string title, FrameworkElement[] cards, Action? onToggleExpand, string? seeAllLabel = null)
     {
         var section = new StackPanel { Spacing = 12, Margin = new(0, 24, 0, 0) };
         AutomationProperties.SetName(section, title);
@@ -1267,15 +1326,27 @@ public sealed partial class MainWindow
             }
         }
 
-        var tools = Ui.Row(previous, next);
+        var tools = Ui.Row();
         tools.Spacing = 6;
+        if (onToggleExpand != null && seeAllLabel != null)
+        {
+            var seeAll = Ui.Button(seeAllLabel, onToggleExpand);
+            seeAll.FontSize = 13;
+            seeAll.Background = Ui.Brush("#00000000");
+            seeAll.BorderThickness = new(0);
+            StyleArtistCatalogButton(seeAll);
+            tools.Children.Add(seeAll);
+        }
+        tools.Children.Add(previous);
+        tools.Children.Add(next);
         Grid.SetColumn(tools, 1);
         heading.Children.Add(tools);
 
         void Measure()
         {
             bool scrollable = scroll.ScrollableWidth > 2;
-            tools.Visibility = scrollable ? Visibility.Visible : Visibility.Collapsed;
+            previous.Visibility = next.Visibility = scrollable ? Visibility.Visible : Visibility.Collapsed;
+            tools.Visibility = scrollable || (onToggleExpand != null && seeAllLabel != null) ? Visibility.Visible : Visibility.Collapsed;
             previous.IsEnabled = scroll.HorizontalOffset > 2;
             next.IsEnabled = scroll.HorizontalOffset < scroll.ScrollableWidth - 2;
         }

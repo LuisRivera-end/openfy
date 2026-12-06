@@ -86,15 +86,18 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Toggles session video mode and switches the active deck recording if the audible stream changed.</summary>
-    public async Task SetVideoModeAsync(bool on)
+    /// <param name="openPlayer">Also open Big Picture (the player bar's switch); the stage's own switch leaves it.</param>
+    public async Task SetVideoModeAsync(bool on, bool openPlayer = false)
     {
-        if (VideoMode == on) return;
+        if (VideoMode == on) { if (on && openPlayer) RunOnUi(() => VideoPlayerRequested?.Invoke()); return; }
         var row = Current;
         var entry = row?.Entry;
         string? before = entry is { Source: "youtube", Song: { } currentSong }
             ? (engineKey == row?.Key ? engineAudibleVideoId ?? currentSong.VideoId : AudibleVideoId(entry))
             : null;
         VideoMode = on;
+        // Open Big Picture only once the mode is on, so it reveals the video stage and not the song layout first.
+        if (on && openPlayer) RunOnUi(() => VideoPlayerRequested?.Invoke());
         // Clean cuts while video mode is on: music video intros and outros do not mix well.
         failedPreload = null;
         InvalidatePreparedNext();

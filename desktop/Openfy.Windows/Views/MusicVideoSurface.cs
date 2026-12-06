@@ -62,8 +62,17 @@ internal sealed class MusicVideoSurface : IDisposable
     /// <summary>Identifier of the video currently loaded or retrying, or <c>null</c> when released.</summary>
     public string? VideoId { get; private set; }
 
-    /// <summary>Whether at least one decoded frame has been drawn for the current source.</summary>
+    /// <summary>Current video playback position in seconds, or <c>null</c> without a source (drift measurements).</summary>
+    public double? Position => player?.PlaybackSession.Position.TotalSeconds;
+
+    /// <summary>Whether at least one decoded frame is available for the current source.</summary>
     public bool Ready { get; private set; }
+
+    /// <summary>Total retry attempts triggered during the current <see cref="Load"/> call.</summary>
+    internal int RetryCount { get; private set; }
+
+    /// <summary>Most recent failure or retry reason recorded during the current <see cref="Load"/> call.</summary>
+    internal string? LastRetryReason { get; private set; }
 
     /// <summary>Raised on the UI thread when <see cref="Ready"/> changes.</summary>
     public event Action? ReadyChanged;
@@ -128,6 +137,8 @@ internal sealed class MusicVideoSurface : IDisposable
         Interlocked.Increment(ref generation);
         retryTimer.Stop();
         retries = 0;
+        RetryCount = 0;
+        LastRetryReason = null;
         VideoId = videoId;
         Volatile.Write(ref activeVideoId, videoId);
         currentOverrideSource = overrideSource;
@@ -415,6 +426,7 @@ internal sealed class MusicVideoSurface : IDisposable
         DropSource();
         retryTimer.Stop();
 
+        LastRetryReason = reason;
         if (retries >= MusicVideo.Retries)
         {
             SessionLog.Write("video.surface", "failed", targetId);
@@ -425,6 +437,7 @@ internal sealed class MusicVideoSurface : IDisposable
 
         int delay = MusicVideo.RetryDelays[Math.Min(retries, MusicVideo.RetryDelays.Count - 1)];
         retries++;
+        RetryCount++;
         SessionLog.Write("video.surface", $"retry:{reason}", targetId);
         retryTimer.Interval = TimeSpan.FromMilliseconds(delay);
         retryTimer.Start();
@@ -448,6 +461,7 @@ internal sealed class MusicVideoSurface : IDisposable
             if (disposed || own != generation || !ReferenceEquals(sender, player) || !sourceAttached) return;
             hasVideoFrame = true;
             framePending = true;
+            MarkFrameReady();
             view.Invalidate();
         }))
         {
@@ -522,10 +536,7 @@ internal sealed class MusicVideoSurface : IDisposable
                 }
                 player.CopyFrameToVideoSurface(frame);
                 framePending = false;
-                retries = 0;
-                firstFrameWaitMs = 0;
-                lastBudgetTick = 0;
-                SetReady(true);
+                MarkFrameReady();
             }
 
             if (frame == null) return;
@@ -536,6 +547,14 @@ internal sealed class MusicVideoSurface : IDisposable
             SessionLog.Write("video.render", "failed", VideoId, error: error);
             HandleFailure("render-failed");
         }
+    }
+
+    private void MarkFrameReady()
+    {
+        retries = 0;
+        firstFrameWaitMs = 0;
+        lastBudgetTick = 0;
+        SetReady(true);
     }
 
     private static void DrawLetterboxedFrame(CanvasDrawingSession drawing, CanvasRenderTarget frame, double canvasWidth, double canvasHeight)

@@ -88,6 +88,7 @@ public sealed partial class PlayerWindow
     private void RefreshScenes()
     {
         if (!Full || released || scenesHost == null) return;
+        if (VideoStageOn) { StopScenesRendering(); return; }
         bool on = ScenesOn;
         if (scenesToggle != null)
         {

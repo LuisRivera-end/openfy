@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 
 namespace Openfy.Windows.Views;
@@ -15,12 +16,12 @@ public sealed partial class MainWindow
 {
     private readonly Grid searchSurface = new() { Visibility = Visibility.Collapsed, Padding = new(36, 0, 36, 0), RowSpacing = 12 };
     private readonly Dictionary<string, Button> searchTabs = [];
-    private readonly Dictionary<string, double> searchOffsets = new() { ["all"] = 0, ["song"] = 0, ["artist"] = 0, ["album"] = 0 };
+    private readonly Dictionary<string, double> searchOffsets = new() { ["all"] = 0, ["song"] = 0, ["artist"] = 0, ["album"] = 0, ["video"] = 0 };
     private readonly StackPanel searchOverview = new() { Spacing = 24, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : Ui.IsClay ? 12 : PlayerInset) };
     private readonly StackPanel searchCategoryStatus = new() { Spacing = 10, Margin = new(0, 16, 0, 12) };
     private ScrollViewer searchOverviewScroll = null!;
     private ListView searchSongRows = null!;
-    private GridView searchArtistCards = null!, searchAlbumCards = null!;
+    private GridView searchArtistCards = null!, searchAlbumCards = null!, searchVideoCards = null!;
     private string searchCategory = "all", searchOverviewKey = "";
     private int renderedSearchRevision = -1;
     private bool restoringSearchOffset;
@@ -29,15 +30,23 @@ public sealed partial class MainWindow
     private void BuildSearchSurface(Grid main)
     {
         searchSurface.RowDefinitions.Add(new() { Height = GridLength.Auto }); searchSurface.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
-        var tabs = Ui.Row(); tabs.Spacing = 8; AutomationProperties.SetName(tabs, "Categorías de búsqueda");
-        var categories = new[] { ("all", "Todo"), ("song", "Canciones"), ("artist", "Artistas"), ("album", "Álbumes") };
+        var tabs = Ui.Row(); tabs.Spacing = 8; AutomationProperties.SetName(tabs, I18n.T("search.categoriesLabel"));
+        var categories = new[]
+        {
+            ("all", I18n.T("search.catAll")),
+            ("song", I18n.T("search.songs")),
+            ("artist", I18n.T("search.artists")),
+            ("album", I18n.T("search.albums")),
+            ("video", I18n.T("search.videos")),
+        };
         foreach (var (key, label) in categories) {
             var button = Ui.Button(label, () => SelectSearchCategory(key)); searchTabs[key] = button;
             StateBrushes.Register(button, TrackHeadingStateKeys);
             button.Padding = new(14, 8, 14, 8); tabs.Children.Add(button);
             KeyEventHandler tabKeyDown = (_, args) => {
                 int index = Array.FindIndex(categories, item => item.Item1 == key);
-                int next = args.Key switch { global::Windows.System.VirtualKey.Left => (index + 3) % 4, global::Windows.System.VirtualKey.Right => (index + 1) % 4, global::Windows.System.VirtualKey.Home => 0, global::Windows.System.VirtualKey.End => 3, _ => -1 };
+                int count = categories.Length;
+                int next = args.Key switch { global::Windows.System.VirtualKey.Left => (index + count - 1) % count, global::Windows.System.VirtualKey.Right => (index + 1) % count, global::Windows.System.VirtualKey.Home => 0, global::Windows.System.VirtualKey.End => count - 1, _ => -1 };
                 if (next < 0) return; args.Handled = true; SelectSearchCategory(categories[next].Item1); searchTabs[categories[next].Item1].Focus(FocusState.Keyboard);
             };
             button.KeyDown += tabKeyDown;
@@ -59,10 +68,10 @@ public sealed partial class MainWindow
         searchSongRows.ContainerContentChanging += prepareSearchSong;
         searchSongRows.Header = SearchSongHeading();
         AutomationProperties.SetName(searchSongRows, "Canciones de YouTube Music");
-        searchArtistCards = SearchCards("artist"); searchAlbumCards = SearchCards("album");
-        foreach (var results in new ListViewBase[] { searchSongRows, searchArtistCards, searchAlbumCards })
+        searchArtistCards = SearchCards("artist"); searchAlbumCards = SearchCards("album"); searchVideoCards = SearchCards("video");
+        foreach (var results in new ListViewBase[] { searchSongRows, searchArtistCards, searchAlbumCards, searchVideoCards })
             results.Margin = new(0, 0, 0, Ui.IsMinimal ? 32 : PlayerInset);
-        foreach (var element in new FrameworkElement[] { searchOverviewScroll, searchSongRows, searchArtistCards, searchAlbumCards }) { Grid.SetRow(element, 1); searchSurface.Children.Add(element); }
+        foreach (var element in new FrameworkElement[] { searchOverviewScroll, searchSongRows, searchArtistCards, searchAlbumCards, searchVideoCards }) { Grid.SetRow(element, 1); searchSurface.Children.Add(element); }
         EventHandler<ScrollViewerViewChangedEventArgs> overviewScrolled = (_, _) => { if (!restoringSearchOffset && model.Page == "search" && searchCategory == "all") searchOffsets["all"] = searchOverviewScroll.VerticalOffset; };
         SizeChangedEventHandler surfaceSized = (_, _) => QueueSearchMore();
         searchOverviewScroll.ViewChanged += overviewScrolled;
@@ -82,18 +91,47 @@ public sealed partial class MainWindow
         """);
     private GridView SearchCards(string kind)
     {
+        bool isVideo = kind == "video";
         var cards = new GridView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0), ItemTemplate = SearchHostTemplate() };
+        if (isVideo)
+        {
+            cards.ItemContainerStyle = (Style)XamlReader.Load("""
+                <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="GridViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Top"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/></Style>
+                """);
+        }
         ScrollViewer.SetHorizontalScrollBarVisibility(cards, ScrollBarVisibility.Disabled);
-        cards.ItemsPanel = (ItemsPanelTemplate)XamlReader.Load("""
-            <ItemsPanelTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="165" ItemHeight="235"/></ItemsPanelTemplate>
-            """);
+        cards.ItemsPanel = (ItemsPanelTemplate)XamlReader.Load(isVideo
+            ? """<ItemsPanelTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="240" ItemHeight="225"/></ItemsPanelTemplate>"""
+            : """<ItemsPanelTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><ItemsWrapGrid Orientation="Horizontal" ItemWidth="165" ItemHeight="235"/></ItemsPanelTemplate>""");
         global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> cardsChanging = (_, args) => {
             if (args.ItemContainer.ContentTemplateRoot is not ContentControl host) return;
             Ui.ReleaseTree(host); host.Content = null;
-            if (!args.InRecycleQueue) host.Content = args.Item switch { YouTubeArtist artist => SearchArtistCard(artist), YouTubeAlbum album => SearchAlbumCard(album), _ => null };
+            if (!args.InRecycleQueue) host.Content = args.Item switch
+            {
+                YouTubeArtist artist => SearchArtistCard(artist),
+                YouTubeAlbum album => SearchAlbumCard(album),
+                YouTubeVideo video => VideoCard(video, () => model.Videos.ToArray(), Math.Max(0, args.ItemIndex), new("video")),
+                _ => null
+            };
         };
         SizeChangedEventHandler cardsSized = (_, _) => {
-            if (Ui.Find<ItemsWrapGrid>(cards) is { } panel) { int columns = Math.Max(1, (int)(cards.ActualWidth / 165)); panel.ItemWidth = Math.Max(145, cards.ActualWidth / columns); panel.ItemHeight = panel.ItemWidth + 70; }
+            if (Ui.Find<ItemsWrapGrid>(cards) is { } panel)
+            {
+                if (isVideo)
+                {
+                    int columns = Math.Max(1, (int)(cards.ActualWidth / 220));
+                    double itemWidth = Math.Max(180, cards.ActualWidth / columns);
+                    double thumbWidth = Math.Max(120, itemWidth - (Ui.IsClay ? 32 : 16));
+                    panel.ItemWidth = itemWidth;
+                    panel.ItemHeight = Math.Ceiling(thumbWidth * 9.0 / 16.0) + (Ui.IsClay ? 104 : 86);
+                }
+                else
+                {
+                    int columns = Math.Max(1, (int)(cards.ActualWidth / 165));
+                    panel.ItemWidth = Math.Max(145, cards.ActualWidth / columns);
+                    panel.ItemHeight = panel.ItemWidth + 70;
+                }
+            }
             QueueSearchMore();
         };
         cards.ContainerContentChanging += cardsChanging;
@@ -103,6 +141,291 @@ public sealed partial class MainWindow
     }
     private FrameworkElement SearchArtistCard(YouTubeArtist artist) => CatalogCard(artist.Name, "Artista", artist.Artwork, () => _ = model.RunAsync(() => model.ArtistAsync(artist.Id)), true);
     private FrameworkElement SearchAlbumCard(YouTubeAlbum album) => CatalogCard(album.Title, string.Join(" · ", new[] { string.Join(", ", album.Artists.Select(artist => artist.Name)), album.Year?.ToString() }.Where(text => !string.IsNullOrEmpty(text))), album.Artwork, () => _ = model.RunAsync(() => model.AlbumAsync(album.Id)));
+
+    private static bool IsVideoThumbnailUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && (uri.Host.Equals("ytimg.com", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.EndsWith(".ytimg.com", StringComparison.OrdinalIgnoreCase));
+
+    private static string FormatVideoDuration(double? duration)
+    {
+        if (duration is not > 0 || !double.IsFinite(duration.Value)) return "";
+        var span = TimeSpan.FromSeconds(Math.Floor(duration.Value));
+        return span.TotalHours >= 1 ? span.ToString(@"h\:mm\:ss") : span.ToString(@"m\:ss");
+    }
+
+    private Border VideoThumbnailView(string? url, double initialWidth, double initialHeight, double radius)
+    {
+        var box = new Grid();
+        var placeholder = Ui.Icon("music", 30);
+        placeholder.HorizontalAlignment = HorizontalAlignment.Center;
+        placeholder.VerticalAlignment = VerticalAlignment.Center;
+        placeholder.Opacity = .55;
+        box.Children.Add(placeholder);
+
+        var fallbackBg = ThemeStartup.Light
+            ? Ui.Gradient(Ui.P.Raised, Ui.P.Tile)
+            : Ui.Gradient("#28483E", "#151B23");
+        var border = new Border
+        {
+            Width = initialWidth,
+            Height = initialHeight,
+            CornerRadius = new CornerRadius(radius),
+            Background = fallbackBg,
+            Child = box,
+        };
+        if (string.IsNullOrWhiteSpace(url)) return border;
+
+        bool released = false;
+        Ui.OnRelease(border, () => released = true);
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        box.Children.Add(image);
+
+        // /api/artwork/remote squares ytimg.com thumbnails for album covers; keep 16:9 video frames direct.
+        if (IsVideoThumbnailUrl(url))
+        {
+            if (MotionUi.RichMotion)
+            {
+                var att = MotionUi.GetOrCreate(image);
+                var visual = MotionUi.EnsureVisual(image, att);
+                visual.StopAnimation("Opacity");
+                visual.Opacity = 0f;
+            }
+            RoutedEventHandler opened = (_, _) =>
+            {
+                placeholder.Visibility = Visibility.Collapsed;
+                if (!released && MotionUi.RichMotion) MotionUi.SetOpacity(image, 1f, durationMs: 160, requireRich: true);
+            };
+            ExceptionRoutedEventHandler failed = (_, _) =>
+            {
+                if (released) return;
+                if (MotionUi.GetAttachment(image) != null) MotionUi.SetOpacity(image, 1f, durationMs: 0, requireRich: false);
+                _ = LoadViaArtworkServiceAsync();
+            };
+            image.ImageOpened += opened;
+            image.ImageFailed += failed;
+            Ui.OnRelease(image, () => { image.ImageOpened -= opened; image.ImageFailed -= failed; });
+            image.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
+            {
+                UriSource = new Uri(url),
+                DecodePixelWidth = ArtworkRequest(Math.Max(240, double.IsFinite(initialWidth) ? initialWidth : 320)),
+            };
+        }
+        else
+        {
+            RoutedEventHandler opened = (_, _) => placeholder.Visibility = Visibility.Collapsed;
+            ExceptionRoutedEventHandler failed = (_, _) => placeholder.Visibility = Visibility.Visible;
+            image.ImageOpened += opened;
+            image.ImageFailed += failed;
+            Ui.OnRelease(image, () => { image.ImageOpened -= opened; image.ImageFailed -= failed; });
+            _ = LoadViaArtworkServiceAsync();
+        }
+
+        async Task LoadViaArtworkServiceAsync()
+        {
+            double w = double.IsFinite(border.Width) && border.Width > 0 ? border.Width : border.ActualWidth > 0 ? border.ActualWidth : 320;
+            double h = double.IsFinite(border.Height) && border.Height > 0 ? border.Height : border.ActualHeight > 0 ? border.ActualHeight : 180;
+            try
+            {
+                var result = await model.Artwork.GetAsync(url, ArtworkRequest(Math.Max(w, h)));
+                if (released) return;
+                Ui.Cover(image, result.Path, w, h, result.Width, result.Height);
+                placeholder.Visibility = Visibility.Collapsed;
+            }
+            catch { if (!released) placeholder.Visibility = Visibility.Visible; }
+        }
+
+        return border;
+    }
+
+    private FrameworkElement VideoCard(YouTubeVideo video, Func<IReadOnlyList<YouTubeVideo>> visibleList, int fallbackIndex, ListeningContext? context, double fixedWidth = double.NaN)
+    {
+        bool responsive = double.IsNaN(fixedWidth);
+        bool clay = Ui.IsClay;
+        bool tinted = ArtistSurfacePage;
+        double pad = clay ? 10 : 8;
+        double thumbInitialWidth = responsive ? 240 : Math.Max(120, fixedWidth - pad * 2);
+        double thumbInitialHeight = Math.Round(thumbInitialWidth * 9.0 / 16.0);
+        double thumbRadius = clay ? Math.Max(6, ClayVisuals.ArtRadius) : 9;
+
+        var artwork = VideoThumbnailView(video.Artwork, double.NaN, thumbInitialHeight, thumbRadius);
+        artwork.HorizontalAlignment = HorizontalAlignment.Stretch;
+        artwork.BorderBrush = Ui.Brush(tinted ? "#FFFFFF14" : ThemePalette.WithAlpha(Ui.P.Overlay, 0x14));
+        artwork.BorderThickness = new(1);
+
+        var thumbContainer = new Grid();
+        thumbContainer.Children.Add(artwork);
+
+        var scrimBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Scrim, 0xC8));
+        var onScrimBrush = Ui.Brush(ThemePalette.Classic.TextStrong);
+        var playIcon = Ui.Icon("play", 18);
+        playIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        playIcon.VerticalAlignment = VerticalAlignment.Center;
+        var playBadge = new Border
+        {
+            Width = 42,
+            Height = 42,
+            CornerRadius = new(21),
+            Background = scrimBrush,
+            BorderBrush = Ui.Brush(ThemePalette.WithAlpha(ThemePalette.Classic.TextStrong, 0x38)),
+            BorderThickness = new(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = playIcon,
+        };
+        thumbContainer.Children.Add(playBadge);
+
+        string durationText = FormatVideoDuration(video.Duration);
+        if (durationText.Length > 0)
+        {
+            var durationLabel = Ui.Text(durationText, 11, bold: true);
+            durationLabel.Foreground = onScrimBrush;
+            durationLabel.IsTextScaleFactorEnabled = true;
+            Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(durationLabel, FontNumeralAlignment.Tabular);
+            var durationPill = new Border
+            {
+                Background = scrimBrush,
+                CornerRadius = new(5),
+                Padding = new(6, 2, 6, 2),
+                Margin = new(0, 0, 8, 8),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                IsHitTestVisible = false,
+                Child = durationLabel,
+            };
+            thumbContainer.Children.Add(durationPill);
+        }
+
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(thumbContainer);
+
+        var meta = new StackPanel { Spacing = 3 };
+        var heading = Ui.Text(video.Title, 13.5, bold: true);
+        heading.MaxLines = 2;
+        heading.TextWrapping = TextWrapping.Wrap;
+        heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        meta.Children.Add(heading);
+
+        string artistsText = string.Join(", ", video.Artists.Where(a => !string.IsNullOrWhiteSpace(a)));
+        string detailText = string.Join(" · ", new[] { artistsText, video.Views }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        var detail = CatalogTruncatedText(detailText, 12);
+        if (detailText.Length > 0) meta.Children.Add(detail);
+        panel.Children.Add(meta);
+
+        void Activate()
+        {
+            var visible = visibleList();
+            int index = -1;
+            for (int i = 0; i < visible.Count; i++)
+            {
+                if (visible[i].VideoId == video.VideoId) { index = i; break; }
+            }
+            int start = index >= 0 ? index : Math.Clamp(fallbackIndex, 0, Math.Max(0, visible.Count - 1));
+            _ = model.RunAsync(() => model.PlayVideosAsync(visible, start, context));
+        }
+
+        string accessibleLabel = I18n.T("catalog.playVideo", ("title", video.Title));
+        var button = Ui.Button(video.Title, Activate, accessibleLabel);
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.VerticalAlignment = VerticalAlignment.Top;
+        if (responsive) button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        else button.Width = fixedWidth;
+        ToolTipService.SetToolTip(button, video.Title);
+        MotionUi.AttachTactile(button, TactileKind.Card);
+
+        bool hovered = false, focused = false;
+        bool IsPlayingVideo() => model.Current?.Entry is { Source: "youtube", Song: { } currentSong } && currentSong.VideoId == video.VideoId;
+
+        void PaintPlayState(bool instant = false)
+        {
+            bool playing = IsPlayingVideo();
+            var palette = clay ? ClayVisuals.EffectivePalette(tinted) : tinted ? ThemePalette.Classic : Ui.P;
+            playBadge.Background = playing ? Ui.Brush(palette.Accent) : scrimBrush;
+            playBadge.BorderBrush = playing ? Ui.Brush(ThemePalette.WithAlpha(palette.Accent, 0x00)) : Ui.Brush(ThemePalette.WithAlpha(ThemePalette.Classic.TextStrong, 0x38));
+            Ui.Tint(playIcon, playing ? Ui.Brush(palette.OnAccent) : onScrimBrush);
+            MotionUi.SetOpacity(playBadge, playing || hovered || focused ? 1f : 0f, durationMs: instant ? 0 : 150, requireRich: false);
+            heading.Foreground = playing
+                ? Ui.Brush(palette.Accent)
+                : Ui.Brush(tinted && !clay ? ThemePalette.Classic.Text : palette.Text);
+            detail.Foreground = Ui.Brush(tinted && !clay ? ArtistSecondaryText : palette.TextMuted);
+            AutomationProperties.SetItemStatus(button, playing ? I18n.T("player.nowPlaying") : "");
+        }
+
+        PointerEventHandler entered = (_, _) => { hovered = true; PaintPlayState(); };
+        PointerEventHandler exited = (_, _) => { hovered = false; PaintPlayState(); };
+        RoutedEventHandler gotFocus = (_, _) => { focused = true; PaintPlayState(); };
+        RoutedEventHandler lostFocus = (_, _) => { focused = false; PaintPlayState(); };
+        System.ComponentModel.PropertyChangedEventHandler currentChanged = (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.Current)) PaintPlayState();
+        };
+        button.PointerEntered += entered;
+        button.PointerExited += exited;
+        button.PointerCanceled += exited;
+        button.PointerCaptureLost += exited;
+        button.GotFocus += gotFocus;
+        button.LostFocus += lostFocus;
+        model.PropertyChanged += currentChanged;
+        Ui.OnRelease(button, () =>
+        {
+            button.PointerEntered -= entered;
+            button.PointerExited -= exited;
+            button.PointerCanceled -= exited;
+            button.PointerCaptureLost -= exited;
+            button.GotFocus -= gotFocus;
+            button.LostFocus -= lostFocus;
+            model.PropertyChanged -= currentChanged;
+        });
+
+        if (responsive)
+        {
+            SizeChangedEventHandler resize = (_, args) =>
+            {
+                double innerWidth = Math.Max(120, args.NewSize.Width - pad * 2);
+                artwork.Height = Math.Round(innerWidth * 9.0 / 16.0);
+            };
+            button.SizeChanged += resize;
+            Ui.OnRelease(button, () => button.SizeChanged -= resize);
+        }
+
+        if (!clay)
+        {
+            button.Content = panel;
+            button.Padding = new Thickness(pad);
+            button.CornerRadius = new CornerRadius(tinted ? 12 : 9);
+            button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
+            button.BorderThickness = new Thickness(0);
+            if (tinted)
+            {
+                StyleArtistCatalogButton(button);
+                button.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF10");
+                button.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF1A");
+            }
+            PaintPlayState(instant: true);
+            return button;
+        }
+
+        if (tinted)
+        {
+            var clayHl = StyleClayArtistCard(button, panel, ClayVisuals.ContainerRadius, padding: pad, useSurface: true);
+            RegisterClayTintRepaint(button, () => PaintPlayState(instant: true));
+            var wrappedTinted = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: true, blurRadius: 18f, offsetY: 6f);
+            ClayVisuals.AttachPressed(button, clayHl, tinted: true);
+            PaintPlayState(instant: true);
+            return wrappedTinted;
+        }
+
+        button.Padding = new(0);
+        ClayVisuals.StyleButton(button, tinted: false, radius: ClayVisuals.ContainerRadius);
+        button.Content = ClayVisuals.WrapWithHighlight(panel, new(ClayVisuals.ContainerRadius), new(pad), out var clayHighlight, tinted: false);
+        button.Margin = new(6, 4, 6, 10);
+        var wrapped = ClayVisuals.WrapCardWithShadow(button, (float)ClayVisuals.ContainerRadius, isChrome: false, tinted: false, blurRadius: 18f, offsetY: 6f);
+        ClayVisuals.AttachPressed(button, clayHighlight, tinted: false);
+        PaintPlayState(instant: true);
+        return wrapped;
+    }
     private void PrepareSearchSong(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.ItemContainer.ContentTemplateRoot is not ContentControl host) return;
@@ -220,7 +543,7 @@ public sealed partial class MainWindow
             if (observed != null) { observed.ViewChanged -= scrollChanged; observed = null; }
         });
     }
-    private ScrollViewer? ActiveSearchScroll() => searchCategory switch { "all" => searchOverviewScroll, "song" => Ui.Find<ScrollViewer>(searchSongRows), "artist" => Ui.Find<ScrollViewer>(searchArtistCards), _ => Ui.Find<ScrollViewer>(searchAlbumCards) };
+    private ScrollViewer? ActiveSearchScroll() => searchCategory switch { "all" => searchOverviewScroll, "song" => Ui.Find<ScrollViewer>(searchSongRows), "artist" => Ui.Find<ScrollViewer>(searchArtistCards), "album" => Ui.Find<ScrollViewer>(searchAlbumCards), _ => Ui.Find<ScrollViewer>(searchVideoCards) };
     private void SelectSearchCategory(string category)
     {
         if (searchCategory == category) return;
@@ -249,7 +572,9 @@ public sealed partial class MainWindow
             if (model.Query.Trim().Length == 0) searchCategory = "all"; searchOverviewKey = ""; RestoreSearchOffset();
         }
         if (!ReferenceEquals(searchSongRows.ItemsSource, model.Songs)) searchSongRows.ItemsSource = model.Songs;
-        searchArtistCards.ItemsSource = model.Artists; searchAlbumCards.ItemsSource = model.Albums;
+        if (!ReferenceEquals(searchArtistCards.ItemsSource, model.Artists)) searchArtistCards.ItemsSource = model.Artists;
+        if (!ReferenceEquals(searchAlbumCards.ItemsSource, model.Albums)) searchAlbumCards.ItemsSource = model.Albums;
+        if (!ReferenceEquals(searchVideoCards.ItemsSource, model.Videos)) searchVideoCards.ItemsSource = model.Videos;
         bool empty = model.Query.Trim().Length < 2;
         var chipBg = ArtistThemes.Color(Ui.P.ChipSelected);
         var chipFg = ArtistThemes.Color(Ui.P.OnChipSelected);
@@ -304,21 +629,23 @@ public sealed partial class MainWindow
         searchSongRows.Visibility = !empty && searchCategory == "song" ? Visibility.Visible : Visibility.Collapsed;
         searchArtistCards.Visibility = !empty && searchCategory == "artist" ? Visibility.Visible : Visibility.Collapsed;
         searchAlbumCards.Visibility = !empty && searchCategory == "album" ? Visibility.Visible : Visibility.Collapsed;
+        searchVideoCards.Visibility = !empty && searchCategory == "video" ? Visibility.Visible : Visibility.Collapsed;
         if (empty || searchCategory == "all") BuildSearchOverview(empty);
         else {
-            searchSongRows.Footer = searchArtistCards.Footer = searchAlbumCards.Footer = null;
+            searchSongRows.Footer = searchArtistCards.Footer = searchAlbumCards.Footer = searchVideoCards.Footer = null;
             BuildSearchStatus(searchCategoryStatus, searchCategory, true);
             if (searchCategory == "song") searchSongRows.Footer = searchCategoryStatus;
             else if (searchCategory == "artist") searchArtistCards.Footer = searchCategoryStatus;
-            else searchAlbumCards.Footer = searchCategoryStatus;
+            else if (searchCategory == "album") searchAlbumCards.Footer = searchCategoryStatus;
+            else searchVideoCards.Footer = searchCategoryStatus;
         }
         QueueSearchMore();
     }
     private void BuildSearchStatus(StackPanel panel, string kind, bool end = false)
     {
         ClearCatalogPanel(panel); var state = model.SearchState(kind);
-        var label = kind == "song" ? "canciones" : kind == "artist" ? "artistas" : "álbumes";
-        int count = kind == "song" ? model.Songs.Count : kind == "artist" ? model.Artists.Count : model.Albums.Count;
+        var label = kind switch { "song" => "canciones", "video" => "vídeos", "artist" => "artistas", _ => "álbumes" };
+        int count = kind switch { "song" => model.Songs.Count, "video" => model.Videos.Count, "artist" => model.Artists.Count, _ => model.Albums.Count };
         if (state.Loading || !state.Started) panel.Children.Add(Ui.Muted((count > 0 ? "Cargando más " : "Buscando ") + label + "…"));
         else if (state.Error.Length > 0) {
             var message = Ui.Muted(state.Error); AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite); panel.Children.Add(message);
@@ -328,9 +655,9 @@ public sealed partial class MainWindow
     }
     private void BuildSearchOverview(bool empty)
     {
-        string key = $"{model.SearchRevision}:{empty}:{model.Songs.Count}:{model.Artists.Count}:{model.Albums.Count}:" + string.Join(";", new[] { "song", "artist", "album" }.Select(kind => $"{model.SearchState(kind).Started}:{model.SearchState(kind).Loading}:{model.SearchState(kind).Error}"));
+        string key = $"{model.SearchRevision}:{empty}:{model.Songs.Count}:{model.Videos.Count}:{model.Artists.Count}:{model.Albums.Count}:" + string.Join(";", new[] { "song", "video", "artist", "album" }.Select(kind => $"{model.SearchState(kind).Started}:{model.SearchState(kind).Loading}:{model.SearchState(kind).Error}"));
         if (searchOverviewKey == key) return; searchOverviewKey = key; ClearCatalogPanel(searchOverview);
-        if (empty) { searchOverview.Children.Add(CatalogEmptyState("search", "¿Qué quieres escuchar?", "Escribe al menos dos caracteres para encontrar canciones, artistas o álbumes.")); return; }
+        if (empty) { searchOverview.Children.Add(CatalogEmptyState("search", "¿Qué quieres escuchar?", I18n.T("search.minChars"))); return; }
         var featured = new StackPanel { Spacing = 12 }; featured.Children.Add(CatalogSectionHeading("Resultado más relevante"));
         if (!model.SearchSettled) featured.Children.Add(Ui.Muted("Buscando coincidencias…"));
         else {
@@ -353,6 +680,18 @@ public sealed partial class MainWindow
         top.SizeChanged += topSized;
         Ui.OnRelease(top, () => top.SizeChanged -= topSized);
         searchOverview.Children.Add(top);
+        var previewVideos = model.Videos.Take(6).ToArray();
+        if (previewVideos.Length > 0 || model.SearchState("video").Loading || !model.SearchState("video").Started || model.SearchState("video").Error.Length > 0)
+        {
+            var videoRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            for (int i = 0; i < previewVideos.Length; i++)
+                videoRow.Children.Add(VideoCard(previewVideos[i], () => model.Videos.ToArray(), i, new("video"), fixedWidth: 236));
+            var videoSection = new StackPanel { Spacing = 12 };
+            videoSection.Children.Add(CatalogSectionHeading(I18n.T("search.videos"), I18n.T("search.seeAll"), () => SelectSearchCategory("video")));
+            videoSection.Children.Add(new ScrollViewer { Content = videoRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            var videoStatus = new StackPanel(); BuildSearchStatus(videoStatus, "video"); videoSection.Children.Add(videoStatus);
+            searchOverview.Children.Add(videoSection);
+        }
         foreach (var kind in new[] { "artist", "album" }) {
             var cards = kind == "artist" ? model.Artists.Take(6).Select(SearchArtistCard) : model.Albums.Take(6).Select(SearchAlbumCard);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 }; foreach (var card in cards) { card.Width = 165; row.Children.Add(card); }
