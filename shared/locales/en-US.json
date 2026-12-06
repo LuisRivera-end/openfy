@@ -33,6 +33,8 @@
     "ep": "EP",
     "on": "On",
     "off": "Off",
+    "expanded": "Expanded",
+    "collapsed": "Collapsed",
     "yes": "Yes",
     "no": "No",
     "skipToContent": "Skip to content"

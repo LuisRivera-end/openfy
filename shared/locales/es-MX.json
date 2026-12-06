@@ -33,6 +33,8 @@
     "ep": "EP",
     "on": "Activado",
     "off": "Desactivado",
+    "expanded": "Expandido",
+    "collapsed": "Contraído",
     "yes": "Sí",
     "no": "No",
     "skipToContent": "Ir al contenido"
