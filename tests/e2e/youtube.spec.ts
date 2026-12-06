@@ -118,6 +118,7 @@ test('debounces search, handles empty results and keeps local search in the libr
   await page.route('**/api/music/search?*', route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     requests.push(new URL(route.request().url()).searchParams.get('q')!)
     return route.fulfill({ json: { songs: requests.at(-1) === 'nada' ? [] : songs } })
   })
@@ -144,6 +145,7 @@ test('ignores delayed responses and lets the user retry a failed search', async 
   await page.route('**/api/music/search?*', async route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const q = new URL(route.request().url()).searchParams.get('q')
     if (q === 'lenta') {
       await new Promise(resolve => setTimeout(resolve, 900))
@@ -267,8 +269,8 @@ test('enqueues a result and advances remote songs with the existing transport', 
   await mockSearch(page)
   await boot(page)
   await page.getByRole('tab', { name: 'Canciones', exact: true }).press('ArrowRight')
-  await expect(page.getByRole('tab', { name: 'Artistas', exact: true })).toBeFocused()
-  await page.getByRole('tab', { name: 'Artistas', exact: true }).press('ArrowLeft')
+  await expect(page.getByRole('tab', { name: 'Vídeos', exact: true })).toBeFocused()
+  await page.getByRole('tab', { name: 'Vídeos', exact: true }).press('ArrowLeft')
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
   await addToQueue(page, info, 'Horizonte remoto')
   await page.getByRole('button', { name: 'Reproducir', exact: true }).click()
@@ -317,6 +319,7 @@ test('loads 20 songs then appends 10 on scroll without interrupting playback', a
   await page.route('**/api/music/search?*', async route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     cursors.push(cursor)
     await route.fulfill({ json: cursor === 'scroll:20' ? { songs: scrollSongs(21, 10), nextCursor: 'scroll:30' }
@@ -348,6 +351,7 @@ test('preserves results after a continuation error and retries the same block on
   await page.route('**/api/music/search?*', route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     if (!cursor) return route.fulfill({ json: { songs: scrollSongs(1, 20), nextCursor: 'scroll:20' } })
     if (++attempts === 1) return route.fulfill({ status: 503, json: { message: 'Carga temporalmente no disponible.' } })
@@ -372,6 +376,7 @@ test('discards a pending continuation after changing the query', async ({ page }
   await page.route('**/api/music/search?*', async route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     const query = new URL(route.request().url()).searchParams
     if (query.has('cursor')) {
       await gate
@@ -398,6 +403,7 @@ test('offers to refresh an expired search while keeping the loaded songs', async
   await page.route('**/api/music/search?*', route => {
     if (new URL(route.request().url()).searchParams.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.get('type') === 'artist') return route.fulfill({ json: { artists: [], nextCursor: null } })
+    if (new URL(route.request().url()).searchParams.get('type') === 'video') return route.fulfill({ json: { videos: [], nextCursor: null } })
     if (new URL(route.request().url()).searchParams.has('cursor')) return route.fulfill({ status: 410, json: { statusCode: 410, message: 'La búsqueda caducó.' } })
     initialRequests++
     return route.fulfill({ json: { songs: scrollSongs(1, 20), nextCursor: initialRequests === 1 ? 'scroll:20' : null } })

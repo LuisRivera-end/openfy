@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import type { YouTubeAlbum, YouTubeArtist, YouTubeSong } from '../../shared/types/music'
+import type { YouTubeAlbum, YouTubeArtist, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
 import { importButton } from '../helpers/ui'
 
 test.use({ serviceWorkers: 'block' })
@@ -7,12 +7,16 @@ const artist: YouTubeArtist = { id: 'UCsearch0000000000000000', name: 'Openfy', 
 const songs = (start: number, count: number): YouTubeSong[] => Array.from({ length: count }, (_, i) => ({ videoId: `search${String(start + i).padStart(5, '0')}`, title: `Canción ${start + i}`, artists: ['Openfy'], artistRefs: [{ id: artist.id, name: artist.name }], album: 'Descubrimientos', artwork: null, duration: 180 }))
 const artists = (start: number, count: number): YouTubeArtist[] => Array.from({ length: count }, (_, i) => ({ ...artist, id: `${artist.id}${start + i}`, name: start + i === 1 ? artist.name : `Artista ${start + i}` }))
 const albums = (start: number, count: number): YouTubeAlbum[] => Array.from({ length: count }, (_, i) => ({ id: `MPREsearch${start + i}`, title: `Álbum ${start + i}`, artists: [{ id: artist.id, name: artist.name }], artwork: null, year: 2026 }))
+const videos: YouTubeVideo[] = [
+  { ...songs(1, 1)[0]!, videoType: 'OMV', views: '1 M vistas' },
+  { ...songs(2, 1)[0]!, videoId: 'ugcsearch0001', videoType: 'UGC', views: '500 mil vistas' },
+]
 async function boot(page: Page, path = '/') { await page.goto(path); await expect(importButton(page)).toBeEnabled(); await expect(page.getByRole('textbox', { name: 'Buscar en YouTube Music' })).toBeVisible() }
 const input = (page: Page) => page.getByRole('textbox', { name: 'Buscar en YouTube Music' })
 async function mock(page: Page) {
   await page.route('**/api/music/search?*', route => {
     const type = new URL(route.request().url()).searchParams.get('type')
-    return route.fulfill({ json: type === 'artist' ? { artists: artists(1, 6), nextCursor: null } : type === 'album' ? { albums: albums(1, 6), nextCursor: null } : { songs: songs(1, 20), nextCursor: null } })
+    return route.fulfill({ json: type === 'artist' ? { artists: artists(1, 6), nextCursor: null } : type === 'album' ? { albums: albums(1, 6), nextCursor: null } : type === 'video' ? { videos, nextCursor: null } : { songs: songs(1, 20), nextCursor: null } })
   })
 }
 
@@ -21,7 +25,7 @@ test('searches from the shell and presents the summary with existing cards', asy
   await expect(page.getByRole('complementary', { name: 'Navegación principal' }).getByRole('link', { name: 'Buscar', exact: true })).toHaveCount(0)
   await input(page).fill('Openfy')
   await expect(page).toHaveURL(/\/search$/)
-  await expect(page.getByRole('tab')).toHaveText(['Todo', 'Canciones', 'Artistas', 'Álbumes'])
+  await expect(page.getByRole('tab')).toHaveText(['Todo', 'Canciones', 'V\u00eddeos', 'Artistas', '\u00c1lbumes'])
   await expect(page.getByRole('tab', { name: 'Todo', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.search-featured .artist-card')).toContainText('Openfy')
   await expect(page.getByRole('list', { name: 'Canciones principales de YouTube Music' }).getByRole('listitem')).toHaveCount(4)
@@ -38,7 +42,7 @@ test('debounces, preserves the category on edits and clears to an empty search',
   await page.route('**/api/music/search?*', route => {
     const q = new URL(route.request().url()).searchParams
     if (!q.has('type')) queries.push(q.get('q')!)
-    return route.fulfill({ json: q.get('type') === 'artist' ? { artists: [] } : q.get('type') === 'album' ? { albums: [] } : { songs: songs(1, 20), nextCursor: null } })
+    return route.fulfill({ json: q.get('type') === 'artist' ? { artists: [] } : q.get('type') === 'album' ? { albums: [] } : q.get('type') === 'video' ? { videos: [] } : { songs: songs(1, 20), nextCursor: null } })
   })
   await boot(page, '/search'); await input(page).fill('a'); await page.waitForTimeout(400); expect(queries).toEqual([])
   await page.getByRole('tab', { name: 'Canciones', exact: true }).click()
@@ -57,7 +61,7 @@ test('loads song continuations only in their category, deduplicates and stops at
   const requests: (string | null)[] = []
   await page.route('**/api/music/search?*', route => {
     const q = new URL(route.request().url()).searchParams
-    if (q.has('type')) return route.fulfill({ json: q.get('type') === 'artist' ? { artists: [] } : { albums: [] } })
+    if (q.has('type')) return route.fulfill({ json: q.get('type') === 'artist' ? { artists: [] } : q.get('type') === 'video' ? { videos: [] } : { albums: [] } })
     const cursor = q.get('cursor'); requests.push(cursor)
     return route.fulfill({ json: cursor === '20' ? { songs: songs(20, 11), nextCursor: '30' } : cursor === '30' ? { songs: songs(31, 10), nextCursor: null } : { songs: songs(1, 20), nextCursor: '20' } })
   })
@@ -78,7 +82,7 @@ test('retries a failed artist continuation without a loop and automatically fill
   let attempts = 0
   await page.route('**/api/music/search?*', route => {
     const q = new URL(route.request().url()).searchParams
-    if (q.get('type') !== 'artist') return route.fulfill({ json: { songs: [], albums: [] } })
+    if (q.get('type') !== 'artist') return route.fulfill({ json: { songs: [], videos: [], albums: [] } })
     if (q.has('cursor') && ++attempts === 1) return route.fulfill({ status: 503, json: { message: 'Artistas temporalmente no disponibles.' } })
     return route.fulfill({ json: q.has('cursor') ? { artists: artists(7, 18), nextCursor: null } : { artists: artists(1, 6), nextCursor: '6' } })
   })
@@ -93,7 +97,7 @@ test('retries a failed artist continuation without a loop and automatically fill
 
 test('restores query, category and scroll after visiting an artist', async ({ page }) => {
   let searches = 0
-  await page.route('**/api/music/search?*', route => { searches++; const type = new URL(route.request().url()).searchParams.get('type'); return route.fulfill({ json: type === 'artist' ? { artists: [artist] } : type === 'album' ? { albums: [] } : { songs: songs(1, 20), nextCursor: null } }) })
+  await page.route('**/api/music/search?*', route => { searches++; const type = new URL(route.request().url()).searchParams.get('type'); return route.fulfill({ json: type === 'artist' ? { artists: [artist] } : type === 'album' ? { albums: [] } : type === 'video' ? { videos: [] } : { songs: songs(1, 20), nextCursor: null } }) })
   await page.route(`**/api/music/artists/${artist.id}`, route => route.fulfill({ json: { ...artist, description: '', topSongs: songs(1, 4), albums: [], singles: [], similar: [], links: {} } }))
   await boot(page, '/search'); await page.getByRole('tab', { name: 'Canciones', exact: true }).click(); await input(page).fill('Openfy')
   await expect(page.getByRole('listitem')).toHaveCount(20)
@@ -106,5 +110,5 @@ test('restores query, category and scroll after visiting an artist', async ({ pa
   await expect(page.getByRole('tab', { name: 'Canciones', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(input(page)).toHaveValue('Openfy')
   await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(offset, 0)
-  expect(searches).toBe(3)
+  expect(searches).toBe(4)
 })

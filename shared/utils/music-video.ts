@@ -1,0 +1,139 @@
+import type { MusicVideoType, YouTubeSong, YouTubeVideo } from '../types/music'
+
+/** Lowercase text with diacritics removed ("Canción" → "cancion"). */
+function fold(text: string) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
+}
+
+/** Replaces every non letter/number run with one space and trims. */
+function clean(text: string) {
+  return text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+}
+
+/** Bracketed segments that only decorate a title, matched against the cleaned content. */
+const DECORATION = /^(official( music)? video|video oficial|videoclip oficial|official hd video|hd|4k( remaster(ed)?)?|remastered( \d{4})?|remasterizad[oa]( \d{4})?|\d{4} remaster(ed)?|clip officiel)$/
+
+/** Bracketed segments that carry a featuring credit, e.g. "(feat. X)" or "(con X)". */
+const FEATURING_START = /^(?:ft|feat|featuring|con|with)(?:\s|$)/
+
+/** Trailing credit from the token to the end of the text or to the next bracket. */
+const TRAILING_FEATURING = /\s+(?:featuring|feat|ft|con)\.?\s+[^()[\]]*/g
+
+const SEPARATOR = /\s[-–]\s/
+
+function isDecorativeSegment(inner: string, artistKeys: Set<string>) {
+  const content = clean(fold(inner))
+  // "(Peso Pluma)": a credited artist in parentheses is a credit, not part of the title.
+  return DECORATION.test(content) || FEATURING_START.test(content) || artistKeys.has(content)
+}
+
+/**
+ * Reduces a video title to its comparable core: decorations, featuring credits
+ * and a leading artist prefix are removed, then punctuation is dropped.
+ */
+export function normalizeVideoTitle(title: string, artists: string[] = []): string {
+  const artistKeys = new Set(artists.map(artist => clean(fold(artist))).filter(Boolean))
+  if (artists.length > 0) artistKeys.add(clean(fold(artists.join(', '))))
+  let text = fold(title).replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (match: string, paren?: string, square?: string) => {
+    const inner = paren ?? square ?? ''
+    return isDecorativeSegment(inner, artistKeys) ? ' ' : match
+  })
+  text = text.replace(TRAILING_FEATURING, ' ')
+
+  const separator = SEPARATOR.exec(text)
+  if (separator) {
+    if (artistKeys.has(clean(text.slice(0, separator.index)))) text = text.slice(separator.index + separator[0].length)
+  }
+
+  return clean(text)
+}
+
+const FLAG_PATTERNS: Array<[string, RegExp]> = [
+  ['live', /(?:live|en vivo|en directo|ao vivo)/],
+  ['lyric', /(?:lyrics?|letra)/],
+  ['audio', /audio/],
+  ['visualizer', /visualizer/],
+  ['remix', /remix/],
+  ['drumless', /drumless/],
+  ['instrumental', /instrumental/],
+  ['acoustic', /(?:acoustic|acustico)/],
+  ['cover', /cover/],
+  ['sped', /(?:sped up|slowed)/],
+]
+
+/** Version markers (live, remix, lyric...) present as whole words in a title. */
+export function videoTitleFlags(title: string): Set<string> {
+  const text = clean(fold(title))
+  const flags = new Set<string>()
+  for (const [flag, pattern] of FLAG_PATTERNS) {
+    const whole = new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern.source})(?![\\p{L}\\p{N}])`, 'u')
+    if (whole.test(text)) flags.add(flag)
+  }
+  return flags
+}
+
+const OFFICIAL = /official|oficial/i
+
+/** Picks the music video that corresponds to a song, or null when none qualifies. */
+export function matchMusicVideo(
+  song: Pick<YouTubeSong, 'title' | 'artists' | 'duration'>,
+  candidates: YouTubeVideo[],
+): YouTubeVideo | null {
+  const songTitle = normalizeVideoTitle(song.title, song.artists)
+  const songFlags = videoTitleFlags(song.title)
+
+  const survivors = candidates.filter(candidate => {
+    if (candidate.videoType !== undefined && candidate.videoType !== 'OMV') return false
+    if (normalizeVideoTitle(candidate.title, song.artists) !== songTitle) return false
+    for (const flag of videoTitleFlags(candidate.title)) if (!songFlags.has(flag)) return false
+    if (typeof candidate.duration === 'number' && typeof song.duration === 'number') {
+      if (candidate.duration < song.duration - 10 || candidate.duration > song.duration + 180) return false
+    }
+    return true
+  })
+
+  return survivors.find(candidate => OFFICIAL.test(candidate.title)) ?? survivors[0] ?? null
+}
+
+/** Stable ordering that moves official music videos (OMV) before every other result. */
+export function rankVideoResults<T extends { videoType?: MusicVideoType }>(items: T[]): T[] {
+  return [
+    ...items.filter(item => item.videoType === 'OMV'),
+    ...items.filter(item => item.videoType !== 'OMV'),
+  ]
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max)
+}
+
+/** Maps a playback position between audio and video durations, keeping it inside the video. */
+export function mapPosition(position: number, fromDuration: number | null, toDuration: number | null): number {
+  const safePosition = Number.isFinite(position) ? position : 0
+  if (!fromDuration || fromDuration <= 0 || !toDuration || toDuration <= 0) {
+    const upper = toDuration ? toDuration - 1 : safePosition
+    return clamp(safePosition, 0, Math.max(0, upper))
+  }
+  return clamp(safePosition / fromDuration * toDuration, 0, Math.max(0, toDuration - 1))
+}
+
+export type VideoDrift =
+  | { action: 'none' }
+  | { action: 'nudge'; rate: number }
+  | { action: 'seek'; to: number }
+
+/** Decides how to keep the video aligned with the audio clock (times in seconds). */
+export function videoDrift(audioTime: number, videoTime: number): VideoDrift {
+  const delta = audioTime - videoTime
+  const size = Math.abs(delta)
+  if (size < 0.08) return { action: 'none' }
+  if (size <= 0.4) return { action: 'nudge', rate: delta > 0 ? 1.03 : 0.97 }
+  return { action: 'seek', to: audioTime }
+}
+
+/**
+ * Transient failures (a 503 from YouTube, a dropped connection) usually clear on their own, so a music video
+ * is retried this many more times before the "couldn't load" notice stays. The delays grow between tries.
+ */
+export const VIDEO_RETRIES = 5
+export const VIDEO_RETRY_DELAYS_MS = [1000, 2000, 4000, 6000, 8000] as const

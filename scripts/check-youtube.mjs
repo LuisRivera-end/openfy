@@ -76,3 +76,33 @@ if (!response.ok) {
     process.exitCode = 1
   }
 }
+
+// Music videos: video search (official first), song → music video matching and the muted video stream.
+const videoQuery = process.env.OPENFY_VIDEO_QUERY || 'The Weeknd Blinding Lights'
+try {
+  const { videos } = await catalog(`/api/music/search?type=video&q=${encodeURIComponent(videoQuery)}`)
+  if (!videos?.length) throw new Error('La búsqueda de vídeos no devolvió resultados.')
+  const firstOther = videos.findIndex(video => video.videoType !== 'OMV')
+  if (firstOther >= 0 && videos.slice(firstOther).some(video => video.videoType === 'OMV')) throw new Error('Los vídeos oficiales no van primero.')
+  console.log(`Vídeos: ${videos.length} para «${videoQuery}», ${videos.filter(video => video.videoType === 'OMV').length} oficiales primero.`)
+  const songs = (await catalog(`/api/music/search?q=${encodeURIComponent(videoQuery)}`)).songs
+  const song = songs[0]
+  const match = await (await fetch(new URL('/api/music/video/resolve', base), { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(base).origin },
+    body: JSON.stringify({ song }), signal: AbortSignal.timeout(60000) })).json()
+  console.log(`Videoclip de «${song.title}»: ${match.videoId || 'ninguno'} (${match.kind || 'sin coincidencia'}).`)
+  if (match.videoId) {
+    const url = new URL(`/api/music/youtube/${match.videoId}/video?q=360`, base)
+    const head = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(45000) })
+    const length = Number(head.headers.get('content-length'))
+    if (!head.ok || !/^video\/mp4/.test(head.headers.get('content-type') || '') || !(length > 2048)) throw new Error(`Vídeo: HEAD ${head.status}.`)
+    for (const start of [0, Math.floor(length / 2)]) {
+      const part = await fetch(url, { headers: { Range: `bytes=${start}-${start + 1023}` }, signal: AbortSignal.timeout(45000) })
+      const bytes = part.ok ? (await part.arrayBuffer()).byteLength : 0
+      if (part.status !== 206 || bytes !== 1024 || part.headers.get('cache-control') !== 'no-store') throw new Error(`Rango de vídeo en ${start}: HTTP ${part.status}.`)
+    }
+    console.log(`Vídeo 360p: HEAD ${head.status}, ${length} bytes, rangos 206 al inicio y a mitad, sin caché.`)
+  }
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+}

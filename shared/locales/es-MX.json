@@ -222,7 +222,8 @@
     "noMatches": "No hay coincidencias disponibles. Prueba con otra búsqueda.",
     "seeAll": "Ver todos",
     "seeAllFem": "Ver todas",
-    "topYouTubeSongs": "Canciones principales de YouTube Music"
+    "topYouTubeSongs": "Canciones principales de YouTube Music",
+    "videos": "Vídeos"
   },
   "catalog": {
     "albumLoadError": "No se pudo consultar este álbum.",
@@ -233,7 +234,9 @@
     "playAlbum": "Reproducir álbum",
     "artistLoadError": "No se pudo consultar este artista.",
     "singlesAndEps": "Singles y EPs",
-    "singleEp": "Single / EP"
+    "singleEp": "Single / EP",
+    "musicVideos": "Vídeos musicales",
+    "playVideo": "Reproducir el vídeo {title}"
   },
   "mostPlayed": {
     "title": "Más reproducidas",
@@ -356,7 +359,15 @@
     "exitBigPicture": "Salir de Big Picture",
     "enterBigPicture": "Abrir Big Picture",
     "toggleBigPictureStyle": "Cambiar estilo de Big Picture",
-    "expandedSongOptions": "Opciones de la canción en reproductor ampliado"
+    "expandedSongOptions": "Opciones de la canción en reproductor ampliado",
+    "playbackMode": "Modo de reproducción",
+    "modeSong": "Canción",
+    "modeVideo": "Vídeo",
+    "videoFailed": "No se pudo cargar el vídeo. La canción sigue sonando.",
+    "videoPlayer": "Reproductor de vídeo",
+    "captions": "Subtítulos",
+    "exitFullscreen": "Salir de pantalla completa",
+    "videoLoading": "Cargando vídeo…"
   },
   "lyrics": {
     "title": "Letras",

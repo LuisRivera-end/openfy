@@ -1,4 +1,4 @@
-export function useMusicCollection<T>(url: () => string, field: 'songs' | 'albums', query: Record<string, string> = {}) {
+export function useMusicCollection<T>(url: () => string, field: 'songs' | 'albums' | 'videos', query: Record<string, string> = {}) {
   const items = shallowRef<T[]>([])
   const cursor = ref<string | null>(null)
   const started = ref(false)
@@ -17,7 +17,7 @@ export function useMusicCollection<T>(url: () => string, field: 'songs' | 'album
     controller = new AbortController()
     busy.value = true; error.value = ''
     try {
-      const result = await $fetch<{ songs?: T[]; albums?: T[]; nextCursor: string | null }>(url(), {
+      const result = await $fetch<{ songs?: T[]; albums?: T[]; videos?: T[]; nextCursor: string | null }>(url(), {
         query: { ...query, ...(!reset && cursor.value ? { cursor: cursor.value } : {}) }, signal: controller.signal, timeout: 20000, retry: 0,
       })
       if (request !== generation) return

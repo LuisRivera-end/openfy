@@ -19,6 +19,7 @@ export const youtubeSongSchema = z.object({
   duration: z.number().finite().nonnegative().max(86400).nullable(),
   artistRefs: z.array(z.object({ id: z.string().max(300).nullable(), name: shortText })).max(50).optional(),
   albumId: z.string().max(300).nullable().optional(),
+  videoType: z.enum(['ATV', 'OMV', 'UGC']).optional(),
 })
 export const savedSongSchema = z.object({ song: youtubeSongSchema, favorite: z.boolean().optional() })
 export const collectionIdSchema = z.union([z.string().uuid(), z.string().regex(/^youtube:[\w-]{11}$/)])

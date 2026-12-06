@@ -1,0 +1,128 @@
+import type { MusicVideoResult, MusicVideoType, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
+import { matchMusicVideo } from '../../shared/utils/music-video'
+import { allYouTubeArtistVideos, searchYouTubeArtists, searchYouTubeVideos } from './youtube-catalog'
+import { MusicProviderError, logMusicFailure } from './music-errors'
+import { validArtistId } from './music-normalize'
+import { validateAudioUrl, validVideoId, youtubeSession, type ResolvedAudio } from './youtube-music'
+
+export type VideoQuality = 1080 | 360
+export const musicVideosEnabled = () => process.env.OPENFY_MUSIC_VIDEO !== 'off'
+
+export interface VideoFormat {
+  mime_type: string; has_audio: boolean; has_video: boolean; bitrate: number; height?: number; content_length?: number
+  decipher: (player?: Awaited<ReturnType<typeof youtubeSession>>['session']['player']) => Promise<string>
+}
+/** H.264 only (Safari/iPhone decode it everywhere); the tallest rendition within the limit. */
+export function chooseVideoFormat(formats: VideoFormat[], quality: VideoQuality): VideoFormat {
+  const format = formats.filter(f => f.has_video && !f.has_audio && /^video\/mp4\s*;\s*codecs="avc1\./i.test(f.mime_type) && (f.height || 0) > 0 && f.height! <= quality)
+    .sort((a, b) => b.height! - a.height! || b.bitrate - a.bitrate)[0]
+  if (!format) throw new MusicProviderError('UNSUPPORTED_FORMAT', 'Este vídeo no tiene un formato compatible.', 422)
+  return format
+}
+
+const videoStreams = new Map<string, ResolvedAudio & { height: number }>()
+const videoResolving = new Map<string, Promise<ResolvedAudio & { height: number }>>()
+/** Muted video-only rendition of a music video. Like audio, never written to disk. */
+export async function resolveYouTubeVideo(videoId: string, quality: VideoQuality, renew = false): Promise<ResolvedAudio & { height: number }> {
+  if (!validVideoId(videoId)) throw new MusicProviderError('INVALID_ID', 'El identificador del vídeo no es válido.', 400)
+  const key = `${videoId}:${quality}`
+  if (renew) videoStreams.delete(key)
+  const cached = videoStreams.get(key)
+  if (cached && cached.expires > Date.now()) return cached
+  if (videoResolving.has(key)) return videoResolving.get(key)!
+  const pending = (async () => {
+    try {
+      const client = await youtubeSession(true)
+      const info = await client.getBasicInfo(videoId, { client: 'VISIONOS' })
+      if (info.playability_status?.status !== 'OK') throw new MusicProviderError('UNAVAILABLE', 'Este vídeo no está disponible.', 422,
+        { providerStatus: info.playability_status?.status || 'UNKNOWN', reason: info.playability_status?.reason || '' })
+      const format = chooseVideoFormat((info.streaming_data?.adaptive_formats || []) as unknown as VideoFormat[], quality)
+      const url = validateAudioUrl(await format.decipher(client.session.player))
+      const expiry = Number(url.searchParams.get('expire')) * 1000
+      const resolved = { url: url.href, mime: format.mime_type, height: format.height!,
+        bytes: format.content_length || Number(url.searchParams.get('clen')) || null,
+        expires: Math.min(Number.isFinite(expiry) && expiry > Date.now() ? expiry - 60000 : Date.now() + 60000, Date.now() + 5 * 60000) }
+      if (videoStreams.size >= 100) videoStreams.delete(videoStreams.keys().next().value!)
+      videoStreams.set(key, resolved)
+      return resolved
+    } catch (error) {
+      logMusicFailure('video-resolve', videoId, error)
+      if (error instanceof MusicProviderError) throw error
+      throw new MusicProviderError('VIDEO_UNAVAILABLE', 'No se pudo cargar el vídeo. La canción sigue sonando.')
+    }
+  })()
+  videoResolving.set(key, pending)
+  try { return await pending } finally { videoResolving.delete(key) }
+}
+
+/** /player's videoDetails.musicVideoType; youtubei.js does not parse it, so read the raw answer. */
+async function playerVideoType(videoId: string): Promise<{ type?: MusicVideoType; duration: number | null }> {
+  const response = await (await youtubeSession()).actions.execute('/player', { videoId, client: 'YTMUSIC', parse: false }) as
+    { data?: { videoDetails?: { musicVideoType?: string; lengthSeconds?: string } } }
+  const details = response.data?.videoDetails
+  const type = details?.musicVideoType?.replace(/^MUSIC_VIDEO_TYPE_/, '')
+  const length = Number(details?.lengthSeconds)
+  return { type: type === 'ATV' || type === 'OMV' || type === 'UGC' ? type : undefined, duration: Number.isFinite(length) && length > 0 ? length : null }
+}
+
+const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es').trim()
+async function primaryArtistId(song: YouTubeSong): Promise<string | null> {
+  const linked = song.artistRefs?.find(ref => ref.id && validArtistId(ref.id))?.id
+  if (linked) return linked
+  const name = song.artists[0]
+  if (!name) return null
+  return (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id || null
+}
+
+/**
+ * Without an account YouTube Music never sends the official song↔video counterpart,
+ * so look for the clip in the main artist's «Vídeos» list, then among official
+ * videos from a search restricted to that artist. Showing nothing beats a wrong video.
+ */
+async function findCounterpart(song: YouTubeSong): Promise<YouTubeVideo | null> {
+  try {
+    const artistId = await primaryArtistId(song)
+    if (artistId) {
+      const match = matchMusicVideo(song, await allYouTubeArtistVideos(artistId))
+      if (match) return match
+    }
+  } catch (error) { logMusicFailure('video-artist', song.videoId, error) }
+  const artist = song.artists[0]
+  if (!artist) return null
+  const results = (await searchYouTubeVideos(`${artist} ${song.title}`)).videos
+    .filter(video => video.videoType === 'OMV' && video.artists.some(name => fold(name) === fold(artist)))
+  return matchMusicVideo(song, results)
+}
+
+const results = new Map<string, { expires: number; value: MusicVideoResult }>()
+const pendingResults = new Map<string, Promise<MusicVideoResult>>()
+const HIT_TTL = 24 * 3600_000
+const MISS_TTL = 6 * 3600_000
+const NONE: MusicVideoResult = { videoId: null, duration: null, kind: null }
+
+export async function resolveMusicVideo(song: YouTubeSong): Promise<MusicVideoResult> {
+  if (!validVideoId(song.videoId)) throw new MusicProviderError('INVALID_ID', 'El identificador de canción no es válido.', 400)
+  if (song.videoType === 'OMV' || song.videoType === 'UGC') return { videoId: song.videoId, duration: song.duration, kind: 'self' }
+  if (!musicVideosEnabled()) return NONE
+  const cached = results.get(song.videoId)
+  if (cached && cached.expires > Date.now()) return cached.value
+  if (pendingResults.has(song.videoId)) return pendingResults.get(song.videoId)!
+  const pending = (async () => {
+    let value: MusicVideoResult
+    const player = song.videoType ? { type: song.videoType, duration: song.duration } : await playerVideoType(song.videoId)
+    if (player.type === 'OMV' || player.type === 'UGC') value = { videoId: song.videoId, duration: song.duration ?? player.duration, kind: 'self' }
+    else {
+      const match = await findCounterpart({ ...song, duration: song.duration ?? player.duration })
+      value = match ? { videoId: match.videoId, duration: match.duration, kind: 'counterpart' } : NONE
+    }
+    for (const [key, item] of results) if (item.expires <= Date.now()) results.delete(key)
+    if (results.size >= 500) results.delete(results.keys().next().value!)
+    results.set(song.videoId, { expires: Date.now() + (value.videoId ? HIT_TTL : MISS_TTL), value })
+    return value
+  })().catch(error => {
+    logMusicFailure('video-match', song.videoId, error)
+    throw error instanceof MusicProviderError ? error : new MusicProviderError('PROVIDER_UNAVAILABLE', 'No se pudo buscar el vídeo. Vuelve a intentarlo.')
+  })
+  pendingResults.set(song.videoId, pending)
+  try { return await pending } finally { pendingResults.delete(song.videoId) }
+}

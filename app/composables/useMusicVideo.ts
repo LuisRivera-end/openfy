@@ -1,0 +1,43 @@
+import type { MusicVideoResult } from '../../shared/types/music'
+
+/**
+ * Music video for the current YouTube song. Matching costs provider requests, so it
+ * is resolved only while `enabled` (the expanded player is open) or video mode is on.
+ * Phones on data saver or a cellular link get 360p; everything else up to 1080p.
+ */
+export function useMusicVideo(enabled: Ref<boolean>) {
+  const player = usePlayerStore()
+  const library = useLibraryStore()
+  const metered = useMeteredNetwork()
+  const { online } = useMusicConnection()
+  const failedIds = ref<Set<string>>(new Set())
+  const entry = computed(() => player.queue[player.index])
+
+  watch([() => entry.value?.source === 'youtube' ? entry.value.song.videoId : null, enabled, () => player.videoMode, () => library.connected, online],
+    ([videoId, on, mode, connected, isOnline]) => {
+      if (!videoId || (!on && !mode) || !connected || !isOnline || entry.value?.source !== 'youtube') return
+      void player.resolveVideo(entry.value.song)
+    }, { immediate: true })
+
+  const reachable = computed(() => library.connected && online.value)
+  /** The «Canción | Vídeo» switch: offered when the song has a music video, and always while video mode is on so it can be left. */
+  const available = computed(() => entry.value?.source === 'youtube' && (player.videoMode || (reachable.value && !!player.currentVideoMatch)))
+  /** The clip shown now; null shows the cover (song mode, no match, offline or a failed video). */
+  const shown = computed<MusicVideoResult | null>(() => {
+    const video = player.loadedVideo
+    return player.videoMode && reachable.value && video?.videoId && !failedIds.value.has(video.videoId) ? video : null
+  })
+  const src = computed(() => shown.value?.videoId ? `/api/music/youtube/${encodeURIComponent(shown.value.videoId)}/video?q=${metered.value ? 360 : 1080}` : null)
+  const failed = ref(false)
+  // Reset the notice for the next song, not when the failed clip itself stops being shown.
+  watch(() => entry.value?.queueId ?? (entry.value?.source === 'youtube' ? entry.value.song.videoId : null), () => { failed.value = false })
+  function markFailed() {
+    const id = shown.value?.videoId
+    if (!id) return
+    failedIds.value = new Set([...failedIds.value, id])
+    failed.value = true
+  }
+  /** Video mode is waiting for this song's match: the video player shows its poster instead of the song layout. */
+  const pending = computed(() => player.videoMode && reachable.value && entry.value?.source === 'youtube' && player.videoResolving.has(entry.value.song.videoId))
+  return { available, shown, src, failed, markFailed, pending, reachable }
+}

@@ -55,6 +55,11 @@ const measure = () => { viewport.value = { width: window.innerWidth, height: win
  * the centre over the same dock (`is-docked`).
  */
 const lyricsPane = ref(true)
+// Music videos: offered for YouTube songs with a clip. In video mode a clip (or its final failure notice) takes the
+// whole player as a video player (MusicVideoStage) instead of the song layout, Escenas included.
+const musicVideo = useMusicVideo(computed(() => player.expanded))
+const videoStage = computed(() => player.videoMode && player.queue[player.index]?.source === 'youtube'
+  && (!!musicVideo.src.value || musicVideo.pending.value || (musicVideo.failed.value && musicVideo.reachable.value)))
 // The first answer after opening is applied directly; later changes slide the song (BIG_PICTURE.layoutMs).
 const layoutSlides = ref(false)
 let lyricsAnswered = false
@@ -63,7 +68,7 @@ const wide = computed(() => mobile.value || immersiveLayout(viewport.value.width
  * «Escenas» Big Picture: a generative scene replaces the ambient background. With synced lyrics the song is sung
  * word by word over it, so the cover, title and lyrics column give way to the kinetic stack over the docked controls.
  */
-const scenes = computed(() => bigPicture.value && appearance.bigPictureStyle === 'scenes')
+const scenes = computed(() => bigPicture.value && appearance.bigPictureStyle === 'scenes' && !videoStage.value)
 const scenesLines = computed(() => scenes.value && lyricsPane.value && lyrics.result?.status === 'synced' ? lyrics.result.lines : null)
 const showLyrics = computed(() => (wide.value || appearance.immersiveLyrics) && (!bigPicture.value || lyricsPane.value) && !scenesLines.value)
 const layout = computed(() => mobile.value ? (showLyrics.value ? 'split' : 'cover') : immersiveLayout(viewport.value.width, viewport.value.height, showLyrics.value))
@@ -83,7 +88,26 @@ watch(() => [lyrics.result?.status ?? null, lyrics.loading, morphing.value] as c
 }, { immediate: true })
 const lyricsPaneMotion = () => bigPicture.value && layoutSlides.value && !prefersReducedMotion()
 // Every large cover animates, phones included; the 56 px cover of the stacked layout stays static.
-const motion = useMotionArt(computed(() => layout.value !== 'stacked'), sceneEntry)
+const motion = useMotionArt(computed(() => layout.value !== 'stacked' && !videoStage.value), sceneEntry)
+const modeSwitch = computed(() => musicVideo.available.value)
+function chooseMode(video: boolean) { player.setVideoMode(video) }
+// Switching between the song layout and the video player replaces the control that had focus: hand it to the new
+// «Canción | Vídeo» switch so keyboard and VoiceOver users stay in the player.
+watch(videoStage, () => void nextTick(() => {
+  const root = dialog.value, focused = document.activeElement
+  if (!root || (focused && focused !== root && root.contains(focused))) return
+  const choice = root.querySelector<HTMLElement>('.playback-mode [aria-checked="true"]')
+  if (choice) choice.focus({ preventScroll: true })
+  else root.focus({ preventScroll: true })
+}))
+function onModeKey(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  // currentTarget is cleared once dispatch ends; keep the group for the focus move.
+  const group = event.currentTarget as HTMLElement
+  chooseMode(!player.videoMode)
+  void nextTick(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+}
 const lyricsAnchorOffset = useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), morphing, layout, layoutSlides, columnBounds)
 const progress = computed(() => Number.isFinite(player.duration) && player.duration > 0 ? Math.max(0, Math.min(100, player.position / player.duration * 100)) : 0)
 
@@ -220,15 +244,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
+  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card, 'is-video-stage': videoStage }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
   <div ref="stage" class="picture-stage">
-    <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
+    <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
-    <div class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
+    <MusicVideoStage v-if="videoStage" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" @close="mobile ? leave() : close()" @menu="openMenu" @queue="openQueue" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" />
+    <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
       <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
         <button v-else class="icon-button picture-toggle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
         <span class="immersive-handle" aria-hidden="true" />
+        <div v-if="modeSwitch" class="playback-mode" role="radiogroup" :aria-label="t('player.playbackMode')" @keydown="onModeKey">
+          <button type="button" role="radio" :aria-checked="!player.videoMode" :tabindex="player.videoMode ? -1 : 0" @click="chooseMode(false)">{{ t('player.modeSong') }}</button>
+          <button type="button" role="radio" :aria-checked="player.videoMode" :tabindex="player.videoMode ? 0 : -1" @click="chooseMode(true)">{{ t('player.modeVideo') }}</button>
+        </div>
         <div class="immersive-header-tools">
           <button v-if="bigPicture" class="icon-button toggle big-picture-style-toggle" :class="{ active: scenes }" :aria-label="t('player.toggleBigPictureStyle')" :aria-pressed="scenes" @click="toggleBigPictureStyle"><OIcon name="scenes" /></button>
           <button v-if="mobileAvailable && !mobile" class="icon-button picture-toggle" :aria-label="t('player.enterBigPicture')" @click="enter"><OIcon name="expand" /></button>
@@ -238,7 +267,8 @@ onBeforeUnmount(() => {
       </header>
       <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
         <MotionArt v-if="motion.url.value" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
-      </AlbumCover></div>
+      </AlbumCover>
+      </div>
       <div ref="infoSlotRef" class="immersive-info-slot" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
         <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" class="mini-track"><span :style="{ transform: `scaleX(${progress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       </div></div>
@@ -269,12 +299,12 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="player.error || fullscreenError" class="notice" role="status">{{ player.error || fullscreenError }}</p>
     </div>
-    <aside v-if="bigPicture && card?.track && cardStyle" class="next-card" :class="{ 'is-dismissing': cardDismissing }" :style="cardStyle" :aria-label="t('player.nextTrack')">
+    <aside v-if="bigPicture && card?.track && cardStyle && !videoStage" class="next-card" :class="{ 'is-dismissing': cardDismissing }" :style="cardStyle" :aria-label="t('player.nextTrack')">
       <AlbumCover :src="card.track.artwork" :palette="card.track.palette" :size="1024" class="next-card-artwork" />
       <div class="next-card-copy"><span>{{ t('player.upNext') }}</span><strong>{{ card.track.title }}</strong><p>{{ card.track.artist }}</p><div><span>{{ countdown }}</span><span v-if="card.track.duration > 0">{{ formatTime(card.track.duration) }}</span></div></div>
     </aside>
     <AlbumCover v-if="morphing && card?.track" class="next-flying-artwork" :style="flyingStyle" :src="card.track.artwork" :palette="card.track.palette" :size="1024" aria-hidden="true" />
-    <span v-if="bigPicture" class="sr-only" role="status" aria-live="polite">{{ announcement }}</span>
+    <span v-if="bigPicture && !videoStage" class="sr-only" role="status" aria-live="polite">{{ announcement }}</span>
   </div>
     <!-- Sheets open over the player (nested modal dialogs stay in the top layer). -->
     <AppDialog :open="queueSheet" :title="t('player.queue')" class="queue-sheet" @close="queueSheet = false"><PlaybackQueue variant="sheet" /></AppDialog>

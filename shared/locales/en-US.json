@@ -222,7 +222,8 @@
     "noMatches": "No matches available. Try another search.",
     "seeAll": "See all",
     "seeAllFem": "See all",
-    "topYouTubeSongs": "Top songs from YouTube Music"
+    "topYouTubeSongs": "Top songs from YouTube Music",
+    "videos": "Videos"
   },
   "catalog": {
     "albumLoadError": "Couldn't load this album.",
@@ -233,7 +234,9 @@
     "playAlbum": "Play album",
     "artistLoadError": "Couldn't load this artist.",
     "singlesAndEps": "Singles & EPs",
-    "singleEp": "Single / EP"
+    "singleEp": "Single / EP",
+    "musicVideos": "Music videos",
+    "playVideo": "Play the video {title}"
   },
   "mostPlayed": {
     "title": "Most played",
@@ -356,7 +359,15 @@
     "exitBigPicture": "Exit Big Picture",
     "enterBigPicture": "Open Big Picture",
     "toggleBigPictureStyle": "Change Big Picture style",
-    "expandedSongOptions": "Song options in expanded player"
+    "expandedSongOptions": "Song options in expanded player",
+    "playbackMode": "Playback mode",
+    "modeSong": "Song",
+    "modeVideo": "Video",
+    "videoFailed": "The video couldn't load. The song keeps playing.",
+    "videoPlayer": "Video player",
+    "captions": "Captions",
+    "exitFullscreen": "Exit full screen",
+    "videoLoading": "Loading video…"
   },
   "lyrics": {
     "title": "Lyrics",
