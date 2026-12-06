@@ -97,6 +97,12 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 |---|---|---|
 | [telemetry.md](telemetry.md) | Arquitectura, API y validación | Regla del 90 %, checkpoints cada 10 s, escuchado recientemente por contexto (`listening-recent-v2`), relleno de géneros iTunes, recomendaciones y ranking |
 
+### Tu resumen
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [recap.md](recap.md) | Reglas, API y validación | Resumen mensual y anual de escucha, umbral de disponibilidad, API `/api/recap`, historias, imagen para compartir y estado visto offline |
+
 ### Mixup / AutoMix y Aleatorio Inteligente
 
 | Documento | Tipo | Qué explica |

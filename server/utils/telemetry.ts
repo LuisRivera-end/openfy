@@ -39,9 +39,14 @@ export const listeningSessionSchema = z.object({
 })
 export const listeningBatchSchema = z.object({ sessions: z.array(listeningSessionSchema).min(1).max(100) })
 
+let generation = 0
+/** Increases on every listening write, so derived caches (recaps) know they are stale. */
+export function listeningGeneration() { return generation }
+
 /** Atomic replacement by monotonic version; rollups receive only the delta. */
 export function ingestListening(sessions: ListeningSession[]) {
   const db = getDatabase()
+  generation++
   return db.transaction(tx => {
     const accepted: { id: string; sequence: number }[] = []
     for (const snapshot of sessions) {
@@ -81,7 +86,7 @@ export function listeningStats(period: ListeningPeriod = '30d', now = Date.now()
   return { period, byTrack, listenedMs: values.reduce((sum, value) => sum + value.listenedMs, 0), plays: values.reduce((sum, value) => sum + value.plays, 0), lastPlayedAt: Math.max(0, ...values.map(value => value.lastPlayedAt)) }
 }
 
-function readListeningSessions() {
+export function readListeningSessions() {
   return getDatabase().select({ trackKey: listeningSessions.trackKey, snapshot: listeningSessions.snapshot }).from(listeningSessions).all()
 }
 

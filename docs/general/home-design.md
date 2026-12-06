@@ -31,6 +31,7 @@ El resto del inicio muestra lanzamientos del año, «Escuchado recientemente» y
 - La colección comprende archivos locales y canciones guardadas de YouTube. Los álbumes recomendados se seleccionan por su año de publicación y afinidad; la fecha de guardado no se interpreta como fecha de lanzamiento.
 - Seleccionar una canción reproduce esa fila desde la selección. El menú conserva favoritos, cola y playlists. Las tarjetas de colecciones abren sus vistas existentes.
 - Los clientes muestran caché antes de actualizar. Un fallo al actualizar sugerencias conserva las portadas disponibles. Las actualizaciones de Windows conservan foco y desplazamiento; una renovación del tiempo escuchado no reconstruye filas idénticas.
+- Tu resumen: la única entrada de «Tu resumen» en Inicio es una tarjeta del tamaño de una sugerencia, la primera de «Sugerencias para ti». Solo aparece mientras exista un resumen reciente sin ver (el mes cerrado en los últimos 35 días o el año, de diciembre a enero). No hay banner. Ver [system/recap.md](../system/recap.md).
 
 ## Revisión
 
