@@ -3,13 +3,16 @@
     {
       "version": "0.10.0",
       "date": "2026-12-05",
-      "summary": "Videos musicales en Web/PWA: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor expandido.",
+      "summary": "Vídeos musicales en Web/PWA, Windows y Android: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor.",
       "items": [
         { "type": "new", "text": "El reproductor expandido tiene un interruptor «Canción | Vídeo» en las canciones de YouTube Music que tienen videoclip oficial." },
-        { "type": "new", "text": "El buscador tiene una pestaña «Vídeos», con los videoclips oficiales primero." },
+        { "type": "new", "text": "El buscador tiene una pestaña «Vídeos», solo con videoclips oficiales." },
         { "type": "new", "text": "La página de cada artista muestra sus «Vídeos musicales»." },
         { "type": "new", "text": "Al tocar un vídeo se abre un reproductor de vídeo a toda pantalla, como el de YouTube: los controles se ocultan solos y la letra solo aparece, como subtítulos, si la activas." },
+        { "type": "new", "text": "En Windows, el vídeo ocupa Big Picture con controles flotantes que se ocultan solos. La vista mini y el widget siguen mostrando la portada." },
+        { "type": "new", "text": "En Android, el vídeo aparece arriba en vertical y ocupa la pantalla al girar el teléfono. Al salir de la app, la música sigue sonando." },
         { "type": "improved", "text": "Si YouTube falla un momento al cargar un vídeo, Openfy lo vuelve a intentar varias veces antes de avisar." },
+        { "type": "improved", "text": "Si un vídeo no carga, la canción vuelve a sonar en su versión de siempre y Openfy no lo vuelve a intentar con esa canción durante la sesión." },
         { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." }
       ]
     },

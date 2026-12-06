@@ -74,6 +74,18 @@ El contrato transversal de **Motion UI** y la preferencia compartida **Animacion
   - **`sheetState.hide()` (`Sheets.kt`):** `SongActionsSheet`, `LibraryAddSheet` y `PlaylistPickerSheet` usan `rememberModalBottomSheetState(skipPartiallyExpanded = true)` y esperan a `sheetState.hide()` antes de invocar `dismiss()` y la acción siguiente.
   - **Aislamiento contra recomposición (`MobileBigPicture.kt`):** `vm.position.collectAsStateWithLifecycle()` se evalúa vía `derivedStateOf` (`inPreviewWindow`) y se encapsula en `PictureProgress` (`Canvas`), `PictureProgressTime` y `PictureCountdownText`, evitando recomponer todo `MobileBigPicture` en cada pulso del reloj.
 
+## Vídeos musicales
+
+Los vídeos musicales siguen las reglas de [music-videos.md](../../system/music-videos.md) (sección «Para Windows y Android»). Esta sección recoge solo lo específico de Android.
+
+- **Datos.** El proveedor empaqueta directamente con esbuild `server/utils/youtube-video.ts` y `youtube-catalog.ts`; el emparejamiento no se ha portado a Kotlin. Las URIs `openfy://youtube-video/<id>/<calidad>` no se guardan en caché, y los errores muestran la URI redactada, sin query strings ni URLs firmadas.
+- **Estado.** `VideoModeStore` guarda el modo Vídeo y los fallos de la sesión (`failedVideoIds`) en memoria del proceso.
+- **Reproducción.** `MusicVideoController` vive a nivel de servicio y usa un ExoPlayer mudo, coordinado con `MotionPlaybackCoordinator`. El audio sale del videoclip (la contraparte) o de la grabación de la canción, según la regla de fallo.
+- **Pantalla.** En vertical, el vídeo 16:9 va arriba y los controles debajo, con una fila propia para el chevron de la cola. En horizontal, la pantalla completa es inmersiva y los controles se ocultan a los 3 s; con la cola abierta o con TalkBack activo permanecen visibles. No hay imagen en imagen: al ir a Inicio sigue solo el audio, y al volver el vídeo se reanuda sincronizado.
+- **Accesibilidad.** Cada control interactivo mide al menos 48 × 48 dp. El chevron anuncia «Expandido» o «Contraído».
+- **Buscador y artista.** La pestaña «Vídeos» del buscador y el estante «Vídeos musicales» de la página del artista, con «Ver todos».
+- **Pendiente.** Validar con un vídeo real de YouTube en un emulador o un teléfono. Ver [youtube-validation.md](../../system/youtube-validation.md).
+
 ## Importar desde Spotify
 
 En la [página de privacidad de Spotify](https://www.spotify.com/account/privacy/), abre **Descargar tus datos** y solicita **Datos de la cuenta**. Cuando recibas el correo, guarda `my_spotify_data.zip`. En Openfy para Android, abre **Ajustes → Importar desde Spotify**, elige el ZIP o un JSON individual de la exportación y revisa los recuentos antes de importar.

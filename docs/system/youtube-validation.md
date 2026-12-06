@@ -126,3 +126,18 @@ Resultados con la compilación de producción (Node privado, servidor de pruebas
   - En WebKit, la prueba de `mixup-playback` «aborts active beatmatch crossfade» falló una vez y pasó al repetirla.
 
 Pendiente del dueño en un iPhone físico: el vídeo de 1080p con wifi y el de 360p con datos móviles, la pantalla bloqueada con el modo Vídeo activo (el audio debe seguir y el vídeo debe soltarse) y la PWA instalada. WebKit emulado no sustituye esa comprobación.
+
+## Validación nativa (Windows y Android)
+
+Windows (versión 0.10.0, sin publicar): `Openfy.exe --video-check <dir> <clip.mp4> [--video-audio <audio>]` reproduce un clip AVC local. No llama a los endpoints de vídeo de YouTube. Con un clip sintético de 30 s que lleva su propio audio:
+
+- el primer fotograma apareció a los 254 ms;
+- el desfase entre el audio audible y el vídeo fue de 44 a 52 ms (media de 48 ms), con una latencia de salida supuesta de 100 ms.
+
+Esa latencia es el búfer pedido, no el real. Hasta medir el búfer WASAPI, la cifra no es definitiva.
+
+Pendiente:
+
+- Windows: validar con un vídeo real de YouTube y medir el búfer WASAPI real.
+- Android: validar con un vídeo real en un emulador o un teléfono. Todavía no hay resultados medidos.
+- iPhone físico: sigue pendiente, como en la sección anterior.
