@@ -100,9 +100,6 @@ internal class VideoModeState(
     fun setVideoMode(enabled: Boolean) {
         if (_videoMode.value == enabled) return
         _videoMode.value = enabled
-        if (!enabled) {
-            _videoFailed.value = false
-        }
         val activeDelegate = delegate
         if (activeDelegate != null) {
             activeDelegate.onVideoModeChanged(enabled)

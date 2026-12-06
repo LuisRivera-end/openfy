@@ -251,6 +251,8 @@ class PlaybackService : MediaSessionService() {
     private var speedRampJob: Job? = null
     private var transitionCompletionJob: Job? = null
     private var videoTrackJob: Job? = null
+    private var videoModeJob: Job? = null
+    private var suppressVideoModeHandler = false
     private var musicVideoController: MusicVideoController? = null
     @Volatile private var uiInForeground = false
     @Volatile private var currentAudibleVideoIdSnapshot: String? = null
@@ -368,9 +370,15 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        override fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
+        private fun launchQueue(
+            items: List<MediaItem>,
+            startIndex: Int,
+            shuffled: Boolean,
+            videoMode: Boolean,
+        ) {
             scope.launch {
                 restore?.cancel()
+                setVideoModeForNewQueue(enabled = videoMode, items = items)
                 val mode = if (shuffled) {
                     if (app.shuffleMode.value == ShuffleMode.Smart) ShuffleMode.Smart else ShuffleMode.Shuffle
                 } else {
@@ -381,9 +389,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        override fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
+            launchQueue(items, startIndex, shuffled, videoMode = false)
+        }
+
         override fun playQueue(items: List<MediaItem>, startIndex: Int, mode: ShuffleMode) {
             scope.launch {
                 restore?.cancel()
+                setVideoModeForNewQueue(enabled = false, items = items)
                 val fullShuffle = mode != ShuffleMode.Off && startIndex < 0
                 playQueueInternal(items, startIndex, mode, fullShuffle)
             }
@@ -400,8 +413,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun playVideoQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
             uiInForeground = true
-            VideoModeStore.setVideoMode(true)
-            playQueue(items, startIndex, shuffled)
+            launchQueue(items, startIndex, shuffled, videoMode = true)
         }
 
         override fun attachVideoTexture(textureView: TextureView) {
@@ -447,7 +459,9 @@ class PlaybackService : MediaSessionService() {
 
     private val videoDelegate = object : VideoPlaybackDelegate {
         override fun onVideoModeChanged(enabled: Boolean) {
-            scope.launch {
+            if (suppressVideoModeHandler) return
+            videoModeJob?.cancel()
+            videoModeJob = scope.launch {
                 restore?.join()
                 handleVideoModeChanged(enabled)
             }
@@ -1090,6 +1104,26 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun setVideoModeForNewQueue(enabled: Boolean, items: List<MediaItem>) {
+        if (items.isEmpty()) {
+            VideoModeStore.setVideoMode(enabled)
+            return
+        }
+        // Replacing the queue immediately handles recording selection and video sync in playQueueInternal,
+        // so suppress the stale-queue delegate handler to avoid switching recordings on the outgoing queue.
+        videoModeJob?.cancel()
+        suppressVideoModeHandler = true
+        try {
+            VideoModeStore.setVideoMode(enabled)
+        } finally {
+            suppressVideoModeHandler = false
+        }
+        if (!enabled) {
+            VideoModeStore.refreshLoadedVideo(null)
+            musicVideoController?.syncNow()
+        }
+    }
+
     private suspend fun playQueueInternal(
         items: List<MediaItem>,
         startIndex: Int,
@@ -1099,6 +1133,7 @@ class PlaybackService : MediaSessionService() {
         if (items.isEmpty()) return
         cancelTransitionAndPreload()
         shuffleJob?.cancel()
+        videoModeJob?.cancel()
         failedPreloadKey = null
         cachedNextRound = null
 

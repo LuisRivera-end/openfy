@@ -478,6 +478,8 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             bridge.playQueue(items, startIndex, shuffled)
         } else {
             val c = controller ?: error("El reproductor se está preparando")
+            VideoModeStore.ensureInitialized(app)
+            VideoModeStore.setVideoMode(false)
             c.setMediaItems(items, resolvedIndex, 0)
             c.shuffleModeEnabled = shuffled
             c.prepare()

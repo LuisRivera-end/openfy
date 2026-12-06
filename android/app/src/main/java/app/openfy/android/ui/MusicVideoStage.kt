@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,7 +108,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -737,6 +740,7 @@ private fun PortraitVideoStage(
                         stateDesc = strings.t(if (videoCaptions) "common.on" else "common.off"),
                         active = videoCaptions,
                         onClick = vm::toggleVideoCaptions,
+                        isSwitch = true,
                     )
                 }
                 QueueSwitchButton(
@@ -1197,6 +1201,7 @@ private fun ImmersiveLandscapeVideoStage(
                                     stateDesc = strings.t(if (videoCaptions) "common.on" else "common.off"),
                                     active = videoCaptions,
                                     onClick = { wakeControls(); vm.toggleVideoCaptions() },
+                                    isSwitch = true,
                                 )
                             }
                             QueueSwitchButton(
@@ -1478,7 +1483,7 @@ private fun VideoProgressBar(
             colors = SliderDefaults.colors(
                 thumbColor = PlayerText,
                 activeTrackColor = PlayerText,
-                inactiveTrackColor = PlayerProgressTrack.copy(alpha = 0.45f),
+                inactiveTrackColor = PlayerProgressTrack.copy(alpha = 0.65f),
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1539,6 +1544,7 @@ private fun StageToggleButton(
     stateDesc: String,
     active: Boolean,
     onClick: () -> Unit,
+    isSwitch: Boolean = false,
 ) {
     val reduced = LocalReducedMotion.current
     val motionUi = LocalMotionUiConfig.current
@@ -1546,32 +1552,66 @@ private fun StageToggleButton(
     val colorSpec = if (reduced) snap<Color>() else tween<Color>(StageAnimMs)
     val tint by animateColorAsState(if (active) PlayerAccent else PlayerText, colorSpec, label = "stageToggleTint")
 
-    IconButton(
-        onClick = {
-            MotionHaptics.tick(view, motionUi)
-            onClick()
-        },
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics { stateDescription = stateDesc },
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(22.dp),
-            )
-            if (active) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 4.dp)
-                        .size(4.dp)
-                        .background(PlayerAccent, CircleShape)
+    if (isSwitch) {
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(CircleShape)
+                .toggleable(
+                    value = active,
+                    role = Role.Switch,
+                    onValueChange = {
+                        MotionHaptics.tick(view, motionUi)
+                        onClick()
+                    },
                 )
+                .semantics {
+                    contentDescription = label
+                    stateDescription = stateDesc
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            StageToggleIconContent(icon = icon, contentDescription = null, tint = tint, active = active)
+        }
+    } else {
+        IconButton(
+            onClick = {
+                MotionHaptics.tick(view, motionUi)
+                onClick()
+            },
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .semantics { stateDescription = stateDesc },
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                StageToggleIconContent(icon = icon, contentDescription = label, tint = tint, active = active)
             }
         }
+    }
+}
+
+@Composable
+private fun BoxScope.StageToggleIconContent(
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    active: Boolean,
+) {
+    Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        tint = tint,
+        modifier = Modifier.size(22.dp),
+    )
+    if (active) {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
+                .size(4.dp)
+                .background(PlayerAccent, CircleShape)
+        )
     }
 }
 
@@ -1585,49 +1625,14 @@ private fun QueueSwitchButton(
     strings: OpenfyStrings,
     onToggle: () -> Unit,
 ) {
-    val reduced = LocalReducedMotion.current
-    val motionUi = LocalMotionUiConfig.current
-    val view = LocalView.current
-    val label = strings.t("player.expandedQueue")
-    val stateText = strings.t(if (queueOpen) "common.on" else "common.off")
-    val colorSpec = if (reduced) snap<Color>() else tween<Color>(StageAnimMs)
-    val tint by animateColorAsState(if (queueOpen) PlayerAccent else PlayerText, colorSpec, label = "queueSwitchTint")
-
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(CircleShape)
-            .toggleable(
-                value = queueOpen,
-                role = Role.Switch,
-                onValueChange = {
-                    MotionHaptics.tick(view, motionUi)
-                    onToggle()
-                },
-            )
-            .semantics {
-                contentDescription = label
-                stateDescription = stateText
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
-        )
-        if (queueOpen) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
-                    .size(4.dp)
-                    .background(PlayerAccent, CircleShape)
-            )
-        }
-    }
+    StageToggleButton(
+        icon = Icons.AutoMirrored.Filled.QueueMusic,
+        label = strings.t("player.expandedQueue"),
+        stateDesc = strings.t(if (queueOpen) "common.on" else "common.off"),
+        active = queueOpen,
+        onClick = onToggle,
+        isSwitch = true,
+    )
 }
 
 @Composable
@@ -1638,7 +1643,7 @@ private fun QueueChevronButton(
     onClick: () -> Unit,
 ) {
     val label = strings.t("player.showUpcoming")
-    val stateText = strings.t(if (queueOpen) "common.on" else "common.off")
+    val stateText = strings.t(if (queueOpen) "common.expanded" else "common.collapsed")
     val rotation by animateFloatAsState(
         targetValue = if (queueOpen) 180f else 0f,
         animationSpec = if (reduced) snap() else tween(StageAnimMs),
@@ -1651,6 +1656,17 @@ private fun QueueChevronButton(
             .semantics {
                 contentDescription = label
                 stateDescription = stateText
+                if (queueOpen) {
+                    collapse {
+                        onClick()
+                        true
+                    }
+                } else {
+                    expand {
+                        onClick()
+                        true
+                    }
+                }
             },
     ) {
         Icon(
