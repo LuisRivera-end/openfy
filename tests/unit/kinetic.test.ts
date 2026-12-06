@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import contract from '../fixtures/kinetic-lyrics-contract.json'
+import lyricIcons from '../../shared/lyric-icons.json'
 import type { LyricsLine } from '../../shared/types/lyrics'
 import {
-  BIG_PICTURE_SCENES, bigPictureStyle, fnv1a, interpolateWords, kineticStack, kineticWords, sceneAt, sceneSections,
+  BIG_PICTURE_SCENES, LYRIC_ICONS, LYRIC_ICON_TERMS, bigPictureStyle, fnv1a, interpolateWords, kineticStack, kineticWords, lyricIcon, normalizeLyricToken, sceneAt, sceneSections,
 } from '../../shared/utils/kinetic'
 
 describe('kinetic lyrics contract', () => {
@@ -44,9 +45,47 @@ describe('kinetic lyrics contract', () => {
     expect(sceneSections([], contract.emptySong.trackId)).toEqual(contract.emptySong.sections)
   })
 
-  it('never puts two boxes in a row', () => {
+  it('never puts two boxes or two icons in a row', () => {
     for (const song of contract.songs) {
-      song.words.forEach((word, i) => expect(word.style === 'box' && song.words[i - 1]?.style === 'box').toBe(false))
+      song.words.forEach((word, i) => {
+        expect(word.style === 'box' && song.words[i - 1]?.style === 'box').toBe(false)
+        expect(word.style === 'icon' && song.words[i - 1]?.style === 'icon').toBe(false)
+      })
     }
+  })
+
+  it('matches every semantic lyric icon cleanly without random icons on unrelated words', () => {
+    expect(Object.keys(lyricIcons).sort()).toEqual([...LYRIC_ICONS].sort())
+    for (const key of LYRIC_ICONS) {
+      const entry = lyricIcons[key]
+      expect(entry.paths.length).toBeGreaterThan(0)
+      expect(typeof entry.tilt).toBe('number')
+    }
+    const seen = new Set<string>()
+    for (const [icon, terms] of Object.entries(LYRIC_ICON_TERMS)) {
+      for (const term of terms) {
+        expect(seen.has(term)).toBe(false)
+        seen.add(term)
+        expect(lyricIcon(term)).toBe(icon)
+      }
+    }
+    expect(normalizeLyricToken("«Star's!»")).toBe('star')
+    expect(normalizeLyricToken('¡Corazón!')).toBe('corazon')
+    expect(lyricIcon('missing')).toBeNull()
+    expect(lyricIcon('stars')).toBe('star')
+    const words = kineticWords([
+      { time: 1, text: "I'm missing my stars" },
+      { time: 3, text: 'love love fire' },
+    ], 'test:track')
+    expect(words.map(w => [w.text, w.style, w.icon ?? null])).toEqual([
+      ["I'm", words[0]!.style, null],
+      ['missing', words[1]!.style, null],
+      ['my', words[2]!.style, null],
+      ['stars', 'icon', 'star'],
+      ['love', 'accent', null],
+      ['love', 'icon', 'heart'],
+      ['fire', 'accent', null],
+    ])
+    expect(words[1]!.style).not.toBe('icon')
   })
 })

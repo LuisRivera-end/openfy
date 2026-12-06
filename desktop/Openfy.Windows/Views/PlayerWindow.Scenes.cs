@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
 using Openfy.Windows.Graphics;
@@ -26,10 +27,13 @@ public sealed partial class PlayerWindow
     private StackPanel? scenesStack;
     private readonly TextBlock scenesPrev = new(), scenesNext = new();
     private readonly TextBlock scenesCurrent = new(), scenesLine = new();
+    private readonly Canvas scenesIconCanvas = new() { Width = 24, Height = 24, RenderTransformOrigin = new global::Windows.Foundation.Point(.5, .5) };
+    private readonly Viewbox scenesIconHost = new() { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel scenesRow = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border scenesBox = new();
     private List<KineticWord> scenesWords = [];
     private List<SceneSection> scenesSections = [new(0, 0, "aurora")];
-    private string? scenesTrack, scenesShownScene;
+    private string? scenesTrack, scenesShownScene, scenesShownIcon;
     private (int Line, int Word)? scenesShownWord;
     private bool scenesRendering;
     private ScenesPalette.Colors scenesColors = ScenesPalette.Resolve("aurora", null);
@@ -39,6 +43,7 @@ public sealed partial class PlayerWindow
     /// <summary>Scenes with synced lyrics: the kinetic stack replaces the cover, title and lyrics column.</summary>
     private bool ScenesLyrics => ScenesOn && lyricsPane && model.Lyrics is { Status: "synced" };
     public string ScenesState => $"{(ScenesOn ? "scenes" : "classic")}:{scenesShownScene}:{scenesShownWord?.Line}:{scenesShownWord?.Word}";
+    public string? ScenesIcon => scenesShownIcon;
 
     private void InitializeScenes(Grid root)
     {
@@ -57,7 +62,9 @@ public sealed partial class PlayerWindow
         }
         // Same neighbour opacity as web and Android (.9): at 55 % they fell below 4.5:1 over the darkened scene.
         scenesPrev.Opacity = scenesNext.Opacity = .9;
-        scenesBox.Child = scenesCurrent; scenesBox.HorizontalAlignment = HorizontalAlignment.Left;
+        scenesIconHost.Child = scenesIconCanvas;
+        scenesRow.Children.Add(scenesIconHost); scenesRow.Children.Add(scenesCurrent);
+        scenesBox.Child = scenesRow; scenesBox.HorizontalAlignment = HorizontalAlignment.Left;
         scenesStack = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         scenesStack.Children.Add(scenesPrev); scenesStack.Children.Add(scenesBox); scenesStack.Children.Add(scenesNext);
         ElementCompositionPreview.SetIsTranslationEnabled(scenesBox, true);
@@ -161,13 +168,29 @@ public sealed partial class PlayerWindow
         scenesPrev.Text = stack.Prev?.Text ?? ""; scenesNext.Text = stack.Next?.Text ?? "";
         var accent = scenesBox.Tag is global::Windows.UI.Color color ? color : SceneColor(scenesColors.Accent);
         scenesCurrent.Inlines.Clear(); scenesBox.Background = null; scenesBox.Padding = new Thickness(0); scenesCurrent.Foreground = Ui.Brush("#F7F7FA");
+        scenesIconCanvas.Children.Clear(); scenesIconCanvas.RenderTransform = null; scenesIconHost.Visibility = Visibility.Collapsed; scenesShownIcon = null;
         if (stack.Current is { } word)
         {
+            var accentBrush = new SolidColorBrush(accent);
             switch (word.Style)
             {
-                case "accent": scenesCurrent.Foreground = new SolidColorBrush(accent); break;
-                case "star": scenesCurrent.Foreground = new SolidColorBrush(accent); scenesCurrent.Inlines.Add(new Run { Text = "★ " }); break;
-                case "box": scenesBox.Background = new SolidColorBrush(accent); scenesCurrent.Foreground = Ui.Brush(ScenesPalette.BoxInk); break;
+                case "accent": scenesCurrent.Foreground = accentBrush; break;
+                case "icon":
+                    scenesCurrent.Foreground = accentBrush;
+                    if (word.Icon is { } iconName && Kinetic.LyricIcons.TryGetValue(iconName, out var glyph))
+                    {
+                        foreach (var data in glyph.Paths)
+                        {
+                            var path = (global::Microsoft.UI.Xaml.Shapes.Path)XamlReader.Load("<Path xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Data=\"F0 " + data + "\" />");
+                            path.Fill = accentBrush;
+                            scenesIconCanvas.Children.Add(path);
+                        }
+                        if (glyph.Tilt != 0) scenesIconCanvas.RenderTransform = new RotateTransform { Angle = glyph.Tilt };
+                        scenesIconHost.Visibility = Visibility.Visible;
+                        scenesShownIcon = iconName;
+                    }
+                    break;
+                case "box": scenesBox.Background = accentBrush; scenesCurrent.Foreground = Ui.Brush(ScenesPalette.BoxInk); break;
             }
             scenesCurrent.Inlines.Add(new Run { Text = word.Text });
             scenesLine.Text = model.Lyrics?.Lines[word.Line].Text ?? word.Text;
@@ -186,7 +209,16 @@ public sealed partial class PlayerWindow
         // The bottom keeps clear of the compact song line and the dock (Puerta 2).
         scenesStack.Margin = new Thickness(left, height * .14, 0, Math.Max(height * .26, 230));
         double size = height * .265;
-        scenesCurrent.FontSize = size;
+        void ApplySize(double fontSize)
+        {
+            scenesCurrent.FontSize = fontSize;
+            if (scenesIconHost.Visibility == Visibility.Visible)
+            {
+                scenesIconHost.Width = scenesIconHost.Height = fontSize * .72;
+                scenesIconHost.Margin = new Thickness(0, 0, fontSize * .17, 0);
+            }
+        }
+        ApplySize(size);
         bool box = scenesBox.Background != null;
         scenesBox.Padding = box ? new Thickness(size * .16, size * .06, size * .16, size * .1) : new Thickness(0);
         scenesBox.CornerRadius = new CornerRadius(box ? size * .12 : 0);
@@ -194,8 +226,9 @@ public sealed partial class PlayerWindow
         if (scenesBox.DesiredSize.Width > available && scenesBox.DesiredSize.Width > 0)
         {
             size *= available / scenesBox.DesiredSize.Width;
-            scenesCurrent.FontSize = size;
+            ApplySize(size);
             if (box) { scenesBox.Padding = new Thickness(size * .16, size * .06, size * .16, size * .1); scenesBox.CornerRadius = new CornerRadius(size * .12); }
+            scenesBox.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         }
         scenesPrev.FontSize = scenesNext.FontSize = Math.Max(14, size * .28);
         // Local darkening behind the whole stack keeps every word ≥ 4.5:1 (vertical centre, right edge, highlight ceiling).
@@ -261,11 +294,11 @@ public sealed partial class PlayerWindow
         var line = (pictureInfoSlot ?? info)!.TransformToVisual(rootElement).TransformPoint(default); var stackTop = scenesBox.TransformToVisual(rootElement).TransformPoint(default);
         Require(line.Y >= stackTop.Y + scenesBox.ActualHeight, "La línea compacta de la canción se solapa con la pila.");
         string first = scenesShownScene!;
-        steps["first"] = new { state = ScenesState, fontSize = scenesCurrent.FontSize, capture = await CaptureAsync(Path.Combine(directory, "scenes-first.png")) };
+        steps["first"] = new { state = ScenesState, icon = ScenesIcon, fontSize = scenesCurrent.FontSize, capture = await CaptureAsync(Path.Combine(directory, "scenes-first.png")) };
         await model.SeekAsync(9.5); model.Tick();
         await Until(() => scenesShownScene != first, "La escena no cambió en la sección siguiente: " + ScenesState);
         await Task.Delay(Kinetic.SceneFadeMs + 200);
-        steps["section"] = new { state = ScenesState, capture = await CaptureAsync(Path.Combine(directory, "scenes-section.png")) };
+        steps["section"] = new { state = ScenesState, icon = ScenesIcon, capture = await CaptureAsync(Path.Combine(directory, "scenes-section.png")) };
         model.Settings.BigPictureStyle = "classic"; model.NotifySettingsChanged();
         await Until(() => layout == Immersive.Split && surface?.SceneMode == false, "Volver a Clásico no restauró el diseño dividido.");
         await Task.Delay(Immersive.LayoutMilliseconds + 200);

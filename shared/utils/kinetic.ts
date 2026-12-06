@@ -11,8 +11,78 @@ export type BigPictureStyle = typeof BIG_PICTURE_STYLES[number]
 export const SCENES = ['aurora', 'relief', 'contours'] as const
 export type SceneName = typeof SCENES[number]
 
-export const WORD_STYLES = ['plain', 'accent', 'star', 'box'] as const
+export const WORD_STYLES = ['plain', 'accent', 'icon', 'box'] as const
 export type WordStyle = typeof WORD_STYLES[number]
+
+export const LYRIC_ICONS = [
+  'star', 'sparkle', 'heart', 'brokenHeart', 'moon', 'sun', 'fire', 'bolt', 'drop',
+  'cloud', 'snow', 'wave', 'leaf', 'flower', 'butterfly', 'planet', 'globe', 'wing',
+  'eye', 'lips', 'ghost', 'skull', 'crown', 'diamond', 'infinity', 'hourglass',
+  'key', 'lock', 'music', 'vinyl', 'mic', 'wine', 'home',
+] as const
+export type LyricIcon = typeof LYRIC_ICONS[number]
+
+export const LYRIC_ICON_TERMS: Record<LyricIcon, readonly string[]> = {
+  star: ['star', 'stars', 'starlight', 'starry', 'superstar', 'estrella', 'estrellas', 'estelar', 'lucero'],
+  sparkle: ['magic', 'shine', 'shining', 'glow', 'sparkle', 'sparkles', 'magia', 'brillar', 'brillo', 'destello', 'destellos'],
+  heart: ['heart', 'hearts', 'heartbeat', 'love', 'loves', 'loved', 'lover', 'lovers', 'loving', 'corazon', 'corazones', 'amor', 'amores', 'latido', 'latidos'],
+  brokenHeart: ['heartbreak', 'heartbroken', 'heartache', 'desamor'],
+  moon: ['moon', 'moonlight', 'moonbeam', 'luna', 'lunar', 'lunita'],
+  sun: ['sun', 'sunshine', 'sunlight', 'sunrise', 'sunset', 'sol', 'soleado', 'amanecer', 'atardecer'],
+  fire: ['fire', 'fires', 'flame', 'flames', 'burn', 'burning', 'fuego', 'llama', 'llamas', 'ardiendo'],
+  bolt: ['lightning', 'thunder', 'electric', 'spark', 'sparks', 'rayo', 'rayos', 'trueno', 'truenos', 'relampago', 'chispa', 'chispas'],
+  drop: ['rain', 'raining', 'rainy', 'raindrop', 'raindrops', 'tear', 'tears', 'teardrop', 'lluvia', 'llover', 'gota', 'gotas', 'lagrima', 'lagrimas'],
+  cloud: ['cloud', 'clouds', 'cloudy', 'nube', 'nubes', 'nublado'],
+  snow: ['snow', 'snowing', 'ice', 'frozen', 'winter', 'nieve', 'hielo', 'congelado', 'invierno'],
+  wave: ['wave', 'waves', 'ocean', 'sea', 'tide', 'ola', 'olas', 'oceano', 'mar', 'marea'],
+  leaf: ['leaf', 'leaves', 'tree', 'forest', 'autumn', 'hoja', 'hojas', 'arbol', 'bosque', 'otono'],
+  flower: ['flower', 'flowers', 'rose', 'roses', 'flor', 'flores', 'rosa', 'rosas'],
+  butterfly: ['butterfly', 'butterflies', 'mariposa', 'mariposas'],
+  planet: ['planet', 'planets', 'universe', 'galaxy', 'space', 'cosmos', 'orbit', 'planeta', 'planetas', 'universo', 'galaxia', 'espacio', 'orbita'],
+  globe: ['world', 'earth', 'globe', 'mundo', 'tierra'],
+  wing: ['wing', 'wings', 'angel', 'angels', 'fly', 'flying', 'ala', 'alas', 'angeles', 'volar', 'vuelo'],
+  eye: ['eye', 'eyes', 'gaze', 'ojo', 'ojos', 'mirada'],
+  lips: ['kiss', 'kisses', 'kissing', 'lips', 'beso', 'besos', 'besar', 'labios'],
+  ghost: ['ghost', 'ghosts', 'phantom', 'spirit', 'fantasma', 'fantasmas', 'espectro'],
+  skull: ['skull', 'skulls', 'bones', 'calavera', 'huesos'],
+  crown: ['crown', 'king', 'queen', 'corona', 'rey', 'reina'],
+  diamond: ['diamond', 'diamonds', 'gem', 'diamante', 'diamantes', 'joya'],
+  infinity: ['infinity', 'infinite', 'forever', 'endless', 'eternal', 'eternity', 'infinito', 'siempre', 'eterno', 'eternidad'],
+  hourglass: ['midnight', 'clock', 'hourglass', 'medianoche', 'reloj'],
+  key: ['key', 'keys', 'unlock', 'llave', 'llaves', 'clave'],
+  lock: ['lock', 'locked', 'cage', 'chain', 'chains', 'candado', 'jaula', 'cadena', 'cadenas'],
+  music: ['music', 'song', 'songs', 'melody', 'sing', 'singing', 'musica', 'cancion', 'canciones', 'melodia', 'cantar', 'ritmo', 'rhythm'],
+  vinyl: ['vinyl', 'record', 'stereo', 'radio', 'vinilo', 'disco'],
+  mic: ['mic', 'microphone', 'voice', 'scream', 'microfono', 'voz', 'grito', 'gritar'],
+  wine: ['wine', 'champagne', 'cheers', 'toast', 'vino', 'copa', 'brindis', 'brindar'],
+  home: ['home', 'house', 'casa', 'hogar'],
+}
+
+const LYRIC_ICON_BY_TERM = new Map<string, LyricIcon>()
+for (const icon of LYRIC_ICONS) {
+  for (const term of LYRIC_ICON_TERMS[icon]) LYRIC_ICON_BY_TERM.set(term, icon)
+}
+
+const OUTER_PUNCT = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
+const COMBINING_MARKS = /\p{Mn}+/gu
+const POSSESSIVE_S = /['’]s$/
+const STYLE_WEIGHTS = [0, 0, 0, 0, 0, 1, 1, 1, 3, 3] as const
+
+/** Strips diacritics, outer punctuation, and English possessive 's for bilingual icon matching. */
+export function normalizeLyricToken(raw: string): string {
+  const stripped = raw
+    .normalize('NFD')
+    .replace(COMBINING_MARKS, '')
+    .toLowerCase()
+    .replace(OUTER_PUNCT, '')
+  return stripped.replace(POSSESSIVE_S, '').replace(OUTER_PUNCT, '')
+}
+
+/** Semantic icon matching one lyric token, or null when the word should use plain/accent/box. */
+export function lyricIcon(raw: string): LyricIcon | null {
+  const token = normalizeLyricToken(raw)
+  return token ? (LYRIC_ICON_BY_TERM.get(token) ?? null) : null
+}
 
 export const BIG_PICTURE_SCENES = {
   /** Word entrance animation. */
@@ -60,6 +130,7 @@ export interface KineticWord {
   line: number
   word: number
   style: WordStyle
+  icon?: LyricIcon
 }
 
 /**
@@ -94,14 +165,24 @@ export function interpolateWords(line: LyricsLine, nextTime: number | null | und
   })
 }
 
-/** Every word of the song in order, with its deterministic style. Empty lines (instrumental markers) have none. */
+/** Every word of the song in order, with its deterministic/semantic style. Empty lines (instrumental markers) have none. */
 export function kineticWords(lines: LyricsLine[], trackId: string): KineticWord[] {
   const result: KineticWord[] = []
   lines.forEach((line, lineIndex) => {
     const nextTime = lines.slice(lineIndex + 1).find(candidate => candidate.time > line.time)?.time
     interpolateWords(line, nextTime).forEach((word, wordIndex) => {
-      let style = WORD_STYLES[[0, 0, 0, 0, 0, 1, 1, 2, 3, 3][fnv1a(`${trackId}:${lineIndex}:${wordIndex}`) % 10]!]!
-      if (style === 'box' && result[result.length - 1]?.style === 'box') style = 'accent'
+      const prev = result[result.length - 1]
+      const matched = lyricIcon(word.text)
+      if (matched) {
+        if (prev?.style === 'icon') {
+          result.push({ ...word, line: lineIndex, word: wordIndex, style: 'accent' })
+        } else {
+          result.push({ ...word, line: lineIndex, word: wordIndex, style: 'icon', icon: matched })
+        }
+        return
+      }
+      let style = WORD_STYLES[STYLE_WEIGHTS[fnv1a(`${trackId}:${lineIndex}:${wordIndex}`) % 10]!]!
+      if (style === 'box' && prev?.style === 'box') style = 'accent'
       result.push({ ...word, line: lineIndex, word: wordIndex, style })
     })
   })

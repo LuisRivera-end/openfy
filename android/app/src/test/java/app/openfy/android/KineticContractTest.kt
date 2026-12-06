@@ -2,6 +2,7 @@ package app.openfy.android
 
 import app.openfy.android.lyrics.BIG_PICTURE_SCENES
 import app.openfy.android.lyrics.KineticWord
+import app.openfy.android.lyrics.LyricIcon
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.SceneName
 import app.openfy.android.lyrics.WordStyle
@@ -10,6 +11,8 @@ import app.openfy.android.lyrics.fnv1a
 import app.openfy.android.lyrics.interpolateWords
 import app.openfy.android.lyrics.kineticStack
 import app.openfy.android.lyrics.kineticWords
+import app.openfy.android.lyrics.lyricIcon
+import app.openfy.android.lyrics.normalizeLyricToken
 import app.openfy.android.lyrics.sceneAt
 import app.openfy.android.lyrics.sceneSections
 import app.openfy.android.ui.SceneRgb
@@ -127,10 +130,16 @@ class KineticContractTest {
                 assertEquals("$label line", want.getValue("line").jsonPrimitive.int, got.line)
                 assertEquals("$label word", want.getValue("word").jsonPrimitive.int, got.word)
                 assertEquals("$label style", want.getValue("style").jsonPrimitive.content, got.style.value)
+                val wantIcon = want["icon"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content
+                assertEquals("$label icon", wantIcon, got.icon?.value)
                 if (index > 0) {
                     assertTrue(
                         "$label consecutive box styles are forbidden",
                         !(got.style == WordStyle.Box && words[index - 1].style == WordStyle.Box)
+                    )
+                    assertTrue(
+                        "$label consecutive icon styles are forbidden",
+                        !(got.style == WordStyle.Icon && words[index - 1].style == WordStyle.Icon)
                     )
                 }
             }
@@ -218,6 +227,23 @@ class KineticContractTest {
         assertEquals(0f, zero.bass, 1e-6f)
         assertEquals(0f, zero.mid, 1e-6f)
         assertEquals(0f, zero.high, 1e-6f)
+    }
+
+    @Test
+    fun semanticLyricIconsMatchAndParseSharedGeometry() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("lyric-icons.json")!!
+            .bufferedReader().readText()
+        val obj = Json.parseToJsonElement(raw).jsonObject
+        assertEquals(LyricIcon.entries.size, obj.size)
+        for (icon in LyricIcon.entries) {
+            val entry = obj.getValue(icon.value).jsonObject
+            val paths = entry.getValue("paths").jsonArray
+            assertTrue("${icon.value} must have paths", paths.isNotEmpty())
+        }
+        assertEquals("star", normalizeLyricToken("«Star's!»"))
+        assertEquals("corazon", normalizeLyricToken("¡Corazón!"))
+        assertEquals(LyricIcon.Star, lyricIcon("stars"))
+        assertNull(lyricIcon("missing"))
     }
 
     private fun assertWordRef(label: String, expected: kotlinx.serialization.json.JsonElement, actual: KineticWord?) {
