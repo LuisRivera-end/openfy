@@ -15,7 +15,7 @@ await build({
     b.onResolve({ filter: /^youtubei\.js$/ }, () => ({ path: resolve(root, 'android/provider-js/platform.ts') }))
     b.onResolve({ filter: /^\.\/youtube-evaluator$/ }, () => ({ path: resolve(root, 'android/provider-js/evaluator.ts') }))
   } }],
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', 'process.env.OPENFY_MUSIC_VIDEO': 'undefined' },
 })
 await writeFile(resolve(dest, 'polyfills.js'), await readFile(resolve(root, 'android/provider-js/polyfills.js')))
 await writeFile(resolve(dest, 'LICENSE-youtubei.txt'), await readFile(resolve(root, 'node_modules/youtubei.js/LICENSE')))
