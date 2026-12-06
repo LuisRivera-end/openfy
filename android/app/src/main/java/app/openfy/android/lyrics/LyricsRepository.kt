@@ -137,8 +137,8 @@ private val benignDecoratorRegex = Regex(
 private val versionKeywordRegex = Regex(
     "\\b(?:live|en\\s+vivo|ao\\s+vivo|directo|concert|unplugged|remix|rework|reworked|mashup|bootleg|megamix|flip|vip|dub|acoustic|acustic[ao]|instrumental|karaoke|backing\\s+track|off\\s+vocal|cover|tribute|sped\\s+up|speed\\s+up|slowed|reverb|nightcore|8d|chopped|screwed|demo|sessions?|a\\s+cappella|acapella|stripped|piano|orchestral|radio\\s+edit|extended|club\\s+mix|clean|censored|version|spanish|english|japanese|korean|french|italian|portuguese|spanglish)\\b"
 )
-private val featLeadRegex = Regex("^(?:feat\\.?|ft\\.?|featuring|with)\\b[:.\\s]+(.+)$", RegexOption.IGNORE_CASE)
-private val featOnlyRegex = Regex("^(?:feat|ft|featuring|with)$")
+private val featLeadRegex = Regex("^(?:feat\\.?|ft\\.?|featuring|with|con)\\b[:.\\s]+(.+)$", RegexOption.IGNORE_CASE)
+private val featOnlyRegex = Regex("^(?:feat|ft|featuring|with|con)$")
 private val trailingParenRegex = Regex("^(.*?)\\s*([(\\[])([^()\\[\\]]+)([)\\]])\\s*$")
 private val prefixArtistRegex = Regex("^(.+?)\\s+[-–—|:]\\s+(.+)$")
 private val suffixDashRegex = Regex("^(.+?)\\s+[-–—|]\\s+(.+)$")
@@ -241,12 +241,12 @@ private sealed interface QualifierKind {
 private fun classifyQualifier(segment: String): QualifierKind {
     val folded = foldLyricsText(segment)
     if (folded.isEmpty()) return QualifierKind.Decorator
+    if (benignDecoratorRegex.matches(folded)) return QualifierKind.Decorator
     featLeadRegex.matchEntire(segment.trim())?.let { match ->
         val feats = splitArtistNames(match.groupValues[1]).map(::foldLyricsText).filter { it.isNotEmpty() }
         return if (feats.isNotEmpty()) QualifierKind.Feat(feats) else QualifierKind.Decorator
     }
     if (featOnlyRegex.matches(folded)) return QualifierKind.Decorator
-    if (benignDecoratorRegex.matches(folded)) return QualifierKind.Decorator
     if (versionKeywordRegex.containsMatchIn(folded)) {
         return QualifierKind.Version(canonicalVersionTokens(segment))
     }

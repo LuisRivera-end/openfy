@@ -53,11 +53,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -86,6 +89,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.openfy.android.R
 import app.openfy.android.lyrics.BIG_PICTURE_SCENES
 import app.openfy.android.lyrics.KineticWord
+import app.openfy.android.lyrics.LyricIcon
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.SCENES
 import app.openfy.android.lyrics.SceneName
@@ -99,6 +103,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.float
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
@@ -300,7 +309,7 @@ internal fun wordOnsetPulse(current: KineticWord?, positionSec: Double): WordPul
     val emphasis = when (current.style) {
         WordStyle.Plain -> 1.0
         WordStyle.Accent -> 1.25
-        WordStyle.Star -> 1.38
+        WordStyle.Icon -> 1.38
         WordStyle.Box -> 1.45
     }
     val bass = (exp(-age * 4.6) * 0.56 * emphasis).toFloat().coerceIn(0f, 1f)
@@ -628,7 +637,7 @@ internal fun BigPictureScenesBackground(
                     val currentStyle = controller.wordWindow.current?.style
                     scrimCenter = runtime.scrimCenterY
                     scrimRight = runtime.scrimRightSmoothed
-                    scrimCeiling = if (currentStyle == WordStyle.Accent || currentStyle == WordStyle.Star) 0.32f else 0.36f
+                    scrimCeiling = if (currentStyle == WordStyle.Accent || currentStyle == WordStyle.Icon) 0.32f else 0.36f
                 }
                 drawIntoCanvas { canvas ->
                     shader.draw(
@@ -936,9 +945,9 @@ private fun fitWordPx(
         overflow = TextOverflow.Visible
     ).size.width.toFloat().coerceAtLeast(1f)
 
-    // Account for style chrome (star icon + gap, or box horizontal padding) before scaling.
+    // Account for style chrome (semantic icon + gap, or box horizontal padding) before scaling.
     val chromeWidthPx = when (style) {
-        WordStyle.Star -> baseSizePx * (0.72f + 0.17f)
+        WordStyle.Icon -> baseSizePx * (0.72f + 0.17f)
         WordStyle.Box -> baseSizePx * 0.34f
         else -> 0f
     }
@@ -1070,13 +1079,17 @@ private fun CurrentWord(
                 )
             }
         }
-        WordStyle.Star -> {
+        WordStyle.Icon -> {
             Row(
                 motionMod,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(fontSizeDp * 0.17f)
             ) {
-                AccentStar(size = fontSizeDp * 0.72f, color = accentColor)
+                SemanticLyricIcon(
+                    icon = word.icon ?: LyricIcon.Star,
+                    size = fontSizeDp * 0.72f,
+                    color = accentColor
+                )
                 Text(
                     text = word.text,
                     color = accentColor,
@@ -1112,25 +1125,74 @@ private fun CurrentWord(
     }
 }
 
-/** Crisp 5-point star rotated -11 deg (avoids system emoji substitution for U+2605 across Android versions). */
-@Composable
-private fun AccentStar(size: Dp, color: Color) {
-    Canvas(Modifier.size(size)) {
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val outer = minOf(cx, cy) * 0.94f
-        val inner = outer * 0.42f
-        val path = Path()
-        for (i in 0 until 10) {
-            val angle = -PI / 2.0 + i * PI / 5.0
-            val r = if (i % 2 == 0) outer else inner
-            val x = cx + (cos(angle) * r).toFloat()
-            val y = cy + (sin(angle) * r).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+internal data class LyricIconGlyph(val tilt: Float, val paths: List<Path>)
+
+private object LyricIconGlyphStore {
+    @Volatile private var cached: Map<LyricIcon, LyricIconGlyph>? = null
+
+    fun get(context: Context): Map<LyricIcon, LyricIconGlyph> {
+        cached?.let { return it }
+        return synchronized(this) {
+            cached ?: runCatching {
+                val raw = context.assets.open("lyric-icons.json").bufferedReader().use { it.readText() }
+                parseLyricIcons(raw)
+            }.getOrDefault(emptyMap()).also { cached = it }
         }
-        path.close()
-        rotate(degrees = -11f, pivot = Offset(cx, cy)) {
-            drawPath(path, color = color)
+    }
+
+    private fun parseLyricIcons(raw: String): Map<LyricIcon, LyricIconGlyph> {
+        val root = Json.parseToJsonElement(raw).jsonObject
+        val parser = PathParser()
+        return buildMap {
+            for ((key, value) in root) {
+                val icon = LyricIcon.fromValue(key) ?: continue
+                val obj = value.jsonObject
+                val tilt = obj.getValue("tilt").jsonPrimitive.float
+                val paths = obj.getValue("paths").jsonArray.map { item ->
+                    parser.parsePathString(item.jsonPrimitive.content).toPath().apply {
+                        fillType = PathFillType.EvenOdd
+                    }
+                }
+                put(icon, LyricIconGlyph(tilt, paths))
+            }
+        }
+    }
+}
+
+/** Crisp 24x24 solid vector silhouette from shared/lyric-icons.json (never falls back to system emojis). */
+@Composable
+private fun SemanticLyricIcon(icon: LyricIcon, size: Dp, color: Color) {
+    val context = LocalContext.current
+    val glyph = remember(icon, context) { LyricIconGlyphStore.get(context)[icon] }
+    Canvas(Modifier.size(size)) {
+        if (glyph != null) {
+            val sx = this.size.width / 24f
+            val sy = this.size.height / 24f
+            rotate(degrees = glyph.tilt, pivot = Offset(this.size.width / 2f, this.size.height / 2f)) {
+                scale(scaleX = sx, scaleY = sy, pivot = Offset.Zero) {
+                    for (path in glyph.paths) {
+                        drawPath(path, color = color)
+                    }
+                }
+            }
+        } else {
+            // Minimal geometric fallback if an asset wasn't bundled in an isolated preview.
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val outer = minOf(cx, cy) * 0.94f
+            val inner = outer * 0.42f
+            val path = Path()
+            for (i in 0 until 10) {
+                val angle = -PI / 2.0 + i * PI / 5.0
+                val r = if (i % 2 == 0) outer else inner
+                val x = cx + (cos(angle) * r).toFloat()
+                val y = cy + (sin(angle) * r).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            rotate(degrees = -11f, pivot = Offset(cx, cy)) {
+                drawPath(path, color = color)
+            }
         }
     }
 }

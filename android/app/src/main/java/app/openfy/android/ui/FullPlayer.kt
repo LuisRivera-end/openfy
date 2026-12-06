@@ -37,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
@@ -51,6 +52,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -279,6 +281,10 @@ internal fun FullPlayer(
         }
     }
 
+    val openArtistFromPlayer: () -> Unit = {
+        if (picture.active) picture.leave()
+        dismiss()
+    }
     fun back() {
         when {
             videoMode && videoQueueOpen -> videoQueueOpen = false
@@ -397,7 +403,7 @@ internal fun FullPlayer(
                                 Modifier.weight(1f).fillMaxWidth())
                         }
                     } else MobileBigPicture(vm, song, state, library, effects, motion, overlayOpen,
-                        picture.leave, actions) { pictureQueue = true }
+                        picture.leave, actions, { pictureQueue = true }, openArtistFromPlayer)
                 }
             } else Box(
                 Modifier
@@ -475,7 +481,7 @@ internal fun FullPlayer(
                                     content(activeMode, Modifier.fillMaxSize())
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    PlayerMetadata(vm, song, reduced)
+                                    PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                     PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
                                 }
                             }
@@ -494,13 +500,13 @@ internal fun FullPlayer(
                                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                                             content(activeMode, Modifier.weight(1f, fill = false).fillMaxWidth())
                                             Spacer(Modifier.height(24.dp))
-                                            PlayerMetadata(vm, song, reduced)
+                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                         }
                                     } else {
                                         Column(Modifier.fillMaxSize()) {
                                             content(activeMode, Modifier.weight(1f).fillMaxWidth())
                                             Spacer(Modifier.height(10.dp))
-                                            PlayerMetadata(vm, song, reduced)
+                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                         }
                                     }
                                 }
@@ -767,8 +773,20 @@ internal fun PlayerArtwork(
 }
 
 @Composable
-internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, compact: Boolean = false) {
+internal fun PlayerMetadata(
+    vm: OpenfyViewModel,
+    song: Song,
+    reduced: Boolean,
+    compact: Boolean = false,
+    onNavigateToArtist: (() -> Unit)? = null,
+) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val library by vm.library.collectAsStateWithLifecycle()
+    val artistLinks = remember(song.id, song.artist, song.artistId, song.metadata) {
+        song.artistRefs().ifEmpty {
+            song.artist.takeIf { it.isNotBlank() }?.let { listOf(ArtistLinkRef(null, it)) }.orEmpty()
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val marquee = if (reduced) Modifier else Modifier.basicMarquee()
@@ -776,8 +794,99 @@ internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, c
             Text(song.title, Modifier.fillMaxWidth().then(marquee), color = PlayerText, fontSize = if (compact) 18.sp else 22.sp,
                 lineHeight = if (compact) 21.sp else 27.sp, fontWeight = FontWeight.Bold, fontFamily = titleFont,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist, color = PlayerSecondaryText, fontSize = if (compact) 13.sp else 15.sp, lineHeight = if (compact) 16.sp else 21.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val artistFontSize = if (compact) 13.sp else 15.sp
+            val artistLineHeight = if (compact) 16.sp else 21.sp
+            if (artistLinks.size <= 1) {
+                val single = artistLinks.firstOrNull()
+                val canOpen = single != null && onNavigateToArtist != null && vm.canOpenArtistLink(single, library.songs)
+                if (canOpen) {
+                    val shape = RoundedCornerShape(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(shape)
+                            .clickable(role = Role.Button) {
+                                vm.openArtistLink(single, song.artwork)
+                                onNavigateToArtist()
+                            }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text(
+                            single.name,
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = PlayerSecondaryText,
+                            fontSize = artistFontSize,
+                            lineHeight = artistLineHeight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = PlayerSecondaryText,
+                            modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        song.artist,
+                        color = PlayerSecondaryText,
+                        fontSize = artistFontSize,
+                        lineHeight = artistLineHeight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    artistLinks.forEachIndexed { index, ref ->
+                        val canOpen = onNavigateToArtist != null && vm.canOpenArtistLink(ref, library.songs)
+                        val shape = RoundedCornerShape(6.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (canOpen) {
+                                Modifier
+                                    .clip(shape)
+                                    .clickable(role = Role.Button) {
+                                        vm.openArtistLink(ref, song.artwork)
+                                        onNavigateToArtist()
+                                    }
+                                    .padding(vertical = 2.dp)
+                            } else {
+                                Modifier.padding(vertical = 2.dp)
+                            }
+                        ) {
+                            Text(
+                                ref.name,
+                                color = PlayerSecondaryText,
+                                fontSize = artistFontSize,
+                                lineHeight = artistLineHeight,
+                                maxLines = 1
+                            )
+                            if (canOpen) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = PlayerSecondaryText,
+                                    modifier = Modifier.size(if (compact) 15.dp else 17.dp)
+                                )
+                            }
+                        }
+                        if (index < artistLinks.lastIndex) {
+                            Text(
+                                ", ",
+                                color = PlayerSecondaryText,
+                                fontSize = artistFontSize,
+                                lineHeight = artistLineHeight,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
         val favLabel = if (song.favorite) "Quitar de favoritas" else "Añadir a favoritas"
         IconButton(

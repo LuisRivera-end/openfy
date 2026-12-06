@@ -528,9 +528,27 @@ import kotlin.math.abs
                     scroll.firstVisibleItemScrollOffset>=heroTitleBottomBelowBar)
             }
         }
-        LaunchedEffect(search.query,search.kind) { if(tab==1) scroll.scrollToItem(0) }
-        LaunchedEffect(route,search.cursor,search.loading) {
-            if(tab==1 && page==null && search.cursor!=null && !search.loading && search.error==null) snapshotFlow {
+        val searchPositions = remember { mutableMapOf<String, Pair<Int, Int>>() }
+        var lastSearchQuery by remember { mutableStateOf(search.query) }
+        var lastSearchKind by remember { mutableStateOf(search.kind) }
+        LaunchedEffect(search.query) {
+            if (lastSearchQuery != search.query) {
+                lastSearchQuery = search.query
+                searchPositions.clear()
+                if (tab == 1) scroll.scrollToItem(0)
+            }
+        }
+        LaunchedEffect(search.kind) {
+            if (lastSearchKind != search.kind) {
+                lastSearchKind = search.kind
+                if (tab == 1) {
+                    val (index, offset) = searchPositions[search.kind] ?: (0 to 0)
+                    scroll.scrollToItem(index, offset)
+                }
+            }
+        }
+        LaunchedEffect(route, search.kind, search.cursor, search.loading, search.error) {
+            if(tab==1 && page==null && search.kind != "all" && search.cursor!=null && !search.loading && search.error==null) snapshotFlow {
                 val layout=scroll.layoutInfo
                 layout.totalItemsCount>0 && (layout.visibleItemsInfo.lastOrNull()?.index ?: 0)>=layout.totalItemsCount-5
             }.filter { it }.take(1).collect { vm.moreSearch() }
@@ -612,7 +630,7 @@ import kotlin.math.abs
             },
             topBar = {
             val title=playlist?.name ?: page?.title ?: when(tab) {
-                0 -> strings.t("home.greeting")
+                0 -> strings.t("home.title")
                 1 -> strings.t("nav.search")
                 2 -> strings.t("library.title")
                 else -> strings.t("nav.downloads")
@@ -922,7 +940,10 @@ import kotlin.math.abs
                             when (activeNav.tab) {
                                 0 -> homeItems(vm,library.listening,library.recents,songMap,current?.id,stats,period,onPeriod={ period=it },
                                     suggestions=suggestions,releases=releases,importFiles=::launchFiles,onSongActions={ actions=it })
-                                1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it })
+                                1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it },onSelectCategory={ nextKind ->
+                                    if (tab == 1) searchPositions[search.kind] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
+                                    vm.selectSearchCategory(nextKind)
+                                })
                                 2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
                                     query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
                                     createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,

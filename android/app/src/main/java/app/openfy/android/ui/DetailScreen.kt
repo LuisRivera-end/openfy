@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 package app.openfy.android.ui
 
 import androidx.compose.animation.AnimatedContent
@@ -25,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
@@ -284,9 +288,13 @@ internal fun LazyListScope.detailItems(
                 measurement.title = it
                 measurement.bottomPx()?.let(onHeroTitleMeasured)
             }
+            val artistLinks = remember(detail.artistRefs, artist, fullTracks) {
+                resolveAlbumArtistLinks(detail, artist, fullTracks)
+            }
             AlbumHeader(
                 title = title,
                 artist = artist,
+                artistLinks = artistLinks,
                 year = albumYear,
                 artwork = artwork,
                 description = effectiveDescription,
@@ -1684,6 +1692,7 @@ private fun formatAlbumDuration(tracks: List<Song>): String? {
 private fun AlbumHeader(
     title: String,
     artist: String?,
+    artistLinks: List<ArtistLinkRef>,
     year: Int?,
     artwork: String?,
     description: String?,
@@ -1755,17 +1764,67 @@ private fun AlbumHeader(
                 style = if (isMinimal) albumTitleStyle.minimalWrapping(LocalStrings.current.locale) else albumTitleStyle
             )
 
-            if (!artist.isNullOrBlank()) {
+            val displayArtists = artistLinks.ifEmpty {
+                artist?.takeIf { it.isNotBlank() }?.let { listOf(ArtistLinkRef(null, it)) }.orEmpty()
+            }
+            if (displayArtists.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    artist,
-                    color = if (isClay) clayEff!!.colors.text else TintedPageText,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = if (isMinimal) FontWeight.SemiBold else FontWeight.Medium
-                    )
+                val artistColor = if (isClay) clayEff!!.colors.text else TintedPageText
+                val artistStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = if (isMinimal) FontWeight.SemiBold else FontWeight.Medium
                 )
+                val librarySongs = songMap.values
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    displayArtists.forEachIndexed { index, ref ->
+                        val clickable = vm.canOpenArtistLink(ref, librarySongs)
+                        val rowShape = RoundedCornerShape(6.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (clickable) {
+                                val focusMod = when {
+                                    isMinimal -> Modifier.minimalFocusRing(rowShape, inward = true, tinted = true)
+                                    isClay -> Modifier.clayFocusRing(rowShape, focusColor = colors.focus, tinted = true, offset = 2.dp)
+                                    else -> Modifier.openfyFocusRing(rowShape)
+                                }
+                                Modifier
+                                    .then(focusMod)
+                                    .clip(rowShape)
+                                    .clickable(role = Role.Button) { vm.openArtistLink(ref, artwork) }
+                                    .padding(vertical = 2.dp)
+                            } else {
+                                Modifier.padding(vertical = 2.dp)
+                            }
+                        ) {
+                            Text(
+                                ref.name,
+                                color = artistColor,
+                                style = artistStyle
+                            )
+                            if (clickable) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = if (isClay) clayEff!!.colors.textMuted else albumTint.mutedColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (index < displayArtists.lastIndex) {
+                            Text(
+                                ", ",
+                                color = artistColor,
+                                style = artistStyle,
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             if (year != null) {

@@ -788,3 +788,15 @@ test.describe('per-style colour palette', () => {
     expect(earlyState.accent).toBe(expectedAccent)
   })
 })
+
+test('shows the Colorful credit legend in Personalización across tabs and locales', async ({ page }) => {
+  await openSettings(page)
+  const creditEs = page.locator('.personalization-credit')
+  await expect(creditEs).toHaveText('Colorful nació de una idea de Mía Rodriz')
+
+  await page.getByRole('tab', { name: 'Idioma' }).click()
+  await expect(creditEs).toHaveText('Colorful nació de una idea de Mía Rodriz')
+
+  await page.getByRole('combobox', { name: 'Idioma' }).selectOption('en-US')
+  await expect(creditEs).toHaveText('Colorful started from an idea by Mía Rodriz')
+})

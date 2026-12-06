@@ -29,13 +29,14 @@ internal class WallpaperFrame(
     val cover: Bitmap?,
     val mix: Float,
     val phase: Float,
-    val screen: WallpaperScreen
+    val screen: WallpaperScreen,
+    val videoFrame: Bitmap? = null,
 )
 
 /**
  * Draws [WallpaperFrame]s into the engine surface with the platform renderer, so API 33+ runs the same
- * AGSL as the expanded player and API 29–32 the same two light layers. [release] frees the surface
- * synchronously, which lets a video decoder connect to it.
+ * AGSL as the expanded player and API 29–32 the same two light layers. [release] detaches the
+ * surface without destroying the [HardwareRenderer], so it can reattach cleanly after surface changes.
  */
 internal class WallpaperScene(private val density: Float) {
     private val renderer = HardwareRenderer().apply { setName("OpenfyWallpaper"); isOpaque = true }
@@ -80,11 +81,11 @@ internal class WallpaperScene(private val density: Float) {
 
     val attached: Boolean get() = surface != null
 
-    /** Disconnects from the surface before this returns. */
+    /** Detaches from the surface without destroying the [HardwareRenderer]. */
     fun release() {
         if (surface == null) return
         surface = null
-        renderer.destroy()
+        renderer.setSurface(null)
     }
 
     fun draw(frame: WallpaperFrame, waitForPresent: Boolean = false) {
@@ -142,7 +143,7 @@ internal class WallpaperScene(private val density: Float) {
     }
 
     private fun drawCover(canvas: Canvas, frame: WallpaperFrame) {
-        val cover = frame.cover ?: return
+        val foreground = frame.videoFrame ?: frame.cover ?: return
         coverBounds(width, height, density, coverBoundsRect)
         val radius = CoverRadiusDp * density
         card.setPosition(coverBoundsRect)
@@ -156,7 +157,7 @@ internal class WallpaperScene(private val density: Float) {
         try {
             targetRectF.set(0f, 0f, coverBoundsRect.width().toFloat(), coverBoundsRect.height().toFloat())
             val previous = frame.previousCover
-            if (previous != null && previous !== cover && frame.mix < 1f) {
+            if (frame.videoFrame == null && previous != null && previous !== foreground && frame.mix < 1f) {
                 coverPaint.alpha = 255
                 centerCrop(previous, prevCoverSrcRect)
                 inner.drawBitmap(previous, prevCoverSrcRect, targetRectF, coverPaint)
@@ -164,8 +165,8 @@ internal class WallpaperScene(private val density: Float) {
             } else {
                 coverPaint.alpha = 255
             }
-            centerCrop(cover, coverSrcRect)
-            inner.drawBitmap(cover, coverSrcRect, targetRectF, coverPaint)
+            centerCrop(foreground, coverSrcRect)
+            inner.drawBitmap(foreground, coverSrcRect, targetRectF, coverPaint)
         } finally {
             card.endRecording()
         }

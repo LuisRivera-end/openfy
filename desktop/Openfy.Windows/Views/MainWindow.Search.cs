@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     private readonly Grid searchSurface = new() { Visibility = Visibility.Collapsed, Padding = new(36, 0, 36, 0), RowSpacing = 12 };
     private readonly Dictionary<string, Button> searchTabs = [];
     private readonly Dictionary<string, double> searchOffsets = new() { ["all"] = 0, ["song"] = 0, ["artist"] = 0, ["album"] = 0, ["video"] = 0 };
-    private readonly StackPanel searchOverview = new() { Spacing = 24, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : Ui.IsClay ? 12 : PlayerInset) };
+    private readonly StackPanel searchOverview = new() { Spacing = 24, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : ActivePlayerInset) };
     private readonly StackPanel searchCategoryStatus = new() { Spacing = 10, Margin = new(0, 16, 0, 12) };
     private ScrollViewer searchOverviewScroll = null!;
     private ListView searchSongRows = null!;
@@ -60,9 +60,8 @@ public sealed partial class MainWindow
         MotionUi.Changed += searchMotionChanged;
         searchOverviewScroll = new() { Content = searchOverview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         if (Ui.IsMinimal) searchOverviewScroll.Margin = new(0);
-        else if (Ui.IsClay) searchOverviewScroll.Margin = new(0, 0, 0, PlayerInset);
         else KeepAbovePlayer(searchOverview, searchOverviewScroll);
-        searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0) };
+        searchSongRows = new ListView { SelectionMode = ListViewSelectionMode.None, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new(0, 0, 0, Ui.IsMinimal ? 32 : Ui.IsClay ? ActivePlayerInset : 0) };
         searchSongRows.ItemTemplate = SearchHostTemplate();
         global::Windows.Foundation.TypedEventHandler<ListViewBase, ContainerContentChangingEventArgs> prepareSearchSong = PrepareSearchSong;
         searchSongRows.ContainerContentChanging += prepareSearchSong;
@@ -70,7 +69,10 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(searchSongRows, "Canciones de YouTube Music");
         searchArtistCards = SearchCards("artist"); searchAlbumCards = SearchCards("album"); searchVideoCards = SearchCards("video");
         foreach (var results in new ListViewBase[] { searchSongRows, searchArtistCards, searchAlbumCards, searchVideoCards })
-            results.Margin = new(0, 0, 0, Ui.IsMinimal ? 32 : PlayerInset);
+        {
+            if (Ui.IsClay) results.Padding = new(0, 0, 0, ActivePlayerInset);
+            else results.Margin = new(0, 0, 0, Ui.IsMinimal ? 32 : PlayerInset);
+        }
         foreach (var element in new FrameworkElement[] { searchOverviewScroll, searchSongRows, searchArtistCards, searchAlbumCards, searchVideoCards }) { Grid.SetRow(element, 1); searchSurface.Children.Add(element); }
         EventHandler<ScrollViewerViewChangedEventArgs> overviewScrolled = (_, _) => { if (!restoringSearchOffset && model.Page == "search" && searchCategory == "all") searchOffsets["all"] = searchOverviewScroll.VerticalOffset; };
         SizeChangedEventHandler surfaceSized = (_, _) => QueueSearchMore();
