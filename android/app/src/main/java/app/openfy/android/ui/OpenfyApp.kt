@@ -206,6 +206,14 @@ import kotlin.math.abs
         var settings by rememberSaveable { mutableStateOf(false) }
         var playerEqualizer by rememberSaveable { mutableStateOf(false) }
         var expanded by rememberSaveable { mutableStateOf(false) }
+        // Touching a music video (search, artist shelf) opens the full player in video mode.
+        val expandPlayerRequest by vm.expandPlayerRequest.collectAsStateWithLifecycle()
+        var handledPlayerRequest by rememberSaveable { mutableLongStateOf(0L) }
+        LaunchedEffect(expandPlayerRequest) {
+            // The ViewModel counter restarts after process death; the saved mark follows it down.
+            if (expandPlayerRequest < handledPlayerRequest) handledPlayerRequest = expandPlayerRequest
+            else if (expandPlayerRequest > handledPlayerRequest) { handledPlayerRequest = expandPlayerRequest; expanded = true }
+        }
         var actions by remember { mutableStateOf<Song?>(null) }
         var playlistPicker by remember { mutableStateOf<Song?>(null) }
         var create by rememberSaveable { mutableStateOf(false) }

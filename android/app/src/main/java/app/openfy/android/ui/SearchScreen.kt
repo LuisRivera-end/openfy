@@ -56,6 +56,15 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
             else -> Modifier.background(colors.bg)
         }
         Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
+            val strings = LocalStrings.current
+            val categories = remember(strings) {
+                listOf(
+                    "songs" to strings.t("search.songs"),
+                    "artists" to strings.t("search.artists"),
+                    "albums" to strings.t("search.albums"),
+                    "videos" to strings.t("search.videos"),
+                )
+            }
             SearchPill(search.query,{ vm.query(it) },"¿Qué quieres escuchar?",Modifier.fillMaxWidth(),
                 height=52.dp,clearLabel="Borrar búsqueda")
             if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
@@ -64,7 +73,7 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
+                    categories.forEach { (kind,label) ->
                         PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
                     }
                 }
@@ -73,7 +82,7 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
                     Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement=Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
+                    categories.forEach { (kind,label) ->
                         PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
                     }
                 }
@@ -95,7 +104,12 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
         return
     }
     val isSongSearch=search.kind=="songs"
-    val hasResults=if(isSongSearch) tracks.isNotEmpty() else search.cards.isNotEmpty()
+    val isVideoSearch=search.kind=="videos"
+    val hasResults=when {
+        isSongSearch -> tracks.isNotEmpty()
+        isVideoSearch -> search.videos.isNotEmpty()
+        else -> search.cards.isNotEmpty()
+    }
     val error=search.error
     if(!hasResults) {
         when {
@@ -121,6 +135,10 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
         }
         if (remainingTracks.isNotEmpty()) {
             songItems(remainingTracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:song")
+        }
+    } else if (isVideoSearch) {
+        videoSearchItems(search.videos, currentId) { index ->
+            vm.playVideos(search.videos, index)
         }
     } else {
         val isArtist = search.kind == "artists"

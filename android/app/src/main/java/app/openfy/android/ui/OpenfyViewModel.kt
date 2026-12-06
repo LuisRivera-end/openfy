@@ -26,6 +26,8 @@ import app.openfy.android.playback.EqualizerEdits
 import app.openfy.android.playback.PlaybackService
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TransitionMode
+import app.openfy.android.playback.VideoModeStore
+import app.openfy.android.provider.YouTubeVideoItem
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -47,15 +49,16 @@ data class PlayerState(val id: String? = null,val playing: Boolean = false,val p
     val shuffleMode: ShuffleMode = ShuffleMode.Off)
 data class SearchState(val query: String = "",val kind: String = "songs",val songs: List<Song> = emptyList(),
     val cards: List<JsonObject> = emptyList(),val cursor: String? = null,val loading: Boolean = false,val error: String? = null,
-    val pending: Boolean = false)
+    val pending: Boolean = false,val videos: List<YouTubeVideoItem> = emptyList())
 data class DetailState(val kind: String,val id: String,val title: String,val subtitle: String = "",val artwork: String? = null,
     val songs: List<Song> = emptyList(),val albums: List<JsonObject> = emptyList(),val artists: List<JsonObject> = emptyList(),
     val loading: Boolean = false,val error: String? = null,val cursor: String? = null,val moreSongs: Boolean = false,
     val moreAlbums: Boolean = false,val moreSingles: Boolean = false,val releaseCursors: Map<String,String> = emptyMap(),
-    val year: Int? = null,val artist: String? = null,val banner: String? = null,val singles: List<JsonObject> = emptyList())
+    val year: Int? = null,val artist: String? = null,val banner: String? = null,val singles: List<JsonObject> = emptyList(),
+    val videos: List<YouTubeVideoItem> = emptyList(),val moreVideos: Boolean = false,val videoCursor: String? = null)
 
 /** True once the first page arrived; later loading only means pagination. */
-internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty()
+internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty() || videos.isNotEmpty()
 
 /**
  * The state kept in history when another page opens over this one, which cancels its job.
@@ -121,6 +124,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     val detail=MutableStateFlow<DetailState?>(null)
     val notice=MutableStateFlow<String?>(null)
     val lyrics=MutableStateFlow<LyricsRow?>(null)
+    private val _expandPlayerRequest = MutableStateFlow(0L)
+    /** Monotonic counter incremented when an action (e.g. tapping a music video) requests opening FullPlayer. */
+    val expandPlayerRequest: StateFlow<Long> = _expandPlayerRequest.asStateFlow()
+    private val providerJson = Json { ignoreUnknownKeys = true }
     private val discoveryCache = MutableStateFlow<DiscoveryCache?>(null)
     private val discoveryLoading = MutableStateFlow(false)
     val recommendationsLoading: StateFlow<Boolean> = discoveryLoading.asStateFlow()
@@ -478,6 +485,93 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Starts playing a list of music videos in Video mode and requests expanding the full player. */
+    fun playVideos(videos: List<YouTubeVideoItem>, startIndex: Int, shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
+        if (videos.isEmpty()) return@run
+        if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
+        val safeIndex = startIndex.coerceIn(0, videos.lastIndex)
+        val source = detail.value
+        val playlistsSnapshot = library.value.playlists
+        val prepared = withContext(Dispatchers.Default) {
+            val youtubeObjects = videos.map { videoToJsonObject(it) }
+            val playable = youtubeObjects.map { remoteSong(it) }
+            if (playable.isEmpty()) return@withContext null
+            val contextJson = (explicitContext ?: source?.let { page ->
+                val kind = when (page.kind) { "playlist", "favorites" -> page.kind; "album", "localalbum" -> "album"; "artist", "localartist" -> "artist"; else -> "song" }
+                if (kind == "song") null else RecentContext(
+                    kind,
+                    if (page.kind in setOf("album", "artist")) "youtube:${page.id}" else if (page.kind.startsWith("local")) "local:${page.id}" else page.id,
+                    playlistsSnapshot.find { it.id == page.id }?.name ?: page.title,
+                    page.subtitle,
+                    page.artwork ?: playable.firstOrNull()?.artwork,
+                )
+            })?.let { Json.encodeToString(it) }
+            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
+            Triple(youtubeObjects, items, safeIndex)
+        } ?: return@run
+        val (youtubeObjects, items, resolvedIndex) = prepared
+        if (youtubeObjects.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                app.database.withTransaction { for (obj in youtubeObjects) app.repository.saveRemote(obj) }
+            }
+        }
+        VideoModeStore.ensureInitialized(app)
+        val bridge = app.playbackCommands
+        if (bridge != null) {
+            bridge.playVideoQueue(items, resolvedIndex, shuffled)
+        } else {
+            VideoModeStore.setVideoMode(true)
+            val c = controller ?: error("El reproductor se está preparando")
+            c.setMediaItems(items, resolvedIndex, 0)
+            c.shuffleModeEnabled = shuffled
+            c.prepare()
+            c.play()
+        }
+        requestExpandPlayer()
+    }
+
+    fun requestExpandPlayer() {
+        _expandPlayerRequest.value = _expandPlayerRequest.value + 1L
+    }
+
+    fun setVideoMode(enabled: Boolean) {
+        VideoModeStore.ensureInitialized(app)
+        val bridge = app.playbackCommands
+        if (bridge != null) bridge.setVideoMode(enabled)
+        else VideoModeStore.setVideoMode(enabled)
+    }
+
+    fun setVideoCaptions(enabled: Boolean) {
+        VideoModeStore.ensureInitialized(app)
+        val bridge = app.playbackCommands
+        if (bridge != null) bridge.setVideoCaptions(enabled)
+        else VideoModeStore.setVideoCaptions(enabled)
+    }
+
+    fun toggleVideoCaptions() {
+        setVideoCaptions(!VideoModeStore.videoCaptions.value)
+    }
+
+    fun resolveCurrentVideo(song: Song) {
+        VideoModeStore.ensureInitialized(app)
+        app.playbackCommands?.resolveCurrentVideo(song)
+    }
+
+    private fun videoToJsonObject(video: YouTubeVideoItem): JsonObject = buildJsonObject {
+        put("videoId", video.videoId)
+        put("title", video.title)
+        put("artists", JsonArray(video.artists.map(::JsonPrimitive)))
+        video.album?.let { put("album", it) }
+        video.artwork?.let { put("artwork", it) }
+        video.duration?.let { put("duration", it) }
+        if (video.artistRefs.isNotEmpty()) {
+            put("artistRefs", providerJson.encodeToJsonElement(video.artistRefs))
+        }
+        video.albumId?.let { put("albumId", it) }
+        video.videoType?.let { put("videoType", it) }
+        video.views?.let { put("views", it) }
+    }
+
     internal suspend fun artworkFor(songId: String?): String? {
         if (songId == null) return null
         library.value.songs.firstOrNull { it.id == songId }?.artwork?.let { return it }
@@ -624,25 +718,41 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         val before = search.value
         if (before.query.trim().length < 2) return
         searchJob?.cancel()
-        searchJob = run { fetchSearch(before.cursor != null && (before.songs.isNotEmpty() || before.cards.isNotEmpty())) }
+        searchJob = run { fetchSearch(before.cursor != null && (before.songs.isNotEmpty() || before.cards.isNotEmpty() || before.videos.isNotEmpty())) }
     }
     private suspend fun fetchSearch(more: Boolean) {
         val before=search.value
         search.value=before.copy(loading=true,error=null,pending=!more)
         try {
-            val result=app.provider.call("search",buildJsonObject { put("query",before.query); put("kind",before.kind); if(more && before.cursor!=null) put("cursor",before.cursor) })
-            val songs=result["songs"]?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty()
-            val cards=searchCards(before.kind,result)
-            currentCoroutineContext().ensureActive()
-            search.value=before.copy(songs=((if(more) before.songs else emptyList())+songs).distinctBy { it.id },
-                cards=((if(more) before.cards else emptyList())+cards).distinctBy { it["id"] },
-                cursor=result["nextCursor"]?.jsonPrimitive?.contentOrNull,loading=false,pending=false,error=null)
+            if (before.kind == "videos") {
+                val page = app.provider.searchVideos(before.query, if (more) before.cursor else null)
+                currentCoroutineContext().ensureActive()
+                search.value = before.copy(
+                    songs = emptyList(),
+                    cards = emptyList(),
+                    videos = ((if (more) before.videos else emptyList()) + page.videos).distinctBy { it.videoId },
+                    cursor = page.nextCursor,
+                    loading = false,
+                    pending = false,
+                    error = null,
+                )
+            } else {
+                val result=app.provider.call("search",buildJsonObject { put("query",before.query); put("kind",before.kind); if(more && before.cursor!=null) put("cursor",before.cursor) })
+                val songs=result["songs"]?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty()
+                val cards=searchCards(before.kind,result)
+                currentCoroutineContext().ensureActive()
+                search.value=before.copy(songs=((if(more) before.songs else emptyList())+songs).distinctBy { it.id },
+                    cards=((if(more) before.cards else emptyList())+cards).distinctBy { it["id"] },
+                    videos=emptyList(),
+                    cursor=result["nextCursor"]?.jsonPrimitive?.contentOrNull,loading=false,pending=false,error=null)
+            }
         } catch(error: Exception) {
             currentCoroutineContext().ensureActive()
             val expired=Regex("caduc|expired",RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
             // A failed first page must not leave the previous query's results under the new one.
             search.value=before.copy(loading=false,pending=false,cursor=if(expired) null else before.cursor,
                 songs=if(more) before.songs else emptyList(),cards=if(more) before.cards else emptyList(),
+                videos=if(more) before.videos else emptyList(),
                 error=if(expired) "La búsqueda caducó. Pulsa Reintentar para actualizarla." else "No se pudo cargar la búsqueda. Puedes reintentar.")
         }
     }
@@ -663,6 +773,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val value=app.provider.call(kind,buildJsonObject { put("id",id) })
                 if(token!=generation) return@run
+                val parsedVideos = value["videos"]?.jsonArray.orEmpty().mapNotNull { elem ->
+                    runCatching { providerJson.decodeFromJsonElement<YouTubeVideoItem>(elem) }.getOrNull()
+                }
                 detail.value=DetailState(kind,id,value["title"]?.jsonPrimitive?.content ?: value["name"]?.jsonPrimitive?.content ?: title,
                     value["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),value["artwork"]?.jsonPrimitive?.contentOrNull,
                     (value["songs"] ?: value["topSongs"])?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty(),
@@ -674,7 +787,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     year=value["year"]?.jsonPrimitive?.intOrNull,
                     artist=value["artists"]?.jsonArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull ?: (it as? JsonPrimitive)?.contentOrNull }?.joinToString(", ")?.ifBlank { null },
                     banner=value["banner"]?.jsonPrimitive?.contentOrNull,
-                    singles=value["singles"]?.jsonArray.orEmpty().map { it.jsonObject })
+                    singles=value["singles"]?.jsonArray.orEmpty().map { it.jsonObject },
+                    videos=parsedVideos,
+                    moreVideos=value["expandable"]?.jsonObject?.get("videos")?.jsonPrimitive?.booleanOrNull ?: false)
             } catch(error: Exception) {
                 // A provider timeout is a failure with Reintentar, unlike leaving the page.
                 currentCoroutineContext().ensureActive()
@@ -713,6 +828,30 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     moreAlbums=if(kind=="albums") cursor!=null else old.moreAlbums,moreSingles=if(kind=="singles") cursor!=null else old.moreSingles,
                     releaseCursors=if(cursor==null) old.releaseCursors-kind else old.releaseCursors+(kind to cursor))
             } catch(error: Exception) { currentCoroutineContext().ensureActive(); if(token==generation) detail.value=old.copy(error="No se pudieron cargar más lanzamientos.") }
+        }
+    }
+    fun artistVideos() {
+        val old = detail.value ?: return
+        if (old.loading) return
+        val token = generation
+        detailJob = run {
+            detail.value = old.copy(loading = true)
+            try {
+                val page = app.provider.artistVideos(old.id, old.videoCursor)
+                val cursor = page.nextCursor
+                if (token == generation) {
+                    detail.value = old.copy(
+                        videos = (old.videos + page.videos).distinctBy { it.videoId },
+                        videoCursor = cursor,
+                        moreVideos = cursor != null,
+                        loading = false,
+                        error = null,
+                    )
+                }
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (token == generation) detail.value = old.copy(error = "No se pudieron cargar más vídeos.")
+            }
         }
     }
     fun discover(force: Boolean = false) {

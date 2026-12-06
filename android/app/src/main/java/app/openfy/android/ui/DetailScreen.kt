@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
+import app.openfy.android.provider.YouTubeVideoItem
 import kotlinx.serialization.json.*
 import kotlin.math.roundToInt
 
@@ -101,6 +103,7 @@ internal fun LazyListScope.detailItems(
     }
     if (artistColors != null) {
         val hasReleases = detail.albums.isNotEmpty() || detail.singles.isNotEmpty() || detail.moreAlbums || detail.moreSingles
+        val hasVideos = detail.videos.isNotEmpty()
         val hasDetails = detail.artists.isNotEmpty()
         val releaseStart = "$route:artist-discography"
         val detailsStart = "$route:artist-details"
@@ -251,8 +254,12 @@ internal fun LazyListScope.detailItems(
             artistReleaseShelf(releaseStart, "albums", "Álbumes", detail.albums, detail.moreAlbums, artistColors, vm)
             artistReleaseShelf(releaseStart, "singles", "Singles y EPs", detail.singles, detail.moreSingles, artistColors, vm)
         }
+        if (hasVideos) {
+            if (!hasReleases) item(key = "$route:fade-videos") { Spacer(Modifier.height(28.dp)) }
+            artistVideoShelf(releaseStart, detail.videos, detail.moreVideos, detail.loading, artistColors, vm)
+        }
         if (hasDetails) {
-            val transition = if (hasReleases) releaseStart else route
+            val transition = if (hasReleases || hasVideos) releaseStart else route
             item(key = "$transition:fade-details") { Spacer(Modifier.height(32.dp)) }
             gutterItem("$detailsStart:related-heading") { ArtistSectionHeading("Fans también escuchan") }
             item(key = "$detailsStart:related") {
@@ -261,7 +268,7 @@ internal fun LazyListScope.detailItems(
         }
         val last = when {
             hasDetails -> detailsStart
-            hasReleases -> releaseStart
+            hasReleases || hasVideos -> releaseStart
             else -> route
         }
         item(key = "$last:fade-end") { Spacer(Modifier.height(48.dp)) }
@@ -410,6 +417,32 @@ internal fun LazyListScope.detailItems(
         }
         if(detail.moreSingles) gutterItem("$route:more-singles") {
             TextButton(onClick={ vm.artistReleases("singles") }) { Text("Ver más singles y EPs") }
+        }
+        if (detail.videos.isNotEmpty()) {
+            gutterItem("$route:videos-title") {
+                val strings = LocalStrings.current
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    SectionTitle(strings.t("catalog.musicVideos"))
+                    if (detail.moreVideos) {
+                        TextButton(
+                            onClick = vm::artistVideos,
+                            enabled = !detail.loading,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(strings.t("search.seeAll"))
+                        }
+                    }
+                }
+            }
+            item(key = "$route:videos") {
+                ArtistVideoCards(detail.videos, artistSurface = null) { index ->
+                    vm.playVideos(detail.videos, index)
+                }
+            }
         }
         if(detail.artists.isNotEmpty()) {
             gutterItem("$route:artists-title") { SectionTitle("Artistas similares") }
@@ -737,6 +770,226 @@ private fun LazyListScope.artistReleaseShelf(
     if (more) gutterItem("$sectionKey:$kind-more") {
         val label = if (kind == "albums") "Ver más álbumes" else "Ver más singles y EPs"
         ArtistTextButton(label) { vm.artistReleases(kind) }
+    }
+}
+
+private fun LazyListScope.artistVideoShelf(
+    sectionKey: String,
+    videos: List<YouTubeVideoItem>,
+    more: Boolean,
+    loading: Boolean,
+    artistColors: ArtistPageColors,
+    vm: OpenfyViewModel,
+) {
+    if (videos.isEmpty()) return
+    gutterItem("$sectionKey:videos-heading") {
+        val strings = LocalStrings.current
+        val seeAllLabel = strings.t("search.seeAll")
+        val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+        val isMinimal = OpenfyTheme.isMinimal
+        val headingStyle = if (isMinimal) {
+            MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold).minimalWrapping(strings.locale)
+        } else {
+            MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = SectionGap, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = strings.t("catalog.musicVideos"),
+                modifier = Modifier.weight(1f),
+                color = when {
+                    isClay -> OpenfyTheme.colors.text
+                    isMinimal -> TintedPageText
+                    else -> Color.White
+                },
+                style = headingStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (more) {
+                ArtistTextButton(label = seeAllLabel, enabled = !loading, action = vm::artistVideos)
+            }
+        }
+    }
+    item(key = "$sectionKey:videos-cards") {
+        ArtistVideoCards(videos, artistSurface = artistColors.surface) { index ->
+            vm.playVideos(videos, index)
+        }
+    }
+}
+
+@Composable
+private fun ArtistVideoCards(
+    videos: List<YouTubeVideoItem>,
+    artistSurface: Color?,
+    onPlay: (Int) -> Unit,
+) {
+    val strings = LocalStrings.current
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val clay = OpenfyTheme.clay
+    val tinted = artistSurface != null
+    val cardWidth = 224.dp
+    val coverBg = artistSurface ?: if (isMinimal) minimalArtworkFallbackColor(OpenfyTheme.tokens) else colors.raised
+    val badgeBg = Color.Black.copy(alpha = 0.78f)
+
+    CardRow {
+        itemsIndexed(videos, key = { _, video -> video.videoId }) { index, video ->
+            val playLabel = strings.t("catalog.playVideo", "title" to video.title)
+            val durationText = video.duration?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { formatTrackDuration((it * 1000.0).toLong()) }
+                .orEmpty()
+            val metaLine = video.views?.takeIf(String::isNotBlank)
+                ?: video.artists.filter(String::isNotBlank).joinToString(", ")
+
+            @Composable
+            fun Thumbnail(shape: androidx.compose.ui.graphics.Shape, bg: Color) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(shape)
+                        .background(bg),
+                ) {
+                    Cover(
+                        source = video.artwork,
+                        modifier = Modifier.fillMaxSize(),
+                        sizePx = 512,
+                        background = bg,
+                    )
+                    if (durationText.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(badgeBg)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = durationText,
+                                color = PlayerText,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isMinimal) {
+                Column(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .minimalFocusRing(MinimalPanelShape, inward = true, tinted = tinted)
+                        .clickable(
+                            interactionSource = null,
+                            indication = minimalPressIndication(MinimalPanelShape, tinted = tinted),
+                            role = Role.Button,
+                            onClick = { onPlay(index) },
+                        )
+                        .semantics(mergeDescendants = true) { contentDescription = playLabel },
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Thumbnail(RoundedCornerShape(MinimalPanelRadius), coverBg)
+                    Text(
+                        text = video.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (tinted) TintedPageText else colors.text,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            .minimalWrapping(strings.locale),
+                    )
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (tinted) ArtistSecondaryText else colors.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            } else if (isClay) {
+                val eff = clayEffectivePalette(
+                    colors, clay, OpenfyTheme.isDark, tinted, LocalClayTintedPalette.current,
+                    OpenfyTheme.darkColors, OpenfyTheme.darkClay,
+                )
+                val cardShape = clayCardShape(eff.clay)
+                Column(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .clayPressFeedback(eff.clay, cardShape, scaleTarget = 0.97f)
+                        .clay(
+                            tier = ClayTier.Molded,
+                            shape = cardShape,
+                            colors = eff.colors,
+                            clay = eff.clay,
+                            moldedVariant = ClayMoldedVariant.CardLight,
+                            tinted = tinted,
+                            tintedPalette = eff,
+                            focusable = true,
+                        )
+                        .clickable(role = Role.Button, onClick = { onPlay(index) })
+                        .semantics(mergeDescendants = true) { contentDescription = playLabel }
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Thumbnail(clayArtShape(eff.clay), clayArtworkFallbackColor(eff.colors, eff.clay, eff.dark))
+                    Text(
+                        text = video.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = eff.colors.text,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = eff.colors.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .motionPressScale(MotionPressTier.Card)
+                        .clickable(role = Role.Button, onClick = { onPlay(index) })
+                        .semantics(mergeDescendants = true) { contentDescription = playLabel },
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Thumbnail(RoundedCornerShape(Radii.card), coverBg)
+                    Text(
+                        text = video.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (tinted) Color.White else LocalContentColor.current,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (tinted) ArtistSecondaryText else colors.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
