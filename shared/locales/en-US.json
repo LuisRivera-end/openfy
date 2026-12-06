@@ -367,7 +367,8 @@
     "videoPlayer": "Video player",
     "captions": "Captions",
     "exitFullscreen": "Exit full screen",
-    "videoLoading": "Loading video…"
+    "videoLoading": "Loading video…",
+    "showUpcoming": "Show upcoming songs"
   },
   "lyrics": {
     "title": "Lyrics",

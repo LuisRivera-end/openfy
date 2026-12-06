@@ -367,7 +367,8 @@
     "videoPlayer": "Reproductor de vídeo",
     "captions": "Subtítulos",
     "exitFullscreen": "Salir de pantalla completa",
-    "videoLoading": "Cargando vídeo…"
+    "videoLoading": "Cargando vídeo…",
+    "showUpcoming": "Mostrar siguientes canciones"
   },
   "lyrics": {
     "title": "Letras",
