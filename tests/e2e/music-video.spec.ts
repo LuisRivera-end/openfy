@@ -151,6 +151,40 @@ test('shows the video failure notice after the retries while the audio keeps pla
   await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
 })
 
+test('does not offer a failed clip again after the audio falls back to the song', async ({ page, request }) => {
+  test.setTimeout(120000)
+  const item = song('failctr0001')
+  // A counterpart of its own: its picture always fails, so the deck must hand the audio back to the song.
+  const broken = { videoId: 'omvfailc001', duration: 40, kind: 'counterpart' as const }
+  await installAudio(request, item.videoId)
+  await installAudio(request, broken.videoId)
+  await installMatch(request, item.videoId, broken)
+  await request.post('/__test/music-video', { data: { videoId: broken.videoId, fail: true } })
+  const clipRequests: string[] = []
+  page.on('request', req => { if (req.url().includes(`/api/music/youtube/${broken.videoId}/video`)) clipRequests.push(req.url()) })
+  await playSearchSong(page, item)
+  await openExpanded(page)
+  await page.getByRole('radio', { name: 'Vídeo', exact: true }).click()
+  // Five retries (1 + 2 + 4 + 6 + 8 s) before the notice stays; the song takes over the audio.
+  await expect(page.locator('.video-stage-notice')).toBeVisible({ timeout: 45000 })
+  await expect(page.getByRole('status').filter({ hasText: 'No se pudo cargar el vídeo' })).toHaveCount(1)
+  await expect.poll(() => page.getByTestId('audio-engine').getAttribute('src')).toContain(`/api/music/youtube/${item.videoId}/stream`)
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
+  const failedAttempts = clipRequests.length
+  expect(failedAttempts).toBeGreaterThan(0)
+
+  // Leave the player and start the same song again: its failed clip is not offered, so no picture is requested.
+  const close = page.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true })
+  if (await close.isVisible()) await close.click()
+  else await page.getByRole('button', { name: 'Salir de Big Picture', exact: true }).click()
+  await page.getByRole('button', { name: `Reproducir ${item.title}`, exact: true }).click()
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((el: HTMLAudioElement) => !el.paused && el.currentTime > 0.3)).toBe(true)
+  await expect(page.getByTestId('audio-engine')).toHaveAttribute('src', new RegExp(`/api/music/youtube/${item.videoId}/stream`))
+  await expect(page.locator('video.music-video')).toHaveCount(0)
+  await expect(page.locator('.video-stage')).toHaveCount(0)
+  expect(clipRequests.length).toBe(failedAttempts)
+})
+
 test('opens search videos straight into the video player, with lyrics only as captions', async ({ page, request }, info) => {
   const first = { ...video, videoId: 'firstomv001', title: 'OMV primero', videoType: 'OMV' as const }
   const second: YouTubeVideo = { ...video, videoId: 'seconduc001', title: 'Otro video', videoType: 'UGC' }

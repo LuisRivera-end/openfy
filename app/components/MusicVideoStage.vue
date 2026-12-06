@@ -2,7 +2,7 @@
 import { artworkUrl, isVideoThumbnail } from '../../shared/utils/artwork'
 import { activeLyricsTime } from '../../shared/utils/lyrics'
 import { formatTime } from '../../shared/utils/media'
-import { mapPosition } from '../../shared/utils/music-video'
+import { VIDEO_HIDE_CONTROLS_MS, mapPosition, videoControlsHidden } from '../../shared/utils/music-video'
 import { turnedPlayerKey } from '../composables/useMobileBigPicture'
 
 /**
@@ -50,13 +50,12 @@ const caption = computed(() => {
 })
 
 // Floating controls: shown on activity, hidden after a few seconds of playback without it.
-const HIDE_AFTER_MS = 3000
 const stage = ref<HTMLElement>()
 const idle = ref(false)
 const overControls = ref(false)
 let hideTimer: ReturnType<typeof setTimeout> | undefined
 const overlay = computed(() => !portrait.value)
-const chromeHidden = computed(() => overlay.value && idle.value && player.playing && !props.queueOpen)
+const chromeHidden = computed(() => videoControlsHidden({ overlay: overlay.value, idle: idle.value, playing: player.playing, queueOpen: !!props.queueOpen }))
 function keyboardFocusInside() {
   const focused = document.activeElement
   return focused instanceof HTMLElement && !!stage.value?.contains(focused) && focused.matches(':focus-visible') && !!focused.closest('.video-stage-top, .video-stage-bottom')
@@ -65,7 +64,7 @@ function wake() {
   idle.value = false
   clearTimeout(hideTimer)
   if (!overlay.value || !player.playing || props.queueOpen) return
-  hideTimer = setTimeout(() => { if (!overControls.value && !keyboardFocusInside()) idle.value = true; else wake() }, HIDE_AFTER_MS)
+  hideTimer = setTimeout(() => { if (!overControls.value && !keyboardFocusInside()) idle.value = true; else wake() }, VIDEO_HIDE_CONTROLS_MS)
 }
 /** Only a mouse hovers: a touch enters the controls without ever leaving them, which would keep them on screen. */
 function hoverControls(event: PointerEvent, over: boolean) { if (event.pointerType === 'mouse') overControls.value = over }

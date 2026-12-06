@@ -10,7 +10,6 @@ export function useMusicVideo(enabled: Ref<boolean>) {
   const library = useLibraryStore()
   const metered = useMeteredNetwork()
   const { online } = useMusicConnection()
-  const failedIds = ref<Set<string>>(new Set())
   const entry = computed(() => player.queue[player.index])
 
   watch([() => entry.value?.source === 'youtube' ? entry.value.song.videoId : null, enabled, () => player.videoMode, () => library.connected, online],
@@ -22,10 +21,10 @@ export function useMusicVideo(enabled: Ref<boolean>) {
   const reachable = computed(() => library.connected && online.value)
   /** The «Canción | Vídeo» switch: offered when the song has a music video, and always while video mode is on so it can be left. */
   const available = computed(() => entry.value?.source === 'youtube' && (player.videoMode || (reachable.value && !!player.currentVideoMatch)))
-  /** The clip shown now; null shows the cover (song mode, no match, offline or a failed video). */
+  /** The clip shown now; null shows the cover (song mode, no match, offline or a failed video: the store drops failed clips). */
   const shown = computed<MusicVideoResult | null>(() => {
     const video = player.loadedVideo
-    return player.videoMode && reachable.value && video?.videoId && !failedIds.value.has(video.videoId) ? video : null
+    return player.videoMode && reachable.value && video?.videoId ? video : null
   })
   const src = computed(() => shown.value?.videoId ? `/api/music/youtube/${encodeURIComponent(shown.value.videoId)}/video?q=${metered.value ? 360 : 1080}` : null)
   const failed = ref(false)
@@ -34,8 +33,9 @@ export function useMusicVideo(enabled: Ref<boolean>) {
   function markFailed() {
     const id = shown.value?.videoId
     if (!id) return
-    failedIds.value = new Set([...failedIds.value, id])
+    // Stays true until the queue entry changes, even though `shown` is null once the store drops the clip.
     failed.value = true
+    player.markVideoFailed(id)
   }
   /** Video mode is waiting for this song's match: the video player shows its poster instead of the song layout. */
   const pending = computed(() => player.videoMode && reachable.value && entry.value?.source === 'youtube' && player.videoResolving.has(entry.value.song.videoId))

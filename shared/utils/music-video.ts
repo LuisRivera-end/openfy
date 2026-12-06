@@ -164,3 +164,34 @@ export function videoDrift(audioTime: number, videoTime: number): VideoDrift {
  */
 export const VIDEO_RETRIES = 5
 export const VIDEO_RETRY_DELAYS_MS = [1000, 2000, 4000, 6000, 8000] as const
+
+export const VIDEO_HIDE_CONTROLS_MS = 3000
+export const VIDEO_SEEK_LEAD_S = 0.15
+export const VIDEO_FIRST_FRAME_TIMEOUT_MS = 8000
+export const VIDEO_RETRY_FRAME_TIMEOUT_MS = 4000
+export const VIDEO_LATE_SWITCH_S = 5
+
+/** Only official music videos are their own video; UGC/ATV/unknown never are. */
+export function isSelfVideoType(type: string | null | undefined): boolean { return type === 'OMV' }
+
+/** A late resolve may still switch the audio to the clip only near the start. */
+export function shouldLateSwitch(position: number): boolean { return position < VIDEO_LATE_SWITCH_S }
+
+/** Floating controls hide only while playing in overlay, idle and with the queue closed. */
+export function videoControlsHidden(s: { overlay: boolean; idle: boolean; playing: boolean; queueOpen: boolean }): boolean {
+  return s.overlay && s.idle && s.playing && !s.queueOpen
+}
+
+/** After a definitive video failure: where the deck goes. `null` = audio unchanged (own video, or clip already not audible). */
+export function videoFailureRecovery(s: { songVideoId: string; songDuration: number | null; audibleVideoId: string; audibleDuration: number | null; position: number }): { videoId: string; position: number } | null {
+  if (s.audibleVideoId === s.songVideoId) return null
+  return { videoId: s.songVideoId, position: mapPosition(s.position, s.audibleDuration, s.songDuration) }
+}
+
+/** A match whose clip failed this session counts as no match. */
+export function usableVideoMatch<T extends { videoId: string | null }>(match: T | null | undefined, failedVideoIds: ReadonlySet<string> | readonly string[]): T | null {
+  if (!match) return null
+  if (match.videoId === null) return match
+  const failed = failedVideoIds instanceof Set ? failedVideoIds.has(match.videoId) : (failedVideoIds as readonly string[]).includes(match.videoId)
+  return failed ? null : match
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { VIDEO_RETRIES, VIDEO_RETRY_DELAYS_MS, videoDrift } from '../../shared/utils/music-video'
+import { VIDEO_FIRST_FRAME_TIMEOUT_MS, VIDEO_RETRIES, VIDEO_RETRY_DELAYS_MS, VIDEO_RETRY_FRAME_TIMEOUT_MS, VIDEO_SEEK_LEAD_S, videoDrift } from '../../shared/utils/music-video'
 
 /**
  * The muted picture of a music video, slaved to the active audio deck (which plays the
@@ -45,7 +45,7 @@ function fail() {
 function armFrameTimer() {
   if (ready.value || frameTimeout) return
   // Retries wait less for a first frame, so a stalled stream reaches the notice in under a minute.
-  frameTimeout = setTimeout(() => { frameTimeout = undefined; if (!ready.value) fail() }, retries ? 4000 : 8000)
+  frameTimeout = setTimeout(() => { frameTimeout = undefined; if (!ready.value) fail() }, retries ? VIDEO_RETRY_FRAME_TIMEOUT_MS : VIDEO_FIRST_FRAME_TIMEOUT_MS)
 }
 function markReady() { if (ready.value) return; ready.value = true; retries = 0; clearTimeout(frameTimeout); frameTimeout = undefined }
 
@@ -67,7 +67,7 @@ function sync() {
     const drift = videoDrift(audio.currentTime, element.currentTime)
     if (drift.action === 'seek' || !shouldPlay) {
       // Land slightly ahead while playing: a remote seek takes time and the audio keeps moving.
-      if (Math.abs(element.currentTime - audio.currentTime) > 0.08) element.currentTime = audio.currentTime + (shouldPlay ? 0.15 : 0)
+      if (Math.abs(element.currentTime - audio.currentTime) > 0.08) element.currentTime = audio.currentTime + (shouldPlay ? VIDEO_SEEK_LEAD_S : 0)
     } else if (drift.action === 'nudge') element.playbackRate = drift.rate * (audio.playbackRate || 1)
   }
   if (!shouldPlay) { element.pause(); clearTimeout(frameTimeout); frameTimeout = undefined; return }

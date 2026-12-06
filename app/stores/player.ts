@@ -20,7 +20,7 @@ import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
 import type { MusicVideoResult, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
-import { mapPosition, VIDEO_RETRIES } from '../../shared/utils/music-video'
+import { mapPosition, shouldLateSwitch, usableVideoMatch, VIDEO_RETRIES } from '../../shared/utils/music-video'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
@@ -61,6 +61,8 @@ export const usePlayerStore = defineStore('player', () => {
   const videoResolving = ref<Set<string>>(new Set())
   const videoRequests = new Map<string, Promise<MusicVideoResult | null>>()
   const videoMisses = new Map<string, number>()
+  /** Clips that failed for good this session (not persisted): their matches count as no match. */
+  const failedVideoIds = ref<Set<string>>(new Set())
   const currentEntry = computed(() => queue.value[index.value])
   const current = computed(() => describeEntry(currentEntry.value))
   const queueTracks = computed(() => queue.value.map(describeEntry))
@@ -187,8 +189,8 @@ export const usePlayerStore = defineStore('player', () => {
 
   function videoMatch(entry: PlaybackEntry | undefined): (MusicVideoResult & { videoId: string }) | null {
     if (entry?.source !== 'youtube') return null
-    const match = videoMatches.value[entry.song.videoId]
-    return match?.videoId ? match as MusicVideoResult & { videoId: string } : null
+    const usable = usableVideoMatch(videoMatches.value[entry.song.videoId], failedVideoIds.value)
+    return usable?.videoId ? usable as MusicVideoResult & { videoId: string } : null
   }
   /** The clip whose audio the deck plays for this entry in video mode, when it is another recording than the song. */
   function videoCounterpart(entry: PlaybackEntry | undefined) {
@@ -236,8 +238,21 @@ export const usePlayerStore = defineStore('player', () => {
     const entry = currentEntry.value
     if (!videoMode.value || entry?.source !== 'youtube' || entry.song.videoId !== videoId) return
     const counterpart = videoCounterpart(entry)
-    if (counterpart && loadedVideo.value?.videoId !== counterpart.videoId && position.value < 5 && currentAsset) switchDeckRecording(position.value)
+    if (counterpart && loadedVideo.value?.videoId !== counterpart.videoId && shouldLateSwitch(position.value) && currentAsset) switchDeckRecording(position.value)
     else if (!counterpart) loadedVideo.value = videoShownFor(entry)
+  }
+  /** A clip failed for good: this session stops offering it, and a counterpart that was audible hands the deck back to the song. */
+  function markVideoFailed(videoId: string) {
+    if (failedVideoIds.value.has(videoId)) return
+    const entry = currentEntry.value
+    // Read before the id joins the set: the match stops being usable the moment it does.
+    const belongs = entry?.source === 'youtube' && videoMatches.value[entry.song.videoId]?.videoId === videoId
+    const audible = belongs && videoCounterpart(entry)?.videoId === videoId
+    failedVideoIds.value = new Set([...failedVideoIds.value, videoId])
+    // The entry is not the one this clip belongs to any more (the user changed track): only the id is kept.
+    if (!belongs) return
+    if (audible) switchDeckRecording(activeAudio()?.getAttribute('src') ? livePosition() : pendingRestorePosition || position.value)
+    loadedVideo.value = videoShownFor(entry)
   }
   /** Reload the active deck with the other recording of the same entry, at the proportional position. */
   function switchDeckRecording(fromPosition: number) {
@@ -1510,7 +1525,7 @@ export const usePlayerStore = defineStore('player', () => {
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, loadedVideo, setVideoMode, resolveVideo,
+  return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, markVideoFailed,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
