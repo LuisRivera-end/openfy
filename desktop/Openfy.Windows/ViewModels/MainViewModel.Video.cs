@@ -69,16 +69,31 @@ public sealed partial class MainViewModel
     internal string? AudibleVideoId(PlaybackEntry entry) =>
         entry.Source == "youtube" ? VideoCounterpart(entry)?.VideoId ?? entry.Song?.VideoId : null;
 
-    /// <summary>Any usable music video match for the entry while video mode and connection are active.</summary>
-    internal MusicVideoResult? VideoShownFor(PlaybackEntry? entry) =>
-        VideoMode && IsVideoConnected ? VideoMatch(entry) : null;
+    /// <summary>Any usable music video match for the entry while video mode, connection, and matching stream are active.</summary>
+    internal MusicVideoResult? VideoShownFor(PlaybackEntry? entry)
+    {
+        if (!VideoMode || !IsVideoConnected) return null;
+        var match = VideoMatch(entry);
+        if (match is null) return null;
+        if (match.Kind == "counterpart"
+            && (Current?.Entry is not { } currentEntry
+                || currentEntry.QueueId != entry?.QueueId
+                || currentEntry.Key != entry?.Key
+                || engineKey != Current?.Key
+                || engineAudibleVideoId != match.VideoId))
+            return null;
+        return match;
+    }
 
     /// <summary>Toggles session video mode and switches the active deck recording if the audible stream changed.</summary>
     public async Task SetVideoModeAsync(bool on)
     {
         if (VideoMode == on) return;
-        var entry = Current?.Entry;
-        string? before = entry is { Source: "youtube" } ? AudibleVideoId(entry) : null;
+        var row = Current;
+        var entry = row?.Entry;
+        string? before = entry is { Source: "youtube", Song: { } currentSong }
+            ? (engineKey == row?.Key ? engineAudibleVideoId ?? currentSong.VideoId : AudibleVideoId(entry))
+            : null;
         VideoMode = on;
         // Clean cuts while video mode is on: music video intros and outros do not mix well.
         failedPreload = null;
@@ -98,6 +113,7 @@ public sealed partial class MainViewModel
 
         if (before != AudibleVideoId(entry))
         {
+            LoadedVideo = VideoShownFor(entry);
             NotifyVideoChanged();
             await SwitchDeckRecordingAsync(CurrentAudiblePosition);
         }
@@ -195,9 +211,9 @@ public sealed partial class MainViewModel
 
         var counterpart = VideoCounterpart(entry);
         double fromPos = CurrentAudiblePosition;
-        if (counterpart != null && LoadedVideo?.VideoId != counterpart.VideoId && MusicVideo.ShouldLateSwitch(fromPos) && (engineKey == Current?.Key || Playing))
+        if (counterpart != null && (engineKey != Current?.Key || engineAudibleVideoId != counterpart.VideoId) && MusicVideo.ShouldLateSwitch(fromPos) && (engineKey == Current?.Key || Playing))
             _ = SwitchDeckRecordingAsync(fromPos);
-        else if (counterpart == null)
+        else
             LoadedVideo = VideoShownFor(entry);
     }
 
@@ -209,9 +225,9 @@ public sealed partial class MainViewModel
         var row = Current;
         var entry = row?.Entry;
         // Evaluate ownership and audible counterpart before adding to FailedVideoIds.
-        bool belongs = entry is { Source: "youtube", Song: { } song } && VideoMatches.GetValueOrDefault(song.VideoId)?.VideoId == videoId;
-        var counterpart = belongs ? VideoCounterpart(entry) : null;
-        bool audible = counterpart?.VideoId == videoId;
+        var match = entry is { Source: "youtube", Song: { } song } ? VideoMatches.GetValueOrDefault(song.VideoId) : null;
+        bool belongs = match?.VideoId == videoId;
+        bool audible = belongs && engineKey == row?.Key && engineAudibleVideoId == videoId && videoId != entry!.Song!.VideoId;
 
         FailedVideoIds.Add(videoId);
         if (!belongs) return;
@@ -223,7 +239,7 @@ public sealed partial class MainViewModel
         if (audible)
         {
             double fromPos = CurrentAudiblePosition;
-            double? fromDuration = Engine.Duration > 0 ? Engine.Duration : Duration > 0 ? Duration : counterpart?.Duration;
+            double? fromDuration = Engine.Duration > 0 ? Engine.Duration : Duration > 0 ? Duration : match?.Duration;
             if (MusicVideo.FailureRecovery(entry!.Song!.VideoId, SongDuration(entry.Song), videoId, fromDuration, fromPos) is { } recovery)
                 await ReloadDeckRecordingAsync(recovery.Position);
             else
@@ -246,8 +262,12 @@ public sealed partial class MainViewModel
 
     private async Task ReloadDeckRecordingAsync(double mappedPosition)
     {
+        string? expectedKey = Current?.Key;
+        int expectedGeneration = selectionGeneration;
+        if (expectedKey == null) return;
         SampleListening();
         await Listening.CheckpointAsync();
+        if (disposed || selectionGeneration != expectedGeneration || Current?.Key != expectedKey) return;
         await LoadCurrentAsync(Playing, mappedPosition, prepare: engineKey == Current?.Key);
     }
 

@@ -162,14 +162,16 @@ class MusicVideoController internal constructor(
     }
 
     /**
-     * Releases the video source and decoder immediately when navigating Home / background (`onStop`).
-     * Audio playback continues uninterrupted; returning to foreground calls [onUiStart] to resume synced.
+     * Releases the video source, decoder, and [TextureView] reference immediately when navigating Home / background (`onStop`)
+     * so the controller never retains an [android.app.Activity] context while backgrounded.
+     * Audio playback continues uninterrupted; returning to foreground must re-bind the view via [attach] (and [onUiStart]).
      */
     fun onUiStop() {
         uiInForeground = false
         detachReleaseJob?.cancel()
         detachReleaseJob = null
         attachedTexture?.let { videoPlayer?.clearVideoTextureView(it) }
+        attachedTexture = null
         onForegroundChanged(false)
         teardownVideoPlayback(releaseMotionLease = true)
     }
@@ -184,6 +186,7 @@ class MusicVideoController internal constructor(
         observerJob = null
         detachReleaseJob?.cancel()
         detachReleaseJob = null
+        attachedTexture?.let { videoPlayer?.clearVideoTextureView(it) }
         attachedTexture = null
         teardownVideoPlayback(releaseMotionLease = true)
     }
@@ -510,10 +513,17 @@ class MusicVideoController internal constructor(
 
     private fun findProviderCode(error: Throwable): String? {
         for (cause in generateSequence(error) { it.cause }.take(8)) {
-            if (cause is ProviderException) {
-                val code = cause.code ?: "PROVIDER_ERROR"
-                val status = cause.statusCode?.let { "HTTP $it " } ?: ""
-                return "$status$code"
+            when (cause) {
+                is RedactedVideoException -> {
+                    val code = cause.code ?: "PROVIDER_ERROR"
+                    val status = cause.statusCode?.let { "HTTP $it " } ?: ""
+                    return "$status$code"
+                }
+                is ProviderException -> {
+                    val code = cause.code ?: "PROVIDER_ERROR"
+                    val status = cause.statusCode?.let { "HTTP $it " } ?: ""
+                    return "$status$code"
+                }
             }
         }
         return null

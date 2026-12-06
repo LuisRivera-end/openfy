@@ -113,7 +113,7 @@ interface PlaybackCommandBridge {
     /** Binds the UI [TextureView] to the service-owned [MusicVideoController]. */
     fun attachVideoTexture(textureView: TextureView) {}
 
-    /** Unbinds a previously attached [TextureView] (safe across Activity rotation). */
+    /** Unbinds a previously attached [TextureView] (safe across Activity rotation; call on `onDispose`/`onDestroy`). */
     fun detachVideoTexture(textureView: TextureView) {}
 
     /** Informs whether the expanded video surface is currently visible (e.g. collapsed mini-player = false). */
@@ -122,7 +122,10 @@ interface PlaybackCommandBridge {
     /** Marks the UI as returning to foreground (`onStart`) so video playback can resume synced. */
     fun onVideoUiStart() {}
 
-    /** Marks the UI as leaving to background/Home (`onStop`) and releases the video source immediately. */
+    /**
+     * Marks the UI as leaving to background/Home (`onStop`), releasing the video source and [TextureView] reference immediately.
+     * The UI must re-bind via [attachVideoTexture] when returning to foreground.
+     */
     fun onVideoUiStop() {}
 
     /** Requests music-video match resolution for [song] (e.g. when opening the expanded player). */
@@ -652,7 +655,14 @@ class PlaybackService : MediaSessionService() {
                         } else {
                             UUID.randomUUID().toString().also { seenQueueIds.add(it) }
                         }
-                        restoredItems.add(mediaItem(song, contextOverrideJson = contextObj?.toString(), queueId = qid))
+                        restoredItems.add(
+                            mediaItem(
+                                song,
+                                contextOverrideJson = contextObj?.toString(),
+                                queueId = qid,
+                                allowCounterpart = false,
+                            )
+                        )
                     }
                     if (restoredItems.isEmpty()) return@withContext null
 
@@ -1244,6 +1254,7 @@ class PlaybackService : MediaSessionService() {
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerRemoveMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int) {
@@ -1265,6 +1276,7 @@ class PlaybackService : MediaSessionService() {
         exo.removeMediaItems(from, to)
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerMoveMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int, newIndex: Int) {
@@ -1276,6 +1288,7 @@ class PlaybackService : MediaSessionService() {
             originalQueueIds = MutableList(exo.mediaItemCount) { queueIdOf(exo.getMediaItemAt(it)) }
         }
         snapshotActiveQueue()
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerReplaceMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int, items: List<MediaItem>) {
@@ -1304,6 +1317,7 @@ class PlaybackService : MediaSessionService() {
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerClearMediaItems(exo: ExoPlayer) {
@@ -1395,6 +1409,7 @@ class PlaybackService : MediaSessionService() {
             cancelTransitionAndPreload()
         }
         exo.repeatMode = repeatMode
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerStop(exo: ExoPlayer) {
@@ -1910,6 +1925,24 @@ class PlaybackService : MediaSessionService() {
             ?: item.mediaId.removePrefix("youtube:")
     }
 
+    private fun itemMatchesAudibleVideoId(item: MediaItem, targetId: String): Boolean {
+        if (audibleVideoIdOfItem(item) != targetId) return false
+        val local = item.localConfiguration ?: return false
+        return local.uri.toString() == "openfy://youtube/$targetId" &&
+            local.customCacheKey == "youtube:$targetId"
+    }
+
+    private fun rebuildItemForVideoModeIfNeeded(item: MediaItem, song: Song): MediaItem? {
+        if (song.source != "youtube") return null
+        val targetId = VideoModeStore.audibleVideoId(song) ?: return null
+        if (itemMatchesAudibleVideoId(item, targetId)) return null
+        return mediaItem(
+            song = song,
+            contextOverrideJson = item.mediaMetadata.extras?.getString("openfy.context"),
+            queueId = queueIdOf(item),
+        )
+    }
+
     private fun audibleEffectsKey(item: MediaItem?): String? {
         if (item == null) return null
         if (!item.mediaId.startsWith("youtube:")) return item.mediaId
@@ -1927,42 +1960,141 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun nextQueueMediaItem(): MediaItem? {
+    private suspend fun warmYouTubeSongs(mediaIds: Iterable<String>) {
+        val missing = mediaIds.filter { it.startsWith("youtube:") && !songCache.containsKey(it) }.distinct()
+        if (missing.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            missing.chunked(500).forEach { chunk ->
+                app.database.library().songsByIds(chunk).forEach { song ->
+                    songCache[song.id] = song
+                    fetchedSongIds.add(song.id)
+                }
+            }
+        }
+    }
+
+    private fun nextQueueMediaItemIndex(): Int? {
+        if (!::activeDeck.isInitialized) return null
         val count = activeDeck.mediaItemCount
         val curIndex = activeDeck.currentMediaItemIndex
         if (count <= 0 || curIndex !in 0 until count) return null
         return when {
             activeDeck.repeatMode == Player.REPEAT_MODE_ONE -> null
-            curIndex + 1 < count -> activeDeck.getMediaItemAt(curIndex + 1)
-            activeDeck.repeatMode == Player.REPEAT_MODE_ALL && count > 1 -> activeDeck.getMediaItemAt(0)
+            curIndex + 1 < count -> curIndex + 1
+            activeDeck.repeatMode == Player.REPEAT_MODE_ALL && count > 1 -> 0
             else -> null
         }
     }
 
+    private fun nextQueueMediaItem(): MediaItem? =
+        nextQueueMediaItemIndex()?.let { activeDeck.getMediaItemAt(it) }
+
     private suspend fun refreshItemsForVideoMode(items: List<MediaItem>): List<MediaItem> {
-        val youtubeIds = items.map { it.mediaId }.filter { it.startsWith("youtube:") && !songCache.containsKey(it) }.distinct()
-        if (youtubeIds.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
-                youtubeIds.chunked(500).forEach { chunk ->
-                    app.database.library().songsByIds(chunk).forEach { song ->
-                        songCache[song.id] = song
-                        fetchedSongIds.add(song.id)
-                    }
+        warmYouTubeSongs(items.map { it.mediaId })
+        return items.map { item ->
+            val song = songCache[item.mediaId] ?: return@map item
+            rebuildItemForVideoModeIfNeeded(item, song) ?: item
+        }
+    }
+
+    private suspend fun reconcileNonCurrentQueueItems(filterMediaId: String? = null) {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        val countBefore = activeDeck.mediaItemCount
+        val idsToWarm = buildList {
+            for (i in 0 until countBefore) {
+                val mediaId = activeDeck.getMediaItemAt(i).mediaId
+                if (mediaId.startsWith("youtube:") && (filterMediaId == null || mediaId == filterMediaId)) {
+                    add(mediaId)
                 }
             }
         }
-        return items.map { item ->
-            val song = songCache[item.mediaId] ?: return@map item
-            if (song.source != "youtube") return@map item
-            val targetId = VideoModeStore.audibleVideoId(song)
-            if (targetId != null && targetId != audibleVideoIdOfItem(item)) {
-                mediaItem(
-                    song = song,
-                    contextOverrideJson = item.mediaMetadata.extras?.getString("openfy.context"),
-                    queueId = queueIdOf(item),
-                )
+        if (idsToWarm.isEmpty()) return
+        warmYouTubeSongs(idsToWarm)
+
+        val count = activeDeck.mediaItemCount
+        if (count == 0) return
+        val curIdx = activeDeck.currentMediaItemIndex
+        val items = List(count) { activeDeck.getMediaItemAt(it) }
+        val updated = ArrayList<MediaItem>(count)
+        var beforeChanged = false
+        var afterChanged = false
+        var invalidatedPreload = false
+
+        for (i in 0 until count) {
+            val item = items[i]
+            val matchesFilter = filterMediaId == null || item.mediaId == filterMediaId
+            val rebuilt = if (i != curIdx && matchesFilter) {
+                songCache[item.mediaId]?.let { song -> rebuildItemForVideoModeIfNeeded(item, song) }
             } else {
-                item
+                null
+            }
+            if (rebuilt != null) {
+                updated.add(rebuilt)
+                if (preloadedTarget?.queueId == queueIdOf(item)) {
+                    invalidatedPreload = true
+                }
+                if (curIdx !in 0 until count || i < curIdx) beforeChanged = true else afterChanged = true
+            } else {
+                updated.add(item)
+            }
+        }
+
+        if (!beforeChanged && !afterChanged) return
+        if (invalidatedPreload) cancelPreloadOnly()
+        cachedNextRound = null
+
+        suppressActiveCallbacks = true
+        try {
+            if (curIdx !in 0 until count) {
+                activeDeck.replaceMediaItems(0, count, updated)
+            } else {
+                if (beforeChanged && curIdx > 0) {
+                    activeDeck.replaceMediaItems(0, curIdx, updated.subList(0, curIdx).toList())
+                }
+                if (afterChanged && curIdx + 1 < count) {
+                    activeDeck.replaceMediaItems(curIdx + 1, count, updated.subList(curIdx + 1, count).toList())
+                }
+            }
+            activeDeck.resetUnshuffledOrder()
+            snapshotActiveQueue()
+        } finally {
+            suppressActiveCallbacks = false
+        }
+    }
+
+    private fun reconcileNextQueueItemIfNeeded(nextSong: Song) {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        val curIdx = activeDeck.currentMediaItemIndex
+        val nextIdx = nextQueueMediaItemIndex() ?: return
+        if (nextIdx == curIdx) return
+        val nextItem = activeDeck.getMediaItemAt(nextIdx)
+        if (nextItem.mediaId != nextSong.id) return
+        val rebuilt = rebuildItemForVideoModeIfNeeded(nextItem, nextSong) ?: return
+        if (preloadedTarget?.queueId == queueIdOf(nextItem)) {
+            cancelPreloadOnly()
+        }
+        cachedNextRound = null
+        suppressActiveCallbacks = true
+        try {
+            activeDeck.replaceMediaItem(nextIdx, rebuilt)
+            activeDeck.resetUnshuffledOrder()
+            snapshotActiveQueue()
+        } finally {
+            suppressActiveCallbacks = false
+        }
+    }
+
+    private fun syncNextQueueItemForVideoMode() {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        scope.launch {
+            restore?.join()
+            val nextItem = nextQueueMediaItem() ?: return@launch
+            val nextSong = resolveSongForItem(nextItem) ?: return@launch
+            if (nextSong.source == "youtube") {
+                reconcileNextQueueItemIfNeeded(nextSong)
+                if (VideoModeStore.videoMode.value && uiInForeground) {
+                    VideoModeStore.resolveAhead(null, nextSong, inForeground = true)
+                }
             }
         }
     }
@@ -1994,21 +2126,30 @@ class PlaybackService : MediaSessionService() {
                 return@launch
             }
             VideoModeStore.onCurrentSongChanged(song, qid, audibleOnDeck)
-            if (VideoModeStore.videoMode.value && song != null && song.source == "youtube") {
+
+            if (nextSong != null && nextSong.source == "youtube") {
+                reconcileNextQueueItemIfNeeded(nextSong)
+            }
+
+            if (song != null && song.source == "youtube") {
+                val songVideoId = song.id.removePrefix("youtube:")
                 val targetAudible = VideoModeStore.audibleVideoId(song)
-                if (targetAudible != null && targetAudible != audibleOnDeck) {
+                if (targetAudible != null && !itemMatchesAudibleVideoId(currentItem, targetAudible)) {
                     val posMs = activeDeck.currentPosition.coerceAtLeast(0L)
-                    if (MusicVideoSync.shouldLateSwitch(posMs / 1000.0)) {
+                    val revertingToSong = targetAudible == songVideoId
+                    if (revertingToSong || MusicVideoSync.shouldLateSwitch(posMs / 1000.0)) {
                         switchRecording(posMs)
-                        if (resolveInForeground && uiInForeground) {
+                        if (VideoModeStore.videoMode.value && resolveInForeground && uiInForeground) {
                             VideoModeStore.resolveAhead(song, nextSong, inForeground = true)
                         }
                         return@launch
                     }
                 }
-                if (resolveInForeground && uiInForeground) {
+                if (VideoModeStore.videoMode.value && resolveInForeground && uiInForeground) {
                     VideoModeStore.resolveAhead(song, nextSong, inForeground = true)
                 }
+            } else if (VideoModeStore.videoMode.value && resolveInForeground && uiInForeground) {
+                VideoModeStore.resolveAhead(null, nextSong, inForeground = true)
             }
             musicVideoController?.syncNow()
         }
@@ -2026,17 +2167,22 @@ class PlaybackService : MediaSessionService() {
             musicVideoController?.syncNow()
             return
         }
+        reconcileNonCurrentQueueItems()
+
         val item = activeDeck.currentMediaItem ?: return
         val qid = queueIdOf(item)
         val song = resolveSongForItem(item) ?: return
         val nextSong = nextQueueMediaItem()?.let { resolveSongForItem(it) }
         val currentItem = if (activeDeck.mediaItemCount > 0) activeDeck.currentMediaItem else null
-        if (currentItem == null || queueIdOf(currentItem) != qid) return
+        if (currentItem == null || queueIdOf(currentItem) != qid || currentItem.mediaId != item.mediaId) return
 
         if (song.source != "youtube") {
             currentAudibleVideoIdSnapshot = null
             VideoModeStore.onCurrentSongChanged(song, qid, null)
             musicVideoController?.syncNow()
+            if (!enabled) {
+                monitorTransition()
+            }
             return
         }
         val beforeAudible = audibleVideoIdOfItem(currentItem)
@@ -2044,7 +2190,7 @@ class PlaybackService : MediaSessionService() {
         if (enabled && uiInForeground) {
             VideoModeStore.resolveAhead(song, nextSong, inForeground = true)
         }
-        if (beforeAudible != targetAudible) {
+        if (targetAudible != null && !itemMatchesAudibleVideoId(currentItem, targetAudible)) {
             switchRecording(activeDeck.currentPosition)
         } else {
             currentAudibleVideoIdSnapshot = beforeAudible
@@ -2058,41 +2204,52 @@ class PlaybackService : MediaSessionService() {
 
     private suspend fun handleVideoResolved(videoId: String) {
         if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
-        val item = activeDeck.currentMediaItem ?: return
-        val songVideoId = item.mediaId.takeIf { it.startsWith("youtube:") }?.removePrefix("youtube:") ?: return
-        if (!VideoModeStore.videoMode.value || songVideoId != videoId) return
+        if (!VideoModeStore.videoMode.value) return
 
-        val song = resolveSongForItem(item) ?: return
-        val counterpart = VideoModeStore.videoCounterpart(song)
-        val currentAudible = audibleVideoIdOfItem(item)
-        currentAudibleVideoIdSnapshot = currentAudible
-        val posMs = activeDeck.currentPosition.coerceAtLeast(0L)
-        if (counterpart != null && currentAudible != counterpart.videoId) {
-            if (MusicVideoSync.shouldLateSwitch(posMs / 1000.0)) {
-                switchRecording(posMs)
-            } else {
-                // >= 5 s: keep current song audio and do not show an out-of-sync counterpart video.
-                VideoModeStore.refreshLoadedVideo(currentAudible)
-                musicVideoController?.syncNow()
+        val initialItem = activeDeck.currentMediaItem ?: return
+        val initialQid = queueIdOf(initialItem)
+        val initialSongVideoId = initialItem.mediaId.takeIf { it.startsWith("youtube:") }?.removePrefix("youtube:")
+        if (initialSongVideoId == videoId) {
+            val song = resolveSongForItem(initialItem)
+            val liveItem = if (activeDeck.mediaItemCount > 0) activeDeck.currentMediaItem else null
+            if (song != null && liveItem != null && queueIdOf(liveItem) == initialQid && liveItem.mediaId == initialItem.mediaId) {
+                val counterpart = VideoModeStore.videoCounterpart(song)
+                val currentAudible = audibleVideoIdOfItem(liveItem)
+                currentAudibleVideoIdSnapshot = currentAudible
+                val posMs = activeDeck.currentPosition.coerceAtLeast(0L)
+                val counterpartId = counterpart?.videoId
+                if (counterpartId != null && !itemMatchesAudibleVideoId(liveItem, counterpartId)) {
+                    if (MusicVideoSync.shouldLateSwitch(posMs / 1000.0)) {
+                        switchRecording(posMs)
+                    } else {
+                        // >= 5 s: keep current song audio and do not show an out-of-sync counterpart video.
+                        VideoModeStore.refreshLoadedVideo(currentAudible)
+                        musicVideoController?.syncNow()
+                    }
+                } else {
+                    VideoModeStore.refreshLoadedVideo(currentAudible)
+                    musicVideoController?.syncNow()
+                }
             }
-        } else {
-            VideoModeStore.refreshLoadedVideo(currentAudible)
-            musicVideoController?.syncNow()
         }
+
+        reconcileNonCurrentQueueItems(filterMediaId = "youtube:$videoId")
     }
 
     private suspend fun handleVideoFailureSwitchBack(song: Song) {
         if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
         val item = activeDeck.currentMediaItem ?: return
-        if (item.mediaId != song.id) return
-        val currentAudible = audibleVideoIdOfItem(item)
-        val songVideoId = song.id.removePrefix("youtube:")
-        if (currentAudible != null && currentAudible != songVideoId) {
-            switchRecording(activeDeck.currentPosition)
-        } else {
-            VideoModeStore.refreshLoadedVideo(currentAudible)
-            musicVideoController?.syncNow()
+        if (item.mediaId == song.id) {
+            val currentAudible = audibleVideoIdOfItem(item)
+            val songVideoId = song.id.removePrefix("youtube:")
+            if (currentAudible != null && currentAudible != songVideoId) {
+                switchRecording(activeDeck.currentPosition)
+            } else {
+                VideoModeStore.refreshLoadedVideo(currentAudible)
+                musicVideoController?.syncNow()
+            }
         }
+        reconcileNonCurrentQueueItems(filterMediaId = song.id)
     }
 
     /**
@@ -2103,16 +2260,21 @@ class PlaybackService : MediaSessionService() {
         if (activeDeck.mediaItemCount == 0) return
         val idx = activeDeck.currentMediaItemIndex
         if (idx !in 0 until activeDeck.mediaItemCount) return
-        val currentItem = activeDeck.getMediaItemAt(idx)
-        val song = resolveSongForItem(currentItem) ?: return
+        val initialItem = activeDeck.getMediaItemAt(idx)
+        val qid = queueIdOf(initialItem)
+        val song = resolveSongForItem(initialItem) ?: return
         if (song.source != "youtube") return
 
-        val fromAudibleId = audibleVideoIdOfItem(currentItem)
-        val qid = queueIdOf(currentItem)
+        // Re-read live index and queueId after suspension so a user skip is never undone.
+        val liveIdx = activeDeck.currentMediaItemIndex
+        if (liveIdx != idx || liveIdx !in 0 until activeDeck.mediaItemCount) return
+        val currentItem = activeDeck.getMediaItemAt(liveIdx)
+        if (queueIdOf(currentItem) != qid || currentItem.mediaId != initialItem.mediaId) return
+
         val contextJson = currentItem.mediaMetadata.extras?.getString("openfy.context")
         val newItem = mediaItem(song, contextOverrideJson = contextJson, queueId = qid)
         val toAudibleId = audibleVideoIdOfItem(newItem)
-        if (fromAudibleId == toAudibleId) {
+        if (toAudibleId != null && itemMatchesAudibleVideoId(currentItem, toAudibleId)) {
             currentAudibleVideoIdSnapshot = toAudibleId
             VideoModeStore.refreshLoadedVideo(toAudibleId)
             musicVideoController?.syncNow()
@@ -2410,8 +2572,13 @@ class PlaybackService : MediaSessionService() {
             song: Song,
             contextOverrideJson: String? = null,
             queueId: String = UUID.randomUUID().toString(),
+            allowCounterpart: Boolean = true,
         ): MediaItem {
-            val counterpart = if (song.source == "youtube") VideoModeStore.videoCounterpart(song) else null
+            val counterpart = if (allowCounterpart && song.source == "youtube") {
+                VideoModeStore.videoCounterpart(song)
+            } else {
+                null
+            }
             val songVideoId = if (song.source == "youtube") song.id.removePrefix("youtube:") else null
             val audibleVideoId = counterpart?.videoId ?: songVideoId
             val audibleDurationSec = counterpart?.duration

@@ -74,6 +74,16 @@ fun redactVideoDataSpec(raw: String?, videoId: String, quality: Int = 1080): Str
 }
 
 /**
+ * Sanitized [IOException] replacing a [ProviderException] so raw QuickJS / signed-URL messages
+ * never reach Media3 logs or exceptions while preserving redacted `code` and `statusCode`.
+ */
+internal class RedactedVideoException(
+    message: String,
+    val code: String? = null,
+    val statusCode: Int? = null,
+) : IOException(message)
+
+/**
  * Uncached, bounded-range Media3 [DataSource] for `openfy://youtube-video/<id>/<q>`.
  * Renews signed GoogleVideo URLs on expiration (<= 5 min) or HTTP 403/410 failures and
  * never logs or exposes signed URLs or raw `DataSpec` instances.
@@ -127,11 +137,15 @@ class YouTubeVideoDataSource(
         try {
             openPart()
         } catch (error: ProviderException) {
-            throw error
+            throw sanitizeProviderFailure("No se pudo abrir el vídeo", error)
         } catch (error: IOException) {
+            if (error is RedactedVideoException) throw error
+            if (renewed) throw sanitizeStreamFailure("No se pudo abrir el vídeo", error)
             renew()
             try {
                 openPart()
+            } catch (retryError: ProviderException) {
+                throw sanitizeProviderFailure("No se pudo abrir el vídeo", retryError)
             } catch (retryError: IOException) {
                 throw sanitizeStreamFailure("No se pudo abrir el vídeo", retryError)
             }
@@ -142,7 +156,7 @@ class YouTubeVideoDataSource(
     private fun resolve(renew: Boolean): ResolvedYouTubeVideo = try {
         runBlocking { provider.resolveVideo(id, quality, renew) }
     } catch (error: ProviderException) {
-        throw error
+        throw sanitizeProviderFailure("No se pudo resolver el vídeo de YouTube", error)
     } catch (error: Exception) {
         throw IOException("No se pudo resolver el vídeo de YouTube (${redactVideoUri(id, quality)})")
     }
@@ -210,21 +224,38 @@ class YouTubeVideoDataSource(
             }
             count
         } catch (error: ProviderException) {
-            throw error
+            throw sanitizeProviderFailure("No se pudo leer el vídeo", error)
         } catch (error: IOException) {
+            if (error is RedactedVideoException) throw error
             if (renewed) throw sanitizeStreamFailure("No se pudo leer el vídeo", error)
             renew()
             try {
                 openPart()
                 read(buffer, offset, length)
+            } catch (retryError: ProviderException) {
+                throw sanitizeProviderFailure("No se pudo leer el vídeo", retryError)
             } catch (retryError: IOException) {
                 throw sanitizeStreamFailure("No se pudo leer el vídeo", retryError)
             }
         }
     }
 
+    private fun sanitizeProviderFailure(prefix: String, error: ProviderException): IOException {
+        val parts = buildList {
+            error.statusCode?.let { add("HTTP $it") }
+            error.code?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+        val detail = if (parts.isNotEmpty()) " (${parts.joinToString(", ")})" else ""
+        return RedactedVideoException(
+            message = "$prefix (${redactVideoUri(id, quality)})$detail",
+            code = error.code,
+            statusCode = error.statusCode,
+        )
+    }
+
     private fun sanitizeStreamFailure(prefix: String, error: IOException): IOException {
-        if (error is ProviderException) return error
+        if (error is RedactedVideoException) return error
+        if (error is ProviderException) return sanitizeProviderFailure(prefix, error)
         val code = (error as? HttpDataSource.InvalidResponseCodeException)?.responseCode
         val detail = code?.let { " (HTTP $it)" } ?: ""
         return IOException("$prefix (${redactVideoUri(id, quality)})$detail")
