@@ -11,8 +11,8 @@ import { turnedPlayerKey } from '../composables/useMobileBigPicture'
  * portrait keep the 16:9 clip at the top with the title and controls below it. The synced lyrics are off by default
  * and appear as captions over the clip (`player.videoCaptions`, kept for the session).
  */
-const props = defineProps<{ src: string | null; pending?: boolean; failed: boolean; fullscreenAvailable: boolean; fullscreenError?: string; drag?: Record<string, unknown> }>()
-const emit = defineEmits<{ close: []; menu: []; queue: []; fullscreen: []; favorite: []; failed: []; mode: [boolean] }>()
+const props = defineProps<{ src: string | null; pending?: boolean; failed: boolean; fullscreenAvailable: boolean; fullscreenError?: string; drag?: Record<string, unknown>; queueOpen?: boolean }>()
+const emit = defineEmits<{ close: []; menu: []; queue: []; chevron: []; fullscreen: []; favorite: []; failed: []; mode: [boolean] }>()
 const { t } = useI18n()
 const player = usePlayerStore()
 const library = useLibraryStore()
@@ -56,7 +56,7 @@ const idle = ref(false)
 const overControls = ref(false)
 let hideTimer: ReturnType<typeof setTimeout> | undefined
 const overlay = computed(() => !portrait.value)
-const chromeHidden = computed(() => overlay.value && idle.value && player.playing)
+const chromeHidden = computed(() => overlay.value && idle.value && player.playing && !props.queueOpen)
 function keyboardFocusInside() {
   const focused = document.activeElement
   return focused instanceof HTMLElement && !!stage.value?.contains(focused) && focused.matches(':focus-visible') && !!focused.closest('.video-stage-top, .video-stage-bottom')
@@ -64,13 +64,14 @@ function keyboardFocusInside() {
 function wake() {
   idle.value = false
   clearTimeout(hideTimer)
-  if (!overlay.value || !player.playing) return
+  if (!overlay.value || !player.playing || props.queueOpen) return
   hideTimer = setTimeout(() => { if (!overControls.value && !keyboardFocusInside()) idle.value = true; else wake() }, HIDE_AFTER_MS)
 }
 /** Only a mouse hovers: a touch enters the controls without ever leaving them, which would keep them on screen. */
 function hoverControls(event: PointerEvent, over: boolean) { if (event.pointerType === 'mouse') overControls.value = over }
 watch(() => player.playing, wake)
 watch(overlay, wake)
+watch(() => props.queueOpen, wake)
 
 let lastPointer = 'mouse'
 let hiddenAtPress = false
@@ -167,13 +168,34 @@ onBeforeUnmount(() => {
           <span v-if="finePointer" class="video-stage-volume"><OIcon name="volume" :size="20" /><input :aria-label="t('player.expandedVolume')" class="volume-slider" type="range" min="0" max="1" step="0.01" :value="player.volume" :aria-valuetext="`${Math.round(player.volume * 100)} %`" @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"></span>
           <span class="video-stage-time">{{ timeText }}</span>
         </div>
+        <button
+          v-if="!portrait"
+          type="button"
+          class="queue-peek-chevron video-stage-chevron"
+          :aria-label="t('player.showUpcoming')"
+          :aria-expanded="!!queueOpen"
+          @click="emit('chevron')"
+        >
+          <OIcon name="chevronUp" :size="20" />
+        </button>
         <div class="video-stage-group video-stage-tools">
           <button v-if="!portrait" class="icon-button toggle" :class="{ active: player.repeat !== 'off' }" :aria-label="t('player.expandedRepeat')" @click="player.cycleRepeat"><OIcon :name="player.repeat === 'one' ? 'repeatOne' : 'repeat'" :size="22" /></button>
           <button v-if="captionsAvailable" class="icon-button toggle video-stage-captions" :class="{ active: player.videoCaptions }" :aria-label="t('player.captions')" :aria-pressed="player.videoCaptions" @click="player.videoCaptions = !player.videoCaptions"><OIcon name="captions" :size="22" /></button>
-          <button class="icon-button" :aria-label="t('player.expandedQueue')" @click="emit('queue')"><OIcon name="queue" :size="22" /></button>
+          <button class="icon-button toggle" :class="{ active: queueOpen }" :aria-label="t('player.expandedQueue')" :aria-pressed="!!queueOpen" @click="emit('queue')"><OIcon name="queue" :size="22" /></button>
           <button v-if="!portrait" class="icon-button" :class="{ active: current.favorite }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="emit('favorite')"><OIcon name="heart" :size="22" /></button>
           <button v-if="fullscreenAvailable" class="icon-button" :aria-label="fullscreen ? t('player.exitFullscreen') : t('player.fullscreen')" @click="toggleFullscreen"><OIcon :name="fullscreen ? 'minimize' : 'expand'" :size="22" /></button>
         </div>
+      </div>
+      <div v-if="portrait" class="video-stage-chevron-row">
+        <button
+          type="button"
+          class="queue-peek-chevron"
+          :aria-label="t('player.showUpcoming')"
+          :aria-expanded="!!queueOpen"
+          @click="emit('chevron')"
+        >
+          <OIcon name="chevronUp" :size="20" />
+        </button>
       </div>
     </div>
     <p v-if="player.error || fullscreenError" class="notice video-stage-error" role="status">{{ player.error || fullscreenError }}</p>

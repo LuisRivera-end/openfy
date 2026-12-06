@@ -208,6 +208,7 @@ export const usePlayerStore = defineStore('player', () => {
     if (song.videoType === 'OMV' || song.videoType === 'UGC') {
       const self: MusicVideoResult = { videoId: song.videoId, duration: song.duration, kind: 'self' }
       videoMatches.value[song.videoId] = self
+      onVideoResolved(song.videoId)
       return Promise.resolve(self)
     }
     if (!library.connected || !navigator.onLine || Date.now() - (videoMisses.get(song.videoId) ?? 0) < 300_000) return Promise.resolve(null)
@@ -1052,7 +1053,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   /** `videoMode` starts tapped music videos as videos (their own audio is the clip's). */
   function playYouTube(songs: YouTubeSong[], start = 0, context?: ListeningContext, options: { videoMode?: boolean } = {}) {
-    if (options.videoMode) for (const song of songs) if (song.videoType === 'OMV' || song.videoType === 'UGC') void resolveVideo(song)
+    if (options.videoMode) for (const song of songs) if (song.videoType === 'OMV') void resolveVideo(song)
     startQueue(songs.map(song => ({ source: 'youtube', song })), start, false, context, !!options.videoMode)
   }
 
