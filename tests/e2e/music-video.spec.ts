@@ -151,7 +151,7 @@ test('shows the video failure notice after the retries while the audio keeps pla
   await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
 })
 
-test('does not offer a failed clip again after the audio falls back to the song', async ({ page, request }) => {
+test('does not offer a failed clip again after the audio falls back to the song', async ({ page, request }, info) => {
   test.setTimeout(120000)
   const item = song('failctr0001')
   // A counterpart of its own: its picture always fails, so the deck must hand the audio back to the song.
@@ -171,7 +171,9 @@ test('does not offer a failed clip again after the audio falls back to the song'
   await expect.poll(() => page.getByTestId('audio-engine').getAttribute('src')).toContain(`/api/music/youtube/${item.videoId}/stream`)
   await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
   const failedAttempts = clipRequests.length
-  expect(failedAttempts).toBeGreaterThan(0)
+  // WebKit's media stack fetches the clip outside Playwright's request events (see tests/helpers/server.mjs), so only Chromium counts them.
+  const countsClips = info.project.name === 'chromium'
+  if (countsClips) expect(failedAttempts).toBeGreaterThan(0)
 
   // Leave the player and start the same song again: its failed clip is not offered, so no picture is requested.
   const close = page.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true })
@@ -182,7 +184,7 @@ test('does not offer a failed clip again after the audio falls back to the song'
   await expect(page.getByTestId('audio-engine')).toHaveAttribute('src', new RegExp(`/api/music/youtube/${item.videoId}/stream`))
   await expect(page.locator('video.music-video')).toHaveCount(0)
   await expect(page.locator('.video-stage')).toHaveCount(0)
-  expect(clipRequests.length).toBe(failedAttempts)
+  if (countsClips) expect(clipRequests.length).toBe(failedAttempts)
 })
 
 test('opens search videos straight into the video player, with lyrics only as captions', async ({ page, request }, info) => {

@@ -1888,7 +1888,7 @@ public sealed partial class PlayerWindow
 
         // 3. Captions enabled with a test line.
         ApplyVideoChromeVisibility(false, immediate: true);
-        videoCheckCaption = "Yo estoy puesto pa uste', pa hacerlo otra ve', pero mi tiempo e' oro";
+        videoCheckCaption = "Subtítulo de prueba: la línea sincronizada de la letra";
         if (videoCaptionsButton != null)
         {
             videoCaptionsButton.Visibility = Visibility.Visible;
