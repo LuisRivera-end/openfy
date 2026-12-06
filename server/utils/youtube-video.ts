@@ -83,7 +83,7 @@ async function findCounterpart(song: YouTubeSong): Promise<YouTubeVideo | null> 
   try {
     const artistId = await primaryArtistId(song)
     if (artistId) {
-      const match = matchMusicVideo(song, await allYouTubeArtistVideos(artistId))
+      const match = matchMusicVideo(song, await allYouTubeArtistVideos(artistId), { allowArtistLive: true })
       if (match) return match
     }
   } catch (error) { logMusicFailure('video-artist', song.videoId, error) }
@@ -102,7 +102,8 @@ const NONE: MusicVideoResult = { videoId: null, duration: null, kind: null }
 
 export async function resolveMusicVideo(song: YouTubeSong): Promise<MusicVideoResult> {
   if (!validVideoId(song.videoId)) throw new MusicProviderError('INVALID_ID', 'El identificador de canción no es válido.', 400)
-  if (song.videoType === 'OMV' || song.videoType === 'UGC') return { videoId: song.videoId, duration: song.duration, kind: 'self' }
+  if (song.videoType === 'OMV') return { videoId: song.videoId, duration: song.duration, kind: 'self' }
+  if (song.videoType === 'UGC') return NONE
   if (!musicVideosEnabled()) return NONE
   const cached = results.get(song.videoId)
   if (cached && cached.expires > Date.now()) return cached.value
@@ -110,7 +111,8 @@ export async function resolveMusicVideo(song: YouTubeSong): Promise<MusicVideoRe
   const pending = (async () => {
     let value: MusicVideoResult
     const player = song.videoType ? { type: song.videoType, duration: song.duration } : await playerVideoType(song.videoId)
-    if (player.type === 'OMV' || player.type === 'UGC') value = { videoId: song.videoId, duration: song.duration ?? player.duration, kind: 'self' }
+    if (player.type === 'OMV') value = { videoId: song.videoId, duration: song.duration ?? player.duration, kind: 'self' }
+    else if (player.type === 'UGC') value = NONE
     else {
       const match = await findCounterpart({ ...song, duration: song.duration ?? player.duration })
       value = match ? { videoId: match.videoId, duration: match.duration, kind: 'counterpart' } : NONE

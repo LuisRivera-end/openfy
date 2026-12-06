@@ -13,6 +13,9 @@ function clean(text: string) {
 /** Bracketed segments that only decorate a title, matched against the cleaned content. */
 const DECORATION = /^(official( music)? video|video oficial|videoclip oficial|official hd video|hd|4k( remaster(ed)?)?|remastered( \d{4})?|remasterizad[oa]( \d{4})?|\d{4} remaster(ed)?|clip officiel)$/
 
+/** Bracketed live/performance decoration, stripped only when matching an artist's own «Vídeos» shelf. */
+const LIVE_DECORATION = /^(?:live|en vivo|en directo|ao vivo)$/
+
 /** Bracketed segments that carry a featuring credit, e.g. "(feat. X)" or "(con X)". */
 const FEATURING_START = /^(?:ft|feat|featuring|con|with)(?:\s|$)/
 
@@ -31,12 +34,14 @@ function isDecorativeSegment(inner: string, artistKeys: Set<string>) {
  * Reduces a video title to its comparable core: decorations, featuring credits
  * and a leading artist prefix are removed, then punctuation is dropped.
  */
-export function normalizeVideoTitle(title: string, artists: string[] = []): string {
+export function normalizeVideoTitle(title: string, artists: string[] = [], options: { stripLive?: boolean } = {}): string {
   const artistKeys = new Set(artists.map(artist => clean(fold(artist))).filter(Boolean))
   if (artists.length > 0) artistKeys.add(clean(fold(artists.join(', '))))
   let text = fold(title).replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (match: string, paren?: string, square?: string) => {
     const inner = paren ?? square ?? ''
-    return isDecorativeSegment(inner, artistKeys) ? ' ' : match
+    if (isDecorativeSegment(inner, artistKeys)) return ' '
+    if (options.stripLive && LIVE_DECORATION.test(clean(fold(inner)))) return ' '
+    return match
   })
   text = text.replace(TRAILING_FEATURING, ' ')
 
@@ -49,7 +54,7 @@ export function normalizeVideoTitle(title: string, artists: string[] = []): stri
 }
 
 const FLAG_PATTERNS: Array<[string, RegExp]> = [
-  ['live', /(?:live|en vivo|en directo|ao vivo)/],
+  ['live', /(?:live|en vivo|en directo|ao vivo|concierto|concert|tour|gira|festival|unplugged|tiny desk|session|sesi[oó]n)/],
   ['lyric', /(?:lyrics?|letra)/],
   ['audio', /audio/],
   ['visualizer', /visualizer/],
@@ -59,6 +64,7 @@ const FLAG_PATTERNS: Array<[string, RegExp]> = [
   ['acoustic', /(?:acoustic|acustico)/],
   ['cover', /cover/],
   ['sped', /(?:sped up|slowed)/],
+  ['fan', /(?:fan\s*made|fanmade|fancam|fan\s*video)/],
 ]
 
 /** Version markers (live, remix, lyric...) present as whole words in a title. */
@@ -74,25 +80,46 @@ export function videoTitleFlags(title: string): Set<string> {
 
 const OFFICIAL = /official|oficial/i
 
-/** Picks the music video that corresponds to a song, or null when none qualifies. */
+function pickPreferred(candidates: YouTubeVideo[]): YouTubeVideo | null {
+  return candidates.find(candidate => OFFICIAL.test(candidate.title)) ?? candidates[0] ?? null
+}
+
+function durationFits(songDuration: number | null | undefined, candidateDuration: number | null | undefined): boolean {
+  if (typeof candidateDuration !== 'number' || typeof songDuration !== 'number') return true
+  return candidateDuration >= songDuration - 10 && candidateDuration <= songDuration + 180
+}
+
+/** Picks the official music video (OMV) that corresponds to a song, or null when none qualifies. */
 export function matchMusicVideo(
   song: Pick<YouTubeSong, 'title' | 'artists' | 'duration'>,
   candidates: YouTubeVideo[],
+  options: { allowArtistLive?: boolean } = {},
 ): YouTubeVideo | null {
   const songTitle = normalizeVideoTitle(song.title, song.artists)
   const songFlags = videoTitleFlags(song.title)
 
-  const survivors = candidates.filter(candidate => {
-    if (candidate.videoType !== undefined && candidate.videoType !== 'OMV') return false
+  const omvCandidates = candidates.filter(candidate =>
+    candidate.videoType === 'OMV' && durationFits(song.duration, candidate.duration),
+  )
+
+  const strict = omvCandidates.filter(candidate => {
     if (normalizeVideoTitle(candidate.title, song.artists) !== songTitle) return false
     for (const flag of videoTitleFlags(candidate.title)) if (!songFlags.has(flag)) return false
-    if (typeof candidate.duration === 'number' && typeof song.duration === 'number') {
-      if (candidate.duration < song.duration - 10 || candidate.duration > song.duration + 180) return false
+    return true
+  })
+  const preferred = pickPreferred(strict)
+  if (preferred || !options.allowArtistLive) return preferred
+
+  // Fallback for an artist's own «Vídeos» shelf: some official clips are titled "Song (En Vivo)"
+  // even when the studio/canonical track title omits "(En Vivo)".
+  const liveFallback = omvCandidates.filter(candidate => {
+    if (normalizeVideoTitle(candidate.title, song.artists, { stripLive: true }) !== songTitle) return false
+    for (const flag of videoTitleFlags(candidate.title)) {
+      if (flag !== 'live' && !songFlags.has(flag)) return false
     }
     return true
   })
-
-  return survivors.find(candidate => OFFICIAL.test(candidate.title)) ?? survivors[0] ?? null
+  return pickPreferred(liveFallback)
 }
 
 /** Stable ordering that moves official music videos (OMV) before every other result. */
