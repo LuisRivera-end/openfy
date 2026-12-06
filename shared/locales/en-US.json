@@ -90,8 +90,7 @@
     "importMusic": "Import music",
     "releasesOfYear": "{year} releases",
     "recentlyPlayed": "Recently played",
-    "favoritesAndPlaylists": "Your favorites & playlists",
-    "greeting": "Good day"
+    "favoritesAndPlaylists": "Your favorites & playlists"
   },
   "library": {
     "title": "Your library",
@@ -343,6 +342,10 @@
     "hideLyrics": "Close lyrics",
     "showQueue": "Show queue",
     "closeQueue": "Close queue",
+    "showUpcoming": "Show up next",
+    "expandUpcoming": "Expand up next",
+    "hideUpcoming": "Hide up next",
+    "audioOnly": "Audio only",
     "nowPlaying": "Now playing",
     "pendingSongs_one": "{count} song up next",
     "pendingSongs_other": "{count} songs up next",
@@ -497,6 +500,7 @@
     "personalization": {
       "title": "Personalization",
       "subtitle": "Choose Openfy's visual theme and color mode.",
+      "credit": "Colorful started from an idea by Mía Rodriz",
       "tabs": {
         "theme": "Theme",
         "logo": "Logo",
@@ -934,7 +938,7 @@
     },
     "wallpaper": {
       "title": "Openfy live wallpaper",
-      "description": "On the lock screen, shows the current cover with player lighting and, if already cached, its animated artwork. Dimmed on the home screen.",
+      "description": "Shows the current cover with player lighting and, if already cached, its animated artwork. Dimmed on the home screen.",
       "motionNote": "Moves only while music is playing. When paused it stays still and never downloads anything on its own.",
       "statusInactive": "Not active",
       "statusLock": "Active on lock screen",

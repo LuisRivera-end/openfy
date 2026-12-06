@@ -90,8 +90,7 @@
     "importMusic": "Importar música",
     "releasesOfYear": "Lanzamientos de {year}",
     "recentlyPlayed": "Escuchado recientemente",
-    "favoritesAndPlaylists": "Tus favoritas y playlists",
-    "greeting": "Buenos días"
+    "favoritesAndPlaylists": "Tus favoritas y playlists"
   },
   "library": {
     "title": "Tu biblioteca",
@@ -269,6 +268,10 @@
     "previous": "Anterior",
     "next": "Siguiente",
     "shuffle": "Modo aleatorio",
+    "shuffleOff": "Desactivado",
+    "shuffleOn": "Activado",
+    "shuffleSmart": "Inteligente",
+    "shuffleState": "Aleatorio: {mode}",
     "repeat": "Repetir",
     "repeatOff": "No repetir",
     "repeatAll": "Repetir todo",
@@ -433,6 +436,27 @@
   "settings": {
     "greeting": "A tu manera",
     "title": "Ajustes",
+    "hub": {
+      "personalizationDesc": "Tema, logotipo, fuente e idioma.",
+      "libraryDesc": "Conexión con el PC, importar música y dirección.",
+      "playbackDesc": "Movimiento ambiental, portadas animadas, Big Picture, interfaz y descargas.",
+      "desktopLibraryDesc": "Conexión con el PC, importar música, sesión del navegador e iPhone.",
+      "desktopPlaybackDesc": "Movimiento, portadas animadas, Big Picture, transparencia, 24 FPS y ventanas.",
+      "shortcutsDesc": "Atajos rápidos para reproducción y navegación.",
+      "windowsAppDesc": "Exporta o importa tu sesión de escritorio.",
+      "diagnosticsDesc": "Informe local y validación en iPhone.",
+      "androidDesc": "Vincular un teléfono y administrar dispositivos.",
+      "systemTitle": "Aplicación para Windows y diagnóstico",
+      "systemDesc": "Discord, inicio automático, reconexión y diagnóstico.",
+      "transitionsTitle": "Transiciones y mezclas",
+      "transitionsDesc": "AutoMix, crossfade y duración inteligente entre canciones.",
+      "connectedStatus": "Conectado",
+      "disconnectedStatus": "Desconectado",
+      "pendingCount_one": "{count} pendiente",
+      "pendingCount_other": "{count} pendientes",
+      "linkedCount_one": "{count} vinculado",
+      "linkedCount_other": "{count} vinculados"
+    },
     "updates": {
       "title": "Actualizaciones",
       "githubTitle": "Actualizaciones de GitHub",
@@ -461,6 +485,13 @@
     "personalization": {
       "title": "Personalización",
       "subtitle": "Elige el tema visual y el modo de color de Openfy.",
+      "credit": "Colorful nació de una idea de Mía Rodriz",
+      "tabs": {
+        "theme": "Tema",
+        "logo": "Logotipo",
+        "font": "Fuente",
+        "language": "Idioma"
+      },
       "modeTitle": "Modo",
       "modeNote": "Elige entre claro, oscuro o seguir la configuración del sistema.",
       "modeLockedNote": "Clásico solo tiene modo oscuro",
@@ -481,32 +512,53 @@
           "name": "Clásico",
           "philosophy": "Minimalista"
         },
-        "lilac-glass": {
-          "name": "Lila Glass",
+        "glass": {
+          "name": "Glass",
           "philosophy": "Cristal esmerilado, capas translúcidas y luz suave"
         },
-        "lilac-clay": {
-          "name": "Lila Clay",
+        "clay": {
+          "name": "Clay",
           "philosophy": "Arcilla opaca con relieve táctil"
         },
-        "lilac-minimal": {
-          "name": "Lila Minimal",
+        "minimal": {
+          "name": "Minimal",
           "philosophy": "Líneas finas, superficies planas y espacio"
         },
-        "lilac-material": {
-          "name": "Lila Material 3",
+        "material": {
+          "name": "Material 3",
           "philosophy": "Material You"
         }
+      },
+      "color": {
+        "title": "Color",
+        "groupLabel": "Color de {style}",
+        "custom": "Personalizado",
+        "customTitle": "Color personalizado",
+        "hue": "Matiz",
+        "tone": "Tono",
+        "brightness": "Brillo",
+        "hex": "Código hex",
+        "apply": "Aplicar",
+        "invalidHex": "Escribe un color como #1A237E",
+        "adjusted": "Ajustamos el tono para que todo se lea bien",
+        "preview": "Vista previa en {style}",
+        "activeLabel": "{style}: {color}",
+        "customWithHex": "Personalizado ({hex})",
+        "previewIn": "Vista previa en {style} ({mode})",
+        "previewAccent": "Acento {hex}",
+        "previewBackground": "Fondo {hex}",
+        "previewChip": "Vista previa"
       },
       "logo": {
         "title": "Logotipo",
         "subtitle": "Cambia el icono dentro y fuera de Openfy.",
         "auto": "Automático",
-        "autoDesc": "Sigue el tema activo",
+        "autoDesc": "Sigue el estilo y su color",
         "classic": "Clásico",
         "classicDesc": "Verde original",
-        "lilac": "Lila",
-        "lilacDesc": "Acento lila",
+        "lilac": "Color",
+        "lilacDesc": "Teñido con el color del estilo",
+        "lilacTintedDesc": "Teñido en {color}",
         "custom": "Personalizado",
         "customDesc": "Tu propia imagen",
         "importImage": "Importar imagen",
@@ -615,6 +667,22 @@
       },
       "normalize": "Ajustar volumen",
       "normalizeDesc": "Reproduce todas las canciones a un volumen parecido.",
+      "transitions": {
+        "title": "Transiciones",
+        "description": "Mezcla las canciones al final y al principio para que no haya silencios.",
+        "mode": "Modo de mezcla",
+        "off": "Desactivado",
+        "crossfade": "Crossfade",
+        "automix": "AutoMix",
+        "crossfadeDuration": "Duración de mezcla",
+        "crossfadeSeconds": "{value} s",
+        "automixDesc": "Ajusta el ritmo, la tonalidad y los puntos de entrada y salida automáticamente cuando la canción está analizada.",
+        "smartDuration": "Duración inteligente",
+        "smartDurationDesc": "Calcula automáticamente la duración ideal según los últimos segundos de la canción actual y cómo sube la siguiente.",
+        "autoReadout": "Automática",
+        "autoShort": "Auto",
+        "manualDuration": "Duración manual"
+      },
       "presets": {
         "flat": "Plano",
         "acoustic": "Acústico",
@@ -695,7 +763,7 @@
     "i4Keys": "M",
     "i4Label": "Silenciar o reactivar el sonido",
     "i5Keys": "A",
-    "i5Label": "Activar o desactivar el aleatorio",
+    "i5Label": "Cambiar el modo aleatorio",
     "i6Keys": "R",
     "i6Label": "Cambiar la repetición",
     "i7Keys": "F",
@@ -855,7 +923,7 @@
     },
     "wallpaper": {
       "title": "Fondo animado de Openfy",
-      "description": "En el bloqueo, la portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
+      "description": "La portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
       "motionNote": "Solo se mueve con música sonando. En pausa queda una imagen fija y no descarga nada por su cuenta.",
       "statusInactive": "No está activo",
       "statusLock": "Activo en el bloqueo",
@@ -866,6 +934,24 @@
       "changeAction": "Cambiar en el sistema",
       "openFailed": "No se pudo abrir el selector de fondos del sistema.",
       "previewAria": "Vista previa del fondo animado"
+    }
+  },
+  "colorfulIntro": {
+    "dialogAria": "Novedades: Colorful",
+    "kicker": "Novedades · Openfy {version}",
+    "subtitle": "Actualización",
+    "skip": "Saltar",
+    "mute": "Silenciar sonido",
+    "unmute": "Activar sonido",
+    "highlightsAria": "Novedades de Colorful",
+    "explore": "Explorar Colorful",
+    "credit": "Colorful nació de una idea de mile.rodrizz",
+    "playlistHintTitle": "Un lugar para cada momento.",
+    "playlistHintSub": "Crea tu primera playlist.",
+    "highlights": {
+      "one": "Personalización tiene una fila «Color» con 12 colores (Lila, Índigo, Azul, Turquesa, Menta, Verde, Ámbar, Arena, Coral, Rojo, Rosa y Grafito) y Personalizado. Cada estilo recuerda su color.",
+      "two": "El color elegido ajusta superficies, sombras, brillos, cristal y relieve del estilo, y corrige el contraste para que todo se lea bien.",
+      "three": "El logotipo Color se tiñe con el color del estilo dentro de Openfy."
     }
   }
 }

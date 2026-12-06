@@ -45,14 +45,112 @@ data class PlayerState(val id: String? = null,val playing: Boolean = false,val p
     val context: String? = null,val upcoming: List<Int>? = null,
     val nextIndex: Int? = null,val buffering: Boolean = false,val failed: Boolean = false,
     val shuffleMode: ShuffleMode = ShuffleMode.Off)
-data class SearchState(val query: String = "",val kind: String = "songs",val songs: List<Song> = emptyList(),
-    val cards: List<JsonObject> = emptyList(),val cursor: String? = null,val loading: Boolean = false,val error: String? = null,
-    val pending: Boolean = false)
+data class SearchState(
+    val query: String = "",
+    val kind: String = "all",
+    val songBucket: SearchBucket<Song> = SearchBucket(),
+    val artistBucket: SearchBucket<JsonObject> = SearchBucket(),
+    val albumBucket: SearchBucket<JsonObject> = SearchBucket(),
+    val pending: Boolean = false,
+) {
+    val songs: List<Song> get() = songBucket.items
+    val artists: List<JsonObject> get() = artistBucket.items
+    val albums: List<JsonObject> get() = albumBucket.items
+    val cards: List<JsonObject> get() = when (kind) {
+        "artists" -> artistBucket.items
+        "albums" -> albumBucket.items
+        else -> emptyList()
+    }
+    val cursor: String? get() = when (kind) {
+        "songs" -> songBucket.cursor
+        "artists" -> artistBucket.cursor
+        "albums" -> albumBucket.cursor
+        else -> null
+    }
+    val loading: Boolean get() = when (kind) {
+        "songs" -> songBucket.loading
+        "artists" -> artistBucket.loading
+        "albums" -> albumBucket.loading
+        else -> songBucket.loading || artistBucket.loading || albumBucket.loading
+    }
+    val error: String? get() = when (kind) {
+        "songs" -> songBucket.error
+        "artists" -> artistBucket.error
+        "albums" -> albumBucket.error
+        else -> null
+    }
+    val expired: Boolean get() = when (kind) {
+        "songs" -> songBucket.expired
+        "artists" -> artistBucket.expired
+        "albums" -> albumBucket.expired
+        else -> false
+    }
+    val settled: Boolean get() = songBucket.settled && artistBucket.settled && albumBucket.settled
+    val featured: FeaturedSearchResult? get() = if (!settled) null else pickFeaturedSearchResult(query, songs, artists, albums)
+}
+data class ArtistLinkRef(val id: String?, val name: String)
+
 data class DetailState(val kind: String,val id: String,val title: String,val subtitle: String = "",val artwork: String? = null,
     val songs: List<Song> = emptyList(),val albums: List<JsonObject> = emptyList(),val artists: List<JsonObject> = emptyList(),
     val loading: Boolean = false,val error: String? = null,val cursor: String? = null,val moreSongs: Boolean = false,
     val moreAlbums: Boolean = false,val moreSingles: Boolean = false,val releaseCursors: Map<String,String> = emptyMap(),
-    val year: Int? = null,val artist: String? = null,val banner: String? = null,val singles: List<JsonObject> = emptyList())
+    val year: Int? = null,val artist: String? = null,val banner: String? = null,val singles: List<JsonObject> = emptyList(),
+    val artistRefs: List<ArtistLinkRef> = emptyList())
+
+private fun parseArtistRefsArray(array: JsonArray?): List<ArtistLinkRef> = array?.mapNotNull { entry ->
+    when (entry) {
+        is JsonObject -> {
+            val name = entry["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val id = entry["id"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+            if (name.isNotEmpty()) ArtistLinkRef(id, name) else null
+        }
+        is JsonPrimitive -> {
+            val name = entry.contentOrNull?.trim().orEmpty()
+            if (name.isNotEmpty()) ArtistLinkRef(null, name) else null
+        }
+        else -> null
+    }
+}.orEmpty()
+
+internal fun Song.artistRefs(): List<ArtistLinkRef> {
+    val fromMeta = runCatching {
+        val obj = Json.parseToJsonElement(metadata) as? JsonObject
+        parseArtistRefsArray(obj?.get("artistRefs") as? JsonArray)
+    }.getOrDefault(emptyList())
+    if (fromMeta.isNotEmpty()) return fromMeta
+    val cleanArtist = artist.trim()
+    if (cleanArtist.isBlank() || cleanArtist == "Artista desconocido") return emptyList()
+    val cleanId = artistId?.takeIf(String::isNotBlank)
+    return if (cleanId != null || source == "local") listOf(ArtistLinkRef(cleanId, cleanArtist)) else emptyList()
+}
+
+internal fun resolveAlbumArtistLinks(
+    detail: DetailState,
+    albumArtist: String?,
+    fullTracks: List<Song>,
+): List<ArtistLinkRef> {
+    val trackRefs = fullTracks.flatMap { it.artistRefs() }
+    val remoteIdByName = buildMap<String, String> {
+        trackRefs.forEach { ref ->
+            val id = ref.id?.takeIf(String::isNotBlank) ?: return@forEach
+            putIfAbsent(ref.name.lowercase(), id)
+        }
+    }
+    if (detail.artistRefs.isNotEmpty()) {
+        return detail.artistRefs.map { ref ->
+            if (ref.id != null) ref else ArtistLinkRef(remoteIdByName[ref.name.lowercase()], ref.name)
+        }
+    }
+    val rawArtist = albumArtist?.trim().orEmpty()
+    if (rawArtist.isEmpty() || rawArtist == "Artista desconocido") return emptyList()
+    val exactId = remoteIdByName[rawArtist.lowercase()]
+    if (exactId != null) return listOf(ArtistLinkRef(exactId, rawArtist))
+    val parts = rawArtist.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.size > 1 && parts.any { remoteIdByName.containsKey(it.lowercase()) }) {
+        return parts.map { name -> ArtistLinkRef(remoteIdByName[name.lowercase()], name) }
+    }
+    return listOf(ArtistLinkRef(null, rawArtist))
+}
 
 /** True once the first page arrived; later loading only means pagination. */
 internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty()
@@ -239,7 +337,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         albumTints[key] = tint
         return presentation
     }
-    private var searchJob: Job?=null
+    private var searchDebounceJob: Job? = null
+    private val searchBucketJobs = mutableMapOf<String, Job>()
+    private var searchGeneration = 0L
     private var detailJob: Job?=null
     private var lyricsJob: Job?=null
     private var networkRefreshJob: Job? = null
@@ -494,12 +594,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun currentFeaturedThemeKey(): String? {
         val s = search.value
-        return when (s.kind) {
-            "songs" -> s.songs.firstOrNull()?.id
-            "artists" -> s.cards.firstOrNull()?.get("id")?.jsonPrimitive?.contentOrNull?.let { "youtube:$it" }
-            "albums" -> s.cards.firstOrNull()?.get("id")?.jsonPrimitive?.contentOrNull?.let { "youtube:album:$it" }
-            else -> null
-        }
+        return if (s.kind == "all") s.featured?.themeKey else null
     }
 
     fun playFeatured(featured: FeaturedSearchResult, fallbackSongs: List<Song> = emptyList()) {
@@ -603,47 +698,205 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun query(value: String, kind: String = search.value.kind) {
+    private fun cancelSearchJobs() {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        searchBucketJobs.values.forEach { it.cancel() }
+        searchBucketJobs.clear()
+        searchGeneration++
+    }
+
+    private fun SearchState.bucketRef(targetKind: String): SearchBucket<*> = when (targetKind) {
+        "songs" -> songBucket
+        "artists" -> artistBucket
+        else -> albumBucket
+    }
+
+    private fun <T> SearchBucket<T>.withSuccess(
+        incoming: List<T>,
+        nextCursor: String?,
+        more: Boolean,
+        refresh: Boolean,
+        key: (T) -> Any?,
+    ): SearchBucket<T> = SearchBucket(
+        items = ((if (more && !refresh) items else emptyList()) + incoming).distinctBy(key),
+        cursor = nextCursor,
+        status = SearchBucketStatus.Success,
+        error = null,
+        expired = false,
+    )
+
+    private fun <T> SearchBucket<T>.withFailure(
+        message: String,
+        expired: Boolean,
+        more: Boolean,
+        refresh: Boolean,
+    ): SearchBucket<T> = SearchBucket(
+        items = if (more && !refresh) items else emptyList(),
+        cursor = if (expired) null else cursor,
+        status = SearchBucketStatus.Error,
+        error = message,
+        expired = expired,
+    )
+
+    private inline fun SearchState.mapBucket(
+        bucketKind: String,
+        crossinline transformSongs: (SearchBucket<Song>) -> SearchBucket<Song> = { it },
+        crossinline transformCards: (SearchBucket<JsonObject>) -> SearchBucket<JsonObject> = { it },
+    ): SearchState = when (bucketKind) {
+        "songs" -> copy(songBucket = transformSongs(songBucket))
+        "artists" -> copy(artistBucket = transformCards(artistBucket))
+        else -> copy(albumBucket = transformCards(albumBucket))
+    }
+
+    fun selectSearchCategory(kind: String) {
         val before = search.value
-        if (value == before.query && kind == before.kind) return
-        searchJob?.cancel()
+        if (kind == before.kind) return
         cancelFeaturedPlayback()
-        if (value.trim().length < 2) {
-            search.value = SearchState(query = value, kind = kind)
+        search.update { it.copy(kind = kind) }
+        val current = search.value
+        if (kind in setOf("songs", "artists", "albums") && current.query.trim().length >= 2 && !current.pending) {
+            if (current.bucketRef(kind).status == SearchBucketStatus.Idle && searchBucketJobs[kind]?.isActive != true) {
+                val own = searchGeneration
+                searchBucketJobs[kind] = viewModelScope.launch {
+                    fetchSearchBucket(kind, more = false, refresh = false, own = own)
+                }
+            }
+        }
+    }
+
+    fun query(value: String, kind: String = search.value.kind) {
+        val nextQuery = value.take(200)
+        val before = search.value
+        if (nextQuery == before.query && kind == before.kind) return
+        if (nextQuery == before.query && kind != before.kind) {
+            selectSearchCategory(kind)
             return
         }
-        val retained = before.takeIf { it.kind == kind } ?: SearchState()
-        search.value = retained.copy(query = value, kind = kind, cursor = null, loading = false, error = null, pending = true)
-        searchJob = run { delay(350); fetchSearch(false) }
+        cancelSearchJobs()
+        cancelFeaturedPlayback()
+        val nextKind = if (nextQuery.trim().isEmpty()) "all" else kind
+        if (nextQuery.trim().length < 2) {
+            search.value = SearchState(query = nextQuery, kind = nextKind)
+            return
+        }
+        val own = searchGeneration
+        search.value = SearchState(query = nextQuery, kind = nextKind, pending = true)
+        searchDebounceJob = viewModelScope.launch {
+            delay(350)
+            startInitialSearch(own, nextKind)
+        }
     }
+
+    fun submitSearch() {
+        val current = search.value
+        if (!current.pending || current.query.trim().length < 2) return
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        startInitialSearch(searchGeneration, current.kind)
+    }
+
+    private fun startInitialSearch(own: Long, priorityKind: String) {
+        if (own != searchGeneration) return
+        search.update { state ->
+            if (own != searchGeneration) return@update state
+            state.copy(
+                pending = false,
+                songBucket = if (state.songBucket.status == SearchBucketStatus.Idle) state.songBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.songBucket,
+                artistBucket = if (state.artistBucket.status == SearchBucketStatus.Idle) state.artistBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.artistBucket,
+                albumBucket = if (state.albumBucket.status == SearchBucketStatus.Idle) state.albumBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.albumBucket,
+            )
+        }
+        val orderedKinds = when (priorityKind) {
+            "artists" -> listOf("artists", "songs", "albums")
+            "albums" -> listOf("albums", "songs", "artists")
+            else -> listOf("songs", "artists", "albums")
+        }
+        for (bucketKind in orderedKinds) {
+            searchBucketJobs[bucketKind]?.cancel()
+            searchBucketJobs[bucketKind] = viewModelScope.launch {
+                fetchSearchBucket(bucketKind, more = false, refresh = false, own = own)
+            }
+        }
+    }
+
     fun moreSearch() {
-        if(search.value.pending || search.value.loading || search.value.cursor==null) return
-        searchJob=run { fetchSearch(true) }
+        val current = search.value
+        val kind = current.kind
+        if (kind == "all" || current.pending || current.loading || current.cursor == null || current.error != null) return
+        val own = searchGeneration
+        searchBucketJobs[kind]?.cancel()
+        searchBucketJobs[kind] = viewModelScope.launch {
+            fetchSearchBucket(kind, more = true, refresh = false, own = own)
+        }
     }
-    fun retrySearch() {
+
+    fun retrySearch(targetKind: String = search.value.kind) {
+        val current = search.value
+        if (targetKind !in setOf("songs", "artists", "albums") || current.query.trim().length < 2) return
+        val bucket = current.bucketRef(targetKind)
+        if (bucket.loading) return
+        val refresh = bucket.expired
+        val more = !refresh && bucket.cursor != null && bucket.items.isNotEmpty()
+        val own = searchGeneration
+        searchBucketJobs[targetKind]?.cancel()
+        searchBucketJobs[targetKind] = viewModelScope.launch {
+            fetchSearchBucket(targetKind, more = more, refresh = refresh, own = own)
+        }
+    }
+
+    private suspend fun fetchSearchBucket(bucketKind: String, more: Boolean, refresh: Boolean, own: Long) {
         val before = search.value
-        if (before.query.trim().length < 2) return
-        searchJob?.cancel()
-        searchJob = run { fetchSearch(before.cursor != null && (before.songs.isNotEmpty() || before.cards.isNotEmpty())) }
-    }
-    private suspend fun fetchSearch(more: Boolean) {
-        val before=search.value
-        search.value=before.copy(loading=true,error=null,pending=!more)
+        if (own != searchGeneration || before.query.trim().length < 2) return
+        val cursor = before.bucketRef(bucketKind).cursor.takeIf { more && !refresh }
+        search.update { current ->
+            if (own != searchGeneration) return@update current
+            current.mapBucket(
+                bucketKind,
+                transformSongs = { it.copy(status = SearchBucketStatus.Loading, error = null) },
+                transformCards = { it.copy(status = SearchBucketStatus.Loading, error = null) },
+            ).copy(pending = false)
+        }
         try {
-            val result=app.provider.call("search",buildJsonObject { put("query",before.query); put("kind",before.kind); if(more && before.cursor!=null) put("cursor",before.cursor) })
-            val songs=result["songs"]?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty()
-            val cards=searchCards(before.kind,result)
+            val result = app.provider.call(
+                "search",
+                buildJsonObject {
+                    put("query", before.query.trim())
+                    put("kind", bucketKind)
+                    if (cursor != null) put("cursor", cursor)
+                }
+            )
             currentCoroutineContext().ensureActive()
-            search.value=before.copy(songs=((if(more) before.songs else emptyList())+songs).distinctBy { it.id },
-                cards=((if(more) before.cards else emptyList())+cards).distinctBy { it["id"] },
-                cursor=result["nextCursor"]?.jsonPrimitive?.contentOrNull,loading=false,pending=false,error=null)
-        } catch(error: Exception) {
+            val nextCursor = result["nextCursor"]?.jsonPrimitive?.contentOrNull
+            if (bucketKind == "songs") {
+                val incoming = result["songs"]?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty()
+                search.update { current ->
+                    if (own != searchGeneration) return@update current
+                    current.copy(songBucket = current.songBucket.withSuccess(incoming, nextCursor, more, refresh) { it.id })
+                }
+            } else {
+                val incoming = searchCards(bucketKind, result)
+                search.update { current ->
+                    if (own != searchGeneration) return@update current
+                    current.mapBucket(
+                        bucketKind,
+                        transformCards = { it.withSuccess(incoming, nextCursor, more, refresh) { card -> card["id"] } },
+                    )
+                }
+            }
+        } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            val expired=Regex("caduc|expired",RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
+            val expired = Regex("caduc|expired", RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
+            val message = if (expired) "La búsqueda caducó. Pulsa Actualizar búsqueda." else "No se pudo cargar la búsqueda. Puedes reintentar."
             // A failed first page must not leave the previous query's results under the new one.
-            search.value=before.copy(loading=false,pending=false,cursor=if(expired) null else before.cursor,
-                songs=if(more) before.songs else emptyList(),cards=if(more) before.cards else emptyList(),
-                error=if(expired) "La búsqueda caducó. Pulsa Reintentar para actualizarla." else "No se pudo cargar la búsqueda. Puedes reintentar.")
+            search.update { current ->
+                if (own != searchGeneration) return@update current
+                current.mapBucket(
+                    bucketKind,
+                    transformSongs = { it.withFailure(message, expired, more, refresh) },
+                    transformCards = { it.withFailure(message, expired, more, refresh) },
+                )
+            }
         }
     }
     fun openLocal(kind: String,id: String,title: String,songs: List<Song>,artwork: String? = null,artist: String? = null) {
@@ -651,6 +904,21 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         detail.value?.let { history.add(it.forHistory()) }; detailJob?.cancel(); generation++
         detail.value=DetailState(kind,id,title,artwork=artwork,songs=songs,artist=artist)
     }
+    fun canOpenArtistLink(ref: ArtistLinkRef, librarySongs: Collection<Song>): Boolean =
+        !ref.id.isNullOrBlank() || librarySongs.any { it.artist == ref.name }
+
+    fun openArtistLink(ref: ArtistLinkRef, fallbackArtwork: String? = null) {
+        val id = ref.id?.takeIf(String::isNotBlank)
+        if (id != null) {
+            openRemote("artist", id, ref.name)
+            return
+        }
+        val localSongs = library.value.songs.filter { it.artist == ref.name }
+        if (localSongs.isNotEmpty()) {
+            openLocal("localartist", ref.name, ref.name, localSongs, fallbackArtwork ?: localSongs.firstNotNullOfOrNull { it.artwork })
+        }
+    }
+
     fun openRemote(kind: String,id: String,title: String) {
         cancelFeaturedPlayback()
         detail.value?.let { history.add(it.forHistory()) }
@@ -663,6 +931,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val value=app.provider.call(kind,buildJsonObject { put("id",id) })
                 if(token!=generation) return@run
+                val parsedArtists = parseArtistRefsArray(value["artists"]?.jsonArray)
                 detail.value=DetailState(kind,id,value["title"]?.jsonPrimitive?.content ?: value["name"]?.jsonPrimitive?.content ?: title,
                     value["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),value["artwork"]?.jsonPrimitive?.contentOrNull,
                     (value["songs"] ?: value["topSongs"])?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty(),
@@ -672,9 +941,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     moreAlbums=value["expandable"]?.jsonObject?.get("albums")?.jsonPrimitive?.booleanOrNull ?: false,
                     moreSingles=value["expandable"]?.jsonObject?.get("singles")?.jsonPrimitive?.booleanOrNull ?: false,
                     year=value["year"]?.jsonPrimitive?.intOrNull,
-                    artist=value["artists"]?.jsonArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull ?: (it as? JsonPrimitive)?.contentOrNull }?.joinToString(", ")?.ifBlank { null },
+                    artist=parsedArtists.joinToString(", ") { it.name }.ifBlank { null },
                     banner=value["banner"]?.jsonPrimitive?.contentOrNull,
-                    singles=value["singles"]?.jsonArray.orEmpty().map { it.jsonObject })
+                    singles=value["singles"]?.jsonArray.orEmpty().map { it.jsonObject },
+                    artistRefs=parsedArtists)
             } catch(error: Exception) {
                 // A provider timeout is a failure with Reintentar, unlike leaving the page.
                 currentCoroutineContext().ensureActive()

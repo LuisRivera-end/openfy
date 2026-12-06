@@ -69,7 +69,7 @@ public sealed partial class MainViewModel
             Notify(nameof(Statistics));
             if (page == "home" && Recommendations.Songs.Count(IsDiscoverySong) < 6 && (Statistics.ListenedMs > 0 || Library.SavedSongs.Any()) && DateTime.UtcNow - lastRecommendationsAttempt > TimeSpan.FromMinutes(1)) _ = LoadRecommendationsAsync(cancellation: cancellation);
             if (page is "home" or "most-played") ContentChanged?.Invoke();
-            else if (IsLocalPage && !ContentLoading) ShowLocal(page);
+            else if (IsLocalPage && page is not ("settings" or "downloads") && !ContentLoading) ShowLocal(page, CurrentLocalId);
         }
         catch when (!cancellation.IsCancellationRequested) { Statistics = await Store.ReadAsync<ListeningStats>("listening-stats") ?? Statistics; RecentListening = await Store.ReadAsync<RecentListening>("listening-recent-v2") ?? RecentListening; }
     }
@@ -129,7 +129,7 @@ public sealed partial class MainViewModel
     {
         change(Filters); libraryFilter = Filters.Query;
         if (page == "most-played") _ = RunAsync(() => LoadRankingAsync());
-        else if (IsLocalPage) ShowLocal(page);
+        else if (IsLocalPage) ShowLocal(page, CurrentLocalId);
         _ = PersistAsync();
     }
     public void SortLibrary(string sort) => UpdateFilters(filter => { filter.Direction = filter.Sort == sort && filter.Direction == "asc" ? "desc" : filter.Sort == sort ? "asc" : sort is "plays" or "minutes" or "addedAt" ? "desc" : "asc"; filter.Sort = sort; });

@@ -20,6 +20,8 @@ namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
 {
     private const double PlayerHeight = 72, PlayerMaxWidth = 880, PlayerMargin = 16, PlayerInset = PlayerHeight + PlayerMargin * 2;
+    private static double ActivePlayerHeight => Ui.IsClay ? 78 : PlayerHeight;
+    private static double ActivePlayerInset => ActivePlayerHeight + PlayerMargin * 2;
     private const double EmptyPlayerHeight = 64, EmptyPlayerWidth = 112;
     private readonly Border playerPill;
     private ClayVisuals.ShadowBinding? playerPillShadow;
@@ -141,7 +143,7 @@ public sealed partial class MainWindow
         var next = Control("next", "Canción siguiente", Next, 21);
         var repeat = Control("repeat", "Repetición desactivada", model.CycleRepeat, 17);
         Grid? pebbleHost = Ui.IsClay
-            ? ClayVisuals.WrapCardWithShadow(play, EmptyPlaySize / 2, isChrome: true, blurRadius: 24f, offsetY: 10f, pebble: true)
+            ? ClayVisuals.WrapCardWithShadow(play, EmptyPlaySize / 2, isChrome: true, blurRadius: 16f, offsetY: 6f, pebble: true)
             : null;
         transport.Children.Add(shuffle);
         transport.Children.Add(previous);
@@ -178,8 +180,19 @@ public sealed partial class MainWindow
             if (Ui.IsClay)
             {
                 bool tinted = AlbumSurfacePage || ArtistSurfacePage;
-                ClayVisuals.StyleButton(lyrics, tinted, selected: lyricsVisible, flat: !lyricsVisible);
-                ClayVisuals.StyleButton(queue, tinted, selected: queueVisible, flat: !queueVisible);
+                var clayMuted = Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextMuted);
+                var clayStrong = Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextStrong);
+                foreach (var (button, selected) in new[] { (lyrics, lyricsVisible), (queue, queueVisible) })
+                {
+                    ClayVisuals.StyleButton(button, tinted, selected: selected, flat: !selected);
+                    if (!selected)
+                    {
+                        button.Foreground = clayMuted;
+                        button.Resources["ButtonForegroundPointerOver"] = clayStrong;
+                        button.Resources["ButtonForegroundPressed"] = clayStrong;
+                    }
+                    if (button.Content is FrameworkElement icon) Ui.Tint(icon, button.Foreground);
+                }
             }
         }
         var expand = Control("expand", "Pantalla completa", () => openPlayer("fullscreen"));
@@ -249,14 +262,14 @@ public sealed partial class MainWindow
             double width = Math.Min(PlayerMaxWidth, Math.Max(0, available - PlayerMargin * 2));
             bool narrow = available < 900, compactTools = width < 480;
             bool showExpand = width >= 405, showVolume = width >= 350, showAdjacent = width >= 300;
-            double targetHeight = hasPlayback ? PlayerHeight : EmptyPlayerHeight;
+            double targetHeight = hasPlayback ? ActivePlayerHeight : EmptyPlayerHeight;
             double targetWidth = hasPlayback ? width : Math.Min(EmptyPlayerWidth, width);
             bar.Height = targetHeight;
-            bar.CornerRadius = new(Ui.IsClay ? ClayVisuals.ShellRadius : targetHeight / 2);
+            bar.CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : targetHeight / 2);
             bar.Width = targetWidth;
             if (Ui.IsClay)
             {
-                pillSpecular.CornerRadius = new(ClayVisuals.ShellRadius);
+                pillSpecular.CornerRadius = new(ClayVisuals.ContainerRadius);
                 playerPillShadow?.Sync();
             }
             bar.Visibility = width >= (hasPlayback ? 172 : EmptyPlayerWidth) ? Visibility.Visible : Visibility.Collapsed;
@@ -283,7 +296,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(display, hasPlayback ? 1 : 0);
             Grid.SetColumn(transport, hasPlayback ? 0 : 1);
             nowHost.VerticalAlignment = hasPlayback ? VerticalAlignment.Top : VerticalAlignment.Center;
-            nowHost.Margin = new(0, hasPlayback ? 9 : 0, 0, 0);
+            nowHost.Margin = new(0, hasPlayback ? (Ui.IsClay ? 10 : 9) : 0, 0, 0);
             artwork.CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : hasPlayback ? 8 : 6);
             picture.Width = picture.Height = cover.Width = cover.Height = artworkSize;
             play.Width = play.Height = play.MinWidth = play.MinHeight = hasPlayback ? Ui.IsClay ? ClayPlaySize : 40 : EmptyPlaySize;
@@ -321,10 +334,20 @@ public sealed partial class MainWindow
         }
         void PaintToggle(Button toggle, bool active)
         {
-            var brush = active ? queueAccent : frameMuted;
+            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            var brush = active ? queueAccent : (Ui.IsClay ? Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextMuted) : frameMuted);
             toggle.Foreground = brush;
-            if (Ui.IsClay) ClayVisuals.StyleButton(toggle, AlbumSurfacePage || ArtistSurfacePage,
-                selected: active, flat: !active);
+            if (Ui.IsClay)
+            {
+                ClayVisuals.StyleButton(toggle, tinted, selected: active, flat: !active);
+                if (!active)
+                {
+                    var strong = Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextStrong);
+                    toggle.Foreground = brush;
+                    toggle.Resources["ButtonForegroundPointerOver"] = strong;
+                    toggle.Resources["ButtonForegroundPressed"] = strong;
+                }
+            }
             Ui.Tint((FrameworkElement)toggle.Content, Ui.IsClay ? toggle.Foreground : brush);
         }
         void UpdatePlayback()
@@ -345,7 +368,7 @@ public sealed partial class MainWindow
             menuPrevious.IsEnabled = menuNext.IsEnabled = enabled;
             if (minimal) MinimalVisuals.Play(play, AlbumSurfacePage || ArtistSurfacePage ? MinimalVisuals.Dark : Ui.P);
             else if (!Ui.IsClay) play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
-            Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? 26 : 20);
+            Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? (Ui.IsClay ? 21 : 26) : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
             string shuffleIcon = model.ShuffleMode == "smart" ? "shuffleSmart" : "shuffle";
             if (!string.Equals(shuffle.Tag as string, shuffleIcon, StringComparison.Ordinal))
@@ -389,6 +412,17 @@ public sealed partial class MainWindow
             if (Ui.IsClay)
             {
                 ClayVisuals.StylePebble(play, tinted);
+                var clayBarPalette = ClayVisuals.EffectivePalette(tinted);
+                var mutedBrush = Ui.Brush(clayBarPalette.TextMuted);
+                var strongBrush = Ui.Brush(clayBarPalette.TextStrong);
+                foreach (var ctrl in new[] { previous, next, volumeIcon, expand, more })
+                {
+                    ClayVisuals.StyleButton(ctrl, tinted, flat: true);
+                    ctrl.Foreground = mutedBrush;
+                    ctrl.Resources["ButtonForegroundPointerOver"] = strongBrush;
+                    ctrl.Resources["ButtonForegroundPressed"] = strongBrush;
+                    if (ctrl.Content is FrameworkElement icon) Ui.Tint(icon, mutedBrush);
+                }
                 var currentTint = (tinted, ClayVisuals.ActiveTint);
                 if (volumeStyledTint != currentTint)
                 {
@@ -838,13 +872,21 @@ public sealed partial class MainWindow
         }
     }
 
-    private static void KeepAbovePlayer(FrameworkElement content, ScrollViewer viewport)
+    private void KeepAbovePlayer(FrameworkElement content, ScrollViewer viewport)
     {
         global::Windows.Foundation.TypedEventHandler<UIElement, BringIntoViewRequestedEventArgs> bringingIntoView = (_, args) => {
-            if (viewport.ViewportHeight <= PlayerInset) return;
+            double bottomInset = ActivePlayerInset;
+            if (viewport.ViewportHeight <= bottomInset) return;
             var rect = args.TargetElement.TransformToVisual(viewport).TransformBounds(args.TargetRect);
-            double covered = rect.Bottom - (viewport.ViewportHeight - PlayerInset);
-            if (covered > 0) args.VerticalOffset -= Math.Min(covered, PlayerInset);
+            double covered = rect.Bottom - (viewport.ViewportHeight - bottomInset);
+            if (covered > 0) { args.VerticalOffset -= Math.Min(covered, bottomInset); return; }
+            if (Grid.GetRow(viewport) == 0)
+            {
+                double noticeHeight = shellNotices.Visibility == Visibility.Visible && shellNotices.ActualHeight > 0 ? shellNotices.ActualHeight : 0;
+                double topInset = 82 + noticeHeight;
+                double topCovered = topInset - rect.Top;
+                if (topCovered > 0) args.VerticalOffset += Math.Min(topCovered, topInset);
+            }
         };
         content.BringIntoViewRequested += bringingIntoView;
         Ui.OnRelease(content, () => content.BringIntoViewRequested -= bringingIntoView);

@@ -34,13 +34,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -317,8 +316,6 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
             Text(
                 title,
                 style = typography.headlineMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
         }
@@ -542,7 +539,6 @@ internal fun SettingsCategoryRow(
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val minimal = OpenfyTheme.isMinimal
     val typography = MaterialTheme.typography
-    val stackSummary = LocalDensity.current.fontScale >= 1.4f
     val summaryColor = when {
         !summaryAccent -> colors.textMuted
         isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
@@ -557,34 +553,19 @@ internal fun SettingsCategoryRow(
             },
             supportingContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(subtitle, style = typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (stackSummary && summary != null) {
+                    Text(subtitle, style = typography.bodySmall)
+                    if (summary != null) {
                         Text(summary, color = summaryColor, style = typography.labelMedium)
                     }
                 }
             },
             trailingContent = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (!stackSummary && summary != null) {
-                        Text(
-                            summary,
-                            color = summaryColor,
-                            style = typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 128.dp),
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             },
             colors = ListItemDefaults.colors(containerColor = scheme.surfaceContainer),
             modifier = Modifier
@@ -648,10 +629,8 @@ internal fun SettingsCategoryRow(
                 subtitle,
                 color = colors.textMuted,
                 style = if (minimal) typography.bodySmall.minimalWrapping(LocalStrings.current.locale) else typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
-            if (stackSummary && summary != null) {
+            if (summary != null) {
                 Text(
                     summary,
                     color = summaryColor,
@@ -659,27 +638,12 @@ internal fun SettingsCategoryRow(
                 )
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (!stackSummary && summary != null) {
-                Text(
-                    summary,
-                    color = summaryColor,
-                    style = typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 128.dp),
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.textMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -822,13 +786,17 @@ private fun PersonalizationSettingsPage(
                                 }
                             }
                         } else {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 localeChoices.forEach { (code, label) ->
                                     FilterChip(
                                         selected = language == code,
                                         onClick = { vm.run { vm.app.themePreferences.edit { prefs -> prefs[LanguagePref] = code } } },
-                                        label = { Text(label, maxLines = 1) },
-                                        modifier = Modifier.weight(1f),
+                                        label = { Text(label) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     )
                                 }
                             }
@@ -836,6 +804,17 @@ private fun PersonalizationSettingsPage(
                     }
                 }
             }
+        }
+        item(key = "pers:credit") {
+            Text(
+                text = strings.t("settings.personalization.credit"),
+                color = colors.textMuted,
+                style = typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+            )
         }
     }
 }
@@ -1151,19 +1130,20 @@ private fun StorageSettingsPage(
                 supportingContent = { Text(description, style = typography.bodySmall, color = scheme.onSurfaceVariant) },
                 colors = ListItemDefaults.colors(containerColor = scheme.surfaceContainer)
             )
-            Row(
+            FlowRow(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 choices.forEach { (style, label) ->
                     val isSelected = selected == style
                     FilterChip(
                         selected = isSelected,
                         onClick = { onSelect(style) },
-                        label = { Text(label, maxLines = 1) },
+                        label = { Text(label) },
                         leadingIcon = if (isSelected) {
                             { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                         } else null,
@@ -1178,7 +1158,6 @@ private fun StorageSettingsPage(
                             borderColor = scheme.outline
                         ),
                         modifier = Modifier
-                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .openfyFocusRing(MaterialTheme.shapes.small)
                             .semantics { testTag = "big-picture-style-${style.value}" }
@@ -1203,23 +1182,23 @@ private fun StorageSettingsPage(
                     }
                 }
             } else {
-                Row(
+                FlowRow(
                     Modifier
                         .fillMaxWidth()
                         .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     choices.forEach { (style, label) ->
                         val isSelected = selected == style
                         FilterChip(
                             selected = isSelected,
                             onClick = { onSelect(style) },
-                            label = { Text(label, maxLines = 1) },
+                            label = { Text(label) },
                             leadingIcon = if (isSelected) {
                                 { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                             } else null,
                             modifier = Modifier
-                                .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .semantics { testTag = "big-picture-style-${style.value}" }
                         )

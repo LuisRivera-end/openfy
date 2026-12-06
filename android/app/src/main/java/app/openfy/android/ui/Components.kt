@@ -141,16 +141,18 @@ internal fun <T> LazyListScope.gutterItems(values: List<T>,key: (T)->Any,content
         Text(body,color=OpenfyTheme.colors.textMuted,style=if (isMinimal) MaterialTheme.typography.bodyMedium.minimalWrapping(locale) else MaterialTheme.typography.bodyMedium)
     }
 }
-@Composable internal fun Retry(message: String,retry: ()->Unit) {
+@Composable internal fun Retry(message: String,retry: ()->Unit) = Retry(message, "Reintentar", retry)
+
+@Composable internal fun Retry(message: String,actionLabel: String,retry: ()->Unit) {
     if (OpenfyTheme.isMinimal) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(message, color = OpenfyTheme.colors.textMuted, style = MaterialTheme.typography.bodyMedium.minimalWrapping(LocalStrings.current.locale))
-            MinimalSecondaryButton(onClick = retry) { Text("Reintentar") }
+            MinimalSecondaryButton(onClick = retry) { Text(actionLabel) }
         }
         return
     }
     val clayFocus = if (OpenfyTheme.style == OpenfyThemeStyle.Clay) Modifier.clayFocusRing(CircleShape) else Modifier
-    Column { Text(message,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium); TextButton(onClick=retry,modifier=clayFocus.heightIn(min=48.dp)) { Text("Reintentar") } }
+    Column { Text(message,color=OpenfyTheme.colors.textMuted,style=MaterialTheme.typography.bodyMedium); TextButton(onClick=retry,modifier=clayFocus.heightIn(min=48.dp)) { Text(actionLabel) } }
 }
 internal fun LazyListScope.skeletons(keyPrefix: String = "loading") {
     repeat(7) { index ->
@@ -834,8 +836,6 @@ internal val FavoriteArtworkColorLight=Color(0xffdff4e7)
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -922,7 +922,8 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
     height: Dp = 48.dp,
     clearLabel: String = "Borrar",
     artistColors: ArtistPageColors? = null,
-    surfaceColor: Color? = null
+    surfaceColor: Color? = null,
+    onSubmit: (() -> Unit)? = null
 ) {
     val colors=OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
@@ -972,7 +973,7 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
             singleLine = true,
             cursorBrush = SolidColor(eff.colors.accent),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit?.invoke() }),
             decorationBox = { input ->
                 Row(
                     Modifier.padding(start = searchMetrics.startPadding, end = clayEndPadding),
@@ -1041,7 +1042,7 @@ internal fun claySearchFieldMetrics(fontScale: Float): ClaySearchFieldMetrics =
             .onFocusChanged { focused=it.isFocused }.semantics { contentDescription=placeholder },
         textStyle=fieldStyle,singleLine=true,cursorBrush=SolidColor(accent),
         keyboardOptions=KeyboardOptions(autoCorrectEnabled=false,imeAction=ImeAction.Search),
-        keyboardActions=KeyboardActions(onSearch={ keyboard?.hide() }),
+        keyboardActions=KeyboardActions(onSearch={ keyboard?.hide(); onSubmit?.invoke() }),
         decorationBox={ input ->
             Row(Modifier.padding(start=14.dp,end=endPadding),
                 verticalAlignment=Alignment.CenterVertically) {

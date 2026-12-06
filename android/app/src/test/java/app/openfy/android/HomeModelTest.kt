@@ -3,7 +3,6 @@ package app.openfy.android
 import app.openfy.android.data.RecentContext
 import app.openfy.android.ui.currentYearReleases
 import app.openfy.android.ui.homeAlbumId
-import app.openfy.android.ui.homeGreeting
 import app.openfy.android.ui.homeKey
 import app.openfy.android.ui.quickAccess
 import kotlinx.serialization.json.JsonNull
@@ -12,8 +11,6 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
 class HomeModelTest {
     @Test fun quickAccessPrioritizesFavoritesThenRecentContextsThenPlaylists() {
@@ -48,18 +45,6 @@ class HomeModelTest {
 
         assertEquals(listOf("one") + (1..11).map { "new-$it" }, currentYearReleases(releases, 2026).map { it.homeAlbumId })
         assertTrue(currentYearReleases(releases, 2024).isEmpty())
-    }
-
-    @Test fun greetingUsesMexicoCityAndChangesAtTheExactHours() {
-        val zone = ZoneId.of("America/Mexico_City")
-        val date = ZonedDateTime.of(2026, 11, 17, 0, 0, 0, 0, zone)
-        assertEquals("Buenas noches", homeGreeting(date.withHour(4).withMinute(59)))
-        assertEquals("Buenos días", homeGreeting(date.withHour(5)))
-        assertEquals("Buenos días", homeGreeting(date.withHour(11).withMinute(59)))
-        assertEquals("Buenas tardes", homeGreeting(date.withHour(12)))
-        assertEquals("Buenas tardes", homeGreeting(date.withHour(19).withMinute(59)))
-        assertEquals("Buenas noches", homeGreeting(date.withHour(20)))
-        assertEquals("Buenas noches", homeGreeting(date.withHour(23).withZoneSameInstant(ZoneId.of("UTC"))))
     }
 
     private fun context(kind: String, id: String) = RecentContext(kind, id, id)

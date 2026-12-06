@@ -207,7 +207,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 }
                 Library = Library with { };
                 describedSongs = null;
-                if (IsLocalPage && !ContentLoading) ShowLocal(page, CurrentLocalId);
+                if (IsLocalPage && !ContentLoading && (page != "settings" || settingsSection is "" or "library")) ShowLocal(page, CurrentLocalId);
                 Notify(nameof(Library));
                 if (!Engine.IsTransitionActive) { failedPreload = null; _ = MaybePrepareNextAsync(); }
             });
@@ -310,7 +310,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 SampleListening(); await Listening.CheckpointAsync();
                 await LoadCurrentAsync(Playing, Engine.Position, true);
             }
-            if (IsLocalPage && !ContentLoading) ShowLocal(page, CurrentLocalId);
+            if (IsLocalPage && !ContentLoading && (page != "settings" || settingsSection is "" or "library")) ShowLocal(page, CurrentLocalId);
             else if (page == "album") ContentChanged?.Invoke();
             Notify(nameof(Library));
         } while (refreshPending);

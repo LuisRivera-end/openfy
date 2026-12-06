@@ -4,6 +4,9 @@
   --artist-chrome-dark: color-mix(in srgb, var(--artist-deep) 84%, #0d0e11);
   --artist-line: #ffffff26;
 }
+:root:not([data-theme="minimal"]) .app-shell.artist-chrome :is(.brand-dot, .mobile-brand .brand-dot) {
+  color: var(--chrome-accent, var(--green));
+}
 
 :root .topbar-back {
   display: inline-flex;

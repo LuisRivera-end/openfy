@@ -3,14 +3,21 @@
     {
       "version": "0.10.0",
       "date": "2026-12-05",
-      "summary": "Videos musicales en Web/PWA: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor expandido.",
+      "summary": "Videos musicales y cajón de cola en Big Picture (Web/PWA), iconos semánticos en Escenas, pestaña «Todo» en el buscador de Android y mejoras visuales en Windows y Android.",
       "items": [
         { "type": "new", "text": "El reproductor expandido tiene un interruptor «Canción | Vídeo» en las canciones de YouTube Music que tienen videoclip oficial." },
         { "type": "new", "text": "El buscador tiene una pestaña «Vídeos», con los videoclips oficiales primero." },
         { "type": "new", "text": "La página de cada artista muestra sus «Vídeos musicales»." },
         { "type": "new", "text": "Al tocar un vídeo se abre un reproductor de vídeo a toda pantalla, como el de YouTube: los controles se ocultan solos y la letra solo aparece, como subtítulos, si la activas." },
+        { "type": "new", "text": "Big Picture en Web/PWA estrena un cajón deslizable para la cola de reproducción: ábrelo con la flecha inferior, el botón de cola, la rueda del ratón o deslizando hacia arriba sin salir de pantalla completa. En modo Vídeo muestra los siguientes vídeos en cuadrícula 16:9." },
+        { "type": "new", "text": "Android: el buscador añade la pestaña «Todo» con un resultado destacado y secciones por canciones, artistas y álbumes." },
+        { "type": "improved", "text": "Big Picture «Escenas» en Web/PWA, Windows y Android ahora muestra iconos acordes con cada palabra de la letra (como estrella, corazón, fuego, luna o lluvia) en lugar de estrellas al azar." },
+        { "type": "improved", "text": "Los videoclips en búsquedas y páginas de artista filtran subidas de fans y actuaciones en directo para priorizar los vídeos musicales oficiales." },
         { "type": "improved", "text": "Si YouTube falla un momento al cargar un vídeo, Openfy lo vuelve a intentar varias veces antes de avisar." },
-        { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." }
+        { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." },
+        { "type": "improved", "text": "Web/PWA y Windows: al abrir páginas con color propio, como artistas o álbumes, el logotipo Color / Automático y el punto de la marca se tiñen con el tono de la página." },
+        { "type": "improved", "text": "Android: ahora puedes tocar el nombre del artista en el reproductor o en un álbum para ir directo a su página, y el fondo animado conserva las portadas animadas también en la pantalla de inicio." },
+        { "type": "fixed", "text": "Windows y Android: correcciones visuales y de espaciado en el estilo Clay (barra de reproducción, barra superior, mosaicos laterales y cabecera de artista) y en los selectores de Ajustes y Ecualizador." }
       ]
     },
     {

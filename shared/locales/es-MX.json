@@ -90,8 +90,7 @@
     "importMusic": "Importar música",
     "releasesOfYear": "Lanzamientos de {year}",
     "recentlyPlayed": "Escuchado recientemente",
-    "favoritesAndPlaylists": "Tus favoritas y playlists",
-    "greeting": "Buenos días"
+    "favoritesAndPlaylists": "Tus favoritas y playlists"
   },
   "library": {
     "title": "Tu biblioteca",
@@ -343,6 +342,10 @@
     "hideLyrics": "Cerrar letras",
     "showQueue": "Mostrar cola",
     "closeQueue": "Cerrar cola",
+    "showUpcoming": "Mostrar siguientes canciones",
+    "expandUpcoming": "Expandir siguientes canciones",
+    "hideUpcoming": "Ocultar siguientes canciones",
+    "audioOnly": "Solo audio",
     "nowPlaying": "Sonando ahora",
     "pendingSongs_one": "{count} canción pendiente",
     "pendingSongs_other": "{count} canciones pendientes",
@@ -497,6 +500,7 @@
     "personalization": {
       "title": "Personalización",
       "subtitle": "Elige el tema visual y el modo de color de Openfy.",
+      "credit": "Colorful nació de una idea de Mía Rodriz",
       "tabs": {
         "theme": "Tema",
         "logo": "Logotipo",
@@ -934,7 +938,7 @@
     },
     "wallpaper": {
       "title": "Fondo animado de Openfy",
-      "description": "En el bloqueo, la portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
+      "description": "La portada de lo que suena con la iluminación del reproductor y, si ya está guardada, su portada animada. En el inicio se ve atenuada.",
       "motionNote": "Solo se mueve con música sonando. En pausa queda una imagen fija y no descarga nada por su cuenta.",
       "statusInactive": "No está activo",
       "statusLock": "Activo en el bloqueo",

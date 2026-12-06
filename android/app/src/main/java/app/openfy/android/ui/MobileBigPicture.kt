@@ -175,7 +175,8 @@ internal fun MobileBigPicture(
     overlayOpen: Boolean,
     exit: () -> Unit,
     actions: () -> Unit,
-    queue: () -> Unit
+    queue: () -> Unit,
+    onOpenArtist: () -> Unit = exit,
 ) {
     val reduced = LocalReducedMotion.current
     val animate = effects && !reduced
@@ -421,7 +422,7 @@ internal fun MobileBigPicture(
                                 alpha = if (reveal == null) 1f else 0f
                             }, Alignment.Center, reduced, onArtworkPositioned = { artwork = it })
                         Spacer(Modifier.height(16.dp))
-                        PlayerMetadata(vm, displayed, reduced, compact = true)
+                        PlayerMetadata(vm, displayed, reduced, compact = true, onNavigateToArtist = onOpenArtist)
                         AnimatedVisibility(
                             visible = idle,
                             enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 } + expandVertically(expandSpec),

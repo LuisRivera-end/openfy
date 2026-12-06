@@ -450,12 +450,12 @@ public sealed partial class MainWindow
 
         if (!string.IsNullOrWhiteSpace(model.Description))
         {
-            string artistName = model.Heading, description = model.Description, artwork = model.CatalogArtwork ?? "";
+            string artistName = model.Heading, description = model.Description, artwork = model.CatalogArtwork ?? model.CatalogBanner ?? "";
             var info = new Button
             {
                 Width = 44, Height = 44, CornerRadius = new(22), Padding = new(0),
                 HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                Content = new FontIcon { FontFamily = new("Segoe Fluent Icons"), Glyph = "\uE946", FontSize = 19 },
+                Content = Ui.Icon("info", 20),
             };
             MotionUi.AttachTactile(info, TactileKind.Button);
             ArtistLiquidGlass(info, size: 44);
@@ -464,8 +464,9 @@ public sealed partial class MainWindow
             RoutedEventHandler show = (_, _) => _ = model.RunAsync(() => ShowArtistAboutAsync(info, artistName, artwork, description));
             info.Click += show;
             Ui.OnRelease(info, () => info.Click -= show);
-            Grid.SetColumn(info, 0);
-            actions.Children.Add(info);
+            var infoControl = Ui.IsClay ? ClayVisuals.WrapCardWithShadow(info, (float)ClayVisuals.PillRadius, tinted: true, blurRadius: 12, offsetY: 5) : (FrameworkElement)info;
+            Grid.SetColumn(infoControl, 0);
+            actions.Children.Add(infoControl);
         }
 
         var play = ArtistPlayButton(() => { if (model.Songs.Count > 0) _ = model.RunAsync(() => model.PlayAsync(model.Songs[0], model.Songs.ToArray(), model.PageContext)); });
@@ -476,19 +477,18 @@ public sealed partial class MainWindow
         actions.Children.Add(playControl);
 
         var shuffle = Ui.Button("Aleatorio", () => _ = model.RunAsync(() => model.PlayCollectionAsync(model.Songs.ToArray(), true, model.PageContext)), "Reproducir en orden aleatorio");
-        var shuffleIcon = Ui.Icon("shuffle", 19); Ui.Tint(shuffleIcon, Ui.Brush("#FFFFFF"));
+        var shuffleIcon = Ui.Icon("shuffle", 20); Ui.Tint(shuffleIcon, Ui.Brush("#FFFFFF"));
         shuffle.Content = shuffleIcon;
-        shuffle.Width = 44; shuffle.Height = 44; shuffle.CornerRadius = new(22); shuffle.Padding = new(0);
+        shuffle.Width = 44; shuffle.Height = 44; shuffle.MinWidth = 44; shuffle.MinHeight = 44; shuffle.CornerRadius = new(22); shuffle.Padding = new(0);
         shuffle.HorizontalContentAlignment = HorizontalAlignment.Center; shuffle.VerticalContentAlignment = VerticalAlignment.Center;
         ToolTipService.SetToolTip(shuffle, "Aleatorio");
         shuffle.IsEnabled = model.Songs.Count > 1;
         if (Ui.IsClay)
         {
-            shuffle.ClearValue(FrameworkElement.WidthProperty); shuffle.ClearValue(FrameworkElement.HeightProperty);
             void PaintShuffle()
             {
                 ClayVisuals.StyleButton(shuffle, tinted: true);
-                SetCollectionButtonContent(shuffle, "shuffle", "Aleatorio");
+                Ui.Tint(shuffleIcon, shuffle.Foreground);
             }
             PaintShuffle();
             RegisterClayTintRepaint(shuffle, PaintShuffle);
@@ -702,10 +702,12 @@ public sealed partial class MainWindow
             if (stage.Margin.Left != -inset || stage.Margin.Top != -top) stage.Margin = new(-inset, -top, -inset, 0);
             contentStack.Margin = new(inset, 16, inset, 26);
             double viewportH = pageScroll.ActualHeight > 0 ? pageScroll.ActualHeight : 800;
+            double heroViewportH = Ui.IsClay ? Math.Max(400, viewportH - 82) : viewportH;
             bool portraitOnly = !hasImage && !hasVideo && !imagePending;
-            layers.Height = portraitOnly
-                ? Math.Clamp(viewportH * .42, 320, 410)
-                : Math.Clamp(viewportH * .56, 400, 560);
+            double baseHeroHeight = portraitOnly
+                ? Math.Clamp(heroViewportH * .42, 320, 410)
+                : Math.Clamp(heroViewportH * .56, 400, 560);
+            layers.Height = baseHeroHeight + (Ui.IsClay ? 82 : 0);
             name.FontSize = Math.Clamp(args.NewSize.Width * .055, 38, 66);
             portrait.Width = portrait.Height = args.NewSize.Width < 700 ? 144 : 184;
             LayoutArtistMedia();
@@ -801,15 +803,10 @@ public sealed partial class MainWindow
         Grid.SetColumn(copy, 1);
         row.Children.Add(copy);
 
-        var chevron = new FontIcon
-        {
-            FontFamily = new("Segoe Fluent Icons"),
-            Glyph = "\uE76C",
-            FontSize = 13,
-            Foreground = Ui.Brush("#FFFFFF80"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Visibility = Visibility.Collapsed,
-        };
+        var chevron = Ui.Icon("forward", 18);
+        Ui.Tint(chevron, Ui.Brush("#FFFFFF80"));
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        chevron.Visibility = Visibility.Collapsed;
         Grid.SetColumn(chevron, 2);
         row.Children.Add(chevron);
 
@@ -1109,14 +1106,9 @@ public sealed partial class MainWindow
         var label = Ui.Heading(title, 21);
         label.Foreground = Ui.Brush("#FFFFFF");
         label.CharacterSpacing = -20;
-        var chevron = new FontIcon
-        {
-            FontFamily = new("Segoe Fluent Icons"),
-            Glyph = expanded ? "\uE70D" : "\uE76C",
-            FontSize = 14,
-            Foreground = Ui.Brush("#FFFFFF99"),
-            Margin = new(4, 2, 0, 0),
-        };
+        var chevron = Ui.Icon(expanded ? "down" : "forward", 18);
+        Ui.Tint(chevron, Ui.Brush("#FFFFFF99"));
+        chevron.Margin = new(4, 2, 0, 0);
         var content = Ui.Row(label, chevron);
         content.Spacing = 4;
         var button = Ui.Button(title, onClick);
@@ -1422,37 +1414,100 @@ public sealed partial class MainWindow
         return wrapped;
     }
 
+    // Mirrors the web ArtistBiography dialog: a full-width hero (artwork || banner, cover-cropped at
+    // object-position center 29 %) fading into the deep colour, the name over it, and a round close button.
     private async Task ShowArtistAboutAsync(Button source, string name, string artwork, string description)
     {
-        var portrait = CatalogArtworkView(artwork, 116, round: true);
-        Appearance.SetStyle(portrait, () => portrait.CornerRadius = new(58));
-        portrait.HorizontalAlignment = HorizontalAlignment.Center;
-        var title = Ui.Heading(name, 28);
-        title.TextAlignment = TextAlignment.Center;
+        const double DialogWidth = 540, HeroArtHeight = 300, HeroPlainHeight = 124;
+        var theme = artistTheme ?? PendingArtistTheme;
+        string deepHex = theme.Deep;
+        var deep = Ui.Brush(deepHex);
+        var deepColor = ArtistThemes.Color(deepHex);
+        var transparentDeep = Color.FromArgb(0, deepColor.R, deepColor.G, deepColor.B);
+        bool hasArt = !string.IsNullOrWhiteSpace(artwork);
+        double heroHeight = hasArt ? HeroArtHeight : HeroPlainHeight;
+
+        var heroBackground = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+        heroBackground.GradientStops.Add(new() { Color = ArtistThemes.Color(theme.Base), Offset = 0 });
+        heroBackground.GradientStops.Add(new() { Color = deepColor, Offset = 1 });
+        var hero = new Grid { Height = heroHeight, Background = heroBackground,
+            Clip = new RectangleGeometry { Rect = new(0, 0, DialogWidth, heroHeight) } };
+        bool released = false;
+        if (hasArt)
+        {
+            var image = new Image { Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            hero.Children.Add(image);
+            var fade = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+            fade.GradientStops.Add(new() { Color = transparentDeep, Offset = .2 });
+            fade.GradientStops.Add(new() { Color = deepColor, Offset = 1 });
+            hero.Children.Add(new Border { Background = fade, IsHitTestVisible = false });
+            async Task LoadHero()
+            {
+                try
+                {
+                    var result = await model.Artwork.GetAsync(artwork, ArtworkRequest(DialogWidth));
+                    if (released) return;
+                    double sourceWidth = Math.Max(1, result.Width), sourceHeight = Math.Max(1, result.Height);
+                    double scale = Math.Max(DialogWidth / sourceWidth, heroHeight / sourceHeight);
+                    double width = sourceWidth * scale, height = sourceHeight * scale;
+                    image.Width = width; image.Height = height;
+                    image.Margin = new((DialogWidth - width) / 2, (heroHeight - height) * .29, 0, 0);
+                    Ui.Cover(image, result.Path, width, height, result.Width, result.Height);
+                }
+                catch { /* Keeps the gradient hero, like the web placeholder. */ }
+            }
+            _ = LoadHero();
+        }
+        var title = Ui.Heading(name, 41);
+        title.FontWeight = Microsoft.UI.Text.FontWeights.ExtraBold;
+        title.CharacterSpacing = -45;
+        title.LineHeight = 43;
+        title.TextWrapping = TextWrapping.Wrap;
+        title.VerticalAlignment = VerticalAlignment.Bottom;
+        title.Margin = new(28, 0, 28, 12);
         title.Tag = "display";
-        var heading = Ui.Heading("Acerca de", 19);
+        hero.Children.Add(title);
+
+        var heading = Ui.Heading("Acerca de", 18);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        var biography = Ui.Text(description, 14);
-        biography.LineHeight = 22;
+        var biography = Ui.Text(description, 15);
+        biography.LineHeight = 25;
         biography.IsTextSelectionEnabled = true;
-        foreach (var text in new[] { title, heading, biography }) text.Foreground = frameWhite;
-        var content = new StackPanel { Spacing = 14, Children = { portrait, title, heading, biography } };
+        foreach (var text in new[] { title, heading }) text.Foreground = frameWhite;
+        biography.Foreground = Ui.Brush("#EDEDF0");
+        var copy = new StackPanel { Spacing = 10, Padding = new(28, 18, 28, 32), Children = { heading, biography } };
+        var content = new StackPanel { Width = DialogWidth, Children = { hero, copy } };
         var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Clamp(root.ActualHeight - 168, 120, 540), MaxWidth = 512 };
-        string deepHex = (artistTheme ?? PendingArtistTheme).Deep;
-        var deep = Ui.Brush(deepHex);
-        var closeStyle = new Style(typeof(Button));
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Clamp(root.ActualHeight - 120, 160, 720) };
+
         var clayAboutPalette = Ui.IsClay ? ClayVisuals.EffectivePalette(true) : null;
-        closeStyle.Setters.Add(new Setter(Control.ForegroundProperty, clayAboutPalette != null ? Ui.Brush(clayAboutPalette.Text) : frameWhite));
-        closeStyle.Setters.Add(new Setter(Control.BackgroundProperty, clayAboutPalette != null ? Ui.Brush(clayAboutPalette.Raised) : Ui.Brush("#FFFFFF18")));
-        closeStyle.Setters.Add(new Setter(Control.BorderBrushProperty, clayAboutPalette != null ? Ui.Brush(clayAboutPalette.GlassBorder) : Ui.Brush("#FFFFFF40")));
-        if (Ui.IsClay) closeStyle.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(24)));
-        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Content = scroll,
-            CloseButtonText = "Cerrar", CloseButtonStyle = closeStyle };
+        var close = new Button
+        {
+            Name = "CloseButton", Width = 44, Height = 44, CornerRadius = new(22), Padding = new(0), Margin = new(0, 8, 12, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            Background = deep, BorderThickness = new(0), Foreground = clayAboutPalette != null ? Ui.Brush(clayAboutPalette.Text) : frameWhite,
+            Content = new FontIcon { FontFamily = new("Segoe Fluent Icons"), Glyph = "", FontSize = 16 },
+        };
+        close.Resources["ButtonBackgroundPointerOver"] = Ui.Brush("#FFFFFF24");
+        close.Resources["ButtonBackgroundPressed"] = Ui.Brush("#FFFFFF33");
+        close.Resources["ButtonForegroundPointerOver"] = close.Foreground;
+        close.Resources["ButtonForegroundPressed"] = close.Foreground;
+        AutomationProperties.SetName(close, "Cerrar");
+        ToolTipService.SetToolTip(close, "Cerrar");
+        var layout = new Grid { Children = { scroll, close } };
+
+        var dialog = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Content = layout };
+        RoutedEventHandler hide = (_, _) => dialog.Hide();
+        close.Click += hide;
         AutomationProperties.SetName(dialog, $"Acerca de {name}");
         dialog.Resources["ContentDialogBackground"] = deep;
-        dialog.Resources["ContentDialogMaxWidth"] = 560d;
+        dialog.Resources["ContentDialogPadding"] = new Thickness(0);
+        // WinUI lays a translucent layer over the content area; without it the copy matches the hero's deep fade.
+        dialog.Resources["ContentDialogTopOverlay"] = Ui.Brush("#00000000");
+        dialog.Resources["ContentDialogMaxWidth"] = DialogWidth + 2;
+        dialog.Resources["ContentDialogMaxHeight"] = 760d;
         Appearance.SetStyle(dialog, () => {
             dialog.Background = deep;
             dialog.Foreground = frameWhite;
@@ -1463,25 +1518,39 @@ public sealed partial class MainWindow
         try { await dialog.ShowAsync(); }
         finally
         {
+            released = true;
+            close.Click -= hide;
             Ui.ReleaseTree(content);
             if (source.IsLoaded) source.Focus(FocusState.Programmatic);
         }
     }
 
     /// <summary>A white disc whose glyph takes the page's deep colour; green clashes with red or blue pages.</summary>
-    private Button ArtistPlayButton(Action action, double size = 56)
+    private Button ArtistPlayButton(Action action, double size = 56, bool iconOnly = true)
     {
         if (Ui.IsClay)
         {
-            var pill = Ui.PrimaryButton("Reproducir", action);
-            void Paint()
+            if (!iconOnly)
             {
-                ClayVisuals.StyleButton(pill, tinted: true, accent: true);
-                SetCollectionButtonContent(pill, "play", "Reproducir");
+                var pill = Ui.PrimaryButton("Reproducir", action);
+                void PaintPill()
+                {
+                    ClayVisuals.StyleButton(pill, tinted: true, accent: true);
+                    SetCollectionButtonContent(pill, "play", "Reproducir");
+                }
+                PaintPill();
+                RegisterClayTintRepaint(pill, PaintPill);
+                return pill;
             }
-            Paint();
-            RegisterClayTintRepaint(pill, Paint);
-            return pill;
+            var disc = Ui.PlayButton(action, size);
+            disc.Padding = new(0);
+            void PaintDisc()
+            {
+                ClayVisuals.StyleTintedPlayDisc(disc, size > 50 ? 22 : 18);
+            }
+            PaintDisc();
+            RegisterClayTintRepaint(disc, PaintDisc);
+            return disc;
         }
         var play = Ui.PlayButton(action, size);
         var ink = new SolidColorBrush(ArtistThemes.Color(PendingArtistTheme.Deep));
@@ -1531,7 +1600,8 @@ public sealed partial class MainWindow
             return;
         }
         float radius = (float)(size / 2);
-        if (button.Content is UIElement content)
+        var originalContent = button.Content;
+        if (originalContent is UIElement content)
         {
             var host = new Grid { Width = size, Height = size, IsHitTestVisible = false };
             var specular = new Border { IsHitTestVisible = false };
@@ -1553,6 +1623,7 @@ public sealed partial class MainWindow
             GradientStops = { new GradientStop { Offset = 0, Color = Color.FromArgb(0x73, 255, 255, 255) }, new GradientStop { Offset = 1, Color = Color.FromArgb(0x1A, 255, 255, 255) } },
         };
         button.Background = fill; button.Foreground = Ui.Brush("#FFFFFF");
+        if (originalContent is FrameworkElement icon) Ui.Tint(icon, button.Foreground);
         button.BorderBrush = rim; button.BorderThickness = new(1);
         button.Resources["ButtonBackgroundPointerOver"] = hover;
         button.Resources["ButtonBackgroundPressed"] = pressed;
