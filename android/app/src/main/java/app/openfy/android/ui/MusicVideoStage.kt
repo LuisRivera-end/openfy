@@ -7,6 +7,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
+import androidx.annotation.OptIn
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -127,6 +128,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import app.openfy.android.data.Song
 import app.openfy.android.playback.MusicVideoSync
 import app.openfy.android.playback.ShuffleMode
@@ -296,6 +298,7 @@ private fun PlaybackModeSegment(
  *   via [MusicVideoSync.controlsHidden] after [MusicVideoSync.HIDE_CONTROLS_MS] (pinned while queue is open
  *   or TalkBack is enabled), and an end-aligned queue panel between the top and bottom control bars.
  */
+@OptIn(UnstableApi::class)
 @Composable
 internal fun MusicVideoStage(
     vm: OpenfyViewModel,

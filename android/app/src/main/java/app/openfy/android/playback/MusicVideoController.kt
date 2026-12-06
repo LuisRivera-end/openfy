@@ -8,14 +8,20 @@ import android.view.TextureView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.provider.MusicVideoMatch
 import app.openfy.android.provider.ProviderException
@@ -29,6 +35,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlin.math.abs
 
 /**
@@ -71,13 +78,18 @@ class MusicVideoController internal constructor(
     val activeVideoId: StateFlow<String?> = _activeVideoId.asStateFlow()
 
     private val motionLease = Any()
+    private val failedDecodersAtQuality = HashMap<String, Int>()
+    private var internalReleaseInProgress = false
     private val motionReleaseCallback: () -> Unit = {
         releasePlayerOnly()
-        cancelJobs(keepSyncLoop = false)
-        currentTargetVideoId = null
-        retryCount = 0
-        _activeVideoId.value = null
-        _videoReady.value = false
+        if (!internalReleaseInProgress) {
+            cancelJobs(keepSyncLoop = false)
+            currentTargetVideoId = null
+            retryCount = 0
+            qualityOverride = null
+            _activeVideoId.value = null
+            _videoReady.value = false
+        }
     }
 
     private var videoPlayer: ExoPlayer? = null
@@ -87,6 +99,7 @@ class MusicVideoController internal constructor(
 
     private var currentTargetVideoId: String? = null
     private var currentQuality = 1080
+    private var qualityOverride: Int? = null
     private var firstFrameRendered = false
     private var retryCount = 0
     private var lastSeekElapsedMs = 0L
@@ -226,6 +239,7 @@ class MusicVideoController internal constructor(
             currentTargetVideoId = desiredId
             _activeVideoId.value = desiredId
             retryCount = 0
+            qualityOverride = null
             startAttempt(desiredId)
         } else if (videoPlayer == null && retryJob?.isActive != true) {
             startAttempt(desiredId)
@@ -238,11 +252,17 @@ class MusicVideoController internal constructor(
 
         val playback = app.motion.playback
         playback.request(motionLease, MOTION_VIDEO_PRIORITY)
-        if (!playback.prepareReplacement(motionLease)) {
+        internalReleaseInProgress = true
+        val prepared = try {
+            playback.prepareReplacement(motionLease)
+        } finally {
+            internalReleaseInProgress = false
+        }
+        if (!prepared) {
             return
         }
 
-        val quality = preferredVideoQuality()
+        val quality = qualityOverride ?: preferredVideoQuality()
         currentQuality = quality
         val uriString = try {
             buildVideoUriString(videoId, quality)
@@ -260,7 +280,17 @@ class MusicVideoController internal constructor(
 
         val renderers = DefaultRenderersFactory(app)
             .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(decoderSelector(quality))
+        val trackSelector = DefaultTrackSelector(app).apply {
+            parameters = buildUponParameters()
+                .setExceedRendererCapabilitiesIfNecessary(false)
+                .setExceedVideoConstraintsIfNecessary(false)
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
         val player = ExoPlayer.Builder(app, renderers)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(app.videoFactory))
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
@@ -268,10 +298,6 @@ class MusicVideoController internal constructor(
 
         player.volume = 0f
         player.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .build()
 
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
@@ -289,6 +315,17 @@ class MusicVideoController internal constructor(
                 _videoSize.value = videoSize.width to videoSize.height
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                if (videoPlayer !== player || currentTargetVideoId != videoId) return
+                val hasVideoGroup = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+                val hasSelectedVideo = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+                if (hasVideoGroup && !hasSelectedVideo && quality > 360 && qualityOverride == null) {
+                    Log.i(TAG, "Selected video exceeds decoder capabilities at ${quality}p; falling back to 360p")
+                    qualityOverride = 360
+                    scheduleImmediateAttempt(videoId)
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (videoPlayer !== player) return
                 syncStep()
@@ -299,6 +336,10 @@ class MusicVideoController internal constructor(
                 val providerCode = findProviderCode(error)
                 val codeLabel = providerCode ?: error.errorCodeName
                 Log.w(TAG, "Video playback error for ${redactVideoUri(videoId, quality)}: $codeLabel")
+                if (providerCode == null && error.isVideoDecodingError && tryAdvanceDecoderFallback(error, quality)) {
+                    scheduleImmediateAttempt(videoId)
+                    return
+                }
                 handleAttemptFailure(videoId)
             }
         }
@@ -447,6 +488,7 @@ class MusicVideoController internal constructor(
 
         if (retryCount >= MusicVideoSync.RETRIES) {
             currentTargetVideoId = null
+            qualityOverride = null
             _activeVideoId.value = null
             syncLoopJob?.cancel()
             syncLoopJob = null
@@ -491,7 +533,12 @@ class MusicVideoController internal constructor(
 
     private fun releaseMotionLease() {
         val playback = app.motion.playback
-        playback.detach(motionLease, motionReleaseCallback)
+        internalReleaseInProgress = true
+        try {
+            playback.detach(motionLease, motionReleaseCallback)
+        } finally {
+            internalReleaseInProgress = false
+        }
         playback.cancel(motionLease)
     }
 
@@ -507,8 +554,101 @@ class MusicVideoController internal constructor(
             currentTargetVideoId = null
             _activeVideoId.value = null
             retryCount = 0
+            qualityOverride = null
             releaseMotionLease()
         }
+    }
+
+    private fun scheduleImmediateAttempt(videoId: String) {
+        releasePlayerOnly()
+        frameTimeoutJob?.cancel()
+        frameTimeoutJob = null
+        retryJob?.cancel()
+        _videoReady.value = false
+        firstFrameRendered = false
+        retryJob = scope.launch {
+            yield()
+            retryJob = null
+            if (currentTargetVideoId == videoId && desiredMatch()?.videoId == videoId) {
+                startAttempt(videoId)
+            }
+        }
+    }
+
+    private fun decoderSelector(quality: Int): MediaCodecSelector {
+        val failedSnapshot = failedDecodersAtQuality.toMap()
+        return MediaCodecSelector { mimeType, secure, tunneling ->
+            val candidates = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+            if (!MimeTypes.isVideo(mimeType) || failedSnapshot.isEmpty()) {
+                candidates
+            } else {
+                val allowed = availableVideoDecoders(candidates.map { it.name }, failedSnapshot, quality).toSet()
+                candidates.filter { it.name in allowed }
+            }
+        }
+    }
+
+    private fun tryAdvanceDecoderFallback(error: PlaybackException, quality: Int): Boolean {
+        val activeNames = runCatching {
+            decoderSelector(quality).getDecoderInfos(MimeTypes.VIDEO_H264, false, false).map { it.name }
+        }.getOrDefault(emptyList())
+        if (activeNames.isNotEmpty()) {
+            val reported = reportedFailedDecoders(error).intersect(activeNames.toSet())
+            val newlyFailed = reported.ifEmpty { setOf(activeNames.first()) }
+            for (name in newlyFailed) {
+                val prev = failedDecodersAtQuality[name]
+                failedDecodersAtQuality[name] = if (prev == null) quality else minOf(prev, quality)
+            }
+            val remaining = runCatching {
+                decoderSelector(quality).getDecoderInfos(MimeTypes.VIDEO_H264, false, false)
+            }.getOrDefault(emptyList())
+            if (remaining.isNotEmpty()) {
+                Log.i(TAG, "Falling back to alternate video decoder (${remaining.first().name}) at ${quality}p")
+                return true
+            }
+        }
+        if (quality > 360 && qualityOverride == null) {
+            val fallbackRemaining = runCatching {
+                decoderSelector(360).getDecoderInfos(MimeTypes.VIDEO_H264, false, false)
+            }.getOrDefault(emptyList())
+            if (fallbackRemaining.isNotEmpty()) {
+                qualityOverride = 360
+                Log.i(TAG, "Falling back to 360p video quality after ${quality}p decoder exhaustion")
+                return true
+            }
+        }
+        return false
+    }
+
+    private val PlaybackException.isVideoDecodingError: Boolean
+        get() = when (errorCode) {
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> true
+            else -> false
+        }
+
+    private fun reportedFailedDecoders(error: PlaybackException): Set<String> = buildSet {
+        for (cause in generateSequence<Throwable>(error) { it.cause }.take(12)) {
+            when (cause) {
+                is MediaCodecDecoderException -> cause.codecInfo?.name?.let(::add)
+                is DecoderInitializationException -> {
+                    for (failure in generateSequence(cause) { it.fallbackDecoderInitializationException }) {
+                        failure.codecInfo?.name?.let(::add)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun availableVideoDecoders(
+        names: List<String>,
+        failedAtQuality: Map<String, Int>,
+        quality: Int,
+    ): List<String> {
+        val unfailed = names.filterNot(failedAtQuality::containsKey)
+        return unfailed.ifEmpty { names.filter { quality < failedAtQuality.getValue(it) } }
     }
 
     private fun findProviderCode(error: Throwable): String? {
