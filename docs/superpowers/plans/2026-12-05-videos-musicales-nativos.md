@@ -123,6 +123,14 @@ Se materializa el fixture compartido con las 5 constantes exportadas en `shared/
 | Capturas de mockups y comparativa | Capturas Playwright en carpeta de QA | Mockups | GPT Luna | Comparativa con `video-stage-desktop.png`, `real-desktop-captions.jpg`, `real-phone-portrait.jpg` y `real-phone-landscape.jpg` |
 | Crítica en frío de diseño y a11y | Informe de crítica (solo lectura) | Capturas | Claude Opus (subagente) | Revisión con `design-system` y `accessibility-review` sin bloqueantes |
 
+- **Requisitos para F3 salidos de la crítica de la Puerta 1 (Opus, 2026-12-05):**
+  - Legibilidad sobre vídeo real: verificar con un fotograma claro en `--video-check`/`--visual-players` y en Android que título, artistas, tiempo e iconos llegan a ≥ 4,5:1 / ≥ 3:1 (degradados superior e inferior, no solo fotograma oscuro).
+  - Teclado (WCAG 2.1.1): con los controles ocultos, cualquier tecla o Tab los despierta y lleva el foco a «Cerrar reproductor ampliado»; el conmutador «Canción | Vídeo» se mueve con flechas (foco itinerante); `Escape` cierra; doble clic = pantalla completa real; los botones de la ventana no entran en el orden del escenario y la barra de título desaparece en pantalla completa.
+  - Android: 48 dp reales (`minimumInteractiveComponentSize` en el conmutador, `Slider` con altura táctil de 48 dp); en horizontal respetar recortes de pantalla y gestos del sistema; «Salir de pantalla completa» tras llegar a horizontal por giro vuelve a vertical con bloqueo temporal de orientación.
+  - Cola abierta en Android vertical: controles completos fijos visibles (no fila mínima).
+  - Foco distinguible del estado activo (anillo doble o `FocusVisual` del sistema en WinUI, ≥ 3:1 sobre vídeo).
+  - Estados para lector de pantalla: repetir con tres estados (`stateDescription` / `ItemStatus`), cola como `Role.Switch` / `ToggleButton`, aviso de fallo anunciado una vez sin robar el foco.
+  - Capturas del escenario negro en Clay y Lila y de mini/widget de Windows con portada normal (F3 y F6).
 - **Puerta 1:** artifact con el fixture validado (tests TS en verde), mockups de Neon para Windows y Android comparados con las capturas de la PWA, y crítica del revisor.
 
 ### F2 · Datos y reproducción (Windows y Android en paralelo)
@@ -274,3 +282,7 @@ Pendiente: se rellena al ejecutar.
 - Revisión en frío del plan (2026-12-05, Opus): 3 bloqueantes, 7 importantes, 7 menores; corregidos en la ronda 2.
 - Ronda 3 (2026-12-05): cambios de la PWA incorporados por Hydrogen; diff de referencia en `output/colorful-qa/videos-nativos/prompts/pwa-cambios.diff`.
 - Ronda 4 (2026-12-05): regla de audio tras fallo definitivo del vídeo (decisiones 8 y 9 del dueño), aplicada por Hydrogen; copia previa en `plan-r3/`.
+- Ejecución (2026-12-05), rama `feat/videos-nativos`:
+  - F0: los cambios de la PWA sin commit se aplicaron como primer commit del lote (`pwa-cambios.diff`, decisión del dueño), sin tocar `E:/openfy`. Auditoría de enganches (Haiku) en `output/colorful-qa/videos-nativos/f0/auditoria.md`. Puerto e2e 4175 ocupado por otra sesión: e2e en `OPENFY_TEST_PORT=4335`. `tests/unit/branding.test.ts` falla de base (iconos Lila desfasados), ajeno al lote.
+  - F1: contrato, fixture y regla de fallo en la PWA (Haiku); también conecta `:queue-open` en `ImmersivePlayer.vue` (la PWA nunca pasaba la cola abierta al escenario). Mockups (Neon), capturas (Luna) y crítica (Opus): sin bloqueantes; una ronda de correcciones a Neon (copia previa en `mockups-r1/`).
+  - F2 (adelantada, no depende de la Puerta 1): gemelo C# y datos de Windows (Hydrogen), proveedor Android (Hydrogen). El Orquestador escribió `AudioEngine.OutputLatency`/`AudiblePosition` (de momento el búfer pedido de 100 ms; falta medir), la integración en `MainViewModel.cs`/`MainViewModel.AudioEffects.cs` y `OPENFY_MUSIC_VIDEO=off` en `BackendHost.cs`.
