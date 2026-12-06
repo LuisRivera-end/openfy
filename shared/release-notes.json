@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "0.10.0",
+      "date": "2026-12-05",
+      "summary": "«Tu resumen»: tu escucha del mes y del año en historias para compartir, disponible primero en la web y la PWA.",
+      "items": [
+        { "type": "new", "text": "«Tu resumen» muestra tu escucha mensual y anual en historias de hasta trece pantallas: minutos, canciones, artistas, álbumes, géneros, horas, racha y descubrimientos." },
+        { "type": "new", "text": "Cada resumen tiene su página y una imagen para compartir. En iPhone se comparte con la hoja del sistema; en otros navegadores se descarga." },
+        { "type": "new", "text": "Accesos desde Inicio, con una tarjeta en «Sugerencias para ti» cuando hay un resumen nuevo, y desde «Más escuchadas»." },
+        { "type": "improved", "text": "Por ahora «Tu resumen» solo está en la web y la PWA. Windows y Android llegarán después." }
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-04",
       "intro": "colorful",

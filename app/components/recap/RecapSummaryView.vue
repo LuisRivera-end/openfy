@@ -363,9 +363,6 @@ async function handleShare() {
           <span>6 h</span>
           <span>12 h</span>
           <span>18 h</span>
-          <span v-if="summary.habits.favoriteHour !== null && ![0, 6, 12, 18, 23].includes(summary.habits.favoriteHour)">
-            {{ summary.habits.favoriteHour }} h
-          </span>
           <span>23 h</span>
         </div>
 
