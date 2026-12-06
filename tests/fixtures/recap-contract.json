@@ -173,6 +173,7 @@
     "to": "2026-11-30",
     "timezone": "America/Mexico_City",
     "partial": false,
+    "dataFrom": "2026-10-20",
     "totals": {
       "listenedMs": 3260000,
       "plays": 6,

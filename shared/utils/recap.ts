@@ -167,7 +167,7 @@ export function buildRecap(sessions: readonly ListeningSession[], periodId: Reca
   const totals = periodTotals(sessions, periodId)
   return {
     version: 1, periodId, kind, from, to, timezone: LISTENING_TIMEZONE,
-    partial: isPartial(periodId, firstListeningDay(sessions), now), generatedAt: now,
+    partial: isPartial(periodId, firstListeningDay(sessions), now), dataFrom: firstListeningDay(sessions), generatedAt: now,
     totals: { listenedMs: totals.listenedMs, plays: totals.plays, distinctTracks: totals.distinctTracks, distinctArtists: artistList.filter(group => group.listenedMs > 0).length, activeDays: totals.activeDays },
     top: {
       tracks: ranked.slice(0, RECAP_TOP),

@@ -32,6 +32,8 @@ export interface RecapSummary {
   timezone: string
   /** Year still open, or listening data begins after the period starts. */
   partial: boolean
+  /** First listening day ever recorded; when it falls inside the period, every track is "new". */
+  dataFrom: string | null
   generatedAt: number
   totals: RecapTotals
   top: { tracks: RecapTrack[]; artists: RecapGroup[]; albums: RecapGroup[]; genres: RecapGenre[] }

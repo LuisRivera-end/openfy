@@ -58,6 +58,7 @@ describe('recap contract', () => {
     expect(recap.discoveries.topNew.map(track => track.title)).toEqual(['Cometa', 'Brisa', 'Duna'])
     expect(recap.discoveries.sources).toEqual({ localMs: 1400000, youtubeMs: 1860000 })
     expect(recap.partial).toBe(false)
+    expect(recap.dataFrom).toBe('2026-10-20')
   })
   it('opens months after they close and years from December, partial until closed', () => {
     expect(isPeriodAvailable('2026-11', now)).toBe(true)
