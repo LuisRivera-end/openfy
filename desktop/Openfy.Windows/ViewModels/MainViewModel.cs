@@ -170,7 +170,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         || (Lyrics.Status == "not_found" && Lyrics.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     /// <summary>Set while the mini or widget is visible; with Settings.CompactLyrics they show the sung line.</summary>
     public bool CompactLyricsVisible { get; set; }
-    public bool WantsLyrics => LyricsVisible || CompactLyricsVisible && Settings.CompactLyrics;
+    public bool WantsLyrics => LyricsVisible || CompactLyricsVisible && Settings.CompactLyrics || VideoMode && VideoCaptions;
     public string[] Palette { get; private set; } = ["#28483e", "#18212e", "#111113"];
     /// <summary>64×64 BGRA cover for the ambient shader; null falls back to <see cref="Palette"/>.</summary>
     public byte[]? AmbientPixels { get; private set; }
@@ -426,6 +426,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             Replace(SimilarArtists, profile.Similar ?? []);
             Replace(Songs, profile.TopSongs.Select(song => Describe(new("youtube", Song: song))));
             Replace(Albums, profile.Albums); Replace(Singles, profile.Singles);
+            ResetArtistVideos(profile);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception failure) { if (own == contentGeneration) PageLoadError = failure.Message; }
@@ -571,12 +572,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (artworkIdentity != row.Artwork) { artworkIdentity = row.Artwork; Cover = ""; Palette = ["#28483e", "#18212e", "#111113"]; AmbientPixels = null; ArtworkPending = row.Artwork != null; ArtworkChanged?.Invoke(); }
         LyricsLoadFailed = false; pendingLyricsKey = null;
         Lyrics = null; LyricsPending = WantsLyrics; LyricsChanged?.Invoke();
+        OnCurrentEntryChanged();
         if (row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, own);
         if (autoplay || prepare)
         {
             double openGain = await PrepareNormalizationAsync(row, own);
             if (row.Entry.Source == "youtube") {
-                var local = Library.AudioFor(row.Entry);
+                // In video mode a counterpart clip is the audible recording: its stream replaces the song and any download of it.
+                var local = VideoCounterpart(row.Entry) == null ? Library.AudioFor(row.Entry) : null;
                 engineRemote = local == null;
                 if (local != null) {
                     try { var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id }); await Engine.OpenAsync(path.Path, false, restore, autoplay, own, openGain); }
@@ -585,7 +588,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                         throw new IOException("No se pudo abrir la copia descargada. Vuelve a descargar esta canción.", failure);
                     }
                 }
-                else await Engine.OpenAsync($"http://127.0.0.1:{Host.Port}/api/music/youtube/{row.Entry.Song!.VideoId}/stream", true, restore, autoplay, own, openGain);
+                else await Engine.OpenAsync($"http://127.0.0.1:{Host.Port}/api/music/youtube/{AudibleVideoId(row.Entry)}/stream", true, restore, autoplay, own, openGain);
             }
             else
             {
@@ -603,7 +606,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             engineKey = row.Key;
             ReconcileNormalization(openGain);
             Duration = Engine.Duration;
-            if (row.Entry.Source == "youtube" && row.Entry.Song is { } song)
+            // A counterpart's length is the clip's, not the song's: keep the song duration in the queue.
+            if (row.Entry.Source == "youtube" && row.Entry.Song is { } song && VideoCounterpart(row.Entry) == null)
             {
                 var entry = row.Entry with { Song = song with { Duration = Duration } };
                 suppressQueueInvalidation = true;
@@ -788,7 +792,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private async Task MaybePrepareNextAsync()
     {
         if (disposed || !initialized || !Playing) return;
-        if (AudioEffects.TransitionMode == "off" || RepeatMode == "one")
+        // Clean cuts while video mode is on (saved settings untouched): two clips' intros and outros do not mix well.
+        if (AudioEffects.TransitionMode == "off" || RepeatMode == "one" || VideoMode && Current?.Entry.Source == "youtube")
         {
             if (preparedNextGeneration != 0) InvalidatePreparedNext();
             return;
@@ -1030,7 +1035,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public async Task PersistAsync()
     {
         long signature = PlaybackSignature();
-        await Store.WriteAsync("playback", new PlaybackSnapshot(3, Queue.Select(row => row.Entry).ToList(), index, Position, repeat, ShuffleEnabled, Volume, originalQueue.Select(entry => entry.QueueId!).ToList(), shuffleMode) {
+        // A counterpart plays on the clip's timeline: save the song's position so a later start without video resumes in place.
+        double savedPosition = Current?.Entry is { Source: "youtube", Song: { } playing } entry && VideoCounterpart(entry) is { } clip
+            ? MusicVideo.MapPosition(Position, clip.Duration ?? (Duration > 0 ? Duration : null), playing.Duration)
+            : Position;
+        await Store.WriteAsync("playback", new PlaybackSnapshot(3, Queue.Select(row => row.Entry).ToList(), index, savedPosition, repeat, ShuffleEnabled, Volume, originalQueue.Select(entry => entry.QueueId!).ToList(), shuffleMode) {
             RepeatShuffleMigrated = ShuffleEnabled && repeat == "all" && Queue.Count - index > RepeatShuffleRecoveryMatches,
         });
         persistedSignature = signature;

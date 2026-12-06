@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Net;
 using Openfy.Core;
 
@@ -10,27 +11,31 @@ public sealed partial class MainViewModel
         public bool Started, Loading, Expired;
         public string Error = "";
     }
-    private readonly Dictionary<string, SearchLoadState> searchLoads = new() { ["song"] = new(), ["artist"] = new(), ["album"] = new() };
+    public ObservableCollection<YouTubeVideo> Videos { get; } = [];
+    public bool SearchVideosLoading { get; private set; }
+    private string? videoCursor;
+    private readonly Dictionary<string, SearchLoadState> searchLoads = new() { ["song"] = new(), ["video"] = new(), ["artist"] = new(), ["album"] = new() };
     private string loadedSearchQuery = "";
     public int SearchRevision { get; private set; }
     public SearchLoadState SearchState(string kind) => searchLoads[kind];
     public bool SearchSettled => searchLoads.Values.All(state => state.Started && !state.Loading);
-    public bool SearchHasMore(string kind) => kind switch { "song" => nextCursor != null, "artist" => artistCursor != null, _ => albumCursor != null };
-    private void CancelSearchLoads() { foreach (var state in searchLoads.Values) state.Loading = false; }
+    public bool SearchHasMore(string kind) => kind switch { "song" => nextCursor != null, "video" => videoCursor != null, "artist" => artistCursor != null, _ => albumCursor != null };
+    private void CancelSearchLoads() { foreach (var state in searchLoads.Values) state.Loading = false; SearchVideosLoading = false; }
     private void ResetSearchLoads()
     {
-        SearchRevision++; loadedSearchQuery = ""; savedSearch = null;
+        SearchRevision++; loadedSearchQuery = ""; savedSearch = null; videoCursor = null; SearchVideosLoading = false;
+        Videos.Clear();
         foreach (var state in searchLoads.Values) { state.Started = state.Loading = state.Expired = false; state.Error = ""; }
     }
-    public async Task SearchAsync(bool more = false, bool moreArtists = false, bool moreAlbums = false)
+    public async Task SearchAsync(bool more = false, bool moreArtists = false, bool moreAlbums = false, bool moreVideos = false)
     {
         if (Query.Trim().Length is < 2 or > 200) return;
-        if (more || moreArtists || moreAlbums) { await LoadSearchSectionAsync(moreArtists ? "artist" : moreAlbums ? "album" : "song"); return; }
+        if (more || moreArtists || moreAlbums || moreVideos) { await LoadSearchSectionAsync(moreArtists ? "artist" : moreAlbums ? "album" : moreVideos ? "video" : "song"); return; }
         if (loadedSearchQuery != Query.Trim() || page != "search")
         {
             BeginContentNavigation("search", false); ResetSearchLoads(); loadedSearchQuery = Query.Trim();
-            UseRemoteSongs(); Songs.Clear(); Artists.Clear(); Albums.Clear(); Singles.Clear(); SimilarArtists.Clear();
-            nextCursor = artistCursor = albumCursor = null;
+            UseRemoteSongs(); Songs.Clear(); Videos.Clear(); Artists.Clear(); Albums.Clear(); Singles.Clear(); SimilarArtists.Clear();
+            nextCursor = videoCursor = artistCursor = albumCursor = null;
             Description = ""; CatalogArtwork = null; CatalogSubtitle = ""; CatalogKind = ""; Heading = "Buscar música";
         }
         await Task.WhenAll(searchLoads.Where(pair => !pair.Value.Started && !pair.Value.Loading).Select(pair => LoadSearchSectionAsync(pair.Key)).ToArray());
@@ -41,7 +46,7 @@ public sealed partial class MainViewModel
         if (page != "search" || Query.Trim().Length < 2 || state.Loading || (!refresh && state.Started && !SearchHasMore(kind))) return;
         int own = contentGeneration;
         var cancellation = searchCancellation?.Token ?? CancellationToken.None;
-        string? cursor = refresh ? null : kind switch { "song" => nextCursor, "artist" => artistCursor, _ => albumCursor };
+        string? cursor = refresh ? null : kind switch { "song" => nextCursor, "video" => videoCursor, "artist" => artistCursor, _ => albumCursor };
         state.Loading = true; state.Error = "";
         UpdateSearchLoading(); ContentChanged?.Invoke();
         try
@@ -52,6 +57,11 @@ public sealed partial class MainViewModel
                 if (cursor == null) Songs.Clear();
                 foreach (var song in result.Songs) if (!Songs.Any(row => row.Key == "youtube:" + song.VideoId)) Songs.Add(Describe(new("youtube", Song: song)));
                 nextCursor = result.NextCursor;
+            } else if (kind == "video") {
+                var result = await Api.GetAsync<VideoPage>(path, cancellation); if (own != contentGeneration) return;
+                if (cursor == null) Videos.Clear();
+                foreach (var video in result.Videos) if (!Videos.Any(item => item.VideoId == video.VideoId)) Videos.Add(video);
+                videoCursor = result.NextCursor;
             } else if (kind == "artist") {
                 var result = await Api.GetAsync<ArtistPage>(path, cancellation); if (own != contentGeneration) return;
                 if (cursor == null) Artists.Clear();
@@ -71,7 +81,7 @@ public sealed partial class MainViewModel
     }
     private void UpdateSearchLoading()
     {
-        SearchSongsLoading = searchLoads["song"].Loading; SearchArtistsLoading = searchLoads["artist"].Loading; SearchAlbumsLoading = searchLoads["album"].Loading;
-        Busy = SearchSongsLoading || SearchArtistsLoading || SearchAlbumsLoading;
+        SearchSongsLoading = searchLoads["song"].Loading; SearchVideosLoading = searchLoads["video"].Loading; SearchArtistsLoading = searchLoads["artist"].Loading; SearchAlbumsLoading = searchLoads["album"].Loading;
+        Busy = SearchSongsLoading || SearchVideosLoading || SearchArtistsLoading || SearchAlbumsLoading;
     }
 }
