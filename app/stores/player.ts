@@ -20,7 +20,7 @@ import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
 import type { MusicVideoResult, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
-import { mapPosition, shouldLateSwitch, usableVideoMatch, VIDEO_RETRIES } from '../../shared/utils/music-video'
+import { isSelfVideoType, mapPosition, shouldLateSwitch, usableVideoMatch, VIDEO_RETRIES } from '../../shared/utils/music-video'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
@@ -207,7 +207,7 @@ export const usePlayerStore = defineStore('player', () => {
   function resolveVideo(song: YouTubeSong): Promise<MusicVideoResult | null> {
     const known = videoMatches.value[song.videoId]
     if (known) return Promise.resolve(known)
-    if (song.videoType === 'OMV' || song.videoType === 'UGC') {
+    if (isSelfVideoType(song.videoType)) {
       const self: MusicVideoResult = { videoId: song.videoId, duration: song.duration, kind: 'self' }
       videoMatches.value[song.videoId] = self
       onVideoResolved(song.videoId)
