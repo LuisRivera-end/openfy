@@ -258,9 +258,9 @@ public sealed partial class PlayerWindow
             Visibility = Visibility.Collapsed,
             IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
             MaxWidth = 560,
-            Margin = new(16),
+            Margin = new(16, 0, 16, 132),
             Padding = new(18, 12, 18, 12),
             CornerRadius = new(12),
             Background = Ui.Brush("#0A0A0CE0"),
@@ -1367,10 +1367,21 @@ public sealed partial class PlayerWindow
         videoSurface.View.Opacity = failed || !hasVideoTarget ? 0 : 1;
         videoPosterHost.Visibility = !ready ? Visibility.Visible : Visibility.Collapsed;
         if (videoPosterFrame != null) videoPosterFrame.Opacity = failed || loading ? 0.55 : 0.9;
+        if (videoPosterFallback != null)
+            videoPosterFallback.Visibility = !failed && string.IsNullOrEmpty(model.Cover) ? Visibility.Visible : Visibility.Collapsed;
 
-        videoLoadingHost.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
-        videoLoadingRing.IsActive = loading;
+        if (loading)
+        {
+            videoLoadingHost.Visibility = Visibility.Visible;
+            videoLoadingRing.IsActive = true;
+        }
+        else
+        {
+            videoLoadingRing.IsActive = false;
+            videoLoadingHost.Visibility = Visibility.Collapsed;
+        }
 
+        videoErrorBanner.Margin = new(16, 0, 16, videoChromeHidden ? 48 : 132);
         videoErrorBanner.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         if (failed && !videoErrorAnnounced && videoErrorText != null)
         {
@@ -1387,8 +1398,9 @@ public sealed partial class PlayerWindow
             Ui.Cover(videoPosterImage, model.Cover, 420, 420);
         else
             videoPosterImage.Source = null;
+        bool failed = videoCheckActive ? videoCheckForceError : model.VideoFailed;
         if (videoPosterFallback != null)
-            videoPosterFallback.Visibility = hasCover ? Visibility.Collapsed : Visibility.Visible;
+            videoPosterFallback.Visibility = !failed && !hasCover ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateVideoModeSwitch()
@@ -1650,6 +1662,8 @@ public sealed partial class PlayerWindow
 
         if (videoCaptionContainer != null)
             videoCaptionContainer.Margin = new(24, 0, 24, hide ? 36 : 118);
+        if (videoErrorBanner != null)
+            videoErrorBanner.Margin = new(16, 0, 16, hide ? 48 : 132);
 
         SetVideoControlsTabAndHitTest(!hide);
 

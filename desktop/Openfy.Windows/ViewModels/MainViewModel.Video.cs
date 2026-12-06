@@ -34,6 +34,9 @@ public sealed partial class MainViewModel
     public bool VideoResolvingCurrent =>
         Current?.Entry is { Source: "youtube", Song: { } song } && videoResolving.Contains(song.VideoId);
 
+    /// <summary>Whether the «Canción | Vídeo» switch is available for the current track or video mode is active.</summary>
+    public bool VideoOptionAvailable => VideoMode || VideoMatch(Current?.Entry) != null;
+
     /// <summary>Whether additional artist music videos can be loaded via <see cref="ArtistVideosAsync"/>.</summary>
     public bool MoreArtistVideosAvailable => !artistVideosStarted ? artistVideosExpandable : artistVideosCursor != null;
 
@@ -294,7 +297,7 @@ public sealed partial class MainViewModel
         Engine.CancelTransition();
         NotifyVideoChanged();
 
-        await StartCollectionAsync(rows, targetIndex, false, context);
+        await StartCollectionAsync(rows, targetIndex, false, context, asVideos: true);
         RunOnUi(() => VideoPlayerRequested?.Invoke());
     }
 
@@ -313,12 +316,12 @@ public sealed partial class MainViewModel
         LoadedVideo = VideoShownFor(entry);
         NotifyVideoChanged();
 
-        if (!VideoMode || entry is not { Source: "youtube", Song: { } song }) return;
+        if (entry is not { Source: "youtube", Song: { } song }) return;
 
         if (!FailedVideoIds.Contains(song.VideoId))
             _ = ResolveVideoAsync(song);
 
-        if (NextAutomatic?.Entry is { Source: "youtube", Song: { } nextSong } && !FailedVideoIds.Contains(nextSong.VideoId))
+        if (VideoMode && NextAutomatic?.Entry is { Source: "youtube", Song: { } nextSong } && !FailedVideoIds.Contains(nextSong.VideoId))
             _ = ResolveVideoAsync(nextSong);
     }
 
@@ -363,6 +366,7 @@ public sealed partial class MainViewModel
         Notify(nameof(LoadedVideo));
         Notify(nameof(VideoFailed));
         Notify(nameof(VideoResolvingCurrent));
+        Notify(nameof(VideoOptionAvailable));
         VideoChanged?.Invoke();
     });
 }

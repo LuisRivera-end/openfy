@@ -512,7 +512,7 @@ public sealed partial class MainWindow
         {
             double available = main.ActualWidth;
             if (available <= 0) return;
-            bool modeEligible = model.Current?.Entry is { Source: "youtube", Song: not null } || model.VideoMode;
+            bool modeEligible = model.VideoOptionAvailable;
             if (minimal)
             {
                 bool compact = available < (modeEligible ? 880 : 780);

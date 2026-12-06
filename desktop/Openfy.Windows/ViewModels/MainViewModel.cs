@@ -525,9 +525,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         return StartCollectionAsync(rows, Math.Max(0, Array.IndexOf(rows, song)), false, context);
     }
     public Task PlayCollectionAsync(IEnumerable<SongRow> collection, bool shuffled = false, ListeningContext? context = null) => StartCollectionAsync(collection.ToArray(), 0, shuffled, context);
-    private async Task StartCollectionAsync(SongRow[] rows, int start, bool shuffled, ListeningContext? context)
+    private async Task StartCollectionAsync(SongRow[] rows, int start, bool shuffled, ListeningContext? context, bool asVideos = false)
     {
         if (rows.Length == 0) return;
+        if (VideoMode && !asVideos)
+        {
+            VideoMode = false;
+            LoadedVideo = null;
+            NotifyVideoChanged();
+        }
         Engine.CancelTransition();
         failedPreload = null;
         InvalidatePreparedNext();

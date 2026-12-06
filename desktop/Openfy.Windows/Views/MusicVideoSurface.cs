@@ -241,13 +241,14 @@ internal sealed class MusicVideoSurface : IDisposable
         try
         {
             var cost = NetworkInformation.GetInternetConnectionProfile()?.GetConnectionCost();
-            return cost?.Roaming == true
-                || cost?.OverDataLimit == true
-                || cost?.NetworkCostType != NetworkCostType.Unrestricted;
+            if (cost == null) return false;
+            return cost.Roaming
+                || cost.OverDataLimit
+                || cost.NetworkCostType is NetworkCostType.Fixed or NetworkCostType.Variable;
         }
         catch
         {
-            return true;
+            return false;
         }
     }
 
