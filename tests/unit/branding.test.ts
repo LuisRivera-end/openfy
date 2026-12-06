@@ -15,10 +15,12 @@ import {
   isLogoChoice,
   normalizeLogoChoice,
   normalizeWebFontChoice,
+  resolveChromeWebLogo,
   resolveWebLogo,
   webFontStack,
   buildWebManifest,
 } from '../../shared/utils/branding'
+import { colorLogo } from '../../shared/utils/theme-colors'
 
 const root = join(import.meta.dirname, '../..')
 
@@ -87,6 +89,27 @@ describe('branding contract', () => {
     expect(lilacManifest.id).toBe('/')
     expect(lilacManifest.icons[0]!.src).toBe('/icons/lilac/icon-192.png')
     expect(buildWebManifest('unknown').icons[0]!.src).toBe('/icons/icon-192.png')
+
+    const expectedTintAccent = colorLogo('#471408').accent.toLowerCase()
+    for (const theme of ['classic', 'glass', 'clay', 'minimal'] as const) {
+      for (const mode of ['dark', 'light'] as const) {
+        const base = resolveWebLogo('auto', theme, mode)
+        expect(resolveChromeWebLogo(base, 'auto', null)).toBe(base)
+        const tinted = resolveChromeWebLogo(base, 'auto', '#471408')
+        expect(tinted.variant).toBe('tinted')
+        expect(decodeURIComponent(tinted.logoUrl)).toContain(expectedTintAccent)
+        // Always renders dark variant because tinted page chrome is always dark.
+        expect(decodeURIComponent(tinted.logoUrl)).toContain(colorLogo('#471408').bg.toLowerCase())
+      }
+    }
+    const lilacBase = resolveWebLogo('lilac', 'classic', 'light')
+    expect(decodeURIComponent(resolveChromeWebLogo(lilacBase, 'lilac', '#471408').logoUrl)).toContain(expectedTintAccent)
+    const explicitClassic = resolveWebLogo('classic', 'clay', 'dark')
+    expect(resolveChromeWebLogo(explicitClassic, 'classic', '#471408')).toBe(explicitClassic)
+    const customLogo = resolveWebLogo('custom', 'clay', 'dark', 'data:image/png;base64,abc')
+    expect(resolveChromeWebLogo(customLogo, 'custom', '#471408')).toBe(customLogo)
+    const missingCustom = resolveWebLogo('custom', 'clay', 'dark', null)
+    expect(decodeURIComponent(resolveChromeWebLogo(missingCustom, 'custom', '#471408').logoUrl)).toContain(expectedTintAccent)
   })
 
   it('keeps generated web, Windows, and Android branding icons and aliases in sync', () => {

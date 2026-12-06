@@ -348,6 +348,8 @@ function moveTab(event: KeyboardEvent) {
           </select>
         </div>
       </section>
+
+      <p class="personalization-credit">{{ t('settings.personalization.credit') }}</p>
     </template>
 
     <template v-else-if="currentSubpage === 'library'">

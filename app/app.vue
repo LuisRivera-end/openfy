@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { reconnectDelay } from '../shared/utils/startup'
+import { resolveChromeWebLogo } from '../shared/utils/branding'
 import { clayTint } from '../shared/utils/clay-tint'
+import { colorLogo } from '../shared/utils/theme-colors'
 import type { PageChromeColors } from './composables/usePageChrome'
 import './assets/artist-chrome.css'
 import './assets/page-chrome.css'
@@ -71,12 +73,15 @@ watch([pageChrome, () => appearance.theme], ([colors, theme]) => {
     if (colors) root.style.setProperty(`--chrome-${key}`, colors[key])
     else root.style.removeProperty(`--chrome-${key}`)
   }
+  if (colors) root.style.setProperty('--chrome-accent', colorLogo(colors.background).accent)
+  else root.style.removeProperty('--chrome-accent')
   const tinted = theme === 'clay' && colors ? clayTint(colors.background) : undefined
   for (const [key, cssVar] of Object.entries(CLAY_TINT_VARS) as [keyof typeof CLAY_TINT_VARS, string][]) {
     if (tinted) root.style.setProperty(cssVar, tinted[key])
     else root.style.removeProperty(cssVar)
   }
 }, { immediate: true })
+const chromeLogo = computed(() => resolveChromeWebLogo(appearance.resolvedLogo, appearance.logo, pageChrome.value?.background))
 const importOpen = useState('importOpen', () => false)
 const playlistOpen = useState('playlistOpen', () => false)
 const playlistName = ref('')
@@ -216,7 +221,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     <a href="#main" class="skip-link">{{ t('common.skipToContent') }}</a>
     <div class="status-backdrop" aria-hidden="true" />
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
-      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="appearance.logoUrl" :class="{ 'is-custom': appearance.resolvedLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
+      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="chromeLogo.logoUrl" :class="{ 'is-custom': chromeLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
       <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
         <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>

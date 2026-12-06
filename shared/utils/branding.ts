@@ -103,6 +103,29 @@ export function resolveWebLogo(
   }
 }
 
+/**
+ * Resolves the in-app sidebar logo while a tinted page (artist or album) overrides the chrome palette.
+ * Explicit `classic` and imported `custom` logos stay untouched; `auto` and `lilac` follow the page tint
+ * in dark mode because tinted page chrome is always dark.
+ */
+export function resolveChromeWebLogo(
+  base: ResolvedLogoWeb,
+  choice: LogoChoice,
+  pageTintHex?: string | null,
+): ResolvedLogoWeb {
+  const normalizedTint = pageTintHex ? normalizeSeed(pageTintHex) : undefined
+  if (!normalizedTint || base.isCustom || choice === 'classic') return base
+  const svgUrl = colorLogoDataUrl(normalizedTint, 'dark')
+  return {
+    variant: 'tinted',
+    officialId: 'lilac',
+    isCustom: false,
+    logoUrl: svgUrl,
+    faviconUrl: svgUrl,
+    manifestLogo: base.manifestLogo,
+  }
+}
+
 export const isCustomFontChoice = (value: unknown): value is string =>
   typeof value === 'string' && /^custom:[a-f0-9]{16}$/.test(value)
 
