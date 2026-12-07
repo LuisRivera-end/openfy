@@ -1000,7 +1000,12 @@
       "viewSummary": "Ver resumen",
       "playTrack": "Reproducir {title}",
       "mute": "Silenciar",
-      "unmute": "Activar sonido"
+      "unmute": "Activar sonido",
+      "mutedState": "Silenciado",
+      "unmutedState": "Con sonido",
+      "pause": "Pausar",
+      "resume": "Reanudar",
+      "done": "Listo"
     },
     "states": {
       "loading": "Cargando tu resumen…",

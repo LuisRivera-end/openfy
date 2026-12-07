@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.AndroidViewModel
@@ -28,6 +29,11 @@ import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TransitionMode
 import app.openfy.android.playback.VideoModeStore
 import app.openfy.android.provider.YouTubeVideoItem
+import app.openfy.android.recap.RecapPeriod
+import app.openfy.android.recap.RecapSummary
+import app.openfy.android.recap.availableAnnualPeriods
+import app.openfy.android.recap.buildRecapFromLibrary
+import app.openfy.android.recap.isHomePeriodEligible
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -176,6 +182,8 @@ private data class DiscoveryCache(val songs: List<Song>, val albums: List<JsonOb
 
 private val discoveryCacheKey = stringPreferencesKey("home-discovery-v1")
 private const val discoveryCacheTtl = 60 * 60 * 1000L
+private val recapSeenKey = stringPreferencesKey("recap-seen")
+private val recapMutedKey = booleanPreferencesKey("recap-muted")
 
 private data class DiscoveryInputs(val songs: List<Song>, val playlists: List<PlaylistRow>, val listenedIds: Set<String>) {
     constructor(library: LibraryState) : this(library.songs, library.playlists, library.listening.mapTo(hashSetOf()) { it.songId })
@@ -252,6 +260,35 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val tab=MutableStateFlow(0)
+    val recapSeenIds: StateFlow<Set<String>> = app.preferences.data
+        .map { prefs ->
+            prefs[recapSeenKey]?.let { raw ->
+                runCatching { Json.decodeFromString<List<String>>(raw).toSet() }.getOrNull()
+            }.orEmpty()
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val recapMuted: StateFlow<Boolean> = app.preferences.data
+        .map { it[recapMutedKey] ?: false }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val recapPeriods: StateFlow<List<RecapPeriod>> = library
+        .filter { it.ready }
+        .map { availableAnnualPeriods(it.listening) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val homeRecapPeriod: StateFlow<RecapPeriod?> = recapPeriods
+        .map { periods -> periods.firstOrNull { isHomePeriodEligible(it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val homeRecapSummary: StateFlow<RecapSummary?> = combine(homeRecapPeriod, library) { period, state ->
+        if (period == null || !state.ready) null
+        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, period.id)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val activeRecapPeriodId = MutableStateFlow<String?>(null)
+    val activeRecapSummary: StateFlow<RecapSummary?> = combine(activeRecapPeriodId, library) { periodId, state ->
+        if (periodId == null || !state.ready) null
+        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, periodId)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val artistThemes = mutableStateMapOf<String, ArtistThemeColors>()
     private val themeSources = mutableMapOf<String, String>()
     internal val albumPresentations = mutableStateMapOf<String, AlbumPresentation>()
@@ -722,6 +759,30 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun toggle() { controller?.let { if(it.isPlaying) it.pause() else { it.prepare(); it.play() } } }
+    fun openRecap(periodId: String) { activeRecapPeriodId.value = periodId }
+    fun openLatestRecap() { recapPeriods.value.firstOrNull()?.let { activeRecapPeriodId.value = it.id } }
+    fun closeRecap() { activeRecapPeriodId.value = null }
+    fun markRecapSeen(periodId: String) {
+        viewModelScope.launch {
+            runCatching {
+                app.preferences.edit { prefs ->
+                    val current = prefs[recapSeenKey]?.let { raw ->
+                        runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull()
+                    }.orEmpty()
+                    if (periodId !in current) {
+                        prefs[recapSeenKey] = Json.encodeToString(current + periodId)
+                    }
+                }
+            }
+        }
+    }
+    fun setRecapMuted(muted: Boolean) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[recapMutedKey] = muted } }
+        }
+    }
+    fun pauseMainPlayerForRecap() { controller?.takeIf { it.isPlaying }?.pause() }
+    fun resumeMainPlayerForRecap() { controller?.takeIf { !it.isPlaying }?.let { it.prepare(); it.play() } }
     fun openRecent(card: RecentContext) {
         when(card.kind) {
             "song" -> library.value.songs.find { it.id==card.id }?.let { play(it) }

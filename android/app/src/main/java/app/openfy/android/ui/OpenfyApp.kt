@@ -270,7 +270,9 @@ import kotlin.math.abs
 
         LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value=null } }
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
-        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none"
+        val activeRecapSummary by vm.activeRecapSummary.collectAsStateWithLifecycle()
+        val recapMuted by vm.recapMuted.collectAsStateWithLifecycle()
+        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none" || activeRecapSummary != null
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
             try {
@@ -1064,6 +1066,21 @@ import kotlin.math.abs
             exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
         ) {
             EqualizerScreen(vm) { playerEqualizer = false }
+        }
+        activeRecapSummary?.let { recapSummary ->
+            RecapStoryOverlay(
+                summary = recapSummary,
+                songMap = songMap,
+                initialMuted = recapMuted,
+                mainPlaying = player.playing,
+                effectsEnabled = effects,
+                motionPref = motion,
+                onPauseMain = vm::pauseMainPlayerForRecap,
+                onResumeMain = vm::resumeMainPlayerForRecap,
+                onSetMuted = vm::setRecapMuted,
+                onMarkSeen = vm::markRecapSeen,
+                onDismiss = vm::closeRecap,
+            )
         }
         actions?.let { selected ->
             SongActionsSheet(vm,songMap[selected.id] ?: selected,playlist,dismiss={ actions=null },onDownload=::download,

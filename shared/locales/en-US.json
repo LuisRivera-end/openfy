@@ -1000,7 +1000,12 @@
       "viewSummary": "View summary",
       "playTrack": "Play {title}",
       "mute": "Mute",
-      "unmute": "Unmute"
+      "unmute": "Unmute",
+      "mutedState": "Muted",
+      "unmutedState": "Sound on",
+      "pause": "Pause",
+      "resume": "Resume",
+      "done": "Done"
     },
     "states": {
       "loading": "Loading your recap…",

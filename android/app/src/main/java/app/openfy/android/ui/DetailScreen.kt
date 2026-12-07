@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
@@ -375,7 +376,18 @@ internal fun LazyListScope.detailItems(
                         Spacer(Modifier.height(6.dp))
                     }
                     if(isTop) {
-                        RankingHeader(title,rankingArtwork,period,onPeriod,listenedMs,plays,titleModifier,actions)
+                        val recapPeriods by vm.recapPeriods.collectAsStateWithLifecycle()
+                        RankingHeader(
+                            title = title,
+                            artwork = rankingArtwork,
+                            period = period,
+                            onPeriod = onPeriod,
+                            listenedMs = listenedMs,
+                            plays = plays,
+                            titleModifier = titleModifier,
+                            onOpenRecap = if (recapPeriods.isNotEmpty()) ({ vm.openLatestRecap() }) else null,
+                            actions = actions,
+                        )
                     } else {
                         CollectionHeader(title,subtitle,artwork,isArtist,isFavorites,isAlbum,artist,titleModifier,
                             description=detail.subtitle.takeIf { isArtist && !isRemoteArtist }.orEmpty(),actions=actions)
@@ -522,7 +534,7 @@ private class HeroTitleMeasurement {
 
 @Composable private fun RankingHeader(
     title: String,artwork: List<String>,period: String,onPeriod: (String)->Unit,listenedMs: Long,plays: Long,
-    titleModifier: Modifier,actions: @Composable ()->Unit
+    titleModifier: Modifier,onOpenRecap: (() -> Unit)? = null,actions: @Composable ()->Unit
 ) {
     val colors = OpenfyTheme.colors
     val lilac = OpenfyTheme.isGlass
@@ -556,6 +568,10 @@ private class HeroTitleMeasurement {
         }
         Spacer(Modifier.height(6.dp))
         Periods(period,onPeriod)
+        if (onOpenRecap != null) {
+            Spacer(Modifier.height(10.dp))
+            RecapRankingLink(onOpenRecap)
+        }
         if (isMinimal) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp)) {
                 MinimalHairlineDivider(colors.line)
@@ -593,6 +609,56 @@ private class HeroTitleMeasurement {
             }
         }
         actions()
+    }
+}
+
+@Composable
+private fun RecapRankingLink(onClick: () -> Unit) {
+    val strings = LocalStrings.current
+    val colors = OpenfyTheme.colors
+    val label = strings.t("recap.navButton")
+    when {
+        OpenfyTheme.isMinimal -> {
+            MinimalSecondaryButton(onClick = onClick) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label)
+            }
+        }
+        OpenfyTheme.isClay -> {
+            val clay = OpenfyTheme.clay
+            val shape = clayControlShape(clay)
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clayPressFeedback(clay, shape, scaleTarget = 0.97f)
+                    .clay(ClayTier.Molded, shape, colors, clay, moldedVariant = ClayMoldedVariant.Control, focusable = true)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                Text(label, color = colors.text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+            }
+        }
+        else -> {
+            OutlinedButton(
+                onClick = onClick,
+                modifier = Modifier.heightIn(min = 44.dp),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, colors.accent),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.raised,
+                    contentColor = colors.accent,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+            }
+        }
     }
 }
 
