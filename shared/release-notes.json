@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.11.1",
+      "date": "2026-12-06",
+      "summary": "«Tu resumen» pasa a ser anual: sale el 1 de diciembre y cada historia suena con su canción.",
+      "items": [
+        { "type": "improved", "text": "«Tu resumen» es anual: sale el 1 de diciembre y cuenta del 1 de diciembre al 30 de noviembre. La tarjeta se queda en Inicio todo diciembre, con «Volver a ver» cuando ya la viste." },
+        { "type": "new", "text": "Cada historia suena con su canción: se pausa lo que escuchabas y se reanuda al cerrar. Hay un botón para silenciarla." },
+        { "type": "new", "text": "Nuevas historias «Tu artista del año» y «Tu disco del año», con animación." },
+        { "type": "improved", "text": "Los artistas muestran fotos reales y «La que más repetiste» tiene portada animada y fondo Big Picture." },
+        { "type": "improved", "text": "«Tus 5 canciones» se dibuja con un degradado de sus portadas." },
+        { "type": "improved", "text": "Se quitan los resúmenes mensuales y la historia «De dónde vino tu música»." }
+      ]
+    },
+    {
       "version": "0.11.0",
       "date": "2026-12-06",
       "summary": "Vídeos musicales en Windows y Android: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor. Además, «Tu resumen» con tu escucha del mes y del año, primero en la web y la PWA.",
