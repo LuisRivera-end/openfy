@@ -8,20 +8,18 @@ const token = randomUUID().replaceAll('-', '').slice(0, 8)
 const videoIds = Array.from({ length: 8 }, (_, index) => `r${token}${String(index).padStart(2, '0')}`)
 const songTitles = ['Luz de invierno', 'Vértigo azul', 'Cielo abierto', 'Punto de fuga', 'Otra ciudad', 'A media voz', 'Días claros', 'Norte']
 
-// The annual recap is released on December 1 (America/Mexico_City), so these tests run only in December.
-const mexicoParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit' }).formatToParts(new Date())
-const currentYear = Number(mexicoParts.find(part => part.type === 'year')!.value)
-const currentMonth = Number(mexicoParts.find(part => part.type === 'month')!.value)
-// Season YYYY runs from December 1 (YYYY-1) to November 30 (YYYY), so the seeds land in its last month, November.
-const season = { id: String(currentYear), year: currentYear, month: 10 }
+// Keep the browser in December so the annual recap is always considered released.
+// The E2E server uses its real clock; season 2026 is open there from December 1, 2026.
+const season = { id: '2026', year: 2026, month: 10 }
 const seasonPath = new RegExp(`/recap/${season.id}$`)
+const fixedTime = new Date('2026-12-10T18:00:00Z')
 
 async function seedRecap(request: APIRequestContext) {
   const sessions = []
-  // Twenty listening days across November, including a deterministic four-day streak.
+  // Seed the season boundary alongside the active days so the year is never marked partial.
   for (let dayOffset = 0; dayOffset < 20; dayOffset++) {
     const day = 1 + Math.floor(dayOffset * 1.3)
-    const base = Date.UTC(season.year, season.month, day, 14, 0, 0)
+    const base = dayOffset === 0 ? Date.UTC(2025, 11, 1, 14, 0, 0) : Date.UTC(season.year, season.month, day, 14, 0, 0)
     for (let play = 0; play < 2; play++) {
       const index = (dayOffset * 2 + play) % videoIds.length
       const startedAt = base + (play ? 6 : 0) * 60 * 60 * 1000
@@ -29,7 +27,7 @@ async function seedRecap(request: APIRequestContext) {
       sessions.push({
         id: randomUUID(), deviceId: randomUUID(), sequence: 1,
         entry: { source: 'youtube' as const, song: {
-          videoId: videoIds[index]!, title: songTitles[index]!, artists: [`Artista ${String.fromCharCode(65 + index % 4)}`],
+          videoId: videoIds[index]!, title: songTitles[index]!, artists: [`Artista ${String.fromCharCode(65 + index % 5)}`],
           album: `Sesiones de ${season.id}`, albumId: `album-${token}-${index}`, artwork: null,
           duration: listenedMs / 1000, genres: [index % 2 ? 'Indie pop' : 'Electrónica'],
         } },
@@ -46,11 +44,11 @@ async function seedRecap(request: APIRequestContext) {
 }
 
 test.beforeAll(async ({ request }) => {
-  if (currentMonth === 12) await seedRecap(request)
+  await seedRecap(request)
 })
 
-test.beforeEach(() => {
-  test.skip(currentMonth !== 12, 'El resumen anual se publica el 1 de diciembre.')
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: fixedTime })
 })
 
 async function openSummary(page: Page) {
@@ -110,7 +108,7 @@ test('the home card stays after the season is viewed and offers «Volver a ver»
 })
 
 test('monthly recap URLs show the not-found state', async ({ page }) => {
-  await page.goto(`/recap/${currentYear}-11`)
+  await page.goto(`/recap/${season.year}-11`)
   await expect(page.getByText('Aún no hay resumen para este período.')).toBeVisible()
 })
 
@@ -135,6 +133,52 @@ test('reopens the story from the summary and reduced motion prevents auto-advanc
   await expect(progress).toHaveAttribute('aria-valuenow', '1')
   await page.waitForTimeout(8000)
   await expect(progress).toHaveAttribute('aria-valuenow', '1')
+})
+
+test('the mute button toggles aria-pressed', async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)
+  await openSummary(page)
+  await page.getByRole('button', { name: 'Ver historia' }).click()
+  const dialog = page.getByRole('dialog')
+  const mute = dialog.locator('.story-controls button').first()
+  await expect(mute).toHaveAttribute('aria-pressed', 'false')
+  await mute.click()
+  await expect(mute).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('shows the artist and album stories in order', async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)
+  await openSummary(page)
+  await page.getByRole('button', { name: 'Ver historia' }).click()
+  const dialog = page.getByRole('dialog')
+  const progress = dialog.getByRole('progressbar')
+
+  for (let index = 0; index < 4; index++) await page.keyboard.press('ArrowRight')
+  await expect(progress).toHaveAttribute('aria-valuenow', '5')
+  await expect(dialog.locator('[aria-live="polite"]')).toContainText('Tu artista del año')
+  await page.keyboard.press('ArrowRight')
+  await expect(progress).toHaveAttribute('aria-valuenow', '6')
+  await expect(dialog.getByRole('heading', { level: 1 })).toHaveText('Tus 5 artistas del año')
+  await page.keyboard.press('ArrowRight')
+  await expect(progress).toHaveAttribute('aria-valuenow', '7')
+  await expect(dialog.locator('[aria-live="polite"]')).toContainText('Tu disco del año')
+  await page.keyboard.press('ArrowRight')
+  await expect(progress).toHaveAttribute('aria-valuenow', '8')
+  await expect(dialog.getByRole('heading', { level: 1 })).toHaveText('Tus 5 discos del año')
+})
+
+test('reduced motion shows the artist spotlight directly in its final state', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(id => localStorage.setItem('openfy-recap-seen', JSON.stringify([id])), season.id)
+  await openSummary(page)
+  await page.getByRole('button', { name: 'Ver historia' }).click()
+  for (let index = 0; index < 4; index++) await page.keyboard.press('ArrowRight')
+
+  const spotlight = page.locator('.recap-spotlight.is-artist')
+  await expect(spotlight).toHaveClass(/is-settled/)
+  await expect(spotlight.locator('.spotlight-artist-hero')).toBeVisible()
+  await expect(spotlight.locator('.spotlight-final-copy')).toBeVisible()
+  await expect(spotlight.locator('.spotlight-lead-cluster')).toBeHidden()
 })
 
 test('links from most played to the recap list', async ({ page }) => {
