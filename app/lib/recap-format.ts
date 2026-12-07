@@ -300,35 +300,37 @@ export function streakCalendarMonth(summary: RecapSummary): { year: number; mont
   return { year, month, count: daysInMonth(year, month) }
 }
 
-/**
- * Clamps a hex color's HSL lightness to at most `maxLightness` (default 0.35)
- * so white and pastel text keep >= 4.5:1 contrast over cover-derived gradients.
- */
-export function clampGradientColor(hexColor: string, maxLightness = 0.35): string {
-  const match = /^#?([0-9a-f]{6})$/i.exec(hexColor.trim())
-  if (!match) return hexColor
-  const value = Number.parseInt(match[1]!, 16)
-  const r = ((value >> 16) & 255) / 255
-  const g = ((value >> 8) & 255) / 255
-  const b = (value & 255) / 255
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
-  const l = (max + min) / 2
-  if (l <= maxLightness) return `#${match[1]!.toLowerCase()}`
+const OPENFY_GRADIENT_ACCENT = '#1ed760'
 
+function parseHexRgb(hexColor: string): [number, number, number] | null {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hexColor.trim())
+  if (!match) return null
+  const value = Number.parseInt(match[1]!, 16)
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+}
+
+function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number; d: number } {
+  const nr = r / 255
+  const ng = g / 255
+  const nb = b / 255
+  const max = Math.max(nr, ng, nb)
+  const min = Math.min(nr, ng, nb)
   const d = max - min
+  const l = (max + min) / 2
   let h = 0
   let s = 0
   if (d !== 0) {
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6
-    else if (max === g) h = ((b - r) / d + 2) / 6
-    else h = ((r - g) / d + 4) / 6
+    if (max === nr) h = ((ng - nb) / d + (ng < nb ? 6 : 0)) / 6
+    else if (max === ng) h = ((nb - nr) / d + 2) / 6
+    else h = ((nr - ng) / d + 4) / 6
   }
+  return { h, s, l, d }
+}
 
-  const clampedL = Math.max(0, maxLightness)
-  const q = clampedL < 0.5 ? clampedL * (1 + s) : clampedL + s - clampedL * s
-  const p = 2 * clampedL - q
+function hslToHex(h: number, s: number, l: number, roundFn: (n: number) => number = Math.round): string {
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
   const hue2rgb = (t: number) => {
     let n = t
     if (n < 0) n += 1
@@ -338,12 +340,60 @@ export function clampGradientColor(hexColor: string, maxLightness = 0.35): strin
     if (n < 2 / 3) return p + (q - p) * (2 / 3 - n) * 6
     return p
   }
-
-  const outR = s === 0 ? clampedL : hue2rgb(h + 1 / 3)
-  const outG = s === 0 ? clampedL : hue2rgb(h)
-  const outB = s === 0 ? clampedL : hue2rgb(h - 1 / 3)
-  const toHex = (c: number) => Math.floor(Math.max(0, Math.min(1, c)) * 255).toString(16).padStart(2, '0')
+  const outR = s === 0 ? l : hue2rgb(h + 1 / 3)
+  const outG = s === 0 ? l : hue2rgb(h)
+  const outB = s === 0 ? l : hue2rgb(h - 1 / 3)
+  const toHex = (c: number) => roundFn(Math.max(0, Math.min(1, c)) * 255).toString(16).padStart(2, '0')
   return `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`
+}
+
+/**
+ * Clamps a hex color's HSL lightness to at most `maxLightness` (default 0.35)
+ * so white and pastel text keep >= 4.5:1 contrast over cover-derived gradients.
+ */
+export function clampGradientColor(hexColor: string, maxLightness = 0.35): string {
+  const rgb = parseHexRgb(hexColor)
+  if (!rgb) return hexColor
+  const { h, s, l } = rgbToHsl(rgb[0], rgb[1], rgb[2])
+  if (l <= maxLightness) return `#${hexColor.trim().replace(/^#/, '').toLowerCase()}`
+  return hslToHex(h, s, Math.max(0, maxLightness), Math.floor)
+}
+
+export interface TrackGradientColorOptions {
+  minSaturation?: number
+  minLightness?: number
+  maxLightness?: number
+  grayAccent?: string
+}
+
+/**
+ * Normalizes a cover-derived hex color for the top-tracks gradient:
+ * preserves hue while raising saturation (`S >= 0.55`), keeps lightness in
+ * [`minLightness`, `maxLightness`] (0.28..0.40), and swaps achromatic grays/whites
+ * for Openfy's accent color so monochrome covers stay vibrant.
+ */
+export function normalizeTrackGradientColor(
+  hexColor: string,
+  options: TrackGradientColorOptions = {},
+): string {
+  const rgb = parseHexRgb(hexColor)
+  if (!rgb) return hexColor
+  const minS = options.minSaturation ?? 0.55
+  const minL = options.minLightness ?? 0.28
+  const maxL = options.maxLightness ?? 0.40
+  const grayAccent = options.grayAccent ?? OPENFY_GRADIENT_ACCENT
+
+  let hsl = rgbToHsl(rgb[0], rgb[1], rgb[2])
+  if (hsl.s < 0.12 || hsl.d < 0.035) {
+    const accentRgb = parseHexRgb(grayAccent) ?? parseHexRgb(OPENFY_GRADIENT_ACCENT)!
+    hsl = rgbToHsl(accentRgb[0], accentRgb[1], accentRgb[2])
+  }
+
+  // Add a small quantization guard so 8-bit hex rounding stays strictly inside the bounds.
+  const targetS = Math.min(1, Math.max(hsl.s, minS + 0.01))
+  const guardL = maxL - minL >= 0.02 ? 0.005 : 0
+  const targetL = Math.min(maxL - guardL, Math.max(minL + guardL, hsl.l))
+  return hslToHex(hsl.h, targetS, targetL)
 }
 
 /**

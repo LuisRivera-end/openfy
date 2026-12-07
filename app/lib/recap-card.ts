@@ -4,7 +4,6 @@ import { artworkUrl, largeArtworkUrl, type ArtworkSize } from '../../shared/util
 import {
   buildStorySlides,
   capitalizeFirst,
-  clampGradientColor,
   formatDateRange,
   formatDayMonth,
   formatHourLabel,
@@ -15,6 +14,7 @@ import {
   formatPeriodLower,
   formatStreakSpan,
   minutesFromMs,
+  normalizeTrackGradientColor,
   parsePeriodParts,
   peakHourWindow,
   streakCalendarMonth,
@@ -825,7 +825,7 @@ export async function renderStorySlideCardBlob(
     const topFive = summary.top.tracks.slice(0, 5)
     preloadedTrackImgs = await Promise.all(topFive.map(tr => loadSafeCanvasImage(tr.artwork)))
     const colors = preloadedTrackImgs.map((img, idx) =>
-      clampGradientColor(extractCanvasDominantColor(img) ?? fallbacks[idx % fallbacks.length]!, 0.35),
+      normalizeTrackGradientColor(extractCanvasDominantColor(img) ?? fallbacks[idx % fallbacks.length]!),
     )
     const grad = ctx.createLinearGradient(0, 0, 0, H)
     if (colors.length <= 1) {
@@ -843,9 +843,12 @@ export async function renderStorySlideCardBlob(
     ctx.fillRect(0, 0, W, H)
 
     const veil = ctx.createLinearGradient(0, 0, 0, H)
-    veil.addColorStop(0, 'rgba(6, 9, 16, 0.58)')
-    veil.addColorStop(0.5, 'rgba(6, 9, 16, 0.54)')
-    veil.addColorStop(1, 'rgba(6, 9, 16, 0.62)')
+    veil.addColorStop(0, 'rgba(6, 9, 16, 0.48)')
+    veil.addColorStop(0.2, 'rgba(6, 9, 16, 0.46)')
+    veil.addColorStop(0.36, 'rgba(6, 9, 16, 0.22)')
+    veil.addColorStop(0.82, 'rgba(6, 9, 16, 0.22)')
+    veil.addColorStop(0.92, 'rgba(6, 9, 16, 0.48)')
+    veil.addColorStop(1, 'rgba(6, 9, 16, 0.54)')
     ctx.fillStyle = veil
     ctx.fillRect(0, 0, W, H)
   } else {
@@ -1050,6 +1053,23 @@ export async function renderStorySlideCardBlob(
     const isArtist = slideId === 'topArtists'
     const isTracksGradient = slideId === 'topTracks'
     const imgs = preloadedTrackImgs ?? await Promise.all(entries.map(e => loadSafeCanvasImage(e.artwork)))
+    const wrapRankedTitle = (text: string, maxWidth: number): string[] => {
+      const wrapped = wrapLines(ctx, text, maxWidth, 2)
+      if (wrapped.length === 1 && ctx.measureText(wrapped[0]!).width > maxWidth) {
+        const raw = wrapped[0]!
+        let split = raw.length
+        while (split > 1 && ctx.measureText(raw.slice(0, split)).width > maxWidth) split--
+        const first = raw.slice(0, Math.max(1, split))
+        let rest = raw.slice(first.length)
+        if (ctx.measureText(rest).width > maxWidth) {
+          while (rest.length > 1 && ctx.measureText(rest + '…').width > maxWidth) rest = rest.slice(0, -1)
+          rest += '…'
+        }
+        return rest ? [first, rest] : [first]
+      }
+      return wrapped
+    }
+
     const hero = entries[0]
     if (hero) {
       const heroY = contentTop
@@ -1061,40 +1081,48 @@ export async function renderStorySlideCardBlob(
         W - padX * 2,
         heroH,
         40,
-        isTracksGradient ? 'rgba(8, 12, 22, 0.72)' : pal.surfaceRaised,
+        isTracksGradient ? 'rgba(8, 12, 22, 0.78)' : pal.surfaceRaised,
         { color: pal.accent, width: 3 },
       )
       drawArtworkBox(ctx, imgs[0] ?? null, padX + 36, heroY + 38, 236, 236, 26, pal, isArtist, { color: pal.accent, width: 3 }, isArtist ? hero.name : undefined)
 
       const mx = padX + 308
+      const maxHeroTextW = W - padX - mx - 36
       const badgeLabel = t('recap.meta.rankBadge', { rank: 1 })
       ctx.font = fontSpec(800, 28)
       const bw = Math.max(130, ctx.measureText(badgeLabel).width + 44)
-      fillRoundedRect(ctx, mx, heroY + 40, bw, 48, 24, pal.accent)
+      fillRoundedRect(ctx, mx, heroY + 28, bw, 44, 22, pal.accent)
       ctx.fillStyle = pal.onAccent
       ctx.textAlign = 'left'
-      ctx.fillText(badgeLabel, mx + 22, heroY + 49)
+      ctx.fillText(badgeLabel, mx + 22, heroY + 35)
 
       ctx.fillStyle = '#ffffff'
-      ctx.font = fontSpec(900, 54)
-      drawTextEllipsis(ctx, hero.name, mx, heroY + 104, W - padX - mx - 36)
+      ctx.font = fontSpec(900, 46)
+      const heroLines = wrapRankedTitle(hero.name, maxHeroTextW)
+      let hy = heroY + 86
+      for (const line of heroLines) {
+        drawTextEllipsis(ctx, line, mx, hy, maxHeroTextW)
+        hy += 52
+      }
 
+      const subY = heroLines.length > 1 ? heroY + 196 : heroY + 154
+      const statY = heroLines.length > 1 ? heroY + 240 : heroY + 206
       ctx.fillStyle = pal.textMuted
-      ctx.font = fontSpec(600, 32)
-      drawTextEllipsis(ctx, hero.sub, mx, heroY + 174, W - padX - mx - 36)
+      ctx.font = fontSpec(600, 30)
+      drawTextEllipsis(ctx, hero.sub, mx, subY, maxHeroTextW)
 
       ctx.fillStyle = pal.accent
-      ctx.font = fontSpec(800, 32)
+      ctx.font = fontSpec(800, 30)
       const statLine = isArtist
         ? `${formatMinutes(hero.listenedMs, locale)} min`
         : `${formatMinutes(hero.listenedMs, locale)} min · ${tp('recap.meta.playFull', hero.plays)}`
-      drawTextEllipsis(ctx, statLine, mx, heroY + 224, W - padX - mx - 36)
+      drawTextEllipsis(ctx, statLine, mx, statY, maxHeroTextW)
     }
 
     const listTop = contentTop + 344
     const maxMs = Math.max(1, hero?.listenedMs || 1)
-    const rowH = 196
-    const rowGap = 22
+    const rowH = 212
+    const rowGap = 20
     entries.slice(1, 5).forEach((entry, i) => {
       const ry = listTop + i * (rowH + rowGap)
       fillRoundedRect(
@@ -1104,42 +1132,50 @@ export async function renderStorySlideCardBlob(
         W - padX * 2,
         rowH,
         32,
-        isTracksGradient ? 'rgba(8, 12, 22, 0.64)' : pal.surface,
+        isTracksGradient ? 'rgba(8, 12, 22, 0.76)' : pal.surface,
         { color: isTracksGradient ? 'rgba(255, 255, 255, 0.24)' : pal.border, width: 2 },
       )
 
       ctx.fillStyle = pal.accentAlt
       ctx.font = fontSpec(900, 48)
       ctx.textAlign = 'center'
-      ctx.fillText(String(i + 2), padX + 58, ry + 70)
+      ctx.fillText(String(i + 2), padX + 58, ry + 78)
 
-      drawArtworkBox(ctx, imgs[i + 1] ?? null, padX + 114, ry + 32, 132, 132, 20, pal, isArtist, { color: pal.border, width: 2 }, isArtist ? entry.name : undefined)
+      drawArtworkBox(ctx, imgs[i + 1] ?? null, padX + 114, ry + 40, 132, 132, 20, pal, isArtist, { color: pal.border, width: 2 }, isArtist ? entry.name : undefined)
 
       const tx = padX + 274
       const valSpace = 210
+      const maxRowTextW = W - padX - tx - valSpace
       ctx.textAlign = 'left'
       ctx.fillStyle = '#ffffff'
-      ctx.font = fontSpec(800, 38)
-      drawTextEllipsis(ctx, entry.name, tx, ry + 34, W - padX - tx - valSpace)
+      ctx.font = fontSpec(800, 35)
+      const titleLines = wrapRankedTitle(entry.name, maxRowTextW)
+      let ty = titleLines.length > 1 ? ry + 24 : ry + 34
+      for (const line of titleLines) {
+        drawTextEllipsis(ctx, line, tx, ty, maxRowTextW)
+        ty += 42
+      }
 
+      const subY = titleLines.length > 1 ? ry + 116 : ry + 88
+      const barY = titleLines.length > 1 ? ry + 162 : ry + 144
       ctx.fillStyle = pal.textMuted
-      ctx.font = fontSpec(600, 28)
-      drawTextEllipsis(ctx, entry.sub, tx, ry + 86, W - padX - tx - valSpace)
+      ctx.font = fontSpec(600, 27)
+      drawTextEllipsis(ctx, entry.sub, tx, subY, maxRowTextW)
 
       // Progress bar
-      const barW = W - padX - tx - valSpace - 10
+      const barW = maxRowTextW - 10
       const ratio = Math.max(0.08, entry.listenedMs / maxMs)
-      fillRoundedRect(ctx, tx, ry + 138, barW, 14, 7, '#071f22', { color: pal.border, width: 1.5 })
-      fillRoundedRect(ctx, tx, ry + 138, barW * ratio, 14, 7, pal.accentAlt)
+      fillRoundedRect(ctx, tx, barY, barW, 14, 7, '#071f22', { color: pal.border, width: 1.5 })
+      fillRoundedRect(ctx, tx, barY, barW * ratio, 14, 7, pal.accentAlt)
 
       ctx.textAlign = 'right'
       ctx.fillStyle = '#ffffff'
       ctx.font = fontSpec(800, 36)
-      ctx.fillText(`${formatMinutes(entry.listenedMs, locale)} min`, W - padX - 32, ry + 54)
+      ctx.fillText(`${formatMinutes(entry.listenedMs, locale)} min`, W - padX - 32, ry + 62)
       if (!isArtist) {
         ctx.fillStyle = pal.accent
         ctx.font = fontSpec(700, 26)
-        ctx.fillText(t('recap.meta.playShort', { count: entry.plays.toLocaleString(locale) }), W - padX - 32, ry + 106)
+        ctx.fillText(t('recap.meta.playShort', { count: entry.plays.toLocaleString(locale) }), W - padX - 32, ry + 114)
       }
     })
   } else if (slideId === 'topGenres') {

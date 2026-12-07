@@ -4,7 +4,7 @@ import { availablePeriods, buildRecap, isPeriodAvailable, isRecapPeriodId, liste
 import type { PlaybackEntry } from '../../shared/types/music'
 import type { ListeningSession } from '../../shared/types/telemetry'
 import fixture from '../fixtures/recap-contract.json'
-import { buildStorySlides, clampGradientColor, contiguousTrackDwellMs, isHomePeriodEligible, streakCalendarMonth } from '../../app/lib/recap-format'
+import { buildStorySlides, clampGradientColor, contiguousTrackDwellMs, isHomePeriodEligible, normalizeTrackGradientColor, streakCalendarMonth } from '../../app/lib/recap-format'
 import type { RecapPeriod, RecapSummary } from '../../shared/types/recap'
 
 type FixtureTrack = Omit<RecapTrackMeta, 'artwork' | 'item'>
@@ -204,5 +204,43 @@ describe('home eligibility and story slides', () => {
     expect(expectedDwell).toBeGreaterThan(20000)
     expect(contiguousTrackDwellMs(slides, 0)).toBe(expectedDwell)
     expect(contiguousTrackDwellMs(slides, slides.length - 1)).toBe(0)
+  })
+  it('boosts saturation and bounds lightness for cover gradients while falling back to Openfy accent on grays', () => {
+    const toHsl = (hex: string) => {
+      const v = Number.parseInt(hex.slice(1), 16)
+      const [r, g, b] = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(c => c / 255) as [number, number, number]
+      const max = Math.max(r, g, b)
+      const min = Math.min(r, g, b)
+      const d = max - min
+      const l = (max + min) / 2
+      let s = 0
+      let h = 0
+      if (d !== 0) {
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6
+        else if (max === g) h = ((b - r) / d + 2) / 6
+        else h = ((r - g) / d + 4) / 6
+      }
+      return { h: h * 360, s, l }
+    }
+
+    for (const sample of ['#283823', '#4a5d73', '#ff99cc', '#ffff00', '#1a120b', '#4d228f', '#106482']) {
+      const normalized = normalizeTrackGradientColor(sample)
+      const out = toHsl(normalized)
+      const src = toHsl(sample)
+      const hueDiff = Math.min(Math.abs(out.h - src.h), 360 - Math.abs(out.h - src.h))
+      expect(out.s).toBeGreaterThanOrEqual(0.55)
+      expect(out.l).toBeGreaterThanOrEqual(0.28)
+      expect(out.l).toBeLessThanOrEqual(0.4)
+      expect(hueDiff).toBeLessThanOrEqual(6)
+    }
+
+    const expectedAccent = normalizeTrackGradientColor('#1ed760')
+    expect(toHsl(expectedAccent).s).toBeGreaterThanOrEqual(0.55)
+    expect(toHsl(expectedAccent).l).toBeGreaterThanOrEqual(0.28)
+    expect(toHsl(expectedAccent).l).toBeLessThanOrEqual(0.4)
+    for (const gray of ['#ffffff', '#808080', '#000000', '#121212', '#6e7275', '#e8e6e4']) {
+      expect(normalizeTrackGradientColor(gray)).toBe(expectedAccent)
+    }
   })
 })

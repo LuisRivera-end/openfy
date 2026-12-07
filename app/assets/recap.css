@@ -299,9 +299,11 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(6, 9, 16, 0.58) 0%,
-    rgba(6, 9, 16, 0.54) 50%,
-    rgba(6, 9, 16, 0.62) 100%
+    rgba(6, 9, 16, 0.48) 0%,
+    rgba(6, 9, 16, 0.44) 20%,
+    rgba(6, 9, 16, 0.22) 38%,
+    rgba(6, 9, 16, 0.2) 84%,
+    rgba(6, 9, 16, 0.28) 100%
   );
 }
 
@@ -464,7 +466,7 @@
 
 .story-body.is-ranked-slide {
   justify-content: flex-start;
-  gap: 14px;
+  gap: 12px;
 }
 
 .story-head {
@@ -644,12 +646,12 @@
 }
 
 .story-stage.is-tracks-stage .track-hero {
-  background: rgba(8, 12, 22, 0.7);
+  background: rgba(8, 12, 22, 0.78);
   border-color: var(--story-accent);
 }
 
 .story-stage.is-tracks-stage .rank-item {
-  background: rgba(8, 12, 22, 0.68);
+  background: rgba(8, 12, 22, 0.76);
   border-color: rgba(255, 255, 255, 0.24);
 }
 
@@ -763,11 +765,14 @@
   font-size: 22px;
   font-weight: 850;
   letter-spacing: -0.025em;
-  line-height: 1.1;
+  line-height: 1.12;
   color: var(--story-text);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .hero-card-info p {
@@ -822,7 +827,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .rank-item {
@@ -830,7 +835,7 @@
   grid-template-columns: 22px 48px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: 15px;
   background: var(--story-surface);
   border: 1.5px solid var(--story-border);
@@ -873,10 +878,14 @@
 .rank-copy strong {
   font-size: 15.5px;
   font-weight: 750;
+  line-height: 1.2;
   color: var(--story-text);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .rank-copy span {

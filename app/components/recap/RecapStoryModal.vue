@@ -10,7 +10,6 @@ import { renderStorySlideCardBlob, shareOrDownloadPng } from '../../lib/recap-ca
 import {
   buildStorySlides,
   capitalizeFirst,
-  clampGradientColor,
   collectCoverUrls,
   contiguousTrackDwellMs,
   formatDateRange,
@@ -23,6 +22,7 @@ import {
   formatPeriodLower,
   formatStreakSpan,
   minutesFromMs,
+  normalizeTrackGradientColor,
   parsePeriodParts,
   peakHourWindow,
   streakCalendarMonth,
@@ -286,8 +286,8 @@ watch(
     const resolved = await Promise.all(
       topFive.map((tr, idx) =>
         tr.artwork
-          ? extractTrackDominant(tr.artwork).then(c => clampGradientColor(c ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!, 0.35))
-          : Promise.resolve(clampGradientColor(TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!, 0.35)),
+          ? extractTrackDominant(tr.artwork).then(c => normalizeTrackGradientColor(c ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!))
+          : Promise.resolve(normalizeTrackGradientColor(TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!)),
       ),
     )
     if (own === trackColorGen) {
@@ -301,12 +301,12 @@ const topTracksGradient = computed(() => {
   const count = Math.min(5, props.summary.top.tracks.length)
   if (count <= 0) return ''
   const colors = Array.from({ length: count }, (_, idx) =>
-    clampGradientColor(trackDominantColors.value[idx] ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!, 0.35),
+    normalizeTrackGradientColor(trackDominantColors.value[idx] ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!),
   )
   if (colors.length === 1) return colors[0]!
-  // Align each color stop with its fixed-height row (hero at ~27%, row 5 at ~81%) for smooth blending.
+  // Align each color stop with its row inside the -8% inset gradient layer (hero at ~32%, row 5 at ~82%).
   const stops = colors.map((color, idx) => {
-    const pct = 27 + (idx / (colors.length - 1)) * 54
+    const pct = 32 + (idx / (colors.length - 1)) * 50
     return `${color} ${pct.toFixed(1)}%`
   })
   return `linear-gradient(180deg, ${colors[0]} 0%, ${stops.join(', ')}, ${colors[colors.length - 1]} 100%)`
