@@ -70,6 +70,7 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         if (Environment.GetCommandLineArgs().Contains("--verify-update")) info.Environment["OPENFY_VERIFY_UPDATE"] = "1";
         // Self-exiting checks never contact the animated-cover provider; videos already stored are still served.
         if (App.CheckRun) info.Environment["OPENFY_MOTION_ART"] = "off";
+        if (App.CheckRun) info.Environment["OPENFY_ARTIST_PHOTOS"] = "off";
         // Nor the music video resolver: a check run plays a local clip, never a YouTube match.
         if (App.CheckRun) info.Environment["OPENFY_MUSIC_VIDEO"] = "off";
         info.Environment["NITRO_HOST"] = "127.0.0.1";

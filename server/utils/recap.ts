@@ -39,34 +39,53 @@ function meta(item: LibraryItem): RecapTrackMeta {
 interface ArtistPhoto { id: string | null; artwork: string | null }
 // Successes stay for the process lifetime (bounded by the artists in the recap); failures expire so a flaky lookup is retried.
 const artistPhotos = new Map<string, { photo: ArtistPhoto | null; expires: number }>()
+// Concurrent requests for the same artist share one running lookup.
+const artistPhotoLookups = new Map<string, Promise<ArtistPhoto | null>>()
 const ARTIST_PHOTO_FAILURE_TTL = 60 * 60000
 const ARTIST_PHOTO_CACHE_LIMIT = 512
+// The recap must answer promptly; a slower lookup counts as a failure and leaves the portrait empty.
+const ARTIST_PHOTO_TIMEOUT_MS = 2500
 const normalizeArtistName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 
-async function resolveArtistPhoto(name: string, id: string | null): Promise<ArtistPhoto | null> {
-  const key = id && validArtistId(id) ? `id:${id}` : `name:${normalizeArtistName(name)}`
-  const hit = artistPhotos.get(key)
-  if (hit && hit.expires > Date.now()) return hit.photo
-  let photo: ArtistPhoto | null = null
-  try {
-    if (key.startsWith('id:')) {
-      photo = { id, artwork: (await getYouTubeArtist(id!)).artwork }
-    } else {
-      const wanted = normalizeArtistName(name)
-      const match = (await searchYouTubeArtists(name)).artists.find(artist => normalizeArtistName(artist.name) === wanted)
-      if (match) photo = { id: match.id, artwork: match.artwork || (await getYouTubeArtist(match.id).catch(() => null))?.artwork || null }
-    }
-  } catch {
-    photo = null
-  }
-  if (artistPhotos.size >= ARTIST_PHOTO_CACHE_LIMIT) artistPhotos.clear()
-  artistPhotos.set(key, { photo, expires: photo ? Number.POSITIVE_INFINITY : Date.now() + ARTIST_PHOTO_FAILURE_TTL })
-  return photo
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('La b\u00fasqueda de la foto del artista ha tardado demasiado.')), ms) })
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer))
 }
 
-/** Adds YouTube portraits (and ids for name-only artists) to the top artists. Never throws; a failed lookup leaves the artwork null. Returns a copy. */
+async function lookupArtistPhoto(name: string, id: string | null): Promise<ArtistPhoto | null> {
+  if (id && validArtistId(id)) return { id, artwork: (await getYouTubeArtist(id)).artwork }
+  const wanted = normalizeArtistName(name)
+  const match = (await searchYouTubeArtists(name)).artists.find(artist => normalizeArtistName(artist.name) === wanted)
+  if (!match) return null
+  // A search card that already carries the portrait saves the profile request.
+  return { id: match.id, artwork: match.artwork || (await getYouTubeArtist(match.id).catch(() => null))?.artwork || null }
+}
+
+function resolveArtistPhoto(name: string, id: string | null): Promise<ArtistPhoto | null> {
+  const key = id && validArtistId(id) ? `id:${id}` : `name:${normalizeArtistName(name)}`
+  const hit = artistPhotos.get(key)
+  if (hit && hit.expires > Date.now()) return Promise.resolve(hit.photo)
+  const running = artistPhotoLookups.get(key)
+  if (running) return running
+  const lookup = withTimeout(lookupArtistPhoto(name, id), ARTIST_PHOTO_TIMEOUT_MS)
+    .catch((): ArtistPhoto | null => null)
+    .then(photo => {
+      if (artistPhotos.size >= ARTIST_PHOTO_CACHE_LIMIT) artistPhotos.clear()
+      artistPhotos.set(key, { photo, expires: photo ? Number.POSITIVE_INFINITY : Date.now() + ARTIST_PHOTO_FAILURE_TTL })
+      return photo
+    })
+    .finally(() => artistPhotoLookups.delete(key))
+  artistPhotoLookups.set(key, lookup)
+  return lookup
+}
+
+/**
+ * Adds YouTube portraits (and ids for name-only artists) to the top artists of yearly recaps; monthly summaries are returned unchanged.
+ * Never throws; a failed or slow lookup leaves the artwork null. Returns a copy.
+ */
 export async function withArtistPhotos(summary: RecapSummary): Promise<RecapSummary> {
-  if (process.env.OPENFY_ARTIST_PHOTOS === 'off') return summary
+  if (summary.kind !== 'year' || process.env.OPENFY_ARTIST_PHOTOS === 'off') return { ...summary }
   const artists = await Promise.allSettled(summary.top.artists.map(async group => {
     const photo = await resolveArtistPhoto(group.name, group.id)
     return { ...group, id: photo?.id ?? group.id, artwork: photo?.artwork ?? null }

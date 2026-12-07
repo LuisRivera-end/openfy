@@ -32,6 +32,7 @@ if (!existsSync(copy)) {
 process.env.OPENFY_DATA_DIR = root
 process.env.OPENFY_ORIGIN = 'https://openfy.test.ts.net'
 process.env.OPENFY_MOTION_ART = 'off'
+process.env.OPENFY_ARTIST_PHOTOS = 'off'
 const { createPairing, pairDevice, exchangeSync, SyncError } = await import('../server/utils/device-sync')
 const { libraryConnection } = await import('../server/database')
 const db = libraryConnection()
