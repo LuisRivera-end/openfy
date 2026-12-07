@@ -215,6 +215,24 @@ public partial class App : Application
                 finally { await ShutdownAsync(); }
                 return;
             }
+            int recapCheck = Array.IndexOf(arguments, "--recap-check");
+            if (recapCheck >= 0 && recapCheck + 1 < arguments.Length)
+            {
+                try
+                {
+                    if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir"))
+                        throw new IOException("La prueba de Tu resumen requiere --state-dir y --data-dir aislados.");
+                    await main.RecapCheckAsync(arguments[recapCheck + 1]);
+                }
+                catch (Exception error)
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(arguments[recapCheck + 1], "recap-check.json"),
+                        System.Text.Json.JsonSerializer.Serialize(new { passed = false, error = error.ToString() }, Contracts.Json));
+                }
+                finally { await ShutdownAsync(); }
+                return;
+            }
             int visual = Array.IndexOf(arguments, "--visual-check");
             if (visual >= 0 && visual + 1 < arguments.Length)
             {
@@ -240,7 +258,7 @@ public partial class App : Application
         finally { launching = false; }
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
-    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
+    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
     internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
     private void OpenPlayer(string kind)
     {

@@ -65,6 +65,7 @@ public sealed partial class MainViewModel
             PeriodStatistics = await Api.GetAsync<ListeningStats>("api/telemetry/stats?period=" + ListeningPeriod, cancellation);
             if (page == "most-played") await LoadRankingAsync();
             await Store.WriteAsync("listening-stats", Statistics);
+            await RefreshRecapAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
             Notify(nameof(Statistics));
             if (page == "home" && Recommendations.Songs.Count(IsDiscoverySong) < 6 && (Statistics.ListenedMs > 0 || Library.SavedSongs.Any()) && DateTime.UtcNow - lastRecommendationsAttempt > TimeSpan.FromMinutes(1)) _ = LoadRecommendationsAsync(cancellation: cancellation);

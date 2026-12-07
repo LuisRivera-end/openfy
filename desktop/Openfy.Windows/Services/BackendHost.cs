@@ -54,8 +54,17 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         string node = Path.Combine(AppContext.BaseDirectory, "runtime", "node.exe");
         if (workspace != null)
         {
-            var runtime = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(Path.Combine(workspace, ".openfy-runtime.json")));
-            node = runtime.GetProperty("nodePath").GetString()!;
+            string runtimeFile = Path.Combine(workspace, ".openfy-runtime.json");
+            if (File.Exists(runtimeFile))
+            {
+                var runtime = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(runtimeFile));
+                node = runtime.GetProperty("nodePath").GetString()!;
+            }
+            else
+            {
+                string localNode = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Openfy", "runtime", "node_modules", "node", "bin", "node.exe");
+                if (File.Exists(localNode)) node = localNode;
+            }
         }
         if (!File.Exists(node) || !File.Exists(Path.Combine(Root, ".output", "server", "index.mjs")))
             throw new FileNotFoundException("Falta el backend incluido con Openfy. Reinstala o ejecuta la preparación de escritorio.");
@@ -69,8 +78,11 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         info.Environment["OPENFY_STATE_DIR"] = Argument("--state-dir") ?? Environment.GetEnvironmentVariable("OPENFY_STATE_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Openfy", "desktop");
         if (Environment.GetCommandLineArgs().Contains("--verify-update")) info.Environment["OPENFY_VERIFY_UPDATE"] = "1";
         // Self-exiting checks never contact the animated-cover provider; videos already stored are still served.
-        if (App.CheckRun) info.Environment["OPENFY_MOTION_ART"] = "off";
-        if (App.CheckRun) info.Environment["OPENFY_ARTIST_PHOTOS"] = "off";
+        if (App.CheckRun) info.Environment["OPENFY_MOTION_ART"] = Environment.GetEnvironmentVariable("OPENFY_MOTION_ART") ?? "off";
+        if (App.CheckRun && !Environment.GetCommandLineArgs().Contains("--recap-check"))
+            info.Environment["OPENFY_ARTIST_PHOTOS"] = "off";
+        else if (Environment.GetEnvironmentVariable("OPENFY_ARTIST_PHOTOS") is { } artistPhotos)
+            info.Environment["OPENFY_ARTIST_PHOTOS"] = artistPhotos;
         // Nor the music video resolver: a check run plays a local clip, never a YouTube match.
         if (App.CheckRun) info.Environment["OPENFY_MUSIC_VIDEO"] = "off";
         info.Environment["NITRO_HOST"] = "127.0.0.1";

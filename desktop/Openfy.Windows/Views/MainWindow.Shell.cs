@@ -460,6 +460,7 @@ public sealed partial class MainWindow
     {
         if (released) return;
         released = true;
+        CloseRecapOverlay();
         ClearSideLyrics();
         debounce?.Cancel();
         debounce = null;

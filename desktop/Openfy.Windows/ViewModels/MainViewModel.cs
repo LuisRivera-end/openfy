@@ -195,7 +195,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 InvalidatePreparedNext();
             }
         };
-        ui = dispatch; Host = new(Api); Engine = new(Api); Listening = new(Api, Store);
+        ui = dispatch; Host = new(Api); Engine = new(Api); Listening = new(Api, Store); InitializeRecap();
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
         Host.Status += value => ui(() => Status = value);
         Host.Event += (type, payload) => {
@@ -274,6 +274,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         Statistics = statistics ?? Statistics;
         var recent = await Store.ReadAsync<RecentListening>("listening-recent-v2", cancellation);
         RecentListening = recent ?? RecentListening;
+        await LoadRecapSeenAsync(cancellation);
+        var cachedPeriods = await Store.ReadAsync<RecapPeriods>(RecapPeriodsCacheFile, cancellation);
+        if (cachedPeriods?.Periods != null)
+        {
+            RecapPeriods = cachedPeriods.Periods;
+            var cachedEligible = cachedPeriods.Periods.FirstOrDefault(p => RecapRules.IsHomePeriodEligible(p, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            HomeRecapPeriod = cachedEligible;
+            if (cachedEligible != null)
+                HomeRecapSummary = await Store.ReadAsync<RecapSummary>("recap-" + cachedEligible.Id, cancellation);
+        }
         var discovery = await Store.ReadAsync<Recommendations>("listening-discovery-v2", cancellation);
         if (discovery?.AlgorithmVersion == Openfy.Core.Recommendations.CurrentAlgorithm) Recommendations = discovery;
         if (IsLocalPage) ShowLocal(page, CurrentLocalId);
@@ -1168,7 +1178,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         await CloseDiscordAsync();
         SampleListening(); Engine.CancelTransition(); InvalidatePreparedNext(); Engine.Pause();
         if (initialized) { await Listening.CheckpointAsync(); using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)); await Listening.FlushAsync(deadline.Token); await PersistAsync(); await ActivityAsync(true); }
-        await Engine.DisposeAsync(); await Host.DisposeAsync(); Api.Dispose();
+        await Engine.DisposeAsync(); await RecapAudio.DisposeAsync(); await Host.DisposeAsync(); Api.Dispose();
     }
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> values)
     {
