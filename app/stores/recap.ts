@@ -24,6 +24,11 @@ function writeSeenStorage(ids: string[]) {
   } catch {}
 }
 
+/** The recap lists annual seasons only; monthly periods are no longer offered. */
+function yearPeriods(list: readonly RecapPeriod[]): RecapPeriod[] {
+  return list.filter(period => period.kind === 'year')
+}
+
 export interface RecapLoadResult {
   summary: RecapSummary | null
   statusCode?: number
@@ -39,15 +44,14 @@ export const useRecapStore = defineStore('recap', () => {
   const summaries = ref<Record<string, RecapSummary>>({})
   const seenIds = ref<string[]>(readSeenStorage())
 
-  const unseen = computed<RecapPeriod | null>(() => {
-    return periods.value.find(period =>
-      isHomePeriodEligible(period, periods.value) && !isSeen(period.id),
-    ) ?? null
+  /** The season the home card offers, seen or not. */
+  const homePeriod = computed<RecapPeriod | null>(() => {
+    return periods.value.find(period => isHomePeriodEligible(period)) ?? null
   })
 
-  const unseenSummary = computed<RecapSummary | null>(() => {
-    if (!unseen.value) return null
-    return summaries.value[unseen.value.id] ?? null
+  const homeSummary = computed<RecapSummary | null>(() => {
+    if (!homePeriod.value) return null
+    return summaries.value[homePeriod.value.id] ?? null
   })
 
   function isSeen(periodId: string): boolean {
@@ -73,17 +77,17 @@ export const useRecapStore = defineStore('recap', () => {
       try {
         const cached = await readLocal<RecapPeriods>('recap-periods').catch(() => undefined)
         if (cached?.periods?.length && !periods.value.length) {
-          periods.value = cached.periods
+          periods.value = yearPeriods(cached.periods)
         }
         if (!library.connected) {
           return periods.value
         }
         try {
           const result = await $fetch<RecapPeriods>('/api/recap', { timeout: 10000, retry: 0 })
-          periods.value = result.periods
+          periods.value = yearPeriods(result.periods)
           await writeLocal('recap-periods', result).catch(() => {})
         } catch {
-          if (!periods.value.length && cached?.periods) periods.value = cached.periods
+          if (!periods.value.length && cached?.periods) periods.value = yearPeriods(cached.periods)
           if (!periods.value.length) periodsError.value = 'loadError'
         }
         return periods.value
@@ -140,7 +144,7 @@ export const useRecapStore = defineStore('recap', () => {
 
   async function ensureHomeRecap() {
     await loadPeriods()
-    const target = unseen.value
+    const target = homePeriod.value
     if (target && !summaries.value[target.id]) {
       await loadSummary(target.id)
     }
@@ -153,8 +157,8 @@ export const useRecapStore = defineStore('recap', () => {
     periodsError,
     summaries,
     seenIds,
-    unseen,
-    unseenSummary,
+    homePeriod,
+    homeSummary,
     isSeen,
     markSeen,
     loadPeriods,

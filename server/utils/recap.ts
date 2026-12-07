@@ -5,6 +5,8 @@ import { listeningDay } from '../../shared/utils/telemetry'
 import { playbackKey } from '../../shared/utils/playback'
 import type { LibraryItem } from '../../shared/types/music'
 import type { RecapPeriodId, RecapPeriods, RecapSummary } from '../../shared/types/recap'
+import { getYouTubeArtist, searchYouTubeArtists } from './youtube-catalog'
+import { validArtistId } from './music-normalize'
 
 // Invalidated by any ingest, a new local day (a month can close overnight) and every 10 minutes (library metadata such as genres).
 const cache = new Map<string, RecapSummary | RecapPeriods | null>()
@@ -28,7 +30,51 @@ function meta(item: LibraryItem): RecapTrackMeta {
   const entry = item.entry
   const artists = entry.source === 'youtube' ? entry.song.artists.filter(Boolean) : [item.artist].filter(Boolean)
   const albumId = item.albumId || (entry.source === 'youtube' ? entry.song.albumId || null : null)
-  return { title: item.title, artists, album: (entry.source === 'youtube' ? entry.song.album : item.album) || null, albumId, artwork: item.artwork, genres: item.genres || [], source: item.source, item }
+  // Aligned with `artists` by name; omitted entirely when the song carries no channel ids.
+  const refs = entry.source === 'youtube' ? entry.song.artistRefs : undefined
+  const artistIds = refs?.some(ref => ref.id) ? artists.map(name => refs.find(ref => ref.name === name)?.id ?? null) : undefined
+  return { title: item.title, artists, ...(artistIds ? { artistIds } : {}), album: (entry.source === 'youtube' ? entry.song.album : item.album) || null, albumId, artwork: item.artwork, genres: item.genres || [], source: item.source, item }
+}
+
+interface ArtistPhoto { id: string | null; artwork: string | null }
+// Successes stay for the process lifetime (bounded by the artists in the recap); failures expire so a flaky lookup is retried.
+const artistPhotos = new Map<string, { photo: ArtistPhoto | null; expires: number }>()
+const ARTIST_PHOTO_FAILURE_TTL = 60 * 60000
+const ARTIST_PHOTO_CACHE_LIMIT = 512
+const normalizeArtistName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+
+async function resolveArtistPhoto(name: string, id: string | null): Promise<ArtistPhoto | null> {
+  const key = id && validArtistId(id) ? `id:${id}` : `name:${normalizeArtistName(name)}`
+  const hit = artistPhotos.get(key)
+  if (hit && hit.expires > Date.now()) return hit.photo
+  let photo: ArtistPhoto | null = null
+  try {
+    if (key.startsWith('id:')) {
+      photo = { id, artwork: (await getYouTubeArtist(id!)).artwork }
+    } else {
+      const wanted = normalizeArtistName(name)
+      const match = (await searchYouTubeArtists(name)).artists.find(artist => normalizeArtistName(artist.name) === wanted)
+      if (match) photo = { id: match.id, artwork: match.artwork || (await getYouTubeArtist(match.id).catch(() => null))?.artwork || null }
+    }
+  } catch {
+    photo = null
+  }
+  if (artistPhotos.size >= ARTIST_PHOTO_CACHE_LIMIT) artistPhotos.clear()
+  artistPhotos.set(key, { photo, expires: photo ? Number.POSITIVE_INFINITY : Date.now() + ARTIST_PHOTO_FAILURE_TTL })
+  return photo
+}
+
+/** Adds YouTube portraits (and ids for name-only artists) to the top artists. Never throws; a failed lookup leaves the artwork null. Returns a copy. */
+export async function withArtistPhotos(summary: RecapSummary): Promise<RecapSummary> {
+  if (process.env.OPENFY_ARTIST_PHOTOS === 'off') return summary
+  const artists = await Promise.allSettled(summary.top.artists.map(async group => {
+    const photo = await resolveArtistPhoto(group.name, group.id)
+    return { ...group, id: photo?.id ?? group.id, artwork: photo?.artwork ?? null }
+  }))
+  return {
+    ...summary,
+    top: { ...summary.top, artists: artists.map((result, index) => result.status === 'fulfilled' ? result.value : { ...summary.top.artists[index]!, artwork: null }) },
+  }
 }
 
 /** null when the period is not open yet or has too little listening. */

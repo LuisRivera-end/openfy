@@ -44,7 +44,11 @@
       "genres": [
         "Electrónica"
       ],
-      "source": "youtube"
+      "source": "youtube",
+      "artistIds": [
+        "UCRayoRayoRayoRayoRayoRa",
+        "UCLuzNorteLuzNorteLuzNor"
+      ]
     },
     "youtube:ddddddddddd": {
       "title": "Duna",
@@ -56,7 +60,10 @@
       "genres": [
         "Electrónica"
       ],
-      "source": "youtube"
+      "source": "youtube",
+      "artistIds": [
+        "UCRayoRayoRayoRayoRayoRa"
+      ]
     },
     "youtube:eeeeeeeeeee": {
       "title": "Eco",
@@ -66,7 +73,10 @@
       "album": null,
       "albumId": null,
       "genres": [],
-      "source": "youtube"
+      "source": "youtube",
+      "artistIds": [
+        null
+      ]
     },
     "youtube:fffffffffff": {
       "title": "Faro",
@@ -78,7 +88,10 @@
       "genres": [
         "Indie"
       ],
-      "source": "youtube"
+      "source": "youtube",
+      "artistIds": [
+        "UCSalSalSalSalSalSalSalS"
+      ]
     }
   },
   "sessions": [
@@ -238,26 +251,29 @@
         {
           "name": "Luz Norte",
           "subtitle": "",
-          "id": null,
-          "artwork": "/art/Cometa.jpg",
+          "id": "UCLuzNorteLuzNorteLuzNor",
+          "artwork": null,
           "listenedMs": 2600000,
-          "plays": 4
+          "plays": 4,
+          "trackKey": "youtube:ccccccccccc"
         },
         {
           "name": "Rayo",
           "subtitle": "",
-          "id": null,
-          "artwork": "/art/Cometa.jpg",
+          "id": "UCRayoRayoRayoRayoRayoRa",
+          "artwork": null,
           "listenedMs": 1500000,
-          "plays": 2
+          "plays": 2,
+          "trackKey": "youtube:ccccccccccc"
         },
         {
           "name": "Sal",
           "subtitle": "",
-          "id": null,
-          "artwork": "/art/Eco.jpg",
+          "id": "UCSalSalSalSalSalSalSalS",
+          "artwork": null,
           "listenedMs": 360000,
-          "plays": 2
+          "plays": 2,
+          "trackKey": "youtube:eeeeeeeeeee"
         }
       ],
       "albums": [
@@ -267,7 +283,8 @@
           "id": "MPREb_orbita",
           "artwork": "/art/Cometa.jpg",
           "listenedMs": 1500000,
-          "plays": 2
+          "plays": 2,
+          "trackKey": "youtube:ccccccccccc"
         },
         {
           "name": "Mareas",
@@ -275,7 +292,8 @@
           "id": "album-mareas",
           "artwork": "/art/Brisa.jpg",
           "listenedMs": 1400000,
-          "plays": 2
+          "plays": 2,
+          "trackKey": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         }
       ],
       "genres": [
@@ -375,11 +393,7 @@
           "listenedMs": 300000,
           "plays": 0
         }
-      ],
-      "sources": {
-        "localMs": 1400000,
-        "youtubeMs": 1860000
-      }
+      ]
     }
   }
 }

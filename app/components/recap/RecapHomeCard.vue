@@ -6,16 +6,14 @@ import { collectCoverUrls, formatMinutes, formatPeriodReadySubject } from '../..
 const { t, resolvedLocale } = useI18n()
 const recap = useRecapStore()
 
-const period = computed(() => recap.unseen)
-const summary = computed(() => recap.unseenSummary)
+const period = computed(() => recap.homePeriod)
+const summary = computed(() => recap.homeSummary)
+const seen = computed(() => (period.value ? recap.isSeen(period.value.id) : false))
 const covers = computed(() => collectCoverUrls(summary.value, 512, 4))
 
 const headline = computed(() => {
   if (!period.value) return ''
-  const subject = formatPeriodReadySubject(period.value.id, resolvedLocale.value)
-  return period.value.kind === 'year'
-    ? t('recap.homeCard.readyYear', { year: subject })
-    : t('recap.homeCard.readyMonth', { month: subject })
+  return t('recap.homeCard.readyYear', { year: formatPeriodReadySubject(period.value.id, resolvedLocale.value) })
 })
 
 const subtitle = computed(() => {
@@ -45,7 +43,8 @@ const subtitle = computed(() => {
     </div>
     <div class="recap-featured-band">
       <strong>{{ headline }}</strong>
-      <span>{{ subtitle }}</span>
+      <span v-if="seen">{{ t('recap.homeCard.revisit') }}</span>
+      <span v-else>{{ subtitle }}</span>
     </div>
   </NuxtLink>
 </template>

@@ -1,6 +1,5 @@
 import type { RecapKind, RecapPeriod, RecapPeriodId, RecapSummary } from '../../shared/types/recap'
 import { artworkUrl } from '../../shared/utils/artwork'
-import { isPeriodClosed, periodBounds } from '../../shared/utils/recap'
 import { listeningDay } from '../../shared/utils/telemetry'
 
 export type StoryTone = 'emerald' | 'violet' | 'indigo' | 'crimson' | 'forest' | 'amber' | 'ocean' | 'signature'
@@ -10,20 +9,23 @@ export type RecapSlideKind =
   | 'minutes'
   | 'topTrack'
   | 'topTracks'
+  | 'topArtist'
   | 'topArtists'
+  | 'topAlbum'
   | 'topAlbums'
   | 'topGenres'
   | 'hour'
   | 'weekday'
   | 'streak'
   | 'discoveries'
-  | 'sources'
   | 'summary'
 
 export interface RecapSlideSpec {
   id: RecapSlideKind
   tone: StoryTone
   dwellMs: number | null
+  /** Key of the song the slide is about, so the client can play it; null when the slide has no song. */
+  trackKey: string | null
 }
 
 /** Converts milliseconds to rounded whole minutes as required by the recap spec. */
@@ -62,37 +64,17 @@ export function formatHoursMinutesParts(
   }
 }
 
-export function seenStorageKey(periodId: RecapPeriodId, now = Date.now()): string {
-  const { kind } = parsePeriodParts(periodId)
-  if (kind === 'year' && !isPeriodClosed(periodId, now)) {
-    return `${periodId}~partial`
-  }
+/** Seen state is keyed by the period id alone. Older `~partial` entries are harmless and never match. */
+export function seenStorageKey(periodId: RecapPeriodId): string {
   return periodId
 }
 
-function isoDayToUtcMs(isoDay: string): number {
-  const [y, m, d] = isoDay.split('-').map(Number)
-  return Date.UTC(y || 0, (m || 1) - 1, d || 1)
-}
-
-export function isHomePeriodEligible(
-  period: RecapPeriod,
-  periods: readonly RecapPeriod[],
-  now = Date.now(),
-): boolean {
+/** The home card offers only the annual recap, and only during its December (listening days, Mexico City). */
+export function isHomePeriodEligible(period: RecapPeriod, now = Date.now()): boolean {
+  if (period.kind !== 'year') return false
+  const { year } = parsePeriodParts(period.id)
   const today = listeningDay(now)
-  const { kind, year } = parsePeriodParts(period.id)
-  if (kind === 'year') {
-    return today >= `${year}-12-01` && today <= `${year + 1}-01-31`
-  }
-  const closedMonths = periods
-    .filter(p => p.kind === 'month' && today > periodBounds(p.id).to)
-    .sort((a, b) => b.id.localeCompare(a.id))
-  const latestClosedMonth = closedMonths[0]
-  if (!latestClosedMonth || latestClosedMonth.id !== period.id) return false
-  const { to } = periodBounds(period.id)
-  const daysSinceClosed = Math.round((isoDayToUtcMs(today) - isoDayToUtcMs(to)) / 86_400_000)
-  return daysSinceClosed >= 1 && daysSinceClosed <= 35
+  return today >= `${year}-12-01` && today <= `${year}-12-31`
 }
 
 export function isFirstHistoryPeriod(summary: RecapSummary): boolean {
@@ -214,13 +196,6 @@ export function formatStreakSpan(from: string, to: string, locale: string, compa
   return { from: formatDayMonth(from, locale, compact), to: formatDayMonth(to, locale, compact) }
 }
 
-export function sourcePercentages(localMs: number, youtubeMs: number): { localPct: number; youtubePct: number } {
-  const total = Math.max(0, localMs) + Math.max(0, youtubeMs)
-  if (total <= 0) return { localPct: 0, youtubePct: 0 }
-  const localPct = Math.round((Math.max(0, localMs) / total) * 100)
-  return { localPct, youtubePct: 100 - localPct }
-}
-
 export function peakHourWindow(hours: number[], favoriteHour: number): { start: string; end: string; minutes: number } {
   // Choose the 3-hour window around favoriteHour with the largest total minutes.
   let bestStart = Math.max(0, Math.min(21, favoriteHour - 1))
@@ -261,41 +236,49 @@ export function collectCoverUrls(summary: RecapSummary | null | undefined, size:
 }
 
 export function buildStorySlides(summary: RecapSummary): RecapSlideSpec[] {
+  const leadKey = summary.top.tracks[0]?.key ?? null
+  const slide = (id: RecapSlideKind, tone: StoryTone, dwellMs: number | null, trackKey: string | null = null): RecapSlideSpec =>
+    ({ id, tone, dwellMs, trackKey })
+  const [artist] = summary.top.artists
+  const [album] = summary.top.albums
   const slides: RecapSlideSpec[] = [
-    { id: 'intro', tone: 'emerald', dwellMs: 5200 },
-    { id: 'minutes', tone: 'violet', dwellMs: 6000 },
+    slide('intro', 'emerald', 5200, leadKey),
+    slide('minutes', 'violet', 6000, leadKey),
   ]
   if (summary.top.tracks.length > 0) {
-    slides.push({ id: 'topTrack', tone: 'emerald', dwellMs: 6000 })
+    slides.push(slide('topTrack', 'emerald', 6000, leadKey))
   }
   if (summary.top.tracks.length > 1) {
-    slides.push({ id: 'topTracks', tone: 'ocean', dwellMs: 6000 })
+    slides.push(slide('topTracks', 'ocean', 6000, leadKey))
+  }
+  if (artist) {
+    slides.push(slide('topArtist', 'indigo', 9000, artist.trackKey))
   }
   if (summary.top.artists.length > 0) {
-    slides.push({ id: 'topArtists', tone: 'indigo', dwellMs: 6000 })
+    slides.push(slide('topArtists', 'indigo', 6000, artist?.trackKey ?? null))
+  }
+  if (album) {
+    slides.push(slide('topAlbum', 'crimson', 9000, album.trackKey))
   }
   if (summary.top.albums.length > 0) {
-    slides.push({ id: 'topAlbums', tone: 'crimson', dwellMs: 6000 })
+    slides.push(slide('topAlbums', 'crimson', 6000, album?.trackKey ?? null))
   }
   if (summary.top.genres.length > 0) {
-    slides.push({ id: 'topGenres', tone: 'forest', dwellMs: 6000 })
+    slides.push(slide('topGenres', 'forest', 6000))
   }
   if (summary.habits.favoriteHour !== null) {
-    slides.push({ id: 'hour', tone: 'violet', dwellMs: 6000 })
+    slides.push(slide('hour', 'violet', 6000))
   }
   if (summary.habits.favoriteWeekday !== null) {
-    slides.push({ id: 'weekday', tone: 'indigo', dwellMs: 6000 })
+    slides.push(slide('weekday', 'indigo', 6000))
   }
   if (summary.habits.longestStreak || summary.habits.biggestDay) {
-    slides.push({ id: 'streak', tone: 'forest', dwellMs: 6000 })
+    slides.push(slide('streak', 'forest', 6000))
   }
   if (hasDiscoveries(summary)) {
-    slides.push({ id: 'discoveries', tone: 'amber', dwellMs: 6000 })
+    slides.push(slide('discoveries', 'amber', 6000))
   }
-  if (summary.discoveries.sources.localMs + summary.discoveries.sources.youtubeMs > 0 || summary.totals.listenedMs > 0) {
-    slides.push({ id: 'sources', tone: 'ocean', dwellMs: 6000 })
-  }
-  slides.push({ id: 'summary', tone: 'signature', dwellMs: null })
+  slides.push(slide('summary', 'signature', null, leadKey))
   return slides
 }
 

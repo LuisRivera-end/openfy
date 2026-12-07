@@ -20,7 +20,6 @@ import {
   minutesFromMs,
   parsePeriodParts,
   peakHourWindow,
-  sourcePercentages,
   type RecapSlideKind,
 } from '../../lib/recap-format'
 
@@ -134,15 +133,6 @@ const streakCalendar = computed(() => {
   return { title, count, days, biggestInStreak, biggestWeekday }
 })
 
-const sources = computed(() => sourcePercentages(props.summary.discoveries.sources.localMs, props.summary.discoveries.sources.youtubeMs))
-const sourceGridFlex = computed(() => {
-  const { localPct, youtubePct } = sources.value
-  return {
-    local: localPct > 0 ? Math.max(22, localPct) : 0,
-    yt: youtubePct > 0 ? Math.max(22, youtubePct) : 0,
-  }
-})
-
 const introTitle = computed(() => {
   const parts = parsePeriodParts(props.summary.periodId)
   if (parts.kind === 'year') {
@@ -182,7 +172,6 @@ function buildSlideAnnouncement(): string {
   if (id === 'weekday') return t('recap.story.weekdayTitle', { weekday: t(`recap.weekdays.plural${favWeekday.value}`) })
   if (id === 'streak') return `${t('recap.story.streakTitle')}: ${tp('recap.meta.day', streakInfo.value?.days ?? 0)}`
   if (id === 'discoveries') return `${t('recap.story.discoveriesTitle')}: ${props.summary.discoveries.newTracks} ${t('recap.story.discoveriesNewSongs')}`
-  if (id === 'sources') return `${t('recap.story.sourcesTitle')}: ${sources.value.localPct}% / ${sources.value.youtubePct}%`
   return t('recap.story.summaryTitle', { period: periodLower.value })
 }
 
@@ -298,10 +287,6 @@ function runSlideEntrance(targetEl?: Element | HTMLElement | null) {
         .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.085 }, 0.36)
       animateCounter(tl, displayNewTracks, props.summary.discoveries.newTracks, 0.66, 0.12)
       animateCounter(tl, displayNewArtists, props.summary.discoveries.newArtists, 0.56, 0.18)
-    } else if (slideId === 'sources') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.sources-visual', { opacity: 0, duration: 0.32 }, 0.14)
-        .from('.source-block', { scaleY: 0, opacity: 0, duration: 0.68, stagger: 0.09, ease: 'power4.out' }, 0.22)
     } else if (slideId === 'summary') {
       tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
         .from('.mini-share-card', { scale: 0.95, y: 18, opacity: 0, duration: 0.58 }, 0.1)
@@ -1315,54 +1300,8 @@ onBeforeUnmount(() => {
                   </div>
                 </template>
 
-                <!-- 12 · Sources -->
-                <template v-else-if="currentSlide.id === 'sources'">
-                  <div class="story-head">
-                    <h1 class="story-title">{{ t('recap.story.sourcesTitle') }}</h1>
-                    <p class="story-sub">
-                      {{ summary.discoveries.sources.localMs > 0 && summary.discoveries.sources.youtubeMs === 0
-                        ? t('recap.story.sourcesSubOnlyLocal')
-                        : summary.discoveries.sources.youtubeMs > 0 && summary.discoveries.sources.localMs === 0
-                          ? t('recap.story.sourcesSubOnlyYt')
-                          : summary.discoveries.sources.localMs > summary.discoveries.sources.youtubeMs
-                            ? t('recap.story.sourcesSubLocal')
-                            : summary.discoveries.sources.youtubeMs > summary.discoveries.sources.localMs
-                              ? t('recap.story.sourcesSubYt')
-                              : t('recap.story.sourcesSubEven') }}
-                    </p>
-                  </div>
-                  <div
-                    class="sources-visual"
-                    role="img"
-                    :aria-label="t('recap.sections.sourcesAria', { localPct: sources.localPct, ytPct: sources.youtubePct })"
-                  >
-                    <div
-                      v-if="sourceGridFlex.local > 0"
-                      class="source-block is-local"
-                      :style="{ flex: sourceGridFlex.local }"
-                    >
-                      <div class="source-block-label">
-                        <strong>{{ t('recap.sections.localLibrary') }}</strong>
-                        <span class="tabular">{{ tp('recap.meta.minuteFull', minutesFromMs(summary.discoveries.sources.localMs)) }}</span>
-                      </div>
-                      <span class="source-block-pct">{{ sources.localPct }} %</span>
-                    </div>
-                    <div
-                      v-if="sourceGridFlex.yt > 0"
-                      class="source-block is-yt"
-                      :style="{ flex: sourceGridFlex.yt }"
-                    >
-                      <div class="source-block-label">
-                        <strong>{{ t('recap.sections.youtubeMusic') }}</strong>
-                        <span class="tabular">{{ tp('recap.meta.minuteFull', minutesFromMs(summary.discoveries.sources.youtubeMs)) }}</span>
-                      </div>
-                      <span class="source-block-pct">{{ sources.youtubePct }} %</span>
-                    </div>
-                  </div>
-                </template>
-
                 <!-- 13 · Final Summary Card -->
-                <template v-else>
+                <template v-else-if="currentSlide.id === 'summary'">
                   <div class="story-head">
                     <h1 class="story-title">{{ t('recap.story.summaryTitle', { period: periodLower }) }}</h1>
                     <p class="story-sub">{{ t('recap.story.summarySub') }}</p>

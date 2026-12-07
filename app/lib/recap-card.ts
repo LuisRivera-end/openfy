@@ -16,7 +16,6 @@ import {
   minutesFromMs,
   parsePeriodParts,
   peakHourWindow,
-  sourcePercentages,
   type RecapSlideKind,
   type StoryTone,
 } from './recap-format'
@@ -549,7 +548,6 @@ export async function renderSummaryCardBlob(summary: RecapSummary, ctxInfo: Reca
   const topArtist = summary.top.artists[0]
   const topAlbum = summary.top.albums[0]
   const topGenre = summary.top.genres[0]
-  const { localPct, youtubePct } = sourcePercentages(summary.discoveries.sources.localMs, summary.discoveries.sources.youtubeMs)
   const favHour = summary.habits.favoriteHour !== null ? formatHourLabel(summary.habits.favoriteHour) : '—'
   const favHourMins = summary.habits.favoriteHour !== null ? (summary.habits.hours[summary.habits.favoriteHour] || 0) : 0
   const favWeekday = summary.habits.favoriteWeekday !== null
@@ -596,7 +594,7 @@ export async function renderSummaryCardBlob(summary: RecapSummary, ctxInfo: Reca
     {
       label: t('recap.story.summaryStreakAndNew'),
       value: `${tp('recap.meta.day', streakDays)} · ${summary.discoveries.newTracks.toLocaleString(locale)}`,
-      sub: `${localPct} % / ${youtubePct} %`,
+      sub: `${formatMinutes(summary.totals.listenedMs, locale)} min`,
       style: 'default',
     },
   ]
@@ -730,18 +728,6 @@ export async function renderStorySlideCardBlob(
   } else if (slideId === 'discoveries') {
     title = t('recap.story.discoveriesTitle')
     subtitle = t('recap.story.discoveriesSub', { period: periodLower })
-  } else if (slideId === 'sources') {
-    const { localMs, youtubeMs } = summary.discoveries.sources
-    title = t('recap.story.sourcesTitle')
-    subtitle = localMs > 0 && youtubeMs === 0
-      ? t('recap.story.sourcesSubOnlyLocal')
-      : youtubeMs > 0 && localMs === 0
-        ? t('recap.story.sourcesSubOnlyYt')
-        : localMs > youtubeMs
-          ? t('recap.story.sourcesSubLocal')
-          : youtubeMs > localMs
-            ? t('recap.story.sourcesSubYt')
-            : t('recap.story.sourcesSubEven')
   }
 
   // Header block
@@ -1149,66 +1135,6 @@ export async function renderStorySlideCardBlob(
         ctx.font = fontSpec(700, 26)
         ctx.fillText(t('recap.meta.playShort', { count: tr.plays.toLocaleString(locale) }), W - padX - 32, ry + 110)
       })
-    }
-  } else if (slideId === 'sources') {
-    const { localMs, youtubeMs } = summary.discoveries.sources
-    const { localPct, youtubePct } = sourcePercentages(localMs, youtubeMs)
-    const frameH = contentBottom - contentTop - 40
-    fillRoundedRect(ctx, padX, contentTop, W - padX * 2, frameH, 48, '#071926', { color: pal.border, width: 4 })
-
-    const innerX = padX + 24
-    const innerW = W - padX * 2 - 48
-    const innerH = frameH - 48
-    const gap = 20
-    const localH = localMs === 0 ? 0 : youtubeMs === 0 ? innerH : Math.max(220, Math.min(innerH - 240, (innerH - gap) * (localPct / 100)))
-    const ytH = youtubeMs === 0 ? 0 : localMs === 0 ? innerH : innerH - gap - localH
-
-    if (localH > 0) {
-      const grad = ctx.createLinearGradient(innerX, contentTop + 24, innerX + innerW, contentTop + 24 + localH)
-      grad.addColorStop(0, '#5ef2cb')
-      grad.addColorStop(1, '#3ee0b8')
-      fillRoundedRect(ctx, innerX, contentTop + 24, innerW, localH, 34, grad)
-      ctx.fillStyle = '#05241c'
-      ctx.textAlign = 'left'
-      ctx.font = fontSpec(800, 42)
-      ctx.fillText(t('recap.sections.localLibrary'), innerX + 38, contentTop + 24 + localH / 2 - 46)
-      ctx.font = fontSpec(700, 34)
-      ctx.fillText(tp('recap.meta.minuteFull', minutesFromMs(localMs)), innerX + 38, contentTop + 24 + localH / 2 + 12)
-      ctx.textAlign = 'right'
-      ctx.font = fontSpec(900, 108)
-      ctx.fillText(`${localPct} %`, innerX + innerW - 38, contentTop + 24 + localH / 2 - 58)
-    }
-
-    if (ytH > 0) {
-      const ytY = contentTop + 24 + (localH > 0 ? localH + gap : 0)
-      fillRoundedRect(ctx, innerX, ytY, innerW, ytH, 34, '#d8caff', { color: 'rgba(255,255,255,0.45)', width: 3 })
-      // Diagonal stripes inside YouTube Music block
-      ctx.save()
-      roundRectPath(ctx, innerX, ytY, innerW, ytH, 34)
-      ctx.clip()
-      ctx.strokeStyle = '#baa6f5'
-      ctx.lineWidth = 18
-      for (let sx = -ytH; sx < innerW + ytH; sx += 44) {
-        ctx.beginPath()
-        ctx.moveTo(innerX + sx, ytY + ytH)
-        ctx.lineTo(innerX + sx + ytH, ytY)
-        ctx.stroke()
-      }
-      ctx.restore()
-
-      fillRoundedRect(ctx, innerX + 30, ytY + ytH / 2 - 64, 430, 128, 22, '#d8caff')
-      ctx.fillStyle = '#150e2b'
-      ctx.textAlign = 'left'
-      ctx.font = fontSpec(800, 42)
-      ctx.fillText(t('recap.sections.youtubeMusic'), innerX + 52, ytY + ytH / 2 - 46)
-      ctx.font = fontSpec(700, 34)
-      ctx.fillText(tp('recap.meta.minuteFull', minutesFromMs(youtubeMs)), innerX + 52, ytY + ytH / 2 + 12)
-
-      fillRoundedRect(ctx, innerX + innerW - 310, ytY + ytH / 2 - 68, 280, 136, 22, '#d8caff')
-      ctx.fillStyle = '#150e2b'
-      ctx.textAlign = 'right'
-      ctx.font = fontSpec(900, 104)
-      ctx.fillText(`${youtubePct} %`, innerX + innerW - 44, ytY + ytH / 2 - 56)
     }
   }
 

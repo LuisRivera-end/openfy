@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '../../assets/recap.css'
 import type { RecapSummary } from '../../../shared/types/recap'
-import { formatPeriodLabel } from '../../lib/recap-format'
+import { formatPeriodLabel, parsePeriodParts } from '../../lib/recap-format'
 
 const { t, resolvedLocale } = useI18n()
 const route = useRoute()
@@ -28,6 +28,14 @@ async function loadCurrent(resetStory = true) {
     summary.value = null
     loadError.value = ''
     await recap.loadPeriods()
+    return
+  }
+
+  // Monthly recaps are no longer offered: their URLs show the not-found state.
+  if (parsePeriodParts(periodId.value).kind === 'month') {
+    summary.value = null
+    loading.value = false
+    loadError.value = 'notFound'
     return
   }
 

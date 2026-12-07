@@ -4,6 +4,8 @@ import { availablePeriods, buildRecap, isPeriodAvailable, isRecapPeriodId, liste
 import type { PlaybackEntry } from '../../shared/types/music'
 import type { ListeningSession } from '../../shared/types/telemetry'
 import fixture from '../fixtures/recap-contract.json'
+import { buildStorySlides, isHomePeriodEligible } from '../../app/lib/recap-format'
+import type { RecapPeriod, RecapSummary } from '../../shared/types/recap'
 
 type FixtureTrack = Omit<RecapTrackMeta, 'artwork' | 'item'>
 const tracks = fixture.tracks as Record<string, FixtureTrack>
@@ -56,25 +58,106 @@ describe('recap contract', () => {
     expect(recap.discoveries.newTracks).toBe(5)
     expect(recap.discoveries.newArtists).toBe(2)
     expect(recap.discoveries.topNew.map(track => track.title)).toEqual(['Cometa', 'Brisa', 'Duna'])
-    expect(recap.discoveries.sources).toEqual({ localMs: 1400000, youtubeMs: 1860000 })
+    expect(recap.discoveries).not.toHaveProperty('sources')
     expect(recap.partial).toBe(false)
     expect(recap.dataFrom).toBe('2026-10-20')
   })
-  it('opens months after they close and years from December, partial until closed', () => {
+  it('opens months after they close and seasons on their December 1, partial only when data starts later', () => {
     expect(isPeriodAvailable('2026-11', now)).toBe(true)
     expect(isPeriodAvailable('2026-12', now)).toBe(false)
     expect(isPeriodAvailable('2026', now)).toBe(true)
     expect(isPeriodAvailable('2026', Date.parse('2026-11-30T12:00:00Z'))).toBe(false)
+    expect(isPeriodAvailable('2026', Date.parse('2026-12-01T12:00:00Z'))).toBe(true)
     expect(availablePeriods(sessions, now)).toEqual([
-      { id: '2026', kind: 'year', partial: true, listenedMs: 3760000, activeDays: 9 },
+      { id: '2026', kind: 'year', partial: true, listenedMs: 3460000, activeDays: 8 },
       { id: '2026-11', kind: 'month', partial: false, listenedMs: 3260000, activeDays: 7 },
     ])
     expect(buildRecap(sessions, '2026', resolve, now).partial).toBe(true)
+    expect(buildRecap(sessions, '2026', resolve, now).from).toBe('2025-12-01')
+  })
+  it('defines the annual season as December 1 of the previous year through November 30', () => {
+    expect(periodBounds('2026')).toEqual({ kind: 'year', from: '2025-12-01', to: '2026-11-30' })
+    expect(periodBounds('2026-12')).toEqual({ kind: 'month', from: '2026-12-01', to: '2026-12-31' })
+  })
+  it('counts a December day in the season that the next year names', () => {
+    const december: ListeningSession = {
+      id: '00000000-0000-4000-8000-000000000099', deviceId: device, sequence: 1, entry: fixtureEntry('youtube:fffffffffff'),
+      startedAt: Date.parse('2025-12-05T02:00:00Z'), updatedAt: Date.parse('2025-12-05T02:15:00Z'), durationMs: 200000,
+      listenedMs: 900000, days: { '2025-12-05': 900000 }, qualifiedAt: null,
+    }
+    expect(periodTotals([december], '2026')).toMatchObject({ listenedMs: 900000, activeDays: 1 })
+    expect(periodTotals([december], '2025')).toMatchObject({ listenedMs: 0, activeDays: 0 })
+    expect(availablePeriods([...sessions, december], now).find(period => period.id === '2026')).toMatchObject({ listenedMs: 4360000, activeDays: 9, partial: true })
+  })
+  it('groups artists by YouTube id, taking the first known id in rank order, and points each group at its best track', () => {
+    expect(recap.top.artists.map(group => [group.name, group.id, group.artwork, group.trackKey])).toEqual([
+      ['Luz Norte', 'UCLuzNorteLuzNorteLuzNor', null, 'youtube:ccccccccccc'],
+      ['Rayo', 'UCRayoRayoRayoRayoRayoRa', null, 'youtube:ccccccccccc'],
+      ['Sal', 'UCSalSalSalSalSalSalSalS', null, 'youtube:eeeeeeeeeee'],
+    ])
+    expect(recap.top.albums.map(group => [group.name, group.trackKey])).toEqual([['Órbita', 'youtube:ccccccccccc'], ['Mareas', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']])
   })
   it('rejects malformed ids and thin periods', () => {
     for (const id of ['2026-13', '2026-1', '26', '2026-11-01', '']) expect(isRecapPeriodId(id)).toBe(false)
     expect(periodBounds('2028-02')).toEqual({ kind: 'month', from: '2028-02-01', to: '2028-02-29' })
     expect(meetsThreshold(periodTotals(sessions, '2026-10'))).toBe(false)
     expect(meetsThreshold(periodTotals(sessions.slice(0, 5), '2026-11'))).toBe(false)
+  })
+})
+
+describe('home eligibility and story slides', () => {
+  const season = (id: string): RecapPeriod => ({ id, kind: 'year', partial: false, listenedMs: 0, activeDays: 0 })
+  const month = (id: string): RecapPeriod => ({ id, kind: 'month', partial: false, listenedMs: 0, activeDays: 0 })
+  // Noon in Mexico City (UTC-6, no daylight saving) keeps the listening day equal to the date.
+  const day = (isoDay: string) => Date.parse(`${isoDay}T12:00:00-06:00`)
+  const summary = buildRecap(fixtureSessions(), '2026', resolve, now)
+  const kinds = (value: RecapSummary) => buildStorySlides(value).map(slide => slide.id)
+
+  it('offers a season only from December 1 through December 31 of its year', () => {
+    expect(isHomePeriodEligible(season('2026'), day('2026-11-30'))).toBe(false)
+    expect(isHomePeriodEligible(season('2026'), day('2026-12-01'))).toBe(true)
+    expect(isHomePeriodEligible(season('2026'), day('2026-12-31'))).toBe(true)
+    expect(isHomePeriodEligible(season('2026'), day('2027-01-01'))).toBe(false)
+  })
+  it('never offers monthly periods on the home card', () => {
+    expect(isHomePeriodEligible(month('2026-12'), day('2026-12-15'))).toBe(false)
+    expect(isHomePeriodEligible(month('2026-11'), day('2026-12-01'))).toBe(false)
+  })
+  it('orders the story slides and omits the sources slide', () => {
+    expect(kinds(summary)).toEqual([
+      'intro', 'minutes', 'topTrack', 'topTracks', 'topArtist', 'topArtists', 'topAlbum', 'topAlbums',
+      'topGenres', 'hour', 'weekday', 'streak', 'summary',
+    ])
+  })
+  it('adds discoveries before the summary once the period is not the first history', () => {
+    expect(kinds({ ...summary, dataFrom: '2025-01-01' })).toEqual([
+      'intro', 'minutes', 'topTrack', 'topTracks', 'topArtist', 'topArtists', 'topAlbum', 'topAlbums',
+      'topGenres', 'hour', 'weekday', 'streak', 'discoveries', 'summary',
+    ])
+  })
+  it('drops the artist and album slides when there is no ranking for them', () => {
+    const noGroups = { ...summary, top: { ...summary.top, artists: [], albums: [] } }
+    expect(kinds(noGroups)).not.toEqual(expect.arrayContaining(['topArtist', 'topArtists', 'topAlbum', 'topAlbums']))
+  })
+  it('gives each slide the song it is about, or null', () => {
+    const slides = buildStorySlides(summary)
+    const byId = Object.fromEntries(slides.map(slide => [slide.id, slide]))
+    const lead = summary.top.tracks[0]!.key
+    expect(byId.intro!.trackKey).toBe(lead)
+    expect(byId.minutes!.trackKey).toBe(lead)
+    expect(byId.topTrack!.trackKey).toBe(lead)
+    expect(byId.topTracks!.trackKey).toBe(lead)
+    expect(byId.topArtist!.trackKey).toBe(summary.top.artists[0]!.trackKey)
+    expect(byId.topArtists!.trackKey).toBe(summary.top.artists[0]!.trackKey)
+    expect(byId.topAlbum!.trackKey).toBe(summary.top.albums[0]!.trackKey)
+    expect(byId.topAlbums!.trackKey).toBe(summary.top.albums[0]!.trackKey)
+    expect(byId.summary!.trackKey).toBe(lead)
+    for (const id of ['topGenres', 'hour', 'weekday', 'streak'] as const) expect(byId[id]!.trackKey).toBeNull()
+  })
+  it('gives the artist and album slides the nine-second dwell', () => {
+    const byId = Object.fromEntries(buildStorySlides(summary).map(slide => [slide.id, slide]))
+    expect(byId.topArtist!.dwellMs).toBe(9000)
+    expect(byId.topAlbum!.dwellMs).toBe(9000)
+    expect(byId.summary!.dwellMs).toBeNull()
   })
 })

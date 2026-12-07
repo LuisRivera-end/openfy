@@ -15,7 +15,6 @@ import {
   hasDiscoveries,
   isFirstHistoryPeriod,
   minutesFromMs,
-  sourcePercentages,
 } from '../../lib/recap-format'
 
 const props = defineProps<{
@@ -55,7 +54,6 @@ const maxGenreMs = computed(() => Math.max(1, ...props.summary.top.genres.map(g 
 const maxHourMins = computed(() => Math.max(1, ...props.summary.habits.hours))
 const weekdayMinutes = computed(() => props.summary.habits.weekdays.map(ms => minutesFromMs(ms)))
 const maxWeekdayMins = computed(() => Math.max(1, ...weekdayMinutes.value))
-const sources = computed(() => sourcePercentages(props.summary.discoveries.sources.localMs, props.summary.discoveries.sources.youtubeMs))
 
 const habitsHeadingMeta = computed(() => {
   const favHour = props.summary.habits.favoriteHour
@@ -450,31 +448,6 @@ async function handleShare() {
         <p v-else-if="firstHistoryPeriod" class="recap-discoveries-note">
           {{ t('recap.sections.discoveriesFirstPeriodNote') }}
         </p>
-
-        <section class="recap-card" aria-labelledby="recap-sources-h">
-          <div class="recap-card-head">
-            <h2 id="recap-sources-h">{{ t('recap.sections.sources') }}</h2>
-            <span>{{ tp('recap.meta.minuteFull', minutesFromMs(summary.totals.listenedMs)) }}</span>
-          </div>
-          <div
-            class="app-sources-bar"
-            role="img"
-            :aria-label="t('recap.sections.sourcesAria', { localPct: sources.localPct, ytPct: sources.youtubePct })"
-          >
-            <div v-if="sources.localPct > 0" class="app-src-local" :style="{ width: `${sources.localPct}%` }" />
-            <div v-if="sources.youtubePct > 0" class="app-src-yt" :style="{ width: `${sources.youtubePct}%` }" />
-          </div>
-          <div class="app-sources-legend">
-            <div>
-              <strong>{{ t('recap.sections.localPctLabel', { pct: sources.localPct }) }}</strong>
-              <span>{{ tp('recap.meta.minuteFull', minutesFromMs(summary.discoveries.sources.localMs)) }}</span>
-            </div>
-            <div>
-              <strong>{{ t('recap.sections.ytPctLabel', { pct: sources.youtubePct }) }}</strong>
-              <span>{{ tp('recap.meta.minuteFull', minutesFromMs(summary.discoveries.sources.youtubeMs)) }}</span>
-            </div>
-          </div>
-        </section>
       </div>
     </div>
   </div>

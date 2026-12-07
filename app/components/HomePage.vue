@@ -37,7 +37,7 @@ watch(() => library.collectionMap.size, () => { if (ready.value && !suggestions.
 <template>
   <div class="home-page">
     <h1>{{ t('home.title') }}</h1>
-    <HomeShelf v-if="recap.unseen || hasMusic || busy || !ready || library.loading" :title="t('home.suggestionsTitle')" featured>
+    <HomeShelf v-if="recap.homePeriod || hasMusic || busy || !ready || library.loading" :title="t('home.suggestionsTitle')" featured>
       <template #action><button class="home-refresh" :disabled="busy || !library.connected" :aria-label="busy ? t('common.searching') : t('common.refresh')" @click="loadRecommendations(true)"><OIcon class="home-refresh-icon" :class="{ spin: busy }" :name="busy ? 'loading' : 'refresh'" :size="18" /><span class="home-refresh-label">{{ busy ? t('common.searching') : t('common.refresh') }}</span></button></template>
       <RecapHomeCard />
       <HomeSongCard v-for="(item, i) in suggestions" :key="item.id" :item="item" :stagger-index="i" featured @play="player.playEntries(suggestions.map(song => song.entry), i)" />

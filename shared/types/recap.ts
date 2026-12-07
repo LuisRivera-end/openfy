@@ -1,6 +1,6 @@
 import type { LibraryItem } from './music'
 
-/** `YYYY-MM` for a month, `YYYY` for a year. Days are America/Mexico_City listening days. */
+/** `YYYY-MM` for a month; `YYYY` for the annual season, December 1 of YYYY-1 to November 30 of YYYY. Days are America/Mexico_City listening days. */
 export type RecapPeriodId = string
 export type RecapKind = 'month' | 'year'
 
@@ -9,7 +9,8 @@ export interface RecapTrack {
   key: string; title: string; artist: string; album: string | null; artwork: string | null
   source: 'local' | 'youtube'; listenedMs: number; plays: number; item: LibraryItem | null
 }
-export interface RecapGroup { name: string; subtitle: string; id: string | null; artwork: string | null; listenedMs: number; plays: number }
+/** `trackKey` is the key of the group's best-ranked track, so the client can play it. */
+export interface RecapGroup { name: string; subtitle: string; id: string | null; artwork: string | null; listenedMs: number; plays: number; trackKey: string | null }
 export interface RecapGenre { name: string; listenedMs: number }
 export interface RecapHabits {
   /** Minutes credited to the local hour each session started, 0–23. */
@@ -21,7 +22,7 @@ export interface RecapHabits {
   longestStreak: { days: number; from: string; to: string } | null
   biggestDay: { day: string; listenedMs: number } | null
 }
-export interface RecapDiscoveries { newTracks: number; newArtists: number; topNew: RecapTrack[]; sources: { localMs: number; youtubeMs: number } }
+export interface RecapDiscoveries { newTracks: number; newArtists: number; topNew: RecapTrack[] }
 
 export interface RecapSummary {
   version: 1
