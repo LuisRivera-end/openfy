@@ -1,6 +1,6 @@
 import type { RecapSummary } from '../../shared/types/recap'
 import { albumDominant } from '../../shared/utils/album-tint'
-import { artworkUrl, type ArtworkSize } from '../../shared/utils/artwork'
+import { artworkUrl, largeArtworkUrl, type ArtworkSize } from '../../shared/utils/artwork'
 import {
   buildStorySlides,
   capitalizeFirst,
@@ -689,49 +689,25 @@ export async function renderStorySlideCardBlob(
   // Spotlight slides (final state) & topTracks use cover-derived backgrounds instead of static stage tones.
   if (slideId === 'topArtist') {
     const artist = summary.top.artists[0]
-    const img = await loadSafeCanvasImage(artist?.artwork, 1024)
-    if (img) {
-      const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight)
-      const dw = img.naturalWidth * scale
-      const dh = img.naturalHeight * scale
-      ctx.drawImage(img, (W - dw) / 2, (H - dh) * 0.22, dw, dh)
-    } else {
-      const grad = ctx.createLinearGradient(0, 0, W * 0.4, H)
-      grad.addColorStop(0, pal.bgTop)
-      grad.addColorStop(0.55, pal.bgOrb)
-      grad.addColorStop(1, pal.bgBot)
-      ctx.fillStyle = grad
-      ctx.fillRect(0, 0, W, H)
-      drawRadialGlow(ctx, W * 0.5, H * 0.34, W * 0.68, pal.accent)
-      const initial = artist?.name.trim().charAt(0).toLocaleUpperCase()
-      if (initial) {
-        ctx.save()
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
-        ctx.font = fontSpec(900, 420)
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)'
-        ctx.shadowBlur = 44
-        ctx.shadowOffsetY = 18
-        ctx.fillText(initial, W / 2, H * 0.4)
-        ctx.restore()
-      }
+    let artistSource = artist?.artwork ?? null
+    if (artistSource) {
+      try { artistSource = largeArtworkUrl(artistSource) } catch { /* keep raw source */ }
     }
+    const img = await loadSafeCanvasImage(artistSource, 1024)
+    const dominant = extractCanvasDominantColor(img)
 
-    const topVignette = ctx.createLinearGradient(0, 0, 0, H * 0.38)
-    topVignette.addColorStop(0, 'rgba(0,0,0,0.68)')
-    topVignette.addColorStop(0.5, 'rgba(0,0,0,0.28)')
-    topVignette.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.fillStyle = topVignette
-    ctx.fillRect(0, 0, W, H * 0.38)
+    ctx.fillStyle = pal.bgBot
+    ctx.fillRect(0, 0, W, H)
+    drawRadialGlow(ctx, W * 0.5, H * 0.38, W * 0.9, dominant ?? pal.bgTop)
+    drawRadialGlow(ctx, W * 0.2, H * 0.78, W * 0.7, pal.bgOrb)
 
-    const botVignette = ctx.createLinearGradient(0, H * 0.34, 0, H)
-    botVignette.addColorStop(0, 'rgba(9,15,51,0)')
-    botVignette.addColorStop(0.35, 'rgba(9,15,51,0.45)')
-    botVignette.addColorStop(0.72, 'rgba(9,15,51,0.9)')
-    botVignette.addColorStop(1, pal.bgBot)
-    ctx.fillStyle = botVignette
-    ctx.fillRect(0, H * 0.34, W, H * 0.66)
+    const scrim = ctx.createLinearGradient(0, 0, 0, H)
+    scrim.addColorStop(0, 'rgba(6, 9, 16, 0.54)')
+    scrim.addColorStop(0.45, 'rgba(6, 9, 16, 0.36)')
+    scrim.addColorStop(0.82, 'rgba(6, 9, 16, 0.78)')
+    scrim.addColorStop(1, 'rgba(6, 9, 16, 0.94)')
+    ctx.fillStyle = scrim
+    ctx.fillRect(0, 0, W, H)
 
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
@@ -739,17 +715,46 @@ export async function renderStorySlideCardBlob(
     ctx.font = fontSpec(800, 34)
     ctx.fillText(periodLabel, padX, 104)
 
+    const artSize = 700
+    const artX = (W - artSize) / 2
+    const artY = 360
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.58)'
+    ctx.shadowBlur = 64
+    ctx.shadowOffsetY = 22
+    drawArtworkBox(
+      ctx,
+      img,
+      artX,
+      artY,
+      artSize,
+      artSize,
+      84,
+      pal,
+      false,
+      { color: 'rgba(255,255,255,0.26)', width: 4 },
+      artist?.name,
+    )
+    ctx.restore()
+
     ctx.fillStyle = pal.accent
     ctx.font = fontSpec(700, 38)
-    ctx.fillText(t('recap.story.topArtistTitle'), padX, 1280)
+    ctx.fillText(t('recap.story.topArtistTitle'), padX, 1190)
 
     ctx.fillStyle = '#ffffff'
-    ctx.font = fontSpec(900, 112)
+    ctx.font = fontSpec(900, 96)
     const nameLines = wrapLines(ctx, artist?.name ?? '', W - padX * 2, 2)
-    let ny = 1344
+    let ny = 1252
     for (const line of nameLines) {
       ctx.fillText(line, padX, ny)
-      ny += 120
+      ny += 104
+    }
+
+    if (artist) {
+      const meta = `${t('recap.meta.minuteShort', { count: formatMinutes(artist.listenedMs, locale) })} · ${t('recap.meta.playShort', { count: artist.plays.toLocaleString(locale) })}`
+      ctx.fillStyle = pal.textMuted
+      ctx.font = fontSpec(700, 36)
+      drawTextEllipsis(ctx, meta, padX, Math.min(1560, ny + 18), W - padX * 2)
     }
 
     drawFooter(ctx, W, H - 170, pal, `${t('recap.title')} · ${periodLabel}`)

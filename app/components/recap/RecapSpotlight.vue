@@ -2,6 +2,8 @@
 import gsap from 'gsap'
 import type { PlaybackEntry } from '../../../shared/types/music'
 import type { RecapGroup } from '../../../shared/types/recap'
+import { largeArtworkUrl } from '../../../shared/utils/artwork'
+import { formatMinutes } from '../../lib/recap-format'
 
 const props = withDefaults(defineProps<{
   items: RecapGroup[]
@@ -18,12 +20,29 @@ const props = withDefaults(defineProps<{
   reduced: false,
 })
 
+const { t, resolvedLocale } = useI18n()
 const rootRef = ref<HTMLElement>()
 const settled = ref(false)
 
 const leadItem = computed(() => props.items[0] ?? null)
 const secondaryItems = computed(() => props.items.slice(1, 5))
-const hasLeadArtwork = computed(() => Boolean(leadItem.value?.artwork))
+const leadArtworkSource = computed(() => {
+  const raw = leadItem.value?.artwork
+  if (!raw) return null
+  try {
+    return largeArtworkUrl(raw)
+  } catch {
+    return raw
+  }
+})
+const hasLeadArtwork = computed(() => Boolean(leadArtworkSource.value))
+const artistMeta = computed(() => {
+  if (props.metaText) return props.metaText
+  if (props.variant !== 'artist' || !leadItem.value) return ''
+  const mins = t('recap.meta.minuteShort', { count: formatMinutes(leadItem.value.listenedMs, resolvedLocale.value) })
+  const plays = t('recap.meta.playShort', { count: leadItem.value.plays.toLocaleString(resolvedLocale.value) })
+  return `${mins} · ${plays}`
+})
 const itemsKey = computed(() =>
   props.items.map(item => `${item.id}:${item.name}:${item.artwork ?? ''}`).join('|'),
 )
@@ -76,7 +95,7 @@ function buildTimeline() {
           if (props.variant === 'artist') {
             gsap.set('.spotlight-lead-cluster', { autoAlpha: 0 })
             gsap.set('.spotlight-artist-hero', { autoAlpha: 1 })
-            gsap.set('.spotlight-artist-hero .artist-backdrop', { clipPath: 'inset(0% 0% 0% 0% round 0px)', opacity: 1 })
+            gsap.set('.spotlight-artist-frame', { scale: 1, y: 0, opacity: 1 })
             gsap.set('.spotlight-final-copy', { autoAlpha: 1, y: 0 })
           } else {
             gsap.set('.spotlight-album-frame', { scale: 1, y: 0, opacity: 1 })
@@ -94,7 +113,7 @@ function buildTimeline() {
 
         if (props.variant === 'artist') {
           gsap.set('.spotlight-artist-hero', { autoAlpha: 0 })
-          gsap.set('.spotlight-artist-hero .artist-backdrop', { clipPath: 'inset(26% 18% 28% 18% round 28px)', opacity: 0.4 })
+          gsap.set('.spotlight-artist-frame', { scale: 0.72, y: -20, opacity: 0.25 })
           gsap.set('.spotlight-final-copy', { autoAlpha: 0, y: 16 })
 
           tl.from('.spotlight-sat', { opacity: 0, scale: 0.88, duration: 0.22, stagger: 0.03, ease: 'power2.out' }, 0)
@@ -114,16 +133,17 @@ function buildTimeline() {
 
           tl.to('.spotlight-intro-head', { autoAlpha: 0, y: -10, duration: 0.26, ease: 'power1.out' }, 0.22)
             .to('.spotlight-sat', { autoAlpha: 0, duration: 0.28, ease: 'power1.out' }, 0.48)
-            .to('.spotlight-lead-cluster', { scale: 1.9, y: -24, duration: 0.44, ease: 'power2.inOut' }, 0.26)
-            .to('.spotlight-artist-hero', { autoAlpha: 1, duration: 0.34, ease: 'power1.out' }, 0.38)
-            .to('.spotlight-artist-hero .artist-backdrop', {
-              clipPath: 'inset(0% 0% 0% 0% round 0px)',
+            .to('.spotlight-lead-cluster', { scale: 1.85, y: 56, duration: 0.42, ease: 'power2.inOut' }, 0.26)
+            .to('.spotlight-artist-hero', { autoAlpha: 1, duration: 0.28, ease: 'power1.out' }, 0.36)
+            .to('.spotlight-artist-frame', {
+              scale: 1,
+              y: 0,
               opacity: 1,
-              duration: 0.54,
-              ease: 'power2.inOut',
-            }, 0.38)
-            .to('.spotlight-lead-cluster', { autoAlpha: 0, duration: 0.24, ease: 'power1.out' }, 0.56)
-            .to('.spotlight-final-copy', { autoAlpha: 1, y: 0, duration: 0.34, ease: 'power1.out' }, 0.78)
+              duration: 0.5,
+              ease: 'power2.out',
+            }, 0.36)
+            .to('.spotlight-lead-cluster', { autoAlpha: 0, duration: 0.22, ease: 'power1.out' }, 0.48)
+            .to('.spotlight-final-copy', { autoAlpha: 1, y: 0, duration: 0.34, ease: 'power1.out' }, 0.74)
         } else {
           // Render cover at final 1:1 pixel dimensions and scale down at t=0 so the settled cover stays razor-sharp.
           gsap.set('.spotlight-album-frame', { scale: 0.46, y: -12, opacity: 1 })
@@ -180,16 +200,16 @@ onBeforeUnmount(() => {
     class="recap-spotlight"
     :class="[`is-${variant}`, { 'is-settled': settled, 'is-reduced': reduced }]"
   >
-    <!-- Album final-state Big Picture ambient background (stays inactive until settled) -->
+    <!-- Final-state ambient background derived from the lead portrait or cover (stays inactive until settled) -->
     <div
-      v-if="variant === 'album'"
+      v-if="hasLeadArtwork"
       class="spotlight-ambient-layer"
       :class="{ 'is-visible': settled }"
       aria-hidden="true"
     >
       <AmbientCanvas
-        v-if="settled && leadItem?.artwork"
-        :artwork="leadItem.artwork"
+        v-if="settled && leadArtworkSource"
+        :artwork="leadArtworkSource"
         :palette="[]"
         :playing="!paused && !reduced"
       />
@@ -218,33 +238,34 @@ onBeforeUnmount(() => {
 
       <div v-if="variant === 'artist' && leadItem" class="spotlight-lead-cluster">
         <RecapArtwork
-          :src="leadItem.artwork"
-          :size="512"
+          :src="leadArtworkSource"
+          :size="1024"
           circle
           :fallback-initial="leadItem.name"
         />
       </div>
     </div>
 
-    <!-- Artist variant final hero: reuses artist page hero classes & backdrop treatment -->
+    <!-- Artist variant final hero: centered rounded-square portrait + final copy -->
     <div
       v-if="variant === 'artist' && leadItem"
-      class="artist-stage spotlight-artist-hero"
+      class="spotlight-artist-hero"
       :class="hasLeadArtwork ? 'has-media' : 'has-fallback-hero'"
     >
-      <div class="artist-backdrop" :class="{ 'has-artwork': hasLeadArtwork }" aria-hidden="true">
-        <RecapArtwork
-          :src="leadItem.artwork"
-          :alt="hasLeadArtwork ? leadItem.name : ''"
-          :size="1024"
-          :fallback-initial="leadItem.name"
-        />
-      </div>
-      <div class="artist-stage-content spotlight-final-copy spotlight-artist-copy">
-        <p class="spotlight-kicker">{{ title }}</p>
-        <div class="catalog-artist-copy">
-          <h1>{{ leadItem.name }}</h1>
+      <div class="spotlight-artist-portrait-wrap">
+        <div class="spotlight-artist-frame">
+          <RecapArtwork
+            :src="leadArtworkSource"
+            :alt="hasLeadArtwork ? leadItem.name : ''"
+            :size="1024"
+            :fallback-initial="leadItem.name"
+          />
         </div>
+      </div>
+      <div class="spotlight-final-copy spotlight-artist-copy">
+        <p class="spotlight-kicker">{{ title }}</p>
+        <h1 class="spotlight-artist-title">{{ leadItem.name }}</h1>
+        <p v-if="artistMeta" class="spotlight-artist-meta">{{ artistMeta }}</p>
       </div>
     </div>
 
