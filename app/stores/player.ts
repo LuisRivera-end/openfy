@@ -195,7 +195,16 @@ export const usePlayerStore = defineStore('player', () => {
   /** The clip whose audio the deck plays for this entry in video mode, when it is another recording than the song. */
   function videoCounterpart(entry: PlaybackEntry | undefined) {
     const match = videoMode.value ? videoMatch(entry) : null
-    return match?.kind === 'counterpart' && library.connected && navigator.onLine ? match : null
+    if (match?.kind !== 'counterpart' || !library.connected || !navigator.onLine) return null
+    // Local first: a downloaded or local copy keeps playing unless the user switched this very song to video.
+    if (entry?.source === 'youtube' && hasLocalCopy(entry) && entry.song.videoId !== explicitVideoId) return null
+    return match
+  }
+  /** Song the user switched to video with the player switch; video mode carried to later songs never replaces a download. */
+  let explicitVideoId: string | null = null
+  function hasLocalCopy(entry: PlaybackEntry & { source: 'youtube' }) {
+    if (downloads.records[playbackKey(entry)]?.state === 'ready') return true
+    return Boolean(library.youtubeSongMap.get(entry.song.videoId)?.localAudio)
   }
   /** Id of the recording whose audio the deck plays: the song, or its music video in video mode. */
   function audibleVideoId(entry: PlaybackEntry & { source: 'youtube' }) { return videoCounterpart(entry)?.videoId ?? entry.song.videoId }
@@ -268,6 +277,7 @@ export const usePlayerStore = defineStore('player', () => {
     loadCurrent(resume, mapPosition(fromPosition, fromDuration || null, toDuration))
   }
   function setVideoMode(on: boolean) {
+    explicitVideoId = on && currentEntry.value?.source === 'youtube' ? currentEntry.value.song.videoId : null
     if (videoMode.value === on) return
     const entry = currentEntry.value
     const before = entry?.source === 'youtube' ? audibleVideoId(entry) : null
@@ -1078,6 +1088,7 @@ export const usePlayerStore = defineStore('player', () => {
     abortActiveTransition(true)
     invalidatePreparedNext()
     videoMode.value = asVideos
+    explicitVideoId = null
     activeAudio()?.pause()
     queue.value = identifyQueue(entries.map(({ context: _context, queueId: _queueId, ...entry }) => ({ ...entry, ...(context ? { context: { ...context } } : {}) })))
     originalQueue = [...queue.value]

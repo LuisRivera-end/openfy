@@ -62,8 +62,14 @@ public sealed partial class MainViewModel
     internal MusicVideoResult? VideoCounterpart(PlaybackEntry? entry)
     {
         if (!VideoMode || !IsVideoConnected) return null;
-        return VideoMatch(entry) is { Kind: "counterpart" } match ? match : null;
+        if (VideoMatch(entry) is not { Kind: "counterpart" } match) return null;
+        // Local first: a downloaded copy keeps playing unless the user switched this very song to video.
+        if (entry != null && Library.AudioFor(entry) != null && entry.Song?.VideoId != explicitVideoId) return null;
+        return match;
     }
+
+    /// <summary>Song the user switched to video; video mode carried to later songs never replaces a download.</summary>
+    private string? explicitVideoId;
 
     /// <summary>Video ID whose audio the engine should play for a YouTube entry.</summary>
     internal string? AudibleVideoId(PlaybackEntry entry) =>
@@ -89,6 +95,7 @@ public sealed partial class MainViewModel
     /// <param name="openPlayer">Also open Big Picture (the player bar's switch); the stage's own switch leaves it.</param>
     public async Task SetVideoModeAsync(bool on, bool openPlayer = false)
     {
+        explicitVideoId = on && Current?.Entry is { Source: "youtube", Song: { } explicitSong } ? explicitSong.VideoId : null;
         if (VideoMode == on) { if (on && openPlayer) RunOnUi(() => VideoPlayerRequested?.Invoke()); return; }
         var row = Current;
         var entry = row?.Entry;

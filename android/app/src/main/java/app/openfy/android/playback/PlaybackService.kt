@@ -404,7 +404,8 @@ class PlaybackService : MediaSessionService() {
 
         override fun setVideoMode(enabled: Boolean) {
             if (enabled) uiInForeground = true
-            VideoModeStore.setVideoMode(enabled)
+            // The player switch is an explicit request for the current song's clip.
+            VideoModeStore.setVideoMode(enabled, explicitSongId = activeDeck.currentMediaItem?.mediaId)
         }
 
         override fun setVideoCaptions(enabled: Boolean) {

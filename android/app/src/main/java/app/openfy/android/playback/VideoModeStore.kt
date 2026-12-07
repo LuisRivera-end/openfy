@@ -97,7 +97,14 @@ internal class VideoModeState(
         _videoCaptions.value = !_videoCaptions.value
     }
 
-    fun setVideoMode(enabled: Boolean) {
+    /**
+     * Song whose clip the user asked for with the player switch. A downloaded song keeps its local
+     * audio unless it is this one: carrying Video mode to the next tracks never replaces a download.
+     */
+    @Volatile var explicitVideoSongId: String? = null
+
+    fun setVideoMode(enabled: Boolean, explicitSongId: String? = null) {
+        explicitVideoSongId = if (enabled) explicitSongId else null
         if (_videoMode.value == enabled) return
         _videoMode.value = enabled
         val activeDelegate = delegate
@@ -168,6 +175,8 @@ internal class VideoModeState(
     /** Returns the counterpart match when Video mode is active, online, and the clip has not failed. */
     fun videoCounterpart(song: Song?): MusicVideoMatch? {
         if (!_videoMode.value || !internetProvider()) return null
+        // Local first: a downloaded song plays its own file unless the user switched this very song to video.
+        if (song?.offlineReady == true && song.id != explicitVideoSongId) return null
         val match = videoMatch(song) ?: return null
         return match.takeIf { it.kind == "counterpart" }
     }
@@ -413,7 +422,7 @@ object VideoModeStore {
         state.detachDelegate(delegate)
     }
 
-    fun setVideoMode(enabled: Boolean) = state.setVideoMode(enabled)
+    fun setVideoMode(enabled: Boolean, explicitSongId: String? = null) = state.setVideoMode(enabled, explicitSongId)
 
     fun setVideoCaptions(enabled: Boolean) = state.setVideoCaptions(enabled)
 

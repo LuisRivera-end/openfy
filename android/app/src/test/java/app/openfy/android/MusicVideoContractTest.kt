@@ -325,6 +325,18 @@ class MusicVideoContractTest {
         assertEquals("clip0000001", store.videoCounterpart(atvSong)?.videoId)
         assertEquals("clip0000001", store.audibleVideoId(atvSong))
 
+        // Local first: a downloaded song keeps its own audio while Video mode carries over,
+        // and only uses the clip's audio when the user switched that very song to video.
+        val downloaded = atvSong.copy(offlineReady = true)
+        assertNull(store.videoCounterpart(downloaded))
+        assertEquals("song0000001", store.audibleVideoId(downloaded))
+        store.setVideoMode(false)
+        store.setVideoMode(true, explicitSongId = downloaded.id)
+        assertEquals("clip0000001", store.videoCounterpart(downloaded)?.videoId)
+        store.setVideoMode(false)
+        store.setVideoMode(true)
+        assertNull(store.videoCounterpart(downloaded))
+
         // Definitive counterpart failure switches audio back to song and remembers failed clip.
         activeAudible = "clip0000001"
         store.refreshLoadedVideo(activeAudible)
