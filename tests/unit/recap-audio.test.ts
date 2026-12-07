@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { effectScope, nextTick, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadRecord, SavedYouTubeSong, Track } from '../../shared/types/music'
 
-const mockPlayerStore = {
+const mockPlayerStore = reactive({
   playing: false,
   toggle: vi.fn(() => {
     mockPlayerStore.playing = !mockPlayerStore.playing
   }),
-}
+})
 
 const mockLibraryStore = {
   connected: true,
@@ -20,6 +21,8 @@ const mockDownloadsStore = {
   records: {} as Record<string, DownloadRecord>,
 }
 
+const mockMetered = ref(false)
+
 vi.mock('../../app/stores/player', () => ({
   usePlayerStore: () => mockPlayerStore,
 }))
@@ -30,6 +33,10 @@ vi.mock('../../app/stores/library', () => ({
 
 vi.mock('../../app/stores/downloads', () => ({
   useDownloadsStore: () => mockDownloadsStore,
+}))
+
+vi.mock('../../app/composables/useMeteredNetwork', () => ({
+  useMeteredNetwork: () => mockMetered,
 }))
 
 interface MockAudioElementInstance {
@@ -243,6 +250,7 @@ describe('useRecapAudio', () => {
     mockLibraryStore.trackMap = new Map()
     mockLibraryStore.youtubeSongMap = new Map()
     mockDownloadsStore.records = {}
+    mockMetered.value = false
 
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
@@ -277,8 +285,8 @@ describe('useRecapAudio', () => {
     }
   })
 
-  it('pauses the main player on start if playing and resumes it on stop only if still paused', async () => {
-    const { MockAudio } = createMockAudioEnv()
+  it('pauses main player only on first playing event and ignores stop resume if user touched player', async () => {
+    const { MockAudio, instances } = createMockAudioEnv()
     const { MockAudioContext } = createMockAudioContextEnv()
     globalThis.Audio = MockAudio as unknown as typeof Audio
     globalThis.AudioContext = MockAudioContext as unknown as typeof AudioContext
@@ -286,43 +294,89 @@ describe('useRecapAudio', () => {
     const { useRecapAudio } = await import('../../app/composables/useRecapAudio')
     mockPlayerStore.playing = true
 
-    const recap = useRecapAudio()
+    const scope = effectScope()
+    const recap = scope.run(() => useRecapAudio())!
     recap.start()
 
-    expect(mockPlayerStore.toggle).toHaveBeenCalledTimes(1)
-    expect(mockPlayerStore.playing).toBe(false)
+    // start() unlocks audio without pausing main player prematurely.
+    expect(mockPlayerStore.toggle).not.toHaveBeenCalled()
     expect((navigator as Navigator & { audioSession?: { type: string } }).audioSession?.type).toBe('playback')
 
-    await recap.stop()
+    await recap.play('youtube:abcdefghijk')
+    expect(mockPlayerStore.toggle).not.toHaveBeenCalled()
+
+    const el = instances[0]!
+    el.dispatchEvent('playing')
+    expect(mockPlayerStore.toggle).toHaveBeenCalledTimes(1)
+    expect(mockPlayerStore.playing).toBe(false)
+
+    const stopPromise = recap.stop()
+    await vi.advanceTimersByTimeAsync(400)
+    await stopPromise
     expect(mockPlayerStore.toggle).toHaveBeenCalledTimes(2)
     expect(mockPlayerStore.playing).toBe(true)
 
-    // If user manually resumes main player while stories are open, stop() must not pause it again.
+    // N1: If user resumes and then pauses the main player during stories, stop() must not resume it again.
     mockPlayerStore.toggle.mockClear()
     recap.start()
+    await recap.play('youtube:abcdefghijk')
+    instances[1]!.dispatchEvent('playing')
     expect(mockPlayerStore.toggle).toHaveBeenCalledTimes(1)
+
     mockPlayerStore.playing = true
-    await recap.stop()
+    await nextTick()
+    mockPlayerStore.playing = false
+    await nextTick()
+
+    const stopPromise2 = recap.stop()
+    await vi.advanceTimersByTimeAsync(400)
+    await stopPromise2
     expect(mockPlayerStore.toggle).toHaveBeenCalledTimes(1)
+    scope.stop()
   })
 
-  it('does not touch main player toggle when main player was already paused', async () => {
-    const { MockAudio } = createMockAudioEnv()
+  it('does not touch main player or load audio before start() (ungestured open)', async () => {
+    const { MockAudio, instances } = createMockAudioEnv()
     const { MockAudioContext } = createMockAudioContextEnv()
     globalThis.Audio = MockAudio as unknown as typeof Audio
     globalThis.AudioContext = MockAudioContext as unknown as typeof AudioContext
 
     const { useRecapAudio } = await import('../../app/composables/useRecapAudio')
-    mockPlayerStore.playing = false
+    mockPlayerStore.playing = true
 
     const recap = useRecapAudio()
-    recap.start()
-    await recap.stop()
+    expect(recap.started.value).toBe(false)
+    await recap.play('youtube:abcdefghijk')
 
+    expect(instances).toHaveLength(0)
+    expect(mockPlayerStore.toggle).not.toHaveBeenCalled()
+
+    await recap.stop()
     expect(mockPlayerStore.toggle).not.toHaveBeenCalled()
   })
 
-  it('persists muted state in localStorage openfy-recap-muted and applies it on toggleMute', async () => {
+  it('primes audio synchronously inside a gesture and adopts it on start()', async () => {
+    const { MockAudio, instances } = createMockAudioEnv()
+    const { MockAudioContext } = createMockAudioContextEnv()
+    globalThis.Audio = MockAudio as unknown as typeof Audio
+    globalThis.AudioContext = MockAudioContext as unknown as typeof AudioContext
+
+    const { primeRecapAudio, hasPrimedRecapAudio, useRecapAudio } = await import('../../app/composables/useRecapAudio')
+    primeRecapAudio()
+    expect(hasPrimedRecapAudio()).toBe(true)
+    expect(instances).toHaveLength(1)
+
+    const recap = useRecapAudio()
+    recap.start()
+    expect(hasPrimedRecapAudio()).toBe(false)
+    await recap.play('youtube:primed12345')
+    expect(instances).toHaveLength(1)
+    expect(instances[0]!.play).toHaveBeenCalledTimes(1)
+
+    await recap.stop()
+  })
+
+  it('skips loading when muted or on a metered network and loads upon unmuting', async () => {
     const { MockAudio, instances } = createMockAudioEnv()
     const { MockAudioContext } = createMockAudioContextEnv()
     globalThis.Audio = MockAudio as unknown as typeof Audio
@@ -337,17 +391,23 @@ describe('useRecapAudio', () => {
     recap.start()
     await recap.play('youtube:abcdefghijk')
     const el = instances[0]!
-    expect(el.muted).toBe(true)
+    expect(el.src).toBe('')
+    expect(el.play).not.toHaveBeenCalled()
 
     recap.toggleMute()
     expect(recap.muted.value).toBe(false)
     expect(localStorage.getItem('openfy-recap-muted')).toBe('false')
     expect(el.muted).toBe(false)
+    expect(el.src).toBe('/api/music/youtube/abcdefghijk/stream')
+    expect(el.play).toHaveBeenCalledTimes(1)
 
-    recap.toggleMute()
-    expect(recap.muted.value).toBe(true)
-    expect(localStorage.getItem('openfy-recap-muted')).toBe('true')
-    expect(el.muted).toBe(true)
+    // Metered network blocks loading even when unmuted.
+    mockMetered.value = true
+    await nextTick()
+    expect(el.src).toBe('')
+
+    await recap.play('youtube:metered0001')
+    expect(el.play).toHaveBeenCalledTimes(1)
 
     await recap.stop()
   })
@@ -389,6 +449,9 @@ describe('useRecapAudio', () => {
     const gain = ctxInstances[0]!.gains[0]!.gain
     expect(el.src).toBe('/api/music/youtube/video123456/stream')
     expect(el.play).toHaveBeenCalledTimes(1)
+    // Fade-in starts on 'playing', not before.
+    expect(gain.linearRampToValueAtTime).not.toHaveBeenCalled()
+    el.dispatchEvent('playing')
     expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expect.any(Number))
 
     // Calling play with the same trackKey keeps it playing without restarting.
@@ -402,12 +465,14 @@ describe('useRecapAudio', () => {
     await switchPromise
     expect(el.src).toBe('/api/assets/asset-flac-orig?stream=1')
     expect(el.play).toHaveBeenCalledTimes(2)
+    el.dispatchEvent('playing')
 
     // Downloaded local track uses assetUrl without ?stream=1.
     const dlPromise = recap.play('track-dl')
     await vi.advanceTimersByTimeAsync(400)
     await dlPromise
     expect(el.src).toBe('/api/assets/asset-dl-mob')
+    el.dispatchEvent('playing')
 
     // play(null) fades out to silence and clears source.
     const nullPromise = recap.play(null)
@@ -424,7 +489,7 @@ describe('useRecapAudio', () => {
     await recap.stop()
   })
 
-  it('starts at 35% of metadata duration (or 0 when unknown) and stops after ~20s with fade out', async () => {
+  it('starts 20s timer on playing event, extends across shared slides, and seeks to 35%', async () => {
     const { MockAudio, instances } = createMockAudioEnv()
     const { MockAudioContext, instances: ctxInstances } = createMockAudioContextEnv()
     globalThis.Audio = MockAudio as unknown as typeof Audio
@@ -443,8 +508,22 @@ describe('useRecapAudio', () => {
     el.dispatchEvent('loadedmetadata')
     expect(el.currentTime).toBe(70)
 
-    // Advance 20 seconds -> triggers fade out (400ms) then pause.
-    await vi.advanceTimersByTimeAsync(20_000)
+    // Timer has not started while still buffering before 'playing'.
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(el.pause).not.toHaveBeenCalled()
+
+    // 'playing' starts the 20s timer.
+    el.dispatchEvent('playing')
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(el.pause).not.toHaveBeenCalled()
+
+    // Advancing to a subsequent slide with the same song extends remaining duration.
+    await recap.play('youtube:songwithdur', 12_000)
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(el.pause).not.toHaveBeenCalled()
+
+    // Remaining 6s + 400ms fade out pauses playback.
+    await vi.advanceTimersByTimeAsync(6_000)
     const gain = ctxInstances[0]!.gains[0]!.gain
     expect(gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, expect.any(Number))
     await vi.advanceTimersByTimeAsync(400)
@@ -453,7 +532,7 @@ describe('useRecapAudio', () => {
     await recap.stop()
   })
 
-  it('supports temporary pause and resume while preserving the remaining snippet duration', async () => {
+  it('supports temporary pause and resume, ignoring AbortError while loading and retrying on failure', async () => {
     const { MockAudio, instances } = createMockAudioEnv()
     const { MockAudioContext } = createMockAudioContextEnv()
     globalThis.Audio = MockAudio as unknown as typeof Audio
@@ -462,11 +541,28 @@ describe('useRecapAudio', () => {
     const { useRecapAudio } = await import('../../app/composables/useRecapAudio')
     const recap = useRecapAudio()
     recap.start()
-    await recap.play('youtube:holdtrack11')
-    const el = instances[0]!
-    el.pause.mockClear()
 
-    // Play for 8s, then hold-pause for 15s (should NOT stop at 20s wall time).
+    // R3: Pause while loading triggers AbortError; resume() must retry and succeed.
+    let rejectPending!: (err: unknown) => void
+    const pendingPlay = new Promise<void>((_, reject) => {
+      rejectPending = reject
+    })
+    await recap.play('youtube:pending001')
+    const el = instances[0]!
+    el.play.mockReturnValueOnce(pendingPlay)
+    await recap.play('youtube:pending002')
+    recap.pause()
+    const abortErr = new Error('The play() request was interrupted by a call to pause()')
+    abortErr.name = 'AbortError'
+    rejectPending(abortErr)
+    await Promise.resolve()
+
+    recap.resume()
+    expect(el.play).toHaveBeenCalledTimes(3)
+    el.dispatchEvent('playing')
+
+    // Now test hold-pause preserving remaining snippet duration after playing.
+    el.pause.mockClear()
     await vi.advanceTimersByTimeAsync(8_000)
     recap.pause()
     expect(el.pause).toHaveBeenCalledTimes(1)
@@ -475,7 +571,7 @@ describe('useRecapAudio', () => {
     expect(el.pause).toHaveBeenCalledTimes(1)
 
     recap.resume()
-    expect(el.play).toHaveBeenCalledTimes(2)
+    el.dispatchEvent('playing')
 
     // Remaining 12s + 400ms fade out should stop playback.
     await vi.advanceTimersByTimeAsync(11_900)
@@ -486,7 +582,7 @@ describe('useRecapAudio', () => {
     await recap.stop()
   })
 
-  it('falls back to rAF volume fades when AudioContext is unavailable and silences errors', async () => {
+  it('falls back to rAF volume fades when AudioContext is unavailable and retries failed play on resume', async () => {
     const { MockAudio, instances } = createMockAudioEnv()
     globalThis.Audio = MockAudio as unknown as typeof Audio
     delete (globalThis as Record<string, unknown>).AudioContext
@@ -498,15 +594,20 @@ describe('useRecapAudio', () => {
     await recap.play('youtube:fallback001')
     const el = instances[0]!
     expect(el.volume).toBe(0)
+    el.dispatchEvent('playing')
 
     await vi.advanceTimersByTimeAsync(650)
     expect(el.volume).toBe(1)
 
-    // Simulate rejected play() -> silently handled without throwing.
+    // Simulate rejected play() -> silently handled, and resume() after pause retries it.
     el.play.mockRejectedValueOnce(new Error('NotAllowedError'))
     const switchPromise = recap.play('youtube:fallback002')
     await vi.advanceTimersByTimeAsync(400)
     await expect(switchPromise).resolves.toBeUndefined()
+
+    recap.pause()
+    recap.resume()
+    expect(el.play).toHaveBeenCalledTimes(3)
 
     const stopPromise = recap.stop()
     await vi.advanceTimersByTimeAsync(400)

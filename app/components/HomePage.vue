@@ -6,6 +6,7 @@ import { describePlayback } from '../../shared/utils/playback'
 import { isUnknownSong, knownMusic } from '../../shared/utils/discovery'
 import { storeToRefs } from 'pinia'
 import { vSpecular } from '../composables/useMotionUi'
+import { primeRecapAudio } from '../composables/useRecapAudio'
 const { t, tp } = useI18n()
 const library = useLibraryStore(), player = usePlayerStore(), telemetry = useTelemetryStore(), recap = useRecapStore()
 const importOpen = useState('importOpen', () => false)
@@ -39,7 +40,7 @@ watch(() => library.collectionMap.size, () => { if (ready.value && !suggestions.
     <h1>{{ t('home.title') }}</h1>
     <HomeShelf v-if="recap.homePeriod || hasMusic || busy || !ready || library.loading" :title="t('home.suggestionsTitle')" featured>
       <template #action><button class="home-refresh" :disabled="busy || !library.connected" :aria-label="busy ? t('common.searching') : t('common.refresh')" @click="loadRecommendations(true)"><OIcon class="home-refresh-icon" :class="{ spin: busy }" :name="busy ? 'loading' : 'refresh'" :size="18" /><span class="home-refresh-label">{{ busy ? t('common.searching') : t('common.refresh') }}</span></button></template>
-      <RecapHomeCard />
+      <RecapHomeCard @click="primeRecapAudio" />
       <HomeSongCard v-for="(item, i) in suggestions" :key="item.id" :item="item" :stagger-index="i" featured @play="player.playEntries(suggestions.map(song => song.entry), i)" />
       <template v-if="!suggestions.length && (busy || !ready || library.loading)"><div v-for="i in 4" :key="i" class="home-placeholder" aria-hidden="true"><OIcon name="music" :size="36" /></div></template>
       <div v-else-if="!suggestions.length" class="home-suggestion-empty"><OIcon name="headphones" :size="30" /><p>{{ error || recommendations?.error || t('home.suggestionsEmpty') }}</p><NuxtLink class="home-search-link" to="/search">{{ t('home.searchMusic') }}</NuxtLink></div>

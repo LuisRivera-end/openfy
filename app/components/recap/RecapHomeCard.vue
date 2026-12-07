@@ -32,7 +32,6 @@ const subtitle = computed(() => {
     :to="`/recap/${encodeURIComponent(period.id)}`"
     class="recap-home-card"
     :class="{ 'is-seen': seen }"
-    :aria-label="t('recap.homeCard.aria', { title: headline })"
   >
     <div class="recap-featured-art" aria-hidden="true">
       <svg class="recap-featured-arcs" viewBox="0 0 248 248" fill="none">

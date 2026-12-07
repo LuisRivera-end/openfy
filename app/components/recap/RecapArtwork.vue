@@ -65,6 +65,7 @@ watch(resolvedUrl, () => {
 .recap-art-fallback {
   width: 100%;
   height: 100%;
+  container-type: size;
   display: grid;
   place-items: center;
   color: rgba(255, 255, 255, 0.72);
@@ -78,7 +79,7 @@ watch(resolvedUrl, () => {
 
 .recap-art-initial {
   font-family: var(--font-display, var(--font-sans));
-  font-size: clamp(18px, 42%, 64px);
+  font-size: clamp(18px, 44cqmin, 220px);
   font-weight: 850;
   line-height: 1;
   letter-spacing: -0.02em;

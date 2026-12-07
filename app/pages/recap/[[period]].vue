@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import '../../assets/recap.css'
 import type { RecapSummary } from '../../../shared/types/recap'
+import { clearPrimedRecapAudio } from '../../composables/useRecapAudio'
 import { formatPeriodLabel, parsePeriodParts } from '../../lib/recap-format'
 
 const { t, resolvedLocale } = useI18n()
@@ -15,9 +16,15 @@ const periodId = computed(() => {
 
 const summary = ref<RecapSummary | null>(null)
 const summaryViewRef = ref<{ watchStoryBtn: HTMLButtonElement | null } | null>(null)
+const storyModalRef = ref<{ startAudioFromGesture: () => void } | null>(null)
 const loading = ref(false)
 const loadError = ref<'notFound' | 'loadError' | 'offline' | ''>('')
 const storyOpen = ref(false)
+
+function openStoryFromGesture() {
+  storyModalRef.value?.startAudioFromGesture()
+  storyOpen.value = true
+}
 
 let loadGen = 0
 
@@ -53,6 +60,8 @@ async function loadCurrent(resetStory = true) {
     summary.value = result.summary
     if (!recap.isSeen(result.summary.periodId)) {
       storyOpen.value = true
+    } else {
+      clearPrimedRecapAudio()
     }
   } else if (!hadSummary) {
     summary.value = null
@@ -125,8 +134,9 @@ watch(() => library.connected, (connected) => {
   </div>
 
   <template v-else>
-    <RecapSummaryView ref="summaryViewRef" :summary="summary" @open-story="storyOpen = true" />
+    <RecapSummaryView ref="summaryViewRef" :summary="summary" @open-story="openStoryFromGesture" />
     <RecapStoryModal
+      ref="storyModalRef"
       :summary="summary"
       :open="storyOpen"
       :fallback-focus="summaryViewRef?.watchStoryBtn ?? null"

@@ -1,10 +1,10 @@
 import type { RecapSummary } from '../../shared/types/recap'
 import { albumDominant } from '../../shared/utils/album-tint'
-import { artworkUrl } from '../../shared/utils/artwork'
+import { artworkUrl, type ArtworkSize } from '../../shared/utils/artwork'
 import {
   buildStorySlides,
   capitalizeFirst,
-  daysInMonth,
+  clampGradientColor,
   formatDateRange,
   formatDayMonth,
   formatHourLabel,
@@ -17,6 +17,7 @@ import {
   minutesFromMs,
   parsePeriodParts,
   peakHourWindow,
+  streakCalendarMonth,
   type RecapSlideKind,
   type StoryTone,
 } from './recap-format'
@@ -367,9 +368,9 @@ function drawFooter(
   ctx.restore()
 }
 
-async function loadSafeCanvasImage(rawSource: string | null | undefined): Promise<HTMLImageElement | null> {
+async function loadSafeCanvasImage(rawSource: string | null | undefined, size: ArtworkSize = 512): Promise<HTMLImageElement | null> {
   if (!rawSource || !import.meta.client) return null
-  const url = artworkUrl(rawSource, 512)
+  const url = artworkUrl(rawSource, size)
   if (!url) return null
   return await new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image()
@@ -620,7 +621,9 @@ export async function renderSummaryCardBlob(summary: RecapSummary, ctxInfo: Reca
     {
       label: t('recap.story.summaryStreakAndNew'),
       value: `${tp('recap.meta.day', streakDays)} · ${summary.discoveries.newTracks.toLocaleString(locale)}`,
-      sub: `${formatMinutes(summary.totals.listenedMs, locale)} min`,
+      sub: summary.discoveries.newTracks > 0 || summary.discoveries.newArtists > 0
+        ? `${summary.discoveries.newTracks.toLocaleString(locale)} ${t('recap.story.discoveriesNewSongs')} · ${summary.discoveries.newArtists.toLocaleString(locale)} ${t('recap.story.discoveriesNewArtists')}`
+        : tp('recap.meta.activeDay', summary.totals.activeDays),
       style: 'default',
     },
   ]
@@ -686,33 +689,49 @@ export async function renderStorySlideCardBlob(
   // Spotlight slides (final state) & topTracks use cover-derived backgrounds instead of static stage tones.
   if (slideId === 'topArtist') {
     const artist = summary.top.artists[0]
-    const img = await loadSafeCanvasImage(artist?.artwork)
+    const img = await loadSafeCanvasImage(artist?.artwork, 1024)
     if (img) {
       const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight)
       const dw = img.naturalWidth * scale
       const dh = img.naturalHeight * scale
       ctx.drawImage(img, (W - dw) / 2, (H - dh) * 0.22, dw, dh)
-
-      const topVignette = ctx.createLinearGradient(0, 0, 0, H * 0.38)
-      topVignette.addColorStop(0, 'rgba(0,0,0,0.68)')
-      topVignette.addColorStop(0.5, 'rgba(0,0,0,0.28)')
-      topVignette.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = topVignette
-      ctx.fillRect(0, 0, W, H * 0.38)
-
-      const botVignette = ctx.createLinearGradient(0, H * 0.34, 0, H)
-      botVignette.addColorStop(0, 'rgba(9,15,51,0)')
-      botVignette.addColorStop(0.35, 'rgba(9,15,51,0.45)')
-      botVignette.addColorStop(0.72, 'rgba(9,15,51,0.9)')
-      botVignette.addColorStop(1, pal.bgBot)
-      ctx.fillStyle = botVignette
-      ctx.fillRect(0, H * 0.34, W, H * 0.66)
     } else {
-      drawStageBackground(ctx, W, H, pal)
-      if (artist) {
-        drawArtworkBox(ctx, null, (W - 420) / 2, 460, 420, 420, 210, pal, true, { color: pal.accent, width: 6 }, artist.name)
+      const grad = ctx.createLinearGradient(0, 0, W * 0.4, H)
+      grad.addColorStop(0, pal.bgTop)
+      grad.addColorStop(0.55, pal.bgOrb)
+      grad.addColorStop(1, pal.bgBot)
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, W, H)
+      drawRadialGlow(ctx, W * 0.5, H * 0.34, W * 0.68, pal.accent)
+      const initial = artist?.name.trim().charAt(0).toLocaleUpperCase()
+      if (initial) {
+        ctx.save()
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
+        ctx.font = fontSpec(900, 420)
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)'
+        ctx.shadowBlur = 44
+        ctx.shadowOffsetY = 18
+        ctx.fillText(initial, W / 2, H * 0.4)
+        ctx.restore()
       }
     }
+
+    const topVignette = ctx.createLinearGradient(0, 0, 0, H * 0.38)
+    topVignette.addColorStop(0, 'rgba(0,0,0,0.68)')
+    topVignette.addColorStop(0.5, 'rgba(0,0,0,0.28)')
+    topVignette.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = topVignette
+    ctx.fillRect(0, 0, W, H * 0.38)
+
+    const botVignette = ctx.createLinearGradient(0, H * 0.34, 0, H)
+    botVignette.addColorStop(0, 'rgba(9,15,51,0)')
+    botVignette.addColorStop(0.35, 'rgba(9,15,51,0.45)')
+    botVignette.addColorStop(0.72, 'rgba(9,15,51,0.9)')
+    botVignette.addColorStop(1, pal.bgBot)
+    ctx.fillStyle = botVignette
+    ctx.fillRect(0, H * 0.34, W, H * 0.66)
 
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
@@ -800,7 +819,9 @@ export async function renderStorySlideCardBlob(
     const fallbacks = ['#166b5b', '#4d228f', '#7a5210', '#2b4f6e', '#106482']
     const topFive = summary.top.tracks.slice(0, 5)
     preloadedTrackImgs = await Promise.all(topFive.map(tr => loadSafeCanvasImage(tr.artwork)))
-    const colors = preloadedTrackImgs.map((img, idx) => extractCanvasDominantColor(img) ?? fallbacks[idx % fallbacks.length]!)
+    const colors = preloadedTrackImgs.map((img, idx) =>
+      clampGradientColor(extractCanvasDominantColor(img) ?? fallbacks[idx % fallbacks.length]!, 0.35),
+    )
     const grad = ctx.createLinearGradient(0, 0, 0, H)
     if (colors.length <= 1) {
       grad.addColorStop(0, colors[0] ?? fallbacks[0]!)
@@ -808,7 +829,7 @@ export async function renderStorySlideCardBlob(
     } else {
       grad.addColorStop(0, colors[0]!)
       colors.forEach((c, idx) => {
-        const stop = 0.24 + (idx / (colors.length - 1)) * 0.66
+        const stop = 0.28 + (idx / (colors.length - 1)) * 0.5
         grad.addColorStop(stop, c)
       })
       grad.addColorStop(1, colors[colors.length - 1]!)
@@ -817,9 +838,9 @@ export async function renderStorySlideCardBlob(
     ctx.fillRect(0, 0, W, H)
 
     const veil = ctx.createLinearGradient(0, 0, 0, H)
-    veil.addColorStop(0, 'rgba(6, 9, 16, 0.56)')
-    veil.addColorStop(0.5, 'rgba(6, 9, 16, 0.48)')
-    veil.addColorStop(1, 'rgba(6, 9, 16, 0.6)')
+    veil.addColorStop(0, 'rgba(6, 9, 16, 0.58)')
+    veil.addColorStop(0.5, 'rgba(6, 9, 16, 0.54)')
+    veil.addColorStop(1, 'rgba(6, 9, 16, 0.62)')
     ctx.fillStyle = veil
     ctx.fillRect(0, 0, W, H)
   } else {
@@ -831,9 +852,7 @@ export async function renderStorySlideCardBlob(
   let subtitle = ''
   if (slideId === 'intro') {
     const parts = parsePeriodParts(summary.periodId)
-    title = parts.kind === 'year'
-      ? (summary.partial ? t('recap.story.introTitleYearPartial', { year: parts.year }) : t('recap.story.introTitleYear', { year: parts.year }))
-      : t('recap.story.introTitleMonth', { month: periodLower })
+    title = summary.partial ? t('recap.story.introTitleYearPartial', { year: parts.year }) : t('recap.story.introTitleYear', { year: parts.year })
     subtitle = t('recap.story.introSub')
   } else if (slideId === 'minutes') {
     const hm = formatHoursMinutesParts(summary.totals.listenedMs, locale, tp)
@@ -853,7 +872,7 @@ export async function renderStorySlideCardBlob(
     title = t('recap.story.topTracksTitle', { count: summary.top.tracks.length })
     subtitle = t('recap.story.topTracksSub', { period: periodLower })
   } else if (slideId === 'topArtists') {
-    title = summary.kind === 'year' ? t('recap.story.topArtistsTitleYear') : t('recap.story.topArtistsTitleMonth')
+    title = t('recap.story.topArtistsTitleYear')
     subtitle = t('recap.story.topArtistsSub', { total: summary.totals.distinctArtists.toLocaleString(locale), count: summary.top.artists.length })
   } else if (slideId === 'topAlbums') {
     title = t('recap.story.topAlbumsTitle')
@@ -1213,12 +1232,7 @@ export async function renderStorySlideCardBlob(
     const calY = contentTop + 210
     const calH = 680
     fillRoundedRect(ctx, padX, calY, W - padX * 2, calH, 40, pal.surface, { color: pal.border, width: 3 })
-    const parts = parsePeriodParts(summary.periodId)
-    const refIso = streak?.from ?? summary.habits.biggestDay?.day ?? summary.from
-    const refParts = parsePeriodParts(refIso.slice(0, 7))
-    const calYear = parts.year
-    const calMonth = parts.month ?? refParts.month ?? 1
-    const totalDays = daysInMonth(calYear, calMonth)
+    const { year: calYear, month: calMonth, count: totalDays } = streakCalendarMonth(summary)
     const calTitle = capitalizeFirst(formatPeriodLabel(`${calYear}-${String(calMonth).padStart(2, '0')}`, false, locale, t), locale)
 
     ctx.fillStyle = pal.textMuted

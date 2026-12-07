@@ -5,12 +5,14 @@ import type { PlaybackEntry } from '../../../shared/types/music'
 import type { RecapGroup, RecapSummary, RecapTrack } from '../../../shared/types/recap'
 import { albumDominant } from '../../../shared/utils/album-tint'
 import { loadArtwork } from '../../composables/useArtwork'
+import { hasPrimedRecapAudio } from '../../composables/useRecapAudio'
 import { renderStorySlideCardBlob, shareOrDownloadPng } from '../../lib/recap-card'
 import {
   buildStorySlides,
   capitalizeFirst,
+  clampGradientColor,
   collectCoverUrls,
-  daysInMonth,
+  contiguousTrackDwellMs,
   formatDateRange,
   formatDayMonth,
   formatHourLabel,
@@ -23,6 +25,7 @@ import {
   minutesFromMs,
   parsePeriodParts,
   peakHourWindow,
+  streakCalendarMonth,
   type RecapSlideKind,
 } from '../../lib/recap-format'
 
@@ -30,12 +33,10 @@ const props = defineProps<{
   summary: RecapSummary
   open: boolean
   fallbackFocus?: HTMLElement | null
-  muted?: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
-  'toggle-mute': []
 }>()
 
 const { t, tp, resolvedLocale } = useI18n()
@@ -44,10 +45,32 @@ const library = useLibraryStore()
 const recap = useRecapStore()
 
 const storyAudio = useRecapAudio()
-const effectiveMuted = computed(() => props.muted ?? storyAudio.muted.value)
+const effectiveMuted = computed(() => !storyAudio.started.value || storyAudio.muted.value)
+
+function playCurrentSlideAudio() {
+  const dwellMs = contiguousTrackDwellMs(slides.value, currentIndex.value)
+  return storyAudio.play(currentSlide.value.trackKey ?? null, dwellMs || undefined)
+}
+
+function startAudioFromGesture() {
+  if (!storyAudio.started.value) {
+    storyAudio.start()
+  }
+}
+
+defineExpose({ startAudioFromGesture })
+
 function toggleMute() {
-  if (props.muted === undefined) storyAudio.toggleMute()
-  emit('toggle-mute')
+  if (!storyAudio.started.value) {
+    storyAudio.start()
+    if (storyAudio.muted.value) {
+      storyAudio.toggleMute()
+    } else {
+      void playCurrentSlideAudio()
+    }
+    return
+  }
+  storyAudio.toggleMute()
 }
 
 const dialogRef = ref<HTMLElement>()
@@ -117,12 +140,7 @@ const secondWeekday = computed(() => {
 const streakInfo = computed(() => props.summary.habits.longestStreak)
 const biggestDay = computed(() => props.summary.habits.biggestDay)
 const streakCalendar = computed(() => {
-  const parts = parsePeriodParts(props.summary.periodId)
-  const refIso = streakInfo.value?.from ?? biggestDay.value?.day ?? props.summary.from
-  const refParts = parsePeriodParts(refIso.slice(0, 7))
-  const year = parts.year
-  const month = parts.month ?? refParts.month ?? 1
-  const count = daysInMonth(year, month)
+  const { year, month, count } = streakCalendarMonth(props.summary)
   const title = capitalizeFirst(
     formatPeriodLabel(`${year}-${String(month).padStart(2, '0')}`, false, resolvedLocale.value, t),
     resolvedLocale.value,
@@ -148,12 +166,9 @@ const streakCalendar = computed(() => {
 
 const introTitle = computed(() => {
   const parts = parsePeriodParts(props.summary.periodId)
-  if (parts.kind === 'year') {
-    return props.summary.partial
-      ? t('recap.story.introTitleYearPartial', { year: parts.year })
-      : t('recap.story.introTitleYear', { year: parts.year })
-  }
-  return t('recap.story.introTitleMonth', { month: periodLower.value })
+  return props.summary.partial
+    ? t('recap.story.introTitleYearPartial', { year: parts.year })
+    : t('recap.story.introTitleYear', { year: parts.year })
 })
 
 const introCovers = computed(() => {
@@ -224,7 +239,7 @@ function playbackEntryForGroup(group: RecapGroup | null | undefined): PlaybackEn
 
 const topTrackEntry = computed(() => playbackEntryForTrack(topTrack.value))
 const topTrackMotion = useMotionArt(
-  computed(() => props.open && currentSlide.value.id === 'topTrack'),
+  computed(() => props.open && currentSlide.value.id === 'topTrack' && !isReduced.value),
   topTrackEntry,
 )
 
@@ -271,8 +286,8 @@ watch(
     const resolved = await Promise.all(
       topFive.map((tr, idx) =>
         tr.artwork
-          ? extractTrackDominant(tr.artwork).then(c => c ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!)
-          : Promise.resolve(TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!),
+          ? extractTrackDominant(tr.artwork).then(c => clampGradientColor(c ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!, 0.35))
+          : Promise.resolve(clampGradientColor(TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!, 0.35)),
       ),
     )
     if (own === trackColorGen) {
@@ -286,12 +301,12 @@ const topTracksGradient = computed(() => {
   const count = Math.min(5, props.summary.top.tracks.length)
   if (count <= 0) return ''
   const colors = Array.from({ length: count }, (_, idx) =>
-    trackDominantColors.value[idx] ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!,
+    clampGradientColor(trackDominantColors.value[idx] ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!, 0.35),
   )
   if (colors.length === 1) return colors[0]!
-  // Align each color stop with its row height (row 1 at ~26%, row 5 at ~92%) for smooth blending without bands.
+  // Align each color stop with its fixed-height row (hero at ~27%, row 5 at ~81%) for smooth blending.
   const stops = colors.map((color, idx) => {
-    const pct = 24 + (idx / (colors.length - 1)) * 68
+    const pct = 27 + (idx / (colors.length - 1)) * 54
     return `${color} ${pct.toFixed(1)}%`
   })
   return `linear-gradient(180deg, ${colors[0]} 0%, ${stops.join(', ')}, ${colors[colors.length - 1]} 100%)`
@@ -304,7 +319,7 @@ function buildSlideAnnouncement(): string {
   if (id === 'topTrack' && topTrack.value) return `${t('recap.story.topTrackTitle')}: ${topTrack.value.title}, ${topTrack.value.artist}`
   if (id === 'topTracks') return `${t('recap.story.topTracksTitle', { count: props.summary.top.tracks.length })}: ${topTrack.value?.title ?? ''}`
   if (id === 'topArtist') return `${t('recap.story.topArtistTitle')}: ${props.summary.top.artists[0]?.name ?? ''}`
-  if (id === 'topArtists') return `${props.summary.kind === 'year' ? t('recap.story.topArtistsTitleYear') : t('recap.story.topArtistsTitleMonth')}: ${props.summary.top.artists[0]?.name ?? ''}`
+  if (id === 'topArtists') return `${t('recap.story.topArtistsTitleYear')}: ${props.summary.top.artists[0]?.name ?? ''}`
   if (id === 'topAlbum') return `${t('recap.story.topAlbumTitle')}: ${props.summary.top.albums[0]?.name ?? ''}`
   if (id === 'topAlbums') return `${t('recap.story.topAlbumsTitle')}: ${props.summary.top.albums[0]?.name ?? ''}`
   if (id === 'topGenres' && topGenre.value) return t('recap.story.topGenresTitle', { genre: topGenre.value.name })
@@ -446,6 +461,10 @@ function onSlideEnter(el: Element) {
 }
 
 watch(paused, (isPaused) => {
+  if (props.open) {
+    if (isPaused) storyAudio.pause()
+    else storyAudio.resume()
+  }
   if (!activeTimeline) return
   if (isPaused) activeTimeline.pause()
   else activeTimeline.resume()
@@ -681,7 +700,6 @@ function onStagePointerDown(event: PointerEvent) {
     if (isReduced.value) return
     holdTriggered = true
     holdPaused.value = true
-    storyAudio.pause()
   }, 180)
 }
 
@@ -689,7 +707,6 @@ function onStagePointerUp(event: PointerEvent) {
   clearHoldTimer()
   if (holdPaused.value) {
     holdPaused.value = false
-    storyAudio.resume()
     if (holdTriggered) {
       holdTriggered = false
       return
@@ -842,8 +859,11 @@ watch(() => props.open, async (isOpen) => {
     startSlideTimer()
     runSlideEntrance(slideBodyRef.value)
     scheduleSlideShare()
-    storyAudio.start()
-    void storyAudio.play(currentSlide.value.trackKey ?? null)
+    if (!storyAudio.started.value && hasPrimedRecapAudio()) {
+      storyAudio.start()
+    }
+    void playCurrentSlideAudio()
+    if (paused.value) storyAudio.pause()
   } else {
     overlayOpen.value = false
     void storyAudio.stop()
@@ -870,7 +890,8 @@ watch(() => props.open, async (isOpen) => {
 
 watch(currentIndex, () => {
   if (!props.open) return
-  void storyAudio.play(currentSlide.value.trackKey ?? null)
+  void playCurrentSlideAudio()
+  if (paused.value) storyAudio.pause()
   shareStatus.value = ''
   cancelPendingSlideShare()
   startSlideTimer()
@@ -1051,7 +1072,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="story-icon-btn"
-                    :aria-label="effectiveMuted ? t('recap.actions.unmute') : t('recap.actions.mute')"
+                    :aria-label="t('recap.actions.mute')"
                     :aria-pressed="effectiveMuted"
                     @click="toggleMute"
                   >
@@ -1099,7 +1120,10 @@ onBeforeUnmount(() => {
                 :key="currentSlide.id"
                 ref="slideBodyRef"
                 class="story-body"
-                :class="{ 'is-spotlight': currentSlide.id === 'topArtist' || currentSlide.id === 'topAlbum' }"
+                :class="{
+                  'is-spotlight': currentSlide.id === 'topArtist' || currentSlide.id === 'topAlbum',
+                  'is-ranked-slide': currentSlide.id === 'topTracks' || currentSlide.id === 'topArtists' || currentSlide.id === 'topAlbums',
+                }"
               >
                 <!-- 01 · Intro -->
                 <template v-if="currentSlide.id === 'intro'">
@@ -1174,7 +1198,7 @@ onBeforeUnmount(() => {
                         v-if="topTrackMotion.url.value"
                         :key="topTrackMotion.url.value"
                         :src="topTrackMotion.url.value"
-                        :playing="!paused"
+                        :playing="!paused && !isReduced"
                         @failed="topTrackMotion.failed"
                       />
                     </div>
@@ -1241,7 +1265,7 @@ onBeforeUnmount(() => {
                 <!-- 06 · Top 5 Artists -->
                 <template v-else-if="currentSlide.id === 'topArtists'">
                   <div class="story-head">
-                    <h1 class="story-title">{{ summary.kind === 'year' ? t('recap.story.topArtistsTitleYear') : t('recap.story.topArtistsTitleMonth') }}</h1>
+                    <h1 class="story-title">{{ t('recap.story.topArtistsTitleYear') }}</h1>
                     <p class="story-sub">
                       {{ t('recap.story.topArtistsSub', { total: summary.totals.distinctArtists.toLocaleString(resolvedLocale), count: summary.top.artists.length }) }}
                     </p>

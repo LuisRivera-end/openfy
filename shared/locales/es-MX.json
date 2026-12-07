@@ -1062,7 +1062,6 @@
       "discoveries": "Descubrimientos",
       "discoveriesMeta": "{tracks} canciones · {artists} artistas",
       "discoveriesFirstPeriodNote": "Tus descubrimientos aparecerán a partir del próximo resumen.",
-      "youtubeMusic": "YouTube Music",
       "hourChartAria": "Escucha por hora: pico a las {hour} con {minutes}",
       "weekdayChartAria": "Minutos por día de la semana: {summary}"
     },
@@ -1078,7 +1077,6 @@
       "kbdHintClose": "Cerrar",
       "kbdSpace": "Espacio",
       "kbdEsc": "Esc",
-      "introTitleMonth": "Tu {month} en Openfy",
       "introTitleYear": "Tu {year} en Openfy",
       "introTitleYearPartial": "Tu {year} hasta ahora",
       "introSub": "Un recorrido por tu biblioteca local y tus descubrimientos.",
@@ -1090,7 +1088,6 @@
       "topTrackSubMinutes": "Acumuló {minutes} en {period}.",
       "topTracksTitle": "Tus {count} canciones",
       "topTracksSub": "Las pistas que marcaron el pulso de {period}.",
-      "topArtistsTitleMonth": "Tus artistas del mes",
       "topArtistsTitleYear": "Tus 5 artistas del año",
       "topArtistsSub": "De {total} artistas distintos, {count} lideraron tu escucha.",
       "topAlbumsTitle": "Tus 5 discos del año",

@@ -1,9 +1,10 @@
-import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { youtubeStreamUrl } from '../../shared/utils/playback'
 import { useDownloadsStore } from '../stores/downloads'
 import { useLibraryStore } from '../stores/library'
 import { usePlayerStore } from '../stores/player'
+import { useMeteredNetwork } from './useMeteredNetwork'
 
 const MUTED_STORAGE_KEY = 'openfy-recap-muted'
 const FADE_OUT_MS = 400
@@ -11,19 +12,32 @@ const FADE_IN_MS = 600
 const RESUME_FADE_MS = 200
 const SNIPPET_MS = 20_000
 const SNIPPET_OFFSET_RATIO = 0.35
+const PRIMED_GESTURE_TTL_MS = 15_000
 
 type SessionNavigator = Navigator & { audioSession?: { type: string } }
 type WebkitWindow = typeof globalThis & { webkitAudioContext?: typeof AudioContext }
+type PlaybackStatus = 'idle' | 'pending' | 'playing' | 'failed'
 
 export interface RecapAudioController {
   muted: Ref<boolean>
+  started: Ref<boolean>
   start: () => void
-  play: (trackKey: string | null) => Promise<void>
+  play: (trackKey: string | null, durationMs?: number) => Promise<void>
   pause: () => void
   resume: () => void
   stop: () => Promise<void>
   toggleMute: () => void
 }
+
+interface PrimedAudioContext {
+  audio: HTMLAudioElement
+  audioCtx: AudioContext | null
+  gainNode: GainNode | null
+  sourceNode: MediaElementAudioSourceNode | null
+  gestureAt: number
+}
+
+let primedContext: PrimedAudioContext | null = null
 
 function readMutedStorage(): boolean {
   if (typeof localStorage === 'undefined') return false
@@ -61,6 +75,122 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value))
 }
 
+function isAbortError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError'
+}
+
+function createAudioElement(isMuted: boolean): HTMLAudioElement | null {
+  if (typeof Audio === 'undefined') return null
+  try {
+    const el = new Audio()
+    el.crossOrigin = 'anonymous'
+    el.preload = 'metadata'
+    el.muted = isMuted
+    el.setAttribute?.('playsinline', '')
+    return el
+  } catch {
+    return null
+  }
+}
+
+function unlockContextBuffer(ctx: AudioContext | null): void {
+  if (!ctx || typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') return
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050)
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    source.start(0)
+  } catch { /* Silent unlock is best-effort. */ }
+}
+
+function disposePrimedContext(): void {
+  const stale = primedContext
+  primedContext = null
+  if (!stale) return
+  try { stale.audio.pause?.() } catch {}
+  try {
+    stale.audio.removeAttribute?.('src')
+    stale.audio.src = ''
+  } catch {}
+  try { stale.sourceNode?.disconnect?.() } catch {}
+  try { stale.gainNode?.disconnect?.() } catch {}
+  try {
+    if (stale.audioCtx && typeof stale.audioCtx.close === 'function') {
+      Promise.resolve(stale.audioCtx.close()).catch(() => {})
+    }
+  } catch {}
+}
+
+/**
+ * Synchronously unlocks an HTMLAudioElement + AudioContext inside a user gesture
+ * (such as clicking the home card or recap list row before route navigation completes)
+ * so iOS Safari keeps autoplay permission when the story modal mounts.
+ */
+export function primeRecapAudio(): void {
+  configureAudioSession()
+  if (primedContext && Date.now() - primedContext.gestureAt < PRIMED_GESTURE_TTL_MS) {
+    primedContext.gestureAt = Date.now()
+    if (primedContext.audioCtx?.state === 'suspended') {
+      try { Promise.resolve(primedContext.audioCtx.resume()).catch(() => {}) } catch {}
+    }
+    unlockContextBuffer(primedContext.audioCtx)
+    try { primedContext.audio.load?.() } catch {}
+    return
+  }
+  disposePrimedContext()
+  const el = createAudioElement(readMutedStorage())
+  if (!el) return
+
+  let audioCtx: AudioContext | null = null
+  let gainNode: GainNode | null = null
+  let sourceNode: MediaElementAudioSourceNode | null = null
+  const AudioCtx = getAudioContextConstructor()
+  if (AudioCtx) {
+    try {
+      const ctx = new AudioCtx()
+      const gain = ctx.createGain()
+      const source = ctx.createMediaElementSource(el)
+      gain.gain.value = 0
+      source.connect(gain)
+      gain.connect(ctx.destination)
+      el.volume = 1
+      audioCtx = ctx
+      gainNode = gain
+      sourceNode = source
+      if (ctx.state === 'suspended') {
+        Promise.resolve(ctx.resume()).catch(() => {})
+      }
+      unlockContextBuffer(ctx)
+    } catch {
+      audioCtx = null
+      gainNode = null
+      sourceNode = null
+    }
+  }
+  try { el.load?.() } catch {}
+  primedContext = {
+    audio: el,
+    audioCtx,
+    gainNode,
+    sourceNode,
+    gestureAt: Date.now(),
+  }
+}
+
+export function hasPrimedRecapAudio(): boolean {
+  if (!primedContext) return false
+  if (Date.now() - primedContext.gestureAt >= PRIMED_GESTURE_TTL_MS) {
+    disposePrimedContext()
+    return false
+  }
+  return true
+}
+
+export function clearPrimedRecapAudio(): void {
+  disposePrimedContext()
+}
+
 /**
  * Dedicated audio engine for «Tu resumen» story previews.
  * Uses a standalone HTMLAudioElement with Web Audio GainNode fades (or rAF volume fallback),
@@ -70,8 +200,10 @@ export function useRecapAudio(): RecapAudioController {
   const player = usePlayerStore()
   const library = useLibraryStore()
   const downloads = useDownloadsStore()
+  const metered = useMeteredNetwork()
 
   const muted = ref(readMutedStorage())
+  const started = ref(false)
 
   let audio: HTMLAudioElement | null = null
   let audioCtx: AudioContext | null = null
@@ -80,9 +212,11 @@ export function useRecapAudio(): RecapAudioController {
 
   let pausedMainPlayer = false
   let currentTrackKey: string | null = null
-  let isPlayingTrack = false
+  let status: PlaybackStatus = 'idle'
+  let snippetStarted = false
   let isHoldPaused = false
   let currentGain = 0
+  let lastRequestedDurationMs = 0
 
   let playToken = 0
   let sessionToken = 0
@@ -111,18 +245,20 @@ export function useRecapAudio(): RecapAudioController {
 
   function ensureAudio(): HTMLAudioElement | null {
     if (audio) return audio
-    if (typeof Audio === 'undefined') return null
-    try {
-      const el = new Audio()
-      el.crossOrigin = 'anonymous'
-      el.preload = 'metadata'
-      el.muted = muted.value
-      el.setAttribute?.('playsinline', '')
-      audio = el
-      return el
-    } catch {
-      return null
+    if (hasPrimedRecapAudio() && primedContext) {
+      const adopted = primedContext
+      primedContext = null
+      audio = adopted.audio
+      audioCtx = adopted.audioCtx
+      gainNode = adopted.gainNode
+      sourceNode = adopted.sourceNode
+      audio.muted = muted.value
+      return audio
     }
+    const el = createAudioElement(muted.value)
+    if (!el) return null
+    audio = el
+    return el
   }
 
   function ensureAudioGraph(el: HTMLAudioElement): void {
@@ -153,17 +289,6 @@ export function useRecapAudio(): RecapAudioController {
       gainNode = null
       sourceNode = null
     }
-  }
-
-  function unlockContextBuffer(): void {
-    if (!audioCtx || typeof audioCtx.createBuffer !== 'function' || typeof audioCtx.createBufferSource !== 'function') return
-    try {
-      const buffer = audioCtx.createBuffer(1, 1, 22050)
-      const source = audioCtx.createBufferSource()
-      source.buffer = buffer
-      source.connect(audioCtx.destination)
-      source.start(0)
-    } catch { /* Silent unlock is best-effort. */ }
   }
 
   function setImmediateGain(target: number): void {
@@ -368,9 +493,11 @@ export function useRecapAudio(): RecapAudioController {
     gainNode = null
     audioCtx = null
     currentGain = 0
-    isPlayingTrack = false
+    status = 'idle'
+    snippetStarted = false
     isHoldPaused = false
     snippetRemainingMs = 0
+    lastRequestedDurationMs = 0
   }
 
   function resumeMainPlayerIfNeeded(): void {
@@ -388,12 +515,12 @@ export function useRecapAudio(): RecapAudioController {
     snippetRemainingMs = delayMs
     snippetTimer = setTimeout(() => {
       snippetTimer = null
-      if (token !== playToken || isHoldPaused || !isPlayingTrack) return
+      if (token !== playToken || isHoldPaused || status !== 'playing') return
       snippetRemainingMs = 0
       void fadeTo(0, FADE_OUT_MS).then(() => {
         if (token !== playToken) return
         try { audio?.pause?.() } catch {}
-        isPlayingTrack = false
+        status = 'idle'
       })
     }, delayMs)
   }
@@ -412,75 +539,71 @@ export function useRecapAudio(): RecapAudioController {
       }
     }
 
+    const onPlaying = () => {
+      if (token !== playToken || isHoldPaused) return
+      status = 'playing'
+      if (!pausedMainPlayer && player.playing) {
+        pausedMainPlayer = true
+        try { player.toggle() } catch {}
+      }
+      const fadeMs = snippetStarted ? RESUME_FADE_MS : FADE_IN_MS
+      snippetStarted = true
+      if (!muted.value) {
+        void fadeTo(1, fadeMs)
+      }
+      if (snippetRemainingMs > 0 && snippetTimer === null) {
+        scheduleSnippetStop(token, snippetRemainingMs)
+      }
+    }
+
     const onEnded = () => {
       if (token !== playToken) return
       clearSnippetTimer()
-      isPlayingTrack = false
+      status = 'idle'
       snippetRemainingMs = 0
     }
 
     const onError = () => {
       if (token !== playToken) return
       clearSnippetTimer()
-      isPlayingTrack = false
-      snippetRemainingMs = 0
+      status = 'failed'
     }
 
     if (!seekApplied) {
       el.addEventListener?.('loadedmetadata', onMetadata)
       el.addEventListener?.('durationchange', onMetadata)
     }
+    el.addEventListener?.('playing', onPlaying)
     el.addEventListener?.('ended', onEnded)
     el.addEventListener?.('error', onError)
 
     detachTrackListeners = () => {
       el.removeEventListener?.('loadedmetadata', onMetadata)
       el.removeEventListener?.('durationchange', onMetadata)
+      el.removeEventListener?.('playing', onPlaying)
       el.removeEventListener?.('ended', onEnded)
       el.removeEventListener?.('error', onError)
     }
   }
 
-  function start(): void {
-    sessionToken++
-    playToken++
-    configureAudioSession()
+  function attemptPlay(el: HTMLAudioElement, token: number): void {
     try {
-      if (!pausedMainPlayer && player.playing) {
-        pausedMainPlayer = true
-        player.toggle()
+      const result = el.play?.()
+      if (result && typeof result.catch === 'function') {
+        result.catch((err: unknown) => {
+          if (token !== playToken || isAbortError(err)) return
+          clearSnippetTimer()
+          status = 'failed'
+        })
       }
-    } catch {}
-    const el = ensureAudio()
-    if (!el) return
-    ensureAudioGraph(el)
-    unlockContextBuffer()
-    try { el.load?.() } catch {}
+    } catch (err: unknown) {
+      if (token !== playToken || isAbortError(err)) return
+      clearSnippetTimer()
+      status = 'failed'
+    }
   }
 
-  async function play(trackKey: string | null): Promise<void> {
-    if (trackKey === currentTrackKey && (trackKey === null || isPlayingTrack)) return
-
-    const token = ++playToken
-    const wasPlaying = Boolean(audio && isPlayingTrack && !isHoldPaused)
-    currentTrackKey = trackKey
-    isHoldPaused = false
-    clearSnippetTimer()
-    snippetRemainingMs = 0
-
-    if (wasPlaying) {
-      await fadeTo(0, FADE_OUT_MS)
-      if (token !== playToken) return
-      if (audio) clearAudioSource(audio)
-      isPlayingTrack = false
-    }
-
-    if (trackKey === null) {
-      if (audio) clearAudioSource(audio)
-      isPlayingTrack = false
-      return
-    }
-
+  function startTrackPlayback(trackKey: string, token: number): void {
     const el = ensureAudio()
     if (!el) return
     ensureAudioGraph(el)
@@ -488,46 +611,87 @@ export function useRecapAudio(): RecapAudioController {
     const url = resolveTrackUrl(trackKey)
     if (!url) {
       clearAudioSource(el)
-      isPlayingTrack = false
+      status = 'idle'
       return
     }
 
     setImmediateGain(0)
     el.muted = muted.value
+    snippetStarted = false
+    status = 'pending'
     try {
       el.src = url
       el.load?.()
     } catch {
-      isPlayingTrack = false
+      status = 'failed'
       return
     }
     attachTrackListeners(el, token)
+    attemptPlay(el, token)
+  }
 
-    isPlayingTrack = true
-    try {
-      const result = el.play?.()
-      if (result && typeof result.catch === 'function') {
-        result.catch(() => {
-          if (token === playToken) {
-            clearSnippetTimer()
-            isPlayingTrack = false
+  function start(): void {
+    sessionToken++
+    playToken++
+    started.value = true
+    configureAudioSession()
+    const el = ensureAudio()
+    if (!el) return
+    ensureAudioGraph(el)
+    unlockContextBuffer(audioCtx)
+    try { el.load?.() } catch {}
+  }
+
+  async function play(trackKey: string | null, durationMs?: number): Promise<void> {
+    if (trackKey !== null && trackKey === currentTrackKey && (status === 'pending' || status === 'playing')) {
+      if (durationMs !== undefined) {
+        lastRequestedDurationMs = Math.max(lastRequestedDurationMs, durationMs)
+        if (status === 'pending') {
+          snippetRemainingMs = Math.max(snippetRemainingMs, SNIPPET_MS, durationMs)
+        } else if (snippetTimer !== null) {
+          const elapsed = Math.max(0, Date.now() - snippetStartedAt)
+          const currentRem = Math.max(0, snippetRemainingMs - elapsed)
+          const needed = Math.max(currentRem, durationMs)
+          if (needed > currentRem) {
+            if (isHoldPaused) snippetRemainingMs = needed
+            else scheduleSnippetStop(playToken, needed)
           }
-        })
+        } else if (isHoldPaused) {
+          snippetRemainingMs = Math.max(snippetRemainingMs, durationMs)
+        }
       }
-    } catch {
-      clearSnippetTimer()
-      isPlayingTrack = false
       return
     }
 
-    if (!muted.value) {
-      void fadeTo(1, FADE_IN_MS)
+    if (trackKey === null && currentTrackKey === null && status === 'idle') return
+
+    const token = ++playToken
+    const wasPlaying = Boolean(audio && status === 'playing' && !isHoldPaused)
+    currentTrackKey = trackKey
+    isHoldPaused = false
+    clearSnippetTimer()
+    lastRequestedDurationMs = durationMs ?? 0
+    snippetRemainingMs = trackKey ? Math.max(SNIPPET_MS, durationMs ?? 0) : 0
+
+    if (wasPlaying) {
+      await fadeTo(0, FADE_OUT_MS)
+      if (token !== playToken) return
+      if (audio) clearAudioSource(audio)
+      status = 'idle'
+    } else if (audio && status !== 'idle') {
+      clearAudioSource(audio)
+      status = 'idle'
     }
-    scheduleSnippetStop(token, SNIPPET_MS)
+
+    if (trackKey === null || !started.value || muted.value || metered.value) {
+      return
+    }
+
+    startTrackPlayback(trackKey, token)
   }
 
   function pause(): void {
-    if (isHoldPaused || !isPlayingTrack) return
+    if (isHoldPaused || currentTrackKey === null || status === 'idle') return
     isHoldPaused = true
     if (snippetTimer !== null) {
       const elapsed = Math.max(0, Date.now() - snippetStartedAt)
@@ -542,35 +706,27 @@ export function useRecapAudio(): RecapAudioController {
   function resume(): void {
     if (!isHoldPaused) return
     isHoldPaused = false
-    if (currentTrackKey === null || !audio || !isPlayingTrack || snippetRemainingMs <= 0) return
-    const token = playToken
-    audio.muted = muted.value
-    try {
-      const result = audio.play?.()
-      if (result && typeof result.catch === 'function') {
-        result.catch(() => {
-          if (token === playToken) {
-            clearSnippetTimer()
-            isPlayingTrack = false
-          }
-        })
+    if (!started.value || muted.value || metered.value || currentTrackKey === null) return
+
+    if (status === 'failed' || !audio || !audio.src) {
+      if (snippetRemainingMs <= 0) {
+        snippetRemainingMs = Math.max(SNIPPET_MS, lastRequestedDurationMs)
       }
-    } catch {
-      clearSnippetTimer()
-      isPlayingTrack = false
+      startTrackPlayback(currentTrackKey, ++playToken)
       return
     }
-    if (!muted.value) {
-      void fadeTo(1, RESUME_FADE_MS)
-    }
-    scheduleSnippetStop(token, snippetRemainingMs)
+
+    if ((status !== 'pending' && status !== 'playing') || snippetRemainingMs <= 0) return
+    audio.muted = muted.value
+    attemptPlay(audio, playToken)
   }
 
   async function stop(): Promise<void> {
     const activeSession = sessionToken
     const token = ++playToken
-    const wasPlaying = Boolean(audio && isPlayingTrack && !isHoldPaused)
+    const wasPlaying = Boolean(audio && status === 'playing' && !isHoldPaused)
     currentTrackKey = null
+    started.value = false
     clearSnippetTimer()
 
     if (wasPlaying) {
@@ -586,13 +742,44 @@ export function useRecapAudio(): RecapAudioController {
     muted.value = !muted.value
     writeMutedStorage(muted.value)
     if (audio) audio.muted = muted.value
-    if (!isPlayingTrack || isHoldPaused) return
+
     if (muted.value) {
+      clearSnippetTimer()
+      cancelFade()
       setImmediateGain(0)
-    } else {
+      if (audio) clearAudioSource(audio)
+      status = 'idle'
+      return
+    }
+
+    if (!started.value || metered.value || currentTrackKey === null || isHoldPaused) return
+    if (status === 'idle' || status === 'failed') {
+      if (snippetRemainingMs <= 0) {
+        snippetRemainingMs = Math.max(SNIPPET_MS, lastRequestedDurationMs)
+      }
+      startTrackPlayback(currentTrackKey, ++playToken)
+    } else if (status === 'playing') {
       void fadeTo(1, RESUME_FADE_MS)
     }
   }
+
+  // N1: Clear pausedMainPlayer if the user manually resumes the main player while stories are open.
+  watch(() => player.playing, (isPlaying) => {
+    if (isPlaying && pausedMainPlayer) {
+      pausedMainPlayer = false
+    }
+  }, { flush: 'sync' })
+
+  // N2: Drop active audio loading/playback if the connection switches to metered.
+  watch(metered, (isMetered) => {
+    if (!isMetered) return
+    playToken++
+    clearSnippetTimer()
+    cancelFade()
+    setImmediateGain(0)
+    if (audio) clearAudioSource(audio)
+    status = 'idle'
+  })
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
@@ -602,6 +789,7 @@ export function useRecapAudio(): RecapAudioController {
 
   return {
     muted,
+    started,
     start,
     play,
     pause,

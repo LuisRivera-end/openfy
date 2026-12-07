@@ -24,9 +24,12 @@ const settled = ref(false)
 const leadItem = computed(() => props.items[0] ?? null)
 const secondaryItems = computed(() => props.items.slice(1, 5))
 const hasLeadArtwork = computed(() => Boolean(leadItem.value?.artwork))
+const itemsKey = computed(() =>
+  props.items.map(item => `${item.id}:${item.name}:${item.artwork ?? ''}`).join('|'),
+)
 
 // Motion art is enabled only for the album spotlight and only after the reveal reaches its final state.
-const motionEnabled = computed(() => props.variant === 'album' && settled.value && Boolean(props.motionEntry))
+const motionEnabled = computed(() => props.variant === 'album' && settled.value && Boolean(props.motionEntry) && !props.reduced)
 const motion = useMotionArt(motionEnabled, computed(() => props.motionEntry))
 
 let gsapCtx: gsap.Context | null = null
@@ -158,7 +161,7 @@ watch(() => props.paused, (isPaused) => {
   else activeTimeline.resume()
 })
 
-watch(() => [props.variant, props.reduced, props.items[0]?.name], () => {
+watch(() => [props.variant, props.reduced, itemsKey.value], () => {
   void nextTick(buildTimeline)
 })
 
@@ -227,22 +230,13 @@ onBeforeUnmount(() => {
     <div
       v-if="variant === 'artist' && leadItem"
       class="artist-stage spotlight-artist-hero"
-      :class="hasLeadArtwork ? 'has-media' : 'has-portrait'"
+      :class="hasLeadArtwork ? 'has-media' : 'has-fallback-hero'"
     >
       <div class="artist-backdrop" :class="{ 'has-artwork': hasLeadArtwork }" aria-hidden="true">
         <RecapArtwork
-          v-if="hasLeadArtwork"
           :src="leadItem.artwork"
-          :alt="leadItem.name"
+          :alt="hasLeadArtwork ? leadItem.name : ''"
           :size="1024"
-          :fallback-initial="leadItem.name"
-        />
-      </div>
-      <div v-if="!hasLeadArtwork" class="spotlight-artist-monogram" aria-hidden="true">
-        <RecapArtwork
-          :src="null"
-          :size="512"
-          circle
           :fallback-initial="leadItem.name"
         />
       </div>
@@ -263,7 +257,7 @@ onBeforeUnmount(() => {
             v-if="settled && motion.url.value"
             :key="motion.url.value"
             :src="motion.url.value"
-            :playing="!paused"
+            :playing="!paused && !reduced"
             @failed="motion.failed"
           />
         </div>

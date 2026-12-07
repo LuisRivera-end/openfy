@@ -1062,7 +1062,6 @@
       "discoveries": "Discoveries",
       "discoveriesMeta": "{tracks} songs · {artists} artists",
       "discoveriesFirstPeriodNote": "Your discoveries will appear starting with your next recap.",
-      "youtubeMusic": "YouTube Music",
       "hourChartAria": "Listening by hour: peak at {hour} with {minutes}",
       "weekdayChartAria": "Minutes per day of the week: {summary}"
     },
@@ -1078,7 +1077,6 @@
       "kbdHintClose": "Close",
       "kbdSpace": "Space",
       "kbdEsc": "Esc",
-      "introTitleMonth": "Your {month} on Openfy",
       "introTitleYear": "Your {year} on Openfy",
       "introTitleYearPartial": "Your {year} so far",
       "introSub": "A look back at your local library and new discoveries.",
@@ -1090,7 +1088,6 @@
       "topTrackSubMinutes": "Played for {minutes} in {period}.",
       "topTracksTitle": "Your top {count} songs",
       "topTracksSub": "The tracks that set the pace for {period}.",
-      "topArtistsTitleMonth": "Your artists of the month",
       "topArtistsTitleYear": "Your top 5 artists of the year",
       "topArtistsSub": "Out of {total} distinct artists, {count} led your listening.",
       "topAlbumsTitle": "Your top 5 albums of the year",

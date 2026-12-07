@@ -285,3 +285,79 @@ export function buildStorySlides(summary: RecapSummary): RecapSlideSpec[] {
 export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
+
+/**
+ * Picks the calendar year and month for the streak slide from the reference date
+ * (streak start, biggest day, or period start) rather than the season year,
+ * so a December 2025 streak in season 2026 renders December 2025.
+ */
+export function streakCalendarMonth(summary: RecapSummary): { year: number; month: number; count: number } {
+  const parts = parsePeriodParts(summary.periodId)
+  const refIso = summary.habits.longestStreak?.from ?? summary.habits.biggestDay?.day ?? summary.from
+  const refParts = /^\d{4}-\d{2}/.test(refIso) ? parsePeriodParts(refIso.slice(0, 7)) : parts
+  const year = parts.month ? parts.year : refParts.year
+  const month = parts.month ?? refParts.month ?? 1
+  return { year, month, count: daysInMonth(year, month) }
+}
+
+/**
+ * Clamps a hex color's HSL lightness to at most `maxLightness` (default 0.35)
+ * so white and pastel text keep >= 4.5:1 contrast over cover-derived gradients.
+ */
+export function clampGradientColor(hexColor: string, maxLightness = 0.35): string {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hexColor.trim())
+  if (!match) return hexColor
+  const value = Number.parseInt(match[1]!, 16)
+  const r = ((value >> 16) & 255) / 255
+  const g = ((value >> 8) & 255) / 255
+  const b = (value & 255) / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (l <= maxLightness) return `#${match[1]!.toLowerCase()}`
+
+  const d = max - min
+  let h = 0
+  let s = 0
+  if (d !== 0) {
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6
+    else if (max === g) h = ((b - r) / d + 2) / 6
+    else h = ((r - g) / d + 4) / 6
+  }
+
+  const clampedL = Math.max(0, maxLightness)
+  const q = clampedL < 0.5 ? clampedL * (1 + s) : clampedL + s - clampedL * s
+  const p = 2 * clampedL - q
+  const hue2rgb = (t: number) => {
+    let n = t
+    if (n < 0) n += 1
+    if (n > 1) n -= 1
+    if (n < 1 / 6) return p + (q - p) * 6 * n
+    if (n < 1 / 2) return q
+    if (n < 2 / 3) return p + (q - p) * (2 / 3 - n) * 6
+    return p
+  }
+
+  const outR = s === 0 ? clampedL : hue2rgb(h + 1 / 3)
+  const outG = s === 0 ? clampedL : hue2rgb(h)
+  const outB = s === 0 ? clampedL : hue2rgb(h - 1 / 3)
+  const toHex = (c: number) => Math.floor(Math.max(0, Math.min(1, c)) * 255).toString(16).padStart(2, '0')
+  return `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`
+}
+
+/**
+ * Returns the combined dwell duration (ms) of consecutive timed slides starting
+ * at `index` that share the same trackKey, so audio does not fade out mid-run.
+ */
+export function contiguousTrackDwellMs(slides: readonly RecapSlideSpec[], index: number): number {
+  const current = slides[index]
+  if (!current || !current.trackKey || current.dwellMs === null) return 0
+  let total = current.dwellMs
+  for (let i = index + 1; i < slides.length; i++) {
+    const next = slides[i]!
+    if (next.trackKey !== current.trackKey || next.dwellMs === null) break
+    total += next.dwellMs
+  }
+  return total
+}

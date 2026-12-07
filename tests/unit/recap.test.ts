@@ -4,7 +4,7 @@ import { availablePeriods, buildRecap, isPeriodAvailable, isRecapPeriodId, liste
 import type { PlaybackEntry } from '../../shared/types/music'
 import type { ListeningSession } from '../../shared/types/telemetry'
 import fixture from '../fixtures/recap-contract.json'
-import { buildStorySlides, isHomePeriodEligible } from '../../app/lib/recap-format'
+import { buildStorySlides, clampGradientColor, contiguousTrackDwellMs, isHomePeriodEligible, streakCalendarMonth } from '../../app/lib/recap-format'
 import type { RecapPeriod, RecapSummary } from '../../shared/types/recap'
 
 type FixtureTrack = Omit<RecapTrackMeta, 'artwork' | 'item'>
@@ -159,5 +159,50 @@ describe('home eligibility and story slides', () => {
     expect(byId.topArtist!.dwellMs).toBe(9000)
     expect(byId.topAlbum!.dwellMs).toBe(9000)
     expect(byId.summary!.dwellMs).toBeNull()
+  })
+  it('resolves the streak calendar month from the reference date instead of the season year', () => {
+    const decStreak: RecapSummary = {
+      ...summary,
+      periodId: '2026',
+      from: '2025-12-01',
+      to: '2026-11-30',
+      habits: {
+        ...summary.habits,
+        longestStreak: { days: 5, from: '2025-12-10', to: '2025-12-14' },
+        biggestDay: { day: '2026-02-29', listenedMs: 600000 },
+      },
+    }
+    expect(streakCalendarMonth(decStreak)).toEqual({ year: 2025, month: 12, count: 31 })
+
+    const febLeapFallback: RecapSummary = {
+      ...decStreak,
+      habits: {
+        ...decStreak.habits,
+        longestStreak: null,
+        biggestDay: { day: '2024-02-15', listenedMs: 600000 },
+      },
+    }
+    expect(streakCalendarMonth(febLeapFallback)).toEqual({ year: 2024, month: 2, count: 29 })
+  })
+  it('clamps gradient colors to HSL lightness <= 0.35 and sums contiguous track dwell', () => {
+    const hslLightness = (hex: string) => {
+      const v = Number.parseInt(hex.slice(1), 16)
+      const channels = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(c => c / 255)
+      return (Math.max(...channels) + Math.min(...channels)) / 2
+    }
+    for (const sample of ['#ffffff', '#ffff00', '#88ffaa', '#ff99cc', '#166b5b']) {
+      expect(hslLightness(clampGradientColor(sample, 0.35))).toBeLessThanOrEqual(0.35)
+    }
+    expect(clampGradientColor('#166b5b', 0.35)).toBe('#166b5b')
+
+    const slides = buildStorySlides(summary)
+    // In the contract fixture, intro..topAlbums all share the top track key (23,200ms + 15,000ms + 15,000ms? wait: check).
+    const firstKey = slides[0]!.trackKey
+    const expectedDwell = slides
+      .slice(0, slides.findIndex(s => s.trackKey !== firstKey || s.dwellMs === null))
+      .reduce((sum, s) => sum + (s.dwellMs ?? 0), 0)
+    expect(expectedDwell).toBeGreaterThan(20000)
+    expect(contiguousTrackDwellMs(slides, 0)).toBe(expectedDwell)
+    expect(contiguousTrackDwellMs(slides, slides.length - 1)).toBe(0)
   })
 })

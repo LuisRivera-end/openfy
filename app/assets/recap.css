@@ -299,9 +299,9 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(6, 9, 16, 0.54) 0%,
-    rgba(6, 9, 16, 0.46) 50%,
-    rgba(6, 9, 16, 0.58) 100%
+    rgba(6, 9, 16, 0.58) 0%,
+    rgba(6, 9, 16, 0.54) 50%,
+    rgba(6, 9, 16, 0.62) 100%
   );
 }
 
@@ -460,6 +460,11 @@
 
 .story-body.is-spotlight {
   position: static;
+}
+
+.story-body.is-ranked-slide {
+  justify-content: flex-start;
+  gap: 14px;
 }
 
 .story-head {
@@ -644,7 +649,7 @@
 }
 
 .story-stage.is-tracks-stage .rank-item {
-  background: rgba(8, 12, 22, 0.62);
+  background: rgba(8, 12, 22, 0.68);
   border-color: rgba(255, 255, 255, 0.24);
 }
 
@@ -817,9 +822,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  justify-content: space-between;
+  gap: 10px;
 }
 
 .rank-item {
@@ -827,7 +830,7 @@
   grid-template-columns: 22px 48px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: 15px;
   background: var(--story-surface);
   border: 1.5px solid var(--story-border);
@@ -1318,6 +1321,10 @@
 }
 
 /* Artist final hero reusing artist page hero classes & backdrop treatment */
+:root .recap-spotlight .spotlight-artist-hero {
+  margin-inline: 0;
+}
+
 .spotlight-artist-hero {
   --artist-base: var(--story-bg-bot);
   --artist-surface: var(--story-surface);
@@ -1325,6 +1332,7 @@
   inset: 0;
   z-index: 3;
   min-height: 100%;
+  margin-inline: 0;
   padding: 96px 22px calc(var(--story-safe-bottom) + 26px);
   display: flex;
   flex-direction: column;
@@ -1345,7 +1353,7 @@
   object-position: center 22%;
 }
 
-.spotlight-artist-hero.has-media .artist-backdrop::before {
+.spotlight-artist-hero .artist-backdrop::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -1359,7 +1367,7 @@
   pointer-events: none;
 }
 
-.spotlight-artist-hero.has-media .artist-backdrop::after {
+.spotlight-artist-hero .artist-backdrop::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1374,22 +1382,17 @@
   pointer-events: none;
 }
 
-.spotlight-artist-hero.has-portrait {
-  background: radial-gradient(
-    ellipse 75% 75% at 50% 34%,
-    color-mix(in srgb, var(--story-bg-top) 75%, transparent),
-    var(--artist-base) 78%
-  );
+.spotlight-artist-hero.has-fallback-hero .artist-backdrop .recap-art-fallback.is-initial {
+  padding-bottom: 16%;
+  background:
+    radial-gradient(90% 60% at 50% 34%, color-mix(in srgb, var(--story-accent) 34%, var(--story-bg-top)) 0%, transparent 72%),
+    linear-gradient(165deg, var(--story-bg-top) 0%, var(--story-bg-orb) 54%, var(--story-bg-bot) 100%);
 }
 
-.spotlight-artist-monogram {
-  width: min(176px, 44vw);
-  height: min(176px, 44vw);
-  margin: auto;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 3px solid var(--story-accent);
-  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.65);
+.spotlight-artist-hero.has-fallback-hero .artist-backdrop .recap-art-initial {
+  font-size: clamp(136px, 28vh, 210px);
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
 }
 
 .spotlight-artist-copy {
@@ -2372,7 +2375,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  padding: 18px;
+  padding: 12px 12px 24px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -2409,10 +2412,10 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(2, 1fr);
-  width: 72%;
+  width: 76%;
   aspect-ratio: 1;
-  gap: 8px;
-  padding: 8px;
+  gap: 7px;
+  padding: 7px;
   border-radius: 18px;
   background: #0b2429;
   border: 1.5px solid #6cf5ba99;

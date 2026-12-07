@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import '../../assets/recap.css'
+import { primeRecapAudio } from '../../composables/useRecapAudio'
 import { collectCoverUrls, formatPeriodLabel, minutesFromMs } from '../../lib/recap-format'
 
 const { t, tp, resolvedLocale } = useI18n()
@@ -59,6 +60,7 @@ watch(() => recap.periods, (list) => {
         :key="period.id"
         :to="`/recap/${encodeURIComponent(period.id)}`"
         class="recap-row"
+        @click="primeRecapAudio"
       >
         <RecapMosaic :covers="rowCovers(period.id)" variant="row" />
         <div class="recap-row-copy">
