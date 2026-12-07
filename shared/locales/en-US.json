@@ -983,9 +983,10 @@
     "partialRowHint": "Updates with your final recap after December 31",
     "partialAvailableSince": "Available since December 1",
     "homeCard": {
-      "readyYear": "Your {year} is ready",
-      "subtitle": "Your recap · {minutes} min",
+      "readyYear": "Your {year} recap",
+      "subtitle": "{minutes} min listened",
       "aria": "{title}. Open recap story",
+      "view": "View recap",
       "revisit": "Watch again"
     },
     "actions": {
@@ -997,7 +998,9 @@
       "nextCard": "Next",
       "shareCard": "Share this card",
       "viewSummary": "View summary",
-      "playTrack": "Play {title}"
+      "playTrack": "Play {title}",
+      "mute": "Mute",
+      "unmute": "Unmute"
     },
     "states": {
       "loading": "Loading your recap…",

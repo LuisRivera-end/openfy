@@ -279,7 +279,7 @@ async function handleShare() {
           >
             <span class="app-rank-num">{{ index + 1 }}</span>
             <div class="app-rank-art is-circle">
-              <RecapArtwork :src="artist.artwork" :alt="artist.name" :size="128" circle />
+              <RecapArtwork :src="artist.artwork" :alt="artist.name" :size="128" circle :fallback-initial="artist.name" />
             </div>
             <div class="app-rank-copy">
               <strong>{{ artist.name }}</strong>

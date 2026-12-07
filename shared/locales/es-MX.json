@@ -983,9 +983,10 @@
     "partialRowHint": "Se actualiza con tu cierre definitivo después del 31 de diciembre",
     "partialAvailableSince": "Disponible desde el 1 de diciembre",
     "homeCard": {
-      "readyYear": "Tu {year} ya está listo",
-      "subtitle": "Tu resumen · {minutes} min",
+      "readyYear": "Tu resumen {year}",
+      "subtitle": "{minutes} min escuchados",
       "aria": "{title}. Abrir historia de resumen",
+      "view": "Ver resumen",
       "revisit": "Volver a ver"
     },
     "actions": {
@@ -997,7 +998,9 @@
       "nextCard": "Siguiente",
       "shareCard": "Compartir esta tarjeta",
       "viewSummary": "Ver resumen",
-      "playTrack": "Reproducir {title}"
+      "playTrack": "Reproducir {title}",
+      "mute": "Silenciar",
+      "unmute": "Activar sonido"
     },
     "states": {
       "loading": "Cargando tu resumen…",

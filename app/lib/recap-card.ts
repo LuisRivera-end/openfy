@@ -1,4 +1,5 @@
 import type { RecapSummary } from '../../shared/types/recap'
+import { albumDominant } from '../../shared/utils/album-tint'
 import { artworkUrl } from '../../shared/utils/artwork'
 import {
   buildStorySlides,
@@ -407,6 +408,7 @@ function drawArtworkBox(
   pal: TonePalette,
   circle = false,
   stroke?: { color: string; width: number },
+  fallbackInitial?: string,
 ) {
   ctx.save()
   if (circle) {
@@ -431,17 +433,26 @@ function drawArtworkBox(
     ctx.fillStyle = grad
     ctx.fillRect(x, y, w, h)
 
-    // Subtle decorative vinyl disc inside fallback gradient
-    ctx.strokeStyle = pal.accent
-    ctx.globalAlpha = 0.35
-    ctx.lineWidth = Math.max(2, w * 0.025)
-    ctx.beginPath()
-    ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.28, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.08, 0, Math.PI * 2)
-    ctx.fillStyle = pal.accent
-    ctx.fill()
+    const initial = fallbackInitial?.trim().charAt(0).toLocaleUpperCase()
+    if (initial) {
+      ctx.fillStyle = '#ffffff'
+      ctx.font = fontSpec(850, Math.round(Math.min(w, h) * 0.44))
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(initial, x + w / 2, y + h / 2 + Math.min(w, h) * 0.03)
+    } else {
+      // Subtle decorative vinyl disc inside fallback gradient
+      ctx.strokeStyle = pal.accent
+      ctx.globalAlpha = 0.35
+      ctx.lineWidth = Math.max(2, w * 0.025)
+      ctx.beginPath()
+      ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.28, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.08, 0, Math.PI * 2)
+      ctx.fillStyle = pal.accent
+      ctx.fill()
+    }
   }
   ctx.restore()
 
@@ -458,6 +469,21 @@ function drawArtworkBox(
     ctx.lineWidth = stroke.width
     ctx.stroke()
     ctx.restore()
+  }
+}
+
+function extractCanvasDominantColor(img: HTMLImageElement | null): string | null {
+  if (!img || !import.meta.client) return null
+  try {
+    const size = 64
+    const probe = document.createElement('canvas')
+    probe.width = probe.height = size
+    const pctx = probe.getContext('2d', { willReadFrequently: true })
+    if (!pctx) return null
+    pctx.drawImage(img, 0, 0, size, size)
+    return albumDominant(pctx.getImageData(0, 0, size, size).data, size, size, 4)
+  } catch {
+    return null
   }
 }
 
@@ -653,11 +679,152 @@ export async function renderStorySlideCardBlob(
   canvas.width = W
   canvas.height = H
   const ctx = canvas.getContext('2d')!
-  drawStageBackground(ctx, W, H, pal)
-
   const padX = 76
   const periodLabel = formatPeriodLabel(summary.periodId, summary.partial, locale, t)
   const periodLower = formatPeriodLower(summary.periodId, locale)
+
+  // Spotlight slides (final state) & topTracks use cover-derived backgrounds instead of static stage tones.
+  if (slideId === 'topArtist') {
+    const artist = summary.top.artists[0]
+    const img = await loadSafeCanvasImage(artist?.artwork)
+    if (img) {
+      const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight)
+      const dw = img.naturalWidth * scale
+      const dh = img.naturalHeight * scale
+      ctx.drawImage(img, (W - dw) / 2, (H - dh) * 0.22, dw, dh)
+
+      const topVignette = ctx.createLinearGradient(0, 0, 0, H * 0.38)
+      topVignette.addColorStop(0, 'rgba(0,0,0,0.68)')
+      topVignette.addColorStop(0.5, 'rgba(0,0,0,0.28)')
+      topVignette.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = topVignette
+      ctx.fillRect(0, 0, W, H * 0.38)
+
+      const botVignette = ctx.createLinearGradient(0, H * 0.34, 0, H)
+      botVignette.addColorStop(0, 'rgba(9,15,51,0)')
+      botVignette.addColorStop(0.35, 'rgba(9,15,51,0.45)')
+      botVignette.addColorStop(0.72, 'rgba(9,15,51,0.9)')
+      botVignette.addColorStop(1, pal.bgBot)
+      ctx.fillStyle = botVignette
+      ctx.fillRect(0, H * 0.34, W, H * 0.66)
+    } else {
+      drawStageBackground(ctx, W, H, pal)
+      if (artist) {
+        drawArtworkBox(ctx, null, (W - 420) / 2, 460, 420, 420, 210, pal, true, { color: pal.accent, width: 6 }, artist.name)
+      }
+    }
+
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillStyle = pal.accent
+    ctx.font = fontSpec(800, 34)
+    ctx.fillText(periodLabel, padX, 104)
+
+    ctx.fillStyle = pal.accent
+    ctx.font = fontSpec(700, 38)
+    ctx.fillText(t('recap.story.topArtistTitle'), padX, 1280)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.font = fontSpec(900, 112)
+    const nameLines = wrapLines(ctx, artist?.name ?? '', W - padX * 2, 2)
+    let ny = 1344
+    for (const line of nameLines) {
+      ctx.fillText(line, padX, ny)
+      ny += 120
+    }
+
+    drawFooter(ctx, W, H - 170, pal, `${t('recap.title')} · ${periodLabel}`)
+    return canvasToBlob(canvas)
+  }
+
+  if (slideId === 'topAlbum') {
+    const album = summary.top.albums[0]
+    const img = await loadSafeCanvasImage(album?.artwork)
+    const dominant = extractCanvasDominantColor(img)
+
+    ctx.fillStyle = pal.bgBot
+    ctx.fillRect(0, 0, W, H)
+    drawRadialGlow(ctx, W * 0.5, H * 0.38, W * 0.9, dominant ?? pal.bgTop)
+    drawRadialGlow(ctx, W * 0.2, H * 0.78, W * 0.7, pal.bgOrb)
+
+    const scrim = ctx.createLinearGradient(0, 0, 0, H)
+    scrim.addColorStop(0, 'rgba(6, 9, 16, 0.54)')
+    scrim.addColorStop(0.45, 'rgba(6, 9, 16, 0.36)')
+    scrim.addColorStop(0.82, 'rgba(6, 9, 16, 0.78)')
+    scrim.addColorStop(1, 'rgba(6, 9, 16, 0.94)')
+    ctx.fillStyle = scrim
+    ctx.fillRect(0, 0, W, H)
+
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.fillStyle = pal.accent
+    ctx.font = fontSpec(800, 34)
+    ctx.fillText(periodLabel, padX, 104)
+
+    const artSize = 720
+    const artX = (W - artSize) / 2
+    const artY = 380
+    ctx.save()
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
+    ctx.shadowBlur = 64
+    ctx.shadowOffsetY = 24
+    drawArtworkBox(ctx, img, artX, artY, artSize, artSize, 48, pal, false, { color: 'rgba(255,255,255,0.3)', width: 4 })
+    ctx.restore()
+
+    ctx.fillStyle = pal.textMuted
+    ctx.font = fontSpec(600, 38)
+    ctx.fillText(t('recap.story.topAlbumTitle'), padX, 1210)
+
+    ctx.fillStyle = '#ffffff'
+    ctx.font = fontSpec(900, 82)
+    const albumLines = wrapLines(ctx, album?.name ?? '', W - padX * 2, 2)
+    let ay = 1268
+    for (const line of albumLines) {
+      ctx.fillText(line, padX, ay)
+      ay += 90
+    }
+
+    if (album) {
+      const meta = `${album.subtitle ? `${album.subtitle} · ` : ''}${formatMinutes(album.listenedMs, locale)} min · ${t('recap.meta.playShort', { count: album.plays.toLocaleString(locale) })}`
+      ctx.fillStyle = pal.accent
+      ctx.font = fontSpec(700, 36)
+      drawTextEllipsis(ctx, meta, padX, Math.min(1560, ay + 18), W - padX * 2)
+    }
+
+    drawFooter(ctx, W, H - 170, pal, `${t('recap.title')} · ${periodLabel}`)
+    return canvasToBlob(canvas)
+  }
+
+  let preloadedTrackImgs: Array<HTMLImageElement | null> | null = null
+  if (slideId === 'topTracks') {
+    const fallbacks = ['#166b5b', '#4d228f', '#7a5210', '#2b4f6e', '#106482']
+    const topFive = summary.top.tracks.slice(0, 5)
+    preloadedTrackImgs = await Promise.all(topFive.map(tr => loadSafeCanvasImage(tr.artwork)))
+    const colors = preloadedTrackImgs.map((img, idx) => extractCanvasDominantColor(img) ?? fallbacks[idx % fallbacks.length]!)
+    const grad = ctx.createLinearGradient(0, 0, 0, H)
+    if (colors.length <= 1) {
+      grad.addColorStop(0, colors[0] ?? fallbacks[0]!)
+      grad.addColorStop(1, colors[0] ?? fallbacks[0]!)
+    } else {
+      grad.addColorStop(0, colors[0]!)
+      colors.forEach((c, idx) => {
+        const stop = 0.24 + (idx / (colors.length - 1)) * 0.66
+        grad.addColorStop(stop, c)
+      })
+      grad.addColorStop(1, colors[colors.length - 1]!)
+    }
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, W, H)
+
+    const veil = ctx.createLinearGradient(0, 0, 0, H)
+    veil.addColorStop(0, 'rgba(6, 9, 16, 0.56)')
+    veil.addColorStop(0.5, 'rgba(6, 9, 16, 0.48)')
+    veil.addColorStop(1, 'rgba(6, 9, 16, 0.6)')
+    ctx.fillStyle = veil
+    ctx.fillRect(0, 0, W, H)
+  } else {
+    drawStageBackground(ctx, W, H, pal)
+  }
 
   // Determine slide heading & subtitle
   let title = ''
@@ -857,13 +1024,23 @@ export async function renderStorySlideCardBlob(
         : summary.top.albums.map(al => ({ name: al.name, sub: al.subtitle, artwork: al.artwork, listenedMs: al.listenedMs, plays: al.plays }))
 
     const isArtist = slideId === 'topArtists'
-    const imgs = await Promise.all(entries.map(e => loadSafeCanvasImage(e.artwork)))
+    const isTracksGradient = slideId === 'topTracks'
+    const imgs = preloadedTrackImgs ?? await Promise.all(entries.map(e => loadSafeCanvasImage(e.artwork)))
     const hero = entries[0]
     if (hero) {
       const heroY = contentTop
       const heroH = 312
-      fillRoundedRect(ctx, padX, heroY, W - padX * 2, heroH, 40, pal.surfaceRaised, { color: pal.accent, width: 3 })
-      drawArtworkBox(ctx, imgs[0] ?? null, padX + 36, heroY + 38, 236, 236, 26, pal, isArtist, { color: pal.accent, width: 3 })
+      fillRoundedRect(
+        ctx,
+        padX,
+        heroY,
+        W - padX * 2,
+        heroH,
+        40,
+        isTracksGradient ? 'rgba(8, 12, 22, 0.72)' : pal.surfaceRaised,
+        { color: pal.accent, width: 3 },
+      )
+      drawArtworkBox(ctx, imgs[0] ?? null, padX + 36, heroY + 38, 236, 236, 26, pal, isArtist, { color: pal.accent, width: 3 }, isArtist ? hero.name : undefined)
 
       const mx = padX + 308
       const badgeLabel = t('recap.meta.rankBadge', { rank: 1 })
@@ -896,14 +1073,23 @@ export async function renderStorySlideCardBlob(
     const rowGap = 22
     entries.slice(1, 5).forEach((entry, i) => {
       const ry = listTop + i * (rowH + rowGap)
-      fillRoundedRect(ctx, padX, ry, W - padX * 2, rowH, 32, pal.surface, { color: pal.border, width: 2 })
+      fillRoundedRect(
+        ctx,
+        padX,
+        ry,
+        W - padX * 2,
+        rowH,
+        32,
+        isTracksGradient ? 'rgba(8, 12, 22, 0.64)' : pal.surface,
+        { color: isTracksGradient ? 'rgba(255, 255, 255, 0.24)' : pal.border, width: 2 },
+      )
 
       ctx.fillStyle = pal.accentAlt
       ctx.font = fontSpec(900, 48)
       ctx.textAlign = 'center'
       ctx.fillText(String(i + 2), padX + 58, ry + 70)
 
-      drawArtworkBox(ctx, imgs[i + 1] ?? null, padX + 114, ry + 32, 132, 132, 20, pal, isArtist, { color: pal.border, width: 2 })
+      drawArtworkBox(ctx, imgs[i + 1] ?? null, padX + 114, ry + 32, 132, 132, 20, pal, isArtist, { color: pal.border, width: 2 }, isArtist ? entry.name : undefined)
 
       const tx = padX + 274
       const valSpace = 210

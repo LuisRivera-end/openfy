@@ -31,20 +31,23 @@ const subtitle = computed(() => {
     data-home-card
     :to="`/recap/${encodeURIComponent(period.id)}`"
     class="recap-home-card"
+    :class="{ 'is-seen': seen }"
     :aria-label="t('recap.homeCard.aria', { title: headline })"
   >
     <div class="recap-featured-art" aria-hidden="true">
       <svg class="recap-featured-arcs" viewBox="0 0 248 248" fill="none">
-        <circle cx="124" cy="124" r="92" stroke="#6cf5ba" stroke-opacity="0.24" stroke-width="1.5" />
-        <circle cx="124" cy="124" r="122" stroke="#d5c4ff" stroke-opacity="0.16" stroke-width="1" />
+        <circle cx="124" cy="124" r="92" stroke="#6cf5ba" :stroke-opacity="seen ? 0.14 : 0.24" stroke-width="1.5" />
+        <circle cx="124" cy="124" r="122" stroke="#d5c4ff" :stroke-opacity="seen ? 0.1 : 0.16" stroke-width="1" />
       </svg>
-      <span class="recap-featured-dot" />
+      <span v-if="!seen" class="recap-featured-dot" />
       <RecapMosaic :covers="covers" variant="home" />
     </div>
     <div class="recap-featured-band">
-      <strong>{{ headline }}</strong>
-      <span v-if="seen">{{ t('recap.homeCard.revisit') }}</span>
-      <span v-else>{{ subtitle }}</span>
+      <div class="recap-featured-copy">
+        <strong>{{ headline }}</strong>
+        <span>{{ subtitle }}</span>
+      </div>
+      <span class="recap-home-cta">{{ seen ? t('recap.homeCard.revisit') : t('recap.homeCard.view') }}</span>
     </div>
   </NuxtLink>
 </template>

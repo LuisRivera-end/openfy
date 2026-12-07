@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import '../../assets/recap.css'
 import gsap from 'gsap'
-import type { RecapSummary } from '../../../shared/types/recap'
+import type { PlaybackEntry } from '../../../shared/types/music'
+import type { RecapGroup, RecapSummary, RecapTrack } from '../../../shared/types/recap'
+import { albumDominant } from '../../../shared/utils/album-tint'
+import { loadArtwork } from '../../composables/useArtwork'
 import { renderStorySlideCardBlob, shareOrDownloadPng } from '../../lib/recap-card'
 import {
   buildStorySlides,
@@ -27,15 +30,25 @@ const props = defineProps<{
   summary: RecapSummary
   open: boolean
   fallbackFocus?: HTMLElement | null
+  muted?: boolean
 }>()
 
 const emit = defineEmits<{
   close: []
+  'toggle-mute': []
 }>()
 
 const { t, tp, resolvedLocale } = useI18n()
 const appearance = useAppearanceStore()
+const library = useLibraryStore()
 const recap = useRecapStore()
+
+const storyAudio = useRecapAudio()
+const effectiveMuted = computed(() => props.muted ?? storyAudio.muted.value)
+function toggleMute() {
+  if (props.muted === undefined) storyAudio.toggleMute()
+  emit('toggle-mute')
+}
 
 const dialogRef = ref<HTMLElement>()
 const stageRef = ref<HTMLElement>()
@@ -153,10 +166,135 @@ const summaryCovers = computed(() => collectCoverUrls(props.summary, 128, 4))
 const currentArtwork = computed(() => {
   const id = currentSlide.value.id
   if (id === 'topTrack' || id === 'topTracks') return props.summary.top.tracks[0]?.artwork ?? null
-  if (id === 'topArtists') return props.summary.top.artists[0]?.artwork ?? null
-  if (id === 'topAlbums') return props.summary.top.albums[0]?.artwork ?? null
+  if (id === 'topArtist' || id === 'topArtists') return props.summary.top.artists[0]?.artwork ?? null
+  if (id === 'topAlbum' || id === 'topAlbums') return props.summary.top.albums[0]?.artwork ?? null
   if (id === 'discoveries') return props.summary.discoveries.topNew[0]?.artwork ?? null
   return props.summary.top.tracks[0]?.artwork ?? null
+})
+
+function playbackEntryForTrack(track: RecapTrack | null | undefined): PlaybackEntry | undefined {
+  if (!track) return undefined
+  if (track.item?.entry) return track.item.entry
+  if (track.source === 'local') return { source: 'local', trackId: track.key }
+  const videoId = track.key.replace(/^youtube:/, '')
+  const saved = library.youtubeSongMap.get(videoId)
+  if (saved) return { source: 'youtube', song: saved.song }
+  return {
+    source: 'youtube',
+    song: {
+      videoId,
+      title: track.title,
+      artists: [track.artist],
+      album: track.album,
+      artwork: track.artwork,
+      duration: null,
+    },
+  }
+}
+
+function playbackEntryForGroup(group: RecapGroup | null | undefined): PlaybackEntry | undefined {
+  if (!group) return undefined
+  const match = [...props.summary.top.tracks, ...props.summary.discoveries.topNew]
+    .find(tr => tr.key === group.trackKey)
+  if (match) return playbackEntryForTrack(match)
+  if (group.trackKey && !group.trackKey.startsWith('youtube:')) {
+    return { source: 'local', trackId: group.trackKey }
+  }
+  if (group.trackKey?.startsWith('youtube:')) {
+    const videoId = group.trackKey.slice(8)
+    const saved = library.youtubeSongMap.get(videoId)
+    if (saved) return { source: 'youtube', song: saved.song }
+  }
+  if (group.name && group.subtitle) {
+    return {
+      source: 'youtube',
+      song: {
+        videoId: group.trackKey?.replace(/^youtube:/, '') || '',
+        title: group.name,
+        artists: [group.subtitle],
+        album: group.name,
+        albumId: group.id,
+        artwork: group.artwork,
+        duration: null,
+      },
+    }
+  }
+  return undefined
+}
+
+const topTrackEntry = computed(() => playbackEntryForTrack(topTrack.value))
+const topTrackMotion = useMotionArt(
+  computed(() => props.open && currentSlide.value.id === 'topTrack'),
+  topTrackEntry,
+)
+
+const topAlbum = computed(() => props.summary.top.albums[0] ?? null)
+const topAlbumEntry = computed(() => playbackEntryForGroup(topAlbum.value))
+const topAlbumMeta = computed(() => {
+  if (!topAlbum.value) return ''
+  const mins = t('recap.meta.minuteShort', { count: formatMinutes(topAlbum.value.listenedMs, resolvedLocale.value) })
+  const plays = t('recap.meta.playShort', { count: topAlbum.value.plays.toLocaleString(resolvedLocale.value) })
+  return topAlbum.value.subtitle ? `${topAlbum.value.subtitle} · ${mins} · ${plays}` : `${mins} · ${plays}`
+})
+
+// Extract dominant colors from the top 5 tracks' covers for a smooth multi-stop vertical gradient.
+const TRACK_GRADIENT_FALLBACKS = ['#166b5b', '#4d228f', '#7a5210', '#2b4f6e', '#106482']
+const trackDominantColors = ref<string[]>([])
+let trackColorGen = 0
+
+async function extractTrackDominant(source: string): Promise<string | null> {
+  if (!import.meta.client || !source) return null
+  try {
+    const image = await loadArtwork(source, 128)
+    const size = 64
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(image, 0, 0, size, size)
+    return albumDominant(ctx.getImageData(0, 0, size, size).data, size, size, 4)
+  } catch {
+    return null
+  }
+}
+
+watch(
+  () => [props.open, ...props.summary.top.tracks.slice(0, 5).map(tr => tr.artwork ?? '')],
+  async ([isOpen]) => {
+    if (!import.meta.client || !isOpen) return
+    const own = ++trackColorGen
+    const topFive = props.summary.top.tracks.slice(0, 5)
+    if (!topFive.length) {
+      trackDominantColors.value = []
+      return
+    }
+    const resolved = await Promise.all(
+      topFive.map((tr, idx) =>
+        tr.artwork
+          ? extractTrackDominant(tr.artwork).then(c => c ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!)
+          : Promise.resolve(TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!),
+      ),
+    )
+    if (own === trackColorGen) {
+      trackDominantColors.value = resolved
+    }
+  },
+  { immediate: true },
+)
+
+const topTracksGradient = computed(() => {
+  const count = Math.min(5, props.summary.top.tracks.length)
+  if (count <= 0) return ''
+  const colors = Array.from({ length: count }, (_, idx) =>
+    trackDominantColors.value[idx] ?? TRACK_GRADIENT_FALLBACKS[idx % TRACK_GRADIENT_FALLBACKS.length]!,
+  )
+  if (colors.length === 1) return colors[0]!
+  // Align each color stop with its row height (row 1 at ~26%, row 5 at ~92%) for smooth blending without bands.
+  const stops = colors.map((color, idx) => {
+    const pct = 24 + (idx / (colors.length - 1)) * 68
+    return `${color} ${pct.toFixed(1)}%`
+  })
+  return `linear-gradient(180deg, ${colors[0]} 0%, ${stops.join(', ')}, ${colors[colors.length - 1]} 100%)`
 })
 
 function buildSlideAnnouncement(): string {
@@ -165,7 +303,9 @@ function buildSlideAnnouncement(): string {
   if (id === 'minutes') return `${t('recap.story.minutesTitle')}: ${formatMinutesText(totalMinutes.value, resolvedLocale.value, tp)}`
   if (id === 'topTrack' && topTrack.value) return `${t('recap.story.topTrackTitle')}: ${topTrack.value.title}, ${topTrack.value.artist}`
   if (id === 'topTracks') return `${t('recap.story.topTracksTitle', { count: props.summary.top.tracks.length })}: ${topTrack.value?.title ?? ''}`
+  if (id === 'topArtist') return `${t('recap.story.topArtistTitle')}: ${props.summary.top.artists[0]?.name ?? ''}`
   if (id === 'topArtists') return `${props.summary.kind === 'year' ? t('recap.story.topArtistsTitleYear') : t('recap.story.topArtistsTitleMonth')}: ${props.summary.top.artists[0]?.name ?? ''}`
+  if (id === 'topAlbum') return `${t('recap.story.topAlbumTitle')}: ${props.summary.top.albums[0]?.name ?? ''}`
   if (id === 'topAlbums') return `${t('recap.story.topAlbumsTitle')}: ${props.summary.top.albums[0]?.name ?? ''}`
   if (id === 'topGenres' && topGenre.value) return t('recap.story.topGenresTitle', { genre: topGenre.value.name })
   if (id === 'hour') return `${t('recap.story.hourTitle')}: ${formatHourLabel(favHour.value)}`
@@ -226,74 +366,78 @@ function runSlideEntrance(targetEl?: Element | HTMLElement | null) {
   clearSlideAnimations()
   const scopeEl = targetEl instanceof HTMLElement ? targetEl : slideBodyRef.value
   if (!props.open || !scopeEl) return
-  if (isReduced.value) {
-    setFinalCounters()
-    return
-  }
 
   const slideId = currentSlide.value.id
   setFinalCounters()
 
+  // topArtist and topAlbum manage their own GSAP reveal timeline inside RecapSpotlight.
+  if (slideId === 'topArtist' || slideId === 'topAlbum') return
+
+  if (isReduced.value) return
+
   gsapCtx = gsap.context(() => {
-    const tl = gsap.timeline({ defaults: { ease: 'power3.out' } })
-    activeTimeline = tl
+    const mm = gsap.matchMedia()
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } })
+      activeTimeline = tl
 
-    if (slideId === 'intro') {
-      const arcs = stageRef.value?.querySelector('.story-arcs')
-      if (arcs) tl.from(arcs, { opacity: 0, duration: 0.52 }, 0)
-      tl.from('.intro-tile', { y: 22, scale: 0.95, opacity: 0, duration: 0.56, stagger: 0.06 }, 0.08)
-        .from('.story-head', { y: 14, opacity: 0, duration: 0.48 }, 0.26)
-        .from('.intro-period-strip', { opacity: 0, duration: 0.36 }, 0.44)
-    } else if (slideId === 'minutes') {
-      tl.from('.story-head', { y: 12, opacity: 0, duration: 0.42 }, 0)
-        .from('.minutes-stage', { scale: 0.94, opacity: 0, duration: 0.52 }, 0.12)
-        .from('.stat-cell', { y: 12, opacity: 0, duration: 0.38, stagger: 0.07 }, 0.48)
-      animateCounter(tl, displayTotalMinutes, totalMinutes.value, 0.78, 0.14)
-    } else if (slideId === 'topTrack') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.top-track-art', { scale: 0.92, y: 16, opacity: 0, duration: 0.62 }, 0.09)
-        .from('.top-track-meta', { y: 14, opacity: 0, duration: 0.42 }, 0.34)
-    } else if (slideId === 'topTracks' || slideId === 'topArtists') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.track-hero, .artist-hero', { scale: 0.94, opacity: 0, duration: 0.5 }, 0.1)
-        .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.07 }, 0.26)
-    } else if (slideId === 'topAlbums') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.album-hero', { scale: 0.95, opacity: 0, duration: 0.46 }, 0.1)
-        .from('.album-disc', { x: -24, opacity: 0, duration: 0.54 }, 0.28)
-        .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.07 }, 0.32)
-    } else if (slideId === 'topGenres') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.genre-row', { y: 10, opacity: 0, duration: 0.36, stagger: 0.065 }, 0.14)
-        .from('.genre-fill', { scaleX: 0, duration: 0.68, stagger: 0.07, ease: 'power4.out' }, 0.22)
-    } else if (slideId === 'hour') {
-      tl.from('.story-head, .hour-hero-block', { y: 12, opacity: 0, duration: 0.44, stagger: 0.08 }, 0)
-        .from('.hour-chart-card', { opacity: 0, duration: 0.36 }, 0.2)
-        .from('.hour-bar', { scaleY: 0, duration: 0.54, stagger: 0.016, ease: 'power4.out' }, 0.26)
-      animateCounter(tl, displayHourMinutes, favHourMinutes.value, 0.62, 0.28)
-    } else if (slideId === 'weekday') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.4 }, 0)
-        .from('.weekday-bar', { scaleY: 0, duration: 0.58, stagger: 0.055, ease: 'power4.out' }, 0.16)
-        .from('.weekday-val', { opacity: 0, duration: 0.26, stagger: 0.055 }, 0.4)
-    } else if (slideId === 'streak') {
-      tl.from('.story-head', { y: 12, opacity: 0, duration: 0.46 }, 0)
-        .from('.streak-calendar', { opacity: 0, duration: 0.34 }, 0.16)
-        .from('.streak-day.is-streak', { scale: 0.85, opacity: 0.35, duration: 0.26, stagger: 0.028 }, 0.28)
-        .from('.biggest-day-band', { y: 14, opacity: 0, duration: 0.42 }, 0.68)
-      animateCounter(tl, displayStreakDays, streakInfo.value?.days ?? 0, 0.56, 0.05, true)
-    } else if (slideId === 'discoveries') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.discovery-box', { y: 12, opacity: 0, duration: 0.44, stagger: 0.08 }, 0.1)
-        .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.085 }, 0.36)
-      animateCounter(tl, displayNewTracks, props.summary.discoveries.newTracks, 0.66, 0.12)
-      animateCounter(tl, displayNewArtists, props.summary.discoveries.newArtists, 0.56, 0.18)
-    } else if (slideId === 'summary') {
-      tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
-        .from('.mini-share-card', { scale: 0.95, y: 18, opacity: 0, duration: 0.58 }, 0.1)
-        .from('.story-actions-stack > *', { y: 12, opacity: 0, duration: 0.38, stagger: 0.08 }, 0.34)
-    }
+      if (slideId === 'intro') {
+        const arcs = stageRef.value?.querySelector('.story-arcs')
+        if (arcs) tl.from(arcs, { opacity: 0, duration: 0.52 }, 0)
+        tl.from('.intro-tile', { y: 22, scale: 0.95, opacity: 0, duration: 0.56, stagger: 0.06 }, 0.08)
+          .from('.story-head', { y: 14, opacity: 0, duration: 0.48 }, 0.26)
+          .from('.intro-period-strip', { opacity: 0, duration: 0.36 }, 0.44)
+      } else if (slideId === 'minutes') {
+        tl.from('.story-head', { y: 12, opacity: 0, duration: 0.42 }, 0)
+          .from('.minutes-stage', { scale: 0.94, opacity: 0, duration: 0.52 }, 0.12)
+          .from('.stat-cell', { y: 12, opacity: 0, duration: 0.38, stagger: 0.07 }, 0.48)
+        animateCounter(tl, displayTotalMinutes, totalMinutes.value, 0.78, 0.14)
+      } else if (slideId === 'topTrack') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
+          .from('.top-track-art', { scale: 0.92, y: 16, opacity: 0, duration: 0.62 }, 0.09)
+          .from('.top-track-meta', { y: 14, opacity: 0, duration: 0.42 }, 0.34)
+      } else if (slideId === 'topTracks' || slideId === 'topArtists') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
+          .from('.track-hero, .artist-hero', { scale: 0.94, opacity: 0, duration: 0.5 }, 0.1)
+          .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.07 }, 0.26)
+      } else if (slideId === 'topAlbums') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
+          .from('.album-hero', { scale: 0.95, opacity: 0, duration: 0.46 }, 0.1)
+          .from('.album-disc', { x: -24, opacity: 0, duration: 0.54 }, 0.28)
+          .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.07 }, 0.32)
+      } else if (slideId === 'topGenres') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
+          .from('.genre-row', { y: 10, opacity: 0, duration: 0.36, stagger: 0.065 }, 0.14)
+          .from('.genre-fill', { scaleX: 0, duration: 0.68, stagger: 0.07, ease: 'power4.out' }, 0.22)
+      } else if (slideId === 'hour') {
+        tl.from('.story-head, .hour-hero-block', { y: 12, opacity: 0, duration: 0.44, stagger: 0.08 }, 0)
+          .from('.hour-chart-card', { opacity: 0, duration: 0.36 }, 0.2)
+          .from('.hour-bar', { scaleY: 0, duration: 0.54, stagger: 0.016, ease: 'power4.out' }, 0.26)
+        animateCounter(tl, displayHourMinutes, favHourMinutes.value, 0.62, 0.28)
+      } else if (slideId === 'weekday') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.4 }, 0)
+          .from('.weekday-bar', { scaleY: 0, duration: 0.58, stagger: 0.055, ease: 'power4.out' }, 0.16)
+          .from('.weekday-val', { opacity: 0, duration: 0.26, stagger: 0.055 }, 0.4)
+      } else if (slideId === 'streak') {
+        tl.from('.story-head', { y: 12, opacity: 0, duration: 0.46 }, 0)
+          .from('.streak-calendar', { opacity: 0, duration: 0.34 }, 0.16)
+          .from('.streak-day.is-streak', { scale: 0.85, opacity: 0.35, duration: 0.26, stagger: 0.028 }, 0.28)
+          .from('.biggest-day-band', { y: 14, opacity: 0, duration: 0.42 }, 0.68)
+        animateCounter(tl, displayStreakDays, streakInfo.value?.days ?? 0, 0.56, 0.05, true)
+      } else if (slideId === 'discoveries') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
+          .from('.discovery-box', { y: 12, opacity: 0, duration: 0.44, stagger: 0.08 }, 0.1)
+          .from('.rank-item', { y: 12, opacity: 0, duration: 0.38, stagger: 0.085 }, 0.36)
+        animateCounter(tl, displayNewTracks, props.summary.discoveries.newTracks, 0.66, 0.12)
+        animateCounter(tl, displayNewArtists, props.summary.discoveries.newArtists, 0.56, 0.18)
+      } else if (slideId === 'summary') {
+        tl.from('.story-head', { y: 10, opacity: 0, duration: 0.38 }, 0)
+          .from('.mini-share-card', { scale: 0.95, y: 18, opacity: 0, duration: 0.58 }, 0.1)
+          .from('.story-actions-stack > *', { y: 12, opacity: 0, duration: 0.38, stagger: 0.08 }, 0.34)
+      }
 
-    if (paused.value) tl.pause()
+      if (paused.value) tl.pause()
+    })
   }, scopeEl)
 }
 
@@ -386,6 +530,7 @@ function nextSlide(manual = true) {
 function closeDialog() {
   userClosed = true
   recap.markSeen(props.summary.periodId)
+  void storyAudio.stop()
   stopTimer()
   clearSlideAnimations()
   setBackgroundInert(false)
@@ -536,6 +681,7 @@ function onStagePointerDown(event: PointerEvent) {
     if (isReduced.value) return
     holdTriggered = true
     holdPaused.value = true
+    storyAudio.pause()
   }, 180)
 }
 
@@ -543,6 +689,7 @@ function onStagePointerUp(event: PointerEvent) {
   clearHoldTimer()
   if (holdPaused.value) {
     holdPaused.value = false
+    storyAudio.resume()
     if (holdTriggered) {
       holdTriggered = false
       return
@@ -695,8 +842,11 @@ watch(() => props.open, async (isOpen) => {
     startSlideTimer()
     runSlideEntrance(slideBodyRef.value)
     scheduleSlideShare()
+    storyAudio.start()
+    void storyAudio.play(currentSlide.value.trackKey ?? null)
   } else {
     overlayOpen.value = false
+    void storyAudio.stop()
     stopTimer()
     clearSlideAnimations()
     clearHoldTimer()
@@ -720,6 +870,7 @@ watch(() => props.open, async (isOpen) => {
 
 watch(currentIndex, () => {
   if (!props.open) return
+  void storyAudio.play(currentSlide.value.trackKey ?? null)
   shareStatus.value = ''
   cancelPendingSlideShare()
   startSlideTimer()
@@ -772,6 +923,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  void storyAudio.stop()
   window.removeEventListener('pointerdown', recordTrigger, true)
   window.removeEventListener('click', recordTrigger, true)
   window.removeEventListener('keydown', onKeyDown, true)
@@ -831,10 +983,35 @@ onBeforeUnmount(() => {
           <div
             ref="stageRef"
             class="story-stage"
+            :class="{
+              'is-ambient-stage': currentSlide.id === 'topTrack' && Boolean(topTrack?.artwork),
+              'is-tracks-stage': currentSlide.id === 'topTracks',
+              'is-spotlight-stage': currentSlide.id === 'topArtist' || currentSlide.id === 'topAlbum',
+            }"
             @pointerdown="onStagePointerDown"
             @pointerup="onStagePointerUp"
             @pointercancel="onStagePointerCancel"
           >
+            <!-- Top Track Big Picture ambient background -->
+            <div v-if="currentSlide.id === 'topTrack' && topTrack?.artwork" class="story-stage-ambient" aria-hidden="true">
+              <AmbientCanvas
+                :artwork="topTrack.artwork"
+                :palette="[]"
+                :playing="!paused && !isReduced"
+              />
+              <div class="story-stage-scrim" />
+            </div>
+
+            <!-- Top 5 Tracks smooth vertical dominant-color gradient -->
+            <div v-else-if="currentSlide.id === 'topTracks'" class="story-tracks-bg" aria-hidden="true">
+              <div
+                class="story-tracks-gradient"
+                :class="{ 'is-paused': paused || isReduced }"
+                :style="{ background: topTracksGradient }"
+              />
+              <div class="story-tracks-veil" />
+            </div>
+
             <!-- Signature concentric acoustic arcs -->
             <svg class="story-arcs" viewBox="0 0 390 844" fill="none" aria-hidden="true">
               <circle cx="330" cy="210" r="180" stroke="var(--story-accent)" stroke-opacity="0.18" stroke-width="1.5" />
@@ -874,6 +1051,15 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="story-icon-btn"
+                    :aria-label="effectiveMuted ? t('recap.actions.unmute') : t('recap.actions.mute')"
+                    :aria-pressed="effectiveMuted"
+                    @click="toggleMute"
+                  >
+                    <OIcon :name="effectiveMuted ? 'volumeMute' : 'volume'" :size="19" />
+                  </button>
+                  <button
+                    type="button"
+                    class="story-icon-btn"
                     :disabled="sharingSlide || waitingForShareBlob"
                     :aria-label="t('recap.actions.shareCard')"
                     @focus="onShareButtonIntent"
@@ -909,7 +1095,12 @@ onBeforeUnmount(() => {
             </div>
 
             <Transition name="story-fade" mode="out-in" @enter="onSlideEnter">
-              <section :key="currentSlide.id" ref="slideBodyRef" class="story-body">
+              <section
+                :key="currentSlide.id"
+                ref="slideBodyRef"
+                class="story-body"
+                :class="{ 'is-spotlight': currentSlide.id === 'topArtist' || currentSlide.id === 'topAlbum' }"
+              >
                 <!-- 01 · Intro -->
                 <template v-if="currentSlide.id === 'intro'">
                   <div class="intro-mosaic" aria-hidden="true">
@@ -979,6 +1170,13 @@ onBeforeUnmount(() => {
                   <div class="top-track-art-wrap">
                     <div class="top-track-art">
                       <RecapArtwork :src="topTrack.artwork" :alt="topTrack.title" :size="512" />
+                      <MotionArt
+                        v-if="topTrackMotion.url.value"
+                        :key="topTrackMotion.url.value"
+                        :src="topTrackMotion.url.value"
+                        :playing="!paused"
+                        @failed="topTrackMotion.failed"
+                      />
                     </div>
                   </div>
                   <div class="top-track-meta">
@@ -1028,7 +1226,19 @@ onBeforeUnmount(() => {
                   </ol>
                 </template>
 
-                <!-- 05 · Top 5 Artists -->
+                <!-- 05 · Top Artist Spotlight -->
+                <template v-else-if="currentSlide.id === 'topArtist' && summary.top.artists.length">
+                  <RecapSpotlight
+                    :key="`topArtist:${summary.periodId}`"
+                    :items="summary.top.artists.slice(0, 5)"
+                    variant="artist"
+                    :title="t('recap.story.topArtistTitle')"
+                    :paused="paused"
+                    :reduced="isReduced"
+                  />
+                </template>
+
+                <!-- 06 · Top 5 Artists -->
                 <template v-else-if="currentSlide.id === 'topArtists'">
                   <div class="story-head">
                     <h1 class="story-title">{{ summary.kind === 'year' ? t('recap.story.topArtistsTitleYear') : t('recap.story.topArtistsTitleMonth') }}</h1>
@@ -1038,7 +1248,13 @@ onBeforeUnmount(() => {
                   </div>
                   <div v-if="summary.top.artists[0]" class="artist-hero">
                     <div class="artist-hero-pic">
-                      <RecapArtwork :src="summary.top.artists[0].artwork" :alt="summary.top.artists[0].name" :size="256" circle />
+                      <RecapArtwork
+                        :src="summary.top.artists[0].artwork"
+                        :alt="summary.top.artists[0].name"
+                        :size="256"
+                        circle
+                        :fallback-initial="summary.top.artists[0].name"
+                      />
                     </div>
                     <div class="hero-card-info">
                       <span class="hero-rank-badge">{{ t('recap.meta.rankBadge', { rank: 1 }) }}</span>
@@ -1052,7 +1268,13 @@ onBeforeUnmount(() => {
                     <li v-for="(artist, idx) in summary.top.artists.slice(1, 5)" :key="artist.name" class="rank-item">
                       <span class="rank-num">{{ idx + 2 }}</span>
                       <div class="rank-art is-circle">
-                        <RecapArtwork :src="artist.artwork" :alt="artist.name" :size="128" circle />
+                        <RecapArtwork
+                          :src="artist.artwork"
+                          :alt="artist.name"
+                          :size="128"
+                          circle
+                          :fallback-initial="artist.name"
+                        />
                       </div>
                       <div class="rank-copy">
                         <strong>{{ artist.name }}</strong>
@@ -1063,6 +1285,20 @@ onBeforeUnmount(() => {
                       </div>
                     </li>
                   </ol>
+                </template>
+
+                <!-- 07 · Top Album Spotlight -->
+                <template v-else-if="currentSlide.id === 'topAlbum' && summary.top.albums.length">
+                  <RecapSpotlight
+                    :key="`topAlbum:${summary.periodId}`"
+                    :items="summary.top.albums.slice(0, 5)"
+                    variant="album"
+                    :title="t('recap.story.topAlbumTitle')"
+                    :meta-text="topAlbumMeta"
+                    :motion-entry="topAlbumEntry"
+                    :paused="paused"
+                    :reduced="isReduced"
+                  />
                 </template>
 
                 <!-- 06 · Top 5 Albums -->

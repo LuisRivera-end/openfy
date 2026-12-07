@@ -6,16 +6,19 @@ const props = withDefaults(defineProps<{
   alt?: string
   size?: number
   circle?: boolean
+  fallbackInitial?: string
 }>(), {
   src: null,
   alt: '',
   size: 256,
   circle: false,
+  fallbackInitial: '',
 })
 
 const broken = ref(false)
 const localSource = useLocalArtwork(() => props.src)
 const resolvedUrl = computed(() => artworkUrl(localSource.value, artworkSize(props.size)))
+const initialChar = computed(() => props.fallbackInitial.trim().charAt(0).toLocaleUpperCase() || '')
 
 watch(resolvedUrl, () => {
   broken.value = false
@@ -31,8 +34,9 @@ watch(resolvedUrl, () => {
       decoding="async"
       @error="broken = true"
     >
-    <div v-else class="recap-art-fallback" aria-hidden="true">
-      <OIcon name="disc" :size="Math.max(18, Math.round(size * 0.14))" />
+    <div v-else class="recap-art-fallback" :class="{ 'is-initial': Boolean(initialChar) }" aria-hidden="true">
+      <span v-if="initialChar" class="recap-art-initial">{{ initialChar }}</span>
+      <OIcon v-else name="disc" :size="Math.max(18, Math.round(size * 0.14))" />
     </div>
   </div>
 </template>
@@ -65,5 +69,18 @@ watch(resolvedUrl, () => {
   place-items: center;
   color: rgba(255, 255, 255, 0.72);
   background: linear-gradient(145deg, #167a69, #472882);
+}
+
+.recap-art-fallback.is-initial {
+  color: #ffffff;
+  background: linear-gradient(145deg, var(--story-bg-top, #2841b8), var(--story-bg-orb, #4d228f));
+}
+
+.recap-art-initial {
+  font-family: var(--font-display, var(--font-sans));
+  font-size: clamp(18px, 42%, 64px);
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.02em;
 }
 </style>
