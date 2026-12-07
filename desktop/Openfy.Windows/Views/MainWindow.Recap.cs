@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         private DispatcherQueueTimer? timer;
         private DispatcherQueueTimer? holdTimer;
         private DispatcherQueueTimer? spotlightTimer;
+        private Action? cancelAmbientFade;
         private CanvasControl? ambientCanvas;
         private CanvasBitmap? ambientBitmap;
         private byte[]? ambientGradedPixels;
@@ -424,13 +425,54 @@ public sealed partial class MainWindow
             Root.Focus(FocusState.Programmatic);
         }
 
-        public void SelectSlideForCheck(int index, bool settled)
+        public void SelectSlideForCheck(int index, bool settled, bool animateEntrance = false)
         {
             currentIndex = Math.Clamp(index, 0, slides.Count - 1);
             manualPaused = true;
             holdPaused = false;
-            RenderCurrentSlide(animateEntrance: false, forceSettled: settled);
+            RenderCurrentSlide(animateEntrance: animateEntrance, forceSettled: settled);
             UpdateProgressDisplay(1.0);
+        }
+
+        internal sealed record BodyOpacityCheck(
+            double ElementOpacity,
+            double VisualOpacity,
+            double EffectiveOpacity,
+            double? SpotlightFrameEffectiveOpacity,
+            double? SpotlightCopyEffectiveOpacity,
+            double? AmbientEffectiveOpacity);
+
+        public BodyOpacityCheck GetBodyOpacityForCheck()
+        {
+            if (stageBodyHost.Children.FirstOrDefault() is not FrameworkElement body)
+                return new(0, 0, 0, null, null, null);
+
+            static double EffectiveOf(FrameworkElement el, out double elOp, out double visOp)
+            {
+                elOp = el.Opacity;
+                var vis = MotionUi.GetAttachment(el)?.Visual ?? ElementCompositionPreview.GetElementVisual(el);
+                visOp = vis.Opacity;
+                return elOp * visOp;
+            }
+
+            double bodyEffective = EffectiveOf(body, out double bodyElOp, out double bodyVisOp);
+            double? frameEff = null;
+            double? copyEff = null;
+            if (CurrentSlide.Id is "topArtist" or "topAlbum" && body is Grid spotlightRoot)
+            {
+                if (spotlightRoot.Children.LastOrDefault() is Grid heroGrid && heroGrid.Children.Count >= 2)
+                {
+                    if (heroGrid.Children[0] is FrameworkElement frameEl)
+                        frameEff = EffectiveOf(frameEl, out _, out _);
+                    if (heroGrid.Children[1] is FrameworkElement copyEl)
+                        copyEff = EffectiveOf(copyEl, out _, out _);
+                }
+            }
+            double? ambientEff = ambientHost.Children.Count > 0
+                ? EffectiveOf(ambientHost, out _, out _)
+                : null;
+
+            return new(bodyElOp, bodyVisOp, bodyEffective, frameEff, copyEff, ambientEff);
         }
 
         private void AttachHandlers()
@@ -807,6 +849,7 @@ public sealed partial class MainWindow
         private void ReleaseAmbient()
         {
             ambientPlaying = false;
+            ResetAmbientHostOpacity();
             if (ambientCanvas != null)
             {
                 ambientCanvas.Draw -= DrawAmbient;
@@ -817,6 +860,98 @@ public sealed partial class MainWindow
             ambientBitmap = null;
             ambientGradedPixels = null;
             ambientHost.Children.Clear();
+        }
+
+        private void ResetAmbientHostOpacity()
+        {
+            cancelAmbientFade?.Invoke();
+            cancelAmbientFade = null;
+            ambientHost.Opacity = 1.0;
+            if (MotionUi.GetAttachment(ambientHost)?.Visual is { } visual)
+            {
+                visual.StopAnimation("Opacity");
+                visual.Opacity = 1f;
+            }
+        }
+
+        private Action FadeInCompositionElement(FrameworkElement element, int ownGen, int durationMs, bool waitForLoaded)
+        {
+            element.Opacity = 1.0;
+            var att = MotionUi.GetOrCreate(element);
+            var visual = MotionUi.EnsureVisual(element, att);
+            visual.StopAnimation("Opacity");
+            visual.Opacity = 0f;
+
+            bool cleaned = false;
+            bool started = false;
+            CompositionScopedBatch? batch = null;
+            global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? completed = null;
+            var fallbackTimer = window.DispatcherQueue.CreateTimer();
+            fallbackTimer.Interval = TimeSpan.FromMilliseconds(durationMs + 220);
+            fallbackTimer.IsRepeating = false;
+
+            RoutedEventHandler? onLoaded = null;
+
+            void Cleanup()
+            {
+                if (cleaned) return;
+                cleaned = true;
+                if (onLoaded != null) element.Loaded -= onLoaded;
+                fallbackTimer.Stop();
+                if (batch != null)
+                {
+                    if (completed != null) batch.Completed -= completed;
+                    completed = null;
+                    batch.Dispose();
+                    batch = null;
+                }
+            }
+
+            void EnsureVisible()
+            {
+                Cleanup();
+                if (disposed || ownGen != slideGeneration) return;
+                visual.StopAnimation("Opacity");
+                visual.Opacity = 1f;
+                element.Opacity = 1.0;
+            }
+
+            fallbackTimer.Tick += (_, _) => EnsureVisible();
+            fallbackTimer.Start();
+
+            void StartAnimation()
+            {
+                if (cleaned || started || disposed || ownGen != slideGeneration) return;
+                started = true;
+                var compositor = visual.Compositor;
+                using var ease = MotionTokens.EaseStandard(compositor);
+                using var anim = compositor.CreateScalarKeyFrameAnimation();
+                anim.InsertKeyFrame(0f, 0f);
+                anim.InsertKeyFrame(1f, 1f, ease);
+                anim.Duration = TimeSpan.FromMilliseconds(durationMs);
+
+                batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                completed = (_, _) => EnsureVisible();
+                batch.Completed += completed;
+                visual.StartAnimation("Opacity", anim);
+                batch.End();
+            }
+
+            if (!waitForLoaded || element.IsLoaded)
+            {
+                StartAnimation();
+            }
+            else
+            {
+                onLoaded = (_, _) =>
+                {
+                    element.Loaded -= onLoaded;
+                    StartAnimation();
+                };
+                element.Loaded += onLoaded;
+            }
+
+            return Cleanup;
         }
 
         private void RenderCurrentSlide(bool animateEntrance, bool forceSettled = false)
@@ -886,8 +1021,10 @@ public sealed partial class MainWindow
 
             if (animateEntrance && MotionUi.RichMotion && !isSpotlightStage)
             {
-                MotionUi.SetOpacity(body, 0f, durationMs: 0, requireRich: false);
-                MotionUi.SetOpacity(body, 1f, durationMs: 220, requireRich: true);
+                // Animate strictly via the Composition Visual with a 0->1 keyframe and safety fallback
+                // so XAML UIElement.Opacity never stays stuck at 0.
+                var cancelEntrance = FadeInCompositionElement(body, ownGen, durationMs: 220, waitForLoaded: true);
+                Ui.OnRelease(body, cancelEntrance);
             }
         }
 
@@ -974,12 +1111,12 @@ public sealed partial class MainWindow
 
                 if (!immediate && MotionUi.BaseMotion)
                 {
-                    MotionUi.SetOpacity(ambientHost, 0f, durationMs: 0, requireRich: false);
-                    MotionUi.SetOpacity(ambientHost, 1f, durationMs: 480, requireRich: false);
+                    ResetAmbientHostOpacity();
+                    cancelAmbientFade = FadeInCompositionElement(ambientHost, ownGen, durationMs: 480, waitForLoaded: !ambientHost.IsLoaded);
                 }
                 else
                 {
-                    MotionUi.SetOpacity(ambientHost, 1f, durationMs: 0, requireRich: false);
+                    ResetAmbientHostOpacity();
                 }
             }
             catch (Exception error)
@@ -1803,6 +1940,39 @@ public sealed partial class MainWindow
             copyVisual.Opacity = 0f;
             copyVisual.Properties.InsertVector3("Translation", new Vector3(0, 16f, 0));
 
+            void CommitSpotlightVisible()
+            {
+                if (disposed || ownGen != slideGeneration) return;
+                frameVisual.StopAnimation("Opacity");
+                frameVisual.StopAnimation("Scale");
+                frameVisual.StopAnimation("Translation");
+                frameVisual.Opacity = 1f;
+                frameVisual.Scale = Vector3.One;
+                frameVisual.Properties.InsertVector3("Translation", Vector3.Zero);
+
+                copyVisual.StopAnimation("Opacity");
+                copyVisual.StopAnimation("Translation");
+                copyVisual.Opacity = 1f;
+                copyVisual.Properties.InsertVector3("Translation", Vector3.Zero);
+            }
+
+            bool spotlightSettledStarted = false;
+            CompositionScopedBatch? spotlightBatch = null;
+            global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? spotlightBatchCompleted = null;
+            var spotlightSafetyTimer = window.DispatcherQueue.CreateTimer();
+            spotlightSafetyTimer.Interval = TimeSpan.FromMilliseconds(1350);
+            spotlightSafetyTimer.IsRepeating = false;
+            spotlightSafetyTimer.Tick += (_, _) =>
+            {
+                CommitSpotlightVisible();
+                if (!spotlightSettledStarted)
+                {
+                    spotlightSettledStarted = true;
+                    ApplySettled();
+                }
+            };
+            spotlightSafetyTimer.Start();
+
             RoutedEventHandler? onLoaded = null;
             onLoaded = (_, _) =>
             {
@@ -1906,24 +2076,54 @@ public sealed partial class MainWindow
                 copyOp.InsertKeyFrame(1f, 1f, easeOut);
                 copyOp.DelayTime = TimeSpan.FromMilliseconds(740);
                 copyOp.Duration = TimeSpan.FromMilliseconds(340);
-                copyVisual.StartAnimation("Opacity", copyOp);
 
                 var copyMove = compositor.CreateVector3KeyFrameAnimation();
                 copyMove.InsertKeyFrame(0f, new Vector3(0, 16f, 0));
                 copyMove.InsertKeyFrame(1f, Vector3.Zero, easeOut);
                 copyMove.DelayTime = TimeSpan.FromMilliseconds(740);
                 copyMove.Duration = TimeSpan.FromMilliseconds(340);
+
+                spotlightBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+                spotlightBatchCompleted = (_, _) => CommitSpotlightVisible();
+                spotlightBatch.Completed += spotlightBatchCompleted;
+                copyVisual.StartAnimation("Opacity", copyOp);
                 copyVisual.StartAnimation("Translation", copyMove);
+                spotlightBatch.End();
 
                 spotlightTimer?.Stop();
                 spotlightTimer = window.DispatcherQueue.CreateTimer();
                 spotlightTimer.Interval = TimeSpan.FromMilliseconds(1080);
                 spotlightTimer.IsRepeating = false;
-                spotlightTimer.Tick += (_, _) => ApplySettled();
+                spotlightTimer.Tick += (_, _) =>
+                {
+                    if (!spotlightSettledStarted)
+                    {
+                        spotlightSettledStarted = true;
+                        ApplySettled();
+                    }
+                };
                 spotlightTimer.Start();
             };
-            root.Loaded += onLoaded;
-            Ui.OnRelease(root, () => root.Loaded -= onLoaded);
+            if (root.IsLoaded)
+            {
+                onLoaded(root, new RoutedEventArgs());
+            }
+            else
+            {
+                root.Loaded += onLoaded;
+            }
+            Ui.OnRelease(root, () =>
+            {
+                root.Loaded -= onLoaded;
+                spotlightSafetyTimer.Stop();
+                if (spotlightBatch != null)
+                {
+                    if (spotlightBatchCompleted != null) spotlightBatch.Completed -= spotlightBatchCompleted;
+                    spotlightBatchCompleted = null;
+                    spotlightBatch.Dispose();
+                    spotlightBatch = null;
+                }
+            });
 
             return root;
         }

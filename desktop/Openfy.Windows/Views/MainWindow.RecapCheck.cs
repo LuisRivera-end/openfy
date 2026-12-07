@@ -82,8 +82,18 @@ public sealed partial class MainWindow
         await OpenRecapOverlayAsync(summary, checkMode: true);
         var session = recapSession ?? throw new InvalidOperationException("No se pudo abrir la superposición de historias.");
 
+        // Exercise the animated entrance path with RichMotion enabled as well.
+        bool prevEffects = model.Settings.Effects;
+        bool prevMotionUi = model.Settings.MotionUi;
+        if (!prevEffects) model.Settings.Effects = true;
+        if (!prevMotionUi) model.Settings.MotionUi = true;
+        bool richMotionActive = MotionUi.RichMotion;
+
         var expectedSlides = RecapRules.BuildStorySlides(summary);
         var slideReports = new List<object>();
+        var opacityFailures = new List<string>();
+        if (!richMotionActive)
+            opacityFailures.Add("MotionUi.RichMotion no está activo durante --recap-check.");
 
         for (int i = 0; i < expectedSlides.Count; i++)
         {
@@ -101,6 +111,27 @@ public sealed partial class MainWindow
             await Task.Delay(slide.Id is "topTrack" or "topTracks" or "topArtist" or "topAlbum" ? 550 : 250);
             string fileName = $"{i + 1:00}-{slide.Id}.png";
             var (w, h) = await SaveRootPngAsync(fileName);
+
+            session.SelectSlideForCheck(i, settled: false, animateEntrance: true);
+            await session.WaitPendingArtworkAsync(4000);
+            await Task.Delay(slide.Id is "topArtist" or "topAlbum" ? 1650 : 620);
+            var opacityCheck = session.GetBodyOpacityForCheck();
+            string animatedFileName = $"{i + 1:00}-{slide.Id}-animated.png";
+            var (aw, ah) = await SaveRootPngAsync(animatedFileName);
+
+            bool slideOpacityOk = opacityCheck.EffectiveOpacity >= 0.99
+                && (opacityCheck.SpotlightFrameEffectiveOpacity is not double sf || sf >= 0.99)
+                && (opacityCheck.SpotlightCopyEffectiveOpacity is not double sc || sc >= 0.99)
+                && (opacityCheck.AmbientEffectiveOpacity is not double sa || sa >= 0.99);
+            if (!slideOpacityOk)
+            {
+                opacityFailures.Add(
+                    $"{slide.Id}: body={opacityCheck.EffectiveOpacity:F3} (el={opacityCheck.ElementOpacity:F3}, vis={opacityCheck.VisualOpacity:F3})"
+                    + (opacityCheck.SpotlightFrameEffectiveOpacity is double f ? $", frame={f:F3}" : "")
+                    + (opacityCheck.SpotlightCopyEffectiveOpacity is double c ? $", copy={c:F3}" : "")
+                    + (opacityCheck.AmbientEffectiveOpacity is double a ? $", ambient={a:F3}" : ""));
+            }
+
             slideReports.Add(new
             {
                 index = i,
@@ -111,8 +142,21 @@ public sealed partial class MainWindow
                 file = fileName,
                 width = w,
                 height = h,
+                animatedFile = animatedFileName,
+                animatedWidth = aw,
+                animatedHeight = ah,
+                elementOpacity = opacityCheck.ElementOpacity,
+                visualOpacity = opacityCheck.VisualOpacity,
+                effectiveOpacity = opacityCheck.EffectiveOpacity,
+                spotlightFrameEffectiveOpacity = opacityCheck.SpotlightFrameEffectiveOpacity,
+                spotlightCopyEffectiveOpacity = opacityCheck.SpotlightCopyEffectiveOpacity,
+                ambientEffectiveOpacity = opacityCheck.AmbientEffectiveOpacity,
+                animatedOpacityPassed = slideOpacityOk,
             });
         }
+
+        if (!prevEffects) model.Settings.Effects = false;
+        if (!prevMotionUi) model.Settings.MotionUi = false;
 
         await model.MarkRecapSeenAsync(summary.PeriodId);
         CloseRecapOverlay();
@@ -125,13 +169,16 @@ public sealed partial class MainWindow
         var seenState = await model.Store.ReadAsync<RecapSeenState>("recap-seen");
         bool seenPersisted = seenState?.SeenPeriodIds?.Contains(summary.PeriodId) == true;
         if (!seenPersisted)
-            throw new InvalidOperationException("No se persistió el estado visto en recap-seen.json.");
+            opacityFailures.Add("No se persistió el estado visto en recap-seen.json.");
 
+        bool passed = richMotionActive && seenPersisted && opacityFailures.Count == 0;
         var report = new
         {
-            passed = true,
+            passed,
+            richMotionActive,
             periodId = summary.PeriodId,
             slideCount = expectedSlides.Count,
+            failures = opacityFailures,
             slides = slideReports,
             homeNew = new { file = homeNewFile, width = homeNewW, height = homeNewH },
             homeSeen = new { file = homeSeenFile, width = homeSeenW, height = homeSeenH },
