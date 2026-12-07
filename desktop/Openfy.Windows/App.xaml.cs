@@ -620,7 +620,15 @@ public partial class App : Application
         var arguments = Environment.GetCommandLineArgs();
         try
         {
-            if (!File.Exists(clip)) throw new FileNotFoundException("Falta el MP4 de prueba de --video-check.");
+            bool isLoopbackUrl = clip.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase);
+            Uri source;
+            if (isLoopbackUrl) {
+                if (!Uri.TryCreate(clip, UriKind.Absolute, out var parsed) || parsed is null) throw new ArgumentException("La URL local de --video-check no es válida.");
+                source = parsed;
+            } else {
+                if (!File.Exists(clip)) throw new FileNotFoundException("Falta el MP4 de prueba de --video-check.");
+                source = new Uri(Path.GetFullPath(clip));
+            }
             int audio = Array.IndexOf(arguments, "--video-audio");
             if (audio >= 0 && audio + 1 < arguments.Length) {
                 await model!.Host.CallAsync<System.Text.Json.JsonElement>("importPaths", new { paths = new[] { Path.GetFullPath(arguments[audio + 1]) } });
@@ -631,7 +639,7 @@ public partial class App : Application
             }
             model!.Settings.Effects = true;
             OpenPlayer("fullscreen");
-            await fullscreen!.VerifyVideoAsync(directory, new Uri(Path.GetFullPath(clip)));
+            await fullscreen!.VerifyVideoAsync(directory, source);
         }
         catch (Exception error)
         {

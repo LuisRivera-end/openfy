@@ -119,6 +119,12 @@ La PWA es la referencia visual y de comportamiento. Windows y Android siguen las
 - **Windows.** Con red medida (coste `Fixed` o `Variable`), en itinerancia o con el límite de datos superado, se usa 360p. En otro caso, 1080p.
 - **Android.** 360p con red medida o con Ahorro de datos.
 
+### Formato del MP4 (solo Windows)
+
+- El MP4 fragmentado de YouTube trae una lista de edición (`edts/elst`) que Media Foundation no acepta: cada archivo falla con `MF_E_END_OF_STREAM` (0xC00D3E84), que el reproductor muestra como `DecodingError`.
+- Windows pide `edits=0` y el servidor renombra `edts` a `free` sin mover ningún byte, así que la longitud y los rangos HTTP no cambian. Solo se reescribe la respuesta que empieza en el byte 0 (`server/utils/mp4-edits.ts`).
+- La PWA y Android no piden `edits` y reciben el archivo original.
+
 ### Resolución, reintentos y fallos
 
 - `resolve` (`POST /api/music/video/resolve`) reintenta 5 veces con 1,5 s fijos ante 408, 425, 502, 503 y 504. Un fallo de `resolve` se recuerda 5 minutos.

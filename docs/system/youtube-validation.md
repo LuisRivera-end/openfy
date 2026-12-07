@@ -136,8 +136,10 @@ Windows (versión 0.10.0, sin publicar): `Openfy.exe --video-check <dir> <clip.m
 
 Esa latencia es el búfer pedido, no el real. Hasta medir el búfer WASAPI, la cifra no es definitiva.
 
+Con vídeos reales de YouTube (`pCPYb7KPoUc`, `i4A0vjvcYCc` y `cswfR85D7jM`, en 1080p y 360p), todos fallaban antes del cambio, también descargados en local: Media Foundation rechazaba la lista de edición del MP4 fragmentado (`edts`). Con `edits=0`, a través del servidor y con resolución en frío, el primer fotograma apareció en 0,6–1,9 s sin reintentos (cuatro pruebas); el mismo archivo con `edts` renombrada a `free` lo muestra en unos 190 ms desde disco. Media Foundation abre siempre con `bytes=0-`; una respuesta que no empiece en el byte 0 no se reescribe.
+
 Pendiente:
 
-- Windows: validar con un vídeo real de YouTube y medir el búfer WASAPI real.
+- Windows: comprobar un vídeo real de YouTube en la app instalada (el arreglo está probado con el flujo de desarrollo) y medir el búfer WASAPI real.
 - Android: validar con un vídeo real en un emulador o un teléfono. Todavía no hay resultados medidos.
 - iPhone físico: sigue pendiente, como en la sección anterior.
