@@ -27,20 +27,6 @@ public sealed partial class MainWindow
     private ClayVisuals.ShadowBinding? playerPillShadow;
     private Border? playerPillHighlight;
 
-    private static readonly Lazy<ControlTemplate> modeSegmentTemplate = new(() => (ControlTemplate)XamlReader.Load("""
-        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="RadioButton">
-            <Border Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}">
-                <ContentPresenter Content="{TemplateBinding Content}"
-                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-            </Border>
-        </ControlTemplate>
-        """));
-
     private Border PlayerBar(Grid main)
     {
         bool minimal = Ui.IsMinimal;
@@ -177,201 +163,8 @@ public sealed partial class MainWindow
         var lyrics = Control("lyrics", "Letras", ToggleLyrics);
         var queue = Control("queue", "Cola de reproducción", ToggleQueue);
 
-        bool syncingMode = false;
-        var modeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        MotionSelectionPill? modeSelectionPill = null;
-        FrameworkElement modeRowHost = !minimal && !Ui.IsClay
-            ? MotionSelectionPill.Wrap(modeRow, out modeSelectionPill, ArtistThemes.Color(Ui.P.ChipSelected), cornerRadius: 14f)
-            : modeRow;
-        var modeSwitch = new Border
-        {
-            Child = modeRowHost,
-            Padding = new(2),
-            CornerRadius = new(minimal ? MinimalVisuals.ControlRadius : Ui.IsClay ? ClayVisuals.PillRadius : 17),
-            BorderThickness = new(Ui.IsClay ? ClayVisuals.Rim : 1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new(0, 0, 6, 0),
-            Visibility = Visibility.Collapsed,
-        };
-        AutomationProperties.SetName(modeSwitch, I18n.T("player.playbackMode"));
-        ToolTipService.SetToolTip(modeSwitch, I18n.T("player.playbackMode"));
-
-        var songModeText = Ui.Text(I18n.T("player.modeSong"), 12);
-        var videoModeText = Ui.Text(I18n.T("player.modeVideo"), 12);
-        bool songModeHover = false, songModePress = false, videoModeHover = false, videoModePress = false;
-
-        RadioButton CreateModeSegment(TextBlock label, string text, int positionInSet, bool targetVideo)
-        {
-            label.VerticalAlignment = VerticalAlignment.Center;
-            label.TextWrapping = TextWrapping.NoWrap;
-            var radio = new RadioButton
-            {
-                Template = modeSegmentTemplate.Value,
-                Content = label,
-                GroupName = "PlayerPlaybackMode",
-                Height = 28,
-                MinHeight = 28,
-                MinWidth = 56,
-                Padding = new(11, 0, 11, 0),
-                CornerRadius = new(minimal ? MinimalVisuals.ControlRadius : Ui.IsClay ? ClayVisuals.PillRadius : 14),
-                BorderThickness = new(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                UseSystemFocusVisuals = true,
-            };
-            AutomationProperties.SetName(radio, text);
-            AutomationProperties.SetPositionInSet(radio, positionInSet);
-            AutomationProperties.SetSizeOfSet(radio, 2);
-            ToolTipService.SetToolTip(radio, text);
-            if (!minimal) MotionUi.AttachTactile(radio, TactileKind.Button);
-            return radio;
-        }
-
-        var songModeRadio = CreateModeSegment(songModeText, I18n.T("player.modeSong"), 1, targetVideo: false);
-        var videoModeRadio = CreateModeSegment(videoModeText, I18n.T("player.modeVideo"), 2, targetVideo: true);
-        modeRow.Children.Add(songModeRadio);
-        modeRow.Children.Add(videoModeRadio);
-
-        void PaintModeSwitch(bool tinted)
-        {
-            var transparentBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
-            if (Ui.IsClay)
-            {
-                var cp = ClayVisuals.EffectivePalette(tinted);
-                var ct = ClayVisuals.EffectiveTokens(tinted);
-                modeSwitch.Background = ClayVisuals.WellFill(tinted);
-                modeSwitch.BorderBrush = Ui.Brush(ct.Boundary);
-                modeSwitch.BorderThickness = new(ClayVisuals.Rim);
-
-                void PaintClaySegment(RadioButton radio, TextBlock text, bool selected, bool hovered, bool pressed)
-                {
-                    ClayVisuals.StyleFocus(radio, tinted);
-                    text.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-                    radio.Opacity = radio.IsEnabled ? 1.0 : 0.6;
-                    if (!radio.IsEnabled)
-                    {
-                        radio.Background = selected ? Ui.Brush(ThemePalette.WithAlpha(cp.ChipSelected, 0x55)) : transparentBrush;
-                        radio.BorderBrush = transparentBrush;
-                        radio.Foreground = text.Foreground = Ui.Brush(cp.TextMuted);
-                        return;
-                    }
-                    if (selected)
-                    {
-                        radio.Background = pressed
-                            ? ClayVisuals.WellFill(tinted, pressed: true, fill: cp.ChipSelected)
-                            : ClayVisuals.MoldedFill(cp.ChipSelected, tinted);
-                        radio.BorderBrush = Ui.Brush(ct.Boundary);
-                        radio.Foreground = text.Foreground = Ui.Brush(cp.OnChipSelected);
-                    }
-                    else if (pressed)
-                    {
-                        radio.Background = ClayVisuals.WellFill(tinted, pressed: true);
-                        radio.BorderBrush = Ui.Brush(ct.Boundary);
-                        radio.Foreground = text.Foreground = Ui.Brush(cp.Text);
-                    }
-                    else if (hovered)
-                    {
-                        radio.Background = ClayVisuals.MoldedFill(cp.Surface, tinted);
-                        radio.BorderBrush = Ui.Brush(cp.GlassBorder);
-                        radio.Foreground = text.Foreground = Ui.Brush(cp.Text);
-                    }
-                    else
-                    {
-                        radio.Background = transparentBrush;
-                        radio.BorderBrush = transparentBrush;
-                        radio.Foreground = text.Foreground = Ui.Brush(cp.TextMuted);
-                    }
-                }
-                PaintClaySegment(songModeRadio, songModeText, !model.VideoMode, songModeHover, songModePress);
-                PaintClaySegment(videoModeRadio, videoModeText, model.VideoMode, videoModeHover, videoModePress);
-                return;
-            }
-
-            if (minimal)
-            {
-                var mp = tinted ? MinimalVisuals.Dark : Ui.P;
-                modeSwitch.Background = frameSurface;
-                modeSwitch.BorderBrush = topbarControlBorder;
-                modeSwitch.BorderThickness = new(1);
-
-                void PaintMinimalSegment(RadioButton radio, TextBlock text, bool selected, bool hovered, bool pressed)
-                {
-                    MinimalVisuals.Focus(radio, color: topbarFocusBorder);
-                    text.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-                    radio.Opacity = radio.IsEnabled ? 1.0 : 0.6;
-                    if (!radio.IsEnabled)
-                    {
-                        radio.Background = selected ? frameSurface : MinimalVisuals.Clear;
-                        radio.BorderBrush = topbarControlBorder;
-                        radio.Foreground = text.Foreground = frameMuted;
-                        return;
-                    }
-                    if (selected)
-                    {
-                        string bgHex = pressed ? mp.AccentPressed : hovered ? mp.AccentHover : mp.Accent;
-                        radio.Background = Ui.Brush(bgHex);
-                        radio.BorderBrush = Ui.Brush(bgHex);
-                        radio.Foreground = text.Foreground = Ui.Brush(mp.OnAccent);
-                    }
-                    else
-                    {
-                        radio.Background = pressed ? frameSurfacePressed : hovered ? frameSurfaceHover : MinimalVisuals.Clear;
-                        radio.BorderBrush = pressed ? minimalPressedOutline : hovered ? topbarControlBorder : MinimalVisuals.Clear;
-                        radio.Foreground = text.Foreground = hovered || pressed ? frameText : frameMuted;
-                    }
-                }
-                PaintMinimalSegment(songModeRadio, songModeText, !model.VideoMode, songModeHover, songModePress);
-                PaintMinimalSegment(videoModeRadio, videoModeText, model.VideoMode, videoModeHover, videoModePress);
-                return;
-            }
-
-            var lp = tinted && ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : Ui.P;
-            var chipBg = ArtistThemes.Color(lp.ChipSelected);
-            bool pillCovers = modeSelectionPill?.IsActive == true;
-            modeSelectionPill?.SetColor(chipBg);
-            modeSwitch.Background = frameSelection;
-            modeSwitch.BorderBrush = playerHairline;
-            modeSwitch.BorderThickness = new(1);
-
-            void PaintLiquidSegment(RadioButton radio, TextBlock text, bool selected, bool hovered, bool pressed)
-            {
-                radio.FocusVisualPrimaryBrush = Ui.Brush(lp.Focus);
-                radio.FocusVisualSecondaryBrush = Ui.Brush(lp.Bg);
-                radio.FocusVisualPrimaryThickness = new(2);
-                radio.FocusVisualSecondaryThickness = new(1);
-                radio.FocusVisualMargin = new(1);
-                text.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-                radio.Opacity = radio.IsEnabled ? 1.0 : 0.6;
-                if (!radio.IsEnabled)
-                {
-                    radio.Background = selected && !pillCovers ? Ui.Brush(ThemePalette.WithAlpha(lp.ChipSelected, 0x55)) : transparentBrush;
-                    radio.BorderBrush = transparentBrush;
-                    radio.Foreground = text.Foreground = frameMuted;
-                    return;
-                }
-                if (selected)
-                {
-                    radio.Background = pillCovers ? transparentBrush : Ui.Brush(lp.ChipSelected);
-                    radio.BorderBrush = transparentBrush;
-                    radio.Foreground = text.Foreground = Ui.Brush(lp.OnChipSelected);
-                }
-                else
-                {
-                    radio.Background = pressed ? queuePressed : hovered ? queueHover : transparentBrush;
-                    radio.BorderBrush = transparentBrush;
-                    radio.Foreground = text.Foreground = hovered || pressed ? frameWhite : frameMuted;
-                }
-            }
-            PaintLiquidSegment(songModeRadio, songModeText, !model.VideoMode, songModeHover, songModePress);
-            PaintLiquidSegment(videoModeRadio, videoModeText, model.VideoMode, videoModeHover, videoModePress);
-            if (modeSwitch.Visibility == Visibility.Visible)
-                modeSelectionPill?.Select(model.VideoMode ? videoModeRadio : songModeRadio);
-        }
-
         void UpdatePanels()
         {
-            PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage);
             if (minimal)
             {
                 foreach (var (button, selected) in new[] { (lyrics, lyricsVisible), (queue, queueVisible) })
@@ -421,103 +214,20 @@ public sealed partial class MainWindow
         var menuNext = Menu("Canción siguiente", Next);
         var menuVolume = Menu("Volumen", () => DispatcherQueue.TryEnqueue(() => volumeIcon.Flyout.ShowAt(more)));
         var menuExpand = Menu("Pantalla completa", () => openPlayer("fullscreen"));
-        var menuModeSong = new ToggleMenuFlyoutItem { Text = I18n.T("player.modeSong") };
-        var menuModeVideo = new ToggleMenuFlyoutItem { Text = I18n.T("player.modeVideo") };
-        void SyncModeSwitch()
-        {
-            syncingMode = true;
-            try
-            {
-                bool isVideo = model.VideoMode;
-                songModeRadio.IsChecked = !isVideo;
-                videoModeRadio.IsChecked = isVideo;
-                songModeRadio.IsTabStop = !isVideo;
-                videoModeRadio.IsTabStop = isVideo;
-                menuModeSong.IsChecked = !isVideo;
-                menuModeVideo.IsChecked = isVideo;
-            }
-            finally { syncingMode = false; }
-            PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage);
-        }
-        void ChoosePlaybackMode(bool video)
-        {
-            if (model.Current == null) { SyncModeSwitch(); return; }
-            if (model.VideoMode != video)
-                _ = model.RunAsync(() => model.SetVideoModeAsync(video, openPlayer: video));
-            else
-                SyncModeSwitch();
-        }
-        RoutedEventHandler menuSongClick = (_, _) => ChoosePlaybackMode(false);
-        RoutedEventHandler menuVideoClick = (_, _) => ChoosePlaybackMode(true);
-        menuModeSong.Click += menuSongClick;
-        menuModeVideo.Click += menuVideoClick;
-        Ui.OnRelease(bar, () => { menuModeSong.Click -= menuSongClick; menuModeVideo.Click -= menuVideoClick; });
-        menu.Items.Add(menuModeSong);
-        menu.Items.Add(menuModeVideo);
         more.Flyout = menu;
         expand.ContextFlyout = menu;
-        foreach (var control in new FrameworkElement[] { modeSwitch, lyrics, queue, volumeIcon, expand, more }) tools.Children.Add(control);
+        foreach (var control in new FrameworkElement[] { lyrics, queue, volumeIcon, expand, more }) tools.Children.Add(control);
         Slider? dockedVolume = null;
         if (minimal)
         {
             dockedVolume = PlayerControls.Volume(88);
             Ui.Bind(dockedVolume, Slider.ValueProperty, model, nameof(model.Volume), BindingMode.TwoWay);
             AutomationProperties.SetName(dockedVolume, "Volumen");
-            tools.Children.Insert(4, dockedVolume);
+            // Children are now lyrics, queue, volumeIcon, expand, more: the slider sits right after volumeIcon, as before.
+            tools.Children.Insert(tools.Children.IndexOf(volumeIcon) + 1, dockedVolume);
             tools.Children.Insert(0, dockedTime!);
         }
         Grid.SetColumn(tools, 2); layout.Children.Add(tools);
-
-        void WireModeSegment(RadioButton radio, bool targetVideo, Action<bool> setHover, Action<bool> setPress)
-        {
-            PointerEventHandler entered = (_, _) => { setHover(true); PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage); };
-            PointerEventHandler exited = (_, _) => { setHover(false); setPress(false); PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage); };
-            PointerEventHandler pressed = (_, args) =>
-            {
-                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !args.GetCurrentPoint(radio).Properties.IsLeftButtonPressed) return;
-                setPress(true); PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage);
-            };
-            PointerEventHandler released = (_, _) => { setPress(false); PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage); };
-            DependencyPropertyChangedEventHandler enabledChanged = (_, _) => PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage);
-            RoutedEventHandler checkedHandler = (_, _) => { if (!syncingMode) ChoosePlaybackMode(targetVideo); };
-            KeyEventHandler keyDown = (_, args) =>
-            {
-                if (args.Key is not (global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Home or global::Windows.System.VirtualKey.End)) return;
-                bool nextVideo = args.Key switch
-                {
-                    global::Windows.System.VirtualKey.Home => false,
-                    global::Windows.System.VirtualKey.End => true,
-                    _ => !model.VideoMode
-                };
-                args.Handled = true;
-                var target = nextVideo ? videoModeRadio : songModeRadio;
-                target.Focus(FocusState.Keyboard);
-                ChoosePlaybackMode(nextVideo);
-            };
-            radio.PointerEntered += entered;
-            radio.PointerExited += exited;
-            radio.PointerCanceled += exited;
-            radio.PointerCaptureLost += exited;
-            radio.PointerPressed += pressed;
-            radio.PointerReleased += released;
-            radio.IsEnabledChanged += enabledChanged;
-            radio.Checked += checkedHandler;
-            radio.KeyDown += keyDown;
-            Ui.OnRelease(radio, () =>
-            {
-                radio.PointerEntered -= entered;
-                radio.PointerExited -= exited;
-                radio.PointerCanceled -= exited;
-                radio.PointerCaptureLost -= exited;
-                radio.PointerPressed -= pressed;
-                radio.PointerReleased -= released;
-                radio.IsEnabledChanged -= enabledChanged;
-                radio.Checked -= checkedHandler;
-                radio.KeyDown -= keyDown;
-            });
-        }
-        WireModeSegment(songModeRadio, false, v => songModeHover = v, v => songModePress = v);
-        WireModeSegment(videoModeRadio, true, v => videoModeHover = v, v => videoModePress = v);
 
         bool hasPlayback = false, wasPillPlayback = false;
         double lastPillWidth = EmptyPlayerWidth, lastPillHeight = EmptyPlayerHeight;
@@ -525,10 +235,9 @@ public sealed partial class MainWindow
         {
             double available = main.ActualWidth;
             if (available <= 0) return;
-            bool modeEligible = model.VideoOptionAvailable;
             if (minimal)
             {
-                bool compact = available < (modeEligible ? 880 : 780);
+bool compact = available < 780;
                 bool inlineVolume = available >= 1050;
                 layout.Margin = new(16, 0, 16, 0);
                 layout.ColumnSpacing = compact ? 8 : 16;
@@ -543,11 +252,9 @@ public sealed partial class MainWindow
                 copy.Visibility = available >= 590 ? Visibility.Visible : Visibility.Collapsed;
                 shuffle.Visibility = repeat.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
                 lyrics.Visibility = queue.Visibility = expand.Visibility = volumeIcon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-                modeSwitch.Visibility = modeEligible && !compact ? Visibility.Visible : Visibility.Collapsed;
                 more.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
                 menuLyrics.Visibility = menuQueue.Visibility = menuVolume.Visibility = menuExpand.Visibility =
                     menuShuffle.Visibility = menuRepeat.Visibility = more.Visibility;
-                menuModeSong.Visibility = menuModeVideo.Visibility = modeEligible && compact ? Visibility.Visible : Visibility.Collapsed;
                 menuPrevious.Visibility = menuNext.Visibility = Visibility.Collapsed;
                 dockedVolume!.Visibility = inlineVolume ? Visibility.Visible : Visibility.Collapsed;
                 dockedTime!.Visibility = available >= 1240 ? Visibility.Visible : Visibility.Collapsed;
@@ -555,7 +262,7 @@ public sealed partial class MainWindow
                 return;
             }
             double width = Math.Min(PlayerMaxWidth, Math.Max(0, available - PlayerMargin * 2));
-            bool narrow = available < 900, compactTools = width < (modeEligible ? 640 : 480);
+bool narrow = available < 900, compactTools = width < 480;
             bool showExpand = width >= 405, showVolume = width >= 350, showAdjacent = width >= 300;
             double targetHeight = hasPlayback ? ActivePlayerHeight : EmptyPlayerHeight;
             double targetWidth = hasPlayback ? width : Math.Min(EmptyPlayerWidth, width);
@@ -616,15 +323,10 @@ public sealed partial class MainWindow
             seek.Visibility = open.Visibility = tools.Visibility =
                 hasPlayback ? Visibility.Visible : Visibility.Collapsed;
             lyrics.Visibility = queue.Visibility = compactTools ? Visibility.Collapsed : Visibility.Visible;
-            var previousModeVisibility = modeSwitch.Visibility;
-            modeSwitch.Visibility = hasPlayback && modeEligible && !compactTools ? Visibility.Visible : Visibility.Collapsed;
             more.Visibility = compactTools ? Visibility.Visible : Visibility.Collapsed;
             expand.Visibility = showExpand ? Visibility.Visible : Visibility.Collapsed;
             volumeIcon.Visibility = showVolume ? Visibility.Visible : Visibility.Collapsed;
             menuLyrics.Visibility = menuQueue.Visibility = compactTools ? Visibility.Visible : Visibility.Collapsed;
-            menuModeSong.Visibility = menuModeVideo.Visibility = modeEligible && compactTools ? Visibility.Visible : Visibility.Collapsed;
-            if (previousModeVisibility != Visibility.Visible && modeSwitch.Visibility == Visibility.Visible)
-                DispatcherQueue.TryEnqueue(() => { if (!released && modeSwitch.Visibility == Visibility.Visible) modeSelectionPill?.Select(model.VideoMode ? videoModeRadio : songModeRadio); });
             menuShuffle.Visibility = menuRepeat.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
             menuPrevious.Visibility = menuNext.Visibility = showAdjacent ? Visibility.Collapsed : Visibility.Visible;
             menuExpand.Visibility = showExpand ? Visibility.Collapsed : Visibility.Visible;
@@ -662,7 +364,6 @@ public sealed partial class MainWindow
             }
             lastTrackKey = trackKey;
             foreach (var control in new[] { open, shuffle, previous, play, next, repeat, lyrics }) control.IsEnabled = enabled;
-            songModeRadio.IsEnabled = videoModeRadio.IsEnabled = menuModeSong.IsEnabled = menuModeVideo.IsEnabled = enabled;
             menuLyrics.IsEnabled = enabled;
             UpdateArtist();
             seek.IsEnabled = enabled;
@@ -691,10 +392,8 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(shuffle, shuffleLabel); ToolTipService.SetToolTip(shuffle, shuffleLabel);
             menuShuffle.Text = shuffleLabel; menuShuffle.IsEnabled = enabled;
             string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción");
-            AutomationProperties.SetName(repeat, repeatLabel); ToolTipService.SetToolTip(repeat, repeatLabel); SyncModeSwitch(); UpdatePanels(); LayoutPlayer();
+UpdatePanels(); LayoutPlayer();
         }
-        void OnVideoChanged() { SyncModeSwitch(); LayoutPlayer(); }
-        void OnModeMotionChanged() => PaintModeSwitch(AlbumSurfacePage || ArtistSurfacePage);
         PropertyChangedEventHandler changed = (_, args) => {
             if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode) or nameof(model.VideoMode)) UpdatePlayback();
             else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) UpdateArtist();
@@ -752,15 +451,9 @@ public sealed partial class MainWindow
         };
         updateEmptyPlayerBrushes(AlbumSurfacePage || ArtistSurfacePage);
         model.PropertyChanged += changed;
-        model.VideoChanged += OnVideoChanged;
-        MotionUi.Changed += OnModeMotionChanged;
         Ui.OnRelease(bar, () =>
         {
             model.PropertyChanged -= changed;
-            model.VideoChanged -= OnVideoChanged;
-            MotionUi.Changed -= OnModeMotionChanged;
-            modeSelectionPill?.Dispose();
-            modeSelectionPill = null;
             volumeIcon.Flyout = null;
             more.Flyout = null;
             expand.ContextFlyout = null;
