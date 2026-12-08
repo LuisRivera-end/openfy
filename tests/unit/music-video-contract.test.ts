@@ -9,6 +9,7 @@ import {
   VIDEO_SEEK_LEAD_S,
   isSelfVideoType,
   mapPosition,
+  queueCardState,
   shouldLateSwitch,
   usableVideoMatch,
   videoControlsHidden,
@@ -57,4 +58,8 @@ test.each(fixture.failureRecovery)('failure recovery: $name', ({ songVideoId, so
 
 test.each(fixture.usableMatch)('usable match: $name', ({ match, failed, expected }) => {
   expect(usableVideoMatch(match, failed)).toEqual(expected)
+})
+
+test.each(fixture.queueCard)('queue card: $name', ({ source, videoType, songVideoId, artworkIsVideoThumbnail, resolved, matchVideoId, failed, expected }) => {
+  expect(queueCardState({ source, videoType, songVideoId, artworkIsVideoThumbnail, resolved, matchVideoId, failed })).toEqual(expected)
 })

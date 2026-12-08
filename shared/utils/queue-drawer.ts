@@ -1,5 +1,6 @@
 import type { MusicVideoResult, NowPlaying, PlaybackEntry } from '../types/music'
-import { artworkUrl, isVideoThumbnail } from './artwork'
+import { artworkUrl } from './artwork'
+import { queueCardState, type QueueCardKind } from './music-video'
 
 export type QueueDrawerState = 'closed' | 'peek' | 'open'
 
@@ -24,9 +25,9 @@ export interface WheelStepResult {
 }
 
 export interface VideoQueueCardPresentation {
-  /** 'video' uses a 16:9 thumbnail frame; 'audio' adapts square artwork inside a 16:9 backdrop. */
-  kind: 'video' | 'audio'
-  /** Primary image URL for the card frame (16:9 thumbnail for video, square cover for audio fallback). */
+  /** 'video' uses a 16:9 thumbnail frame; 'pending' and 'audio' adapt square artwork inside a 16:9 backdrop. */
+  kind: QueueCardKind
+  /** Primary image URL for the card frame (16:9 thumbnail for video, square cover for pending/audio fallback). */
   src?: string
   /** Square cover URL used as backdrop/fallback when available. */
   artwork?: string
@@ -79,48 +80,66 @@ export function stepQueueDrawerFromWheel(
   return { state: next, changed: true, lastTransitionAt: now }
 }
 
+/** Detects YouTube video-thumbnail URLs strictly by host `i.ytimg.com`. */
+function isYtimgVideoThumbnail(value: string): boolean {
+  try {
+    return new URL(value).hostname.toLowerCase() === 'i.ytimg.com'
+  } catch {
+    return false
+  }
+}
+
 /**
  * Resolves how an upcoming queue item renders inside the 16:9 video queue grid.
- * Items with a 16:9 video thumbnail or resolved music video render as video cards;
- * local tracks, audio-only YouTube tracks and broken thumbnails fall back to the audio card layout.
+ * Delegates card state to `queueCardState`; broken thumbnails fall back to the audio card layout.
  */
 export function videoQueuePresentation(
   entry: PlaybackEntry,
   track: NowPlaying | undefined,
   match?: MusicVideoResult | null,
   broken = false,
+  resolved = match !== undefined && match !== null,
+  failed: ReadonlySet<string> | readonly string[] = [],
 ): VideoQueueCardPresentation {
   const palette = track?.palette ?? []
   const rawArtwork = track?.artwork ?? (entry.source === 'youtube' ? entry.song.artwork : null)
   const cover = rawArtwork ? artworkUrl(rawArtwork, 512) : undefined
 
-  if (!broken) {
-    if (rawArtwork && isVideoThumbnail(rawArtwork)) {
-      return {
-        kind: 'video',
-        src: rawArtwork,
-        artwork: cover,
-        palette,
-        videoId: entry.source === 'youtube' ? entry.song.videoId : undefined,
-      }
+  if (broken) {
+    return {
+      kind: 'audio',
+      src: cover,
+      artwork: cover,
+      palette,
     }
-    if (entry.source === 'youtube') {
-      const resolvedId = match?.videoId
-        ?? (entry.song.videoType === 'OMV' || entry.song.videoType === 'UGC' ? entry.song.videoId : null)
-      if (resolvedId) {
-        return {
-          kind: 'video',
-          src: `https://i.ytimg.com/vi/${encodeURIComponent(resolvedId)}/hqdefault.jpg`,
-          artwork: cover,
-          palette,
-          videoId: resolvedId,
-        }
-      }
+  }
+
+  const artworkIsVideoThumbnail = !!(rawArtwork && isYtimgVideoThumbnail(rawArtwork))
+  const state = queueCardState({
+    source: entry.source,
+    videoType: entry.source === 'youtube' ? (entry.song.videoType ?? null) : null,
+    songVideoId: entry.source === 'youtube' ? entry.song.videoId : null,
+    artworkIsVideoThumbnail,
+    resolved,
+    matchVideoId: match?.videoId ?? null,
+    failed,
+  })
+
+  if (state.kind === 'video' && state.videoId) {
+    const src = artworkIsVideoThumbnail && entry.source === 'youtube' && state.videoId === entry.song.videoId && rawArtwork
+      ? rawArtwork
+      : `https://i.ytimg.com/vi/${encodeURIComponent(state.videoId)}/hqdefault.jpg`
+    return {
+      kind: 'video',
+      src,
+      artwork: cover,
+      palette,
+      videoId: state.videoId,
     }
   }
 
   return {
-    kind: 'audio',
+    kind: state.kind,
     src: cover,
     artwork: cover,
     palette,

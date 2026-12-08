@@ -55,7 +55,7 @@ export function normalizeVideoTitle(title: string, artists: string[] = [], optio
 
 const FLAG_PATTERNS: Array<[string, RegExp]> = [
   ['live', /(?:live|en vivo|en directo|ao vivo|concierto|concert|tour|gira|festival|unplugged|tiny desk|session|sesi[oó]n)/],
-  ['lyric', /(?:lyrics?|letra)/],
+  ['lyric', /(?:lyrics?|letra|sub\.?\s*espanol|subtitulad[oa]s?|traducid[oa]s?|traducao|legendado)/],
   ['audio', /audio/],
   ['visualizer', /visualizer/],
   ['remix', /remix/],
@@ -194,4 +194,46 @@ export function usableVideoMatch<T extends { videoId: string | null }>(match: T 
   if (match.videoId === null) return match
   const failed = failedVideoIds instanceof Set ? failedVideoIds.has(match.videoId) : (failedVideoIds as readonly string[]).includes(match.videoId)
   return failed ? null : match
+}
+
+export type QueueCardKind = 'video' | 'pending' | 'audio'
+
+export interface QueueCardInput {
+  source: string
+  videoType: string | null | undefined
+  songVideoId: string | null | undefined
+  artworkIsVideoThumbnail: boolean
+  resolved: boolean
+  matchVideoId: string | null | undefined
+  failed: ReadonlySet<string> | readonly string[]
+}
+
+export interface QueueCardState {
+  kind: QueueCardKind
+  videoId: string | null
+}
+
+/**
+ * Decides how an upcoming queue card renders in Big Picture video mode:
+ * - 'video' when a non-failed resolved clip or OMV self-video is known
+ * - 'pending' when a YouTube track has not been resolved yet
+ * - 'audio' for local tracks or YouTube tracks resolved without a usable video
+ *
+ * `artworkIsVideoThumbnail` is kept in the input for compatibility and presentation
+ * hints, but does not promote a card to 'video' on its own.
+ */
+export function queueCardState(input: QueueCardInput): QueueCardState {
+  const hasFailed = (id: string) => input.failed instanceof Set
+    ? input.failed.has(id)
+    : (input.failed as readonly string[]).includes(id)
+
+  if (input.source !== 'youtube') return { kind: 'audio', videoId: null }
+  if (input.matchVideoId && !hasFailed(input.matchVideoId)) {
+    return { kind: 'video', videoId: input.matchVideoId }
+  }
+  if (isSelfVideoType(input.videoType) && input.songVideoId && !hasFailed(input.songVideoId)) {
+    return { kind: 'video', videoId: input.songVideoId }
+  }
+  if (!input.resolved) return { kind: 'pending', videoId: null }
+  return { kind: 'audio', videoId: null }
 }

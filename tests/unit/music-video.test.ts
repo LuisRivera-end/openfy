@@ -123,9 +123,9 @@ describe('matchMusicVideo', () => {
     expect(matchMusicVideo(song, [video({ title: 'Song', videoType: undefined, duration: 200 })])).toBeNull()
   })
 
-  it('rejects concerts, tours and fan-made titles', () => {
+  it('rejects concerts, tours, fan-made and subtitled titles', () => {
     const song = { title: 'Song', artists: [], duration: 200 }
-    for (const title of ['Song (Tour 2024)', 'Song (Concierto)', 'Song (Fan Made)']) {
+    for (const title of ['Song (Tour 2024)', 'Song (Concierto)', 'Song (Fan Made)', 'Song (Sub. Español)', 'Song (Subtitulada)', 'Song (Traducida)', 'Song [Legendado]']) {
       expect(matchMusicVideo(song, [video({ title, duration: 200 })])).toBeNull()
     }
   })

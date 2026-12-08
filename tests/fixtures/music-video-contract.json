@@ -452,5 +452,197 @@
         "kind": null
       }
     }
+  ],
+  "queueCard": [
+    {
+      "name": "unresolved ATV is pending",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "resolved without clip is audio",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "resolved counterpart is video",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": "clip0000001",
+      "failed": [],
+      "expected": {
+        "kind": "video",
+        "videoId": "clip0000001"
+      }
+    },
+    {
+      "name": "failed counterpart is audio",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": "clip0000001",
+      "failed": [
+        "clip0000001"
+      ],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "OMV is video without resolving",
+      "source": "youtube",
+      "videoType": "OMV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "video",
+        "videoId": "song0000001"
+      }
+    },
+    {
+      "name": "failed OMV unresolved is pending",
+      "source": "youtube",
+      "videoType": "OMV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [
+        "song0000001"
+      ],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "failed OMV resolved is audio",
+      "source": "youtube",
+      "videoType": "OMV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [
+        "song0000001"
+      ],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "UGC is not self video",
+      "source": "youtube",
+      "videoType": "UGC",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "missing videoType unresolved is pending",
+      "source": "youtube",
+      "videoType": null,
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "video-thumbnail artwork alone is not a video",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": true,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "video-thumbnail artwork resolved without clip is audio",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": true,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [
+        "song0000001"
+      ],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "local track is audio",
+      "source": "local",
+      "videoType": null,
+      "songVideoId": null,
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "UGC with video-thumbnail artwork resolved without clip is audio",
+      "source": "youtube",
+      "videoType": "UGC",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": true,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    }
   ]
 }

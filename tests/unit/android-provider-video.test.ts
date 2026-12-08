@@ -251,6 +251,63 @@ describe('android provider video catalog & matching rules (no network)', () => {
       duration: 235,
       kind: 'counterpart',
     })
+
+    // Never falls back to general video search (Content-ID fan uploads can be disguised as OMV there).
+    ytm.search.mockClear()
+    const songNoOfficialVideo = {
+      videoId: 'ATV00000006',
+      title: 'Cry Baby',
+      artists: ['The Neighbourhood'],
+      album: 'Wiped Out!',
+      artwork: null,
+      duration: 236,
+      artistRefs: [{ id: artistId('d'), name: 'The Neighbourhood' }],
+    }
+    ytm.getArtist.mockResolvedValue({
+      header: { title: { text: 'The Neighbourhood' } },
+      sections: [
+        Object.assign(Object.create(YTNodes.MusicCarouselShelf.prototype), {
+          header: { title: { text: 'Vídeos' } },
+          contents: [videoCard('9BOv7VEEaUw', 'Cry Baby (Memo - Official Audio)', 'OMV', 70)],
+        }),
+      ],
+    })
+    const spoofedSearchShelf = Object.assign(Object.create(YTNodes.MusicShelf.prototype), {
+      contents: [videoCard('x7t23REpZYE', 'Cry Baby', 'OMV', 236)],
+    })
+    ytm.search.mockResolvedValue(searchPage(spoofedSearchShelf))
+
+    await expect(resolveMusicVideo(songNoOfficialVideo)).resolves.toEqual({ videoId: null, duration: null, kind: null })
+    expect(ytm.search).not.toHaveBeenCalled()
+
+    // Collaborator fallback: checks the second credited artist's official «Vídeos» shelf when the first has no match.
+    const songCollab = {
+      videoId: 'ATV00000007',
+      title: 'Collab Track',
+      artists: ['Artist One', 'Artist Two'],
+      album: null,
+      artwork: null,
+      duration: 210,
+      artistRefs: [
+        { id: artistId('e'), name: 'Artist One' },
+        { id: artistId('f'), name: 'Artist Two' },
+      ],
+    }
+    ytm.getArtist.mockImplementation(async (id: string) => ({
+      header: { title: { text: id === artistId('e') ? 'Artist One' : 'Artist Two' } },
+      sections: [
+        Object.assign(Object.create(YTNodes.MusicCarouselShelf.prototype), {
+          header: { title: { text: 'Vídeos' } },
+          contents: id === artistId('f') ? [videoCard('COLLAB00001', 'Collab Track (Official Video)', 'OMV', 212)] : [],
+        }),
+      ],
+    }))
+
+    await expect(resolveMusicVideo(songCollab)).resolves.toEqual({
+      videoId: 'COLLAB00001',
+      duration: 212,
+      kind: 'counterpart',
+    })
   })
 
   it('throws UNSUPPORTED_FORMAT (422) from chooseVideoFormat when no AVC video-only stream exists', () => {

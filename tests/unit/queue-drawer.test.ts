@@ -154,4 +154,82 @@ describe('videoQueuePresentation', () => {
     const card = videoQueuePresentation(entry, youtubeTrack(thumb), null, true)
     expect(card.kind).toBe('audio')
   })
+
+  it('distinguishes unresolved pending cards from resolved audio-only cards', () => {
+    const cover = 'https://lh3.googleusercontent.com/cover=w544-h544'
+    const entry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'atv99999999', title: 'Pending Track', artists: ['Artist'], album: 'Alb', artwork: cover, duration: 190, videoType: 'ATV' },
+    }
+    const pending = videoQueuePresentation(entry, youtubeTrack(cover), null, false, false)
+    expect(pending.kind).toBe('pending')
+    expect(pending.src).toContain('/api/artwork/remote?url=')
+
+    // Resolved without a match (e.g. cached miss or null match) settles to audio.
+    const missed = videoQueuePresentation(entry, youtubeTrack(cover), null, false, true)
+    expect(missed.kind).toBe('audio')
+  })
+
+  it('does not treat UGC as a self video', () => {
+    const cover = 'https://lh3.googleusercontent.com/cover=w544-h544'
+    const entry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'ugc12345678', title: 'Fan Upload', artists: ['Artist'], album: null, artwork: cover, duration: 200, videoType: 'UGC' },
+    }
+    expect(videoQueuePresentation(entry, youtubeTrack(cover), null, false, false).kind).toBe('pending')
+    expect(videoQueuePresentation(entry, youtubeTrack(cover), { videoId: null, duration: null, kind: null }, false, true).kind).toBe('audio')
+  })
+
+  it('renders OMV without 16:9 artwork as video and falls back when a matched clip failed', () => {
+    const cover = 'https://lh3.googleusercontent.com/cover=w544-h544'
+    const omvEntry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'omv12345678', title: 'Official Clip', artists: ['Artist'], album: null, artwork: cover, duration: 200, videoType: 'OMV' },
+    }
+    const omvCard = videoQueuePresentation(omvEntry, youtubeTrack(cover), null, false, false)
+    expect(omvCard.kind).toBe('video')
+    expect(omvCard.src).toBe('https://i.ytimg.com/vi/omv12345678/hqdefault.jpg')
+
+    const atvEntry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'atv88888888', title: 'Song', artists: ['Artist'], album: 'Alb', artwork: cover, duration: 200, videoType: 'ATV' },
+    }
+    const failedClip = videoQueuePresentation(
+      atvEntry,
+      youtubeTrack(cover),
+      { videoId: 'clip8888888', duration: 210, kind: 'counterpart' },
+      false,
+      true,
+      new Set(['clip8888888']),
+    )
+    expect(failedClip.kind).toBe('audio')
+  })
+
+  it('does not promote ATV or UGC cards to video based on i.ytimg.com artwork alone', () => {
+    const thumb = 'https://i.ytimg.com/vi/atv77777777/hqdefault.jpg'
+    const atvEntry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'atv77777777', title: 'ATV With Thumb', artists: ['Artist'], album: 'Alb', artwork: thumb, duration: 200, videoType: 'ATV' },
+    }
+    expect(videoQueuePresentation(atvEntry, youtubeTrack(thumb), null, false, false).kind).toBe('pending')
+    expect(videoQueuePresentation(atvEntry, youtubeTrack(thumb), null, false, true).kind).toBe('audio')
+
+    const ugcThumb = 'https://i.ytimg.com/vi/ugc77777777/hqdefault.jpg'
+    const ugcEntry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'ugc77777777', title: 'UGC With Thumb', artists: ['Artist'], album: null, artwork: ugcThumb, duration: 200, videoType: 'UGC' },
+    }
+    expect(videoQueuePresentation(ugcEntry, youtubeTrack(ugcThumb), null, false, true).kind).toBe('audio')
+  })
+
+  it('matches video-thumbnail artwork strictly by host i.ytimg.com', () => {
+    const otherHostThumb = 'https://i9.ytimg.com/vi/omv77777777/sddefault.jpg'
+    const omvEntry: PlaybackEntry = {
+      source: 'youtube',
+      song: { videoId: 'omv77777777', title: 'OMV Other Host', artists: ['Artist'], album: null, artwork: otherHostThumb, duration: 200, videoType: 'OMV' },
+    }
+    const card = videoQueuePresentation(omvEntry, youtubeTrack(otherHostThumb), null, false, false)
+    expect(card.kind).toBe('video')
+    expect(card.src).toBe('https://i.ytimg.com/vi/omv77777777/hqdefault.jpg')
+  })
 })

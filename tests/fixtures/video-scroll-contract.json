@@ -1,0 +1,54 @@
+{
+  "constants": {
+    "revealThresholdRatio": 0.08,
+    "revealMinPx": 24,
+    "revealTargetRatio": 0.62,
+    "twoColumnMinWidth": 520,
+    "threeColumnMinWidth": 900
+  },
+  "progress": [
+    { "name": "top of viewport", "scrollOffset": 0, "viewportHeight": 800, "expected": 0 },
+    { "name": "negative overscroll clamps to 0", "scrollOffset": -40, "viewportHeight": 800, "expected": 0 },
+    { "name": "halfway scroll", "scrollOffset": 400, "viewportHeight": 800, "expected": 0.5 },
+    { "name": "full viewport scroll", "scrollOffset": 800, "viewportHeight": 800, "expected": 1 },
+    { "name": "beyond viewport clamps to 1", "scrollOffset": 1400, "viewportHeight": 800, "expected": 1 },
+    { "name": "zero viewport height", "scrollOffset": 100, "viewportHeight": 0, "expected": 0 },
+    { "name": "NaN scroll offset", "scrollOffset": "NaN", "viewportHeight": 800, "expected": 0 }
+  ],
+  "revealThreshold": [
+    { "name": "desktop 1080p", "viewportHeight": 1080, "expected": 86 },
+    { "name": "desktop 800px", "viewportHeight": 800, "expected": 64 },
+    { "name": "compact landscape 360px", "viewportHeight": 360, "expected": 29 },
+    { "name": "very short viewport clamps to min 24", "viewportHeight": 200, "expected": 24 },
+    { "name": "zero viewport falls back to min 24", "viewportHeight": 0, "expected": 24 }
+  ],
+  "isRevealed": [
+    { "name": "at top", "scrollOffset": 0, "viewportHeight": 800, "expected": false },
+    { "name": "just below threshold", "scrollOffset": 63, "viewportHeight": 800, "expected": false },
+    { "name": "at exact threshold", "scrollOffset": 64, "viewportHeight": 800, "expected": true },
+    { "name": "deep in queue grid", "scrollOffset": 600, "viewportHeight": 800, "expected": true },
+    { "name": "negative offset", "scrollOffset": -10, "viewportHeight": 800, "expected": false }
+  ],
+  "revealOffset": [
+    { "name": "1080p viewport", "viewportHeight": 1080, "expected": 670 },
+    { "name": "800px viewport", "viewportHeight": 800, "expected": 496 },
+    { "name": "400px landscape phone", "viewportHeight": 400, "expected": 248 },
+    { "name": "zero viewport", "viewportHeight": 0, "expected": 0 }
+  ],
+  "toggleTarget": [
+    { "name": "from top reveals queue", "scrollOffset": 0, "viewportHeight": 800, "expected": 496 },
+    { "name": "from tiny scroll reveals queue", "scrollOffset": 20, "viewportHeight": 800, "expected": 496 },
+    { "name": "from revealed returns to top", "scrollOffset": 64, "viewportHeight": 800, "expected": 0 },
+    { "name": "from deep in grid returns to top", "scrollOffset": 900, "viewportHeight": 800, "expected": 0 }
+  ],
+  "gridColumns": [
+    { "name": "phone portrait 390", "containerWidth": 390, "expected": 1 },
+    { "name": "just below 2 columns", "containerWidth": 519, "expected": 1 },
+    { "name": "exact 2 columns", "containerWidth": 520, "expected": 2 },
+    { "name": "landscape phone 844", "containerWidth": 844, "expected": 2 },
+    { "name": "just below 3 columns", "containerWidth": 899, "expected": 2 },
+    { "name": "exact 3 columns", "containerWidth": 900, "expected": 3 },
+    { "name": "desktop 1440", "containerWidth": 1440, "expected": 3 },
+    { "name": "zero width", "containerWidth": 0, "expected": 1 }
+  ]
+}

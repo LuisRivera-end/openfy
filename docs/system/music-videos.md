@@ -26,13 +26,13 @@ Datos comprobados el 5 de diciembre de 2026 con YouTube.js 18.3.0, en sesión an
 `resolveMusicVideo(song)` (`server/utils/youtube-video.ts`) sigue este orden:
 
 1. Si la canción ya es un videoclip oficial (`videoType` `OMV`, o `/player` lo confirma), el resultado es `self`. Un `UGC` (vídeo subido por usuarios) nunca cuenta como vídeo propio: el resultado es `NONE`.
-2. Si es una canción (ATV), busca en la lista de vídeos del artista principal. El id del artista sale de `artistRefs` o de una búsqueda por nombre exacto.
-3. Si no lo encuentra, busca vídeos `«artista título»`. Solo cuentan los OMV cuyo canal coincide con el artista principal.
+2. Si es una canción (ATV), busca solo en la lista «Vídeos» de los artistas acreditados (hasta 3 `artistRefs` válidos, o en su defecto el artista principal buscado por nombre exacto).
+3. No usa la búsqueda general de vídeos (`searchYouTubeVideos`) como respaldo: YouTube Music etiqueta subidas de fans reclamadas por Content ID (por ejemplo, vídeos con letra o subtitulados) como `OMV` y sustituye su título y canal por los de la canción oficial.
 
 `matchMusicVideo` (`shared/utils/music-video.ts`) exige tres condiciones:
 
 - **Título normalizado igual.** Se pasa a minúsculas y se quitan acentos, decoraciones como «(Official Video)», «[4K]» o «(Remasterizado 2007)», créditos «ft./feat./con», un artista entre paréntesis y el prefijo «Artista -».
-- **Marcas compatibles.** Se descartan «live/en vivo» (y concierto, concert, tour, gira, festival, unplugged, Tiny Desk, session o sesión), «lyric/letra», «audio», «visualizer», «remix», «drumless», «instrumental», «acoustic», «cover», «sped up/slowed» y «fan» (fan made, fanmade, fancam o fan video), salvo que la canción también las lleve. La marca «fan» se rechaza siempre que la canción no la tenga.
+- **Marcas compatibles.** Se descartan «live/en vivo» (y concierto, concert, tour, gira, festival, unplugged, Tiny Desk, session o sesión), «lyric/letra» (y sub español, subtitulada, traducida, tradução o legendado), «audio», «visualizer», «remix», «drumless», «instrumental», «acoustic», «cover», «sped up/slowed» y «fan» (fan made, fanmade, fancam o fan video), salvo que la canción también las lleve. La marca «fan» se rechaza siempre que la canción no la tenga.
 - **Duración en `[canción − 10 s, canción + 180 s]`.**
 
 Si hay varios candidatos, gana el que lleva «Official/Oficial» en el título y, después, el que aparece antes en la lista. Se prioriza no mostrar nada antes que mostrar un vídeo equivocado.
@@ -70,7 +70,7 @@ Todos los endpoints son aditivos. Windows ignora los campos nuevos y Android no 
     - arriba, cerrar, título y artista, el interruptor centrado y «Más»;
     - abajo, la barra de progreso a todo el ancho y una fila con anterior, reproducir, siguiente, volumen (solo con puntero fino), tiempo «0:01 / 4:10», repetir, subtítulos, cola, favorito y pantalla completa.
 
-    Los controles y el cursor se ocultan tras 3 s de reproducción sin actividad. No se ocultan en pausa, con el puntero sobre ellos ni con el foco de teclado dentro. Con ratón, un clic en el vídeo reproduce o pausa y el doble clic cambia la pantalla completa; un toque muestra u oculta los controles.
+    Los controles y el cursor se ocultan tras 3 s de reproducción sin actividad, incluso si el puntero queda inmóvil sobre la barra superior o inferior. No se ocultan en pausa, mientras se mantiene pulsado un control, con un menú o la cola abiertos ni con el foco de teclado dentro. Con ratón, un clic en el vídeo reproduce o pausa y el doble clic cambia la pantalla completa; un toque muestra u oculta los controles.
   - **Teléfonos en vertical** (`orientation: portrait` y hasta 820 px). Como la app de YouTube: cabecera (cerrar, interruptor y «Más»), el vídeo 16:9 a lo ancho, título y artista con favorito, la barra con tiempos, el transporte completo (aleatorio, anterior, reproducir, siguiente y repetir), subtítulos y cola. Estos controles no se ocultan.
   - **Letra.** No hay columna de letra. Con letra sincronizada aparece el botón «Subtítulos», desactivado al empezar. Al activarlo, la línea actual se muestra centrada sobre el vídeo, como los subtítulos de YouTube. Con una contraparte, la posición del videoclip se convierte a la de la canción (`mapPosition`) antes de elegir la línea. La elección dura la sesión (`player.videoCaptions`). El atajo «L» activa o desactiva los subtítulos mientras el reproductor de vídeo está abierto.
   - **Accesibilidad.** Es una región «Reproductor de vídeo». Al cambiar entre canción y vídeo, el foco pasa al interruptor nuevo. Los estados de carga y de fallo se anuncian en una región `status`. Los controles ocultos siguen siendo enfocables y reaparecen al recibir el foco.
@@ -84,12 +84,11 @@ Todos los endpoints son aditivos. Windows ignora los campos nuevos y Android no 
 
 ## Límites conocidos
 
-- No hay contraparte oficial: el emparejamiento es heurístico. Algunas canciones no tendrán vídeo, por ejemplo cuando el videoclip está en el canal de otro artista acreditado.
+- No hay contraparte oficial: el emparejamiento es heurístico sobre la lista «Vídeos» de los artistas acreditados. Algunas canciones no tendrán vídeo si el videoclip no aparece en la estantería «Vídeos» de ninguno de ellos.
 - En modo Vídeo con contraparte, la letra sincronizada sigue los tiempos de la canción, no los del videoclip.
 - Si al cambiar al videoclip (más largo) la canción ya había alcanzado el 90 %, la sesión de escucha pasa a medir la duración del videoclip y puede dejar de contar como reproducida hasta llegar al 90 % de este.
 - Si se pierde la conexión con el videoclip en pausa, al reanudar suena la canción en la marca de tiempo del videoclip, sin convertirla.
 - En Windows, la latencia de salida es de momento el búfer pedido (100 ms), no el real. La sincronía medida con un clip sintético no sustituye la prueba con un vídeo de YouTube.
-- El atajo `self` de la PWA (`app/stores/player.ts`) sigue tratando `UGC` como `self`, aunque el servidor responde `NONE`. Windows y Android siguen al servidor. Pendiente en la PWA.
 
 ## Para Windows y Android
 

@@ -1,6 +1,6 @@
 import type { MusicVideoResult, MusicVideoType, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
 import { matchMusicVideo } from '../../shared/utils/music-video'
-import { allYouTubeArtistVideos, searchYouTubeArtists, searchYouTubeVideos } from './youtube-catalog'
+import { allYouTubeArtistVideos, searchYouTubeArtists } from './youtube-catalog'
 import { MusicProviderError, logMusicFailure } from './music-errors'
 import { validArtistId } from './music-normalize'
 import { validateAudioUrl, validVideoId, youtubeSession, type ResolvedAudio } from './youtube-music'
@@ -66,32 +66,39 @@ async function playerVideoType(videoId: string): Promise<{ type?: MusicVideoType
 }
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es').trim()
-async function primaryArtistId(song: YouTubeSong): Promise<string | null> {
-  const linked = song.artistRefs?.find(ref => ref.id && validArtistId(ref.id))?.id
-  if (linked) return linked
+async function artistIds(song: YouTubeSong): Promise<string[]> {
+  const linked: string[] = []
+  for (const ref of song.artistRefs || []) {
+    if (ref.id && validArtistId(ref.id) && !linked.includes(ref.id)) {
+      linked.push(ref.id)
+      if (linked.length >= 3) break
+    }
+  }
+  if (linked.length > 0) return linked
   const name = song.artists[0]
-  if (!name) return null
-  return (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id || null
+  if (!name) return []
+  const found = (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id
+  return found ? [found] : []
 }
 
 /**
  * Without an account YouTube Music never sends the official song↔video counterpart,
- * so look for the clip in the main artist's «Vídeos» list, then among official
- * videos from a search restricted to that artist. Showing nothing beats a wrong video.
+ * so look for the clip only in the credited artists' official «Vídeos» lists.
+ * General video search is intentionally not used: YouTube Music marks Content-ID-claimed
+ * fan uploads (e.g. lyric/subtitled videos) as OMV with rewritten title and artist.
+ * Showing nothing beats a wrong video.
  */
 async function findCounterpart(song: YouTubeSong): Promise<YouTubeVideo | null> {
-  try {
-    const artistId = await primaryArtistId(song)
-    if (artistId) {
+  let ids: string[]
+  try { ids = await artistIds(song) }
+  catch (error) { logMusicFailure('video-artist', song.videoId, error); return null }
+  for (const artistId of ids) {
+    try {
       const match = matchMusicVideo(song, await allYouTubeArtistVideos(artistId), { allowArtistLive: true })
       if (match) return match
-    }
-  } catch (error) { logMusicFailure('video-artist', song.videoId, error) }
-  const artist = song.artists[0]
-  if (!artist) return null
-  const results = (await searchYouTubeVideos(`${artist} ${song.title}`)).videos
-    .filter(video => video.videoType === 'OMV' && video.artists.some(name => fold(name) === fold(artist)))
-  return matchMusicVideo(song, results)
+    } catch (error) { logMusicFailure('video-artist', song.videoId, error) }
+  }
+  return null
 }
 
 const results = new Map<string, { expires: number; value: MusicVideoResult }>()
