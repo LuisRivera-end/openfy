@@ -36,6 +36,7 @@
 | Sistema de letras (incrustadas, LRCLIB, palabra por palabra) | [system/lyrics-validation.md](system/lyrics-validation.md) | `server/utils/lyrics.ts`, `shared/utils/lyrics.ts`, `desktop/Openfy.Core/LyricsMatching.cs` |
 | Portadas animadas, vídeo de artista y presentación de álbum | [system/motion-art.md](system/motion-art.md) | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` |
 | Telemetría (90 %), recientes por contexto, géneros y recomendaciones | [system/telemetry.md](system/telemetry.md) | `server/utils/telemetry.ts`, `shared/utils/telemetry.ts`, `desktop/Openfy.Core/Listening.cs` |
+| Sincronización LAN Android–PC sin Tailscale (QR, código, mDNS, pin TLS, preferencias) | [system/lan-sync.md](system/lan-sync.md) | `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/` |
 | Tu resumen mensual y anual (reglas, API, historias y estado visto) | [system/recap.md](system/recap.md) | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/pages/recap/[[period]].vue` |
 | Mixup / AutoMix, análisis BPM/Camelot y Aleatorio Inteligente | [system/mixup-automix.md](system/mixup-automix.md) | `shared/utils/mix-analysis.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Windows/Audio/DeckMixerProvider.cs` |
 | Dirección visual general y estética | [general/design.md](general/design.md) | `app/assets/main.css`, `shared/utils/` |
@@ -71,6 +72,7 @@
 | **Letras y portadas** | Resolución incrustada/LRCLIB/YouTube, sincronización por palabra, recorte de franjas y caché v3 | `server/utils/lyrics.ts`, `server/utils/artwork-cache.ts`, `shared/utils/lyrics.ts` | [system/lyrics-validation.md](system/lyrics-validation.md), [system/artwork-and-legacy-lyrics.md](system/artwork-and-legacy-lyrics.md) |
 | **Motion Art y Apple Music** | Portadas animadas, vídeo editorial de artista, notas/color de álbum y caché `motion-cache/` | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` | [system/motion-art.md](system/motion-art.md) |
 | **Telemetría y descubrimiento** | Regla del 90 %, recientes por contexto, géneros iTunes y recomendaciones v2 | `server/utils/telemetry.ts`, `server/utils/recommendations.ts`, `shared/utils/telemetry.ts` | [system/telemetry.md](system/telemetry.md) |
+| **Sincronización LAN** | Vinculación Android–PC sin Tailscale, listener TLS dedicado, mDNS y preferencias de biblioteca y telemetría | `server/utils/device-sync.ts`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/` | [system/lan-sync.md](system/lan-sync.md) |
 | **Tu resumen** | Resumen mensual y anual de escucha (historias, página y imagen para compartir), calculado sobre sesiones de escucha | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/components/recap/` | [system/recap.md](system/recap.md) |
 | **Contratos compartidos** | Reglas duplicadas entre TypeScript, .NET y Kotlin fijadas por JSON | `shared/utils/`, `desktop/Openfy.Core/`, `tests/fixtures/*-contract.json` | [system/README.md#contratos-compartidos](system/README.md#contratos-compartidos) |
 

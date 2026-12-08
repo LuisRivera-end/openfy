@@ -96,13 +96,13 @@ Puedes cerrar la pantalla mientras avanza la importación. Si Android la interru
 
 ## Sincronización privada
 
-Windows: Ajustes → Android → Generar código. Android: Ajustes → Vincular con Windows. Introducir el origen HTTPS de Tailscale y el código de un solo uso, válido cinco minutos. Ambos necesitan acceso a la misma red privada para sincronizar; buscar y reproducir son independientes. Las credenciales se cifran mediante Android Keystore y se revocan desde Windows.
+Windows: Ajustes → Android → Generar código. Android: Ajustes → Vincular con Windows. Introducir el código de un solo uso, válido cinco minutos, o escanear el QR; también se puede elegir el PC detectado en la red o escribir su dirección. Ambos dispositivos deben estar en la misma red Wi-Fi para sincronizar en vivo; no hace falta Tailscale. Buscar y reproducir son independientes. Las credenciales se cifran mediante Android Keystore y se revocan desde Windows.
 
-Se comparten favoritos de YouTube y nombre/orden/referencias de YouTube de playlists. Los archivos locales, audio, historial, descargas y cola permanecen en cada dispositivo. En playlists mixtas se reemplazan solo posiciones de YouTube y se conserva el orden relativo de las locales. El borrado compartido conserva una playlist local cuando corresponde; los conflictos mantienen copias. El outbox y las confirmaciones son idempotentes.
+Se comparten favoritos de YouTube y nombre/orden/referencias de YouTube de playlists. Los archivos locales, audio, descargas y cola permanecen en cada dispositivo. El historial también permanece separado, salvo que el usuario elija «Historial conjunto», que lo combina entre ambos. En playlists mixtas se reemplazan solo posiciones de YouTube y se conserva el orden relativo de las locales. El borrado compartido conserva una playlist local cuando corresponde; los conflictos mantienen copias. El outbox y las confirmaciones son idempotentes.
 
-El backend migra aditivamente a SQLite v6. Nuevos endpoints: `POST /api/sync/v1/pair` y `POST /api/sync/v1/exchange`. El código se emite por el puente nativo; no existe una ruta pública para generarlo. Los handlers anteriores de favoritos/playlists alimentan el diario, incluyendo cambios de la PWA. Aplicar a la instalación Windows requiere `scripts/package-desktop.ps1`; una compilación web solo actualiza `.output` del repositorio.
+El backend migra aditivamente a SQLite esquema 10. Endpoints para el teléfono: `POST /api/sync/v1/pair`, `POST /api/sync/v1/exchange` y `GET /api/sync/v1/events`, accesibles solo por el listener TLS dedicado de la LAN con certificado fijado. El código se genera desde Ajustes → Android en el PC (puente nativo o `/api/sync/pairing`, solo loopback). Detalles en `docs/system/lan-sync.md`. Los handlers anteriores de favoritos/playlists alimentan el diario, incluyendo cambios de la PWA. Aplicar a la instalación Windows requiere `scripts/package-desktop.ps1`; una compilación web solo actualiza `.output` del repositorio.
 
-Para pruebas, `scripts/android-sync-host.ts` levanta el protocolo real contra una biblioteca aislada y escucha únicamente en loopback. Solo debug admite HTTP a `127.0.0.1` mediante `adb reverse`; producción exige HTTPS privado.
+Para pruebas, el host HTTPS descrito en `android-emulators.md` levanta el protocolo real contra una biblioteca aislada; el emulador lo alcanza con `adb reverse` y verifica el certificado fijado. Producción exige HTTPS privado.
 
 ## APK y firma
 
