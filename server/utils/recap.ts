@@ -3,7 +3,11 @@ import { listeningGeneration, listeningItems, readListeningSessions } from './te
 import { availablePeriods, buildRecap, isPeriodAvailable, meetsThreshold, periodBounds, periodTotals, type RecapTrackMeta } from '../../shared/utils/recap'
 import { listeningDay } from '../../shared/utils/telemetry'
 import { playbackKey } from '../../shared/utils/playback'
+import { portableKey } from '../../shared/utils/lan-sync'
+import { getDatabase } from '../database'
+import { tracks } from '../database/schema'
 import type { LibraryItem } from '../../shared/types/music'
+import type { ListeningSession, StoredListeningSession } from '../../shared/types/telemetry'
 import type { RecapPeriodId, RecapPeriods, RecapSummary } from '../../shared/types/recap'
 import { getYouTubeArtist, searchYouTubeArtists } from './youtube-catalog'
 import { validArtistId } from './music-normalize'
@@ -22,8 +26,20 @@ function cached<T extends RecapSummary | RecapPeriods | null>(key: string, now: 
 /** For tests that rewrite listening tables directly. */
 export function clearRecapCache() { cache.clear() }
 
+function resolvePortableSessions(sessions: StoredListeningSession[], hashMap?: Map<string, string>): ListeningSession[] {
+  let lazyMap = hashMap
+  return sessions.map(session => {
+    if (session.entry.source !== 'portable') return session as ListeningSession
+    if (!lazyMap) {
+      lazyMap = new Map(getDatabase().select({ id: tracks.id, hash: tracks.hash }).from(tracks).all().map(row => [row.hash.toLowerCase(), row.id]))
+    }
+    const resolved = lazyMap.get(session.entry.hash.toLowerCase()) ?? portableKey(session.entry.hash)
+    return { ...session, entry: { source: 'local', trackId: resolved } }
+  })
+}
+
 export function recapPeriods(now = Date.now()): RecapPeriods {
-  return cached('periods', now, () => ({ periods: availablePeriods(readListeningSessions().map(row => row.snapshot), now) }))
+  return cached('periods', now, () => ({ periods: availablePeriods(resolvePortableSessions(readListeningSessions().map(row => row.snapshot)), now) }))
 }
 
 function meta(item: LibraryItem): RecapTrackMeta {
@@ -101,12 +117,17 @@ export function recapSummary(periodId: RecapPeriodId, now = Date.now()): RecapSu
   return cached(`summary|${periodId}`, now, () => {
     if (!isPeriodAvailable(periodId, now)) return null
     const rows = readListeningSessions()
-    const sessions = rows.map(row => row.snapshot)
+    const library = readLibrary('on-demand')
+    const byHash = new Map<string, string>()
+    for (const track of library.tracks) {
+      if (track.original?.hash) byHash.set(track.original.hash.toLowerCase(), track.id)
+    }
+    const sessions = resolvePortableSessions(rows.map(row => row.snapshot), byHash)
     if (!meetsThreshold(periodTotals(sessions, periodId))) return null
     const { from, to } = periodBounds(periodId)
     const keys = new Set<string>()
     for (const session of sessions) if (Object.entries(session.days).some(([day, ms]) => ms > 0 && day >= from && day <= to)) keys.add(playbackKey(session.entry))
-    const items = listeningItems(readLibrary('on-demand'), rows, keys)
+    const items = listeningItems(library, rows, keys)
     return buildRecap(sessions, periodId, key => { const item = items.get(key); return item ? meta(item) : null }, now)
   })
 }

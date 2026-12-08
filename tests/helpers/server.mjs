@@ -15,7 +15,7 @@ await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve))
 const upstreamPort = reservation.address().port
 await new Promise(resolve => reservation.close(resolve))
 const child = spawn(process.execPath, [process.env.OPENFY_TEST_SERVER || '.output/server/index.mjs'], {
-  env: { ...process.env, NITRO_PORT: String(upstreamPort) }, stdio: 'inherit', windowsHide: true,
+  env: { ...process.env, NITRO_PORT: String(upstreamPort), OPENFY_SYNC_LAN: 'off' }, stdio: 'inherit', windowsHide: true,
 })
 const videoDirectory = await mkdtemp(join(tmpdir(), 'openfy-video-fixture-'))
 const videoPath = join(videoDirectory, 'music-video.mp4')

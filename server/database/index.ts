@@ -140,6 +140,39 @@ export function getDatabase() {
       connection!.exec('PRAGMA user_version = 9')
     })()
   }
+  if (Number(connection.pragma('user_version', { simple: true })) < 10) {
+    connection.transaction(() => {
+      const columns = new Set((connection!.pragma('table_info(sync_devices)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('sync_library')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN sync_library INTEGER NOT NULL DEFAULT 1')
+      if (!columns.has('sync_telemetry')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN sync_telemetry INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('telemetry_confirmed_at')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN telemetry_confirmed_at INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('preferences_updated_at')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN preferences_updated_at INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('telemetry_cursor')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN telemetry_cursor INTEGER NOT NULL DEFAULT 0')
+      if (!columns.has('listening_device_id')) connection!.exec('ALTER TABLE sync_devices ADD COLUMN listening_device_id TEXT')
+      connection!.exec(`
+        CREATE TABLE IF NOT EXISTS listening_changes (
+          cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL,
+          device_id TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS listening_changes_device_cursor ON listening_changes(device_id, cursor);
+      `)
+      const missing = connection!.prepare(`
+        SELECT id, snapshot FROM listening_sessions
+        WHERE NOT EXISTS (SELECT 1 FROM listening_changes WHERE session_id = listening_sessions.id)
+      `).all() as { id: string; snapshot: string }[]
+      if (missing.length) {
+        const insert = connection!.prepare('INSERT INTO listening_changes(session_id, device_id) VALUES(?, ?)')
+        for (const row of missing) {
+          try {
+            const parsed = JSON.parse(row.snapshot) as { deviceId?: string }
+            if (parsed.deviceId) insert.run(row.id, parsed.deviceId)
+          } catch { /* Ignore malformed legacy snapshot rows during migration. */ }
+        }
+      }
+      connection!.exec('PRAGMA user_version = 10')
+    })()
+  }
   database = drizzle(connection, { schema })
   return database
 }

@@ -12,7 +12,7 @@ import { readTracks } from './library'
 import { DESKTOP_PROTOCOL, type DesktopRequest } from '../../shared/types/desktop'
 import { prepareArtwork } from './artwork-cache'
 import { updateReadiness, beginMaintenance, cancelMaintenance, isMaintenance } from './update-maintenance'
-import { createPairing, listSyncDevices, revokeSyncDevice } from './device-sync'
+import { createPairing, listSyncDevices, revokeSyncDevice, updateSyncDevice } from './device-sync'
 
 async function importPaths(paths: unknown) {
   if (!Array.isArray(paths) || paths.some(path => typeof path !== 'string')) throw new Error('Selecciona archivos o carpetas válidos.')
@@ -66,6 +66,10 @@ export function startDesktopBridge() {
           switch (request.method) {
             case 'createPairing': result = createPairing(); break
             case 'listSyncDevices': result = listSyncDevices(); break
+            case 'updateSyncDevice': result = updateSyncDevice(String(params.id || ''), {
+              ...(typeof params.syncLibrary === 'boolean' ? { syncLibrary: params.syncLibrary } : {}),
+              ...(typeof params.syncTelemetry === 'boolean' ? { syncTelemetry: params.syncTelemetry } : {}),
+            }); break
             case 'revokeSyncDevice': result = revokeSyncDevice(String(params.id || '')); break
             case 'resolveAsset': {
               const asset = getDatabase().select().from(assets).where(eq(assets.id, String(params.id || ''))).get()
@@ -75,7 +79,7 @@ export function startDesktopBridge() {
             }
             case 'importPaths': if (isMaintenance()) throw new Error('Openfy se está actualizando.'); result = await importPaths(params.paths); break
             case 'updateReadiness': result = updateReadiness(String(params.owner), true); break
-            case 'beginMaintenance': result = await beginMaintenance(String(params.owner), Number(params.minSchema || 1), Number(params.maxSchema || 9)); break
+            case 'beginMaintenance': result = await beginMaintenance(String(params.owner), Number(params.minSchema || 1), Number(params.maxSchema || 10)); break
             case 'cancelMaintenance': cancelMaintenance(); result = { ok: true }; break
             case 'prepareArtwork': result = await prepareArtwork(params.url, params.size); break
             case 'subscribe': desktopEvents.off('change', listener); desktopEvents.on('change', listener); result = { subscribed: true }; break

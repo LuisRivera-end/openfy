@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.12.0",
+      "date": "2026-12-07",
+      "summary": "Android se vincula con el PC por la red Wi-Fi, sin Tailscale, y se sincroniza en vivo cuando ambos están en la misma red.",
+      "items": [
+        { "type": "new", "text": "Android se vincula con el PC en la misma red Wi-Fi, sin Tailscale: escanea el QR, elige el PC detectado e introduce su código, o usa una dirección manual." },
+        { "type": "improved", "text": "Mientras ambos estén en la misma red, la biblioteca y la escucha se sincronizan en vivo." },
+        { "type": "new", "text": "Puedes elegir si el historial de escucha se comparte con Android: conjunto o independiente. «Más reproducidas», «Escuchado recientemente» y «Tu resumen» lo combinan." },
+        { "type": "new", "text": "Ajustes → Android también está disponible en el navegador del PC." },
+        { "type": "improved", "text": "«Tu resumen» en Android muestra a qué horas escuchas." }
+      ]
+    },
+    {
       "version": "0.11.1",
       "date": "2026-12-06",
       "summary": "«Tu resumen» pasa a ser anual: sale el 1 de diciembre y cada historia suena con su canción.",
