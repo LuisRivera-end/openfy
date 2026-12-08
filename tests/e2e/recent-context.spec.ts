@@ -32,14 +32,14 @@ async function mockCatalog(page: Page) {
   await page.route('**/api/music/recommendations**', route => route.fulfill({ json: { songs: [], generatedAt: 0, stale: false, error: null } }))
   await page.route('**/api/music/search**', route => {
     const type = new URL(route.request().url()).searchParams.get('type')
-    return route.fulfill({ json: type === 'artist' ? { artists: [], nextCursor: null } : type === 'album' ? { albums: [], nextCursor: null } : { songs: [song], nextCursor: null } })
+    return route.fulfill({ json: type === 'artist' ? { artists: [], nextCursor: null } : type === 'album' ? { albums: [], nextCursor: null } : type === 'video' ? { videos: [], nextCursor: null } : { songs: [song], nextCursor: null } })
   })
   await page.route('**/api/music/albums/MPRE_context', route => route.fulfill({ json: { id: 'MPRE_context', title: song.album, artists: [{ id: 'UC_context', name: song.artists[0] }], artwork: null, year: 2026, songs: [song] } }))
   await page.route('**/api/music/artists/UC_context', route => route.fulfill({ json: { id: 'UC_context', name: song.artists[0], artwork: null, banner: null, description: null, similar: [], topSongs: [song], albums: [], singles: [], expandable: { songs: false, albums: false, singles: false } } }))
 }
 async function listen(page: Page, request: APIRequestContext, key: string) {
-  await expect.poll(() => page.locator('audio').evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).currentTime > .35)).toBe(true)
-  await page.locator('audio').evaluate(el => (el as HTMLAudioElement).pause())
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).currentTime > .35)).toBe(true)
+  await page.getByTestId('audio-engine').evaluate(el => (el as HTMLAudioElement).pause())
   await expect.poll(async () => (await recent(request)).items.map(card => card.key)).toContain(key)
 }
 
@@ -58,6 +58,13 @@ test('records actual listening from favorites, playlists, albums, artists and in
     await listen(page, request, key!)
   }
   await page.goto('/music/artist/UC_context')
+  await page.getByRole('main').getByRole('button', { name: `Reproducir ${song.title}`, exact: true }).click()
+  await listen(page, request, 'artist:youtube:UC_context')
+  await expect.poll(async () => (await snapshot(page))?.queue[0]?.context).toMatchObject({ kind: 'artist', id: 'youtube:UC_context' })
+  await expect.poll(async () => (await recent(request)).items[0]?.key).toBe('artist:youtube:UC_context')
+  await page.goto('/search')
+  await page.getByRole('tab', { name: 'Canciones', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Buscar en YouTube Music', exact: true }).fill(song.title)
   await page.getByRole('button', { name: `Reproducir ${song.title}`, exact: true }).click()
   await listen(page, request, `song:youtube:${song.videoId}`)
   const cards = (await recent(request)).items

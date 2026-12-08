@@ -66,14 +66,23 @@ test('localizes the Colorful intro in English (Update, Skip, Explore Colorful, c
   await expect(novedadesDialog(page, "What's new")).toBeVisible()
 })
 
-test('does not show intro or Novedades when 0.10.0 was already seen', async ({ page }) => {
-  await seedReleaseSeen(page, '0.10.0', 'es-MX')
+test('does not show intro or Novedades when the current version was already seen', async ({ page }) => {
+  const version = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version
+  await seedReleaseSeen(page, version, 'es-MX')
   await page.goto('/')
 
   await expect(page.locator('#main')).toBeFocused()
   await page.waitForTimeout(400)
   await expect(introDialog(page)).toBeHidden()
   await expect(novedadesDialog(page)).toBeHidden()
+})
+
+test('does not show the Colorful intro for users who already saw 0.10.0', async ({ page }) => {
+  await seedReleaseSeen(page, '0.10.0', 'es-MX')
+  await page.goto('/')
+
+  await page.waitForTimeout(400)
+  await expect(introDialog(page)).toBeHidden()
 })
 
 test('shows the final frame statically with reduced motion and credit visible', async ({ page }) => {
