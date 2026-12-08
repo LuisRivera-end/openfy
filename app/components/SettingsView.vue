@@ -9,6 +9,7 @@ type SettingsSubpage =
   | 'equalizer'
   | 'transitions'
   | 'shortcuts'
+  | 'android'
   | 'windows-app'
   | 'diagnostics'
 
@@ -22,6 +23,7 @@ const VALID_SUBPAGES = new Set<string>([
   'equalizer',
   'transitions',
   'shortcuts',
+  'android',
   'windows-app',
   'diagnostics',
 ])
@@ -46,20 +48,25 @@ const importOpen = useState('importOpen', () => false)
 /** A precise pointer stands for a keyboard; phones and tablets do not get the shortcut list. */
 const finePointer = useMediaQuery('(hover: hover) and (pointer: fine)')
 
+/** Local network pairing and device management are only exposed on loopback origins. */
+const isLoopback = computed(() =>
+  import.meta.client && ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(window.location.hostname.toLowerCase()),
+)
+
 const currentSubpage = computed<SettingsSubpage>(() => {
   const value = props.subpage || ''
   return VALID_SUBPAGES.has(value) ? (value as SettingsSubpage) : ''
 })
 
 watch(
-  [() => props.subpage || '', () => route.hash, finePointer],
-  ([rawSubpage, hash, hasFinePointer]) => {
+  [() => props.subpage || '', () => route.hash, finePointer, isLoopback],
+  ([rawSubpage, hash, hasFinePointer, loopback]) => {
     if (!import.meta.client) return
     if (rawSubpage === '' && hash === '#ecualizador') {
       void navigateTo('/settings/equalizer', { replace: true })
       return
     }
-    if (!VALID_SUBPAGES.has(rawSubpage) || (rawSubpage === 'shortcuts' && !hasFinePointer)) {
+    if (!VALID_SUBPAGES.has(rawSubpage) || (rawSubpage === 'shortcuts' && !hasFinePointer) || (rawSubpage === 'android' && !loopback)) {
       void navigateTo('/settings', { replace: true })
     }
   },
@@ -186,6 +193,13 @@ const hubItems = computed<HubItem[]>(() => {
       subtitle: t('settings.hub.shortcutsDesc'),
     })
   }
+  if (isLoopback.value) {
+    items.push({
+      to: '/settings/android',
+      title: t('lanSync.title'),
+      subtitle: t('lanSync.sectionDesc'),
+    })
+  }
   items.push(
     {
       to: '/settings/windows-app',
@@ -209,6 +223,7 @@ const subpageTitle = computed(() => ({
   equalizer: t('settings.equalizer.title'),
   transitions: t('settings.hub.transitionsTitle'),
   shortcuts: t('shortcuts.title'),
+  android: t('lanSync.title'),
   'windows-app': t('settings.windowsApp.title'),
   diagnostics: t('settings.diagnostics.title'),
 })[currentSubpage.value])
@@ -457,6 +472,8 @@ function moveTab(event: KeyboardEvent) {
     <TransitionsSettings v-else-if="currentSubpage === 'transitions'" />
 
     <ShortcutGuide v-else-if="currentSubpage === 'shortcuts' && finePointer" />
+
+    <AndroidSyncSettings v-else-if="currentSubpage === 'android' && isLoopback" />
 
     <section v-else-if="currentSubpage === 'windows-app'" class="settings-panel">
       <h2>{{ t('settings.windowsApp.title') }}</h2>
