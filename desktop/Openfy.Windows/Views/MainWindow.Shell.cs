@@ -436,12 +436,13 @@ public sealed partial class MainWindow
             if (args.PropertyName == nameof(model.Page) && albumCover != null && albumWashKey != AlbumPageKey) ReleaseAlbumVideo();
             if (args.PropertyName is nameof(model.Current) or nameof(model.Playing) && (AlbumSurfacePage || Ui.IsClay || Ui.IsMinimal)) ApplyPageTrackStyle();
         };
+        Action lyricsChanged = () => { if (lyricsVisible) BuildSide(); };
         Action lyricsEffectsChanged = () => DispatcherQueue.TryEnqueue(() => { if (!released) RefreshSideLyricsEffects(); });
         Subscribe(() => model.ContentChanged += applyContentAppearance, () => model.ContentChanged -= applyContentAppearance);
         Subscribe(() => model.SearchLeaving += searchLeaving, () => model.SearchLeaving -= searchLeaving);
         Subscribe(() => model.ContentChanged += BuildCatalog, () => model.ContentChanged -= BuildCatalog);
         Subscribe(() => model.ArtworkChanged += artworkChanged, () => model.ArtworkChanged -= artworkChanged);
-        Subscribe(() => model.LyricsChanged += BuildSide, () => model.LyricsChanged -= BuildSide);
+        Subscribe(() => model.LyricsChanged += lyricsChanged, () => model.LyricsChanged -= lyricsChanged);
         Subscribe(() => model.SettingsChanged += lyricsEffectsChanged, () => model.SettingsChanged -= lyricsEffectsChanged);
         Subscribe(() => WindowsIntegration.AnimationsEnabledChanged += lyricsEffectsChanged, () => WindowsIntegration.AnimationsEnabledChanged -= lyricsEffectsChanged);
         Subscribe(() => model.PropertyChanged += shellPropertyChanged, () => model.PropertyChanged -= shellPropertyChanged);

@@ -132,8 +132,8 @@ public sealed partial class PlayerWindow : Window
         else page.Children.Add(content);
         void Place(UIElement element) { if (stage != null) stage.Children.Add(element); else content.Children.Add(element); }
 
-        // The mini keeps a shorter header so the sung line fits above the transport.
-        var top = new Grid { Height = mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
+        // The mini keeps a shorter header so the sung line fits above the transport; Big Picture grows for the 46 px mode pill.
+        var top = new Grid { MinHeight = full ? 44 : double.NaN, Height = full ? double.NaN : mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
         top.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); top.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var close = Ui.IconButton(full ? "down" : "close", "Cerrar reproductor", Close, 44, Fixed);
         source = PlayerControls.SingleLine(full ? "De tu biblioteca" : "openfy.", full ? 12 : 14, !full, Fixed); source.Foreground = Ui.Brush(full ? "#FFFFFFA0" : "#F4F4F5"); source.VerticalAlignment = VerticalAlignment.Center;
@@ -219,12 +219,21 @@ public sealed partial class PlayerWindow : Window
                 following = false;
                 UpdateLyricsFollowing();
             }
-            PointerEventHandler manual = (_, _) => PauseLyricsFollow();
-            lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, manual, true);
-            lyricsScroll.AddHandler(UIElement.PointerPressedEvent, manual, true);
+            bool IsLyricButtonPress(object? source) {
+                for (var current = source as DependencyObject; current != null && !ReferenceEquals(current, lyricsPanel); current = VisualTreeHelper.GetParent(current))
+                    if (current is Button) return true;
+                return false;
+            }
+            PointerEventHandler wheel = (_, _) => PauseLyricsFollow();
+            PointerEventHandler press = (_, args) => {
+                if (args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && IsLyricButtonPress(args.OriginalSource)) return;
+                PauseLyricsFollow();
+            };
+            lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, wheel, true);
+            lyricsScroll.AddHandler(UIElement.PointerPressedEvent, press, true);
             Ui.OnRelease(lyricsScroll, () => {
-                lyricsScroll.RemoveHandler(UIElement.PointerWheelChangedEvent, manual);
-                lyricsScroll.RemoveHandler(UIElement.PointerPressedEvent, manual);
+                lyricsScroll.RemoveHandler(UIElement.PointerWheelChangedEvent, wheel);
+                lyricsScroll.RemoveHandler(UIElement.PointerPressedEvent, press);
             });
         }
         var scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -579,7 +588,7 @@ public sealed partial class PlayerWindow : Window
             if (lyricsStale) { lyricsStale = false; BuildLyrics(); }
             else { active = null; PositionChanged(null, new(nameof(model.Position))); }
         } if (Full) { lyricsAnswered = false; model.LyricsVisible = true; if (model.NeedsLyricsRefresh) _ = model.RunAsync(() => model.LoadLyricsAsync()); }
-        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); videoStageApplied = null; SyncVideoStage(); }
+        UpdateCompactVisibility(); UpdateSweep(); if (Full) { ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); model.RefreshCurrentVideoResolution(); videoStageApplied = null; SyncVideoStage(); }
         AnimateWindowReveal();
     }
     internal void SeekLyricsForCheck() { active = null; PositionChanged(null, new(nameof(model.Position))); }
@@ -631,8 +640,10 @@ public sealed partial class PlayerWindow : Window
     private void SyncVideoStage()
     {
         if (!Full || released) return;
-        bool on = VideoStageOn;
+        bool on = VideoStageOn || videoCheckActive;
+        FocusState? pendingVideoFocus = null;
         if (videoStageApplied != on) {
+            if (on) pendingVideoFocus = GetSongModeFocusState();
             videoStageApplied = on;
             var shown = on ? Visibility.Collapsed : Visibility.Visible;
             layer.Visibility = shown;
@@ -641,7 +652,9 @@ public sealed partial class PlayerWindow : Window
             if (on) { StopBigPicture(); StopScenesRendering(); RefreshMotion(); surface?.Suspend(); }
             else if (!hidden) { surface?.Resume(); ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); RefreshMotion(); }
         }
+        UpdateSongModeSwitch();
         UpdateVideoStage();
+        RestoreFocusToVideoStage(pendingVideoFocus);
     }
     private void ArtworkChanged() { if (hidden) { artworkStale = true; return; } if (!HoldingBigPicture) Ui.Cover(artwork, model.Cover); }
 
@@ -711,11 +724,12 @@ public sealed partial class PlayerWindow : Window
                 var line = lyrics.Lines[i];
                 string label = line.Text.Length > 0 ? line.Text : "···";
                 var button = LyricLineButton(label, async () => {
+                    if (!following) {
+                        following = true;
+                        UpdateLyricsFollowing();
+                    }
                     await model.SeekAsync(line.Time);
-                    if (!ReferenceEquals(model.Lyrics, lyrics) || following) return;
-                    following = true;
-                    UpdateLyricsFollowing();
-                    FollowFullscreenLyrics();
+                    if (ReferenceEquals(model.Lyrics, lyrics) && following) FollowFullscreenLyrics();
                 });
                 var text = Ui.Text(label, size, true, Fixed); text.LineHeight = size * 1.3; text.TextWrapping = TextWrapping.Wrap;
                 button.Content = new LyricSlot(text, Lit, enhanced: true); button.Tag = i;
@@ -860,5 +874,5 @@ public sealed partial class PlayerWindow : Window
         if (!want && activeWords != null) PaintWords(model.Position);
     }
     private void StopSweep() { if (!sweeping) return; sweeping = false; CompositionTarget.Rendering -= OnRendering; }
-    private void OnRendering(object? sender, object args) => PaintWords(model.Engine.Position);
+    private void OnRendering(object? sender, object args) => PaintWords(model.LivePosition);
 }

@@ -19,6 +19,24 @@ public enum VideoDriftAction
 /// <param name="To">Target position in seconds when <see cref="Action"/> is <see cref="VideoDriftAction.Seek"/>.</param>
 public sealed record VideoDrift(VideoDriftAction Action, double Rate = 1, double To = 0);
 
+/// <summary>Visual presentation kind for an upcoming card in the Big Picture video queue.</summary>
+public enum QueueCardKind
+{
+    /// <summary>Known playable video thumbnail (16:9 full-bleed).</summary>
+    Video,
+
+    /// <summary>YouTube track not yet resolved; renders cover art without the audio-only badge.</summary>
+    Pending,
+
+    /// <summary>Local track or resolved YouTube track with no usable video clip; renders with the audio-only badge.</summary>
+    Audio
+}
+
+/// <summary>Resolved presentation state for an upcoming Big Picture video queue card.</summary>
+/// <param name="Kind">Which card layout to render.</param>
+/// <param name="VideoId">YouTube video ID to thumbnail when <see cref="Kind"/> is <see cref="QueueCardKind.Video"/>; otherwise <c>null</c>.</param>
+public sealed record QueueCardResult(QueueCardKind Kind, string? VideoId);
+
 /// <summary>
 /// Pure music-video playback, synchronization, and failure-recovery contract shared with the PWA.
 /// The native twin of shared/utils/music-video.ts. Values are pinned by tests/fixtures/music-video-contract.json.
@@ -116,5 +134,76 @@ public static class MusicVideo
         string? id = videoId(match);
         if (id is null) return match;
         return failedVideoIds.Contains(id) ? null : match;
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when the «Canción | Vídeo» switch should be offered for the current track:
+    /// only for YouTube tracks, either while video mode is active (so the user can always leave it)
+    /// or while connected with a usable video match.
+    /// </summary>
+    public static bool IsOptionAvailable(bool isYouTube, bool videoMode, bool connected, bool hasMatch) =>
+        isYouTube && (videoMode || (connected && hasMatch));
+
+    /// <summary>
+    /// Returns <c>true</c> when the black video player stage should replace the song layout:
+    /// video mode is active for a YouTube track while connected and a clip is loaded, resolving,
+    /// waiting on a pending counterpart stream, or showing its final failure notice.
+    /// </summary>
+    public static bool IsStageActive(
+        bool isYouTube,
+        bool videoMode,
+        bool connected,
+        bool hasLoadedVideo,
+        bool resolving,
+        bool failed,
+        bool hasPendingTarget) =>
+        videoMode && isYouTube && connected && (hasLoadedVideo || resolving || failed || hasPendingTarget);
+
+    /// <summary>
+    /// Returns <c>true</c> only for HTTPS URLs hosted on <c>i.ytimg.com</c>.
+    /// </summary>
+    public static bool IsVideoThumbnailUrl(string? url) =>
+        !string.IsNullOrEmpty(url)
+        && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.Host.Equals("i.ytimg.com", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Determines whether an upcoming Big Picture video queue card should render a video thumbnail,
+    /// a pending audio-style card without badge, or an audio-only card.
+    /// <paramref name="artworkIsVideoThumbnail"/> is kept for contract compatibility and does not select
+    /// <see cref="QueueCardKind.Video"/> on its own.
+    /// </summary>
+    public static QueueCardResult QueueCardState(
+        bool isYouTube,
+        string? videoType,
+        string? songVideoId,
+        bool artworkIsVideoThumbnail,
+        bool resolved,
+        string? matchVideoId,
+        IReadOnlySet<string> failedVideoIds)
+    {
+        _ = artworkIsVideoThumbnail;
+
+        if (!isYouTube)
+            return new QueueCardResult(QueueCardKind.Audio, null);
+
+        if (!string.IsNullOrEmpty(matchVideoId)
+            && !failedVideoIds.Contains(matchVideoId))
+        {
+            return new QueueCardResult(QueueCardKind.Video, matchVideoId);
+        }
+
+        if (IsSelfVideo(videoType)
+            && !string.IsNullOrEmpty(songVideoId)
+            && !failedVideoIds.Contains(songVideoId))
+        {
+            return new QueueCardResult(QueueCardKind.Video, songVideoId);
+        }
+
+        if (!resolved)
+            return new QueueCardResult(QueueCardKind.Pending, null);
+
+        return new QueueCardResult(QueueCardKind.Audio, null);
     }
 }

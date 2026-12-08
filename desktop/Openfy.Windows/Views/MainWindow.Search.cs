@@ -112,7 +112,7 @@ public sealed partial class MainWindow
             {
                 YouTubeArtist artist => SearchArtistCard(artist),
                 YouTubeAlbum album => SearchAlbumCard(album),
-                YouTubeVideo video => VideoCard(video, () => model.Videos.ToArray(), Math.Max(0, args.ItemIndex), new("video")),
+                YouTubeVideo video => VideoCard(video, () => model.Videos.ToArray(), Math.Max(0, args.ItemIndex), new("song")),
                 _ => null
             };
         };
@@ -437,7 +437,7 @@ public sealed partial class MainWindow
     private FrameworkElement SearchSongHeading()
     {
         var row = new Grid { Height = 38, ColumnSpacing = 12, Margin = new(24, 0, 24, 0) };
-        foreach (var width in new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36) }) row.ColumnDefinitions.Add(new() { Width = width });
+        foreach (var width in new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36), new GridLength(36) }) row.ColumnDefinitions.Add(new() { Width = width });
         foreach (var (column, label) in new[] { (0, "#"), (2, "Título"), (3, "Álbum"), (4, "Duración") }) { var text = Ui.Muted(label, 12); text.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(text, column); row.Children.Add(text); }
         SizeChangedEventHandler sized = (_, args) => { row.ColumnDefinitions[0].Width = new(args.NewSize.Width < 500 ? 0 : 28); row.ColumnDefinitions[3].Width = args.NewSize.Width < 650 ? new(0) : new(1, GridUnitType.Star); foreach (var text in row.Children.OfType<FrameworkElement>()) if (Grid.GetColumn(text) is 0 or 3) text.Visibility = Grid.GetColumn(text) == 0 ? args.NewSize.Width < 500 ? Visibility.Collapsed : Visibility.Visible : args.NewSize.Width < 650 ? Visibility.Collapsed : Visibility.Visible; };
         row.SizeChanged += sized;
@@ -463,7 +463,7 @@ public sealed partial class MainWindow
         {
             row.Background = Ui.Brush("#00000000");
         }
-        var widths = compact ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto } : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36) };
+        var widths = compact ? new[] { new GridLength(44), new GridLength(1, GridUnitType.Star), new GridLength(52), GridLength.Auto, GridLength.Auto } : new[] { new GridLength(28), new GridLength(44), new GridLength(2, GridUnitType.Star), new GridLength(1, GridUnitType.Star), new GridLength(52), new GridLength(36), new GridLength(36) };
         foreach (var width in widths) row.ColumnDefinitions.Add(new() { Width = width });
         if (!compact) { var index = Ui.Muted(number.ToString(), 12); index.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(index); }
         Action play = () => _ = model.RunAsync(() => model.PlayAsync(song, model.Songs.ToArray(), new("song")));
@@ -522,7 +522,21 @@ public sealed partial class MainWindow
             Ui.OnRelease(row, () => row.SizeChanged -= rowSized);
         }
         var length = Ui.Muted(song.Length, 12); length.VerticalAlignment = VerticalAlignment.Center; length.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(length, compact ? 2 : 4); row.Children.Add(length);
-        var options = Ui.IconButton("more", "Opciones de " + song.Title, () => SongMenu(song, new("song")).ShowAt(row)); Grid.SetColumn(options, compact ? 3 : 5); row.Children.Add(options);
+        var favorite = Ui.IconButton("heart", "Marcar favorito: " + song.Title, () => { }, 36); ToolTipService.SetToolTip(favorite, "Favorito");
+        void PaintFavorite()
+        {
+            bool fav = model.Library.IsFavorite(song.Entry);
+            Ui.SetActive(favorite, fav, Ui.IsClay ? ClayVisuals.EffectivePalette(false) : null);
+            string label = (fav ? "Quitar de favoritos: " : "Añadir a favoritos: ") + song.Title;
+            AutomationProperties.SetName(favorite, label); ToolTipService.SetToolTip(favorite, label);
+        }
+        PaintFavorite();
+        RoutedEventHandler favoriteClick = (_, _) => _ = model.RunAsync(async () => { await model.FavoriteAsync(song); PaintFavorite(); });
+        System.ComponentModel.PropertyChangedEventHandler favoriteChanged = (_, args) => { if (args.PropertyName == nameof(model.Library)) PaintFavorite(); };
+        favorite.Click += favoriteClick; model.PropertyChanged += favoriteChanged;
+        Ui.OnRelease(favorite, () => { favorite.Click -= favoriteClick; model.PropertyChanged -= favoriteChanged; });
+        Grid.SetColumn(favorite, compact ? 3 : 5); row.Children.Add(favorite);
+        var options = Ui.IconButton("more", "Opciones de " + song.Title, () => SongMenu(song, new("song")).ShowAt(row)); Grid.SetColumn(options, compact ? 4 : 6); row.Children.Add(options);
         row.ContextFlyout = SongMenu(song, new("song")); return row;
     }
     private void ObserveSearchScroll(ListViewBase view, string kind)
@@ -687,7 +701,7 @@ public sealed partial class MainWindow
         {
             var videoRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             for (int i = 0; i < previewVideos.Length; i++)
-                videoRow.Children.Add(VideoCard(previewVideos[i], () => model.Videos.ToArray(), i, new("video"), fixedWidth: 236));
+                videoRow.Children.Add(VideoCard(previewVideos[i], () => model.Videos.ToArray(), i, new("song"), fixedWidth: 236));
             var videoSection = new StackPanel { Spacing = 12 };
             videoSection.Children.Add(CatalogSectionHeading(I18n.T("search.videos"), I18n.T("search.seeAll"), () => SelectSearchCategory("video")));
             videoSection.Children.Add(new ScrollViewer { Content = videoRow, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });

@@ -32,13 +32,31 @@ namespace Openfy.Windows.Views;
 /// <summary>
 /// Fullscreen Big Picture music video stage (web twin: MusicVideoStage.vue).
 /// Displays a 16:9 letterboxed muted video surface over pure black with auto-hiding overlay controls,
-/// synchronized captions, docked queue panel, and poster/notice fallback when loading or failed.
+/// synchronized captions, continuous 1:1 vertical scroll into a responsive 16:9 queue grid,
+/// and poster/notice fallback when loading or failed.
 /// </summary>
 public sealed partial class PlayerWindow
 {
     private const int VideoChromeFadeMs = 200;
+    private const int VideoQueueResolveThrottleMs = 250;
+    private const double VideoQueueCardGap = 18;
+    private const double VideoQueueSectionMaxWidth = 1360;
+    private const double VideoQueueSectionPadX = 32;
 
-    private Grid? videoStage;
+    private sealed class VideoCursorGrid : Grid
+    {
+        public InputCursor? Cursor
+        {
+            get => ProtectedCursor;
+            set => ProtectedCursor = value;
+        }
+    }
+
+    private VideoCursorGrid? videoStage;
+    private InputCursor? videoBlankCursor;
+    private ScrollViewer? videoScrollViewer;
+    private StackPanel? videoScrollContent;
+    private Grid? videoHeroHost;
     private Grid? videoMainGrid;
     private MusicVideoSurface? videoSurface;
     private Border? videoHitArea;
@@ -58,8 +76,11 @@ public sealed partial class PlayerWindow
     private StackPanel? videoModeStack;
     private RadioButton? videoModeSongRadio;
     private RadioButton? videoModeVideoRadio;
-    private TextBlock? videoModeSongLabel;
-    private TextBlock? videoModeVideoLabel;
+    private Grid? songModeHost;
+    private Border? songModePill;
+    private StackPanel? songModeStack;
+    private RadioButton? songModeSongRadio;
+    private RadioButton? songModeVideoRadio;
     private Grid? videoBottomBar;
     private Slider? videoSeek;
     private Button? videoPrevButton;
@@ -77,27 +98,32 @@ public sealed partial class PlayerWindow
     private Border? videoCaptionContainer;
     private TextBlock? videoCaptionText;
 
-    private Border? videoQueuePanel;
-    private Button? videoQueueCloseButton;
-    private TextBlock? videoQueueCurrentTitle;
-    private TextBlock? videoQueueCurrentArtist;
-    private TextBlock? videoQueueCurrentDuration;
-    private TrackArtwork? videoQueueCurrentCover;
+    private readonly record struct VideoQueueCardEntry(FrameworkElement Card, Border Frame);
+
+    private Border? videoBelowHost;
+    private TextBlock? videoQueueCountText;
     private TextBlock? videoQueueEmptyText;
-    private ListView? videoQueueList;
+    private Grid? videoQueueGrid;
+    private readonly Dictionary<string, VideoQueueCardEntry> videoQueueCards = new(StringComparer.Ordinal);
+    private readonly List<FrameworkElement> videoQueueOrderedCards = [];
+    private readonly List<Border> videoQueueFrames = [];
+    private int videoQueueColumns = 3;
+    private int videoQueueRealizedTarget;
+    private string? videoQueueSignature;
 
     private DispatcherQueueTimer? videoHideTimer;
     private DispatcherQueueTimer? videoTapTimer;
+    private DispatcherQueueTimer? videoQueueResolveTimer;
+    private long videoQueueResolveLastTick;
     private CompositionScopedBatch? videoChromeBatch;
     private TypedEventHandler<object, CompositionBatchCompletedEventArgs>? videoChromeBatchCompleted;
     private int videoChromeGeneration;
     private bool videoIdle;
     private bool videoChromeHidden;
-    private bool videoOverControls;
     private bool videoPointerHeld;
+    private bool videoMouseHeld;
     private bool videoQueueOpen;
     private bool videoCursorHidden;
-    private bool videoPointerInside;
     private bool videoErrorAnnounced;
     private bool videoCheckActive;
     private bool videoCheckForcePlay;
@@ -110,8 +136,9 @@ public sealed partial class PlayerWindow
 
     private readonly List<Action> videoDetach = [];
 
-    private bool VideoStageOn => Full && model.VideoMode;
+    private bool VideoStageOn => Full && model.VideoStageActive;
     private bool VideoCaptionsAvailable => model.Lyrics is { Status: "synced", Lines.Length: > 0 };
+    private double VideoViewportHeight => Math.Max(240, videoStage?.ActualHeight is > 0 and var h ? h : 720);
 
     private void InitializeVideo(Grid root)
     {
@@ -127,16 +154,41 @@ public sealed partial class PlayerWindow
         videoSurface.ReadyChanged += OnVideoSurfaceReadyChanged;
         videoSurface.Failed += OnVideoSurfaceFailed;
 
-        videoStage = new Grid
+        videoStage = new VideoCursorGrid
         {
             Background = Ui.Brush("#000000"),
             Visibility = Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
-        videoStage.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        videoStage.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         AutomationProperties.SetName(videoStage, I18n.T("player.videoPlayer"));
+
+        videoScrollViewer = new ScrollViewer
+        {
+            Background = Ui.Brush("#000000"),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            ZoomMode = ZoomMode.Disabled,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+
+        videoScrollContent = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Background = Ui.Brush("#000000"),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        videoScrollViewer.Content = videoScrollContent;
+
+        videoHeroHost = new Grid
+        {
+            Background = Ui.Brush("#000000"),
+            Height = VideoViewportHeight,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
 
         videoMainGrid = new Grid
         {
@@ -144,8 +196,8 @@ public sealed partial class PlayerWindow
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
-        Grid.SetColumn(videoMainGrid, 0);
-        videoStage.Children.Add(videoMainGrid);
+        videoHeroHost.Children.Add(videoMainGrid);
+        videoScrollContent.Children.Add(videoHeroHost);
 
         // Layer 1: Win2D 16:9 letterboxed video canvas (kept Visible and faded via Opacity so Draw stays active).
         if (videoSurface.View is FrameworkElement surfaceElement)
@@ -305,10 +357,10 @@ public sealed partial class PlayerWindow
         BuildVideoBottomBar();
         videoMainGrid.Children.Add(videoBottomBar!);
 
-        // Column 1: Docked queue panel.
-        BuildVideoQueuePanel();
-        Grid.SetColumn(videoQueuePanel!, 1);
-        videoStage.Children.Add(videoQueuePanel!);
+        // Section 2: Continuous below-hero queue grid.
+        BuildVideoBelowSection();
+        videoScrollContent.Children.Add(videoBelowHost!);
+        videoStage.Children.Add(videoScrollViewer);
 
         pictureCapture.Children.Add(videoStage);
 
@@ -323,7 +375,14 @@ public sealed partial class PlayerWindow
         videoTapTimer.IsRepeating = false;
         videoTapTimer.Tick += OnVideoTapTimerTick;
 
+        videoQueueResolveTimer = DispatcherQueue.CreateTimer();
+        videoQueueResolveTimer.Interval = TimeSpan.FromMilliseconds(VideoQueueResolveThrottleMs);
+        videoQueueResolveTimer.IsRepeating = false;
+        videoQueueResolveTimer.Tick += OnVideoQueueResolveTimerTick;
+
         WireVideoEvents(root);
+        InitializeSongModeSwitch();
+        UpdateSongModeSwitch();
         UpdateVideoStage();
     }
 
@@ -373,31 +432,65 @@ public sealed partial class PlayerWindow
         videoTopBar.Children.Add(leftGroup);
 
         // Centered «Canción | Vídeo» segmented mode switch.
-        videoModeSongLabel = new TextBlock
+        var modePill = BuildPlaybackModePill(
+            "VideoStagePlaybackMode",
+            out videoModeStack,
+            out videoModeSongRadio,
+            out videoModeVideoRadio);
+        Grid.SetColumn(modePill, 1);
+        videoTopBar.Children.Add(modePill);
+    }
+
+    private void InitializeSongModeSwitch()
+    {
+        if (!Full || header is not Grid top || songModeHost != null) return;
+        songModePill = BuildPlaybackModePill(
+            "SongStagePlaybackMode",
+            out songModeStack,
+            out songModeSongRadio,
+            out songModeVideoRadio);
+        songModePill.Visibility = Visibility.Collapsed;
+        songModeHost = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        songModeHost.Children.Add(songModePill);
+        Grid.SetColumn(songModeHost, 1);
+        top.Children.Add(songModeHost);
+    }
+
+    private Border BuildPlaybackModePill(
+        string groupName,
+        out StackPanel modeStack,
+        out RadioButton songRadio,
+        out RadioButton videoRadio)
+    {
+        var songLabel = new TextBlock
         {
             Text = I18n.T("player.modeSong"),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
-        videoModeVideoLabel = new TextBlock
+        var videoLabel = new TextBlock
         {
             Text = I18n.T("player.modeVideo"),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
-        videoModeSongRadio = CreateModeRadioButton(videoModeSongLabel, I18n.T("player.modeSong"), () => SwitchVideoMode(false));
-        videoModeVideoRadio = CreateModeRadioButton(videoModeVideoLabel, I18n.T("player.modeVideo"), () => SwitchVideoMode(true));
+        var songBtn = CreateModeRadioButton(songLabel, I18n.T("player.modeSong"), groupName, () => SwitchVideoMode(false));
+        var videoBtn = CreateModeRadioButton(videoLabel, I18n.T("player.modeVideo"), groupName, () => SwitchVideoMode(true));
 
-        videoModeStack = new StackPanel
+        var stack = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 2
         };
-        AutomationProperties.SetName(videoModeStack, I18n.T("player.playbackMode"));
-        videoModeStack.Children.Add(videoModeSongRadio);
-        videoModeStack.Children.Add(videoModeVideoRadio);
+        AutomationProperties.SetName(stack, I18n.T("player.playbackMode"));
+        stack.Children.Add(songBtn);
+        stack.Children.Add(videoBtn);
 
         KeyEventHandler modeKeyHandler = (_, args) =>
         {
@@ -406,13 +499,16 @@ public sealed partial class PlayerWindow
                 args.Handled = true;
                 bool targetVideo = !model.VideoMode;
                 SwitchVideoMode(targetVideo);
-                (targetVideo ? videoModeVideoRadio : videoModeSongRadio)?.Focus(FocusState.Keyboard);
+                (targetVideo ? videoBtn : songBtn).Focus(FocusState.Keyboard);
             }
         };
-        videoModeStack.AddHandler(UIElement.KeyDownEvent, modeKeyHandler, true);
-        Ui.OnRelease(videoModeStack, () => videoModeStack.RemoveHandler(UIElement.KeyDownEvent, modeKeyHandler));
+        stack.AddHandler(UIElement.KeyDownEvent, modeKeyHandler, true);
+        Ui.OnRelease(stack, () => stack.RemoveHandler(UIElement.KeyDownEvent, modeKeyHandler));
 
-        var modePill = new Border
+        modeStack = stack;
+        songRadio = songBtn;
+        videoRadio = videoBtn;
+        return new Border
         {
             Tag = ClayVisuals.KeepGeometryTag,
             Background = Ui.Brush("#0000009E"),
@@ -422,13 +518,11 @@ public sealed partial class PlayerWindow
             Padding = new(3),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = videoModeStack
+            Child = stack
         };
-        Grid.SetColumn(modePill, 1);
-        videoTopBar.Children.Add(modePill);
     }
 
-    private RadioButton CreateModeRadioButton(TextBlock label, string accessibleName, Action onSelected)
+    private RadioButton CreateModeRadioButton(TextBlock label, string accessibleName, string groupName, Action onSelected)
     {
         var template = (ControlTemplate)XamlReader.Load("""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="RadioButton">
@@ -452,7 +546,7 @@ public sealed partial class PlayerWindow
 
         var radio = new RadioButton
         {
-            GroupName = "VideoStagePlaybackMode",
+            GroupName = groupName,
             Content = pill,
             Template = template,
             MinWidth = 76,
@@ -655,164 +749,613 @@ public sealed partial class PlayerWindow
         row.Children.Add(rightGroup);
     }
 
-    private void BuildVideoQueuePanel()
+    private void BuildVideoBelowSection()
     {
-        videoQueuePanel = new Border
+        var belowBg = new LinearGradientBrush
         {
-            Width = 360,
-            Visibility = Visibility.Collapsed,
-            Background = Ui.Brush("#151518"),
-            BorderBrush = Ui.Brush("#FFFFFF1A"),
-            BorderThickness = new(1, 0, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Stretch
-        };
-
-        var panelGrid = new Grid();
-        panelGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        panelGrid.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-
-        var header = new Grid
-        {
-            Padding = new(20, 16, 12, 12),
-            BorderBrush = Ui.Brush("#FFFFFF1A"),
-            BorderThickness = new(0, 0, 0, 1)
-        };
-        header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var heading = Ui.Heading(I18n.T("player.queue"), 16);
-        heading.Foreground = Ui.Brush("#FFFFFF");
-        heading.VerticalAlignment = VerticalAlignment.Center;
-        header.Children.Add(heading);
-        videoQueueCloseButton = CreateVideoIconButton("close", I18n.T("player.closeQueue"), () => SetVideoQueueOpen(false), 18);
-        Grid.SetColumn(videoQueueCloseButton, 1);
-        header.Children.Add(videoQueueCloseButton);
-        panelGrid.Children.Add(header);
-
-        var body = new Grid { Padding = new(10, 8, 10, 12), RowSpacing = 6 };
-        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        body.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        Grid.SetRow(body, 1);
-
-        var nowLabel = Ui.Text(I18n.T("player.nowPlaying"), 12.5, bold: true, Fixed);
-        nowLabel.Foreground = Ui.Brush("#A1A1AA");
-        nowLabel.Margin = new(10, 6, 10, 2);
-        body.Children.Add(nowLabel);
-
-        videoQueueCurrentCover = new TrackArtwork { Tag = "dark-surface" };
-        videoQueueCurrentTitle = PlayerControls.SingleLine("", 14, bold: true, Fixed);
-        videoQueueCurrentTitle.Foreground = Ui.Brush("#1ED760");
-        videoQueueCurrentArtist = PlayerControls.SingleLine("", 12.5, palette: Fixed);
-        videoQueueCurrentArtist.Foreground = Ui.Brush("#A1A1AA");
-        videoQueueCurrentDuration = PlayerControls.Time(TextAlignment.Right, Fixed);
-        videoQueueCurrentDuration.FontSize = 12;
-        videoQueueCurrentDuration.Foreground = Ui.Brush("#A1A1AA");
-
-        var currentCopy = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        currentCopy.Children.Add(videoQueueCurrentTitle);
-        currentCopy.Children.Add(videoQueueCurrentArtist);
-
-        var currentRow = new Grid { ColumnSpacing = 12 };
-        currentRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        currentRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-        currentRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        currentRow.Children.Add(videoQueueCurrentCover);
-        Grid.SetColumn(currentCopy, 1);
-        currentRow.Children.Add(currentCopy);
-        Grid.SetColumn(videoQueueCurrentDuration, 2);
-        currentRow.Children.Add(videoQueueCurrentDuration);
-
-        var currentCard = new Border
-        {
-            Tag = ClayVisuals.KeepGeometryTag,
-            CornerRadius = new(10),
-            Padding = new(10, 8, 10, 8),
-            Background = Ui.Brush("#1ED76029"),
-            BorderBrush = Ui.Brush("#1ED76040"),
-            BorderThickness = new(1),
-            Child = currentRow
-        };
-        Grid.SetRow(currentCard, 1);
-        body.Children.Add(currentCard);
-
-        var upNextLabel = Ui.Text(I18n.T("player.upNext"), 12.5, bold: true, Fixed);
-        upNextLabel.Foreground = Ui.Brush("#A1A1AA");
-        upNextLabel.Margin = new(10, 10, 10, 2);
-        Grid.SetRow(upNextLabel, 2);
-        body.Children.Add(upNextLabel);
-
-        var upcomingHost = new Grid();
-        Grid.SetRow(upcomingHost, 3);
-
-        videoQueueEmptyText = Ui.Muted(I18n.T("player.queueEmptyHint"), 13, Fixed);
-        videoQueueEmptyText.Margin = new(10, 12, 10, 0);
-        videoQueueEmptyText.Visibility = Visibility.Collapsed;
-        upcomingHost.Children.Add(videoQueueEmptyText);
-
-        videoQueueList = new ListView
-        {
-            ItemsSource = model.Upcoming,
-            IsItemClickEnabled = true,
-            SelectionMode = ListViewSelectionMode.None,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new(0, 0, 6, 0)
-        };
-        videoQueueList.Resources["ListViewItemBackgroundPointerOver"] = Ui.Brush("#FFFFFF14");
-        videoQueueList.Resources["ListViewItemBackgroundPressed"] = Ui.Brush("#FFFFFF22");
-        videoQueueList.Resources["ListViewItemFocusBorderBrush"] = Ui.Brush("#FFFFFF");
-        StyleVideoFocus(videoQueueList);
-        videoQueueList.ItemContainerStyle = (Style)XamlReader.Load("""
-            <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="ListViewItem">
-                <Setter Property="Padding" Value="10,4"/>
-                <Setter Property="Margin" Value="0,1"/>
-                <Setter Property="CornerRadius" Value="10"/>
-                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                <Setter Property="MinHeight" Value="56"/>
-            </Style>
-            """);
-        videoQueueList.ItemTemplate = (DataTemplate)XamlReader.Load("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-                <Grid ColumnSpacing="12" Padding="0,4" Tag="dark-surface">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="44"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TrackCoverTemplate}" IsTabStop="False"/>
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding Artist}" FontSize="12.5" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
-                    <TextBlock Grid.Column="2" Text="{Binding Length}" FontSize="12" Foreground="#A1A1AA" VerticalAlignment="Center"/>
-                </Grid>
-            </DataTemplate>
-            """);
-
-        ItemClickEventHandler queueClick = (_, args) =>
-        {
-            if (args.ClickedItem is SongRow row)
+            StartPoint = new(0, 0),
+            EndPoint = new(0, 1),
+            GradientStops =
             {
-                int idx = -1;
-                for (int i = 0; i < model.Queue.Count; i++)
-                {
-                    if (model.Queue[i].Entry.QueueId == row.Entry.QueueId)
-                    {
-                        idx = i;
-                        break;
-                    }
-                }
-                if (idx >= 0) _ = model.RunAsync(() => model.JumpAsync(idx));
+                new() { Color = Ui.Brush("#000000").Color, Offset = 0.0 },
+                new() { Color = Ui.Brush("#09090D").Color, Offset = 0.14 },
+                new() { Color = Ui.Brush("#09090D").Color, Offset = 1.0 }
             }
         };
-        videoQueueList.ItemClick += queueClick;
-        Ui.OnRelease(videoQueueList, () => videoQueueList.ItemClick -= queueClick);
 
-        upcomingHost.Children.Add(videoQueueList);
-        body.Children.Add(upcomingHost);
-        panelGrid.Children.Add(body);
-        videoQueuePanel.Child = panelGrid;
+        var heading = Ui.Heading(I18n.T("player.upNext"), 20);
+        heading.Foreground = Ui.Brush("#FFFFFF");
+        heading.VerticalAlignment = VerticalAlignment.Center;
+
+        videoQueueCountText = Ui.Text("", 13.5, palette: Fixed);
+        videoQueueCountText.Foreground = Ui.Brush("#A1A1AA");
+        videoQueueCountText.VerticalAlignment = VerticalAlignment.Center;
+        videoQueueCountText.Margin = new(0, 2, 0, 0);
+
+        var headerRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { heading, videoQueueCountText }
+        };
+
+        videoQueueEmptyText = Ui.Muted(I18n.T("player.queueEmptyHint"), 14, Fixed);
+        videoQueueEmptyText.Foreground = Ui.Brush("#A1A1AA");
+        videoQueueEmptyText.TextWrapping = TextWrapping.Wrap;
+        videoQueueEmptyText.Visibility = Visibility.Collapsed;
+
+        videoQueueGrid = new Grid
+        {
+            ColumnSpacing = VideoQueueCardGap,
+            RowSpacing = 22,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+
+        var inner = new StackPanel
+        {
+            MaxWidth = VideoQueueSectionMaxWidth,
+            Spacing = 20,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Children = { headerRow, videoQueueEmptyText, videoQueueGrid }
+        };
+
+        videoBelowHost = new Border
+        {
+            Background = belowBg,
+            Padding = new(VideoQueueSectionPadX, 28, VideoQueueSectionPadX, 56),
+            MinHeight = 360,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = inner
+        };
+    }
+
+    private double VideoQueueAvailableWidth()
+    {
+        double stageWidth = videoStage?.ActualWidth is > 0 and var w ? w : 1024;
+        return Math.Max(220, Math.Min(VideoQueueSectionMaxWidth, stageWidth - VideoQueueSectionPadX * 2));
+    }
+
+    private static double ComputeVideoCardFrameHeight(int cols, double availableWidth)
+    {
+        double cardWidth = Math.Max(160, (availableWidth - (cols - 1) * VideoQueueCardGap) / cols);
+        return Math.Round(cardWidth * 9.0 / 16.0);
+    }
+
+    private void UpdateVideoHeroAndGridSizing()
+    {
+        if (videoDisposed) return;
+        double viewportHeight = VideoViewportHeight;
+        if (videoHeroHost != null)
+            videoHeroHost.Height = viewportHeight;
+
+        double availableWidth = VideoQueueAvailableWidth();
+        int cols = VideoScroll.GridColumns(availableWidth);
+        if (cols != videoQueueColumns)
+        {
+            UpdateVideoQueuePanel();
+        }
+        else if (videoQueueFrames.Count > 0)
+        {
+            UpdateVideoQueueFrameHeights(ComputeVideoCardFrameHeight(cols, availableWidth));
+        }
+
+        if (videoScrollViewer != null)
+        {
+            UpdateVideoQueueRevealedState(VideoScroll.IsRevealed(videoScrollViewer.VerticalOffset, viewportHeight));
+            MaybeRealizeMoreVideoQueueCards();
+            RequestVisibleVideoQueueResolve();
+        }
+    }
+
+    private void OnVideoScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (videoDisposed || videoScrollViewer == null) return;
+        bool revealed = VideoScroll.IsRevealed(videoScrollViewer.VerticalOffset, VideoViewportHeight);
+        UpdateVideoQueueRevealedState(revealed);
+        if (revealed)
+            WakeVideoControls();
+        MaybeRealizeMoreVideoQueueCards();
+        RequestVisibleVideoQueueResolve();
+    }
+
+    private void MaybeRealizeMoreVideoQueueCards()
+    {
+        if (videoDisposed || videoScrollViewer == null || videoQueueGrid == null) return;
+        int total = model.Upcoming.Count;
+        if (videoQueueRealizedTarget >= total) return;
+        double viewportHeight = videoScrollViewer.ViewportHeight > 0
+            ? videoScrollViewer.ViewportHeight
+            : VideoViewportHeight;
+        if (!VideoScroll.ShouldRealizeMore(videoScrollViewer.VerticalOffset, videoScrollViewer.ScrollableHeight, viewportHeight))
+            return;
+        videoQueueRealizedTarget = Math.Min(
+            total,
+            Math.Max(VideoScroll.QueueBatchSize, videoQueueRealizedTarget) + VideoScroll.QueueBatchSize);
+        UpdateVideoQueuePanel();
+    }
+
+    private static bool IsVideoQueueThumbnailUrl(string? url) =>
+        MusicVideo.IsVideoThumbnailUrl(url);
+
+    private QueueCardResult ResolveQueueCardState(SongRow row)
+    {
+        if (row.Entry is not { Source: "youtube", Song: { } song })
+            return MusicVideo.QueueCardState(false, null, null, false, false, null, model.FailedVideoIds);
+
+        string? matchVideoId = model.VideoMatches.TryGetValue(song.VideoId, out var raw)
+            ? raw.VideoId
+            : null;
+        return MusicVideo.QueueCardState(
+            isYouTube: true,
+            videoType: song.VideoType,
+            songVideoId: song.VideoId,
+            artworkIsVideoThumbnail: IsVideoQueueThumbnailUrl(song.Artwork),
+            resolved: model.IsVideoResolved(song),
+            matchVideoId: matchVideoId,
+            failedVideoIds: model.FailedVideoIds);
+    }
+
+    private string? ResolveQueueVideoThumbnail(SongRow row, QueueCardResult cardState)
+    {
+        if (cardState.Kind != QueueCardKind.Video || string.IsNullOrEmpty(cardState.VideoId))
+            return null;
+
+        if (row.Entry is { Source: "youtube", Song: { } song }
+            && string.Equals(cardState.VideoId, song.VideoId, StringComparison.Ordinal)
+            && IsVideoQueueThumbnailUrl(song.Artwork))
+        {
+            return song.Artwork;
+        }
+
+        return $"https://i.ytimg.com/vi/{Uri.EscapeDataString(cardState.VideoId)}/hqdefault.jpg";
+    }
+
+    private List<YouTubeSong> CollectVisibleQueueSongsToResolve()
+    {
+        var songs = new List<YouTubeSong>();
+        if (videoScrollViewer == null || videoQueueGrid == null || videoScrollContent == null)
+            return songs;
+
+        int realizedCount = Math.Min(videoQueueOrderedCards.Count, model.Upcoming.Count);
+        if (realizedCount <= 0) return songs;
+
+        int cols = Math.Max(1, videoQueueColumns);
+        int totalRows = (realizedCount + cols - 1) / cols;
+
+        double scrollTop = videoScrollViewer.VerticalOffset;
+        double viewportHeight = videoScrollViewer.ViewportHeight > 0
+            ? videoScrollViewer.ViewportHeight
+            : VideoViewportHeight;
+        double scrollBottom = scrollTop + viewportHeight;
+
+        double gridTop;
+        try
+        {
+            gridTop = videoQueueGrid.ActualHeight > 0
+                ? videoQueueGrid.TransformToVisual(videoScrollContent).TransformPoint(new Point(0, 0)).Y
+                : VideoViewportHeight + 76;
+        }
+        catch
+        {
+            gridTop = VideoViewportHeight + 76;
+        }
+
+        double availableWidth = VideoQueueAvailableWidth();
+        double frameHeight = ComputeVideoCardFrameHeight(cols, availableWidth);
+        double rowSpacing = videoQueueGrid.RowSpacing;
+        double estimatedRowHeight = frameHeight + 58;
+        double estimatedRowStride = estimatedRowHeight + rowSpacing;
+
+        int firstVisibleRow = -1;
+        int lastVisibleRow = -1;
+        for (int r = 0; r < totalRows; r++)
+        {
+            double rowTop;
+            double rowBottom;
+            var card = videoQueueOrderedCards[r * cols];
+            if (card.ActualHeight > 0)
+            {
+                try
+                {
+                    double cardTop = card.TransformToVisual(videoQueueGrid).TransformPoint(new Point(0, 0)).Y;
+                    rowTop = gridTop + cardTop;
+                    rowBottom = rowTop + card.ActualHeight;
+                }
+                catch
+                {
+                    rowTop = gridTop + r * estimatedRowStride;
+                    rowBottom = rowTop + estimatedRowHeight;
+                }
+            }
+            else
+            {
+                rowTop = gridTop + r * estimatedRowStride;
+                rowBottom = rowTop + estimatedRowHeight;
+            }
+
+            if (rowBottom > scrollTop && rowTop < scrollBottom)
+            {
+                if (firstVisibleRow < 0) firstVisibleRow = r;
+                lastVisibleRow = r;
+            }
+            else if (rowTop >= scrollBottom)
+            {
+                break;
+            }
+        }
+
+        if (firstVisibleRow < 0) return songs;
+
+        int endRow = Math.Min(totalRows - 1, lastVisibleRow + 1);
+        int startIndex = firstVisibleRow * cols;
+        int endIndex = Math.Min(realizedCount - 1, (endRow + 1) * cols - 1);
+        for (int i = startIndex; i <= endIndex; i++)
+        {
+            var row = model.Upcoming[i];
+            if (row.Entry is not { Source: "youtube", Song: { } song }) continue;
+            if (model.ShouldRequestVideo(song))
+                songs.Add(song);
+        }
+
+        return songs;
+    }
+
+    private void RequestVisibleVideoQueueResolve()
+    {
+        if (videoDisposed) return;
+
+        long now = Environment.TickCount64;
+        long elapsed = now - videoQueueResolveLastTick;
+        if (videoQueueResolveLastTick != 0 && elapsed < VideoQueueResolveThrottleMs)
+        {
+            if (videoQueueResolveTimer != null && !videoQueueResolveTimer.IsRunning)
+            {
+                videoQueueResolveTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(16, VideoQueueResolveThrottleMs - elapsed));
+                videoQueueResolveTimer.Start();
+            }
+            return;
+        }
+
+        videoQueueResolveTimer?.Stop();
+        videoQueueResolveLastTick = now;
+        ExecuteVisibleVideoQueueResolve();
+    }
+
+    private void OnVideoQueueResolveTimerTick(DispatcherQueueTimer sender, object args)
+    {
+        sender.Stop();
+        if (videoDisposed) return;
+        videoQueueResolveLastTick = Environment.TickCount64;
+        ExecuteVisibleVideoQueueResolve();
+    }
+
+    private void ExecuteVisibleVideoQueueResolve()
+    {
+        if (!VideoStageOn && !videoCheckActive)
+        {
+            model.ResolveQueueVideos([]);
+            return;
+        }
+        model.ResolveQueueVideos(CollectVisibleQueueSongsToResolve());
+    }
+
+    private int FindQueueIndex(string? queueId, string? fallbackKey)
+    {
+        for (int i = 0; i < model.Queue.Count; i++)
+        {
+            var item = model.Queue[i];
+            if (queueId != null)
+            {
+                if (string.Equals(item.Entry.QueueId, queueId, StringComparison.Ordinal))
+                    return i;
+            }
+            else if (fallbackKey != null && string.Equals(item.Key, fallbackKey, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int FindUpcomingIndex(string? queueId, string? fallbackKey)
+    {
+        for (int i = 0; i < model.Upcoming.Count; i++)
+        {
+            var item = model.Upcoming[i];
+            if (queueId != null)
+            {
+                if (string.Equals(item.Entry.QueueId, queueId, StringComparison.Ordinal))
+                    return i;
+            }
+            else if (fallbackKey != null && string.Equals(item.Key, fallbackKey, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void JumpToVideoQueueItem(string? queueId, string? fallbackKey)
+    {
+        int idx = FindQueueIndex(queueId, fallbackKey);
+        if (idx >= 0)
+        {
+            _ = model.RunAsync(() => model.JumpAsync(idx));
+            ScrollVideoTo(0, immediate: !PictureMotion);
+            WakeVideoControls();
+        }
+    }
+
+    private void ShowVideoQueueItemMenu(string? queueId, string? fallbackKey, FrameworkElement anchor)
+    {
+        int upcomingIndex = FindUpcomingIndex(queueId, fallbackKey);
+        bool canMoveUp = queueId != null && upcomingIndex > 0;
+        bool canMoveDown = queueId != null && upcomingIndex >= 0 && upcomingIndex < model.Upcoming.Count - 1;
+        bool canRemove = FindQueueIndex(queueId, fallbackKey) >= 0;
+
+        var menu = new MenuFlyout();
+        var unhookItems = new List<Action>();
+        void AddItem(string label, Action action, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = label, IsEnabled = enabled };
+            RoutedEventHandler handler = (_, _) => action();
+            item.Click += handler;
+            unhookItems.Add(() => item.Click -= handler);
+            menu.Items.Add(item);
+        }
+
+        AddItem(I18n.T("player.moveUp"), () => { if (queueId != null) model.MoveUpcoming(queueId, -1); }, canMoveUp);
+        AddItem(I18n.T("player.moveDown"), () => { if (queueId != null) model.MoveUpcoming(queueId, 1); }, canMoveDown);
+        AddItem(I18n.T("player.removeFromQueue"), () =>
+        {
+            int idx = FindQueueIndex(queueId, fallbackKey);
+            if (idx >= 0) model.RemoveQueue(idx);
+        }, canRemove);
+        EventHandler<object>? closed = null;
+        closed = (_, _) =>
+        {
+            menu.Closed -= closed;
+            closed = null;
+            foreach (var unhook in unhookItems) unhook();
+            unhookItems.Clear();
+            menu.Items.Clear();
+        };
+        menu.Closed += closed;
+        menu.ShowAt(anchor);
+    }
+
+    private VideoQueueCardEntry BuildVideoQueueCard(SongRow row, double frameHeight)
+    {
+        string? queueId = row.Entry.QueueId;
+        string? fallbackKey = row.Key;
+        string? fallbackArtwork = row.Artwork;
+        var cardState = ResolveQueueCardState(row);
+        string? thumbUrl = ResolveQueueVideoThumbnail(row, cardState);
+        var frameContent = new Grid();
+
+        var frame = new Border
+        {
+            Tag = ClayVisuals.KeepGeometryTag,
+            Height = frameHeight,
+            CornerRadius = new(10),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = frameContent
+        };
+
+        if (cardState.Kind == QueueCardKind.Video && thumbUrl != null)
+        {
+            frame.Background = Ui.Gradient("#22262E", "#121418");
+            var placeholder = Ui.Icon("disc", 32, Fixed);
+            placeholder.HorizontalAlignment = HorizontalAlignment.Center;
+            placeholder.VerticalAlignment = VerticalAlignment.Center;
+            placeholder.Opacity = 0.45;
+            frameContent.Children.Add(placeholder);
+
+            var image = new Image
+            {
+                Stretch = Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            frameContent.Children.Add(image);
+
+            bool released = false;
+            Ui.OnRelease(frame, () => released = true);
+
+            RoutedEventHandler opened = (_, _) => placeholder.Visibility = Visibility.Collapsed;
+            ExceptionRoutedEventHandler failed = (_, _) =>
+            {
+                if (released) return;
+                _ = LoadFallbackArtworkAsync();
+            };
+            image.ImageOpened += opened;
+            image.ImageFailed += failed;
+            Ui.OnRelease(image, () =>
+            {
+                image.ImageOpened -= opened;
+                image.ImageFailed -= failed;
+                image.Source = null;
+            });
+
+            var thumb = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
+            {
+                UriSource = new Uri(thumbUrl),
+                DecodePixelWidth = 480
+            };
+            if (MemoryTrace.Enabled) MemoryTrace.TrackVideoQueueBitmap(thumb);
+            image.Source = thumb;
+
+            async Task LoadFallbackArtworkAsync()
+            {
+                if (string.IsNullOrEmpty(fallbackArtwork)) return;
+                try
+                {
+                    var result = await model.Artwork.GetAsync(fallbackArtwork, 320);
+                    if (released) return;
+                    Ui.Cover(image, result.Path, 320, 180, result.Width, result.Height);
+                    placeholder.Visibility = Visibility.Collapsed;
+                }
+                catch
+                {
+                    if (!released) placeholder.Visibility = Visibility.Visible;
+                }
+            }
+        }
+        else
+        {
+            frame.Background = Ui.Gradient("#1E242B", "#111318");
+            frame.BorderBrush = Ui.Brush("#FFFFFF14");
+            frame.BorderThickness = new(1);
+
+            var art = new TrackArtwork
+            {
+                Tag = "dark-surface",
+                ArtworkUrl = row.Artwork
+            };
+            var artBox = new Viewbox
+            {
+                Width = 76,
+                Height = 76,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = art
+            };
+            frameContent.Children.Add(artBox);
+
+            if (cardState.Kind == QueueCardKind.Audio)
+            {
+                var audioIcon = Ui.Icon("music", 12, Fixed);
+                Ui.Tint(audioIcon, Ui.Brush("#FFFFFFE0"));
+                var audioLabel = Ui.Text(I18n.T("player.audioOnly"), 11, bold: true, Fixed);
+                audioLabel.Foreground = Ui.Brush("#FFFFFFE0");
+                audioLabel.VerticalAlignment = VerticalAlignment.Center;
+                var badge = new Border
+                {
+                    Tag = ClayVisuals.KeepGeometryTag,
+                    Background = Ui.Brush("#000000B8"),
+                    BorderBrush = Ui.Brush("#FFFFFF24"),
+                    BorderThickness = new(1),
+                    CornerRadius = new(6),
+                    Padding = new(8, 3, 8, 3),
+                    Margin = new(8, 8, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Child = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 5,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children = { audioIcon, audioLabel }
+                    }
+                };
+                frameContent.Children.Add(badge);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(row.Length))
+        {
+            var durationText = Ui.Text(row.Length, 11.5, bold: true, Fixed);
+            durationText.Foreground = Ui.Brush("#FFFFFF");
+            var durationPill = new Border
+            {
+                Tag = ClayVisuals.KeepGeometryTag,
+                Background = Ui.Brush("#000000CC"),
+                CornerRadius = new(4),
+                Padding = new(6, 2, 6, 2),
+                Margin = new(0, 0, 8, 8),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Child = durationText
+            };
+            frameContent.Children.Add(durationPill);
+        }
+
+        var thumbButton = new Button
+        {
+            Content = frame,
+            Padding = new(0),
+            BorderThickness = new(0),
+            CornerRadius = new(10),
+            Background = Ui.Brush("#00000000"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        StyleVideoFocus(thumbButton);
+        var thumbStates = StateBrushes.Register(thumbButton,
+            "ButtonBackgroundPointerOver", "ButtonBackgroundPressed");
+        thumbStates
+            .Set(Ui.Brush("#FFFFFF14").Color, "ButtonBackgroundPointerOver")
+            .Set(Ui.Brush("#FFFFFF24").Color, "ButtonBackgroundPressed");
+        AutomationProperties.SetName(thumbButton, I18n.T("player.listenItem", ("title", row.Title)));
+        RoutedEventHandler thumbClick = (_, _) => JumpToVideoQueueItem(queueId, fallbackKey);
+        thumbButton.Click += thumbClick;
+        Ui.OnRelease(thumbButton, () => thumbButton.Click -= thumbClick);
+
+        var titleText = new TextBlock
+        {
+            Text = row.Title,
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Ui.Brush("#FFFFFF"),
+            MaxLines = 2,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var artistText = PlayerControls.SingleLine(row.Artist, 12.5, palette: Fixed);
+        artistText.Foreground = Ui.Brush("#A1A1AA");
+
+        var copyStack = new StackPanel
+        {
+            Spacing = 3,
+            Background = Ui.Brush("#00000000"),
+            Children = { titleText, artistText }
+        };
+        TappedEventHandler copyTap = (_, _) => JumpToVideoQueueItem(queueId, fallbackKey);
+        copyStack.Tapped += copyTap;
+        Ui.OnRelease(copyStack, () => copyStack.Tapped -= copyTap);
+
+        var menuButton = new Button
+        {
+            Content = "⋯",
+            Width = 34,
+            Height = 34,
+            MinWidth = 34,
+            MinHeight = 34,
+            Padding = new(0),
+            CornerRadius = new(17),
+            BorderThickness = new(0),
+            Background = Ui.Brush("#00000000"),
+            Foreground = Ui.Brush("#A1A1AA"),
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        StyleVideoButtonStates(menuButton);
+        StyleVideoFocus(menuButton);
+        AutomationProperties.SetName(menuButton, I18n.T("player.itemOptions", ("title", row.Title)));
+        ToolTipService.SetToolTip(menuButton, I18n.T("player.moreOptions"));
+        RoutedEventHandler menuClick = (_, _) => ShowVideoQueueItemMenu(queueId, fallbackKey, menuButton);
+        menuButton.Click += menuClick;
+        Ui.OnRelease(menuButton, () => menuButton.Click -= menuClick);
+
+        var metaRow = new Grid
+        {
+            Margin = new(2, 8, 0, 0),
+            ColumnSpacing = 6
+        };
+        metaRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        metaRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        metaRow.Children.Add(copyStack);
+        Grid.SetColumn(menuButton, 1);
+        metaRow.Children.Add(menuButton);
+
+        var card = new Grid();
+        card.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        card.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        card.Children.Add(thumbButton);
+        Grid.SetRow(metaRow, 1);
+        card.Children.Add(metaRow);
+        return new VideoQueueCardEntry(card, frame);
     }
 
     private Button CreateVideoIconButton(string icon, string label, Action action, double iconSize)
@@ -970,60 +1513,35 @@ public sealed partial class PlayerWindow
             videoDetach.Add(unsubscribe);
         }
 
-        PointerEventHandler stageEntered = (_, _) =>
-        {
-            videoPointerInside = true;
-        };
         PointerEventHandler stageMoved = (_, args) =>
         {
-            videoPointerInside = true;
             if (!VideoStageOn && !videoCheckActive) return;
             var pos = args.GetCurrentPoint(videoStage).Position;
             if (videoLastPointer == pos) return;
             videoLastPointer = pos;
             WakeVideoControls();
         };
-        PointerEventHandler stagePressed = (_, _) =>
+        PointerEventHandler stagePressed = (_, args) =>
         {
             if (!VideoStageOn && !videoCheckActive) return;
             videoPointerHeld = true;
+            videoMouseHeld = args.Pointer.PointerDeviceType == PointerDeviceType.Mouse;
             WakeVideoControls();
         };
         PointerEventHandler stageReleased = (_, _) =>
         {
             videoPointerHeld = false;
+            videoMouseHeld = false;
             if (VideoStageOn || videoCheckActive) WakeVideoControls();
         };
         PointerEventHandler stageExited = (_, args) =>
         {
             var pos = args.GetCurrentPoint(videoStage).Position;
             if (pos.X >= 0 && pos.Y >= 0 && pos.X < videoStage.ActualWidth && pos.Y < videoStage.ActualHeight) return;
-            videoPointerInside = false;
-            videoOverControls = false;
             videoPointerHeld = false;
-            SetVideoCursorHidden(false);
+            videoMouseHeld = false;
         };
         PointerEventHandler stageWheel = (_, _) => { if (VideoStageOn) WakeVideoControls(); };
-        PointerEventHandler topEntered = (_, args) =>
-        {
-            if (args.Pointer.PointerDeviceType == PointerDeviceType.Mouse) videoOverControls = true;
-            WakeVideoControls();
-        };
-        PointerEventHandler topExited = (_, args) =>
-        {
-            if (args.Pointer.PointerDeviceType == PointerDeviceType.Mouse) videoOverControls = false;
-            EvaluateVideoHideTimer();
-        };
-        PointerEventHandler bottomEntered = (_, args) =>
-        {
-            if (args.Pointer.PointerDeviceType == PointerDeviceType.Mouse) videoOverControls = true;
-            WakeVideoControls();
-        };
-        PointerEventHandler bottomExited = (_, args) =>
-        {
-            if (args.Pointer.PointerDeviceType == PointerDeviceType.Mouse) videoOverControls = false;
-            EvaluateVideoHideTimer();
-        };
         TappedEventHandler screenTapped = (_, args) =>
         {
             if (!VideoStageOn) return;
@@ -1060,9 +1578,8 @@ public sealed partial class PlayerWindow
             if (videoDisposed) return;
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
-                videoPointerInside = false;
-                videoOverControls = false;
                 videoPointerHeld = false;
+                videoMouseHeld = false;
                 SetVideoCursorHidden(false);
                 UpdateVideoStage();
             }
@@ -1074,7 +1591,6 @@ public sealed partial class PlayerWindow
         };
 
         PropertyChangedEventHandler modelPropertyChanged = (_, args) => OnVideoModelPropertyChanged(args);
-        Action videoChanged = () => { if (!videoDisposed) UpdateVideoStage(); };
         Action lyricsChanged = () =>
         {
             if (videoDisposed || (!VideoStageOn && !videoCheckActive)) return;
@@ -1092,8 +1608,6 @@ public sealed partial class PlayerWindow
             UpdateVideoQueuePanel();
         };
 
-        Track(() => videoStage.AddHandler(UIElement.PointerEnteredEvent, stageEntered, true),
-              () => videoStage.RemoveHandler(UIElement.PointerEnteredEvent, stageEntered));
         Track(() => videoStage.AddHandler(UIElement.PointerMovedEvent, stageMoved, true),
               () => videoStage.RemoveHandler(UIElement.PointerMovedEvent, stageMoved));
         Track(() => videoStage.AddHandler(UIElement.PointerPressedEvent, stagePressed, true),
@@ -1108,17 +1622,16 @@ public sealed partial class PlayerWindow
               () => videoStage.RemoveHandler(UIElement.PointerExitedEvent, stageExited));
         Track(() => videoStage.AddHandler(UIElement.PointerWheelChangedEvent, stageWheel, true),
               () => videoStage.RemoveHandler(UIElement.PointerWheelChangedEvent, stageWheel));
-        Track(() => videoTopBar.PointerEntered += topEntered, () => videoTopBar.PointerEntered -= topEntered);
-        Track(() => videoTopBar.PointerExited += topExited, () => videoTopBar.PointerExited -= topExited);
-        Track(() => videoBottomBar.PointerEntered += bottomEntered, () => videoBottomBar.PointerEntered -= bottomEntered);
-        Track(() => videoBottomBar.PointerExited += bottomExited, () => videoBottomBar.PointerExited -= bottomExited);
+        SizeChangedEventHandler stageSized = (_, _) => UpdateVideoHeroAndGridSizing();
+        Track(() => videoStage.SizeChanged += stageSized, () => videoStage.SizeChanged -= stageSized);
+        if (videoScrollViewer != null)
+            Track(() => videoScrollViewer.ViewChanged += OnVideoScrollViewChanged, () => videoScrollViewer.ViewChanged -= OnVideoScrollViewChanged);
         Track(() => videoHitArea.Tapped += screenTapped, () => videoHitArea.Tapped -= screenTapped);
         Track(() => videoHitArea.DoubleTapped += screenDoubleTapped, () => videoHitArea.DoubleTapped -= screenDoubleTapped);
         Track(() => root.Loaded += rootLoaded, () => root.Loaded -= rootLoaded);
         Track(() => AppWindow.Changed += appWindowChanged, () => AppWindow.Changed -= appWindowChanged);
         Track(() => Activated += windowActivated, () => Activated -= windowActivated);
         Track(() => model.PropertyChanged += modelPropertyChanged, () => model.PropertyChanged -= modelPropertyChanged);
-        Track(() => model.VideoChanged += videoChanged, () => model.VideoChanged -= videoChanged);
         Track(() => model.LyricsChanged += lyricsChanged, () => model.LyricsChanged -= lyricsChanged);
         Track(() => model.ArtworkChanged += artworkChanged, () => model.ArtworkChanged -= artworkChanged);
         Track(() => model.QueueChanged += queueChanged, () => model.QueueChanged -= queueChanged);
@@ -1151,26 +1664,41 @@ public sealed partial class PlayerWindow
         }
     }
 
+    internal (bool StageActive, int QueueCards, int QueueGridChildren, int QueueRealizedTarget, uint FrameWidth, uint FrameHeight, bool SourceAttached) GetVideoMemorySnapshot() =>
+        (videoStage?.Visibility == Visibility.Visible,
+         videoQueueCards.Count,
+         videoQueueGrid?.Children.Count ?? 0,
+         videoQueueRealizedTarget,
+         videoSurface?.FrameWidth ?? 0,
+         videoSurface?.FrameHeight ?? 0,
+         videoSurface?.SourceAttached ?? false);
+
     private void UpdateVideoStage()
     {
         if (videoDisposed || videoStage == null) return;
 
+        bool wasOn = videoStage.Visibility == Visibility.Visible;
         bool on = VideoStageOn || videoCheckActive;
         if (!on)
         {
-            if (videoQueueOpen) SetVideoQueueOpen(false);
+            ScrollVideoTo(0, immediate: true);
+            UpdateVideoQueueRevealedState(false);
             videoHideTimer?.Stop();
             videoTapTimer?.Stop();
+            videoQueueResolveTimer?.Stop();
+            model.ResolveQueueVideos([]);
             SetVideoCursorHidden(false);
             videoIdle = false;
             ApplyVideoChromeVisibility(false, immediate: true);
             RestoreFocusFromVideoStage();
             videoStage.Visibility = Visibility.Collapsed;
             ReleaseVideo();
+            if (wasOn && MemoryTrace.Enabled) MemoryTrace.RecordStage(false);
             return;
         }
 
         videoStage.Visibility = Visibility.Visible;
+        if (videoHeroHost != null) videoHeroHost.Height = VideoViewportHeight;
 
         string? token = model.Current?.Entry.QueueId ?? model.Current?.Key;
         if (!string.Equals(token, videoLastTrackToken, StringComparison.Ordinal))
@@ -1191,7 +1719,7 @@ public sealed partial class PlayerWindow
         UpdateVideoFavoriteButton();
         UpdateVideoFullscreenButton();
         UpdateVideoPoster();
-        if (videoQueueOpen) UpdateVideoQueuePanel();
+        UpdateVideoQueuePanel();
 
         if (!videoCheckActive)
         {
@@ -1211,28 +1739,51 @@ public sealed partial class PlayerWindow
 
         UpdateVideoVisualState();
         EvaluateVideoHideTimer();
+        if (!wasOn && MemoryTrace.Enabled) MemoryTrace.RecordStage(true);
+    }
+
+    private static bool IsFocusInside(DependencyObject? focused, DependencyObject? container)
+    {
+        if (focused == null || container == null) return false;
+        DependencyObject? cursor = focused;
+        while (cursor != null)
+        {
+            if (ReferenceEquals(cursor, container)) return true;
+            cursor = VisualTreeHelper.GetParent(cursor);
+        }
+        return false;
+    }
+
+    private FocusState? GetSongModeFocusState()
+    {
+        if (songModeStack?.XamlRoot == null || hidden) return null;
+        var focused = FocusManager.GetFocusedElement(songModeStack.XamlRoot) as DependencyObject;
+        if (!IsFocusInside(focused, songModeStack)) return null;
+        return focused is Control { FocusState: FocusState.Keyboard }
+            ? FocusState.Keyboard
+            : FocusState.Programmatic;
+    }
+
+    private void RestoreFocusToVideoStage(FocusState? targetState)
+    {
+        if (targetState is not { } state || videoStage?.Visibility != Visibility.Visible || hidden) return;
+        (model.VideoMode ? videoModeVideoRadio : videoModeSongRadio)?.Focus(state);
     }
 
     private void RestoreFocusFromVideoStage()
     {
         if (videoStage?.XamlRoot == null || layer.Visibility != Visibility.Visible || hidden) return;
         var focused = FocusManager.GetFocusedElement(videoStage.XamlRoot) as DependencyObject;
-        DependencyObject? cursor = focused;
-        bool inside = false;
-        while (cursor != null)
-        {
-            if (ReferenceEquals(cursor, videoStage))
-            {
-                inside = true;
-                break;
-            }
-            cursor = VisualTreeHelper.GetParent(cursor);
-        }
-        if (!inside) return;
+        if (!IsFocusInside(focused, videoStage)) return;
 
         FocusState targetState = focused is Control { FocusState: FocusState.Keyboard }
             ? FocusState.Keyboard
             : FocusState.Programmatic;
+        if (IsFocusInside(focused, videoModeStack) && songModePill?.Visibility == Visibility.Visible)
+        {
+            (model.VideoMode ? songModeVideoRadio : songModeSongRadio)?.Focus(targetState);
+            return;
+        }
         if (play.IsEnabled && play.Visibility == Visibility.Visible)
         {
             play.Focus(targetState);
@@ -1260,8 +1811,15 @@ public sealed partial class PlayerWindow
     {
         if (videoDisposed) return;
         videoDisposed = true;
+        videoQueueSignature = null;
+        videoQueueRealizedTarget = 0;
+        videoQueueResolveLastTick = 0;
+        model.ResolveQueueVideos([]);
+        ClearVideoQueueGrid();
         CancelVideoChromeBatch();
         SetVideoCursorHidden(false);
+        videoBlankCursor?.Dispose();
+        videoBlankCursor = null;
         if (videoHideTimer != null)
         {
             videoHideTimer.Stop();
@@ -1273,6 +1831,12 @@ public sealed partial class PlayerWindow
             videoTapTimer.Stop();
             videoTapTimer.Tick -= OnVideoTapTimerTick;
             videoTapTimer = null;
+        }
+        if (videoQueueResolveTimer != null)
+        {
+            videoQueueResolveTimer.Stop();
+            videoQueueResolveTimer.Tick -= OnVideoQueueResolveTimerTick;
+            videoQueueResolveTimer = null;
         }
         foreach (var detach in videoDetach)
         {
@@ -1301,7 +1865,16 @@ public sealed partial class PlayerWindow
     private bool HandleVideoKey(VirtualKey key)
     {
         if (!VideoStageOn) return false;
-        if (key == VirtualKey.Escape || IsModifierOnlyKey(key)) return false;
+        if (key == VirtualKey.Escape)
+        {
+            if (videoQueueOpen)
+            {
+                SetVideoQueueOpen(false);
+                return true;
+            }
+            return false;
+        }
+        if (IsModifierOnlyKey(key)) return false;
         if (IsPassthroughMediaKey(key))
         {
             WakeVideoControls();
@@ -1362,7 +1935,7 @@ public sealed partial class PlayerWindow
             ? !string.IsNullOrEmpty(videoSurface.VideoId)
             : !string.IsNullOrEmpty(model.LoadedVideo?.VideoId);
         bool ready = !failed && videoSurface.Ready;
-        bool loading = !failed && (hasVideoTarget ? !ready : (!videoCheckActive && model.VideoResolvingCurrent));
+        bool loading = !failed && (hasVideoTarget ? !ready : (!videoCheckActive && (model.VideoResolvingCurrent || model.HasPendingVideoTarget)));
 
         videoSurface.View.Opacity = failed || !hasVideoTarget ? 0 : 1;
         videoPosterHost.Visibility = !ready ? Visibility.Visible : Visibility.Collapsed;
@@ -1403,6 +1976,18 @@ public sealed partial class PlayerWindow
             videoPosterFallback.Visibility = !failed && !hasCover ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void UpdateSongModeSwitch()
+    {
+        if (songModePill == null || songModeSongRadio == null || songModeVideoRadio == null) return;
+        bool available = model.VideoOptionAvailable;
+        songModePill.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        bool videoOn = model.VideoMode;
+        songModeSongRadio.IsChecked = !videoOn;
+        songModeVideoRadio.IsChecked = videoOn;
+        songModeSongRadio.IsTabStop = available && !videoOn;
+        songModeVideoRadio.IsTabStop = available && videoOn;
+    }
+
     private void UpdateVideoModeSwitch()
     {
         if (videoModeSongRadio == null || videoModeVideoRadio == null) return;
@@ -1422,8 +2007,12 @@ public sealed partial class PlayerWindow
         if (videoPlayButton != null)
         {
             videoPlayButton.IsEnabled = hasTrack;
-            Ui.SetIcon(videoPlayButton, model.Playing ? "pause" : "play", 26);
-            Ui.Tint((FrameworkElement)videoPlayButton.Content, videoPlayButton.Foreground);
+            string playIcon = model.Playing ? "pause" : "play";
+            if (!string.Equals(videoPlayButton.Tag as string, playIcon, StringComparison.Ordinal))
+            {
+                Ui.SetIcon(videoPlayButton, playIcon, 26);
+                Ui.Tint((FrameworkElement)videoPlayButton.Content, videoPlayButton.Foreground);
+            }
             string label = I18n.T(model.Playing ? "player.expandedPause" : "player.expandedPlay");
             AutomationProperties.SetName(videoPlayButton, label);
             ToolTipService.SetToolTip(videoPlayButton, label);
@@ -1517,10 +2106,15 @@ public sealed partial class PlayerWindow
     {
         if (videoFullscreenButton == null) return;
         bool isFull = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
-        videoFullscreenButton.Content = isFull
-            ? CreateVideoSvgIcon(["M4 14h6v6", "M20 10h-6V4", "M14 10l7-7", "M3 21l7-7"], 20, Ui.Brush("#FFFFFFF5"))
-            : Ui.Icon("expand", 20, Fixed);
-        Ui.Tint((FrameworkElement)videoFullscreenButton.Content, videoFullscreenButton.Foreground);
+        string iconKey = isFull ? "compress" : "expand";
+        if (!string.Equals(videoFullscreenButton.Tag as string, iconKey, StringComparison.Ordinal))
+        {
+            videoFullscreenButton.Tag = iconKey;
+            videoFullscreenButton.Content = isFull
+                ? CreateVideoSvgIcon(["M4 14h6v6", "M20 10h-6V4", "M14 10l7-7", "M3 21l7-7"], 20, Ui.Brush("#FFFFFFF5"))
+                : Ui.Icon("expand", 20, Fixed);
+            Ui.Tint((FrameworkElement)videoFullscreenButton.Content, videoFullscreenButton.Foreground);
+        }
         string label = I18n.T(isFull ? "player.exitFullscreen" : "player.fullscreen");
         AutomationProperties.SetName(videoFullscreenButton, label);
         ToolTipService.SetToolTip(videoFullscreenButton, label);
@@ -1538,54 +2132,199 @@ public sealed partial class PlayerWindow
         UpdateVideoFullscreenButton();
     }
 
-    private void ToggleVideoQueue() => SetVideoQueueOpen(!videoQueueOpen);
+    private void ScrollVideoTo(double offset, bool immediate) =>
+        videoScrollViewer?.ChangeView(null, offset, null, disableAnimation: immediate);
 
-    private void SetVideoQueueOpen(bool open)
+    private void ToggleVideoQueue()
     {
-        if (videoQueueOpen == open)
-        {
-            WakeVideoControls();
-            return;
-        }
+        double offset = videoScrollViewer?.VerticalOffset ?? 0;
+        int target = VideoScroll.ToggleTarget(offset, VideoViewportHeight);
+        bool immediate = !PictureMotion;
+        ScrollVideoTo(target, immediate);
+        if (immediate || videoScrollViewer == null || videoScrollViewer.ScrollableHeight <= 0)
+            UpdateVideoQueueRevealedState(target > 0);
+        WakeVideoControls();
+    }
+
+    private void SetVideoQueueOpen(bool open, bool immediate = false)
+    {
+        double target = open ? VideoScroll.RevealOffset(VideoViewportHeight) : 0;
+        bool instant = immediate || !PictureMotion;
+        ScrollVideoTo(target, instant);
+        if (instant || videoScrollViewer == null || videoScrollViewer.ScrollableHeight <= 0)
+            UpdateVideoQueueRevealedState(open);
+        WakeVideoControls();
+    }
+
+    private void UpdateVideoQueueRevealedState(bool revealed)
+    {
+        if (videoQueueOpen == revealed) return;
         bool previous = videoQueueOpen;
-        videoQueueOpen = open;
-        if (videoQueuePanel != null)
-            videoQueuePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        PaintVideoToggleButton(videoQueueButton, open);
+        videoQueueOpen = revealed;
+        PaintVideoToggleButton(videoQueueButton, revealed);
         if (videoChevronButton != null)
         {
-            videoChevronButton.Background = Ui.Brush(open ? "#1ED76029" : "#FFFFFF14");
-            videoChevronButton.BorderBrush = Ui.Brush(open ? "#1ED7606B" : "#FFFFFF29");
-            videoChevronButton.Foreground = Ui.Brush(open ? "#1ED760" : "#FFFFFFE0");
+            videoChevronButton.Background = Ui.Brush(revealed ? "#1ED76029" : "#FFFFFF14");
+            videoChevronButton.BorderBrush = Ui.Brush(revealed ? "#1ED7606B" : "#FFFFFF29");
+            videoChevronButton.Foreground = Ui.Brush(revealed ? "#1ED760" : "#FFFFFFE0");
+            string chevronLabel = I18n.T(revealed ? "player.hideUpcoming" : "player.showUpcoming");
+            AutomationProperties.SetName(videoChevronButton, chevronLabel);
+            ToolTipService.SetToolTip(videoChevronButton, chevronLabel);
             if (videoChevronIcon != null)
             {
                 Ui.Tint(videoChevronIcon, videoChevronButton.Foreground);
                 videoChevronIcon.RenderTransformOrigin = new(0.5, 0.5);
-                videoChevronIcon.RenderTransform = new RotateTransform { Angle = open ? 180 : 0 };
+                videoChevronIcon.RenderTransform = new RotateTransform { Angle = revealed ? 180 : 0 };
             }
             if (FrameworkElementAutomationPeer.FromElement(videoChevronButton) is VideoChevronButton.ChevronAutomationPeer peer)
             {
                 peer.RaisePropertyChangedEvent(
                     ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty,
                     previous ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed,
-                    open ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed);
+                    revealed ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed);
             }
         }
-        if (open) UpdateVideoQueuePanel();
-        WakeVideoControls();
+        EvaluateVideoHideTimer();
+    }
+
+    private string BuildVideoQueueRowKey(SongRow row)
+    {
+        var cardState = ResolveQueueCardState(row);
+        string id = row.Entry.QueueId ?? row.Key ?? "";
+        string title = row.Title ?? "";
+        string artist = row.Artist ?? "";
+        string length = row.Length ?? "";
+        string artwork = row.Artwork ?? "";
+        string kind = cardState.Kind switch
+        {
+            QueueCardKind.Video => "video",
+            QueueCardKind.Pending => "pending",
+            _ => "audio"
+        };
+        string thumbUrl = ResolveQueueVideoThumbnail(row, cardState) ?? "";
+        return string.Concat(
+            id.Length, ":", id, "\u001e",
+            title.Length, ":", title, "\u001e",
+            artist.Length, ":", artist, "\u001e",
+            length.Length, ":", length, "\u001e",
+            artwork.Length, ":", artwork, "\u001e",
+            kind.Length, ":", kind, "\u001e",
+            thumbUrl.Length, ":", thumbUrl);
+    }
+
+    private void UpdateVideoQueueFrameHeights(double frameHeight)
+    {
+        foreach (var frame in videoQueueFrames)
+            frame.Height = frameHeight;
+    }
+
+    private void ClearVideoQueueGrid()
+    {
+        if (videoQueueGrid != null)
+        {
+            foreach (var child in videoQueueGrid.Children)
+                Ui.ReleaseTree(child, permanent: true);
+            videoQueueGrid.Children.Clear();
+            videoQueueGrid.RowDefinitions.Clear();
+            videoQueueGrid.ColumnDefinitions.Clear();
+        }
+        videoQueueCards.Clear();
+        videoQueueOrderedCards.Clear();
+        videoQueueFrames.Clear();
     }
 
     private void UpdateVideoQueuePanel()
     {
-        if (videoQueueCurrentTitle == null || videoQueueCurrentArtist == null || videoQueueCurrentDuration == null || videoQueueCurrentCover == null)
-            return;
-        var current = model.Current;
-        videoQueueCurrentTitle.Text = current?.Title ?? model.Title;
-        videoQueueCurrentArtist.Text = current?.Artist ?? model.Artist;
-        videoQueueCurrentDuration.Text = current != null && current.Duration > 0 ? current.Length : model.DurationText;
-        videoQueueCurrentCover.ArtworkUrl = current?.Artwork;
+        if (videoQueueGrid == null) return;
+        int count = model.Upcoming.Count;
+        if (videoQueueCountText != null)
+        {
+            videoQueueCountText.Text = count > 0 ? I18n.Tp("player.pendingSongs", count) : "";
+            videoQueueCountText.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
         if (videoQueueEmptyText != null)
-            videoQueueEmptyText.Visibility = model.Upcoming.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            videoQueueEmptyText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        int realizedCount = VideoScroll.TargetRealizedCount(count, videoQueueRealizedTarget);
+        videoQueueRealizedTarget = realizedCount;
+
+        double availableWidth = VideoQueueAvailableWidth();
+        int cols = VideoScroll.GridColumns(availableWidth);
+        string[] rowKeys = new string[realizedCount];
+        for (int i = 0; i < realizedCount; i++)
+            rowKeys[i] = BuildVideoQueueRowKey(model.Upcoming[i]);
+        string signature = VideoScroll.QueueSignature(cols, rowKeys);
+        double frameHeight = ComputeVideoCardFrameHeight(cols, availableWidth);
+
+        if (string.Equals(signature, videoQueueSignature, StringComparison.Ordinal))
+        {
+            videoQueueColumns = cols;
+            UpdateVideoQueueFrameHeights(frameHeight);
+            RequestVisibleVideoQueueResolve();
+            return;
+        }
+
+        // Invalidate before mutating so a mid-update exception forces the next call to retry.
+        videoQueueSignature = null;
+
+        var plan = VideoScroll.PlanQueueReuse(videoQueueCards.Keys, rowKeys);
+        foreach (string removedKey in plan.RemovedKeys)
+        {
+            if (videoQueueCards.Remove(removedKey, out var removed))
+            {
+                Ui.ReleaseTree(removed.Card, permanent: true);
+                videoQueueGrid.Children.Remove(removed.Card);
+            }
+        }
+
+        if (realizedCount == 0)
+        {
+            videoQueueGrid.RowDefinitions.Clear();
+            videoQueueGrid.ColumnDefinitions.Clear();
+            videoQueueOrderedCards.Clear();
+            videoQueueFrames.Clear();
+            videoQueueColumns = cols;
+            videoQueueSignature = signature;
+            RequestVisibleVideoQueueResolve();
+            return;
+        }
+
+        while (videoQueueGrid.ColumnDefinitions.Count > cols)
+            videoQueueGrid.ColumnDefinitions.RemoveAt(videoQueueGrid.ColumnDefinitions.Count - 1);
+        while (videoQueueGrid.ColumnDefinitions.Count < cols)
+            videoQueueGrid.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+
+        int rows = (realizedCount + cols - 1) / cols;
+        while (videoQueueGrid.RowDefinitions.Count > rows)
+            videoQueueGrid.RowDefinitions.RemoveAt(videoQueueGrid.RowDefinitions.Count - 1);
+        while (videoQueueGrid.RowDefinitions.Count < rows)
+            videoQueueGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+
+        videoQueueOrderedCards.Clear();
+        videoQueueFrames.Clear();
+        for (int i = 0; i < realizedCount; i++)
+        {
+            string slotKey = plan.OrderedKeys[i];
+            if (!videoQueueCards.TryGetValue(slotKey, out var entry))
+            {
+                entry = BuildVideoQueueCard(model.Upcoming[i], frameHeight);
+                videoQueueCards[slotKey] = entry;
+                videoQueueGrid.Children.Add(entry.Card);
+            }
+            else
+            {
+                entry.Frame.Height = frameHeight;
+            }
+
+            Grid.SetRow(entry.Card, i / cols);
+            Grid.SetColumn(entry.Card, i % cols);
+            videoQueueOrderedCards.Add(entry.Card);
+            videoQueueFrames.Add(entry.Frame);
+        }
+
+        videoQueueColumns = cols;
+        videoQueueSignature = signature;
+        RequestVisibleVideoQueueResolve();
     }
 
     private void WakeVideoControls()
@@ -1609,7 +2348,13 @@ public sealed partial class PlayerWindow
     {
         sender.Stop();
         if (videoDisposed || videoCheckActive || !VideoStageOn) return;
-        if (videoOverControls || videoPointerHeld || videoQueueOpen || !model.Playing
+        // Reconcile a mouse release that happened outside this window.
+        if (videoPointerHeld && videoMouseHeld && !WindowsIntegration.PointerButtonsDown)
+        {
+            videoPointerHeld = false;
+            videoMouseHeld = false;
+        }
+        if (videoPointerHeld || videoQueueOpen || !model.Playing
             || HasVideoControlKeyboardFocus() || IsVideoScreenReaderActive() || HasOpenVideoPopups())
         {
             EvaluateVideoHideTimer();
@@ -1634,7 +2379,9 @@ public sealed partial class PlayerWindow
         if (focused is not Control { FocusState: FocusState.Keyboard }) return false;
         while (focused != null)
         {
-            if (ReferenceEquals(focused, videoTopBar) || ReferenceEquals(focused, videoBottomBar))
+            if (ReferenceEquals(focused, videoTopBar)
+                || ReferenceEquals(focused, videoBottomBar)
+                || ReferenceEquals(focused, videoBelowHost))
                 return true;
             focused = VisualTreeHelper.GetParent(focused);
         }
@@ -1647,8 +2394,25 @@ public sealed partial class PlayerWindow
         catch { return false; }
     }
 
-    private bool HasOpenVideoPopups() =>
-        videoStage?.XamlRoot is { } root && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count > 0;
+    private bool HasOpenVideoPopups()
+    {
+        if (videoStage?.XamlRoot is not { } root) return false;
+        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+        {
+            // Hover tooltips are transient hints and must not prevent idle chrome hiding.
+            if (popup.Child is not ToolTip) return true;
+        }
+        return false;
+    }
+
+    private void DismissVideoTooltips()
+    {
+        if (videoStage?.XamlRoot is not { } root) return;
+        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root))
+        {
+            if (popup.Child is ToolTip tip) tip.IsOpen = false;
+        }
+    }
 
     private void ApplyVideoChromeVisibility(bool hide, bool immediate = false)
     {
@@ -1658,6 +2422,7 @@ public sealed partial class PlayerWindow
 
         int own = ++videoChromeGeneration;
         CancelVideoChromeBatch();
+        if (hide) DismissVideoTooltips();
         SetVideoCursorHidden(hide);
 
         if (videoCaptionContainer != null)
@@ -1754,28 +2519,64 @@ public sealed partial class PlayerWindow
 
     private void SetVideoCursorHidden(bool hide)
     {
-        bool target = hide && !videoDisposed && !videoCheckActive && VideoStageOn && IsPointerOverVideoStage();
+        bool target = hide && !videoDisposed && !videoCheckActive && VideoStageOn;
         if (videoCursorHidden == target) return;
         videoCursorHidden = target;
-        _ = ShowCursor(!target);
+        if (videoStage != null)
+            videoStage.Cursor = target ? GetOrCreateBlankVideoCursor() : null;
     }
 
-    private bool IsPointerOverVideoStage()
+    private InputCursor? GetOrCreateBlankVideoCursor()
     {
-        if (videoStage == null || !Visible) return false;
-        nint hwnd = WindowsIntegration.Handle(this);
-        if (hwnd == 0 || !GetCursorPos(out var pt)) return false;
-        nint hit = WindowFromPoint(pt);
-        return hit != 0 && (hit == hwnd || GetAncestor(hit, 2) == hwnd) && (videoPointerInside || IsPointInStage(hwnd, pt));
+        if (videoBlankCursor != null) return videoBlankCursor;
+        videoBlankCursor = CreateBlankInputCursor();
+        return videoBlankCursor;
     }
 
-    private bool IsPointInStage(nint hwnd, CursorPoint pt)
+    private static unsafe InputCursor? CreateBlankInputCursor()
     {
-        if (!ScreenToClient(hwnd, ref pt) || videoStage == null) return false;
-        double scale = videoStage.XamlRoot?.RasterizationScale ?? 1.0;
-        double x = pt.X / scale;
-        double y = pt.Y / scale;
-        return x >= 0 && y >= 0 && x < videoStage.ActualWidth && y < videoStage.ActualHeight;
+        int width = GetSystemMetrics(SmCxCursor);
+        int height = GetSystemMetrics(SmCyCursor);
+        if (width <= 0 || height <= 0) { width = 32; height = 32; }
+        int byteCount = ((width + 7) / 8) * height;
+        var andMask = new byte[byteCount];
+        Array.Fill(andMask, (byte)0xFF);
+        var xorMask = new byte[byteCount];
+        nint hCursor = CreateCursor(0, 0, 0, width, height, andMask, xorMask);
+        if (hCursor == 0) return null;
+        try
+        {
+            using var factory = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor");
+            int qiHr = factory.TryAs(InputCursorStaticsInteropIid, out nint interopPtr);
+            if (qiHr < 0 || interopPtr == 0) return null;
+            try
+            {
+                nint vtable = *(nint*)interopPtr;
+                var createFromHCursor = (delegate* unmanaged[Stdcall]<nint, nint, out nint, int>)(*(nint*)(vtable + 6 * nint.Size));
+                int hr = createFromHCursor(interopPtr, hCursor, out nint cursorAbi);
+                if (hr < 0 || cursorAbi == 0) return null;
+                try
+                {
+                    return WinRT.MarshalInspectable<InputCursor>.FromAbi(cursorAbi);
+                }
+                finally
+                {
+                    Marshal.Release(cursorAbi);
+                }
+            }
+            finally
+            {
+                Marshal.Release(interopPtr);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            _ = DestroyCursor(hCursor);
+        }
     }
 
     private static TimeSpan DoubleClickDelay()
@@ -1784,30 +2585,21 @@ public sealed partial class PlayerWindow
         return TimeSpan.FromMilliseconds(ms > 0 ? ms : 500);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CursorPoint
-    {
-        public int X;
-        public int Y;
-    }
+    private const int SmCxCursor = 13;
+    private const int SmCyCursor = 14;
+    private static readonly Guid InputCursorStaticsInteropIid = new("ac6f5065-90c4-46ce-beb7-05e138e54117");
 
     [DllImport("user32.dll")]
-    private static extern int ShowCursor(bool bShow);
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern nint CreateCursor(nint hInst, int xHotSpot, int yHotSpot, int nWidth, int nHeight, byte[] pvANDPlane, byte[] pvXORPlane);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyCursor(nint hCursor);
 
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out CursorPoint lpPoint);
-
-    [DllImport("user32.dll")]
-    private static extern nint WindowFromPoint(CursorPoint point);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetAncestor(nint hwnd, uint gaFlags);
-
-    [DllImport("user32.dll")]
-    private static extern bool ScreenToClient(nint hwnd, ref CursorPoint lpPoint);
 
     /// <summary>
     /// Isolated opt-in QA verification driven by --video-check. Loads a local MP4 URI directly into

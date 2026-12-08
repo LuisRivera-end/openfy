@@ -116,6 +116,7 @@ public partial class App : Application
             model = new(action => dispatch.TryEnqueue(() => action()));
             // Touching a music video (search, artist shelf) opens Big Picture in video mode.
             model.VideoPlayerRequested += () => OpenPlayer("fullscreen");
+            if (MemoryTrace.Enabled) MemoryTrace.Attach(model, dispatch, () => fullscreen);
         }
         splash?.Loading(false);
         bool verifying = Environment.GetCommandLineArgs().Contains("--verify-update");
@@ -616,7 +617,7 @@ public partial class App : Application
     }
     private async Task ShutdownAsync()
     {
-        if (exiting) return; exiting = true; ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
+        if (exiting) return; exiting = true; MemoryTrace.Stop(); ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
         systemColors.ColorValuesChanged -= SystemColorsChanged;
         model?.Updates?.Dispose();
         splash?.Finish(); splash = null;

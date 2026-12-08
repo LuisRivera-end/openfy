@@ -32,6 +32,7 @@ public sealed class TrackArtwork : Grid
         unloaded = (_, _) => generation++;
         Loaded += loaded;
         Unloaded += unloaded;
+        if (MemoryTrace.Enabled) MemoryTrace.TrackArtwork(this);
     }
     internal void Release()
     {

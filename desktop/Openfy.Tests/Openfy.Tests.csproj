@@ -19,6 +19,7 @@
   <ItemGroup><None Include="../../tests/fixtures/audio-effects-contract.json" Link="audio-effects-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/mix-contract.json" Link="mix-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/music-video-contract.json" Link="music-video-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/video-scroll-contract.json" Link="video-scroll-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/recap-contract.json" Link="recap-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/lan-sync-contract.json" Link="lan-sync-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../android/app/src/main/res/font/inter_*.ttf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>

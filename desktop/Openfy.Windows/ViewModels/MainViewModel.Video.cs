@@ -7,12 +7,15 @@ public sealed partial class MainViewModel
 {
     private const int VideoMissTtlMs = 300_000;
     private const int VideoResolveRetryDelayMs = 1_500;
+    private const int QueueVideoResolveConcurrency = 2;
 
     internal readonly Dictionary<string, MusicVideoResult> VideoMatches = new(StringComparer.Ordinal);
     internal readonly HashSet<string> FailedVideoIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> videoMisses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<MusicVideoResult?>> videoRequests = new(StringComparer.Ordinal);
     private readonly HashSet<string> videoResolving = new(StringComparer.Ordinal);
+    private readonly Queue<YouTubeSong> queueVideoPending = new();
+    private readonly HashSet<string> queueVideoInFlight = new(StringComparer.Ordinal);
     private string? videoEntryToken;
     private string? artistVideosCursor;
     private bool artistVideosStarted;
@@ -34,6 +37,30 @@ public sealed partial class MainViewModel
     public bool VideoResolvingCurrent =>
         Current?.Entry is { Source: "youtube", Song: { } song } && videoResolving.Contains(song.VideoId);
 
+    /// <summary>Whether the «Canción | Vídeo» switch is available in Big Picture for the current track.</summary>
+    public bool VideoOptionAvailable =>
+        MusicVideo.IsOptionAvailable(
+            isYouTube: Current?.Entry is { Source: "youtube" },
+            videoMode: VideoMode,
+            connected: IsVideoConnected,
+            hasMatch: VideoMatch(Current?.Entry) != null);
+
+    internal bool HasPendingVideoTarget =>
+        Current?.Entry is { Source: "youtube" } entry
+        && VideoMatch(entry) is { } match
+        && (match.Kind == "self" || VideoCounterpart(entry) != null);
+
+    /// <summary>Whether Big Picture should show the black video stage instead of the song layout.</summary>
+    public bool VideoStageActive =>
+        MusicVideo.IsStageActive(
+            isYouTube: Current?.Entry is { Source: "youtube" },
+            videoMode: VideoMode,
+            connected: IsVideoConnected,
+            hasLoadedVideo: !string.IsNullOrEmpty(LoadedVideo?.VideoId),
+            resolving: VideoResolvingCurrent,
+            failed: VideoFailed,
+            hasPendingTarget: HasPendingVideoTarget);
+
     /// <summary>Whether additional artist music videos can be loaded via <see cref="ArtistVideosAsync"/>.</summary>
     public bool MoreArtistVideosAvailable => !artistVideosStarted ? artistVideosExpandable : artistVideosCursor != null;
 
@@ -43,7 +70,106 @@ public sealed partial class MainViewModel
     /// <summary>Raised when a video card is tapped so the app opens Big Picture in video mode.</summary>
     public event Action? VideoPlayerRequested;
 
-    private bool IsVideoConnected => Host.Connected && NetworkInterface.GetIsNetworkAvailable();
+    internal bool IsVideoConnected => Host.Connected && NetworkInterface.GetIsNetworkAvailable();
+
+    /// <summary>
+    /// True when a video resolution answer is already known for <paramref name="song"/>:
+    /// a cached entry in <see cref="VideoMatches"/> (with or without a clip) or any recorded miss
+    /// (even after the 5-minute retry TTL expires, so presentation does not flicker back to pending).
+    /// </summary>
+    public bool IsVideoResolved(YouTubeSong song)
+    {
+        if (string.IsNullOrEmpty(song.VideoId)) return true;
+        return VideoMatches.ContainsKey(song.VideoId) || videoMisses.ContainsKey(song.VideoId);
+    }
+
+    /// <summary>
+    /// True when <paramref name="song"/> needs a video resolution request:
+    /// no cached entry in <see cref="VideoMatches"/>, not already in flight, not an unfailed self-video (OMV),
+    /// and either never missed or its 5-minute miss TTL has expired.
+    /// </summary>
+    public bool ShouldRequestVideo(YouTubeSong song)
+    {
+        if (string.IsNullOrEmpty(song.VideoId)) return false;
+        if (VideoMatches.ContainsKey(song.VideoId)) return false;
+        if (videoRequests.ContainsKey(song.VideoId) || queueVideoInFlight.Contains(song.VideoId)) return false;
+        if (MusicVideo.IsSelfVideo(song.VideoType) && !FailedVideoIds.Contains(song.VideoId)) return false;
+        if (videoMisses.TryGetValue(song.VideoId, out long missedAt)
+            && Environment.TickCount64 - missedAt < VideoMissTtlMs)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Replaces the not-yet-started queue-card resolution list with <paramref name="visible"/>,
+    /// resolving up to two eligible YouTube songs concurrently in FIFO order via <see cref="ResolveVideoAsync"/>.
+    /// </summary>
+    public void ResolveQueueVideos(IReadOnlyList<YouTubeSong> visible)
+    {
+        queueVideoPending.Clear();
+        if (disposed || visible.Count == 0 || !IsVideoConnected)
+            return;
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < visible.Count; i++)
+        {
+            var song = visible[i];
+            if (string.IsNullOrEmpty(song.VideoId) || !seen.Add(song.VideoId))
+                continue;
+            if (!ShouldRequestVideo(song))
+                continue;
+            queueVideoPending.Enqueue(song);
+        }
+
+        DrainQueueVideoResolves();
+    }
+
+    private void DrainQueueVideoResolves()
+    {
+        if (disposed || queueVideoPending.Count == 0 || !IsVideoConnected)
+        {
+            queueVideoPending.Clear();
+            return;
+        }
+
+        while (queueVideoInFlight.Count < QueueVideoResolveConcurrency && queueVideoPending.Count > 0)
+        {
+            var song = queueVideoPending.Dequeue();
+            if (!ShouldRequestVideo(song))
+                continue;
+
+            if (MusicVideo.IsSelfVideo(song.VideoType))
+            {
+                _ = ResolveVideoAsync(song, notifyStart: false);
+                continue;
+            }
+
+            queueVideoInFlight.Add(song.VideoId);
+            _ = RunQueueVideoResolveAsync(song);
+        }
+    }
+
+    private async Task RunQueueVideoResolveAsync(YouTubeSong song)
+    {
+        try
+        {
+            await ResolveVideoAsync(song, notifyStart: false);
+        }
+        catch
+        {
+            // ResolveVideoAsync records failures in videoMisses and SessionLog.
+        }
+        finally
+        {
+            RunOnUi(() =>
+            {
+                queueVideoInFlight.Remove(song.VideoId);
+                DrainQueueVideoResolves();
+            });
+        }
+    }
 
     private double CurrentAudiblePosition => engineKey == Current?.Key ? Engine.AudiblePosition : Position;
 
@@ -62,14 +188,8 @@ public sealed partial class MainViewModel
     internal MusicVideoResult? VideoCounterpart(PlaybackEntry? entry)
     {
         if (!VideoMode || !IsVideoConnected) return null;
-        if (VideoMatch(entry) is not { Kind: "counterpart" } match) return null;
-        // Local first: a downloaded copy keeps playing unless the user switched this very song to video.
-        if (entry != null && Library.AudioFor(entry) != null && entry.Song?.VideoId != explicitVideoId) return null;
-        return match;
+        return VideoMatch(entry) is { Kind: "counterpart" } match ? match : null;
     }
-
-    /// <summary>Song the user switched to video; video mode carried to later songs never replaces a download.</summary>
-    private string? explicitVideoId;
 
     /// <summary>Video ID whose audio the engine should play for a YouTube entry.</summary>
     internal string? AudibleVideoId(PlaybackEntry entry) =>
@@ -95,13 +215,16 @@ public sealed partial class MainViewModel
     /// <param name="openPlayer">Also open Big Picture (the player bar's switch); the stage's own switch leaves it.</param>
     public async Task SetVideoModeAsync(bool on, bool openPlayer = false)
     {
-        explicitVideoId = on && Current?.Entry is { Source: "youtube", Song: { } explicitSong } ? explicitSong.VideoId : null;
-        if (VideoMode == on) { if (on && openPlayer) RunOnUi(() => VideoPlayerRequested?.Invoke()); return; }
         var row = Current;
         var entry = row?.Entry;
         string? before = entry is { Source: "youtube", Song: { } currentSong }
             ? (engineKey == row?.Key ? engineAudibleVideoId ?? currentSong.VideoId : AudibleVideoId(entry))
             : null;
+        if (VideoMode == on && (entry is not { Source: "youtube" } || AudibleVideoId(entry) == before))
+        {
+            if (on && openPlayer) RunOnUi(() => VideoPlayerRequested?.Invoke());
+            return;
+        }
         VideoMode = on;
         // Open Big Picture only once the mode is on, so it reveals the video stage and not the song layout first.
         if (on && openPlayer) RunOnUi(() => VideoPlayerRequested?.Invoke());
@@ -137,7 +260,10 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Resolves the official music video for a YouTube song with deduplication, 5 min miss cache, and transient retries.</summary>
-    public Task<MusicVideoResult?> ResolveVideoAsync(YouTubeSong song)
+    public Task<MusicVideoResult?> ResolveVideoAsync(YouTubeSong song) =>
+        ResolveVideoAsync(song, notifyStart: true);
+
+    private Task<MusicVideoResult?> ResolveVideoAsync(YouTubeSong song, bool notifyStart)
     {
         if (disposed) return Task.FromResult<MusicVideoResult?>(null);
         if (VideoMatches.TryGetValue(song.VideoId, out var known))
@@ -150,6 +276,7 @@ public sealed partial class MainViewModel
             RunOnUi(() =>
             {
                 VideoMatches[song.VideoId] = self;
+                videoMisses.Remove(song.VideoId);
                 OnVideoResolved(song.VideoId);
                 NotifyVideoChanged();
             });
@@ -165,7 +292,10 @@ public sealed partial class MainViewModel
         var request = ResolveVideoCoreAsync(song);
         videoRequests[song.VideoId] = request;
         videoResolving.Add(song.VideoId);
-        NotifyVideoChanged();
+        bool isCurrent = Current?.Entry is { Source: "youtube", Song: { } currentSong }
+            && string.Equals(currentSong.VideoId, song.VideoId, StringComparison.Ordinal);
+        if (notifyStart || isCurrent)
+            NotifyVideoChanged();
         return request;
     }
 
@@ -182,6 +312,7 @@ public sealed partial class MainViewModel
                     RunOnUi(() =>
                     {
                         VideoMatches[song.VideoId] = result;
+                        videoMisses.Remove(song.VideoId);
                         videoRequests.Remove(song.VideoId);
                         videoResolving.Remove(song.VideoId);
                         OnVideoResolved(song.VideoId);
@@ -329,6 +460,20 @@ public sealed partial class MainViewModel
             _ = ResolveVideoAsync(nextSong);
     }
 
+    /// <summary>Re-evaluates video availability and triggers resolution for the active YouTube song when connected.</summary>
+    internal void RefreshCurrentVideoResolution()
+    {
+        var entry = Current?.Entry;
+        LoadedVideo = VideoShownFor(entry);
+        NotifyVideoChanged();
+        if (entry is { Source: "youtube", Song: { } song }
+            && !FailedVideoIds.Contains(song.VideoId)
+            && !VideoMatches.ContainsKey(song.VideoId))
+        {
+            _ = ResolveVideoAsync(song);
+        }
+    }
+
     /// <summary>Resets artist video shelf pagination state when an artist profile is loaded.</summary>
     internal void ResetArtistVideos(ArtistProfile profile)
     {
@@ -370,6 +515,8 @@ public sealed partial class MainViewModel
         Notify(nameof(LoadedVideo));
         Notify(nameof(VideoFailed));
         Notify(nameof(VideoResolvingCurrent));
+        Notify(nameof(VideoOptionAvailable));
+        Notify(nameof(VideoStageActive));
         VideoChanged?.Invoke();
     });
 }

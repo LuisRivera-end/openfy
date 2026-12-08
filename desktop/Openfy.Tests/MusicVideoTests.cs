@@ -196,4 +196,103 @@ public sealed class MusicVideoTests
             Assert.True(Equals(expected, actual), $"{name}: expected {expected}, got {actual}");
         }
     }
+
+    [Theory]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, false, false, true, false)]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(true, true, false, false, true)]
+    [InlineData(true, true, true, false, true)]
+    [InlineData(true, true, true, true, true)]
+    public void EvaluatesVideoOptionAvailability(
+        bool isYouTube,
+        bool videoMode,
+        bool connected,
+        bool hasMatch,
+        bool expected)
+    {
+        Assert.Equal(expected, MusicVideo.IsOptionAvailable(isYouTube, videoMode, connected, hasMatch));
+    }
+
+    [Theory]
+    [InlineData(false, true, true, true, false, false, false, false)]
+    [InlineData(true, false, true, true, false, false, false, false)]
+    [InlineData(true, true, false, true, false, false, false, false)]
+    [InlineData(true, true, true, false, false, false, false, false)]
+    [InlineData(true, true, true, true, false, false, false, true)]
+    [InlineData(true, true, true, false, true, false, false, true)]
+    [InlineData(true, true, true, false, false, true, false, true)]
+    [InlineData(true, true, true, false, false, false, true, true)]
+    public void EvaluatesVideoStageActiveState(
+        bool isYouTube,
+        bool videoMode,
+        bool connected,
+        bool hasLoadedVideo,
+        bool resolving,
+        bool failed,
+        bool hasPendingTarget,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            MusicVideo.IsStageActive(isYouTube, videoMode, connected, hasLoadedVideo, resolving, failed, hasPendingTarget));
+    }
+
+    [Fact]
+    public void EvaluatesQueueCardStates()
+    {
+        foreach (var entry in Fixture().GetProperty("queueCard").EnumerateArray())
+        {
+            string name = entry.GetProperty("name").GetString()!;
+            bool isYouTube = string.Equals(entry.GetProperty("source").GetString(), "youtube", StringComparison.Ordinal);
+            string? videoType = entry.GetProperty("videoType").GetString();
+            string? songVideoId = entry.GetProperty("songVideoId").GetString();
+            bool artworkIsVideoThumbnail = entry.GetProperty("artworkIsVideoThumbnail").GetBoolean();
+            bool resolved = entry.GetProperty("resolved").GetBoolean();
+            string? matchVideoId = entry.GetProperty("matchVideoId").GetString();
+            var failed = entry.GetProperty("failed")
+                .EnumerateArray()
+                .Select(item => item.GetString()!)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var expected = entry.GetProperty("expected");
+            QueueCardKind expectedKind = expected.GetProperty("kind").GetString() switch
+            {
+                "video" => QueueCardKind.Video,
+                "pending" => QueueCardKind.Pending,
+                "audio" => QueueCardKind.Audio,
+                var other => throw new InvalidOperationException($"Unexpected queueCard kind '{other}' in fixture.")
+            };
+            string? expectedVideoId = expected.GetProperty("videoId").GetString();
+
+            var actual = MusicVideo.QueueCardState(
+                isYouTube,
+                videoType,
+                songVideoId,
+                artworkIsVideoThumbnail,
+                resolved,
+                matchVideoId,
+                failed);
+
+            Assert.True(
+                actual.Kind == expectedKind && actual.VideoId == expectedVideoId,
+                $"{name}: expected ({expectedKind}, {expectedVideoId ?? "null"}), got ({actual.Kind}, {actual.VideoId ?? "null"})");
+        }
+    }
+
+    [Theory]
+    [InlineData("https://i.ytimg.com/vi/song0000001/hqdefault.jpg", true)]
+    [InlineData("https://I.YTIMG.COM/vi/song0000001/hqdefault.jpg", true)]
+    [InlineData("http://i.ytimg.com/vi/song0000001/hqdefault.jpg", false)]
+    [InlineData("https://ytimg.com/vi/song0000001/hqdefault.jpg", false)]
+    [InlineData("https://s.ytimg.com/yts/img/pixel.png", false)]
+    [InlineData("https://lh3.googleusercontent.com/artwork", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void RecognizesVideoThumbnailHostOnly(string? url, bool expected)
+    {
+        Assert.Equal(expected, MusicVideo.IsVideoThumbnailUrl(url));
+    }
 }

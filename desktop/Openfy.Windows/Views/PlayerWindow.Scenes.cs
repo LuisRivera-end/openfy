@@ -134,7 +134,7 @@ public sealed partial class PlayerWindow
     private void UpdateScenesFrame(bool force = false)
     {
         if (!Full || released || scenesHost == null || !ScenesOn) return;
-        double position = model.Playing ? model.Engine.Position : model.Position;
+        double position = model.LivePosition;
         var section = Kinetic.SceneAt(scenesSections, position);
         if (force || section.Scene != scenesShownScene)
         {

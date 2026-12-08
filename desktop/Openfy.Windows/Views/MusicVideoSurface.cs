@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Openfy.Core;
+using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 using global::Windows.Foundation;
 using global::Windows.Graphics.DirectX;
@@ -28,6 +29,9 @@ internal sealed class MusicVideoSurface : IDisposable
     private const double SeekOverrideDeltaSeconds = 1.0;
     private const double MinSeekStepSeconds = 0.08;
     private const double EndMarginSeconds = 0.25;
+
+    private static int mediaSourcesCreated;
+    private static int mediaSourcesDisposed;
 
     private readonly MainViewModel model;
     private readonly Func<double> audiblePosition;
@@ -73,6 +77,12 @@ internal sealed class MusicVideoSurface : IDisposable
 
     /// <summary>Most recent failure or retry reason recorded during the current <see cref="Load"/> call.</summary>
     internal string? LastRetryReason { get; private set; }
+
+    internal uint FrameWidth => frame?.SizeInPixels.Width ?? 0;
+    internal uint FrameHeight => frame?.SizeInPixels.Height ?? 0;
+    internal bool SourceAttached => sourceAttached;
+    internal static int MediaSourcesCreated => Volatile.Read(ref mediaSourcesCreated);
+    internal static int MediaSourcesDisposed => Volatile.Read(ref mediaSourcesDisposed);
 
     /// <summary>Raised on the UI thread when <see cref="Ready"/> changes.</summary>
     public event Action? ReadyChanged;
@@ -222,7 +232,9 @@ internal sealed class MusicVideoSurface : IDisposable
             mediaEnded = false;
             firstFrameWaitMs = 0;
             lastBudgetTick = 0;
-            SetSource(MediaSource.CreateFromUri(sourceUri));
+            var source = MediaSource.CreateFromUri(sourceUri);
+            if (MemoryTrace.Enabled) Interlocked.Increment(ref mediaSourcesCreated);
+            SetSource(source);
         }
         catch
         {
@@ -258,12 +270,20 @@ internal sealed class MusicVideoSurface : IDisposable
     {
         if (player == null)
         {
-            next?.Dispose();
+            if (next != null)
+            {
+                next.Dispose();
+                if (MemoryTrace.Enabled) Interlocked.Increment(ref mediaSourcesDisposed);
+            }
             return;
         }
         var previous = player.Source as MediaSource;
         player.Source = next;
-        previous?.Dispose();
+        if (previous != null)
+        {
+            previous.Dispose();
+            if (MemoryTrace.Enabled) Interlocked.Increment(ref mediaSourcesDisposed);
+        }
     }
 
     private void DropSource()

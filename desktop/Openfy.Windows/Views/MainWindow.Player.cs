@@ -67,6 +67,7 @@ public sealed partial class MainWindow
         var now = new Grid { ColumnSpacing = 12, VerticalAlignment = VerticalAlignment.Center };
         now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         now.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        now.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var emptyPictureStart = new GradientStop { Color = Ui.Brush(Ui.CustomPalette ? Ui.P.Raised : "#28483E").Color, Offset = 0 };
         var emptyPictureEnd = new GradientStop { Color = Ui.Brush(Ui.CustomPalette ? Ui.P.Tile : "#151B23").Color, Offset = 1 };
         var picture = new Grid { Background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1), GradientStops = { emptyPictureStart, emptyPictureEnd } } };
@@ -80,6 +81,41 @@ public sealed partial class MainWindow
         var artist = NewArtistLink(12, Ui.P.TextMuted); artist.SetPageForeground(frameMuted); copy.Children.Add(artist);
         void UpdateArtist() => artist.Set(model.Artist, ArtistTarget(model.Current));
         Grid.SetColumn(copy, 1); now.Children.Add(copy);
+        // Quick favourite pinned to the right edge of the song area, matching web and Android.
+        var heart = Ui.IconButton("heart", "Añadir a favoritos", () => { }, 32);
+        heart.VerticalAlignment = VerticalAlignment.Center; heart.Visibility = Visibility.Collapsed;
+        if (!minimal)
+        {
+            heart.Resources["ButtonBackgroundPointerOver"] = queueHover;
+            heart.Resources["ButtonBackgroundPressed"] = queuePressed;
+        }
+        else
+        {
+            MinimalVisuals.ButtonStates(heart, frameSurfaceHover, frameSurfacePressed, text: frameText);
+            MinimalVisuals.Focus(heart, color: topbarFocusBorder);
+        }
+        Ui.SetIcon(heart, "heart", 18);
+        Grid.SetColumn(heart, 2); now.Children.Add(heart);
+        void PaintHeart()
+        {
+            var current = model.Current;
+            heart.Visibility = current != null && copy.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+            if (current == null) return;
+            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            bool favorite = model.Library.IsFavorite(current.Entry);
+            if (Ui.IsClay) ClayVisuals.StyleButton(heart, tinted, flat: true);
+            Ui.SetActive(heart, favorite, Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : null);
+            if (!favorite)
+            {
+                var muted = Ui.IsClay ? Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextMuted) : frameMuted;
+                heart.Foreground = muted;
+                Ui.Tint((FrameworkElement)heart.Content, muted);
+            }
+            string label = (favorite ? "Quitar de favoritos: " : "Añadir a favoritos: ") + current.Title;
+            AutomationProperties.SetName(heart, label); ToolTipService.SetToolTip(heart, label);
+        }
+        RoutedEventHandler heartClick = (_, _) => _ = model.RunAsync(async () => { if (model.Current is { } song) await model.FavoriteAsync(song); PaintHeart(); });
+        heart.Click += heartClick; Ui.OnRelease(heart, () => heart.Click -= heartClick);
         // The open button lies underneath the cover and title (which ignore hits) so the artist link can sit on top of it.
         var open = Ui.Button("", () => openPlayer("fullscreen"), "Abrir reproductor ampliado");
         var transparent = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
@@ -250,6 +286,7 @@ bool compact = available < 780;
                 artwork.CornerRadius = new(MinimalVisuals.PanelRadius);
                 nowHost.Margin = new(0);
                 copy.Visibility = available >= 590 ? Visibility.Visible : Visibility.Collapsed;
+                PaintHeart();
                 shuffle.Visibility = repeat.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
                 lyrics.Visibility = queue.Visibility = expand.Visibility = volumeIcon.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
                 more.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
@@ -332,6 +369,7 @@ bool narrow = available < 900, compactTools = width < 480;
             menuExpand.Visibility = showExpand ? Visibility.Collapsed : Visibility.Visible;
             menuVolume.Visibility = showVolume ? Visibility.Collapsed : Visibility.Visible;
             copy.Visibility = hasPlayback && width >= 310 ? Visibility.Visible : Visibility.Collapsed;
+            PaintHeart();
             now.ColumnSpacing = copy.Visibility == Visibility.Visible ? 12 : 0;
         }
         void PaintToggle(Button toggle, bool active)
@@ -366,6 +404,7 @@ bool narrow = available < 900, compactTools = width < 480;
             foreach (var control in new[] { open, shuffle, previous, play, next, repeat, lyrics }) control.IsEnabled = enabled;
             menuLyrics.IsEnabled = enabled;
             UpdateArtist();
+            PaintHeart();
             seek.IsEnabled = enabled;
             menuPrevious.IsEnabled = menuNext.IsEnabled = enabled;
             if (minimal) MinimalVisuals.Play(play, AlbumSurfacePage || ArtistSurfacePage ? MinimalVisuals.Dark : Ui.P);
@@ -396,13 +435,14 @@ UpdatePanels(); LayoutPlayer();
         }
         PropertyChangedEventHandler changed = (_, args) => {
             if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode) or nameof(model.VideoMode)) UpdatePlayback();
-            else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) UpdateArtist();
+            else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) { UpdateArtist(); PaintHeart(); }
             else if (dockedTime != null && args.PropertyName is nameof(model.PositionText) or nameof(model.DurationText))
                 dockedTime.Text = model.PositionText + " / " + model.DurationText;
         };
         (bool Tinted, ClayTint? Tint)? volumeStyledTint = null;
         updateEmptyPlayerBrushes = tinted => {
             updateTimelineBrushes(tinted);
+            PaintHeart();
             if (minimal)
             {
                 var palette = tinted ? MinimalVisuals.Dark : Ui.P;

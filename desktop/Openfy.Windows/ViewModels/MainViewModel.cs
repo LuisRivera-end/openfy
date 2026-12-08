@@ -55,6 +55,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public ObservableCollection<SongRow> Queue { get; } = new BatchedObservableCollection<SongRow>();
     public ObservableCollection<SongRow> Upcoming { get; } = new BatchedObservableCollection<SongRow>();
     public int CurrentIndex => index;
+    internal int VideoMissCount => videoMisses.Count;
     public event Action? QueueChanged;
     private void RefreshQueue() { Replace(Upcoming, Queue.Skip(index + 1)); QueueChanged?.Invoke(); }
     public ObservableCollection<SongRow> Songs { get; private set; } = new BatchedObservableCollection<SongRow>();
@@ -87,6 +88,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private string libraryFilter = "";
     private DateTime lastSave = DateTime.MinValue;
     private string? engineKey;
+    private int engineGeneration;
     private bool engineRemote;
     private string? engineAudibleVideoId;
     private string? artworkIdentity;
@@ -155,6 +157,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public int SelectionGeneration => selectionGeneration;
     public double Position { get => position; private set { if (position == value) return; position = value; Notify(); Notify(nameof(PositionText)); } }
+    public bool EnginePositionMatchesSelection => engineKey == Current?.Key && engineGeneration == selectionGeneration;
+    /// <summary>Live playback clock for word sweeps and scenes; holds the target position while an asynchronous seek is reopening the engine.</summary>
+    public double LivePosition => Engine.Playing && EnginePositionMatchesSelection ? Engine.Position : Position;
     public double Duration { get => duration; private set { if (duration == value) return; duration = value; Notify(); Notify(nameof(DurationText)); } }
     public double Volume { get => volume; set { volume = value; Engine.SetVolume(value); Notify(); } }
     public string PositionText => TimeSpan.FromSeconds(Math.Max(0, Position)).ToString(@"m\:ss");
@@ -219,7 +224,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             if (type == "conversionProgress") ui(() => Status = "Preparando audio para iPhone: " + payload.GetProperty("progress").GetInt32() + "%");
             if (type == "downloadProgress") ui(() => OnDownloadProgress(payload));
         };
-        Host.Reconnected += () => ui(() => { failedPreload = null; if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); if (WantsLyrics && NeedsLyricsRefresh) await LoadLyricsAsync(); }); });
+        Host.Reconnected += () => ui(() => { failedPreload = null; RefreshCurrentVideoResolution(); if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); if (WantsLyrics && NeedsLyricsRefresh) await LoadLyricsAsync(); }); });
         Engine.PresenceChanged += snapshot => ui(() => OnAudioPresence(snapshot));
         Engine.Changed += () => ui(() => { SampleListening(); if (!Engine.Playing) _ = Listening.CheckpointAsync(); Notify(nameof(Playing)); Notify(nameof(PlayLabel)); _ = ActivityAsync(); _ = MaybePrepareNextAsync(); });
         Engine.TransitionStarted += gen => ui(() => OnTransitionStarted(gen));
@@ -227,9 +232,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs args)
     {
-        if (!args.IsAvailable) return;
         ui(() => {
-            if (!initialized || disposed) return;
+            if (disposed) return;
+            NotifyVideoChanged();
+            if (!args.IsAvailable || !initialized) return;
             networkDebounce?.Cancel();
             networkDebounce?.Dispose();
             var cts = networkDebounce = new CancellationTokenSource();
@@ -240,6 +246,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         try { await Task.Delay(1500, token); } catch (OperationCanceledException) { return; }
         if (disposed || token.IsCancellationRequested || !Host.Connected) return;
+        RefreshCurrentVideoResolution();
         await RunAsync(async () => {
             try { await Api.SendAsync<JsonElement>("api/lyrics/backfill", HttpMethod.Post, cancellation: token); } catch { }
             if (WantsLyrics && NeedsLyricsRefresh && (!LyricsPending || LyricsLoadFailed)) await LoadLyricsAsync();
@@ -572,13 +579,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         else { presenceStarted = true; Engine.Toggle(); }
         await PersistAsync();
     }
-    private async Task LoadCurrentAsync(bool autoplay, double restore, bool prepare = false)
+    private async Task<bool> LoadCurrentAsync(bool autoplay, double restore, bool prepare = false)
     {
         failedPreload = null;
         Engine.CancelTransition();
         InvalidatePreparedNext();
         Listening.Reset(restore);
-        var row = Current; if (row == null) return;
+        var row = Current; if (row == null) return false;
         // A download may have completed since the queue was created.
         row = Describe(row.Entry);
         suppressQueueInvalidation = true;
@@ -587,11 +594,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         int own = selectionGeneration = ++generationSeed;
         BeginDiscordSelection(row, own, autoplay);
         try {
-        lyricsGeneration++;
+        bool sameLyricsTrack = (Lyrics != null && Lyrics.Key == row.Key) || (LyricsPending && pendingLyricsKey == row.Key);
+        if (!sameLyricsTrack) lyricsGeneration++;
         Error = ""; Title = row.Title; Artist = row.Artist; Album = row.Album; Duration = row.Duration; Position = restore;
         if (artworkIdentity != row.Artwork) { artworkIdentity = row.Artwork; Cover = ""; Palette = ["#28483e", "#18212e", "#111113"]; AmbientPixels = null; ArtworkPending = row.Artwork != null; ArtworkChanged?.Invoke(); }
-        LyricsLoadFailed = false; pendingLyricsKey = null;
-        Lyrics = null; LyricsPending = WantsLyrics; LyricsChanged?.Invoke();
+        if (!sameLyricsTrack)
+        {
+            LyricsLoadFailed = false; pendingLyricsKey = null;
+            Lyrics = null; LyricsPending = WantsLyrics; LyricsChanged?.Invoke();
+        }
         OnCurrentEntryChanged();
         if (row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, own);
         if (autoplay || prepare)
@@ -627,8 +638,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                     await Engine.OpenAsync(mobile.Path, false, restore, autoplay, own, openGain);
                 }
             }
-            if (own != selectionGeneration) return;
+            if (own != selectionGeneration) return false;
             engineKey = row.Key;
+            engineGeneration = own;
             engineAudibleVideoId = openedVideoId;
             var shown = VideoShownFor(row.Entry);
             if (LoadedVideo != shown)
@@ -651,12 +663,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         else
         {
             engineKey = null;
+            engineGeneration = 0;
             engineAudibleVideoId = null;
             Engine.Pause();
         }
         CompleteDiscordSelection(own);
         Notify(nameof(Current)); Notify(nameof(NextAutomatic)); RefreshQueue();
-        if (WantsLyrics) await LoadLyricsAsync();
+        if (WantsLyrics && (!sameLyricsTrack || (NeedsLyricsRefresh && !(LyricsPending && pendingLyricsKey == row.Key)))) await LoadLyricsAsync();
         await PersistAsync();
         if ((autoplay || prepare) && VideoMode && row.Entry is { Source: "youtube" }
             && VideoCounterpart(row.Entry) is { } lateCounterpart
@@ -665,6 +678,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         {
             _ = SwitchDeckRecordingAsync(Engine.AudiblePosition);
         }
+        return own == selectionGeneration;
         } catch { FailDiscordSelection(own); throw; }
     }
     private async Task PrepareArtworkAsync(string url, int own)
@@ -688,8 +702,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (Current == null) return;
         double target = Math.Clamp(seconds, 0, Duration);
         // Reopen on the decoder worker so network seeks never block the output thread.
-        await LoadCurrentAsync(playing, target, true);
-        Position = target; await PersistAsync();
+        if (await LoadCurrentAsync(playing, target, true))
+        {
+            Position = target; await PersistAsync();
+        }
     }
     public async Task AdvanceAsync(int direction, bool automatic = false, long? expectedGeneration = null)
     {
@@ -813,7 +829,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         SampleListening();
         if (initialized && DateTime.UtcNow - lastListeningSave > TimeSpan.FromSeconds(10)) { lastListeningSave = DateTime.UtcNow; _ = SaveListeningAsync(); }
-        if (Engine.Playing && Engine.Duration > 0 && engineKey == Current?.Key) { Position = Engine.Position; Duration = Engine.Duration; }
+        if (Engine.Playing && Engine.Duration > 0 && EnginePositionMatchesSelection) { Position = Engine.Position; Duration = Engine.Duration; }
         _ = MaybePrepareNextAsync();
         // The snapshot carries the whole queue; transport changes persist immediately, so the periodic checkpoint only keeps the position fresh.
         if (initialized && Playing && DateTime.UtcNow - lastSave > TimeSpan.FromSeconds(10)) { lastSave = DateTime.UtcNow; if (PlaybackSignature() != persistedSignature) _ = PersistAsync(); }
@@ -1010,6 +1026,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             selectionGeneration = promotedGen;
             if (generationSeed < promotedGen) generationSeed = promotedGen;
             engineKey = row.Key;
+            engineGeneration = promotedGen;
             engineRemote = row.Entry.Source == "youtube" && Library.AudioFor(row.Entry) == null;
             engineAudibleVideoId = engineRemote ? row.Entry.Song?.VideoId : null;
             trackLoudnessDb = promotedLoudnessDb;

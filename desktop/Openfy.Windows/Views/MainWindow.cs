@@ -47,6 +47,9 @@ public sealed partial class MainWindow
     private bool following = true, queueVisible, lyricsVisible;
     private double? activeLyrics;
     private StackPanel? verses;
+    private ScrollViewer? lyricsScroll;
+    private string? sideLyricsKey;
+    private EventHandler<object>? sideLyricsLayoutUpdated;
     private int sidePanelGeneration;
     private bool sidePanelClosing, sidePanelTranslationEnabled;
     private bool? lastSideWasQueue;
@@ -225,6 +228,9 @@ public sealed partial class MainWindow
     private void ClearSideLyrics()
     {
         StopLyricsSweep();
+        if (lyricsScroll != null && sideLyricsLayoutUpdated != null)
+            lyricsScroll.LayoutUpdated -= sideLyricsLayoutUpdated;
+        sideLyricsLayoutUpdated = null;
         if (activeLyricsWords != null)
         {
             if (activeLyricsButton != null && activeLyricsLabel != null) activeLyricsButton.Content = activeLyricsLabel;
@@ -237,6 +243,7 @@ public sealed partial class MainWindow
         activeLyricsNext = null;
         activeLyricsIndex = -1;
         verses = null;
+        lyricsScroll = null;
         activeLyrics = null;
     }
 
@@ -256,6 +263,8 @@ public sealed partial class MainWindow
             {
                 sidePanelClosing = false;
                 lastSideWasQueue = null;
+                sideLyricsKey = null;
+                following = true;
                 ClearSideLyrics();
                 foreach (var child in side.Children) if (!ReferenceEquals(child, queuePanel)) Ui.ReleaseTree(child);
                 side.Children.Clear();
@@ -434,10 +443,17 @@ public sealed partial class MainWindow
         Grid.SetColumn(close, 1); header.Children.Add(close); side.Children.Add(header);
         if (queueVisible)
         {
+            sideLyricsKey = null;
             var queue = QueueView();
             Grid.SetRow(queue, 1); Grid.SetRowSpan(queue, 2); side.Children.Add(queue);
             Appearance.Apply(side);
             return;
+        }
+        string? nextLyricsKey = model.Lyrics?.Key ?? model.Current?.Key;
+        if (!string.Equals(nextLyricsKey, sideLyricsKey, StringComparison.Ordinal))
+        {
+            sideLyricsKey = nextLyricsKey;
+            following = true;
         }
         var lyricsPanel = new Grid { RowSpacing = 12 };
         lyricsPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -465,7 +481,11 @@ public sealed partial class MainWindow
         {
             var line = lyrics.Lines[i];
             string label = line.Text.Length > 0 ? line.Text : "···";
-            var button = Ui.AsyncButton(label, model, () => model.SeekAsync(line.Time));
+            var button = Ui.AsyncButton(label, model, async () => {
+                following = true;
+                await model.SeekAsync(line.Time);
+                if (ReferenceEquals(model.Lyrics, lyrics) && following) HighlightLyrics(forceScroll: true);
+            });
             button.Tag = i; button.Background = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00)); button.BorderThickness = new(0);
             ClayVisuals.SetPill(button, 6); button.Padding = new(0, 9, 0, 9);
             button.HorizontalContentAlignment = HorizontalAlignment.Left; button.FontSize = 22;
@@ -482,6 +502,7 @@ public sealed partial class MainWindow
             verses.Children.Add(plain);
         }
         var scroll = new ScrollViewer { Content = verses, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        lyricsScroll = scroll;
         PointerEventHandler stopFollowing = (_, _) => following = false;
         scroll.PointerWheelChanged += stopFollowing; scroll.PointerPressed += stopFollowing;
         Ui.OnRelease(scroll, () => { scroll.PointerWheelChanged -= stopFollowing; scroll.PointerPressed -= stopFollowing; });
@@ -508,7 +529,7 @@ public sealed partial class MainWindow
             if (forceScroll && following && activeLyricsIndex >= 0)
             {
                 var target = verses.Children.OfType<Button>().FirstOrDefault(b => b.Tag is int rowIndex && rowIndex == activeLyricsIndex);
-                target?.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
+                if (target != null) ScrollSideLyricsTo(target, animate: WindowsIntegration.AnimationsEnabled);
             }
             return;
         }
@@ -549,8 +570,43 @@ public sealed partial class MainWindow
             if (rowIndex == index) scrollTarget = button;
         }
         if (following && scrollTarget != null)
-            scrollTarget.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = WindowsIntegration.AnimationsEnabled });
+            ScrollSideLyricsTo(scrollTarget, animate: WindowsIntegration.AnimationsEnabled);
         UpdateLyricsSweep();
+    }
+    private void ScrollSideLyricsTo(Button target, bool animate)
+    {
+        if (lyricsScroll == null || verses == null || released) return;
+        if (lyricsScroll.ViewportHeight <= 0 || target.ActualHeight <= 0)
+        {
+            // Wait for the XAML layout pass instead of re-enqueuing at Normal priority,
+            // which starves layout and spins the UI thread when measurements are still zero.
+            if (sideLyricsLayoutUpdated == null)
+            {
+                var scroll = lyricsScroll;
+                sideLyricsLayoutUpdated = (_, _) => {
+                    if (released || !ReferenceEquals(lyricsScroll, scroll) || !following || verses == null || activeLyricsIndex < 0)
+                    {
+                        if (sideLyricsLayoutUpdated != null) { scroll.LayoutUpdated -= sideLyricsLayoutUpdated; sideLyricsLayoutUpdated = null; }
+                        return;
+                    }
+                    var activeButton = verses.Children.OfType<Button>().FirstOrDefault(b => b.Tag is int rowIndex && rowIndex == activeLyricsIndex);
+                    if (activeButton == null)
+                    {
+                        if (sideLyricsLayoutUpdated != null) { scroll.LayoutUpdated -= sideLyricsLayoutUpdated; sideLyricsLayoutUpdated = null; }
+                        return;
+                    }
+                    if (scroll.ViewportHeight <= 0 || activeButton.ActualHeight <= 0) return;
+                    if (sideLyricsLayoutUpdated != null) { scroll.LayoutUpdated -= sideLyricsLayoutUpdated; sideLyricsLayoutUpdated = null; }
+                    ScrollSideLyricsTo(activeButton, animate: false);
+                };
+                scroll.LayoutUpdated += sideLyricsLayoutUpdated;
+            }
+            return;
+        }
+        double lineY = target.TransformToVisual(verses).TransformPoint(default).Y;
+        double offset = Math.Clamp(lineY + target.ActualHeight / 2 - lyricsScroll.ViewportHeight * .5, 0, lyricsScroll.ScrollableHeight);
+        if (Math.Abs(lyricsScroll.VerticalOffset - offset) > 1)
+            lyricsScroll.ChangeView(null, offset, null, !animate);
     }
     private void PaintLyricsWords(double position)
     {
@@ -568,7 +624,7 @@ public sealed partial class MainWindow
         if (!want && activeLyricsWords != null) PaintLyricsWords(model.Position);
     }
     private void StopLyricsSweep() { if (!lyricsSweeping) return; lyricsSweeping = false; CompositionTarget.Rendering -= OnLyricsRendering; }
-    private void OnLyricsRendering(object? sender, object args) => PaintLyricsWords(model.Engine.Position);
+    private void OnLyricsRendering(object? sender, object args) => PaintLyricsWords(model.LivePosition);
     private async Task ImportAsync()
     {
         var files = new FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(files, WindowsIntegration.Handle(this));
