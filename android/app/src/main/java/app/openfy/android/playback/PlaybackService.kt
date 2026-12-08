@@ -35,12 +35,16 @@ import androidx.media3.session.MediaSessionService
 import androidx.room.withTransaction
 import app.openfy.android.MainActivity
 import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.LibraryDao
 import app.openfy.android.data.ListeningRow
+import app.openfy.android.data.ListeningSessionRow
 import app.openfy.android.data.RecentContext
 import app.openfy.android.data.Song
 import app.openfy.android.data.SyncMeta
 import app.openfy.android.data.toMixAnalysis
 import app.openfy.android.preferences
+import app.openfy.android.sync.TelemetryCodec
+import app.openfy.android.sync.TelemetrySync
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CancellationException
@@ -144,13 +148,113 @@ internal data class PendingListening(
     var lastPlayedAt: Long,
 )
 
+internal data class PendingSessionSnapshot(
+    val id: String,
+    val songId: String,
+    val sequence: Int,
+    val startedAt: Long,
+    val updatedAt: Long,
+    val durationMs: Long?,
+    val listenedMs: Long,
+    val days: Map<String, Long>,
+    val qualifiedAt: Long?,
+    val contextJson: String?,
+    val fallbackTitle: String?,
+    val fallbackArtist: String?,
+    val fallbackAlbum: String?,
+    val fallbackArtwork: String?,
+)
+
+internal class ActiveSessionTracker(
+    val id: String = UUID.randomUUID().toString(),
+    val songId: String,
+    private val contextJson: String?,
+    private val fallbackTitle: String?,
+    private val fallbackArtist: String?,
+    private val fallbackAlbum: String?,
+    private val fallbackArtwork: String?,
+) {
+    private var startedAt: Long = 0L
+    private var updatedAt: Long = 0L
+    private var durationMs: Long? = null
+    private val days = LinkedHashMap<String, Long>()
+    private var listenedMs: Long = 0L
+    private var qualifiedAt: Long? = null
+    private var sequence: Int = 0
+    var dirty: Boolean = false
+        private set
+
+    fun record(
+        sampledDays: Map<String, Long>,
+        counted: Boolean,
+        at: Long,
+        rawDurationMs: Long,
+    ) {
+        val sampleMs = sampledDays.values.sum()
+        if (sampleMs <= 0L && !counted) return
+        if (sampleMs > 0L) {
+            if (startedAt == 0L) {
+                startedAt = (at - sampleMs).coerceAtMost(at)
+            }
+            updatedAt = maxOf(updatedAt, startedAt, at)
+            sampledDays.forEach { (day, amount) ->
+                if (amount > 0L) {
+                    days[day] = (days[day] ?: 0L) + amount
+                }
+            }
+            listenedMs = days.values.sum()
+            // Keep the wire invariant listenedMs <= updatedAt - startedAt + 1000 even if the wall clock stepped back.
+            updatedAt = maxOf(updatedAt, startedAt + listenedMs - 1_000L)
+        }
+        val candidateDuration = rawDurationMs.takeIf { it in 1L..86_400_000L }
+        if (candidateDuration != null && (qualifiedAt == null || listenedMs.toDouble() >= candidateDuration * 0.9)) {
+            durationMs = candidateDuration
+        }
+        if (counted && qualifiedAt == null && listenedMs > 0L) {
+            val effectiveDuration = durationMs ?: candidateDuration
+            if (effectiveDuration != null && listenedMs.toDouble() >= effectiveDuration * 0.9) {
+                durationMs = effectiveDuration
+                if (startedAt == 0L) startedAt = at
+                updatedAt = maxOf(updatedAt, startedAt, at)
+                qualifiedAt = at.coerceIn(startedAt, updatedAt)
+            }
+        }
+        if (listenedMs > 0L) {
+            dirty = true
+        }
+    }
+
+    fun drainSnapshot(): PendingSessionSnapshot? {
+        if (!dirty || listenedMs <= 0L || startedAt <= 0L) return null
+        dirty = false
+        sequence += 1
+        return PendingSessionSnapshot(
+            id = id,
+            songId = songId,
+            sequence = sequence,
+            startedAt = startedAt,
+            updatedAt = maxOf(startedAt, updatedAt),
+            durationMs = durationMs,
+            listenedMs = listenedMs,
+            days = LinkedHashMap(days),
+            qualifiedAt = qualifiedAt,
+            contextJson = contextJson,
+            fallbackTitle = fallbackTitle,
+            fallbackArtist = fallbackArtist,
+            fallbackAlbum = fallbackAlbum,
+            fallbackArtwork = fallbackArtwork,
+        )
+    }
+}
+
 internal class ListeningBatcher {
     val pending = mutableMapOf<String, PendingListening>()
+    val pendingSessions = linkedMapOf<String, PendingSessionSnapshot>()
     var recent: RecentContext? = null
         private set
     var lastFlushAt = 0L
 
-    val isEmpty: Boolean get() = pending.isEmpty() && recent == null
+    val isEmpty: Boolean get() = pending.isEmpty() && pendingSessions.isEmpty() && recent == null
 
     fun accumulate(days: Map<String, Long>, songId: String, counted: Boolean, at: Long, recentContext: RecentContext?) {
         days.forEach { (day, amount) ->
@@ -163,21 +267,34 @@ internal class ListeningBatcher {
         if (recentContext != null) recent = recentContext
     }
 
+    fun stageSession(snapshot: PendingSessionSnapshot) {
+        val existing = pendingSessions[snapshot.id]
+        if (existing == null || snapshot.sequence >= existing.sequence) {
+            pendingSessions[snapshot.id] = snapshot
+        }
+    }
+
     fun shouldFlush(counted: Boolean, nowMonotonic: Long, force: Boolean = false): Boolean {
         if (isEmpty) return false
-        return force || counted || (pending.isNotEmpty() && nowMonotonic - lastFlushAt >= 15_000L)
+        return force || counted || ((pending.isNotEmpty() || pendingSessions.isNotEmpty()) && nowMonotonic - lastFlushAt >= 15_000L)
     }
 
-    fun drain(nowMonotonic: Long): Pair<Map<String, PendingListening>, RecentContext?> {
+    fun drain(nowMonotonic: Long): Triple<Map<String, PendingListening>, RecentContext?, List<PendingSessionSnapshot>> {
         val drained = HashMap(pending)
         val drainedRecent = recent
+        val drainedSessions = pendingSessions.values.toList()
         pending.clear()
+        pendingSessions.clear()
         recent = null
         lastFlushAt = nowMonotonic
-        return drained to drainedRecent
+        return Triple(drained, drainedRecent, drainedSessions)
     }
 
-    fun restore(flushed: Map<String, PendingListening>, flushedRecent: RecentContext?) {
+    fun restore(
+        flushed: Map<String, PendingListening>,
+        flushedRecent: RecentContext?,
+        flushedSessions: List<PendingSessionSnapshot> = emptyList(),
+    ) {
         flushed.forEach { (key, p) ->
             val cur = pending[key]
             if (cur == null) {
@@ -186,6 +303,12 @@ internal class ListeningBatcher {
                 cur.listenedMs += p.listenedMs
                 cur.plays += p.plays
                 cur.lastPlayedAt = maxOf(cur.lastPlayedAt, p.lastPlayedAt)
+            }
+        }
+        flushedSessions.forEach { snap ->
+            val cur = pendingSessions[snap.id]
+            if (cur == null || snap.sequence >= cur.sequence) {
+                pendingSessions[snap.id] = snap
             }
         }
         if (flushedRecent != null && recent == null) {
@@ -259,6 +382,8 @@ class PlaybackService : MediaSessionService() {
 
     private var listening = ListeningClock()
     private val batcher = ListeningBatcher()
+    private val flushMutex = Mutex()
+    private var activeSession: ActiveSessionTracker? = null
     private var songId: String? = null
     private var lastDuration = 0L
     private var recordedRecent = false
@@ -830,11 +955,7 @@ class PlaybackService : MediaSessionService() {
                     val rolledItem = deck.currentMediaItem
                     effects.onItemTransition(audibleEffectsKey(rolledItem))
                     recordListening(forceFlush = true)
-                    songId = rolledItem?.mediaId
-                    listening = ListeningClock()
-                    lastDuration = 0L
-                    recordedRecent = false
-                    playbackContext = rolledItem?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+                    beginListeningTrack(rolledItem)
                     resetClock()
                     publish()
                     syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
@@ -852,11 +973,7 @@ class PlaybackService : MediaSessionService() {
 
             effects.onItemTransition(audibleEffectsKey(item))
             recordListening(forceFlush = true)
-            songId = item?.mediaId
-            listening = ListeningClock()
-            lastDuration = 0L
-            recordedRecent = false
-            playbackContext = item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+            beginListeningTrack(item)
             resetClock()
             publish()
             syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
@@ -1782,13 +1899,12 @@ class PlaybackService : MediaSessionService() {
             publishEffectsTimeline(activeEffects, activeDeck.currentTimeline)
             activeEffects.onItemTransition(audibleEffectsKey(targetItem))
 
-            songId = targetItem.mediaId
-            listening = ListeningClock()
-            lastDuration = incomingDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-                ?: songCache[targetItem.mediaId]?.duration
-                ?: 0L
-            recordedRecent = false
-            playbackContext = targetItem.mediaMetadata.extras?.getString("openfy.context").orEmpty()
+            beginListeningTrack(
+                targetItem,
+                initialDurationMs = incomingDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                    ?: songCache[targetItem.mediaId]?.duration
+                    ?: 0L,
+            )
             listening.reset(
                 maxOf(incomingDeck.currentPosition, incomingStartMs),
                 SystemClock.elapsedRealtime(),
@@ -2420,6 +2536,25 @@ class PlaybackService : MediaSessionService() {
         app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying)
     }
 
+    private fun beginListeningTrack(item: MediaItem?, initialDurationMs: Long = 0L) {
+        songId = item?.mediaId
+        listening = ListeningClock()
+        lastDuration = initialDurationMs
+        recordedRecent = false
+        playbackContext = item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+        activeSession = item?.let { media ->
+            val meta = media.mediaMetadata
+            ActiveSessionTracker(
+                songId = media.mediaId,
+                contextJson = TelemetryCodec.sanitizeWireContext(playbackContext),
+                fallbackTitle = meta.title?.toString(),
+                fallbackArtist = meta.artist?.toString(),
+                fallbackAlbum = meta.albumTitle?.toString(),
+                fallbackArtwork = meta.artworkUri?.toString(),
+            )
+        }
+    }
+
     private fun resetClock() {
         if (::activeDeck.isInitialized) {
             listening.reset(
@@ -2450,42 +2585,110 @@ class PlaybackService : MediaSessionService() {
             if (days.isNotEmpty()) {
                 batcher.accumulate(days, id, counted, at, recent)
             }
-            shouldFlush = batcher.shouldFlush(counted, now, forceFlush)
+            val session = activeSession?.takeIf { it.songId == id }
+            if (session != null && (days.isNotEmpty() || counted)) {
+                session.record(days, counted, at, lastDuration)
+                if (forceFlush) {
+                    session.drainSnapshot()?.let(batcher::stageSession)
+                }
+            }
+            shouldFlush = batcher.shouldFlush(counted, now, forceFlush) ||
+                (session != null && session.dirty && (counted || now - batcher.lastFlushAt >= 15_000L))
         }
         if (shouldFlush) flushListening()
     }
 
+    private suspend fun buildSessionRow(
+        dao: LibraryDao,
+        deviceId: String,
+        snap: PendingSessionSnapshot,
+    ): ListeningSessionRow? {
+        val song = songCache[snap.songId] ?: dao.song(snap.songId) ?: run {
+            if (!snap.songId.startsWith("youtube:")) return null
+            Song(
+                id = snap.songId,
+                title = snap.fallbackTitle?.takeIf { it.isNotBlank() } ?: snap.songId.removePrefix("youtube:"),
+                artist = snap.fallbackArtist.orEmpty(),
+                album = snap.fallbackAlbum.orEmpty(),
+                duration = snap.durationMs ?: 0L,
+                artwork = snap.fallbackArtwork?.takeIf { it.startsWith("https://") },
+                source = "youtube",
+            )
+        }
+        val (trackKey, entryObj) = TelemetryCodec.trackEntryForSong(song, snap.durationMs) ?: return null
+        val existing = dao.session(snap.id)
+        // An older snapshot must never overwrite a newer one (restored or reordered flushes).
+        if (existing != null && snap.sequence <= existing.sequence) return null
+        val priorSynced = existing?.syncedSequence ?: 0
+        val cleanDuration = snap.durationMs?.takeIf { it in 1L..86_400_000L }
+        val cleanQualified = snap.qualifiedAt?.takeIf { q ->
+            cleanDuration != null && snap.listenedMs.toDouble() >= cleanDuration * 0.9 && q in snap.startedAt..snap.updatedAt
+        }
+        return ListeningSessionRow(
+            id = snap.id,
+            deviceId = deviceId,
+            sequence = snap.sequence,
+            trackKey = trackKey,
+            entryJson = entryObj.toString(),
+            startedAt = snap.startedAt,
+            updatedAt = snap.updatedAt,
+            durationMs = cleanDuration,
+            listenedMs = snap.listenedMs,
+            daysJson = TelemetryCodec.encodeDays(snap.days),
+            qualifiedAt = cleanQualified,
+            contextJson = snap.contextJson,
+            synthetic = false,
+            remote = false,
+            syncedSequence = priorSynced,
+        )
+    }
+
     private fun flushListening(blocking: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        val (toFlush, recentToFlush) = synchronized(batcher) {
+        val (toFlush, recentToFlush, sessionsToFlush) = synchronized(batcher) {
+            activeSession?.drainSnapshot()?.let(batcher::stageSession)
             if (batcher.isEmpty) return
             batcher.drain(now)
         }
         val action: suspend () -> Unit = {
-            try {
-                app.database.withTransaction {
-                    val dao = app.database.library()
-                    toFlush.values.forEach { pending ->
-                        val key = "${pending.day}:${pending.songId}"
-                        val prior = dao.listening(key) ?: ListeningRow(key, pending.songId, pending.day)
-                        dao.putListening(
-                            prior.copy(
-                                listenedMs = prior.listenedMs + pending.listenedMs,
-                                plays = prior.plays + pending.plays,
-                                lastPlayedAt = maxOf(prior.lastPlayedAt, pending.lastPlayedAt),
+            flushMutex.withLock {
+                try {
+                    var wroteSession = false
+                    app.database.withTransaction {
+                        val dao = app.database.library()
+                        toFlush.values.forEach { pending ->
+                            val key = "${pending.day}:${pending.songId}"
+                            val prior = dao.listening(key) ?: ListeningRow(key, pending.songId, pending.day)
+                            dao.putListening(
+                                prior.copy(
+                                    listenedMs = prior.listenedMs + pending.listenedMs,
+                                    plays = prior.plays + pending.plays,
+                                    lastPlayedAt = maxOf(prior.lastPlayedAt, pending.lastPlayedAt),
+                                )
                             )
-                        )
+                        }
+                        if (sessionsToFlush.isNotEmpty()) {
+                            val deviceId = dao.meta(TelemetrySync.DEVICE_ID_KEY)
+                                ?.takeIf { runCatching { UUID.fromString(it) }.isSuccess }
+                                ?: UUID.randomUUID().toString().also { dao.putMeta(SyncMeta(TelemetrySync.DEVICE_ID_KEY, it)) }
+                            for (snap in sessionsToFlush) {
+                                val row = buildSessionRow(dao, deviceId, snap) ?: continue
+                                dao.upsertSession(row)
+                                wroteSession = true
+                            }
+                        }
+                        if (recentToFlush != null) {
+                            dao.putMeta(SyncMeta("recent:${recentToFlush.kind}:${recentToFlush.id}", Json.encodeToString(recentToFlush)))
+                            dao.recents().mapNotNull { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }
+                                .sortedByDescending { it.lastPlayedAt }.drop(64)
+                                .forEach { dao.deleteMeta("recent:${it.kind}:${it.id}") }
+                        }
                     }
-                    if (recentToFlush != null) {
-                        dao.putMeta(SyncMeta("recent:${recentToFlush.kind}:${recentToFlush.id}", Json.encodeToString(recentToFlush)))
-                        dao.recents().mapNotNull { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }
-                            .sortedByDescending { it.lastPlayedAt }.drop(64)
-                            .forEach { dao.deleteMeta("recent:${it.kind}:${it.id}") }
-                    }
+                    if (wroteSession) app.telemetry.notifyLocalChange()
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    synchronized(batcher) { batcher.restore(toFlush, recentToFlush, sessionsToFlush) }
                 }
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                synchronized(batcher) { batcher.restore(toFlush, recentToFlush) }
             }
         }
         if (blocking) {

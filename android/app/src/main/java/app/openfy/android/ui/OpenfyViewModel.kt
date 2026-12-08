@@ -277,17 +277,18 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         .map { availableAnnualPeriods(it.listening) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val sessions = dao.observeSessions().distinctUntilChanged()
     val homeRecapPeriod: StateFlow<RecapPeriod?> = recapPeriods
         .map { periods -> periods.firstOrNull { isHomePeriodEligible(it) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val homeRecapSummary: StateFlow<RecapSummary?> = combine(homeRecapPeriod, library) { period, state ->
+    val homeRecapSummary: StateFlow<RecapSummary?> = combine(homeRecapPeriod, library, sessions) { period, state, sessionRows ->
         if (period == null || !state.ready) null
-        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, period.id)
+        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, period.id, sessions = sessionRows)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val activeRecapPeriodId = MutableStateFlow<String?>(null)
-    val activeRecapSummary: StateFlow<RecapSummary?> = combine(activeRecapPeriodId, library) { periodId, state ->
+    val activeRecapSummary: StateFlow<RecapSummary?> = combine(activeRecapPeriodId, library, sessions) { periodId, state, sessionRows ->
         if (periodId == null || !state.ready) null
-        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, periodId)
+        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, periodId, sessions = sessionRows)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val artistThemes = mutableStateMapOf<String, ArtistThemeColors>()
     private val themeSources = mutableMapOf<String, String>()

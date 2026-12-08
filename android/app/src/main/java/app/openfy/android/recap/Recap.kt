@@ -1,8 +1,10 @@
 package app.openfy.android.recap
 
 import app.openfy.android.data.ListeningRow
+import app.openfy.android.data.ListeningSessionRow
 import app.openfy.android.data.Song
 import app.openfy.android.playback.ListeningClock
+import app.openfy.android.sync.TelemetryCodec
 import app.openfy.android.ui.ArtworkUrls
 import app.openfy.android.ui.OpenfyStrings
 import kotlinx.serialization.json.Json
@@ -34,8 +36,10 @@ import kotlin.math.roundToInt
  *
  * Room `listening` rows are aggregates per `(songId, day)` without individual session `startedAt`
  * timestamps (`lastPlayedAt` is only the day's final timestamp, not each session's start hour).
- * Therefore, summaries built from [ListeningRow] cannot compute hourly breakdowns: `habits.hours`
- * stays zeroed and `habits.favoriteHour` is `null`, so the `hour` story slide is omitted.
+ * Therefore, summaries built solely from [ListeningRow] cannot compute hourly breakdowns (`habits.hours`
+ * stays zeroed and `habits.favoriteHour` is `null`), whereas [buildRecapFromLibrary] uses non-synthetic
+ * [ListeningSessionRow] entries (both local and remote) when available for `habits.hours` and
+ * `habits.favoriteHour`, and also resolves `portable:<hash>` metadata when no local [Song] matches.
  */
 object RecapConfig {
     const val MIN_ACTIVE_DAYS = 3
@@ -668,20 +672,106 @@ fun buildRecap(
     )
 }
 
+fun sessionEntryToRecapMeta(entryJson: String): RecapTrackMeta? {
+    val obj = runCatching { METADATA_JSON.parseToJsonElement(entryJson) as? JsonObject }.getOrNull() ?: return null
+    return when (obj["source"]?.jsonPrimitive?.contentOrNull) {
+        "portable" -> {
+            val hash = obj["hash"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase(Locale.ROOT)
+                ?.takeIf { it.isNotEmpty() } ?: return null
+            val title = obj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "portable:$hash"
+            val artist = obj["artist"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            val album = obj["album"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            RecapTrackMeta(
+                title = title,
+                artists = listOfNotNull(artist),
+                album = album,
+                source = "portable",
+                song = null,
+            )
+        }
+        "youtube" -> {
+            val songObj = obj["song"] as? JsonObject ?: return null
+            val videoId = songObj["videoId"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return null
+            val genres = (songObj["genres"] as? JsonArray).orEmpty().mapNotNull {
+                it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            }
+            val rawArtists = (songObj["artists"] as? JsonArray).orEmpty().mapNotNull {
+                it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            }
+            val refs = (songObj["artistRefs"] as? JsonArray).orEmpty().mapNotNull { elem ->
+                val refObj = elem as? JsonObject ?: return@mapNotNull null
+                val name = refObj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+                    ?: return@mapNotNull null
+                val id = refObj["id"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+                name to id
+            }
+            val artists = if (rawArtists.isNotEmpty()) rawArtists else refs.map { it.first }
+            val artistIds = if (refs.any { it.second != null }) {
+                artists.map { name -> refs.firstOrNull { it.first == name }?.second }
+            } else null
+            RecapTrackMeta(
+                title = songObj["title"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "youtube:$videoId",
+                artists = artists,
+                artistIds = artistIds,
+                album = songObj["album"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty),
+                albumId = songObj["albumId"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty),
+                artwork = songObj["artwork"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty),
+                genres = genres,
+                source = "youtube",
+                song = null,
+            )
+        }
+        else -> null
+    }
+}
+
 fun buildRecapFromLibrary(
     rows: List<ListeningRow>,
     songMap: Map<String, Song>,
     periodId: String,
     now: Long = System.currentTimeMillis(),
+    sessions: List<ListeningSessionRow> = emptyList(),
 ): RecapSummary? {
     if (!isRecapPeriodId(periodId) || !isPeriodAvailable(periodId, now)) return null
     val inputs = fromListeningRows(rows)
     if (!meetsThreshold(periodTotals(inputs, periodId))) return null
-    return buildRecap(
+    val fallbackMeta = HashMap<String, RecapTrackMeta>()
+    for (session in sessions) {
+        if (session.trackKey !in songMap && session.trackKey !in fallbackMeta) {
+            sessionEntryToRecapMeta(session.entryJson)?.let { fallbackMeta[session.trackKey] = it }
+        }
+    }
+    val base = buildRecap(
         sessions = inputs,
         periodId = periodId,
-        resolve = { key -> songMap[key]?.let(::songToRecapMeta) },
+        resolve = { key -> songMap[key]?.let(::songToRecapMeta) ?: fallbackMeta[key] },
         now = now,
+    )
+    val realSessions = sessions.filter { !it.synthetic }
+    if (realSessions.isEmpty()) return base
+    val bounds = periodBounds(periodId)
+    val hoursMs = LongArray(24)
+    for (session in realSessions) {
+        val days = TelemetryCodec.decodeDays(session.daysJson)
+        var ms = 0L
+        for ((day, value) in days) {
+            if (value > 0L && inRange(day, bounds.from, bounds.to)) {
+                ms += value
+            }
+        }
+        if (ms > 0L) {
+            hoursMs[listeningHour(session.startedAt)] += ms
+        }
+    }
+    val favoriteHour = argmaxLong(hoursMs) ?: return base
+    return base.copy(
+        habits = base.habits.copy(
+            hours = hoursMs.map { (it / 60_000.0).roundToInt() },
+            favoriteHour = favoriteHour,
+        )
     )
 }
 

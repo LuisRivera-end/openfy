@@ -1,6 +1,7 @@
 package app.openfy.android
 
 import android.app.Application
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
@@ -23,6 +24,7 @@ import app.openfy.android.playback.YouTubeVideoDataSource
 import app.openfy.android.downloads.Downloads
 import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.sync.SyncClient
+import app.openfy.android.sync.TelemetrySync
 import app.openfy.android.ui.MotionRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,6 +50,7 @@ class OpenfyApplication : Application() {
                 LibraryDatabase.MIGRATION_2_3,
                 LibraryDatabase.MIGRATION_3_4,
                 LibraryDatabase.MIGRATION_4_5,
+                LibraryDatabase.MIGRATION_5_6,
             )
             .build()
     }
@@ -99,10 +102,13 @@ class OpenfyApplication : Application() {
     val downloads by lazy { Downloads(this) }
     val lyrics by lazy { LyricsRepository(this) }
     val sync by lazy { SyncClient(this) }
+    val telemetry by lazy { TelemetrySync(this) }
     val updates by lazy { app.openfy.android.updates.GitHubUpdates(this) }
     override fun onCreate() {
         super.onCreate()
         repository.onChanged = { sync.schedule() }
+        sync.startMonitoring(ProcessLifecycleOwner.get().lifecycle)
+        scope.launch { runCatching { telemetry.ensureBackfill() } }
         scope.launch { downloads.reconcile(); sync.schedule() }
         scope.launch { downloads.upgradeArtwork() }
         // Parsing the ~2 MB provider bundle dominated the first tap-to-play; do it before the user asks.
