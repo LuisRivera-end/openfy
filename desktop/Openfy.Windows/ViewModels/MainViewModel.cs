@@ -1165,6 +1165,23 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
         else await RestoreAsync(snapshot.Deserialize<PlaybackSnapshot>(Contracts.Json)!);
     }
+    public Task<PairingInfo> CreatePairingAsync() => Host.CallAsync<PairingInfo>("createPairing");
+    public async Task<SyncDeviceInfo[]> ListSyncDevicesAsync()
+    {
+        var result = await Host.CallAsync<JsonElement>("listSyncDevices");
+        if (result.ValueKind == JsonValueKind.Array)
+            return result.Deserialize<SyncDeviceInfo[]>(Contracts.Json) ?? [];
+        if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("devices", out var devices))
+            return devices.Deserialize<SyncDeviceInfo[]>(Contracts.Json) ?? [];
+        return [];
+    }
+    public Task<SyncDeviceInfo> UpdateSyncDeviceAsync(string id, bool? syncLibrary = null, bool? syncTelemetry = null)
+        => Host.CallAsync<SyncDeviceInfo>("updateSyncDevice", new UpdateSyncDeviceParameters(id, syncLibrary, syncTelemetry));
+    public Task RevokeSyncDeviceAsync(string id) => Host.CallAsync<JsonElement>("revokeSyncDevice", new { id });
+    private sealed record UpdateSyncDeviceParameters(
+        string Id,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? SyncLibrary = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? SyncTelemetry = null);
     public async Task ActivityAsync(bool closed = false) { try { await Api.SendAsync<JsonElement>("api/activity", HttpMethod.Post, new { clientId = ClientId, playing = Playing, ready = !Playing && !Busy && Operations == 0, closed }); } catch { } }
     private string ClientId { get; } = Guid.NewGuid().ToString();
     public async Task ExportDiagnosticsAsync(string path) => await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow, backend = Host.Connected, Host.Port, Playing, Position, Duration, audio = "WASAPI", process = Environment.ProcessId, rendering = RenderDiagnostics() }, Contracts.Json));

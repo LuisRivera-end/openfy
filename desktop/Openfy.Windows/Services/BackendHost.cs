@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
@@ -19,9 +20,14 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
     private readonly SemaphoreSlim lifecycle = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> requests = new();
     private TaskCompletionSource<JsonElement>? ready;
+    private SyncIdentity? syncIdentity;
+    private SyncLanServer? syncServer;
+    private SyncDiscovery? syncDiscovery;
     private bool stopping;
     private bool starting;
     public bool Connected { get; private set; }
+    public bool LanSyncRunning => syncServer?.Running == true;
+    public int LanSyncPort => syncServer?.Port ?? 0;
     public int? ProcessId => child is { HasExited: false } ? child.Id : null;
     public event Action<string, JsonElement>? Event;
     public event Action<string>? Status;
@@ -68,6 +74,11 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         }
         if (!File.Exists(node) || !File.Exists(Path.Combine(Root, ".output", "server", "index.mjs")))
             throw new FileNotFoundException("Falta el backend incluido con Openfy. Reinstala o ejecuta la preparación de escritorio.");
+        string stateDir = Argument("--state-dir") ?? Environment.GetEnvironmentVariable("OPENFY_STATE_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Openfy", "desktop");
+        bool lanDisabled = App.CheckRun
+            || string.Equals(Environment.GetEnvironmentVariable("OPENFY_SYNC_LAN"), "off", StringComparison.OrdinalIgnoreCase)
+            || (environment.TryGetValue("OPENFY_SYNC_LAN", out var configuredLan) && string.Equals(configuredLan, "off", StringComparison.OrdinalIgnoreCase));
+        bool lanActive = !lanDisabled && EnsureLanSyncStarted(stateDir);
         string instance = Guid.NewGuid().ToString("D"), name = "openfy-" + instance;
         pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -75,7 +86,19 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         info.ArgumentList.Add(Path.Combine(Root, "scripts", "serve.mjs"));
         foreach (var value in environment) info.Environment[value.Key] = value.Value;
         info.Environment["NITRO_PORT"] = Port.ToString();
-        info.Environment["OPENFY_STATE_DIR"] = Argument("--state-dir") ?? Environment.GetEnvironmentVariable("OPENFY_STATE_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Openfy", "desktop");
+        info.Environment["OPENFY_STATE_DIR"] = stateDir;
+        if (lanActive && syncIdentity != null && syncServer != null)
+        {
+            info.Environment["OPENFY_SYNC_LAN"] = "desktop";
+            info.Environment["OPENFY_SYNC_SERVICE_ID"] = syncIdentity.ServiceId;
+            info.Environment["OPENFY_SYNC_PIN"] = syncIdentity.Pin;
+            info.Environment["OPENFY_SYNC_PORT"] = syncServer.Port.ToString(CultureInfo.InvariantCulture);
+            info.Environment["OPENFY_SYNC_NAME"] = Environment.MachineName;
+        }
+        else
+        {
+            info.Environment["OPENFY_SYNC_LAN"] = "off";
+        }
         if (Environment.GetCommandLineArgs().Contains("--verify-update")) info.Environment["OPENFY_VERIFY_UPDATE"] = "1";
         // Self-exiting checks never contact the animated-cover provider; videos already stored are still served.
         if (App.CheckRun) info.Environment["OPENFY_MOTION_ART"] = Environment.GetEnvironmentVariable("OPENFY_MOTION_ART") ?? "off";
@@ -120,6 +143,7 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
                 await Task.Delay(100, startup.Token);
             }
             await CallAsync<JsonElement>("subscribe").WaitAsync(startup.Token);
+            syncServer?.SetBackendPort(Port);
             Connected = true;
             Status?.Invoke("Biblioteca conectada");
             Reconnected?.Invoke();
@@ -202,9 +226,27 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         try { while (await reader.ReadLineAsync() is { } line) await File.AppendAllTextAsync(Path.Combine(LogDirectory, filename), line + Environment.NewLine); }
         catch (Exception error) when (error is IOException or ObjectDisposedException) { }
     }
+    private bool EnsureLanSyncStarted(string stateDir)
+    {
+        try
+        {
+            syncIdentity ??= SyncIdentity.LoadOrCreate(stateDir);
+            syncServer ??= new SyncLanServer(syncIdentity);
+            if (!syncServer.Start()) return false;
+            syncDiscovery ??= new SyncDiscovery();
+            syncDiscovery.Start(syncIdentity.ServiceId, syncServer.Port, Environment.MachineName);
+            return true;
+        }
+        catch (Exception error)
+        {
+            SessionLog.Write("sync.lan.startup", "failed", error: error);
+            return false;
+        }
+    }
     private async Task CleanupAsync()
     {
         Connected = false;
+        syncServer?.SetBackendPort(0);
         lifetime?.Cancel();
         writer = null;
         pipe?.Dispose(); pipe = null;
@@ -222,6 +264,9 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         {
             if (Connected) { using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(5)); try { await CallAsync<JsonElement>("shutdown").WaitAsync(grace.Token); if (child != null) await child.WaitForExitAsync(grace.Token); } catch { } }
             await CleanupAsync();
+            syncDiscovery?.Dispose(); syncDiscovery = null;
+            if (syncServer != null) { await syncServer.DisposeAsync(); syncServer = null; }
+            syncIdentity?.Dispose(); syncIdentity = null;
         }
         finally { lifecycle.Release(); }
     }
