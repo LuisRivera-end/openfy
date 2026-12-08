@@ -224,9 +224,10 @@ test('opens search videos straight into the video player, with lyrics only as ca
   await expect(page.locator('.video-stage-caption')).toHaveText('Primera línea')
   if (info.project.name === 'chromium') {
     await page.screenshot({ path: 'output/playwright/music-videos/video-stage-desktop.png' })
-    // The floating controls hide after a few seconds of playback without activity.
-    await page.mouse.move(700, 450)
+    // Leaving the pointer idle over the bottom controls (including hovering a button) still hides chrome and cursor.
+    await captions.hover()
     await expect(stage).toHaveClass(/is-chrome-hidden/, { timeout: 8000 })
+    await expect(captions).toHaveCSS('cursor', 'none')
     await page.mouse.move(720, 460)
     await expect(stage).not.toHaveClass(/is-chrome-hidden/)
   }

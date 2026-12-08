@@ -77,14 +77,16 @@ const layout = computed(() => mobile.value ? (showLyrics.value ? 'split' : 'cove
 const docked = computed(() => bigPicture.value && wide.value && layout.value === 'cover')
 const menu = ref<LibraryItem | null>(null)
 const queueDrawer = ref<QueueDrawerState>('closed')
-const queueDrawerOpen = computed(() => queueDrawer.value !== 'closed')
+const queueDrawerOpen = computed(() => !videoStage.value && queueDrawer.value !== 'closed')
+const videoQueueRevealed = ref(false)
+const videoStageRef = ref<{ queueRevealed: boolean; toggleQueueScroll: () => void; scrollToTop: () => void }>()
 const drawerComp = ref<{ drawerRef?: HTMLElement; chevronRef?: HTMLButtonElement }>()
 const drawerEl = computed(() => drawerComp.value?.drawerRef)
 const columnBounds = ref<{ right: number, bottom: number } | null>(null)
-const { enabled: bigPicture, desktop, idle, scene, sceneEntry, sceneKey, card, cardDismissing, countdown, announcement, ambient, cardStyle, flyingStyle, morphing, switching, handlers, locateCard } = useBigPicture(dialog, computed(() => !!menu.value || queueDrawerOpen.value), { root: stage, active: mobile, turned }, columnBounds)
+const { enabled: bigPicture, desktop, idle, scene, sceneEntry, sceneKey, card, cardDismissing, countdown, announcement, ambient, cardStyle, flyingStyle, morphing, switching, handlers, locateCard } = useBigPicture(dialog, computed(() => !!menu.value || queueDrawerOpen.value || videoQueueRevealed.value), { root: stage, active: mobile, turned }, columnBounds)
 const { dragOffset: drawerDragOffset, dragging: drawerDragging, stageHandlers: drawerStageHandlers } = useQueueDrawerGestures({
   state: queueDrawer,
-  disabled: computed(() => !!menu.value),
+  disabled: computed(() => !!menu.value || videoStage.value),
   allowPeek: computed(() => wide.value && !mobile.value),
   turned,
   drawerEl,
@@ -106,13 +108,17 @@ const modeSwitch = computed(() => musicVideo.available.value)
 function chooseMode(video: boolean) { player.setVideoMode(video) }
 // Switching between the song layout and the video player replaces the control that had focus: hand it to the new
 // «Canción | Vídeo» switch so keyboard and VoiceOver users stay in the player.
-watch(videoStage, () => void nextTick(() => {
-  const root = dialog.value, focused = document.activeElement
-  if (!root || (focused && focused !== root && root.contains(focused))) return
-  const choice = root.querySelector<HTMLElement>('.playback-mode [aria-checked="true"]')
-  if (choice) choice.focus({ preventScroll: true })
-  else root.focus({ preventScroll: true })
-}))
+watch(videoStage, (isVideo) => {
+  if (isVideo) queueDrawer.value = 'closed'
+  else videoQueueRevealed.value = false
+  void nextTick(() => {
+    const root = dialog.value, focused = document.activeElement
+    if (!root || (focused && focused !== root && root.contains(focused))) return
+    const choice = root.querySelector<HTMLElement>('.playback-mode [aria-checked="true"]')
+    if (choice) choice.focus({ preventScroll: true })
+    else root.focus({ preventScroll: true })
+  })
+})
 function onModeKey(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
   event.preventDefault()
@@ -157,12 +163,21 @@ function cancel(event: Event) {
   if (event.target !== dialog.value) return
   event.preventDefault()
   if (wasQueueDragEscape()) return
+  if (videoStage.value && (videoQueueRevealed.value || videoStageRef.value?.queueRevealed)) {
+    videoStageRef.value?.scrollToTop()
+    return
+  }
   if (queueDrawerOpen.value) { queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'escape'); return }
   if (mobile.value) leave()
   else close()
 }
 function escape(event: KeyboardEvent) {
   if (menu.value || wasQueueDragEscape()) return
+  if (videoStage.value && (videoQueueRevealed.value || videoStageRef.value?.queueRevealed)) {
+    event.preventDefault()
+    videoStageRef.value?.scrollToTop()
+    return
+  }
   if (queueDrawerOpen.value) {
     event.preventDefault()
     queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'escape')
@@ -273,7 +288,7 @@ onBeforeUnmount(() => {
   <div ref="stage" class="picture-stage" v-bind="drawerStageHandlers">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
-    <MusicVideoStage v-if="videoStage" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :queue-open="queueDrawerOpen" @close="mobile ? leave() : close()" @menu="openMenu" @queue="openQueue" @chevron="onQueueChevron" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" />
+    <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
     <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
       <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
@@ -341,7 +356,7 @@ onBeforeUnmount(() => {
     </aside>
     <AlbumCover v-if="morphing && card?.track" class="next-flying-artwork" :style="flyingStyle" :src="card.track.artwork" :palette="card.track.palette" :size="1024" aria-hidden="true" />
     <span v-if="bigPicture && !videoStage" class="sr-only" role="status" aria-live="polite">{{ announcement }}</span>
-    <BigPictureQueueDrawer ref="drawerComp" :state="queueDrawer" :video-mode="videoStage" :mobile="mobile" :drag-offset="drawerDragOffset" :dragging="drawerDragging" @close="closeQueueDrawer" @chevron="onQueueChevron" />
+    <BigPictureQueueDrawer v-if="!videoStage" ref="drawerComp" :state="queueDrawer" :video-mode="false" :mobile="mobile" :drag-offset="drawerDragOffset" :dragging="drawerDragging" @close="closeQueueDrawer" @chevron="onQueueChevron" />
   </div>
     <!-- Sheets open over the player (nested modal dialogs stay in the top layer). -->
     <SongActionsSheet show-equalizer :item="menu" :context="entry?.context" @close="menu = null" />

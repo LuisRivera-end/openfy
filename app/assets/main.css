@@ -246,6 +246,16 @@ main { outline: none; }
 .artist-link a:focus-visible, .album-link a:focus-visible { color: var(--text); text-decoration: underline; }
 @media (hover: hover) { .artist-link a:hover, .album-link a:hover { color: var(--text); text-decoration: underline; } }
 .now-playing .album-cover svg { width: 30px; }
+/* Quick favourite: pinned to the right edge of the song area, the title and artist leave room for it. */
+.now-playing { position: relative; }
+.now-playing:has(.now-playing-favorite) .now-playing-open > strong { padding-right: 36px; box-sizing: border-box; }
+.now-playing:has(.now-playing-favorite) .now-playing-artist { max-width: calc(100% - 36px); }
+.now-playing-favorite { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; min-width: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: transparent; z-index: 1; transition: color .15s ease, background .15s ease, transform .12s ease; }
+@media (hover: hover) { .now-playing-favorite:hover:not(:disabled) { background: color-mix(in srgb, var(--overlay) 7.8%, transparent); color: var(--text); } }
+.now-playing-favorite:active:not(:disabled) { transform: translateY(-50%) scale(.92); }
+.now-playing-favorite.active { color: var(--green); }
+.now-playing-favorite.active svg { fill: currentColor; }
+:root[data-motion-ui="on"] .now-playing-favorite.is-heart-popping { position: absolute; }
 .player-center { display: flex; flex-direction: column; align-items: center; width: 43%; max-width: 600px; gap: 4px; }
 .transport { display: flex; align-items: center; justify-content: center; gap: 11px; }
 .player-bar .transport .icon-button { width: 44px; height: 44px; flex-basis: 44px; }
@@ -2157,7 +2167,35 @@ h1, h2 { text-wrap: balance; }
   color: #fff;
   background: #000;
 }
-.video-stage.is-chrome-hidden { cursor: none; }
+.video-stage-scroller {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / .24) transparent;
+}
+.picture-turned .video-stage-scroller { touch-action: none; }
+.video-stage-hero {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+.video-stage-below {
+  position: relative;
+  container-type: inline-size;
+  min-height: max(260px, 42%);
+  padding: 28px max(24px, var(--safe-right)) calc(48px + var(--safe-bottom)) max(24px, var(--safe-left));
+  background: linear-gradient(to bottom, #000 0%, #0b0b0f 36px, #0b0b0f 100%);
+  border-top: 1px solid rgb(255 255 255 / .08);
+}
+.video-stage.is-chrome-hidden, .video-stage.is-chrome-hidden * { cursor: none; }
 .video-stage-screen { position: absolute; inset: 0; overflow: hidden; background: #000; }
 .video-stage-screen > :is(.music-video, .video-stage-poster) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .video-stage-poster { opacity: .55; transition: opacity 280ms cubic-bezier(.2, 0, .2, 1); user-select: none; }
@@ -2281,11 +2319,19 @@ h1, h2 { text-wrap: balance; }
 
 /* Phones in portrait: the clip at the top, title and controls below it, always visible. */
 .video-stage.is-portrait {
+  background: #050505;
+}
+.video-stage.is-portrait .video-stage-hero {
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  padding-bottom: var(--safe-bottom);
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
   background: #050505;
+}
+.video-stage.is-portrait .video-stage-below {
+  padding: 20px max(16px, var(--safe-right)) calc(36px + var(--safe-bottom)) max(16px, var(--safe-left));
+  background: linear-gradient(to bottom, #050505 0%, #0c0c10 28px, #0c0c10 100%);
 }
 .video-stage.is-portrait :is(.video-stage-top, .video-stage-bottom) { position: relative; inset: auto; background: none; }
 .video-stage.is-portrait .video-stage-top { min-height: calc(60px + var(--safe-top)); padding: var(--safe-top) max(8px, var(--safe-right)) 0 max(8px, var(--safe-left)); }
@@ -2342,6 +2388,15 @@ h1, h2 { text-wrap: balance; }
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+}
+.video-stage .queue-peek-chevron svg {
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1);
+}
+.video-stage .queue-peek-chevron.is-revealed svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-stage .queue-peek-chevron svg { transition: none; }
 }
 .immersive-queue-trigger {
   position: absolute;

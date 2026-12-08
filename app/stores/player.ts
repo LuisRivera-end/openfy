@@ -60,7 +60,13 @@ export const usePlayerStore = defineStore('player', () => {
   /** Songs whose music video is being resolved, so the video player can wait for the answer instead of flashing the song layout. */
   const videoResolving = ref<Set<string>>(new Set())
   const videoRequests = new Map<string, Promise<MusicVideoResult | null>>()
-  const videoMisses = new Map<string, number>()
+  const VIDEO_MISS_TTL_MS = 300_000
+  const VIDEO_MISS_RETENTION_MS = 3_600_000
+  const VIDEO_QUEUE_CONCURRENCY = 2
+  const videoMisses = ref<Record<string, number>>({})
+  const queuedVideoResolutions: YouTubeSong[] = []
+  const queuedVideoIds = new Set<string>()
+  let activeQueueResolutions = 0
   /** Clips that failed for good this session (not persisted): their matches count as no match. */
   const failedVideoIds = ref<Set<string>>(new Set())
   const currentEntry = computed(() => queue.value[index.value])
@@ -195,16 +201,7 @@ export const usePlayerStore = defineStore('player', () => {
   /** The clip whose audio the deck plays for this entry in video mode, when it is another recording than the song. */
   function videoCounterpart(entry: PlaybackEntry | undefined) {
     const match = videoMode.value ? videoMatch(entry) : null
-    if (match?.kind !== 'counterpart' || !library.connected || !navigator.onLine) return null
-    // Local first: a downloaded or local copy keeps playing unless the user switched this very song to video.
-    if (entry?.source === 'youtube' && hasLocalCopy(entry) && entry.song.videoId !== explicitVideoId) return null
-    return match
-  }
-  /** Song the user switched to video with the player switch; video mode carried to later songs never replaces a download. */
-  let explicitVideoId: string | null = null
-  function hasLocalCopy(entry: PlaybackEntry & { source: 'youtube' }) {
-    if (downloads.records[playbackKey(entry)]?.state === 'ready') return true
-    return Boolean(library.youtubeSongMap.get(entry.song.videoId)?.localAudio)
+    return match?.kind === 'counterpart' && library.connected && navigator.onLine ? match : null
   }
   /** Id of the recording whose audio the deck plays: the song, or its music video in video mode. */
   function audibleVideoId(entry: PlaybackEntry & { source: 'youtube' }) { return videoCounterpart(entry)?.videoId ?? entry.song.videoId }
@@ -212,6 +209,13 @@ export const usePlayerStore = defineStore('player', () => {
   function videoShownFor(entry: PlaybackEntry | undefined) {
     const match = videoMode.value ? videoMatch(entry) : null
     return match && library.connected && navigator.onLine ? match : null
+  }
+  function recordVideoMiss(videoId: string) {
+    const now = Date.now()
+    for (const [id, missedAt] of Object.entries(videoMisses.value)) {
+      if (id !== videoId && now - missedAt >= VIDEO_MISS_RETENTION_MS) delete videoMisses.value[id]
+    }
+    videoMisses.value[videoId] = now
   }
   function resolveVideo(song: YouTubeSong): Promise<MusicVideoResult | null> {
     const known = videoMatches.value[song.videoId]
@@ -222,7 +226,7 @@ export const usePlayerStore = defineStore('player', () => {
       onVideoResolved(song.videoId)
       return Promise.resolve(self)
     }
-    if (!library.connected || !navigator.onLine || Date.now() - (videoMisses.get(song.videoId) ?? 0) < 300_000) return Promise.resolve(null)
+    if (!library.connected || !navigator.onLine || Date.now() - (videoMisses.value[song.videoId] ?? 0) < VIDEO_MISS_TTL_MS) return Promise.resolve(null)
     const pending = videoRequests.get(song.videoId)
     if (pending) return pending
     const request = $fetch<MusicVideoResult>('/api/music/video/resolve', {
@@ -231,9 +235,10 @@ export const usePlayerStore = defineStore('player', () => {
       retry: VIDEO_RETRIES, retryDelay: 1500, retryStatusCodes: [408, 425, 502, 503, 504],
     }).then(result => {
       videoMatches.value[song.videoId] = result
+      if (videoMisses.value[song.videoId] !== undefined) delete videoMisses.value[song.videoId]
       onVideoResolved(song.videoId)
       return result
-    }).catch(() => { videoMisses.set(song.videoId, Date.now()); return null })
+    }).catch(() => { recordVideoMiss(song.videoId); return null })
       .finally(() => {
         videoRequests.delete(song.videoId)
         const resolving = new Set(videoResolving.value); resolving.delete(song.videoId); videoResolving.value = resolving
@@ -241,6 +246,54 @@ export const usePlayerStore = defineStore('player', () => {
     videoRequests.set(song.videoId, request)
     videoResolving.value = new Set([...videoResolving.value, song.videoId])
     return request
+  }
+  /** Reactive check for presentation: true once a song has a cached match (including null) or any recorded miss (even if TTL expired). */
+  function isVideoResolved(videoId: string): boolean {
+    return videoMatches.value[videoId] !== undefined || videoMisses.value[videoId] !== undefined
+  }
+  /** Imperative check: true when a YouTube song has no cached match, no in-flight request, and no unexpired miss. */
+  function shouldRequestVideo(videoId: string): boolean {
+    if (videoMatches.value[videoId] !== undefined || videoRequests.has(videoId)) return false
+    const missedAt = videoMisses.value[videoId]
+    return missedAt === undefined || Date.now() - missedAt >= VIDEO_MISS_TTL_MS
+  }
+  function pumpQueueVideoResolutions() {
+    if (!library.connected || !navigator.onLine) return
+    while (activeQueueResolutions < VIDEO_QUEUE_CONCURRENCY && queuedVideoResolutions.length > 0) {
+      const song = queuedVideoResolutions.shift()!
+      queuedVideoIds.delete(song.videoId)
+      if (!shouldRequestVideo(song.videoId)) continue
+      activeQueueResolutions++
+      void resolveVideo(song).finally(() => {
+        activeQueueResolutions--
+        pumpQueueVideoResolutions()
+      })
+    }
+  }
+  /** Enqueues upcoming queue songs for lazy video resolution (FIFO, max 2 concurrent, deduped). */
+  function resolveQueueVideos(songs: YouTubeSong[]) {
+    if (!library.connected || !navigator.onLine) return
+    for (const song of songs) {
+      if (!shouldRequestVideo(song.videoId) || queuedVideoIds.has(song.videoId)) continue
+      queuedVideoIds.add(song.videoId)
+      queuedVideoResolutions.push(song)
+    }
+    pumpQueueVideoResolutions()
+  }
+  /** Drops queued (not yet started) queue resolutions; when `keepVideoIds` is given, only drops items outside it. */
+  function pruneQueuedVideoResolutions(keepVideoIds?: ReadonlySet<string>) {
+    if (!keepVideoIds || keepVideoIds.size === 0) {
+      queuedVideoResolutions.length = 0
+      queuedVideoIds.clear()
+      return
+    }
+    for (let i = queuedVideoResolutions.length - 1; i >= 0; i--) {
+      const id = queuedVideoResolutions[i]!.videoId
+      if (!keepVideoIds.has(id)) {
+        queuedVideoResolutions.splice(i, 1)
+        queuedVideoIds.delete(id)
+      }
+    }
   }
   /** A late answer for the current song still switches it to its video while near the start. */
   function onVideoResolved(videoId: string) {
@@ -277,7 +330,6 @@ export const usePlayerStore = defineStore('player', () => {
     loadCurrent(resume, mapPosition(fromPosition, fromDuration || null, toDuration))
   }
   function setVideoMode(on: boolean) {
-    explicitVideoId = on && currentEntry.value?.source === 'youtube' ? currentEntry.value.song.videoId : null
     if (videoMode.value === on) return
     const entry = currentEntry.value
     const before = entry?.source === 'youtube' ? audibleVideoId(entry) : null
@@ -1088,7 +1140,6 @@ export const usePlayerStore = defineStore('player', () => {
     abortActiveTransition(true)
     invalidatePreparedNext()
     videoMode.value = asVideos
-    explicitVideoId = null
     activeAudio()?.pause()
     queue.value = identifyQueue(entries.map(({ context: _context, queueId: _queueId, ...entry }) => ({ ...entry, ...(context ? { context: { ...context } } : {}) })))
     originalQueue = [...queue.value]
@@ -1536,7 +1587,7 @@ export const usePlayerStore = defineStore('player', () => {
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, markVideoFailed,
+  return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
