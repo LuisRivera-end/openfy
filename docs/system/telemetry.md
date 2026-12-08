@@ -24,6 +24,12 @@ Solo se incluyen sesiones con contexto y tiempo escuchado mayor que cero. Se con
 
 Las tarjetas de colección abren su página. Reproducir una canción reciente inicia una cola con las canciones sueltas de esa fila y mantiene el origen `song`. PWA y Windows guardan la respuesta en `listening-recent-v2`; ignoran el formato anterior. Sin conexión se conserva la última respuesta guardada y las escuchas pendientes aparecen después de sincronizarse. Las sesiones antiguas sin contexto siguen aportando estadísticas, pero no se reinterpretan para recientes; la fila puede comenzar vacía tras actualizar.
 
+### Tipos de contexto permitidos y normalización nativa
+
+El contrato compartido (`shared/types/telemetry.ts`, `server/utils/telemetry.ts`) admite exactamente cinco valores para `context.kind`: `'song'`, `'favorites'`, `'playlist'`, `'album'` y `'artist'`. El endpoint `POST /api/telemetry/listening` valida el lote completo de forma atómica con Zod (`listeningBatchSchema`): un solo `context.kind` no reconocido rechaza el lote entero con HTTP `400` (`invalid_union`), impidiendo sincronizar también las sesiones válidas pendientes.
+
+Las reproducciones iniciadas desde tarjetas de vídeo en el buscador deben emitir `context.kind = "song"` (nunca `"video"`). Para proteger sesiones ya persistidas en `listening.json` con el valor heredado `"video"`, `ListeningContext.Normalize` (`desktop/Openfy.Core/Listening.cs`) mapea `"video"` → `"song"`, valida los campos obligatorios de cada tipo y descarta cualquier otro valor inválido como `null`. Esta normalización se aplica al cargar `listening.json` en `ListeningClient.InitializeAsync()`, al iniciar o restaurar sesiones en `ListeningAccumulator` y antes de enviar cada lote en `FlushAsync()`, preservando las escuchas encoladas sin perder progreso.
+
 Este cambio añade campos opcionales al JSON existente; no introduce migraciones ni cambia las versiones actuales de SQLite (9), IndexedDB (4) o los snapshots de cola. Los resúmenes mensuales y anuales se calculan a partir de estas mismas sesiones; ver [recap.md](recap.md).
 
 Las fechas se guardan en UTC. Los días y el año se delimitan en `America/Mexico_City`: siete días incluyen hoy y los seis días naturales anteriores; treinta incluyen hoy y los veintinueve anteriores. Si una sesión cruza medianoche, los minutos se reparten entre ambos días y la reproducción pertenece al día en que alcanzó el umbral.

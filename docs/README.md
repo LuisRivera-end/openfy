@@ -21,6 +21,7 @@
 | Ciclo de apertura, timeouts y reintentos | [system/startup.md](system/startup.md) | `shared/utils/startup.ts`, `app/stores/startup.ts`, `desktop/Openfy.Core/StartupCoordinator.cs` |
 | App nativa de Windows (WinUI 3, WASAPI, Direct3D, pipe) | [platforms/windows/windows-native.md](platforms/windows/windows-native.md) | `desktop/Openfy.Windows/`, `desktop/Openfy.Core/` |
 | Compilar, empaquetar, instalar o limpiar builds de Windows | [platforms/windows/performance-and-builds.md](platforms/windows/performance-and-builds.md) | `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`, `desktop/Openfy.Setup/` |
+| Memoria e invariantes del escenario de vídeo de Big Picture en Windows | [platforms/windows/big-picture-video-memoria.md](platforms/windows/big-picture-video-memoria.md) | `desktop/Openfy.Windows/Views/PlayerWindow.Video.cs`, `desktop/Openfy.Core/VideoScroll.cs`, `desktop/Openfy.Windows/Services/MemoryTrace.cs` |
 | Inicio automático al iniciar sesión en Windows | [platforms/windows/autostart.md](platforms/windows/autostart.md) | `desktop/Openfy.Windows/Services/StartupEntry.cs` |
 | Discord Rich Presence en Windows | [platforms/windows/discord-rich-presence-plan.md](platforms/windows/discord-rich-presence-plan.md) | `desktop/Openfy.Core/DiscordPresence.cs`, `desktop/Openfy.Windows/Services/DiscordRpcTransport.cs` |
 | Paridad visual WinUI vs Web CSS | [platforms/windows/native-design-parity.md](platforms/windows/native-design-parity.md) | `desktop/Openfy.Windows/Views/`, `app/assets/main.css` |
@@ -35,6 +36,7 @@
 | Descargas offline, verificación SHA-256 e IndexedDB/SQLite | [system/downloads.md](system/downloads.md) | `server/utils/audio-downloads.ts`, `app/stores/downloads.ts`, `app/service-worker/` |
 | Sistema de letras (incrustadas, LRCLIB, palabra por palabra) | [system/lyrics-validation.md](system/lyrics-validation.md) | `server/utils/lyrics.ts`, `shared/utils/lyrics.ts`, `desktop/Openfy.Core/LyricsMatching.cs` |
 | Portadas animadas, vídeo de artista y presentación de álbum | [system/motion-art.md](system/motion-art.md) | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` |
+| Vídeos musicales y cola de vídeo en Big Picture («Resolver visibles») | [system/music-videos.md](system/music-videos.md) | `server/utils/youtube-video.ts`, `shared/utils/music-video.ts`, `tests/fixtures/music-video-contract.json` |
 | Telemetría (90 %), recientes por contexto, géneros y recomendaciones | [system/telemetry.md](system/telemetry.md) | `server/utils/telemetry.ts`, `shared/utils/telemetry.ts`, `desktop/Openfy.Core/Listening.cs` |
 | Sincronización LAN Android–PC sin Tailscale (QR, código, mDNS, pin TLS, preferencias) | [system/lan-sync.md](system/lan-sync.md) | `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/` |
 | Tu resumen mensual y anual (reglas, API, historias y estado visto) | [system/recap.md](system/recap.md) | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/pages/recap/[[period]].vue` |
