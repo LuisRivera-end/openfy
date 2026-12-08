@@ -8,6 +8,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -16,15 +17,12 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +31,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -52,8 +49,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -69,6 +72,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -77,25 +81,30 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,7 +113,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -131,11 +142,21 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import app.openfy.android.data.Song
 import app.openfy.android.playback.MusicVideoSync
+import app.openfy.android.playback.QueueCardKind
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.VideoModeStore
+import app.openfy.android.playback.VideoScroll
 import app.openfy.android.provider.MusicVideoMatch
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -292,11 +313,11 @@ private fun PlaybackModeSegment(
 
 /**
  * Full-screen music video player stage.
- * - Portrait: uniform black stage across all themes, 16:9 edge-to-edge video at top, controls below,
- *   and a docked queue sheet below the controls that keeps all playback controls fixed and visible.
- * - Immersive landscape: edge-to-edge video on black, floating controls with dark scrims that auto-hide
- *   via [MusicVideoSync.controlsHidden] after [MusicVideoSync.HIDE_CONTROLS_MS] (pinned while queue is open
- *   or TalkBack is enabled), and an end-aligned queue panel between the top and bottom control bars.
+ * - Portrait: uniform black stage across all themes with a vertically centered 16:9 video and controls
+ *   block in the hero viewport, followed by a continuous 1:1 scrollable 16:9 queue grid below.
+ * - Immersive landscape: edge-to-edge video on black in the hero viewport with floating controls that
+ *   auto-hide via [MusicVideoSync.controlsHidden] (pinned while scrolled into the queue or TalkBack is
+ *   enabled), followed by a responsive 1/2/3-column 16:9 video queue grid below.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -331,10 +352,12 @@ internal fun MusicVideoStage(
     val videoReady by (videoController?.videoReady ?: emptyBoolFlow).collectAsStateWithLifecycle()
     val videoSize by (videoController?.videoSize ?: emptySizeFlow).collectAsStateWithLifecycle()
 
+    val videoMode by VideoModeStore.videoMode.collectAsStateWithLifecycle()
     val loadedVideo by VideoModeStore.loadedVideo.collectAsStateWithLifecycle()
     val videoCaptions by VideoModeStore.videoCaptions.collectAsStateWithLifecycle()
     val videoFailed by VideoModeStore.videoFailed.collectAsStateWithLifecycle()
     val resolvingIds by VideoModeStore.resolving.collectAsStateWithLifecycle()
+    val networkOnline by vm.networkOnline.collectAsStateWithLifecycle()
     val isResolving = remember(song.id, resolvingIds) { VideoModeStore.isResolving(song) }
 
     val lyricsRow by vm.lyrics.collectAsStateWithLifecycle()
@@ -411,6 +434,7 @@ internal fun MusicVideoStage(
         .background(Color.Black)
         .semantics { testTag = "music-video-stage" }
     val failureAlreadyAnnounced = announcedFailureSongId == song.id
+    val queueResolveActive = isStarted && videoMode && networkOnline
 
     if (immersive) {
         ImmersiveLandscapeVideoStage(
@@ -431,10 +455,10 @@ internal fun MusicVideoStage(
             captionsAvailable = captionsAvailable,
             videoCaptions = videoCaptions,
             captionText = captionText,
-            queueOpen = queueOpen,
+            queueResolveActive = queueResolveActive,
             onTextureReady = { attachedTexture = it },
-            onToggleQueue = onToggleQueue,
-            onCloseQueue = onCloseQueue,
+            onTextureReleased = { tv -> if (attachedTexture === tv) attachedTexture = null },
+            onCloseExternalQueue = { if (queueOpen) onCloseQueue() },
             onSetVideoMode = onSetVideoMode,
             onExitFullscreen = onExitFullscreen,
             dismiss = dismiss,
@@ -462,10 +486,10 @@ internal fun MusicVideoStage(
             videoCaptions = videoCaptions,
             captionText = captionText,
             canFullscreen = canFullscreen,
-            queueOpen = queueOpen,
+            queueResolveActive = queueResolveActive,
             onTextureReady = { attachedTexture = it },
-            onToggleQueue = onToggleQueue,
-            onCloseQueue = onCloseQueue,
+            onTextureReleased = { tv -> if (attachedTexture === tv) attachedTexture = null },
+            onCloseExternalQueue = { if (queueOpen) onCloseQueue() },
             onSetVideoMode = onSetVideoMode,
             onEnterFullscreen = onEnterFullscreen,
             dismiss = dismiss,
@@ -496,6 +520,165 @@ private fun computeActiveCaption(
     return lines.getOrNull(activeIndex)?.text?.trim().orEmpty()
 }
 
+private data class VideoQueueOccurrence(val index: Int, val id: String, val key: String)
+
+private val QueueSurfaceBg = Color(0xFF101014)
+
+@Composable
+private fun rememberUpcomingVideoQueue(
+    state: PlayerState,
+    upcomingIndices: List<Int>?,
+    occurrenceKeys: List<String>?,
+): List<VideoQueueOccurrence> {
+    val rows = remember(state.queue, occurrenceKeys) {
+        val counts = mutableMapOf<String, Int>()
+        state.queue.mapIndexed { index, id ->
+            val occurrence = counts.getOrDefault(id, 0)
+            counts[id] = occurrence + 1
+            VideoQueueOccurrence(index, id, occurrenceKeys?.getOrNull(index) ?: "$id#$occurrence")
+        }
+    }
+    val activeShuffle = state.shuffle || state.shuffleMode != ShuffleMode.Off
+    return remember(rows, state.index, activeShuffle, upcomingIndices) {
+        val indices = upcomingIndices.takeIf { activeShuffle } ?: ((state.index + 1) until rows.size).toList()
+        indices.distinct().filter { it != state.index }.mapNotNull { rows.getOrNull(it) }
+    }
+}
+
+private fun scrollVideoStageToTop(
+    scope: CoroutineScope,
+    gridState: LazyGridState,
+    reduced: Boolean,
+    onDone: () -> Unit = {},
+) {
+    onDone()
+    scope.launch {
+        if (reduced) {
+            gridState.scrollToItem(0, 0)
+        } else {
+            gridState.animateScrollToItem(0, 0)
+        }
+    }
+}
+
+private fun toggleVideoQueueScroll(
+    scope: CoroutineScope,
+    gridState: LazyGridState,
+    viewportHeightPx: Double,
+    reduced: Boolean,
+    onAction: () -> Unit = {},
+) {
+    onAction()
+    scope.launch {
+        val currentOffset = if (gridState.firstVisibleItemIndex > 0) {
+            viewportHeightPx
+        } else {
+            gridState.firstVisibleItemScrollOffset.toDouble()
+        }
+        val target = VideoScroll.toggleTarget(currentOffset, viewportHeightPx)
+        if (target <= 0) {
+            if (reduced) {
+                gridState.scrollToItem(0, 0)
+            } else {
+                gridState.animateScrollToItem(0, 0)
+            }
+        } else {
+            val heroPx = viewportHeightPx.roundToInt().coerceAtLeast(1)
+            if (target >= heroPx) {
+                if (reduced) {
+                    gridState.scrollToItem(1, 0)
+                } else {
+                    gridState.animateScrollToItem(1, 0)
+                }
+            } else {
+                if (reduced) {
+                    gridState.scrollToItem(0, target)
+                } else {
+                    gridState.animateScrollToItem(0, target)
+                }
+            }
+        }
+    }
+}
+
+private const val QueueFirstGridIndex = 2
+private const val QueueResolveDebounceMs = 120L
+
+internal fun isVideoThumbnailArtwork(artwork: String?): Boolean {
+    val art = artwork?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val host = runCatching { java.net.URI(art).host }.getOrNull() ?: return false
+    return host.equals("i.ytimg.com", ignoreCase = true)
+}
+
+@Composable
+private fun ObserveVisibleQueueVideoResolution(
+    vm: OpenfyViewModel,
+    gridState: LazyGridState,
+    upcoming: List<VideoQueueOccurrence>,
+    songsById: Map<String, Song>,
+    columns: Int,
+    active: Boolean,
+) {
+    val currentColumns by rememberUpdatedState(columns)
+
+    DisposableEffect(vm) {
+        onDispose {
+            vm.resolveQueueVideos(emptyList())
+        }
+    }
+
+    LaunchedEffect(vm, gridState, active, upcoming, songsById) {
+        if (!active) {
+            vm.resolveQueueVideos(emptyList())
+            return@LaunchedEffect
+        }
+        val visibleRangeFlow = snapshotFlow {
+            val itemCount = upcoming.size
+            if (itemCount == 0) return@snapshotFlow null
+            val visibleIndices = gridState.layoutInfo.visibleItemsInfo
+                .filter { it.contentType == "video-queue-card" }
+                .mapNotNull { info -> (info.index - QueueFirstGridIndex).takeIf { it in 0 until itemCount } }
+            if (visibleIndices.isEmpty()) return@snapshotFlow null
+            val cols = currentColumns.coerceAtLeast(1)
+            val firstIdx = visibleIndices.min()
+            val maxIdx = visibleIndices.max()
+            val lastIdx = minOf(itemCount - 1, ((maxIdx / cols) + 2) * cols - 1)
+            firstIdx..lastIdx
+        }.distinctUntilChanged()
+
+        combine(
+            visibleRangeFlow,
+            vm.resolvedVideoIds,
+            VideoModeStore.resolving,
+            VideoModeStore.failedVideoIds,
+        ) { range, _, _, failed ->
+            if (range == null) return@combine emptyList<String>()
+            val ids = ArrayList<String>(range.last - range.first + 1)
+            for (i in range) {
+                val id = upcoming[i].id
+                val song = songsById[id] ?: continue
+                if (song.source != "youtube") continue
+                val songVideoId = song.id.removePrefix("youtube:").takeIf { it.isNotBlank() } ?: continue
+                val videoType = VideoModeStore.videoTypeOf(song)
+                val isNonFailedSelf = MusicVideoSync.isSelfVideo(videoType) && songVideoId !in failed
+                if (!isNonFailedSelf && VideoModeStore.needsResolution(songVideoId)) {
+                    ids.add(id)
+                }
+            }
+            ids
+        }
+            .distinctUntilChanged()
+            .collectLatest { ids ->
+                if (ids.isEmpty()) {
+                    vm.resolveQueueVideos(emptyList())
+                } else {
+                    delay(QueueResolveDebounceMs)
+                    vm.resolveQueueVideos(ids)
+                }
+            }
+    }
+}
+
 @Composable
 private fun PortraitVideoStage(
     vm: OpenfyViewModel,
@@ -515,10 +698,10 @@ private fun PortraitVideoStage(
     videoCaptions: Boolean,
     captionText: String,
     canFullscreen: Boolean,
-    queueOpen: Boolean,
+    queueResolveActive: Boolean,
     onTextureReady: (TextureView) -> Unit,
-    onToggleQueue: () -> Unit,
-    onCloseQueue: () -> Unit,
+    onTextureReleased: (TextureView) -> Unit,
+    onCloseExternalQueue: () -> Unit,
     onSetVideoMode: (Boolean) -> Unit,
     onEnterFullscreen: () -> Unit,
     dismiss: () -> Unit,
@@ -528,317 +711,351 @@ private fun PortraitVideoStage(
     swipeOffset: Animatable<Float, AnimationVector1D>?,
     modifier: Modifier = Modifier,
 ) {
-    val expandSpec = if (reduced) snap<androidx.compose.ui.unit.IntSize>() else tween<androidx.compose.ui.unit.IntSize>(StageAnimMs)
-    val fadeSpec = if (reduced) snap<Float>() else tween<Float>(StageAnimMs)
+    val upcoming = rememberUpcomingVideoQueue(state, upcomingIndices, queueOccurrenceKeys)
+    val songsById = remember(library.songs) { library.songs.associateBy { it.id } }
+    val gridState = rememberLazyGridState()
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
-    Column(
-        modifier = modifier
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .displayCutoutPadding()
-    ) {
-        // Portrait top bar: close, Canción | Vídeo switch, options
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            StageIconButton(
-                icon = Icons.Default.KeyboardArrowDown,
-                label = strings.t("player.closeExpanded"),
-                onClick = dismiss,
-                iconSize = 28.dp,
-            )
-            PlaybackModeSwitch(
-                videoMode = true,
-                onSelectVideoMode = onSetVideoMode,
-            )
-            StageIconButton(
-                icon = Icons.Default.MoreVert,
-                label = strings.t("player.expandedSongOptions"),
-                onClick = actions,
-            )
+    ObserveVisibleQueueVideoResolution(
+        vm = vm,
+        gridState = gridState,
+        upcoming = upcoming,
+        songsById = songsById,
+        columns = 1,
+        active = queueResolveActive,
+    )
+
+    BoxWithConstraints(modifier = modifier) {
+        val viewportHeightDp = maxHeight
+        val viewportHeightPx = with(density) { viewportHeightDp.toPx() }.toDouble()
+        val queueRevealed by remember(gridState, viewportHeightPx) {
+            derivedStateOf {
+                if (gridState.firstVisibleItemIndex > 0) {
+                    true
+                } else {
+                    VideoScroll.isRevealed(
+                        scrollOffset = gridState.firstVisibleItemScrollOffset.toDouble(),
+                        viewportHeight = viewportHeightPx,
+                    )
+                }
+            }
         }
 
-        // Full-width 16:9 video frame
-        Box(
+        BackHandler(enabled = queueRevealed) {
+            scrollVideoStageToTop(coroutineScope, gridState, reduced, onCloseExternalQueue)
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(1),
+            state = gridState,
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .fillMaxSize()
                 .background(Color.Black)
-                .semantics { contentDescription = strings.t("player.videoPlayer") },
-            contentAlignment = Alignment.Center,
+                .semantics { testTag = "video-scroll-grid" },
         ) {
-            VideoSurfaceCanvas(
-                song = song,
-                videoReady = videoReady,
-                videoSize = videoSize,
-                loadedVideo = loadedVideo,
-                isResolving = isResolving,
-                videoFailed = videoFailed,
-                reduced = reduced,
-                strings = strings,
-                onTextureReady = onTextureReady,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (!videoFailed && captionText.isNotBlank()) {
-                CaptionPill(
-                    text = captionText,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-            if (videoFailed) {
-                VideoFailureNotice(
-                    songId = song.id,
-                    text = strings.t("player.videoFailed"),
-                    alreadyAnnounced = failureAlreadyAnnounced,
-                    onAnnounced = onFailureAnnounced,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        // Controls below the video: always fixed and visible even while queue is open.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = if (queueOpen) 8.dp else 14.dp),
-        ) {
-            // Title, artist, favorite
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    val marquee = if (reduced) Modifier else Modifier.basicMarquee()
-                    Text(
-                        text = song.title,
-                        modifier = Modifier.fillMaxWidth().then(marquee),
-                        color = PlayerText,
-                        fontSize = if (queueOpen) 17.sp else 20.sp,
-                        lineHeight = if (queueOpen) 22.sp else 25.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = song.artist,
-                        color = PlayerSecondaryText,
-                        fontSize = if (queueOpen) 13.sp else 14.sp,
-                        lineHeight = 18.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val favLabel = strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")
-                IconButton(
-                    onClick = { vm.favorite(song) },
-                    modifier = Modifier
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .semantics { contentDescription = favLabel },
-                ) {
-                    MotionFavoriteIcon(
-                        favorite = song.favorite,
-                        activeTint = PlayerAccent,
-                        inactiveTint = PlayerText,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            // Progress Slider (48 dp touch height) + timestamps
-            VideoProgressBar(
-                vm = vm,
-                songId = song.id,
-                duration = state.duration,
-                strings = strings,
-                showTimestampsRow = true,
-            )
-
-            // Transport: Shuffle / Previous / Play-Pause / Next / Repeat
-            val effectiveShuffle = if (state.shuffleMode == ShuffleMode.Off && state.shuffle) ShuffleMode.Shuffle else state.shuffleMode
-            val shuffleActive = effectiveShuffle != ShuffleMode.Off
-            val shuffleIcon = if (effectiveShuffle == ShuffleMode.Smart) ShuffleSmartIcon else Icons.Default.Shuffle
-            val repeatActive = state.repeat != Player.REPEAT_MODE_OFF
-            val repeatIcon = if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
-            val playSize = if (queueOpen) 52.dp else 64.dp
-            val playIconSize = if (queueOpen) 28.dp else 34.dp
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = if (queueOpen) 2.dp else 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StageToggleButton(
-                    icon = shuffleIcon,
-                    label = strings.t("player.shuffleControl"),
-                    stateDesc = shuffleStateDescription(strings, state),
-                    active = shuffleActive,
-                    onClick = vm::shuffle,
-                )
-                StageIconButton(
-                    icon = Icons.Default.SkipPrevious,
-                    label = strings.t("player.expandedPrevious"),
-                    onClick = vm::previous,
-                    iconSize = 34.dp,
-                )
-                FilledIconButton(
-                    onClick = vm::toggle,
-                    modifier = Modifier
-                        .size(playSize)
-                        .semantics {
-                            contentDescription = strings.t(
-                                if (state.playing) "player.expandedPause" else "player.expandedPlay"
-                            )
-                        },
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = PlayerText,
-                        contentColor = Color.Black,
-                    ),
-                ) {
-                    MotionPlayPauseIcon(
-                        playing = state.playing,
-                        tint = Color.Black,
-                        modifier = Modifier.size(playIconSize),
-                    )
-                }
-                StageIconButton(
-                    icon = Icons.Default.SkipNext,
-                    label = strings.t("player.expandedNext"),
-                    onClick = vm::next,
-                    iconSize = 34.dp,
-                )
-                StageToggleButton(
-                    icon = repeatIcon,
-                    label = strings.t("player.expandedRepeat"),
-                    stateDesc = repeatStateDescription(strings, state.repeat),
-                    active = repeatActive,
-                    onClick = vm::repeat,
-                )
-            }
-
-            // Tools row: Captions (only when synced lyrics exist) / Queue switch / Fullscreen
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = if (queueOpen) 2.dp else 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (captionsAvailable) {
-                    StageToggleButton(
-                        icon = if (videoCaptions) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaption,
-                        label = strings.t("player.captions"),
-                        stateDesc = strings.t(if (videoCaptions) "common.on" else "common.off"),
-                        active = videoCaptions,
-                        onClick = vm::toggleVideoCaptions,
-                        isSwitch = true,
-                    )
-                }
-                QueueSwitchButton(
-                    queueOpen = queueOpen,
-                    strings = strings,
-                    onToggle = onToggleQueue,
-                )
-                if (canFullscreen) {
-                    StageIconButton(
-                        icon = Icons.Default.Fullscreen,
-                        label = strings.t("player.fullscreen"),
-                        onClick = onEnterFullscreen,
-                    )
-                }
-            }
-
-            // Dedicated chevron row for peeking the queue
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                QueueChevronButton(
-                    queueOpen = queueOpen,
-                    reduced = reduced,
-                    strings = strings,
-                    onClick = onToggleQueue,
-                )
-            }
-        }
-
-        // Docked queue sheet below controls when open (controls remain fixed & visible above)
-        AnimatedVisibility(
-            visible = queueOpen,
-            modifier = Modifier
-                .weight(1f, fill = true)
-                .fillMaxWidth(),
-            enter = fadeIn(fadeSpec) + expandVertically(expandSpec, expandFrom = Alignment.Bottom),
-            exit = fadeOut(fadeSpec) + shrinkVertically(expandSpec, shrinkTowards = Alignment.Bottom),
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = PlayerSurface,
-                contentColor = PlayerText,
-            ) {
+            item(key = "video-hero", span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp)
+                        .fillMaxWidth()
+                        .height(viewportHeightDp)
+                        .statusBarsPadding()
+                        .displayCutoutPadding(),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(width = 36.dp, height = 4.dp)
-                                .clip(CircleShape)
-                                .background(PlayerSecondaryText.copy(alpha = 0.45f))
-                        )
+                    // Portrait top bar: close, Canción | Vídeo switch, options
+                    val topBarSwipe = if (!queueRevealed) {
+                        Modifier.playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset)
+                    } else {
+                        Modifier
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(topBarSwipe)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = strings.t("player.upNext"),
-                            color = PlayerText,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
+                        StageIconButton(
+                            icon = Icons.Default.KeyboardArrowDown,
+                            label = strings.t("player.closeExpanded"),
+                            onClick = dismiss,
+                            iconSize = 28.dp,
+                        )
+                        PlaybackModeSwitch(
+                            videoMode = true,
+                            onSelectVideoMode = onSetVideoMode,
                         )
                         StageIconButton(
-                            icon = Icons.Default.Close,
-                            label = strings.t("player.closeQueue"),
-                            onClick = onCloseQueue,
-                            iconSize = 20.dp,
+                            icon = Icons.Default.MoreVert,
+                            label = strings.t("player.expandedSongOptions"),
+                            onClick = actions,
                         )
                     }
-                    PlayerQueue(
-                        vm = vm,
-                        song = song,
-                        state = state,
-                        library = library,
-                        upcomingIndices = upcomingIndices,
-                        occurrenceKeys = queueOccurrenceKeys,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+
+                    // Vertically centered hero block: 16:9 video + metadata + controls (no dead black void)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        // Full-width 16:9 video frame
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                                .background(Color.Black)
+                                .semantics { contentDescription = strings.t("player.videoPlayer") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            VideoSurfaceCanvas(
+                                song = song,
+                                videoReady = videoReady,
+                                videoSize = videoSize,
+                                loadedVideo = loadedVideo,
+                                isResolving = isResolving,
+                                videoFailed = videoFailed,
+                                reduced = reduced,
+                                strings = strings,
+                                onTextureReady = onTextureReady,
+                                onTextureReleased = onTextureReleased,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (!videoFailed && captionText.isNotBlank()) {
+                                CaptionPill(
+                                    text = captionText,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
+                            if (videoFailed) {
+                                VideoFailureNotice(
+                                    songId = song.id,
+                                    text = strings.t("player.videoFailed"),
+                                    alreadyAnnounced = failureAlreadyAnnounced,
+                                    onAnnounced = onFailureAnnounced,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+
+                        // Controls below the video
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 16.dp),
+                        ) {
+                            // Title, artist, favorite
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                    val marquee = if (reduced) Modifier else Modifier.basicMarquee()
+                                    Text(
+                                        text = song.title,
+                                        modifier = Modifier.fillMaxWidth().then(marquee),
+                                        color = PlayerText,
+                                        fontSize = 20.sp,
+                                        lineHeight = 25.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = song.artist,
+                                        color = PlayerSecondaryText,
+                                        fontSize = 14.sp,
+                                        lineHeight = 18.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                val favLabel = strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")
+                                IconButton(
+                                    onClick = { vm.favorite(song) },
+                                    modifier = Modifier
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .semantics { contentDescription = favLabel },
+                                ) {
+                                    MotionFavoriteIcon(
+                                        favorite = song.favorite,
+                                        activeTint = PlayerAccent,
+                                        inactiveTint = PlayerText,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+
+                            // Progress Slider (48 dp touch height) + timestamps
+                            VideoProgressBar(
+                                vm = vm,
+                                songId = song.id,
+                                duration = state.duration,
+                                strings = strings,
+                                showTimestampsRow = true,
+                            )
+
+                            // Transport: Shuffle / Previous / Play-Pause / Next / Repeat
+                            val effectiveShuffle = if (state.shuffleMode == ShuffleMode.Off && state.shuffle) {
+                                ShuffleMode.Shuffle
+                            } else {
+                                state.shuffleMode
+                            }
+                            val shuffleActive = effectiveShuffle != ShuffleMode.Off
+                            val shuffleIcon = if (effectiveShuffle == ShuffleMode.Smart) {
+                                ShuffleSmartIcon
+                            } else {
+                                Icons.Default.Shuffle
+                            }
+                            val repeatActive = state.repeat != Player.REPEAT_MODE_OFF
+                            val repeatIcon = if (state.repeat == Player.REPEAT_MODE_ONE) {
+                                Icons.Default.RepeatOne
+                            } else {
+                                Icons.Default.Repeat
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                StageToggleButton(
+                                    icon = shuffleIcon,
+                                    label = strings.t("player.shuffleControl"),
+                                    stateDesc = shuffleStateDescription(strings, state),
+                                    active = shuffleActive,
+                                    onClick = vm::shuffle,
+                                )
+                                StageIconButton(
+                                    icon = Icons.Default.SkipPrevious,
+                                    label = strings.t("player.expandedPrevious"),
+                                    onClick = vm::previous,
+                                    iconSize = 34.dp,
+                                )
+                                FilledIconButton(
+                                    onClick = vm::toggle,
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .semantics {
+                                            contentDescription = strings.t(
+                                                if (state.playing) "player.expandedPause" else "player.expandedPlay"
+                                            )
+                                        },
+                                    shape = CircleShape,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = PlayerText,
+                                        contentColor = Color.Black,
+                                    ),
+                                ) {
+                                    MotionPlayPauseIcon(
+                                        playing = state.playing,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(34.dp),
+                                    )
+                                }
+                                StageIconButton(
+                                    icon = Icons.Default.SkipNext,
+                                    label = strings.t("player.expandedNext"),
+                                    onClick = vm::next,
+                                    iconSize = 34.dp,
+                                )
+                                StageToggleButton(
+                                    icon = repeatIcon,
+                                    label = strings.t("player.expandedRepeat"),
+                                    stateDesc = repeatStateDescription(strings, state.repeat),
+                                    active = repeatActive,
+                                    onClick = vm::repeat,
+                                )
+                            }
+
+                            // Tools row: Captions (only when synced lyrics exist) / Queue switch / Fullscreen
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (captionsAvailable) {
+                                    StageToggleButton(
+                                        icon = if (videoCaptions) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaption,
+                                        label = strings.t("player.captions"),
+                                        stateDesc = strings.t(if (videoCaptions) "common.on" else "common.off"),
+                                        active = videoCaptions,
+                                        onClick = vm::toggleVideoCaptions,
+                                        isSwitch = true,
+                                    )
+                                }
+                                QueueSwitchButton(
+                                    queueOpen = queueRevealed,
+                                    strings = strings,
+                                    onToggle = {
+                                        toggleVideoQueueScroll(
+                                            scope = coroutineScope,
+                                            gridState = gridState,
+                                            viewportHeightPx = viewportHeightPx,
+                                            reduced = reduced,
+                                            onAction = onCloseExternalQueue,
+                                        )
+                                    },
+                                )
+                                if (canFullscreen) {
+                                    StageIconButton(
+                                        icon = Icons.Default.Fullscreen,
+                                        label = strings.t("player.fullscreen"),
+                                        onClick = onEnterFullscreen,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom chevron inviting the user to scroll up or tap to reveal the queue below
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(bottom = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        QueueChevronButton(
+                            queueOpen = queueRevealed,
+                            reduced = reduced,
+                            strings = strings,
+                            onClick = {
+                                toggleVideoQueueScroll(
+                                    scope = coroutineScope,
+                                    gridState = gridState,
+                                    viewportHeightPx = viewportHeightPx,
+                                    reduced = reduced,
+                                    onAction = onCloseExternalQueue,
+                                )
+                            },
+                        )
+                    }
                 }
             }
-        }
-        if (!queueOpen) {
-            Spacer(Modifier.weight(1f))
+
+            videoQueueSection(
+                vm = vm,
+                upcoming = upcoming,
+                songsById = songsById,
+                columns = 1,
+                strings = strings,
+                reduced = reduced,
+                safeInsets = null,
+                onScrollToTop = {
+                    scrollVideoStageToTop(coroutineScope, gridState, reduced, onCloseExternalQueue)
+                },
+            )
         }
     }
 }
@@ -862,10 +1079,10 @@ private fun ImmersiveLandscapeVideoStage(
     captionsAvailable: Boolean,
     videoCaptions: Boolean,
     captionText: String,
-    queueOpen: Boolean,
+    queueResolveActive: Boolean,
     onTextureReady: (TextureView) -> Unit,
-    onToggleQueue: () -> Unit,
-    onCloseQueue: () -> Unit,
+    onTextureReleased: (TextureView) -> Unit,
+    onCloseExternalQueue: () -> Unit,
     onSetVideoMode: (Boolean) -> Unit,
     onExitFullscreen: () -> Unit,
     dismiss: () -> Unit,
@@ -874,6 +1091,12 @@ private fun ImmersiveLandscapeVideoStage(
     queueOccurrenceKeys: List<String>?,
     modifier: Modifier = Modifier,
 ) {
+    val upcoming = rememberUpcomingVideoQueue(state, upcomingIndices, queueOccurrenceKeys)
+    val songsById = remember(library.songs) { library.songs.associateBy { it.id } }
+    val gridState = rememberLazyGridState()
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
     var idle by remember { mutableStateOf(false) }
     var wakeTick by remember { mutableIntStateOf(0) }
 
@@ -882,357 +1105,799 @@ private fun ImmersiveLandscapeVideoStage(
         wakeTick++
     }
 
-    // Wake controls whenever playing state, queue state, TalkBack state, or user activity changes.
-    LaunchedEffect(state.playing, queueOpen, talkBack, wakeTick) {
-        idle = false
-        if (state.playing && !queueOpen && !talkBack) {
-            delay(MusicVideoSync.HIDE_CONTROLS_MS.toLong())
-            idle = true
-        }
-    }
-
-    val controlsHidden = !talkBack && MusicVideoSync.controlsHidden(
-        overlay = true,
-        idle = idle,
-        playing = state.playing,
-        queueOpen = queueOpen,
-    )
     val fadeSpec = if (reduced) snap<Float>() else tween<Float>(StageAnimMs)
-    val slideSpec = if (reduced) snap<androidx.compose.ui.unit.IntOffset>() else tween<androidx.compose.ui.unit.IntOffset>(StageAnimMs)
     val safeInsets = WindowInsets.safeGestures.union(WindowInsets.displayCutout)
 
-    Box(modifier = modifier) {
-        // Full-screen letterboxed video with single-tap toggle and explicit double-tap no-op.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(state.playing, queueOpen, talkBack, controlsHidden) {
-                    detectTapGestures(
-                        onTap = {
-                            if (controlsHidden) {
-                                wakeControls()
-                            } else if (state.playing && !queueOpen && !talkBack) {
-                                idle = true
-                            } else {
-                                wakeControls()
-                            }
-                        },
-                        onDoubleTap = {
-                            // Double-tap on the video surface intentionally does nothing.
-                        },
+    BoxWithConstraints(modifier = modifier) {
+        val viewportWidthDp = maxWidth
+        val viewportHeightDp = maxHeight
+        val viewportHeightPx = with(density) { viewportHeightDp.toPx() }.toDouble()
+        val columns = remember(viewportWidthDp) { VideoScroll.gridColumns(viewportWidthDp.value.toDouble()) }
+
+        ObserveVisibleQueueVideoResolution(
+            vm = vm,
+            gridState = gridState,
+            upcoming = upcoming,
+            songsById = songsById,
+            columns = columns,
+            active = queueResolveActive,
+        )
+
+        val queueRevealed by remember(gridState, viewportHeightPx) {
+            derivedStateOf {
+                if (gridState.firstVisibleItemIndex > 0) {
+                    true
+                } else {
+                    VideoScroll.isRevealed(
+                        scrollOffset = gridState.firstVisibleItemScrollOffset.toDouble(),
+                        viewportHeight = viewportHeightPx,
                     )
                 }
-                .semantics { contentDescription = strings.t("player.videoPlayer") },
-            contentAlignment = Alignment.Center,
-        ) {
-            VideoSurfaceCanvas(
-                song = song,
-                videoReady = videoReady,
-                videoSize = videoSize,
-                loadedVideo = loadedVideo,
-                isResolving = isResolving,
-                videoFailed = videoFailed,
-                reduced = reduced,
-                strings = strings,
-                onTextureReady = onTextureReady,
-                modifier = Modifier.fillMaxSize(),
-            )
+            }
         }
 
-        // Floating controls + middle caption/queue region
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top floating bar with dark scrim (>= 0.62 under text/icons)
-            AnimatedVisibility(
-                visible = !controlsHidden,
-                enter = fadeIn(fadeSpec),
-                exit = fadeOut(fadeSpec),
-            ) {
+        // Wake controls whenever playing state, queue reveal state, TalkBack state, or user activity changes.
+        LaunchedEffect(state.playing, queueRevealed, talkBack, wakeTick) {
+            idle = false
+            if (state.playing && !queueRevealed && !talkBack) {
+                delay(MusicVideoSync.HIDE_CONTROLS_MS.toLong())
+                idle = true
+            }
+        }
+
+        val controlsHidden = !talkBack && MusicVideoSync.controlsHidden(
+            overlay = true,
+            idle = idle,
+            playing = state.playing,
+            queueOpen = queueRevealed,
+        )
+
+        BackHandler(enabled = queueRevealed) {
+            wakeControls()
+            scrollVideoStageToTop(coroutineScope, gridState, reduced, onCloseExternalQueue)
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .semantics { testTag = "video-scroll-grid" },
+        ) {
+            item(key = "video-hero", span = { GridItemSpan(maxLineSpan) }) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.78f),
-                                0.72f to Color.Black.copy(alpha = 0.62f),
-                                1f to Color.Transparent,
-                            )
-                        )
-                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .height(viewportHeightDp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        StageIconButton(
-                            icon = Icons.Default.KeyboardArrowDown,
-                            label = strings.t("player.closeExpanded"),
-                            onClick = { wakeControls(); dismiss() },
-                            iconSize = 26.dp,
-                        )
-                        Column(Modifier.weight(1f)) {
-                            val marquee = if (reduced) Modifier else Modifier.basicMarquee()
-                            Text(
-                                text = song.title,
-                                modifier = Modifier.fillMaxWidth().then(marquee),
-                                color = PlayerText,
-                                fontSize = 15.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = song.artist,
-                                color = PlayerSecondaryText,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        PlaybackModeSwitch(
-                            videoMode = true,
-                            onSelectVideoMode = { enabled ->
-                                wakeControls()
-                                onSetVideoMode(enabled)
-                            },
-                        )
-                        StageIconButton(
-                            icon = Icons.Default.MoreVert,
-                            label = strings.t("player.expandedSongOptions"),
-                            onClick = { wakeControls(); actions() },
-                        )
-                    }
-                }
-            }
-
-            // Flexible middle area for captions, failure notice, and end-docked queue panel
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                val panelWidth = minOf(maxWidth * 0.44f, 360.dp).coerceAtLeast(240.dp)
-                if (!videoFailed && captionText.isNotBlank()) {
-                    CaptionPill(
-                        text = captionText,
+                    // Full-screen letterboxed video with single-tap toggle and explicit double-tap no-op.
+                    Box(
                         modifier = Modifier
-                            .align(if (queueOpen) Alignment.BottomStart else Alignment.BottomCenter)
-                            .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
-                            .padding(
-                                start = 20.dp,
-                                end = if (queueOpen) panelWidth + 24.dp else 20.dp,
-                                bottom = if (controlsHidden) 20.dp else 8.dp,
-                            ),
-                    )
-                }
-                if (videoFailed) {
-                    VideoFailureNotice(
-                        songId = song.id,
-                        text = strings.t("player.videoFailed"),
-                        alreadyAnnounced = failureAlreadyAnnounced,
-                        onAnnounced = onFailureAnnounced,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                }
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = queueOpen,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.End))
-                        .padding(end = 12.dp, top = 4.dp, bottom = 4.dp),
-                    enter = fadeIn(fadeSpec) + slideInHorizontally(slideSpec) { it / 2 },
-                    exit = fadeOut(fadeSpec) + slideOutHorizontally(slideSpec) { it / 2 },
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .width(panelWidth)
-                            .fillMaxHeight(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = PlayerSurface.copy(alpha = 0.96f),
-                        contentColor = PlayerText,
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = strings.t("player.upNext"),
-                                    color = PlayerText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                StageIconButton(
-                                    icon = Icons.Default.Close,
-                                    label = strings.t("player.closeQueue"),
-                                    onClick = { wakeControls(); onCloseQueue() },
-                                    iconSize = 20.dp,
-                                )
-                            }
-                            PlayerQueue(
-                                vm = vm,
-                                song = song,
-                                state = state,
-                                library = library,
-                                upcomingIndices = upcomingIndices,
-                                occurrenceKeys = queueOccurrenceKeys,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Bottom floating bar with dark scrim (>= 0.62 under controls/text)
-            AnimatedVisibility(
-                visible = !controlsHidden,
-                enter = fadeIn(fadeSpec),
-                exit = fadeOut(fadeSpec),
-            ) {
-                val positionState by vm.position.collectAsStateWithLifecycle()
-                val repeatActive = state.repeat != Player.REPEAT_MODE_OFF
-                val repeatIcon = if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.25f to Color.Black.copy(alpha = 0.64f),
-                                1f to Color.Black.copy(alpha = 0.84f),
-                            )
-                        )
-                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                ) {
-                    VideoProgressBar(
-                        vm = vm,
-                        songId = song.id,
-                        duration = state.duration,
-                        strings = strings,
-                        showTimestampsRow = false,
-                        onUserActivity = ::wakeControls,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        // Left transport + time readout
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            StageIconButton(
-                                icon = Icons.Default.SkipPrevious,
-                                label = strings.t("player.expandedPrevious"),
-                                onClick = { wakeControls(); vm.previous() },
-                                iconSize = 26.dp,
-                            )
-                            IconButton(
-                                onClick = { wakeControls(); vm.toggle() },
-                                modifier = Modifier
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .semantics {
-                                        contentDescription = strings.t(
-                                            if (state.playing) "player.expandedPause" else "player.expandedPlay"
-                                        )
+                            .fillMaxSize()
+                            .pointerInput(state.playing, queueRevealed, talkBack, controlsHidden) {
+                                detectTapGestures(
+                                    onTap = {
+                                        if (controlsHidden) {
+                                            wakeControls()
+                                        } else if (state.playing && !queueRevealed && !talkBack) {
+                                            idle = true
+                                        } else {
+                                            wakeControls()
+                                        }
                                     },
-                            ) {
-                                MotionPlayPauseIcon(
-                                    playing = state.playing,
-                                    tint = PlayerText,
-                                    modifier = Modifier.size(30.dp),
+                                    onDoubleTap = {
+                                        // Double-tap on the video surface intentionally does nothing.
+                                    },
                                 )
                             }
-                            StageIconButton(
-                                icon = Icons.Default.SkipNext,
-                                label = strings.t("player.expandedNext"),
-                                onClick = { wakeControls(); vm.next() },
-                                iconSize = 26.dp,
-                            )
-                            Text(
-                                text = "${playerTime(positionState)} / ${playerTime(state.duration)}",
-                                color = PlayerText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                            )
-                        }
-
-                        // Inline chevron beside the controls in landscape
-                        QueueChevronButton(
-                            queueOpen = queueOpen,
+                            .semantics { contentDescription = strings.t("player.videoPlayer") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VideoSurfaceCanvas(
+                            song = song,
+                            videoReady = videoReady,
+                            videoSize = videoSize,
+                            loadedVideo = loadedVideo,
+                            isResolving = isResolving,
+                            videoFailed = videoFailed,
                             reduced = reduced,
                             strings = strings,
-                            onClick = { wakeControls(); onToggleQueue() },
+                            onTextureReady = onTextureReady,
+                                onTextureReleased = onTextureReleased,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                    }
 
-                        // Right tools: Repeat / Captions / Queue switch / Favorite / Exit fullscreen
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    // Floating controls + middle caption/failure region
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Top floating bar with dark scrim (>= 0.62 under text/icons)
+                        AnimatedVisibility(
+                            visible = !controlsHidden,
+                            enter = fadeIn(fadeSpec),
+                            exit = fadeOut(fadeSpec),
                         ) {
-                            StageToggleButton(
-                                icon = repeatIcon,
-                                label = strings.t("player.expandedRepeat"),
-                                stateDesc = repeatStateDescription(strings, state.repeat),
-                                active = repeatActive,
-                                onClick = { wakeControls(); vm.repeat() },
-                            )
-                            if (captionsAvailable) {
-                                StageToggleButton(
-                                    icon = if (videoCaptions) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaption,
-                                    label = strings.t("player.captions"),
-                                    stateDesc = strings.t(if (videoCaptions) "common.on" else "common.off"),
-                                    active = videoCaptions,
-                                    onClick = { wakeControls(); vm.toggleVideoCaptions() },
-                                    isSwitch = true,
-                                )
-                            }
-                            QueueSwitchButton(
-                                queueOpen = queueOpen,
-                                strings = strings,
-                                onToggle = { wakeControls(); onToggleQueue() },
-                            )
-                            val favLabel = strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")
-                            IconButton(
-                                onClick = { wakeControls(); vm.favorite(song) },
+                            Box(
                                 modifier = Modifier
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .semantics { contentDescription = favLabel },
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Black.copy(alpha = 0.78f),
+                                            0.72f to Color.Black.copy(alpha = 0.62f),
+                                            1f to Color.Transparent,
+                                        )
+                                    )
+                                    .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
-                                MotionFavoriteIcon(
-                                    favorite = song.favorite,
-                                    activeTint = PlayerAccent,
-                                    inactiveTint = PlayerText,
-                                    modifier = Modifier.size(22.dp),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    StageIconButton(
+                                        icon = Icons.Default.KeyboardArrowDown,
+                                        label = strings.t("player.closeExpanded"),
+                                        onClick = { wakeControls(); dismiss() },
+                                        iconSize = 26.dp,
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        val marquee = if (reduced) Modifier else Modifier.basicMarquee()
+                                        Text(
+                                            text = song.title,
+                                            modifier = Modifier.fillMaxWidth().then(marquee),
+                                            color = PlayerText,
+                                            fontSize = 15.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = song.artist,
+                                            color = PlayerSecondaryText,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    PlaybackModeSwitch(
+                                        videoMode = true,
+                                        onSelectVideoMode = { enabled ->
+                                            wakeControls()
+                                            onSetVideoMode(enabled)
+                                        },
+                                    )
+                                    StageIconButton(
+                                        icon = Icons.Default.MoreVert,
+                                        label = strings.t("player.expandedSongOptions"),
+                                        onClick = { wakeControls(); actions() },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Flexible middle area for captions and failure notice
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        ) {
+                            if (!videoFailed && captionText.isNotBlank()) {
+                                CaptionPill(
+                                    text = captionText,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
+                                        .padding(
+                                            start = 20.dp,
+                                            end = 20.dp,
+                                            bottom = if (controlsHidden) 20.dp else 8.dp,
+                                        ),
                                 )
                             }
-                            StageIconButton(
-                                icon = Icons.Default.FullscreenExit,
-                                label = strings.t("player.exitFullscreen"),
-                                onClick = { wakeControls(); onExitFullscreen() },
-                            )
+                            if (videoFailed) {
+                                VideoFailureNotice(
+                                    songId = song.id,
+                                    text = strings.t("player.videoFailed"),
+                                    alreadyAnnounced = failureAlreadyAnnounced,
+                                    onAnnounced = onFailureAnnounced,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
+                                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+
+                        // Bottom floating bar with dark scrim (>= 0.62 under controls/text)
+                        AnimatedVisibility(
+                            visible = !controlsHidden,
+                            enter = fadeIn(fadeSpec),
+                            exit = fadeOut(fadeSpec),
+                        ) {
+                            val positionState by vm.position.collectAsStateWithLifecycle()
+                            val repeatActive = state.repeat != Player.REPEAT_MODE_OFF
+                            val repeatIcon = if (state.repeat == Player.REPEAT_MODE_ONE) {
+                                Icons.Default.RepeatOne
+                            } else {
+                                Icons.Default.Repeat
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.25f to Color.Black.copy(alpha = 0.64f),
+                                            1f to Color.Black.copy(alpha = 0.84f),
+                                        )
+                                    )
+                                    .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                            ) {
+                                VideoProgressBar(
+                                    vm = vm,
+                                    songId = song.id,
+                                    duration = state.duration,
+                                    strings = strings,
+                                    showTimestampsRow = false,
+                                    onUserActivity = ::wakeControls,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    // Left transport + time readout
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        StageIconButton(
+                                            icon = Icons.Default.SkipPrevious,
+                                            label = strings.t("player.expandedPrevious"),
+                                            onClick = { wakeControls(); vm.previous() },
+                                            iconSize = 26.dp,
+                                        )
+                                        IconButton(
+                                            onClick = { wakeControls(); vm.toggle() },
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .semantics {
+                                                    contentDescription = strings.t(
+                                                        if (state.playing) "player.expandedPause" else "player.expandedPlay"
+                                                    )
+                                                },
+                                        ) {
+                                            MotionPlayPauseIcon(
+                                                playing = state.playing,
+                                                tint = PlayerText,
+                                                modifier = Modifier.size(30.dp),
+                                            )
+                                        }
+                                        StageIconButton(
+                                            icon = Icons.Default.SkipNext,
+                                            label = strings.t("player.expandedNext"),
+                                            onClick = { wakeControls(); vm.next() },
+                                            iconSize = 26.dp,
+                                        )
+                                        Text(
+                                            text = "${playerTime(positionState)} / ${playerTime(state.duration)}",
+                                            color = PlayerText,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 6.dp),
+                                        )
+                                    }
+
+                                    // Centered chevron button revealing the queue grid below
+                                    QueueChevronButton(
+                                        queueOpen = queueRevealed,
+                                        reduced = reduced,
+                                        strings = strings,
+                                        onClick = {
+                                            toggleVideoQueueScroll(
+                                                scope = coroutineScope,
+                                                gridState = gridState,
+                                                viewportHeightPx = viewportHeightPx,
+                                                reduced = reduced,
+                                                onAction = {
+                                                    wakeControls()
+                                                    onCloseExternalQueue()
+                                                },
+                                            )
+                                        },
+                                    )
+
+                                    // Right tools: Repeat / Captions / Queue switch / Favorite / Exit fullscreen
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        StageToggleButton(
+                                            icon = repeatIcon,
+                                            label = strings.t("player.expandedRepeat"),
+                                            stateDesc = repeatStateDescription(strings, state.repeat),
+                                            active = repeatActive,
+                                            onClick = { wakeControls(); vm.repeat() },
+                                        )
+                                        if (captionsAvailable) {
+                                            StageToggleButton(
+                                                icon = if (videoCaptions) Icons.Filled.ClosedCaption else Icons.Outlined.ClosedCaption,
+                                                label = strings.t("player.captions"),
+                                                stateDesc = strings.t(if (videoCaptions) "common.on" else "common.off"),
+                                                active = videoCaptions,
+                                                onClick = { wakeControls(); vm.toggleVideoCaptions() },
+                                                isSwitch = true,
+                                            )
+                                        }
+                                        QueueSwitchButton(
+                                            queueOpen = queueRevealed,
+                                            strings = strings,
+                                            onToggle = {
+                                                toggleVideoQueueScroll(
+                                                    scope = coroutineScope,
+                                                    gridState = gridState,
+                                                    viewportHeightPx = viewportHeightPx,
+                                                    reduced = reduced,
+                                                    onAction = {
+                                                        wakeControls()
+                                                        onCloseExternalQueue()
+                                                    },
+                                                )
+                                            },
+                                        )
+                                        val favLabel = strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")
+                                        IconButton(
+                                            onClick = { wakeControls(); vm.favorite(song) },
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .semantics { contentDescription = favLabel },
+                                        ) {
+                                            MotionFavoriteIcon(
+                                                favorite = song.favorite,
+                                                activeTint = PlayerAccent,
+                                                inactiveTint = PlayerText,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                        StageIconButton(
+                                            icon = Icons.Default.FullscreenExit,
+                                            label = strings.t("player.exitFullscreen"),
+                                            onClick = { wakeControls(); onExitFullscreen() },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
+                }
+            }
+
+            videoQueueSection(
+                vm = vm,
+                upcoming = upcoming,
+                songsById = songsById,
+                columns = columns,
+                strings = strings,
+                reduced = reduced,
+                safeInsets = safeInsets,
+                onScrollToTop = {
+                    wakeControls()
+                    scrollVideoStageToTop(coroutineScope, gridState, reduced, onCloseExternalQueue)
+                },
+            )
+        }
+    }
+}
+
+private fun LazyGridScope.videoQueueSection(
+    vm: OpenfyViewModel,
+    upcoming: List<VideoQueueOccurrence>,
+    songsById: Map<String, Song>,
+    columns: Int,
+    strings: OpenfyStrings,
+    reduced: Boolean,
+    safeInsets: WindowInsets?,
+    onScrollToTop: () -> Unit,
+) {
+    // Item 1: Dark surface header for the queue section
+    item(key = "video-queue-header", span = { GridItemSpan(maxLineSpan) }) {
+        val horizontalInsetsMod = if (safeInsets != null) {
+            Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
+        } else {
+            Modifier.displayCutoutPadding()
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(QueueSurfaceBg)
+                .semantics { testTag = "video-queue-header" },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.08f)),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(horizontalInsetsMod)
+                    .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = strings.t("player.upNext"),
+                        color = PlayerText,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (upcoming.isNotEmpty()) {
+                        Text(
+                            text = strings.tp("player.pendingSongs", upcoming.size),
+                            color = PlayerSecondaryText,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                StageIconButton(
+                    icon = Icons.Default.Close,
+                    label = strings.t("player.closeQueue"),
+                    onClick = onScrollToTop,
+                    iconSize = 20.dp,
+                )
+            }
+        }
+    }
+
+    if (upcoming.isEmpty()) {
+        item(key = "video-queue-empty", span = { GridItemSpan(maxLineSpan) }) {
+            val horizontalInsetsMod = if (safeInsets != null) {
+                Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
+            } else {
+                Modifier.displayCutoutPadding()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(QueueSurfaceBg)
+                    .then(horizontalInsetsMod)
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+            ) {
+                Text(
+                    text = strings.t("player.queueEmptyHint"),
+                    color = PlayerSecondaryText,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            }
+        }
+    } else {
+        itemsIndexed(
+            items = upcoming,
+            key = { _, row -> row.key },
+            contentType = { _, _ -> "video-queue-card" },
+        ) { idx, row ->
+            val col = idx % columns
+            val isFirstCol = col == 0
+            val isLastCol = col == columns - 1
+            val sideInsetsMod = when {
+                safeInsets != null && isFirstCol && isLastCol ->
+                    Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Horizontal))
+                safeInsets != null && isFirstCol ->
+                    Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.Start))
+                safeInsets != null && isLastCol ->
+                    Modifier.windowInsetsPadding(safeInsets.only(WindowInsetsSides.End))
+                safeInsets == null -> Modifier.displayCutoutPadding()
+                else -> Modifier
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(QueueSurfaceBg)
+                    .then(sideInsetsMod)
+                    .padding(
+                        start = if (isFirstCol) 16.dp else 6.dp,
+                        end = if (isLastCol) 16.dp else 6.dp,
+                        bottom = 16.dp,
+                    ),
+            ) {
+                VideoQueueCard(
+                    vm = vm,
+                    row = row,
+                    song = songsById[row.id],
+                    previousIndex = upcoming.getOrNull(idx - 1)?.index,
+                    nextIndex = upcoming.getOrNull(idx + 1)?.index,
+                    strings = strings,
+                    reduced = reduced,
+                    onSelect = {
+                        vm.jump(row.index)
+                        onScrollToTop()
+                    },
+                )
+            }
+        }
+    }
+
+    // Bottom safe padding so the last row clears the system navigation bar
+    item(key = "video-queue-bottom-spacer", span = { GridItemSpan(maxLineSpan) }) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(QueueSurfaceBg)
+                .navigationBarsPadding()
+                .height(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun VideoQueueCard(
+    vm: OpenfyViewModel,
+    row: VideoQueueOccurrence,
+    song: Song?,
+    previousIndex: Int?,
+    nextIndex: Int?,
+    strings: OpenfyStrings,
+    reduced: Boolean,
+    onSelect: () -> Unit,
+) {
+    val context = LocalContext.current
+    val songVideoId = remember(song?.id, song?.source) {
+        song?.takeIf { it.source == "youtube" }?.id?.removePrefix("youtube:")?.takeIf { it.isNotBlank() }
+    }
+    val videoType = remember(song?.id, song?.metadata) {
+        VideoModeStore.videoTypeOf(song)
+    }
+    val artworkIsVideoThumbnail = remember(song?.artwork) {
+        isVideoThumbnailArtwork(song?.artwork)
+    }
+    val initialCardState = remember(song?.id, song?.source, videoType, songVideoId, artworkIsVideoThumbnail) {
+        MusicVideoSync.queueCardState(
+            source = song?.source,
+            videoType = videoType,
+            songVideoId = songVideoId,
+            artworkIsVideoThumbnail = artworkIsVideoThumbnail,
+            resolved = VideoModeStore.isResolvedVideoId(songVideoId),
+            matchVideoId = VideoModeStore.rawMatchVideoId(songVideoId),
+            failedVideoIds = VideoModeStore.failedVideoIds.value,
+        )
+    }
+    val cardState by remember(song?.id, song?.source, videoType, songVideoId, artworkIsVideoThumbnail) {
+        combine(
+            vm.resolvedVideoIds,
+            VideoModeStore.resolving,
+            VideoModeStore.failedVideoIds,
+        ) { _, _, failed ->
+            MusicVideoSync.queueCardState(
+                source = song?.source,
+                videoType = videoType,
+                songVideoId = songVideoId,
+                artworkIsVideoThumbnail = artworkIsVideoThumbnail,
+                resolved = VideoModeStore.isResolvedVideoId(songVideoId),
+                matchVideoId = VideoModeStore.rawMatchVideoId(songVideoId),
+                failedVideoIds = failed,
+            )
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialCardState)
+    val videoThumbUrl = remember(cardState) {
+        if (cardState.kind == QueueCardKind.Video && !cardState.videoId.isNullOrBlank()) {
+            "https://i.ytimg.com/vi/${cardState.videoId}/hqdefault.jpg"
+        } else {
+            null
+        }
+    }
+    val titleText = song?.title?.takeIf { it.isNotBlank() } ?: strings.t("player.modeSong")
+    val artistText = song?.artist.orEmpty()
+    val durationMs = song?.duration ?: 0L
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                onClickLabel = strings.t("player.listenItem", "title" to titleText),
+                onClick = onSelect,
+            )
+            .semantics { testTag = "video-queue-card-${row.index}" },
+    ) {
+        // 16:9 media frame: either YouTube video thumbnail or "Solo audio" fallback
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(PlayerSurface),
+            contentAlignment = Alignment.Center,
+        ) {
+            val fullBleedArtworkUrl = videoThumbUrl ?: song?.artwork?.takeIf { artworkIsVideoThumbnail && it.isNotBlank() }
+            if (fullBleedArtworkUrl != null) {
+                var thumbFallback by remember(fullBleedArtworkUrl) { mutableStateOf<String?>(null) }
+                val activeUrl = thumbFallback ?: fullBleedArtworkUrl
+                val model = remember(context, activeUrl, reduced) {
+                    ImageRequest.Builder(context)
+                        .data(activeUrl)
+                        .crossfade(if (reduced) 0 else 180)
+                        .build()
+                }
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    onError = {
+                        if (thumbFallback == null) {
+                            thumbFallback = ArtworkUrls.fallback(activeUrl)?.takeUnless { it == activeUrl }
+                        }
+                    },
+                )
+            } else {
+                // "Solo audio" fallback inside the exact same 16:9 frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    PlayerAccent.copy(alpha = 0.22f),
+                                    PlayerSurface,
+                                    Color(0xFF0A0A0D),
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Cover(
+                        source = song?.artwork,
+                        modifier = Modifier
+                            .fillMaxHeight(0.74f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(8.dp)),
+                        size = 96.dp,
+                        background = PlayerSurface,
+                    )
+                }
+            }
+
+            // Subtle top-left "Solo audio" badge only for definitively audio-only cards
+            if (cardState.kind == QueueCardKind.Audio) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = null,
+                        tint = PlayerText,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = strings.t("player.audioOnly"),
+                        color = PlayerText,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Duration pill at bottom-right
+            if (durationMs > 0L) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = playerTime(durationMs),
+                        color = PlayerText,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Metadata row + overflow menu below the 16:9 frame
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp),
+            ) {
+                Text(
+                    text = titleText,
+                    color = PlayerText,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (artistText.isNotBlank()) {
+                    Text(
+                        text = artistText,
+                        color = PlayerSecondaryText,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = strings.t("player.itemOptions", "title" to titleText),
+                        tint = PlayerSecondaryText,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(strings.t("player.moveUp")) },
+                        enabled = previousIndex != null,
+                        onClick = {
+                            menuExpanded = false
+                            previousIndex?.let { vm.moveQueue(row.index, it) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(strings.t("player.moveDown")) },
+                        enabled = nextIndex != null,
+                        onClick = {
+                            menuExpanded = false
+                            nextIndex?.let { vm.moveQueue(row.index, it) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(strings.t("player.removeFromQueue")) },
+                        onClick = {
+                            menuExpanded = false
+                            vm.removeQueue(row.index)
+                        },
+                    )
                 }
             }
         }
@@ -1250,6 +1915,7 @@ private fun VideoSurfaceCanvas(
     reduced: Boolean,
     strings: OpenfyStrings,
     onTextureReady: (TextureView) -> Unit,
+    onTextureReleased: (TextureView) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val showVideo = !videoFailed && loadedVideo != null && videoReady
@@ -1271,6 +1937,9 @@ private fun VideoSurfaceCanvas(
                 },
                 update = { view ->
                     view.updateVideoSize(videoSize.first, videoSize.second)
+                },
+                onRelease = { view ->
+                    onTextureReleased(view.texture)
                 },
                 modifier = Modifier
                     .fillMaxSize()

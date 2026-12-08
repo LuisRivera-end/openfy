@@ -654,6 +654,7 @@ import kotlin.math.abs
                             MiniPlayer(
                                 song, player, vm::toggle, vm::next,
                                 modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().height(56.dp),
+                                onFavorite = { vm.favorite(song) },
                                 sharedTransition = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
                             ) { expanded = true }
                         }
@@ -676,6 +677,7 @@ import kotlin.math.abs
                                 toggle = vm::toggle,
                                 next = vm::next,
                                 modifier = Modifier.fillMaxWidth(),
+                                onFavorite = { vm.favorite(song) },
                                 minimalChromeSurface = if (isTintedPage) animatedChromeSurface else null,
                                 minimalChromeMuted = if (isTintedPage) animatedChromeMuted else null,
                                 isTintedMinimal = isTintedPage,
@@ -738,6 +740,7 @@ import kotlin.math.abs
                                     toggle = vm::toggle,
                                     next = vm::next,
                                     modifier = Modifier.fillMaxSize(),
+                                    onFavorite = { vm.favorite(song) },
                                     cornerFraction = dockPhase2,
                                     glassColorProvider = if (isTintedPage && theme.style != OpenfyThemeStyle.Clay) glassBgProvider else null,
                                     tintedClay = isTintedPage && theme.style == OpenfyThemeStyle.Clay,

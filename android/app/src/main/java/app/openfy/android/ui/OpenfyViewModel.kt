@@ -398,21 +398,26 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     private var discoveryJob: Job? = null
     private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     @Volatile private var networkAvailable = hasInternetConnection(application)
+    private val _networkOnline = MutableStateFlow(networkAvailable)
+    val networkOnline: StateFlow<Boolean> = _networkOnline.asStateFlow()
     private var networkCallbackRegistered = false
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             networkAvailable = true
+            _networkOnline.value = true
             scheduleNetworkLyricsRefresh()
         }
 
         override fun onLost(network: Network) {
             networkAvailable = false
+            _networkOnline.value = false
             networkRefreshJob?.cancel()
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             if (!networkAvailable && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 networkAvailable = true
+                _networkOnline.value = true
                 scheduleNetworkLyricsRefresh()
             }
         }
@@ -605,7 +610,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             val youtubeObjects = playable.mapNotNull { row ->
                 if (row.source == "youtube") Json.parseToJsonElement(row.metadata).jsonObject else null
             }
-            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
+            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson, allowCounterpart = false) }
             val resolvedIndex = playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0)
             Triple(youtubeObjects, items, resolvedIndex)
         } ?: return@run
@@ -701,6 +706,27 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun resolveCurrentVideo(song: Song) {
         VideoModeStore.ensureInitialized(app)
         app.playbackCommands?.resolveCurrentVideo(song)
+    }
+
+    /** YouTube video IDs that already have a cached match (including no-clip) or a recorded miss. */
+    val resolvedVideoIds: StateFlow<Set<String>> get() = VideoModeStore.resolvedVideoIds
+
+    /** Returns `true` when [song] already has a cached match (including no-clip) or a recorded miss. */
+    fun isVideoResolved(song: Song?): Boolean = VideoModeStore.isResolved(song)
+
+    /**
+     * Requests lazy video resolution for visible Big Picture queue song IDs (max 2 concurrent,
+     * FIFO, deduplicated, dropping queued not-yet-started items that left view).
+     */
+    fun resolveQueueVideos(ids: List<String>) {
+        VideoModeStore.ensureInitialized(app)
+        if (ids.isEmpty()) {
+            VideoModeStore.resolveQueueVideos(emptyList())
+            return
+        }
+        val byId = library.value.songs.associateBy { it.id }
+        val songs = ids.mapNotNull { byId[it] }
+        VideoModeStore.resolveQueueVideos(songs)
     }
 
     private fun videoToJsonObject(video: YouTubeVideoItem): JsonObject = buildJsonObject {

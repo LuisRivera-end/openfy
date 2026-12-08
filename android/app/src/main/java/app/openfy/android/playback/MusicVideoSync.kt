@@ -18,6 +18,24 @@ sealed interface VideoDrift {
 /** Fallback audio target after a definitive music video load failure. */
 data class VideoFailureRecovery(val videoId: String, val position: Double)
 
+/** Presentation kind for a Big Picture music-video queue card. */
+enum class QueueCardKind {
+    /** Full-bleed 16:9 YouTube video thumbnail. */
+    Video,
+
+    /** Unresolved YouTube track; same cover composition as audio without the audio-only badge. */
+    Pending,
+
+    /** Confirmed audio-only track (local, resolved without clip, or failed video). */
+    Audio,
+}
+
+/** Resolved display state for a Big Picture music-video queue card. */
+data class QueueCardState(
+    val kind: QueueCardKind,
+    val videoId: String? = null,
+)
+
 /**
  * Pure music-video playback, synchronization, and failure-recovery contract shared with the PWA.
  * The native twin of `shared/utils/music-video.ts` and `desktop/Openfy.Core/MusicVideo.cs`.
@@ -126,4 +144,35 @@ object MusicVideoSync {
     /** Convenience overload for [MusicVideoMatch]. */
     fun usableMatch(match: MusicVideoMatch?, failedVideoIds: Set<String>): MusicVideoMatch? =
         usableMatch(match, failedVideoIds) { it.videoId }
+
+    /**
+     * Evaluates the display state of a Big Picture video-queue card according to the shared
+     * `queueCard` contract in `tests/fixtures/music-video-contract.json`.
+     * [artworkIsVideoThumbnail] is retained for contract compatibility and does not classify a
+     * card as video on its own.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun queueCardState(
+        source: String?,
+        videoType: String?,
+        songVideoId: String?,
+        artworkIsVideoThumbnail: Boolean,
+        resolved: Boolean,
+        matchVideoId: String?,
+        failedVideoIds: Set<String>,
+    ): QueueCardState {
+        if (source != "youtube") {
+            return QueueCardState(QueueCardKind.Audio, null)
+        }
+        if (!matchVideoId.isNullOrBlank() && matchVideoId !in failedVideoIds) {
+            return QueueCardState(QueueCardKind.Video, matchVideoId)
+        }
+        if (isSelfVideo(videoType) && !songVideoId.isNullOrBlank() && songVideoId !in failedVideoIds) {
+            return QueueCardState(QueueCardKind.Video, songVideoId)
+        }
+        if (!resolved) {
+            return QueueCardState(QueueCardKind.Pending, null)
+        }
+        return QueueCardState(QueueCardKind.Audio, null)
+    }
 }

@@ -402,8 +402,12 @@ internal fun FullPlayer(
                             PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys,
                                 Modifier.weight(1f).fillMaxWidth())
                         }
-                    } else MobileBigPicture(vm, song, state, library, effects, motion, overlayOpen,
-                        picture.leave, actions, { pictureQueue = true }, openArtistFromPlayer)
+                    } else MobileBigPicture(
+                        vm, song, state, library, effects, motion, overlayOpen,
+                        picture.leave, actions, { pictureQueue = true }, openArtistFromPlayer,
+                        showVideoSwitch = showVideoSwitch,
+                        onSelectVideoMode = vm::setVideoMode,
+                    )
                 }
             } else Box(
                 Modifier

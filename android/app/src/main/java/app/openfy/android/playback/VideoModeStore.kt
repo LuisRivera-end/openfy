@@ -65,15 +65,23 @@ internal class VideoModeState(
     private val _resolving = MutableStateFlow<Set<String>>(emptySet())
     val resolving: StateFlow<Set<String>> = _resolving.asStateFlow()
 
+    private val _resolvedVideoIds = MutableStateFlow<Set<String>>(emptySet())
+    val resolvedVideoIds: StateFlow<Set<String>> = _resolvedVideoIds.asStateFlow()
+
     private val _failedVideoIds = MutableStateFlow<Set<String>>(emptySet())
     val failedVideoIds: StateFlow<Set<String>> = _failedVideoIds.asStateFlow()
 
     val videoMatches = ConcurrentHashMap<String, MusicVideoMatch>()
     val videoMisses = ConcurrentHashMap<String, Long>()
+    private val videoTypeCache = ConcurrentHashMap<String, Pair<String, String?>>()
 
     private val inFlightLock = Any()
     private val inFlight = HashMap<String, Deferred<MusicVideoMatch?>>()
     private val failedLock = Any()
+    private val resolvedLock = Any()
+    private val queueLock = Any()
+    private val queuePending = ArrayDeque<Song>()
+    private val queueActive = HashSet<String>()
 
     @Volatile private var delegate: VideoPlaybackDelegate? = null
     @Volatile private var currentSong: Song? = null
@@ -97,16 +105,14 @@ internal class VideoModeState(
         _videoCaptions.value = !_videoCaptions.value
     }
 
-    /**
-     * Song whose clip the user asked for with the player switch. A downloaded song keeps its local
-     * audio unless it is this one: carrying Video mode to the next tracks never replaces a download.
-     */
-    @Volatile var explicitVideoSongId: String? = null
-
-    fun setVideoMode(enabled: Boolean, explicitSongId: String? = null) {
-        explicitVideoSongId = if (enabled) explicitSongId else null
+    fun setVideoMode(enabled: Boolean) {
         if (_videoMode.value == enabled) return
         _videoMode.value = enabled
+        if (!enabled) {
+            synchronized(queueLock) {
+                queuePending.clear()
+            }
+        }
         val activeDelegate = delegate
         if (activeDelegate != null) {
             activeDelegate.onVideoModeChanged(enabled)
@@ -121,20 +127,26 @@ internal class VideoModeState(
         if (videoId.isBlank()) return null
 
         val obj = runCatching { json.parseToJsonElement(song.metadata).jsonObject }.getOrNull()
-        val title = obj?.get("title")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: song.title
-        val artists = obj?.get("artists")?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
-            ?.takeIf { it.isNotEmpty() }
-            ?: song.artist.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val album = obj?.get("album")?.jsonPrimitive?.contentOrNull ?: song.album.takeIf { it.isNotBlank() }
-        val artwork = obj?.get("artwork")?.jsonPrimitive?.contentOrNull ?: song.artwork
-        val duration = obj?.get("duration")?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() && it > 0.0 }
+        val title = runCatching { obj?.get("title")?.jsonPrimitive?.contentOrNull }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: song.title
+        val artists = runCatching {
+            obj?.get("artists")?.jsonArray
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+                ?.takeIf { it.isNotEmpty() }
+        }.getOrNull() ?: song.artist.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val album = runCatching { obj?.get("album")?.jsonPrimitive?.contentOrNull }.getOrNull()
+            ?: song.album.takeIf { it.isNotBlank() }
+        val artwork = runCatching { obj?.get("artwork")?.jsonPrimitive?.contentOrNull }.getOrNull()
+            ?: song.artwork
+        val duration = runCatching { obj?.get("duration")?.jsonPrimitive?.doubleOrNull }.getOrNull()
+            ?.takeIf { it.isFinite() && it > 0.0 }
             ?: song.duration.takeIf { it > 0L }?.let { it / 1000.0 }
         val artistRefs = obj?.get("artistRefs")?.let { elem ->
             runCatching { json.decodeFromJsonElement<List<YouTubeArtistRef>>(elem) }.getOrNull()
         }
-        val albumId = obj?.get("albumId")?.jsonPrimitive?.contentOrNull ?: song.albumId
-        val videoType = obj?.get("videoType")?.jsonPrimitive?.contentOrNull
+        val albumId = runCatching { obj?.get("albumId")?.jsonPrimitive?.contentOrNull }.getOrNull()
+            ?: song.albumId
+        val videoType = runCatching { obj?.get("videoType")?.jsonPrimitive?.contentOrNull }.getOrNull()
 
         return YouTubeSongRef(
             videoId = videoId,
@@ -151,9 +163,17 @@ internal class VideoModeState(
 
     fun videoTypeOf(song: Song?): String? {
         if (song == null || song.source != "youtube") return null
-        return runCatching {
-            json.parseToJsonElement(song.metadata).jsonObject["videoType"]?.jsonPrimitive?.contentOrNull
+        val metadata = song.metadata
+        if (metadata.isBlank()) return null
+        val cached = videoTypeCache[song.id]
+        if (cached != null && (cached.first === metadata || cached.first == metadata)) {
+            return cached.second
+        }
+        val parsed = runCatching {
+            json.parseToJsonElement(metadata).jsonObject["videoType"]?.jsonPrimitive?.contentOrNull
         }.getOrNull()
+        videoTypeCache[song.id] = metadata to parsed
+        return parsed
     }
 
     fun videoMatch(song: Song?): MusicVideoMatch? {
@@ -175,8 +195,6 @@ internal class VideoModeState(
     /** Returns the counterpart match when Video mode is active, online, and the clip has not failed. */
     fun videoCounterpart(song: Song?): MusicVideoMatch? {
         if (!_videoMode.value || !internetProvider()) return null
-        // Local first: a downloaded song plays its own file unless the user switched this very song to video.
-        if (song?.offlineReady == true && song.id != explicitVideoSongId) return null
         val match = videoMatch(song) ?: return null
         return match.takeIf { it.kind == "counterpart" }
     }
@@ -205,6 +223,48 @@ internal class VideoModeState(
         return videoId in _resolving.value
     }
 
+    /**
+     * Returns `true` when [songVideoId] has a cached match (including no-clip) or any recorded
+     * miss (even if expired, so presentation never flickers back to pending).
+     */
+    fun isResolvedVideoId(songVideoId: String?): Boolean {
+        if (songVideoId.isNullOrBlank()) return false
+        return videoMatches.containsKey(songVideoId) || videoMisses.containsKey(songVideoId)
+    }
+
+    /** Returns `true` when [song] already has a resolution result or a recorded miss. */
+    fun isResolved(song: Song?): Boolean {
+        if (song == null || song.source != "youtube") return false
+        val songVideoId = song.id.removePrefix("youtube:").takeIf { it.isNotBlank() } ?: return false
+        return isResolvedVideoId(songVideoId)
+    }
+
+    /**
+     * Returns `true` when [songVideoId] has no cached match and either has never missed or its
+     * cached miss has expired past [MISS_TTL_MS] and is eligible to be re-requested.
+     */
+    fun needsResolution(songVideoId: String?): Boolean {
+        if (songVideoId.isNullOrBlank()) return false
+        if (videoMatches.containsKey(songVideoId)) return false
+        val lastMiss = videoMisses[songVideoId] ?: return true
+        return clock() - lastMiss >= MISS_TTL_MS
+    }
+
+    /** Returns the raw resolved clip video ID for [songVideoId], ignoring session failure filters. */
+    fun rawMatchVideoId(songVideoId: String?): String? {
+        if (songVideoId.isNullOrBlank()) return null
+        return videoMatches[songVideoId]?.videoId?.takeIf { it.isNotBlank() }
+    }
+
+    private fun markResolvedId(videoId: String) {
+        synchronized(resolvedLock) {
+            val current = _resolvedVideoIds.value
+            if (videoId !in current) {
+                _resolvedVideoIds.value = current + videoId
+            }
+        }
+    }
+
     private fun completedNull(): Deferred<MusicVideoMatch?> =
         CompletableDeferred<MusicVideoMatch?>().apply { complete(null) }
 
@@ -216,12 +276,14 @@ internal class VideoModeState(
         if (MusicVideoSync.isSelfVideo(ref.videoType)) {
             val self = MusicVideoMatch(videoId = ref.videoId, duration = ref.duration, kind = "self")
             videoMatches[ref.videoId] = self
+            markResolvedId(ref.videoId)
             notifyResolved(ref.videoId)
             return CompletableDeferred(self)
         }
         if (ref.videoType == "UGC") {
             val none = MusicVideoMatch(videoId = null, duration = null, kind = null)
             videoMatches[ref.videoId] = none
+            markResolvedId(ref.videoId)
             notifyResolved(ref.videoId)
             return CompletableDeferred(none)
         }
@@ -236,7 +298,10 @@ internal class VideoModeState(
             inFlight[ref.videoId]?.let { existing ->
                 if (existing.isActive) return existing
             }
-            _resolving.value = _resolving.value + ref.videoId
+            val currentResolving = _resolving.value
+            if (ref.videoId !in currentResolving) {
+                _resolving.value = currentResolving + ref.videoId
+            }
             lateinit var deferred: Deferred<MusicVideoMatch?>
             deferred = scopeProvider().async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
@@ -244,9 +309,11 @@ internal class VideoModeState(
                     if (result != null) {
                         videoMatches[ref.videoId] = result
                         videoMisses.remove(ref.videoId)
+                        markResolvedId(ref.videoId)
                         notifyResolved(ref.videoId)
                     } else {
                         videoMisses[ref.videoId] = clock()
+                        markResolvedId(ref.videoId)
                     }
                     result
                 } finally {
@@ -255,7 +322,10 @@ internal class VideoModeState(
                             inFlight.remove(ref.videoId)
                         }
                         if (!inFlight.containsKey(ref.videoId)) {
-                            _resolving.value = _resolving.value - ref.videoId
+                            val active = _resolving.value
+                            if (ref.videoId in active) {
+                                _resolving.value = active - ref.videoId
+                            }
                         }
                     }
                 }
@@ -273,6 +343,98 @@ internal class VideoModeState(
         }
         if (next != null && next.source == "youtube") {
             resolve(next)
+        }
+    }
+
+    /**
+     * Schedules lazy video resolution for currently visible queue items with at most
+     * [MAX_QUEUE_CONCURRENT] concurrent resolutions in FIFO order.
+     * Deduplicates against in-flight, cached matches, and recent misses, and drops queued
+     * (not-yet-started) items that are no longer in [songs].
+     */
+    fun resolveQueueVideos(songs: List<Song>) {
+        synchronized(queueLock) {
+            if (!_videoMode.value || !internetProvider()) {
+                queuePending.clear()
+                return
+            }
+            val desired = LinkedHashMap<String, Song>()
+            for (song in songs) {
+                if (song.source != "youtube") continue
+                val id = song.id.removePrefix("youtube:")
+                if (id.isBlank() || id in desired) continue
+                if (id in queueActive || shouldSkipQueueResolve(id)) continue
+                desired[id] = song
+            }
+            val retained = ArrayDeque<Song>()
+            val seen = HashSet<String>()
+            for (queued in queuePending) {
+                val id = queued.id.removePrefix("youtube:")
+                if (id in desired && seen.add(id)) {
+                    retained.addLast(desired.getValue(id))
+                }
+            }
+            for ((id, song) in desired) {
+                if (seen.add(id)) {
+                    retained.addLast(song)
+                }
+            }
+            queuePending.clear()
+            queuePending.addAll(retained)
+        }
+        drainQueue()
+    }
+
+    private fun shouldSkipQueueResolve(videoId: String): Boolean {
+        if (!needsResolution(videoId)) return true
+        return synchronized(inFlightLock) { inFlight[videoId]?.isActive == true }
+    }
+
+    private fun drainQueue() {
+        while (true) {
+            val nextPair: Pair<String, Song> = synchronized(queueLock) {
+                if (!_videoMode.value || !internetProvider()) {
+                    queuePending.clear()
+                    return
+                }
+                if (queueActive.size >= MAX_QUEUE_CONCURRENT) return
+                var picked: Pair<String, Song>? = null
+                while (queuePending.isNotEmpty()) {
+                    val candidate = queuePending.removeFirst()
+                    val id = candidate.id.removePrefix("youtube:")
+                    if (id.isBlank() || id in queueActive || shouldSkipQueueResolve(id)) continue
+                    queueActive.add(id)
+                    picked = id to candidate
+                    break
+                }
+                picked ?: return
+            }
+            val (videoId, song) = nextPair
+            val deferred = try {
+                resolve(song)
+            } catch (ce: CancellationException) {
+                synchronized(queueLock) { queueActive.remove(videoId) }
+                throw ce
+            } catch (_: Throwable) {
+                synchronized(queueLock) { queueActive.remove(videoId) }
+                continue
+            }
+            if (deferred.isCompleted) {
+                synchronized(queueLock) { queueActive.remove(videoId) }
+            } else {
+                var registered = false
+                try {
+                    deferred.invokeOnCompletion {
+                        synchronized(queueLock) { queueActive.remove(videoId) }
+                        runCatching { drainQueue() }
+                    }
+                    registered = true
+                } finally {
+                    if (!registered) {
+                        synchronized(queueLock) { queueActive.remove(videoId) }
+                    }
+                }
+            }
         }
     }
 
@@ -371,6 +533,7 @@ internal class VideoModeState(
 
     companion object {
         internal const val MISS_TTL_MS = 5 * 60_000L
+        internal const val MAX_QUEUE_CONCURRENT = 2
         private const val RESOLVE_RETRY_DELAY_MS = 1500L
         private val RETRYABLE_STATUS_CODES = setOf(408, 425, 502, 503, 504)
     }
@@ -405,6 +568,7 @@ object VideoModeStore {
     val loadedVideo: StateFlow<MusicVideoMatch?> get() = state.loadedVideo
     val videoFailed: StateFlow<Boolean> get() = state.videoFailed
     val resolving: StateFlow<Set<String>> get() = state.resolving
+    val resolvedVideoIds: StateFlow<Set<String>> get() = state.resolvedVideoIds
     val failedVideoIds: StateFlow<Set<String>> get() = state.failedVideoIds
 
     fun ensureInitialized(context: Context) {
@@ -422,13 +586,15 @@ object VideoModeStore {
         state.detachDelegate(delegate)
     }
 
-    fun setVideoMode(enabled: Boolean, explicitSongId: String? = null) = state.setVideoMode(enabled, explicitSongId)
+    fun setVideoMode(enabled: Boolean) = state.setVideoMode(enabled)
 
     fun setVideoCaptions(enabled: Boolean) = state.setVideoCaptions(enabled)
 
     fun toggleVideoCaptions() = state.toggleVideoCaptions()
 
     fun songToYouTubeRef(song: Song): YouTubeSongRef? = state.songToYouTubeRef(song)
+
+    fun videoTypeOf(song: Song?): String? = state.videoTypeOf(song)
 
     fun videoMatch(song: Song?): MusicVideoMatch? = state.videoMatch(song)
 
@@ -442,7 +608,17 @@ object VideoModeStore {
 
     fun isResolving(song: Song?): Boolean = state.isResolving(song)
 
+    fun isResolved(song: Song?): Boolean = state.isResolved(song)
+
+    fun isResolvedVideoId(songVideoId: String?): Boolean = state.isResolvedVideoId(songVideoId)
+
+    fun needsResolution(songVideoId: String?): Boolean = state.needsResolution(songVideoId)
+
+    fun rawMatchVideoId(songVideoId: String?): String? = state.rawMatchVideoId(songVideoId)
+
     fun resolve(song: Song): Deferred<MusicVideoMatch?> = state.resolve(song)
+
+    fun resolveQueueVideos(songs: List<Song>) = state.resolveQueueVideos(songs)
 
     internal fun resolveAhead(current: Song?, next: Song?, inForeground: Boolean) =
         state.resolveAhead(current, next, inForeground)

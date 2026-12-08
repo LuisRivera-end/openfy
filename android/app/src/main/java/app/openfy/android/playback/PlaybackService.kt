@@ -529,8 +529,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun setVideoMode(enabled: Boolean) {
             if (enabled) uiInForeground = true
-            // The player switch is an explicit request for the current song's clip.
-            VideoModeStore.setVideoMode(enabled, explicitSongId = activeDeck.currentMediaItem?.mediaId)
+            VideoModeStore.setVideoMode(enabled)
         }
 
         override fun setVideoCaptions(enabled: Boolean) {
@@ -1290,7 +1289,11 @@ class PlaybackService : MediaSessionService() {
             mixed to idx
         }
 
-        val finalOrdered = if (VideoModeStore.videoMode.value) {
+        val needsVideoRefresh = VideoModeStore.videoMode.value || ordered.any { item ->
+            item.mediaId.startsWith("youtube:") &&
+                audibleVideoIdOfItem(item) != item.mediaId.removePrefix("youtube:")
+        }
+        val finalOrdered = if (needsVideoRefresh) {
             refreshItemsForVideoMode(ordered)
         } else {
             ordered

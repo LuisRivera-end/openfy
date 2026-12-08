@@ -2,11 +2,14 @@ package app.openfy.android
 
 import app.openfy.android.data.Song
 import app.openfy.android.playback.MusicVideoSync
+import app.openfy.android.playback.QueueCardKind
+import app.openfy.android.playback.QueueCardState
 import app.openfy.android.playback.VideoDrift
 import app.openfy.android.playback.VideoFailureRecovery
 import app.openfy.android.playback.VideoModeState
 import app.openfy.android.playback.VideoPlaybackDelegate
 import app.openfy.android.provider.MusicVideoMatch
+import app.openfy.android.ui.isVideoThumbnailArtwork
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -237,6 +240,220 @@ class MusicVideoContractTest {
         }
     }
 
+    @Test
+    fun evaluatesQueueCardStates() {
+        val cases = fixture().getValue("queueCard").jsonArray
+        assertEquals("expected 13 queueCard cases in fixture", 13, cases.size)
+        for (item in cases) {
+            val entry = item.jsonObject
+            val name = entry.getValue("name").jsonPrimitive.content
+            val source = entry["source"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            val videoType = entry["videoType"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            val songVideoId = entry["songVideoId"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            val artworkIsVideoThumbnail = entry.getValue("artworkIsVideoThumbnail").jsonPrimitive.boolean
+            val resolved = entry.getValue("resolved").jsonPrimitive.boolean
+            val matchVideoId = entry["matchVideoId"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            val failed = entry.getValue("failed").jsonArray.map { it.jsonPrimitive.content }.toSet()
+
+            val expectedObj = entry.getValue("expected").jsonObject
+            val expectedKind = when (val kindStr = expectedObj.getValue("kind").jsonPrimitive.content) {
+                "video" -> QueueCardKind.Video
+                "pending" -> QueueCardKind.Pending
+                "audio" -> QueueCardKind.Audio
+                else -> fail("Unexpected queueCard kind '$kindStr' in fixture ($name)").let { QueueCardKind.Audio }
+            }
+            val expectedVideoId = expectedObj["videoId"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.contentOrNull
+            val expected = QueueCardState(expectedKind, expectedVideoId)
+
+            val actual = MusicVideoSync.queueCardState(
+                source = source,
+                videoType = videoType,
+                songVideoId = songVideoId,
+                artworkIsVideoThumbnail = artworkIsVideoThumbnail,
+                resolved = resolved,
+                matchVideoId = matchVideoId,
+                failedVideoIds = failed,
+            )
+            assertEquals(name, expected, actual)
+        }
+    }
+
+    @Test(timeout = 10_000)
+    fun resolveQueueVideosEnforcesConcurrencyFifoDedupeAndDropsOffscreen() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var nowMs = 1_000_000L
+        var online = true
+        val startedOrder = mutableListOf<String>()
+        val gates = mutableMapOf<String, CompletableDeferred<MusicVideoMatch>>()
+        var activeCount = 0
+        var maxConcurrent = 0
+        val lock = Any()
+
+        val store = VideoModeState(
+            scopeProvider = { scope },
+            resolverProvider = {
+                { ref ->
+                    val gate = synchronized(lock) {
+                        startedOrder.add(ref.videoId)
+                        activeCount++
+                        if (activeCount > maxConcurrent) maxConcurrent = activeCount
+                        gates.getOrPut(ref.videoId) { CompletableDeferred() }
+                    }
+                    try {
+                        gate.await()
+                    } finally {
+                        synchronized(lock) { activeCount-- }
+                    }
+                }
+            },
+            internetProvider = { online },
+            clock = { nowMs },
+        )
+
+        fun atv(id: String) = Song(
+            id = "youtube:$id",
+            title = "Song $id",
+            artist = "Artist",
+            duration = 200_000L,
+            source = "youtube",
+            metadata = """{"videoId":"$id","title":"Song $id","artists":["Artist"],"duration":200,"videoType":"ATV"}""",
+        )
+
+        val s1 = atv("qsong000001")
+        val s2 = atv("qsong000002")
+        val s3 = atv("qsong000003")
+        val s4 = atv("qsong000004")
+        val s5 = atv("qsong000005")
+
+        // Video mode off: nothing resolves.
+        store.resolveQueueVideos(listOf(s1, s2, s3))
+        assertTrue(startedOrder.isEmpty())
+
+        // Video mode on, offline: nothing resolves.
+        store.setVideoMode(true)
+        online = false
+        store.resolveQueueVideos(listOf(s1, s2, s3))
+        assertTrue(startedOrder.isEmpty())
+
+        // Online: starts at most 2 in FIFO order (s1, s2); s3 and s4 stay queued.
+        online = true
+        store.resolveQueueVideos(listOf(s1, s2, s3, s4))
+        withTimeout(1000) {
+            while (synchronized(lock) { startedOrder.size < 2 }) kotlinx.coroutines.delay(5)
+        }
+        assertEquals(listOf("qsong000001", "qsong000002"), synchronized(lock) { startedOrder.toList() })
+        assertEquals(2, maxConcurrent)
+
+        // Scroll: s4 leaves view, s5 enters view. s3 remains queued ahead of s5; s4 is dropped.
+        store.resolveQueueVideos(listOf(s3, s5))
+
+        // Complete s1 with a counterpart clip -> s3 starts next (FIFO).
+        synchronized(lock) { gates.getValue("qsong000001") }
+            .complete(MusicVideoMatch("clip0000001", 210.0, "counterpart"))
+        withTimeout(1000) {
+            while (synchronized(lock) { startedOrder.size < 3 }) kotlinx.coroutines.delay(5)
+        }
+        assertEquals(listOf("qsong000001", "qsong000002", "qsong000003"), synchronized(lock) { startedOrder.toList() })
+        assertTrue(store.isResolved(s1))
+        assertTrue("qsong000001" in store.resolvedVideoIds.value)
+        assertEquals("clip0000001", store.rawMatchVideoId("qsong000001"))
+
+        // Complete s2 with no clip -> s5 starts next; s4 was dropped and never starts.
+        synchronized(lock) { gates.getValue("qsong000002") }
+            .complete(MusicVideoMatch(null, null, null))
+        withTimeout(1000) {
+            while (synchronized(lock) { startedOrder.size < 4 }) kotlinx.coroutines.delay(5)
+        }
+        assertEquals(
+            listOf("qsong000001", "qsong000002", "qsong000003", "qsong000005"),
+            synchronized(lock) { startedOrder.toList() },
+        )
+        assertTrue(store.isResolved(s2))
+        assertNull(store.rawMatchVideoId("qsong000002"))
+        assertEquals(2, maxConcurrent)
+
+        // Complete s3 with failure (miss) and s5 with match.
+        synchronized(lock) { gates.getValue("qsong000003") }
+            .completeExceptionally(IllegalStateException("network boom"))
+        synchronized(lock) { gates.getValue("qsong000005") }
+            .complete(MusicVideoMatch("clip0000005", 220.0, "counterpart"))
+        withTimeout(1000) {
+            while (!store.isResolved(s3) || !store.isResolved(s5)) kotlinx.coroutines.delay(5)
+        }
+        assertTrue("qsong000003" in store.resolvedVideoIds.value)
+        assertTrue("qsong000005" in store.resolvedVideoIds.value)
+
+        // Re-requesting known matches and recent misses does not trigger duplicate calls.
+        val countBeforeDedupe = synchronized(lock) { startedOrder.size }
+        store.resolveQueueVideos(listOf(s1, s2, s3, s5))
+        kotlinx.coroutines.delay(30)
+        assertEquals(countBeforeDedupe, synchronized(lock) { startedOrder.size })
+
+        // Expired miss stays resolved for presentation (no audio->pending flicker),
+        // is re-requested once per TTL, and keeps resolved state while in flight.
+        nowMs += VideoModeState.MISS_TTL_MS
+        assertTrue(store.isResolved(s3))
+        assertTrue("qsong000003" in store.resolvedVideoIds.value)
+        assertTrue(store.needsResolution("qsong000003"))
+        assertFalse(store.needsResolution("qsong000001"))
+
+        val retryGate = CompletableDeferred<MusicVideoMatch>()
+        synchronized(lock) { gates["qsong000003"] = retryGate }
+        store.resolveQueueVideos(listOf(s3))
+        withTimeout(1000) {
+            while (synchronized(lock) { startedOrder.size < countBeforeDedupe + 1 }) kotlinx.coroutines.delay(5)
+        }
+        // Still resolved while re-request is in flight; duplicate call while in flight is ignored.
+        assertTrue(store.isResolved(s3))
+        assertTrue("qsong000003" in store.resolvedVideoIds.value)
+        store.resolveQueueVideos(listOf(s3))
+        kotlinx.coroutines.delay(20)
+        assertEquals(countBeforeDedupe + 1, synchronized(lock) { startedOrder.size })
+
+        retryGate.complete(MusicVideoMatch("clip0000003", 205.0, "counterpart"))
+        withTimeout(1000) {
+            while (store.rawMatchVideoId("qsong000003") != "clip0000003") kotlinx.coroutines.delay(5)
+        }
+        assertFalse(store.needsResolution("qsong000003"))
+
+        // Malformed metadata (e.g. non-array artists) never crashes or leaks concurrency slots.
+        val malformed = Song(
+            id = "youtube:qbad0000001",
+            title = "Malformed",
+            artist = "Artist Fallback",
+            duration = 190_000L,
+            source = "youtube",
+            metadata = """{"artists":"not-an-array","videoType":123}""",
+        )
+        val parsedRef = store.songToYouTubeRef(malformed)
+        assertNotNull(parsedRef)
+        assertEquals(listOf("Artist Fallback"), parsedRef?.artists)
+        val badGate = CompletableDeferred<MusicVideoMatch>()
+        synchronized(lock) { gates["qbad0000001"] = badGate }
+        store.resolveQueueVideos(listOf(malformed))
+        withTimeout(1000) {
+            while (synchronized(lock) { "qbad0000001" !in startedOrder }) kotlinx.coroutines.delay(5)
+        }
+        badGate.complete(MusicVideoMatch(null, null, null))
+        withTimeout(1000) {
+            while (!store.isResolved(malformed)) kotlinx.coroutines.delay(5)
+        }
+
+        scope.cancel()
+    }
+
+    @Test
+    fun detectsVideoThumbnailArtworkByHostOnly() {
+        assertTrue(isVideoThumbnailArtwork("https://i.ytimg.com/vi/abc12345678/hqdefault.jpg"))
+        assertTrue(isVideoThumbnailArtwork("https://I.YTIMG.COM/vi_webp/abc12345678/mqdefault.webp"))
+        assertFalse(isVideoThumbnailArtwork("https://lh3.googleusercontent.com/abc=w544-h306-l90-rj"))
+        assertFalse(isVideoThumbnailArtwork("https://img.youtube.com/vi/abc12345678/hqdefault.jpg"))
+        assertFalse(isVideoThumbnailArtwork("https://evil-i.ytimg.com/vi/abc12345678/hqdefault.jpg"))
+        assertFalse(isVideoThumbnailArtwork("https://i.ytimg.com.evil.com/vi/abc12345678/hqdefault.jpg"))
+        assertFalse(isVideoThumbnailArtwork(null))
+        assertFalse(isVideoThumbnailArtwork(""))
+    }
+
     @Test(timeout = 10_000)
     fun videoModeStoreEnforcesOmvOnlySelfAndSessionFailureMemory() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -325,17 +542,28 @@ class MusicVideoContractTest {
         assertEquals("clip0000001", store.videoCounterpart(atvSong)?.videoId)
         assertEquals("clip0000001", store.audibleVideoId(atvSong))
 
-        // Local first: a downloaded song keeps its own audio while Video mode carries over,
-        // and only uses the clip's audio when the user switched that very song to video.
+        // In Video mode online, a downloaded song plays its counterpart clip even when advancing
+        // from another song; Song mode and offline always fall back to its own local audio.
         val downloaded = atvSong.copy(offlineReady = true)
+        store.onCurrentSongChanged(omvSong, "q-prev", "omv00000001")
+        store.onCurrentSongChanged(downloaded, "q-next", "clip0000001")
+        assertEquals("clip0000001", store.videoCounterpart(downloaded)?.videoId)
+        assertEquals("clip0000001", store.audibleVideoId(downloaded))
+        assertEquals("clip0000001", store.loadedVideo.value?.videoId)
+
+        // Returning to Song mode reverts the downloaded song to its own local recording.
+        store.setVideoMode(false)
         assertNull(store.videoCounterpart(downloaded))
         assertEquals("song0000001", store.audibleVideoId(downloaded))
-        store.setVideoMode(false)
-        store.setVideoMode(true, explicitSongId = downloaded.id)
-        assertEquals("clip0000001", store.videoCounterpart(downloaded)?.videoId)
-        store.setVideoMode(false)
+
+        // Offline suppresses counterpart even while Video mode is active.
         store.setVideoMode(true)
+        online = false
         assertNull(store.videoCounterpart(downloaded))
+        assertEquals("song0000001", store.audibleVideoId(downloaded))
+        assertNull(store.videoShownFor(downloaded))
+        online = true
+        store.onCurrentSongChanged(atvSong, "q1", "clip0000001")
 
         // Definitive counterpart failure switches audio back to song and remembers failed clip.
         activeAudible = "clip0000001"

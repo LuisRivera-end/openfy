@@ -177,6 +177,8 @@ internal fun MobileBigPicture(
     actions: () -> Unit,
     queue: () -> Unit,
     onOpenArtist: () -> Unit = exit,
+    showVideoSwitch: Boolean = false,
+    onSelectVideoMode: (Boolean) -> Unit = {},
 ) {
     val reduced = LocalReducedMotion.current
     val animate = effects && !reduced
@@ -306,15 +308,31 @@ internal fun MobileBigPicture(
         }
         val safe = WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)
         Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
-            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !idle,
                     enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { -it / 2 },
                     exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { -it / 2 }
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        ActionIcon(Icons.Default.FullscreenExit, "Salir de Big Picture", tint = PlayerText, action = exit)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.fillMaxWidth()) {
+                        ActionIcon(
+                            Icons.Default.FullscreenExit,
+                            "Salir de Big Picture",
+                            tint = PlayerText,
+                            modifier = Modifier.align(Alignment.CenterStart),
+                            action = exit,
+                        )
+                        if (showVideoSwitch) {
+                            PlaybackModeSwitch(
+                                videoMode = false,
+                                onSelectVideoMode = onSelectVideoMode,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             val toggleLabel = strings.t("player.toggleBigPictureStyle")
                             val stateLabel = strings.t(
                                 if (isScenes) "settings.playbackAndAppearance.bigPictureStyleScenes"

@@ -153,7 +153,7 @@ internal fun LazyListScope.searchItems(
 
     when {
         isSongSearch -> {
-            songItems(tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:song")
+            songItems(tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:song", onFavorite = vm::favorite)
         }
         isVideoSearch -> {
             videoSearchItems(search.videos, currentId) { vm.playVideos(search.videos, it) }
@@ -251,7 +251,7 @@ private fun LazyListScope.searchOverviewItems(
     }
     val previewSongs = tracks.take(4)
     if (previewSongs.isNotEmpty()) {
-        songItems(previewSongs, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:all:song")
+        songItems(previewSongs, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:all:song", onFavorite = vm::favorite)
     }
     searchOverviewStatus("songs", search.songBucket, "canciones", previewSongs.isEmpty()) { vm.retrySearch("songs") }
 
