@@ -118,6 +118,13 @@ describe('matchMusicVideo', () => {
     expect(matchMusicVideo({ title: 'Song', artists: [], duration: 200 }, [video({ title: 'Song', duration: null })])).not.toBeNull()
   })
 
+  it('strips artist prefix joined by X, & or y before the title separator', () => {
+    const song = { title: 'Tacata (Remix)', artists: ['Tiagz', 'Fuerza Regida', 'El Alfa'], duration: 157 }
+    expect(matchMusicVideo(song, [
+      video({ title: 'Tiagz X Fuerza Regida X El Alfa - TACATA (REMIX) [Official Video]', duration: 165 }),
+    ])).not.toBeNull()
+  })
+
   it('rejects candidates without an explicit OMV videoType', () => {
     const song = { title: 'Song', artists: [], duration: 200 }
     expect(matchMusicVideo(song, [video({ title: 'Song', videoType: undefined, duration: 200 })])).toBeNull()

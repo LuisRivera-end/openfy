@@ -154,7 +154,8 @@ export async function getYouTubeArtist(id: string): Promise<YouTubeArtistProfile
   const albumSection = artistSection(page.sections, 'albums')
   const singleSection = artistSection(page.sections, 'singles')
   const videoSection = artistSection(page.sections, 'videos')
-  const videos = normalizeVideos((videoSection?.contents || []) as VideoItems).filter(video => video.videoType === 'OMV')
+  const liveIds = artistLiveVideoIds(page.sections)
+  const videos = normalizeVideos((videoSection?.contents || []) as VideoItems).filter(video => video.videoType === 'OMV' && !liveIds.has(video.videoId))
   const refs = [{ id, name: artist.name }]
   const initialAlbums = normalizeAlbums((albumSection?.contents || []) as AlbumItems, refs)
   const initialSingles = normalizeAlbums((singleSection?.contents || []) as AlbumItems, refs)
@@ -201,17 +202,27 @@ const artistSongs = new MusicPageCache<YouTubeSong>(async id => {
   if (!endpoint?.payload.browseId) return { items: normalizeSongs((section?.contents || []) as SongItems), next: null }
   return playlistBatch(await (await youtubeSession()).music.getPlaylist(endpoint.payload.browseId))
 }, { initialSize: 20, nextSize: 10, identity: song => song.videoId })
-function videoPlaylistBatch(page: YTMusic.Playlist): PageBatch<YouTubeVideo> {
-  return { items: normalizeVideos(page.items.filterType(YTNodes.MusicResponsiveListItem) as VideoItems).filter(video => video.videoType === 'OMV'),
-    next: page.has_continuation ? async () => videoPlaylistBatch(await page.getContinuation()) : null }
+function artistLiveVideoIds(sections: unknown[]): Set<string> {
+  const ids = new Set<string>()
+  for (const section of sections) {
+    if (!(section instanceof YTNodes.MusicCarouselShelf)) continue
+    if (!LIVE_VIDEO_SHELF.test(musicText(section.header?.title))) continue
+    for (const video of normalizeVideos((section.contents || []) as VideoItems)) ids.add(video.videoId)
+  }
+  return ids
+}
+function videoPlaylistBatch(page: YTMusic.Playlist, excludedIds: ReadonlySet<string>): PageBatch<YouTubeVideo> {
+  return { items: normalizeVideos(page.items.filterType(YTNodes.MusicResponsiveListItem) as VideoItems).filter(video => video.videoType === 'OMV' && !excludedIds.has(video.videoId)),
+    next: page.has_continuation ? async () => videoPlaylistBatch(await page.getContinuation(), excludedIds) : null }
 }
 /** The «Vídeos» shelf links to a playlist holding the artist's whole video list (about 100). */
 const artistVideos = new MusicPageCache<YouTubeVideo>(async id => {
   const artist = await artistPage(id)
+  const liveIds = artistLiveVideoIds(artist.sections)
   const section = artistSection(artist.sections, 'videos')
   const browseId = sectionEndpoint(section)?.payload.browseId
-  if (!browseId) return { items: normalizeVideos((section?.contents || []) as VideoItems).filter(video => video.videoType === 'OMV'), next: null }
-  return videoPlaylistBatch(await (await youtubeSession()).music.getPlaylist(browseId))
+  if (!browseId) return { items: normalizeVideos((section?.contents || []) as VideoItems).filter(video => video.videoType === 'OMV' && !liveIds.has(video.videoId)), next: null }
+  return videoPlaylistBatch(await (await youtubeSession()).music.getPlaylist(browseId), liveIds)
 }, { initialSize: 12, nextSize: 12, identity: video => video.videoId })
 export async function getYouTubeArtistVideos(id: string, cursor?: string): Promise<ArtistVideoResults> {
   checkArtist(id)

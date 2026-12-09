@@ -47,7 +47,11 @@ export function normalizeVideoTitle(title: string, artists: string[] = [], optio
 
   const separator = SEPARATOR.exec(text)
   if (separator) {
-    if (artistKeys.has(clean(text.slice(0, separator.index)))) text = text.slice(separator.index + separator[0].length)
+    const prefix = text.slice(0, separator.index)
+    const parts = prefix.split(/\s*(?:,|&|\bx\b|\by\b|\band\b|\bft\.?\b|\bfeat\.?\b|\bfeaturing\b|\bcon\b)\s*/i).map(clean).filter(Boolean)
+    if (artistKeys.has(clean(prefix)) || (parts.length > 0 && parts.every(part => artistKeys.has(part)))) {
+      text = text.slice(separator.index + separator[0].length)
+    }
   }
 
   return clean(text)

@@ -280,32 +280,47 @@ describe('android provider video catalog & matching rules (no network)', () => {
     await expect(resolveMusicVideo(songNoOfficialVideo)).resolves.toEqual({ videoId: null, duration: null, kind: null })
     expect(ytm.search).not.toHaveBeenCalled()
 
-    // Collaborator fallback: checks the second credited artist's official «Vídeos» shelf when the first has no match.
+    // Collaborator fallback: checks all credited artists together so a collaborator's
+    // official video beats both a live-shelf duplicate and a live fallback on the first artist.
     const songCollab = {
       videoId: 'ATV00000007',
-      title: 'Collab Track',
-      artists: ['Artist One', 'Artist Two'],
+      title: 'Tacata (Remix)',
+      artists: ['Tiagz', 'Fuerza Regida', 'El Alfa'],
       album: null,
       artwork: null,
-      duration: 210,
+      duration: 157,
       artistRefs: [
-        { id: artistId('e'), name: 'Artist One' },
-        { id: artistId('f'), name: 'Artist Two' },
+        { id: artistId('e'), name: 'Tiagz' },
+        { id: artistId('f'), name: 'Fuerza Regida' },
       ],
     }
     ytm.getArtist.mockImplementation(async (id: string) => ({
-      header: { title: { text: id === artistId('e') ? 'Artist One' : 'Artist Two' } },
-      sections: [
-        Object.assign(Object.create(YTNodes.MusicCarouselShelf.prototype), {
-          header: { title: { text: 'Vídeos' } },
-          contents: id === artistId('f') ? [videoCard('COLLAB00001', 'Collab Track (Official Video)', 'OMV', 212)] : [],
-        }),
-      ],
+      header: { title: { text: id === artistId('e') ? 'Tiagz' : 'Fuerza Regida' } },
+      sections: id === artistId('e')
+        ? [
+            Object.assign(Object.create(YTNodes.MusicCarouselShelf.prototype), {
+              header: { title: { text: 'Vídeos' } },
+              contents: [
+                videoCard('bB3feot6fdk', 'Tacata (Remix)', 'OMV', 179),
+                videoCard('LIVEFALL001', 'Tacata (Remix) (En Vivo)', 'OMV', 175),
+              ],
+            }),
+            Object.assign(Object.create(YTNodes.MusicCarouselShelf.prototype), {
+              header: { title: { text: 'Actuaciones en directo' } },
+              contents: [videoCard('bB3feot6fdk', 'Tacata (Remix)', 'OMV', 179)],
+            }),
+          ]
+        : [
+            Object.assign(Object.create(YTNodes.MusicCarouselShelf.prototype), {
+              header: { title: { text: 'Vídeos' } },
+              contents: [videoCard('LGEBBJJaOWY', 'Tacata (Remix)', 'OMV', 165)],
+            }),
+          ],
     }))
 
     await expect(resolveMusicVideo(songCollab)).resolves.toEqual({
-      videoId: 'COLLAB00001',
-      duration: 212,
+      videoId: 'LGEBBJJaOWY',
+      duration: 165,
       kind: 'counterpart',
     })
   })

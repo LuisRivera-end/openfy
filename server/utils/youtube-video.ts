@@ -75,15 +75,21 @@ async function artistIds(song: YouTubeSong): Promise<string[]> {
     }
   }
   if (linked.length > 0) return linked
-  const name = song.artists[0]
-  if (!name) return []
-  const found = (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id
-  return found ? [found] : []
+  const names = song.artists.filter(Boolean).slice(0, 3)
+  if (names.length === 0) return []
+  const settled = await Promise.allSettled(names.map(async name =>
+    (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id || null))
+  for (const item of settled) {
+    if (item.status === 'fulfilled' && item.value && !linked.includes(item.value)) linked.push(item.value)
+  }
+  return linked
 }
 
 /**
  * Without an account YouTube Music never sends the official song↔video counterpart,
  * so look for the clip only in the credited artists' official «Vídeos» lists.
+ * Gather candidates across all credited artists before matching so a strict official
+ * video on a collaborator beats a live fallback on the first artist.
  * General video search is intentionally not used: YouTube Music marks Content-ID-claimed
  * fan uploads (e.g. lyric/subtitled videos) as OMV with rewritten title and artist.
  * Showing nothing beats a wrong video.
@@ -92,13 +98,19 @@ async function findCounterpart(song: YouTubeSong): Promise<YouTubeVideo | null> 
   let ids: string[]
   try { ids = await artistIds(song) }
   catch (error) { logMusicFailure('video-artist', song.videoId, error); return null }
-  for (const artistId of ids) {
-    try {
-      const match = matchMusicVideo(song, await allYouTubeArtistVideos(artistId), { allowArtistLive: true })
-      if (match) return match
-    } catch (error) { logMusicFailure('video-artist', song.videoId, error) }
+  if (ids.length === 0) return null
+  const settled = await Promise.allSettled(ids.map(artistId => allYouTubeArtistVideos(artistId)))
+  const seen = new Set<string>()
+  const candidates: YouTubeVideo[] = []
+  for (const result of settled) {
+    if (result.status === 'rejected') { logMusicFailure('video-artist', song.videoId, result.reason); continue }
+    for (const video of result.value) {
+      if (seen.has(video.videoId)) continue
+      seen.add(video.videoId)
+      candidates.push(video)
+    }
   }
-  return null
+  return matchMusicVideo(song, candidates, { allowArtistLive: true })
 }
 
 const results = new Map<string, { expires: number; value: MusicVideoResult }>()
