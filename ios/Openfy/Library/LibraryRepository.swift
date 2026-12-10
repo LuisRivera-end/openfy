@@ -512,7 +512,7 @@ final class LibraryRepository: ObservableObject {
                     continue
                 }
 
-                let existingId: String? = try database.writer.read { db in
+                let existingId: String? = try await database.writer.read { db in
                     try String.fetchOne(
                         db,
                         sql: "SELECT id FROM songs WHERE hash = ?",
@@ -557,7 +557,7 @@ final class LibraryRepository: ObservableObject {
                     addedAt: nowMs()
                 )
 
-                try database.writer.write { db in
+                try await database.writer.write { db in
                     try record.save(db)
                 }
                 summary.imported += 1
