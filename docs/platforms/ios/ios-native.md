@@ -82,8 +82,8 @@ gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true
 
 Al ejecutarse con `workflow_dispatch`, `tag` y `publish=true`, el workflow:
 
-1. Genera el `.ipa` sin firmar para `arm64`.
-2. Valida el paquete: bundle id (`app.openfy.ios`), versiones (`MARKETING_VERSION` y `CURRENT_PROJECT_VERSION`), `UIBackgroundModes: audio`, arquitectura `arm64`, y ausencia de firma y perfil de aprovisionamiento.
+1. Genera el `.ipa` para `arm64` sin certificado ni cuenta de Apple, con firma ad-hoc (`codesign -s -`) y los entitlements vacíos de `ios/Openfy/Openfy.entitlements`: AltStore, SideStore y LiveContainer leen esa firma antes de volver a firmar con tu Apple ID (sin ella, AltServer falla con el error 2005).
+2. Valida el paquete: bundle id (`app.openfy.ios`), versiones (`MARKETING_VERSION` y `CURRENT_PROJECT_VERSION`), `UIBackgroundModes: audio`, arquitectura `arm64`, firma ad-hoc válida sin certificado, entitlements legibles y ausencia de perfil de aprovisionamiento.
 3. Crea `openfy-ios-source-entry.json` con `ios/scripts/source-entry.mjs`.
 4. Sube el `.ipa`, `openfy-ios-source-entry.json` y `SHA256SUMS.txt` a la release de GitHub indicada por `tag`.
 5. Relanza `pages.yml` para actualizar `source.json` en GitHub Pages.

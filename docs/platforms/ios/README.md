@@ -13,7 +13,7 @@ Aplicación nativa independiente para iPhone en Swift y SwiftUI (`app.openfy.ios
 | **Empaquetado del proveedor** | `scripts/build-ios-provider.mjs` | Empaqueta `android/provider-js` (sin modificarlo) en `ios/build/provider/` |
 | **Audio y reproducción** | `ios/Openfy/Playback/` | `YouTubeResourceLoader.swift` (`openfy-yt://<videoId>`), `PlaybackController.swift`, `AudioSessionCoordinator.swift`, `NowPlaying.swift` |
 | **Búsqueda, modelos e interfaz** | `ios/Openfy/Search/`, `ios/Openfy/Shared/`, `ios/Openfy/UI/` | `SearchModel.swift`, `ArtworkUrls.swift`, `RootView.swift`, `SearchView.swift`, `DetailView.swift`, `MiniPlayerView.swift`, `PlayerView.swift`, `SongRowView.swift`, `ArtworkView.swift`, `Theme.swift` |
-| **Distribución AltStore y CI** | `.github/workflows/ios.yml`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs` | Compilación y pruebas en simulador macOS, empaquetado de `.ipa` sin firmar, validación, `openfy-ios-source-entry.json` y generación de `source.json` en GitHub Pages |
+| **Distribución AltStore y CI** | `.github/workflows/ios.yml`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs` | Compilación y pruebas en simulador macOS, empaquetado de `.ipa` sin certificado (firma ad-hoc), validación, `openfy-ios-source-entry.json` y generación de `source.json` en GitHub Pages |
 | **Pruebas** | `ios/OpenfyTests/`, `tests/unit/altstore-source.test.ts`, `tests/unit/ios-provider-bundle.test.ts` | Pruebas unitarias XCTest (contrato de portadas, reglas del proveedor, runtime y lector de recursos) y pruebas Vitest en Windows |
 
 ## Documentos de iOS

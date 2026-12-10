@@ -153,6 +153,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet build
           rm -rf Payload && mkdir Payload
           cp -R ios/build/dd/Build/Products/Release-iphoneos/Openfy.app Payload/
+          # Ad-hoc signature (no certificate, no Apple account): AltServer/SideStore read the
+          # entitlements from it before re-signing; a binary with no signature fails with error 2005.
+          codesign --force --sign - --timestamp=none --generate-entitlement-der             --entitlements ios/Openfy/Openfy.entitlements Payload/Openfy.app
           zip -qry Openfy-ios.ipa Payload
       - name: Validar el paquete
         env:
@@ -169,7 +172,11 @@ jobs:
           plutil -extract UIBackgroundModes json -o - "$plist" | grep -q '"audio"' || { echo "UIBackgroundModes no incluye audio" >&2; exit 1; }
           lipo -archs "$app/Openfy" | grep -qw arm64 || { echo "El binario no es arm64" >&2; exit 1; }
           [ ! -e "$app/embedded.mobileprovision" ] || { echo "El paquete no debe llevar perfil de aprovisionamiento" >&2; exit 1; }
-          [ ! -e "$app/_CodeSignature" ] || { echo "El paquete no debe estar firmado" >&2; exit 1; }
+          sig="$(codesign -dvv "$app" 2>&1)"
+          grep -q '^Signature=adhoc' <<<"$sig" || { echo "El paquete debe llevar firma ad-hoc (sin certificado)" >&2; echo "$sig" >&2; exit 1; }
+          ! grep -q '^Authority=' <<<"$sig" || { echo "El paquete no debe estar firmado con un certificado" >&2; exit 1; }
+          codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -lint - >/dev/null || { echo "No se pueden leer los entitlements de la firma" >&2; exit 1; }
+          codesign --verify --strict "$app" || { echo "La firma ad-hoc no es válida" >&2; exit 1; }
           for file in openfy-provider.js polyfills.js ios-polyfills.js NOTICE.txt; do
             [ -s "$app/provider/$file" ] || { echo "Falta provider/$file" >&2; exit 1; }
           done
