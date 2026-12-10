@@ -16,8 +16,8 @@ static uint64_t openfy_now_ms(void) {
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
 }
 
-static int openfy_interrupt(JSRuntime *runtime, void *opaque) {
-    (void)runtime;
+static int openfy_interrupt(JSContext *context, void *opaque) {
+    (void)context;
     OpenfyDeadline *deadline = opaque;
     if (openfy_now_ms() >= deadline->deadline) {
         deadline->expired = 1;
