@@ -1,0 +1,822 @@
+import AVFoundation
+import Combine
+import CryptoKit
+import Darwin
+import Foundation
+
+enum DownloadManagerError: LocalizedError, Equatable {
+    case invalidSong
+    case unsupportedFormat
+    case hostRejected
+    case outOfSpace
+    case verificationFailed
+    case httpError(Int)
+    case networkFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidSong:
+            return "Esta canción no se puede descargar."
+        case .unsupportedFormat:
+            return "Este audio no se puede descargar en el iPhone."
+        case .hostRejected:
+            return "No se pudo validar el origen del audio."
+        case .outOfSpace:
+            return "No queda espacio en el iPhone."
+        case .verificationFailed:
+            return "No se pudo verificar el audio descargado."
+        case let .httpError(status):
+            return "Error al descargar el audio (HTTP \(status)). Puedes reintentar."
+        case .networkFailed:
+            return "Error de conexión durante la descarga. Puedes reintentar."
+        }
+    }
+}
+
+/// Manages user-requested offline M4A downloads (at most 2 in parallel, 4 MiB ranged GETs,
+/// SHA-256 and AVURLAsset verification). Streaming audio never goes through this class.
+@MainActor
+final class DownloadManager: ObservableObject {
+    typealias AudioResolver = @Sendable (_ videoId: String, _ renew: Bool) async throws -> ResolvedAudio
+
+    static let chunkSize: Int64 = 4 << 20 // 4 MiB
+    static let maxConcurrent = 2
+
+    @Published private(set) var progress: [String: Double] = [:]
+
+    private let resolver: AudioResolver
+    private let library: LibraryRepository
+    private let filesRoot: URL
+    private let downloadsDirectory: URL
+    private let session: URLSession
+    private let redirectBlocker = RedirectBlocker()
+
+    private var queueOrder: [String] = []
+    private var activeTasks: [String: Task<Void, Never>] = [:]
+    private var activeTokens: [String: UUID] = [:]
+    private var pausedIds: Set<String> = []
+    private var removedIds: Set<String> = []
+
+    convenience init(catalog: Catalog, library: LibraryRepository, filesRoot: URL, session: URLSession = .shared) {
+        self.init(
+            resolve: { videoId, renew in try await catalog.resolve(videoId, renew: renew) },
+            library: library,
+            filesRoot: filesRoot,
+            session: session
+        )
+    }
+
+    init(resolve: @escaping AudioResolver, library: LibraryRepository, filesRoot: URL, session: URLSession = .shared) {
+        self.resolver = resolve
+        self.library = library
+        self.filesRoot = filesRoot
+        self.downloadsDirectory = filesRoot.appendingPathComponent("downloads", isDirectory: true)
+        self.session = session
+        Self.ensureDownloadsDirectory(self.downloadsDirectory)
+    }
+
+    // MARK: - Pure helpers (internal for unit tests)
+
+    /// Returns the next inclusive byte range to fetch, or `nil` when the download is complete.
+    nonisolated static func nextRange(have: Int64, total: Int64?, chunk: Int64 = chunkSize) -> ClosedRange<Int64>? {
+        guard have >= 0, chunk > 0 else { return nil }
+        if let total {
+            guard total > 0, have < total else { return nil }
+            let end = min(have + chunk - 1, total - 1)
+            return have...end
+        }
+        return have...(have + chunk - 1)
+    }
+
+    /// Only HTTPS URLs on hosts ending with `.googlevideo.com` (default port, no credentials).
+    nonisolated static func isAllowedAudioURL(_ url: URL?) -> Bool {
+        guard let url,
+              url.scheme?.lowercased() == "https",
+              url.user == nil,
+              url.password == nil,
+              url.port == nil,
+              let host = url.host?.lowercased(),
+              host.count > ".googlevideo.com".count,
+              host.hasSuffix(".googlevideo.com")
+        else { return false }
+        return true
+    }
+
+    nonisolated static func isExpired(_ expires: Double, nowMs: Double = Date().timeIntervalSince1970 * 1000) -> Bool {
+        guard expires > 0 else { return false }
+        // Provider returns epoch milliseconds; handle seconds defensively if a caller passes them.
+        if expires < 10_000_000_000 {
+            return (nowMs / 1000.0) >= expires
+        }
+        return nowMs >= expires
+    }
+
+    nonisolated static func parseContentRangeTotal(_ header: String?) -> Int64? {
+        guard let header, let slash = header.lastIndex(of: "/") else { return nil }
+        let suffix = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
+        guard let total = Int64(suffix), total > 0 else { return nil }
+        return total
+    }
+
+    nonisolated static func videoId(fromSongId id: String) -> String? {
+        guard id.hasPrefix("youtube:") else { return nil }
+        let raw = String(id.dropFirst("youtube:".count))
+        guard !raw.isEmpty, !raw.contains("/"), !raw.contains("\\"), !raw.contains("..") else { return nil }
+        return raw
+    }
+
+    // MARK: - Public API
+
+    func enqueue(_ song: YouTubeSong) {
+        guard let record = try? library.saveRemote(song) else { return }
+        enqueue(songId: record.id)
+    }
+
+    func enqueue(songId: String) {
+        guard let videoId = Self.videoId(fromSongId: songId) else { return }
+        if let existing = library.download(id: songId), existing.downloadState == .ready {
+            let finalURL = finalFileURL(forVideoId: videoId)
+            if FileManager.default.fileExists(atPath: finalURL.path) {
+                return
+            }
+        }
+        if activeTasks[songId] != nil || queueOrder.contains(songId) {
+            return
+        }
+        pausedIds.remove(songId)
+        removedIds.remove(songId)
+
+        let existing = library.download(id: songId)
+        let partialURL = partialFileURL(forVideoId: videoId)
+        if existing?.downloadState == .error {
+            // Restart failed downloads from zero (same rule as Android).
+            Self.removeFileIfExists(partialURL)
+            Self.removeFileIfExists(verifyingFileURL(forVideoId: videoId))
+        }
+        let have = Self.fileSize(partialURL)
+        let total = existing?.downloadState == .error ? 0 : (existing?.total ?? 0)
+        progress[songId] = total > 0 ? min(1.0, Double(have) / Double(total)) : 0
+        try? library.setDownload(DownloadRecord(
+            id: songId,
+            state: DownloadState.queued.rawValue,
+            bytes: have,
+            total: total,
+            hash: nil,
+            error: nil,
+            updatedAt: Self.nowMs()
+        ))
+        queueOrder.append(songId)
+        pumpQueue()
+    }
+
+    func pause(_ id: String) {
+        pausedIds.insert(id)
+        queueOrder.removeAll { $0 == id }
+        activeTokens.removeValue(forKey: id)
+        if let task = activeTasks.removeValue(forKey: id) {
+            task.cancel()
+        }
+        let existing = library.download(id: id)
+        let have = Self.videoId(fromSongId: id).map { Self.fileSize(partialFileURL(forVideoId: $0)) } ?? (existing?.bytes ?? 0)
+        let total = existing?.total ?? 0
+        try? library.setDownload(DownloadRecord(
+            id: id,
+            state: DownloadState.paused.rawValue,
+            bytes: have,
+            total: total,
+            hash: nil,
+            error: nil,
+            updatedAt: Self.nowMs()
+        ))
+        pumpQueue()
+    }
+
+    func resume(_ id: String) {
+        pausedIds.remove(id)
+        enqueue(songId: id)
+    }
+
+    func retry(_ id: String) {
+        guard let videoId = Self.videoId(fromSongId: id) else { return }
+        pausedIds.remove(id)
+        removedIds.remove(id)
+        queueOrder.removeAll { $0 == id }
+        activeTokens.removeValue(forKey: id)
+        if let task = activeTasks.removeValue(forKey: id) {
+            task.cancel()
+        }
+        Self.removeFileIfExists(partialFileURL(forVideoId: videoId))
+        Self.removeFileIfExists(verifyingFileURL(forVideoId: videoId))
+        Self.removeFileIfExists(finalFileURL(forVideoId: videoId))
+        progress[id] = 0
+        try? library.setDownload(DownloadRecord(
+            id: id,
+            state: DownloadState.queued.rawValue,
+            bytes: 0,
+            total: 0,
+            hash: nil,
+            error: nil,
+            updatedAt: Self.nowMs()
+        ))
+        queueOrder.append(id)
+        pumpQueue()
+    }
+
+    func remove(_ id: String) {
+        removedIds.insert(id)
+        pausedIds.remove(id)
+        queueOrder.removeAll { $0 == id }
+        activeTokens.removeValue(forKey: id)
+        if let task = activeTasks.removeValue(forKey: id) {
+            task.cancel()
+        }
+        if let videoId = Self.videoId(fromSongId: id) {
+            Self.removeFileIfExists(finalFileURL(forVideoId: videoId))
+            Self.removeFileIfExists(partialFileURL(forVideoId: videoId))
+            Self.removeFileIfExists(verifyingFileURL(forVideoId: videoId))
+        }
+        progress.removeValue(forKey: id)
+        try? library.removeDownload(id: id)
+        pumpQueue()
+    }
+
+    func removeAll() async {
+        queueOrder.removeAll()
+        pausedIds.removeAll()
+        let tasks = Array(activeTasks.values)
+        for id in activeTasks.keys {
+            removedIds.insert(id)
+        }
+        activeTasks.removeAll()
+        activeTokens.removeAll()
+        for task in tasks {
+            task.cancel()
+        }
+        for task in tasks {
+            _ = await task.value
+        }
+
+        let dir = downloadsDirectory
+        await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            if let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for url in urls {
+                    try? fm.removeItem(at: url)
+                }
+            }
+        }.value
+
+        for id in Array(library.downloads.keys) {
+            try? library.removeDownload(id: id)
+        }
+        progress.removeAll()
+        removedIds.removeAll()
+    }
+
+    func usedBytes() -> Int64 {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: downloadsDirectory,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for url in urls {
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                  values.isRegularFile == true,
+                  let size = values.fileSize
+            else { continue }
+            total += Int64(size)
+        }
+        return total
+    }
+
+    func reconcile() {
+        Self.ensureDownloadsDirectory(downloadsDirectory)
+        // Clean up any leftover temporary verification files from an interrupted launch.
+        if let urls = try? FileManager.default.contentsOfDirectory(at: downloadsDirectory, includingPropertiesForKeys: nil) {
+            for url in urls where url.lastPathComponent.hasSuffix(".verifying.m4a") {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        var toResume: [String] = []
+        for record in library.downloads.values {
+            guard let videoId = Self.videoId(fromSongId: record.id) else { continue }
+            switch record.downloadState {
+            case .ready:
+                let url = finalFileURL(forVideoId: videoId)
+                let size = Self.fileSize(url)
+                let sizeMatches = size > 0 && (record.total <= 0 || size == record.total)
+                if !FileManager.default.fileExists(atPath: url.path) || !sizeMatches {
+                    Self.removeFileIfExists(url)
+                    try? library.setDownload(DownloadRecord(
+                        id: record.id,
+                        state: DownloadState.error.rawValue,
+                        bytes: 0,
+                        total: record.total,
+                        hash: nil,
+                        error: "Falta el archivo descargado. Puedes reintentar.",
+                        updatedAt: Self.nowMs()
+                    ))
+                    progress.removeValue(forKey: record.id)
+                }
+            case .downloading, .verifying:
+                let have = Self.fileSize(partialFileURL(forVideoId: videoId))
+                try? library.setDownload(DownloadRecord(
+                    id: record.id,
+                    state: DownloadState.queued.rawValue,
+                    bytes: have,
+                    total: record.total,
+                    hash: nil,
+                    error: nil,
+                    updatedAt: Self.nowMs()
+                ))
+                toResume.append(record.id)
+            case .queued:
+                toResume.append(record.id)
+            case .paused, .error, .removing, .removed:
+                break
+            }
+        }
+
+        for id in toResume where !queueOrder.contains(id) && activeTasks[id] == nil {
+            queueOrder.append(id)
+        }
+        pumpQueue()
+    }
+
+    func fileURL(forSongId id: String) -> URL? {
+        guard let record = library.download(id: id), record.downloadState == .ready,
+              let videoId = Self.videoId(fromSongId: id)
+        else { return nil }
+        let url = finalFileURL(forVideoId: videoId)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    // MARK: - Queue execution
+
+    private func pumpQueue() {
+        while activeTasks.count < Self.maxConcurrent, !queueOrder.isEmpty {
+            let id = queueOrder.removeFirst()
+            guard activeTasks[id] == nil, !pausedIds.contains(id), !removedIds.contains(id) else { continue }
+            let token = UUID()
+            activeTokens[id] = token
+            activeTasks[id] = Task { [weak self] in
+                guard let self else { return }
+                await self.runDownload(songId: id, token: token)
+            }
+        }
+    }
+
+    private func isCurrent(songId: String, token: UUID) -> Bool {
+        activeTokens[songId] == token && !pausedIds.contains(songId) && !removedIds.contains(songId) && !Task.isCancelled
+    }
+
+    private func runDownload(songId: String, token: UUID) async {
+        defer {
+            if activeTokens[songId] == token {
+                activeTokens.removeValue(forKey: songId)
+                activeTasks.removeValue(forKey: songId)
+                pumpQueue()
+            }
+        }
+
+        guard let videoId = Self.videoId(fromSongId: songId) else {
+            recordFailure(songId: songId, token: token, total: 0, message: DownloadManagerError.invalidSong.localizedDescription)
+            return
+        }
+
+        let partialURL = partialFileURL(forVideoId: videoId)
+        let verifyingURL = verifyingFileURL(forVideoId: videoId)
+        let finalURL = finalFileURL(forVideoId: videoId)
+        var expectedTotal: Int64? = library.download(id: songId)?.total.nonZero
+
+        do {
+            Self.ensureDownloadsDirectory(downloadsDirectory)
+            var resolved = try await resolver(videoId, false)
+            guard isCurrent(songId: songId, token: token) else { return }
+
+            try validateResolved(resolved)
+
+            if let resolvedBytes = resolved.bytes, resolvedBytes > 0 {
+                if let prior = expectedTotal, prior != resolvedBytes {
+                    Self.removeFileIfExists(partialURL)
+                }
+                expectedTotal = resolvedBytes
+            }
+
+            var have = Self.fileSize(partialURL)
+            if let total = expectedTotal, have > total {
+                Self.removeFileIfExists(partialURL)
+                have = 0
+            }
+
+            var lastPersist = Date.distantPast
+            updateProgress(songId: songId, bytes: have, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
+
+            var renewed = false
+
+            while let range = Self.nextRange(have: have, total: expectedTotal, chunk: Self.chunkSize) {
+                guard isCurrent(songId: songId, token: token) else { return }
+
+                if Self.isExpired(resolved.expires), !renewed {
+                    renewed = true
+                    let (nextResolved, restarted) = try await renewResolved(
+                        videoId: videoId,
+                        prior: resolved,
+                        partialURL: partialURL
+                    )
+                    guard isCurrent(songId: songId, token: token) else { return }
+                    resolved = nextResolved
+                    expectedTotal = resolved.bytes ?? expectedTotal
+                    if restarted {
+                        have = 0
+                        expectedTotal = resolved.bytes
+                        updateProgress(songId: songId, bytes: 0, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
+                        continue
+                    }
+                }
+
+                guard let url = URL(string: resolved.url), Self.isAllowedAudioURL(url) else {
+                    throw DownloadManagerError.hostRejected
+                }
+
+                let response: (Data, HTTPURLResponse)
+                do {
+                    response = try await fetchChunk(url: url, range: range)
+                } catch DownloadManagerError.httpError(let code) where (code == 403 || code == 410) && !renewed {
+                    renewed = true
+                    let (nextResolved, restarted) = try await renewResolved(
+                        videoId: videoId,
+                        prior: resolved,
+                        partialURL: partialURL
+                    )
+                    guard isCurrent(songId: songId, token: token) else { return }
+                    resolved = nextResolved
+                    if restarted {
+                        have = 0
+                        expectedTotal = resolved.bytes
+                        updateProgress(songId: songId, bytes: 0, total: expectedTotal ?? 0, force: true, lastPersist: &lastPersist)
+                    } else if let resolvedBytes = resolved.bytes, resolvedBytes > 0 {
+                        expectedTotal = resolvedBytes
+                    }
+                    continue
+                }
+
+                guard isCurrent(songId: songId, token: token) else { return }
+
+                let (data, http) = response
+                if http.statusCode == 416, expectedTotal == nil, have > 0 {
+                    expectedTotal = have
+                    break
+                }
+                guard http.statusCode == 206 || (http.statusCode == 200 && have == 0) else {
+                    throw DownloadManagerError.httpError(http.statusCode)
+                }
+                guard !data.isEmpty else {
+                    if expectedTotal == nil, have > 0 {
+                        expectedTotal = have
+                        break
+                    }
+                    throw DownloadManagerError.networkFailed
+                }
+
+                let writeOffset = have
+                let dir = downloadsDirectory
+                try await Task.detached(priority: .utility) {
+                    try Self.writeChunk(data, to: partialURL, in: dir, at: writeOffset)
+                }.value
+
+                have += Int64(data.count)
+
+                if http.statusCode == 200 {
+                    expectedTotal = have
+                } else if expectedTotal == nil {
+                    if let parsedTotal = Self.parseContentRangeTotal(http.value(forHTTPHeaderField: "Content-Range")) {
+                        expectedTotal = parsedTotal
+                    } else if Int64(data.count) < (range.upperBound - range.lowerBound + 1) {
+                        expectedTotal = have
+                    }
+                }
+
+                updateProgress(songId: songId, bytes: have, total: expectedTotal ?? have, force: false, lastPersist: &lastPersist)
+            }
+
+            guard isCurrent(songId: songId, token: token) else { return }
+
+            // Verification phase
+            try? library.setDownload(DownloadRecord(
+                id: songId,
+                state: DownloadState.verifying.rawValue,
+                bytes: have,
+                total: expectedTotal ?? have,
+                hash: nil,
+                error: nil,
+                updatedAt: Self.nowMs()
+            ))
+
+            let targetExpected = expectedTotal
+            let verified: (bytes: Int64, hash: String)
+            do {
+                verified = try await Task.detached(priority: .utility) {
+                    try await Self.verifyAndHash(
+                        partialURL: partialURL,
+                        verifyingURL: verifyingURL,
+                        expectedTotal: targetExpected
+                    )
+                }.value
+            } catch is CancellationError {
+                Self.removeFileIfExists(verifyingURL)
+                return
+            } catch {
+                Self.removeFileIfExists(verifyingURL)
+                Self.removeFileIfExists(partialURL)
+                throw DownloadManagerError.verificationFailed
+            }
+
+            guard isCurrent(songId: songId, token: token) else {
+                Self.removeFileIfExists(verifyingURL)
+                return
+            }
+
+            try await Task.detached(priority: .utility) {
+                try Self.finalizeFile(from: verifyingURL, to: finalURL)
+            }.value
+
+            guard isCurrent(songId: songId, token: token) else {
+                Self.removeFileIfExists(finalURL)
+                return
+            }
+
+            progress[songId] = 1.0
+            try? library.setDownload(DownloadRecord(
+                id: songId,
+                state: DownloadState.ready.rawValue,
+                bytes: verified.bytes,
+                total: verified.bytes,
+                hash: verified.hash,
+                error: nil,
+                updatedAt: Self.nowMs()
+            ))
+        } catch is CancellationError {
+            // Pause or removal already updated state.
+        } catch {
+            guard isCurrent(songId: songId, token: token) else { return }
+            if (error as? URLError)?.code == .cancelled { return }
+            let message = Self.userFacingMessage(for: error)
+            if error as? DownloadManagerError == .verificationFailed {
+                Self.removeFileIfExists(partialURL)
+                Self.removeFileIfExists(verifyingURL)
+            }
+            recordFailure(songId: songId, token: token, total: expectedTotal ?? 0, message: message)
+        }
+    }
+
+    private func validateResolved(_ resolved: ResolvedAudio) throws {
+        guard resolved.mime.lowercased().hasPrefix("audio/mp4") else {
+            throw DownloadManagerError.unsupportedFormat
+        }
+        guard let url = URL(string: resolved.url), Self.isAllowedAudioURL(url) else {
+            throw DownloadManagerError.hostRejected
+        }
+    }
+
+    private func renewResolved(videoId: String, prior: ResolvedAudio, partialURL: URL) async throws -> (ResolvedAudio, restarted: Bool) {
+        let replacement = try await resolver(videoId, true)
+        try validateResolved(replacement)
+        let sameBytes = prior.bytes == replacement.bytes
+        let sameResource: Bool
+        if let before = prior.resource, let after = replacement.resource, !before.isEmpty {
+            sameResource = before == after
+        } else {
+            sameResource = false
+        }
+        if !sameBytes || !sameResource {
+            Self.removeFileIfExists(partialURL)
+            return (replacement, true)
+        }
+        return (replacement, false)
+    }
+
+    private func fetchChunk(url: URL, range: ClosedRange<Int64>) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.setValue("Openfy/iOS", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await session.data(for: request, delegate: redirectBlocker)
+        guard let http = response as? HTTPURLResponse else {
+            throw DownloadManagerError.networkFailed
+        }
+        if (300..<400).contains(http.statusCode) {
+            throw DownloadManagerError.hostRejected
+        }
+        if let finalURL = http.url, !Self.isAllowedAudioURL(finalURL) {
+            throw DownloadManagerError.hostRejected
+        }
+        if http.statusCode == 403 || http.statusCode == 410 {
+            throw DownloadManagerError.httpError(http.statusCode)
+        }
+        return (data, http)
+    }
+
+    private func updateProgress(songId: String, bytes: Int64, total: Int64, force: Bool, lastPersist: inout Date) {
+        let fraction = total > 0 ? min(1.0, max(0.0, Double(bytes) / Double(total))) : 0.0
+        progress[songId] = fraction
+        let now = Date()
+        guard force || now.timeIntervalSince(lastPersist) >= 1.0 else { return }
+        lastPersist = now
+        try? library.setDownload(DownloadRecord(
+            id: songId,
+            state: DownloadState.downloading.rawValue,
+            bytes: bytes,
+            total: total,
+            hash: nil,
+            error: nil,
+            updatedAt: Self.nowMs()
+        ))
+    }
+
+    private func recordFailure(songId: String, token: UUID, total: Int64, message: String) {
+        guard isCurrent(songId: songId, token: token) else { return }
+        progress.removeValue(forKey: songId)
+        try? library.setDownload(DownloadRecord(
+            id: songId,
+            state: DownloadState.error.rawValue,
+            bytes: 0,
+            total: total,
+            hash: nil,
+            error: message,
+            updatedAt: Self.nowMs()
+        ))
+    }
+
+    // MARK: - File helpers
+
+    private func finalFileURL(forVideoId videoId: String) -> URL {
+        downloadsDirectory.appendingPathComponent("\(videoId).m4a")
+    }
+
+    private func partialFileURL(forVideoId videoId: String) -> URL {
+        downloadsDirectory.appendingPathComponent("\(videoId).m4a.partial")
+    }
+
+    private func verifyingFileURL(forVideoId videoId: String) -> URL {
+        downloadsDirectory.appendingPathComponent("\(videoId).verifying.m4a")
+    }
+
+    nonisolated private static func ensureDownloadsDirectory(_ directory: URL) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: directory.path) {
+            try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        excludeFromBackup(directory)
+    }
+
+    nonisolated private static func excludeFromBackup(_ url: URL) {
+        var mutable = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutable.setResourceValues(values)
+    }
+
+    nonisolated private static func fileSize(_ url: URL) -> Int64 {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+              let size = values.fileSize
+        else { return 0 }
+        return Int64(size)
+    }
+
+    nonisolated private static func removeFileIfExists(_ url: URL) {
+        if FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    nonisolated private static func writeChunk(_ data: Data, to partialURL: URL, in directory: URL, at offset: Int64) throws {
+        ensureDownloadsDirectory(directory)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: partialURL.path) {
+            guard fm.createFile(atPath: partialURL.path, contents: nil) else {
+                throw DownloadManagerError.networkFailed
+            }
+            excludeFromBackup(partialURL)
+        }
+        do {
+            let handle = try FileHandle(forWritingTo: partialURL)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(offset))
+            try handle.write(contentsOf: data)
+        } catch {
+            if isOutOfSpaceError(error) {
+                throw DownloadManagerError.outOfSpace
+            }
+            throw error
+        }
+    }
+
+    nonisolated private static func verifyAndHash(
+        partialURL: URL,
+        verifyingURL: URL,
+        expectedTotal: Int64?
+    ) async throws -> (bytes: Int64, hash: String) {
+        let fm = FileManager.default
+        let size = fileSize(partialURL)
+        guard size > 0 else { throw DownloadManagerError.verificationFailed }
+        if let expectedTotal, expectedTotal > 0, size != expectedTotal {
+            throw DownloadManagerError.verificationFailed
+        }
+        removeFileIfExists(verifyingURL)
+        try fm.moveItem(at: partialURL, to: verifyingURL)
+
+        let handle = try FileHandle(forReadingFrom: verifyingURL)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        var counted: Int64 = 0
+        let blockSize = 1 << 20 // 1 MiB
+        while true {
+            try Task.checkCancellation()
+            guard let chunk = try handle.read(upToCount: blockSize), !chunk.isEmpty else { break }
+            hasher.update(data: chunk)
+            counted += Int64(chunk.count)
+        }
+        guard counted == size else { throw DownloadManagerError.verificationFailed }
+        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+
+        let asset = AVURLAsset(url: verifyingURL)
+        let duration = try await asset.load(.duration)
+        guard duration.seconds.isFinite, duration.seconds > 0 else {
+            throw DownloadManagerError.verificationFailed
+        }
+        return (counted, digest)
+    }
+
+    nonisolated private static func finalizeFile(from verifyingURL: URL, to finalURL: URL) throws {
+        let fm = FileManager.default
+        removeFileIfExists(finalURL)
+        do {
+            try fm.moveItem(at: verifyingURL, to: finalURL)
+            excludeFromBackup(finalURL)
+        } catch {
+            if isOutOfSpaceError(error) {
+                throw DownloadManagerError.outOfSpace
+            }
+            throw error
+        }
+    }
+
+    nonisolated private static func isOutOfSpaceError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteOutOfSpaceError {
+            return true
+        }
+        if nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOSPC) {
+            return true
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isOutOfSpaceError(underlying)
+        }
+        return false
+    }
+
+    nonisolated private static func userFacingMessage(for error: Error) -> String {
+        if let downloadError = error as? DownloadManagerError, let description = downloadError.errorDescription {
+            return description
+        }
+        if isOutOfSpaceError(error) {
+            return DownloadManagerError.outOfSpace.errorDescription ?? "No queda espacio en el iPhone."
+        }
+        if error is URLError {
+            return "Sin conexión durante la descarga. Puedes reintentar."
+        }
+        return "No se pudo completar la descarga. Puedes reintentar."
+    }
+
+    nonisolated private static func nowMs() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    private final class RedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            if DownloadManager.isAllowedAudioURL(request.url) {
+                completionHandler(request)
+            } else {
+                completionHandler(nil)
+            }
+        }
+    }
+}
+
+private extension Int64 {
+    var nonZero: Int64? { self > 0 ? self : nil }
+}

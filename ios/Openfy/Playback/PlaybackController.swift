@@ -62,6 +62,8 @@ final class PlaybackController: ObservableObject {
 
     private let player = AVPlayer()
     private let loader: YouTubeResourceLoader
+    private let library: LibraryRepository?
+    private let downloads: DownloadManager?
     private let audioSession = AudioSessionCoordinator()
     private let nowPlaying = NowPlaying()
     private let store: PlaybackSessionStore
@@ -74,8 +76,24 @@ final class PlaybackController: ObservableObject {
     /// True while the restored session waits for the first play to create its player item.
     private var needsItem = false
 
-    init(loader: YouTubeResourceLoader, store: PlaybackSessionStore = PlaybackSessionStore()) {
+    // Listening telemetry state (inactive when `library` is nil).
+    private var listeningClock = ListeningClock()
+    private var activeSession: ActiveListeningSession?
+    private var pendingListening: [String: Int64] = [:]
+    private var pendingCounted = false
+    private var lastSampleMonotonicMs: Int64 = 0
+    private var lastFlushMonotonicMs: Int64 = 0
+    private lazy var deviceId: String = Self.loadOrCreateDeviceId()
+
+    init(
+        loader: YouTubeResourceLoader,
+        library: LibraryRepository? = nil,
+        downloads: DownloadManager? = nil,
+        store: PlaybackSessionStore = PlaybackSessionStore()
+    ) {
         self.loader = loader
+        self.library = library
+        self.downloads = downloads
         self.store = store
         player.automaticallyWaitsToMinimizeStalling = true
         if let session = store.load() {
@@ -115,7 +133,7 @@ final class PlaybackController: ObservableObject {
     func play(_ tracks: [Track], startAt: Int = 0) {
         guard tracks.indices.contains(startAt) else { return }
         queue = tracks
-        loader.retain(only: Set(tracks.map(\.videoId)))
+        loader.retain(only: Set(tracks.map(\.videoId).filter { !$0.isEmpty }))
         load(index: startAt, from: 0, autoplay: true)
     }
 
@@ -130,6 +148,7 @@ final class PlaybackController: ObservableObject {
     }
 
     func pause() {
+        sampleListening(forceFlush: true)
         resumeAfterInterruption = false
         player.pause()
         if current != nil, !status.isFailure { status = .paused }
@@ -156,6 +175,10 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        if status == .playing {
+            sampleListening(forceFlush: false)
+        }
+        listeningClock.reset()
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         position = target
         if needsItem || player.currentItem == nil {
@@ -171,13 +194,31 @@ final class PlaybackController: ObservableObject {
 
     private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
         guard queue.indices.contains(newIndex) else { return }
+        sampleListening(forceFlush: true)
         index = newIndex
         needsItem = false
         let track = queue[newIndex]
         position = start
         duration = track.duration ?? 0
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
-        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        resetListening(for: track)
+
+        let asset: AVURLAsset
+        if track.isLocal {
+            let localURL = library?.song(id: track.songId).flatMap { library?.localFileURL(for: $0) }
+            guard let localURL, FileManager.default.fileExists(atPath: localURL.path) else {
+                player.replaceCurrentItem(with: nil)
+                fail(track, message: "No se encontró el archivo de «\(track.title)».")
+                save(force: true)
+                return
+            }
+            asset = AVURLAsset(url: URL(fileURLWithPath: localURL.path))
+        } else if let downloadedURL = downloads?.fileURL(forSongId: track.songId) {
+            asset = AVURLAsset(url: downloadedURL)
+        } else {
+            asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
+            asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        }
+
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -208,6 +249,7 @@ final class PlaybackController: ObservableObject {
     }
 
     private func finished() {
+        sampleListening(forceFlush: true)
         if hasNext {
             load(index: index + 1, from: 0, autoplay: true)
         } else {
@@ -215,14 +257,17 @@ final class PlaybackController: ObservableObject {
             player.seek(to: .zero)
             position = 0
             status = .paused
+            if let track = current {
+                resetListening(for: track)
+            }
             save(force: true)
             refreshNowPlaying()
         }
     }
 
-    private func fail(_ track: Track) {
+    private func fail(_ track: Track, message: String? = nil) {
         player.pause()
-        status = .failed("No se pudo reproducir «\(track.title)». Reintenta.")
+        status = .failed(message ?? "No se pudo reproducir «\(track.title)». Reintenta.")
         refreshNowPlaying()
     }
 
@@ -244,12 +289,19 @@ final class PlaybackController: ObservableObject {
         let seconds = time.seconds
         if seconds.isFinite { position = seconds }
         if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 { duration = itemDuration }
+        if library != nil {
+            let monotonicMs = Self.monotonicMs()
+            if monotonicMs - lastSampleMonotonicMs >= 950 {
+                sampleListening(forceFlush: false)
+            }
+        }
         save(force: false)
     }
 
     private func handle(_ event: AudioSessionCoordinator.Event) {
         switch event {
         case .interruptionBegan:
+            sampleListening(forceFlush: true)
             resumeAfterInterruption = isPlaying
             player.pause()
             if current != nil, !status.isFailure { status = .paused }
@@ -260,6 +312,214 @@ final class PlaybackController: ObservableObject {
             pause()
         }
         refreshNowPlaying()
+    }
+
+    // MARK: - Listening telemetry
+
+    private struct ActiveListeningSession {
+        let id: String
+        let songId: String
+        let trackKey: String
+        let entryJson: String
+        var startedAt: Int64 = 0
+        var updatedAt: Int64 = 0
+        var durationMs: Int64 = 0
+        var listenedMs: Int64 = 0
+        var days: [String: Int64] = [:]
+        var qualifiedAt: Int64?
+        var sequence: Int64 = 0
+        var dirty = false
+    }
+
+    private func resetListening(for track: Track) {
+        listeningClock = ListeningClock()
+        listeningClock.reset()
+        pendingListening.removeAll()
+        pendingCounted = false
+        lastSampleMonotonicMs = 0
+        lastFlushMonotonicMs = Self.monotonicMs()
+        guard let library else {
+            activeSession = nil
+            return
+        }
+        activeSession = makeSession(for: track, library: library)
+    }
+
+    private func makeSession(for track: Track, library: LibraryRepository) -> ActiveListeningSession {
+        let trackKey: String
+        if track.isLocal, let hash = library.song(id: track.songId)?.hash, !hash.isEmpty {
+            trackKey = "portable:\(hash)"
+        } else {
+            trackKey = track.songId
+        }
+        let entryJson: String
+        if let data = try? JSONEncoder().encode(track), let text = String(data: data, encoding: .utf8) {
+            entryJson = text
+        } else {
+            entryJson = "{}"
+        }
+        return ActiveListeningSession(
+            id: UUID().uuidString.lowercased(),
+            songId: track.songId,
+            trackKey: trackKey,
+            entryJson: entryJson
+        )
+    }
+
+    private func sampleListening(forceFlush: Bool) {
+        guard let library, let track = current else { return }
+        if activeSession?.songId != track.songId {
+            activeSession = makeSession(for: track, library: library)
+            listeningClock = ListeningClock()
+            pendingListening.removeAll()
+            pendingCounted = false
+        }
+
+        let now = Date()
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let monotonicMs = Self.monotonicMs()
+        lastSampleMonotonicMs = monotonicMs
+
+        let posMs = max(0, Int64((position * 1000).rounded()))
+        let durMs = max(0, Int64((duration * 1000).rounded()))
+        let previousDays = listeningClock.days
+        let counted = listeningClock.sample(
+            positionMs: posMs,
+            durationMs: durMs,
+            monotonicMs: monotonicMs,
+            at: now,
+            playing: status == .playing
+        )
+
+        var sampleMs: Int64 = 0
+        for (day, total) in listeningClock.days {
+            let delta = total - (previousDays[day] ?? 0)
+            if delta > 0 {
+                pendingListening[day, default: 0] += delta
+                activeSession?.days[day, default: 0] += delta
+                sampleMs += delta
+            }
+        }
+
+        if sampleMs > 0, var session = activeSession {
+            if session.startedAt == 0 {
+                session.startedAt = min(nowMs, nowMs - sampleMs)
+            }
+            session.listenedMs = session.days.values.reduce(0, +)
+            session.updatedAt = max(session.updatedAt, session.startedAt, nowMs, session.startedAt + session.listenedMs - 1_000)
+            session.dirty = true
+            activeSession = session
+        }
+
+        if durMs > 0, var session = activeSession {
+            session.durationMs = durMs
+            activeSession = session
+        }
+
+        if counted {
+            pendingCounted = true
+            if var session = activeSession, session.qualifiedAt == nil {
+                if session.startedAt == 0 { session.startedAt = nowMs }
+                session.updatedAt = max(session.updatedAt, session.startedAt, nowMs)
+                session.qualifiedAt = max(session.startedAt, min(nowMs, session.updatedAt))
+                session.dirty = true
+                activeSession = session
+            }
+        }
+
+        let hasPending = !pendingListening.isEmpty || pendingCounted || (activeSession?.dirty == true)
+        if hasPending && (forceFlush || counted || monotonicMs - lastFlushMonotonicMs >= 15_000) {
+            flushListening(at: now, monotonicMs: monotonicMs)
+        }
+    }
+
+    private func flushListening(at now: Date, monotonicMs: Int64) {
+        guard let library, let session = activeSession else { return }
+        let sortedDays = pendingListening.keys.sorted()
+        let lastDay = sortedDays.last
+        if !sortedDays.isEmpty {
+            for day in sortedDays {
+                let deltaMs = pendingListening[day] ?? 0
+                let isCounted = pendingCounted && day == lastDay
+                try? library.recordListening(
+                    songId: session.songId,
+                    day: day,
+                    deltaMs: deltaMs,
+                    counted: isCounted,
+                    at: now
+                )
+            }
+        } else if pendingCounted {
+            let fallbackDay = session.days.keys.sorted().last ?? Self.dayString(for: now)
+            try? library.recordListening(
+                songId: session.songId,
+                day: fallbackDay,
+                deltaMs: 0,
+                counted: true,
+                at: now
+            )
+        }
+        pendingListening.removeAll()
+        pendingCounted = false
+
+        if var mutable = activeSession, mutable.dirty, mutable.listenedMs > 0, mutable.startedAt > 0 {
+            mutable.sequence += 1
+            mutable.dirty = false
+            activeSession = mutable
+
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let daysJson: String
+            if let data = try? encoder.encode(mutable.days), let text = String(data: data, encoding: .utf8) {
+                daysJson = text
+            } else {
+                daysJson = "{}"
+            }
+
+            let record = ListeningSessionRecord(
+                id: mutable.id,
+                deviceId: deviceId,
+                sequence: mutable.sequence,
+                trackKey: mutable.trackKey,
+                entryJson: mutable.entryJson,
+                startedAt: mutable.startedAt,
+                updatedAt: max(mutable.startedAt, mutable.updatedAt),
+                durationMs: mutable.durationMs,
+                listenedMs: mutable.listenedMs,
+                daysJson: daysJson,
+                qualifiedAt: mutable.qualifiedAt,
+                contextJson: nil,
+                synthetic: false,
+                remote: false,
+                syncedSequence: 0
+            )
+            try? library.upsertSession(record)
+        }
+
+        lastFlushMonotonicMs = monotonicMs
+    }
+
+    private static func monotonicMs() -> Int64 {
+        Int64(ProcessInfo.processInfo.systemUptime * 1000)
+    }
+
+    private static func loadOrCreateDeviceId() -> String {
+        let key = "openfy.device.id"
+        if let existing = UserDefaults.standard.string(forKey: key), !existing.isEmpty {
+            return existing
+        }
+        let created = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(created, forKey: key)
+        return created
+    }
+
+    private static func dayString(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "America/Mexico_City") ?? .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     // MARK: - Persistence and lock screen

@@ -107,26 +107,68 @@ struct ResolvedAudio: Codable, Equatable, Sendable {
 
 /// A queue entry. Persisted (JSON) so the paused session survives relaunches without asking YouTube.
 struct Track: Codable, Hashable, Identifiable, Sendable {
-    var id: String { videoId }
+    var id: String { songId }
     let videoId: String
     let title: String
     let artists: [String]
     let album: String?
     let artwork: String?
     let duration: Double?
+    let songId: String
+    let source: String
+    let localPath: String?
 
-    init(videoId: String, title: String, artists: [String], album: String?, artwork: String?, duration: Double?) {
+    private enum CodingKeys: String, CodingKey {
+        case videoId
+        case title
+        case artists
+        case album
+        case artwork
+        case duration
+        case songId
+        case source
+        case localPath
+    }
+
+    init(
+        videoId: String,
+        title: String,
+        artists: [String],
+        album: String?,
+        artwork: String?,
+        duration: Double?,
+        songId: String? = nil,
+        source: String = "youtube",
+        localPath: String? = nil
+    ) {
         self.videoId = videoId
         self.title = title
         self.artists = artists
         self.album = album
         self.artwork = artwork
         self.duration = duration
+        self.songId = songId ?? "youtube:\(videoId)"
+        self.source = source
+        self.localPath = localPath
     }
 
     init(song: YouTubeSong) {
         self.init(videoId: song.videoId, title: song.title, artists: song.artists, album: song.album,
                   artwork: song.artwork, duration: song.duration)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let videoId = try container.decode(String.self, forKey: .videoId)
+        self.videoId = videoId
+        self.title = try container.decode(String.self, forKey: .title)
+        self.artists = try container.decode([String].self, forKey: .artists)
+        self.album = try container.decodeIfPresent(String.self, forKey: .album)
+        self.artwork = try container.decodeIfPresent(String.self, forKey: .artwork)
+        self.duration = try container.decodeIfPresent(Double.self, forKey: .duration)
+        self.songId = try container.decodeIfPresent(String.self, forKey: .songId) ?? "youtube:\(videoId)"
+        self.source = try container.decodeIfPresent(String.self, forKey: .source) ?? "youtube"
+        self.localPath = try container.decodeIfPresent(String.self, forKey: .localPath)
     }
 
     var artistLine: String { artists.joined(separator: ", ") }

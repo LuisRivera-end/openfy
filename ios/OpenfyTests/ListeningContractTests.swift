@@ -1,0 +1,94 @@
+import XCTest
+@testable import Openfy
+
+/// Loads tests/fixtures/listening-contract.json, the same fixture Vitest, xUnit and Android tests use.
+final class ListeningContractTests: XCTestCase {
+    private struct Fixture: Decodable {
+        struct Entry: Decodable {
+            struct Song: Decodable {
+                let duration: Double
+            }
+            let song: Song
+        }
+
+        struct Sample: Decodable {
+            let positionSeconds: Double
+            let elapsedMs: Int64
+            let playing: Bool
+
+            init(from decoder: Decoder) throws {
+                var container = try decoder.unkeyedContainer()
+                positionSeconds = try container.decode(Double.self)
+                elapsedMs = try container.decode(Int64.self)
+                playing = try container.decode(Bool.self)
+            }
+        }
+
+        struct Case: Decodable {
+            let name: String
+            let samples: [Sample]
+            let listenedMs: Int64
+            let qualified: Bool
+        }
+
+        let startedAt: Int64
+        let entry: Entry
+        let cases: [Case]
+    }
+
+    func testListeningMatchesSharedContractFixture() throws {
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(
+                forResource: "listening-contract",
+                withExtension: "json",
+                subdirectory: "fixtures"
+            )
+        )
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        XCTAssertFalse(fixture.cases.isEmpty)
+
+        let durationMs = Int64((fixture.entry.song.duration * 1000.0).rounded())
+        for item in fixture.cases {
+            var clock = ListeningClock()
+            var countedTriggers = 0
+
+            for sample in item.samples {
+                let positionMs = Int64((sample.positionSeconds * 1000.0).rounded())
+                let at = Date(timeIntervalSince1970: Double(fixture.startedAt + sample.elapsedMs) / 1000.0)
+                if clock.sample(
+                    positionMs: positionMs,
+                    durationMs: durationMs,
+                    monotonicMs: sample.elapsedMs,
+                    at: at,
+                    playing: sample.playing
+                ) {
+                    countedTriggers += 1
+                }
+            }
+
+            XCTAssertEqual(clock.listenedMs, item.listenedMs, item.name)
+            XCTAssertEqual(countedTriggers == 1, item.qualified, item.name)
+            XCTAssertLessThanOrEqual(countedTriggers, 1, item.name)
+        }
+    }
+
+    func testMidnightSplitInMexicoCityAndReset() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = ListeningClock.timeZone
+        let beforeMidnight = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 23, minute: 59, second: 50))
+        )
+        let afterMidnight = beforeMidnight.addingTimeInterval(20)
+
+        var clock = ListeningClock()
+        XCTAssertFalse(clock.sample(positionMs: 0, durationMs: 100_000, monotonicMs: 0, at: beforeMidnight, playing: true))
+        XCTAssertFalse(clock.sample(positionMs: 20_000, durationMs: 100_000, monotonicMs: 20_000, at: afterMidnight, playing: true))
+        XCTAssertEqual(clock.listenedMs, 20_000)
+        XCTAssertEqual(clock.days["2026-11-12"], 10_000)
+        XCTAssertEqual(clock.days["2026-11-13"], 10_000)
+
+        clock.reset()
+        XCTAssertEqual(clock.listenedMs, 0)
+        XCTAssertTrue(clock.days.isEmpty)
+    }
+}

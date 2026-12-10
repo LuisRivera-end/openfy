@@ -1,0 +1,188 @@
+import XCTest
+@testable import Openfy
+
+final class LibraryRepositoryTests: XCTestCase {
+    @MainActor
+    private func makeRepository() throws -> (LibraryRepository, URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-ios-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: root)
+        }
+        let db = try LibraryDatabase.inMemory()
+        return (LibraryRepository(database: db, filesRoot: root), root)
+    }
+
+    private func sampleSong(videoId: String = "abcdefghijk", title: String = "Horizonte") -> YouTubeSong {
+        YouTubeSong(
+            videoId: videoId,
+            title: title,
+            artists: ["Openfy", "Invitado"],
+            album: "Álbum de prueba",
+            artwork: "https://lh3.googleusercontent.com/sample=w544-h544-l90-rj",
+            duration: 185.5,
+            artistRefs: [YouTubeArtistRef(id: "UCartist123", name: "Openfy")],
+            albumId: "MPREb_test"
+        )
+    }
+
+    @MainActor
+    func testFavoriteSetsSavedAndToggles() throws {
+        let (repo, _) = try makeRepository()
+        let song = sampleSong()
+        let id = SongRecord.youtubeId(song.videoId)
+
+        try repo.toggleFavorite(song)
+        XCTAssertTrue(repo.isFavorite(id))
+        XCTAssertEqual(repo.favorites.map(\.id), [id])
+        XCTAssertEqual(repo.favoriteIds, [id])
+        XCTAssertEqual(repo.song(id: id)?.saved, true)
+        XCTAssertEqual(repo.song(id: id)?.favorite, true)
+
+        try repo.toggleFavorite(id: id)
+        XCTAssertFalse(repo.isFavorite(id))
+        XCTAssertTrue(repo.favorites.isEmpty)
+        XCTAssertEqual(repo.song(id: id)?.saved, true)
+        XCTAssertEqual(repo.song(id: id)?.favorite, false)
+    }
+
+    @MainActor
+    func testSaveRemotePreservesFlagsAndMetadata() throws {
+        let (repo, _) = try makeRepository()
+        let original = sampleSong(videoId: "12345678901", title: "Original")
+        let id = SongRecord.youtubeId(original.videoId)
+
+        let inserted = try repo.saveRemote(original)
+        XCTAssertEqual(inserted.videoId, "12345678901")
+        XCTAssertEqual(inserted.artists, ["Openfy", "Invitado"])
+        XCTAssertEqual(inserted.duration, 185_500)
+
+        try repo.toggleFavorite(id: id)
+        try repo.setDownload(DownloadRecord(id: id, state: DownloadState.ready.rawValue, bytes: 1024, total: 1024, hash: "abc", error: nil, updatedAt: 10))
+
+        let updated = try repo.saveRemote(sampleSong(videoId: "12345678901", title: "Remaster"))
+        XCTAssertEqual(updated.title, "Remaster")
+        XCTAssertTrue(updated.favorite)
+        XCTAssertTrue(updated.saved)
+        XCTAssertTrue(updated.offlineReady)
+        XCTAssertEqual(updated.addedAt, inserted.addedAt)
+    }
+
+    @MainActor
+    func testPlaylistsValidationOrderAndMutations() throws {
+        let (repo, _) = try makeRepository()
+
+        XCTAssertThrowsError(try repo.createPlaylist(name: "   ")) { error in
+            XCTAssertEqual(error as? LibraryError, .invalidName)
+        }
+        XCTAssertThrowsError(try repo.createPlaylist(name: String(repeating: "a", count: 101))) { error in
+            XCTAssertEqual(error as? LibraryError, .invalidName)
+        }
+
+        let created = try repo.createPlaylist(name: "  Viaje nocturno  ")
+        XCTAssertEqual(created.name, "Viaje nocturno")
+        XCTAssertEqual(created.revision, 1)
+
+        try repo.renamePlaylist(id: created.id, name: "Carretera")
+        XCTAssertEqual(repo.playlists.first(where: { $0.id == created.id })?.name, "Carretera")
+        XCTAssertEqual(repo.playlists.first(where: { $0.id == created.id })?.revision, 2)
+
+        let songA = sampleSong(videoId: "aaaaaaaaaaa", title: "Uno")
+        let songB = sampleSong(videoId: "bbbbbbbbbbb", title: "Dos")
+        let songC = sampleSong(videoId: "ccccccccccc", title: "Tres")
+
+        try repo.addToPlaylist(id: created.id, song: songA)
+        try repo.addToPlaylist(id: created.id, song: songA) // no duplicate
+        try repo.addToPlaylist(id: created.id, song: songB)
+        try repo.addToPlaylist(id: created.id, song: songC)
+
+        XCTAssertEqual(repo.playlistSongs(id: created.id).map(\.title), ["Uno", "Dos", "Tres"])
+        XCTAssertEqual(repo.song(id: SongRecord.youtubeId(songA.videoId))?.saved, true)
+
+        try repo.movePlaylistEntry(id: created.id, from: 2, to: 0)
+        XCTAssertEqual(repo.playlistSongs(id: created.id).map(\.title), ["Tres", "Uno", "Dos"])
+
+        try repo.removeFromPlaylist(id: created.id, at: 1)
+        XCTAssertEqual(repo.playlistSongs(id: created.id).map(\.title), ["Tres", "Dos"])
+
+        try repo.deletePlaylist(id: created.id)
+        XCTAssertTrue(repo.playlists.isEmpty)
+        XCTAssertTrue(repo.playlistSongs(id: created.id).isEmpty)
+    }
+
+    @MainActor
+    func testRecordListeningAndRecentSongs() throws {
+        let (repo, _) = try makeRepository()
+        let songA = try repo.saveRemote(sampleSong(videoId: "aaaaaaaaaaa", title: "Primera"))
+        let songB = try repo.saveRemote(sampleSong(videoId: "bbbbbbbbbbb", title: "Segunda"))
+
+        let t1 = Date(timeIntervalSince1970: 1_700_000_000)
+        let t2 = Date(timeIntervalSince1970: 1_700_000_500)
+        let t3 = Date(timeIntervalSince1970: 1_700_001_000)
+
+        try repo.recordListening(songId: songA.id, day: "2026-12-10", deltaMs: 30_000, counted: false, at: t1)
+        try repo.recordListening(songId: songB.id, day: "2026-12-10", deltaMs: 95_000, counted: true, at: t2)
+        try repo.recordListening(songId: songA.id, day: "2026-12-10", deltaMs: 70_000, counted: true, at: t3)
+
+        let recent = repo.recentSongs(limit: 12)
+        XCTAssertEqual(recent.map(\.id), [songA.id, songB.id])
+        XCTAssertEqual(repo.recentSongs(limit: 1).map(\.id), [songA.id])
+
+        let session = ListeningSessionRecord(
+            id: UUID().uuidString.lowercased(),
+            deviceId: "device-1",
+            sequence: 1,
+            trackKey: songA.id,
+            entryJson: "{}",
+            startedAt: 1_700_000_000_000,
+            updatedAt: 1_700_001_000_000,
+            durationMs: 185_500,
+            listenedMs: 100_000,
+            daysJson: "{\"2026-12-10\":100000}",
+            qualifiedAt: 1_700_000_900_000
+        )
+        try repo.upsertSession(session)
+    }
+
+    @MainActor
+    func testSetDownloadSyncsOfflineReady() throws {
+        let (repo, _) = try makeRepository()
+        let song = try repo.saveRemote(sampleSong(videoId: "ddddddddddd", title: "Descarga"))
+
+        try repo.setDownload(
+            DownloadRecord(id: song.id, state: DownloadState.downloading.rawValue, bytes: 500, total: 1000, updatedAt: 1)
+        )
+        XCTAssertEqual(repo.song(id: song.id)?.offlineReady, false)
+        XCTAssertEqual(repo.download(id: song.id)?.downloadState, .downloading)
+
+        try repo.setDownload(
+            DownloadRecord(id: song.id, state: DownloadState.ready.rawValue, bytes: 1000, total: 1000, hash: "sha256", updatedAt: 2)
+        )
+        XCTAssertEqual(repo.song(id: song.id)?.offlineReady, true)
+        XCTAssertEqual(repo.downloads[song.id]?.downloadState, .ready)
+
+        try repo.removeDownload(id: song.id)
+        XCTAssertNil(repo.download(id: song.id))
+        XCTAssertEqual(repo.song(id: song.id)?.offlineReady, false)
+    }
+
+    @MainActor
+    func testImportFilesRejectsFakeM4aAndUnsupportedExtension() async throws {
+        let (repo, root) = try makeRepository()
+        let staging = root.appendingPathComponent("staging", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+
+        let fakeM4a = staging.appendingPathComponent("broken.m4a")
+        try Data("not a valid m4a container".utf8).write(to: fakeM4a)
+
+        let unsupported = staging.appendingPathComponent("notes.txt")
+        try Data("plain text".utf8).write(to: unsupported)
+
+        let summary = await repo.importFiles([fakeM4a, unsupported])
+        XCTAssertEqual(summary.imported, 0)
+        XCTAssertEqual(summary.duplicates, 0)
+        XCTAssertEqual(summary.failed, ["broken.m4a", "notes.txt"])
+        XCTAssertTrue(repo.songs.isEmpty)
+    }
+}

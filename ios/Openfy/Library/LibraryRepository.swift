@@ -1,0 +1,669 @@
+import AVFoundation
+import Combine
+import CryptoKit
+import Foundation
+import GRDB
+
+private struct LibrarySnapshot: Equatable, Sendable {
+    let songs: [SongRecord]
+    let playlists: [PlaylistRecord]
+    let downloads: [String: DownloadRecord]
+}
+
+/// Main-actor observable facade over the SQLite library, playlists, downloads metadata,
+/// listening history and local audio file imports.
+@MainActor
+final class LibraryRepository: ObservableObject {
+    @Published private(set) var songs: [SongRecord] = []
+    @Published private(set) var favorites: [SongRecord] = []
+    @Published private(set) var playlists: [PlaylistRecord] = []
+    @Published private(set) var downloads: [String: DownloadRecord] = [:]
+    @Published private(set) var favoriteIds: Set<String> = []
+
+    private let database: LibraryDatabase
+    private let filesRoot: URL
+    private var observationCancellable: (any DatabaseCancellable)?
+    private var lastSnapshot: LibrarySnapshot?
+
+    private static let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
+
+    init(database: LibraryDatabase, filesRoot: URL) {
+        self.database = database
+        self.filesRoot = filesRoot
+
+        let observation = ValueObservation.tracking { db -> LibrarySnapshot in
+            try Self.fetchSnapshot(db)
+        }
+        observationCancellable = observation.start(
+            in: database.writer,
+            scheduling: .immediate,
+            onError: { _ in },
+            onChange: { [weak self] snapshot in
+                MainActor.assumeIsolated {
+                    self?.apply(snapshot)
+                }
+            }
+        )
+    }
+
+    // MARK: - Songs & favorites
+
+    func saveRemote(_ song: YouTubeSong) throws -> SongRecord {
+        let id = SongRecord.youtubeId(song.videoId)
+        let metadataData = try JSONEncoder().encode(song)
+        let metadata = String(data: metadataData, encoding: .utf8) ?? "{}"
+        let durationMs: Int64
+        if let duration = song.duration, duration.isFinite, duration > 0 {
+            durationMs = Int64((duration * 1000.0).rounded())
+        } else {
+            durationMs = 0
+        }
+        let now = Self.nowMs()
+        let root = filesRoot
+
+        let record = try database.writer.write { db -> SongRecord in
+            let previous = try SongRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM songs WHERE id = ?",
+                arguments: [id]
+            )
+            let resolvedArtwork: String?
+            if let existingArtwork = previous?.artwork,
+               !existingArtwork.hasPrefix("http://"),
+               !existingArtwork.hasPrefix("https://"),
+               Self.localArtworkExists(existingArtwork, filesRoot: root) {
+                resolvedArtwork = existingArtwork
+            } else {
+                resolvedArtwork = song.artwork ?? previous?.artwork
+            }
+
+            let next = SongRecord(
+                id: id,
+                title: song.title,
+                artist: song.artists.joined(separator: ", "),
+                album: song.album,
+                duration: durationMs,
+                artwork: resolvedArtwork,
+                source: "youtube",
+                path: previous?.path,
+                hash: previous?.hash,
+                metadata: metadata,
+                favorite: previous?.favorite ?? false,
+                saved: previous?.saved ?? false,
+                offlineReady: previous?.offlineReady ?? false,
+                artistId: song.artistRefs?.first?.id ?? previous?.artistId,
+                albumId: song.albumId ?? previous?.albumId,
+                addedAt: previous?.addedAt ?? now
+            )
+            try next.save(db)
+            return next
+        }
+        reloadSnapshot()
+        return record
+    }
+
+    func toggleFavorite(_ song: YouTubeSong) throws {
+        let saved = try saveRemote(song)
+        try toggleFavorite(id: saved.id)
+    }
+
+    func toggleFavorite(id: String) throws {
+        try database.writer.write { db in
+            guard var current = try SongRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM songs WHERE id = ?",
+                arguments: [id]
+            ) else {
+                throw LibraryError.notFound
+            }
+            current.favorite.toggle()
+            if current.favorite {
+                current.saved = true
+            }
+            try current.save(db)
+        }
+        reloadSnapshot()
+    }
+
+    func isFavorite(_ id: String) -> Bool {
+        favoriteIds.contains(id)
+    }
+
+    func song(id: String) -> SongRecord? {
+        try? database.writer.read { db in
+            try SongRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM songs WHERE id = ?",
+                arguments: [id]
+            )
+        }
+    }
+
+    func localFileURL(for song: SongRecord) -> URL? {
+        guard let path = song.path, !path.isEmpty else { return nil }
+        if path.hasPrefix("/") {
+            return URL(fileURLWithPath: path)
+        }
+        return filesRoot.appendingPathComponent(path, isDirectory: false)
+    }
+
+    // MARK: - Playlists
+
+    func createPlaylist(name: String) throws -> PlaylistRecord {
+        let trimmed = try Self.validatedPlaylistName(name)
+        let now = Self.nowMs()
+        let record = PlaylistRecord(
+            id: UUID().uuidString.lowercased(),
+            name: trimmed,
+            entries: "[]",
+            revision: 1,
+            syncRevision: 0,
+            keepDownloaded: false,
+            localOnly: false,
+            createdAt: now,
+            updatedAt: now
+        )
+        try database.writer.write { db in
+            try record.save(db)
+        }
+        reloadSnapshot()
+        return record
+    }
+
+    func renamePlaylist(id: String, name: String) throws {
+        let trimmed = try Self.validatedPlaylistName(name)
+        let now = Self.nowMs()
+        try database.writer.write { db in
+            guard var playlist = try PlaylistRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM playlists WHERE id = ?",
+                arguments: [id]
+            ) else {
+                throw LibraryError.notFound
+            }
+            playlist.name = trimmed
+            playlist.revision += 1
+            playlist.updatedAt = now
+            try playlist.save(db)
+        }
+        reloadSnapshot()
+    }
+
+    func addToPlaylist(id: String, song: YouTubeSong) throws {
+        let saved = try saveRemote(song)
+        try addToPlaylist(id: id, songId: saved.id)
+    }
+
+    func addToPlaylist(id: String, songId: String) throws {
+        let now = Self.nowMs()
+        try database.writer.write { db in
+            guard var playlist = try PlaylistRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM playlists WHERE id = ?",
+                arguments: [id]
+            ) else {
+                throw LibraryError.notFound
+            }
+            try db.execute(
+                sql: "UPDATE songs SET saved = 1 WHERE id = ?",
+                arguments: [songId]
+            )
+            var entries = CollectionRules.entries(playlist.entries)
+            if !entries.contains(songId) {
+                entries.append(songId)
+                playlist.entries = CollectionRules.encode(entries)
+                playlist.revision += 1
+                playlist.updatedAt = now
+                try playlist.save(db)
+            }
+        }
+        reloadSnapshot()
+    }
+
+    func removeFromPlaylist(id: String, at index: Int) throws {
+        let now = Self.nowMs()
+        try database.writer.write { db in
+            guard var playlist = try PlaylistRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM playlists WHERE id = ?",
+                arguments: [id]
+            ) else {
+                throw LibraryError.notFound
+            }
+            var entries = CollectionRules.entries(playlist.entries)
+            guard entries.indices.contains(index) else { return }
+            entries.remove(at: index)
+            playlist.entries = CollectionRules.encode(entries)
+            playlist.revision += 1
+            playlist.updatedAt = now
+            try playlist.save(db)
+        }
+        reloadSnapshot()
+    }
+
+    func movePlaylistEntry(id: String, from: Int, to: Int) throws {
+        let now = Self.nowMs()
+        try database.writer.write { db in
+            guard var playlist = try PlaylistRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM playlists WHERE id = ?",
+                arguments: [id]
+            ) else {
+                throw LibraryError.notFound
+            }
+            var entries = CollectionRules.entries(playlist.entries)
+            guard entries.indices.contains(from), from != to else { return }
+            let moved = entries.remove(at: from)
+            let target = max(0, min(to, entries.count))
+            entries.insert(moved, at: target)
+            playlist.entries = CollectionRules.encode(entries)
+            playlist.revision += 1
+            playlist.updatedAt = now
+            try playlist.save(db)
+        }
+        reloadSnapshot()
+    }
+
+    func deletePlaylist(id: String) throws {
+        try database.writer.write { db in
+            try db.execute(
+                sql: "DELETE FROM playlists WHERE id = ?",
+                arguments: [id]
+            )
+        }
+        reloadSnapshot()
+    }
+
+    func playlistSongs(id: String) -> [SongRecord] {
+        let result: [SongRecord]? = try? database.writer.read { db in
+            guard let playlist = try PlaylistRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM playlists WHERE id = ?",
+                arguments: [id]
+            ) else {
+                return []
+            }
+            let ids = CollectionRules.entries(playlist.entries)
+            guard !ids.isEmpty else { return [] }
+            let rows = try SongRecord.fetchAll(db, keys: ids)
+            var byId: [String: SongRecord] = [:]
+            byId.reserveCapacity(rows.count)
+            for row in rows {
+                byId[row.id] = row
+            }
+            return ids.compactMap { byId[$0] }
+        }
+        return result ?? []
+    }
+
+    // MARK: - Local file import
+
+    func importFiles(_ urls: [URL]) async -> ImportSummary {
+        let database = self.database
+        let filesRoot = self.filesRoot
+        let summary = await Task.detached(priority: .utility) {
+            await Self.performImport(urls: urls, database: database, filesRoot: filesRoot)
+        }.value
+        reloadSnapshot()
+        return summary
+    }
+
+    // MARK: - Downloads persistence
+
+    func setDownload(_ record: DownloadRecord) throws {
+        let isReady = record.downloadState == .ready ? 1 : 0
+        try database.writer.write { db in
+            try record.save(db)
+            try db.execute(
+                sql: "UPDATE songs SET offlineReady = ? WHERE id = ?",
+                arguments: [isReady, record.id]
+            )
+        }
+        reloadSnapshot()
+    }
+
+    func removeDownload(id: String) throws {
+        try database.writer.write { db in
+            try db.execute(
+                sql: "DELETE FROM downloads WHERE id = ?",
+                arguments: [id]
+            )
+            try db.execute(
+                sql: "UPDATE songs SET offlineReady = 0 WHERE id = ?",
+                arguments: [id]
+            )
+        }
+        reloadSnapshot()
+    }
+
+    func download(id: String) -> DownloadRecord? {
+        try? database.writer.read { db in
+            try DownloadRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM downloads WHERE id = ?",
+                arguments: [id]
+            )
+        }
+    }
+
+    // MARK: - Listening history
+
+    func recordListening(songId: String, day: String, deltaMs: Int64, counted: Bool, at: Date) throws {
+        let id = "\(day):\(songId)"
+        let atMs = Int64((at.timeIntervalSince1970 * 1000.0).rounded())
+        let safeDelta = max(Int64(0), deltaMs)
+        try database.writer.write { db in
+            let existing = try ListeningRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM listening WHERE id = ?",
+                arguments: [id]
+            )
+            let next = ListeningRecord(
+                id: id,
+                songId: songId,
+                day: day,
+                listenedMs: (existing?.listenedMs ?? 0) + safeDelta,
+                plays: (existing?.plays ?? 0) + (counted ? 1 : 0),
+                lastPlayedAt: max(existing?.lastPlayedAt ?? 0, atMs)
+            )
+            try next.save(db)
+        }
+    }
+
+    func upsertSession(_ session: ListeningSessionRecord) throws {
+        try database.writer.write { db in
+            try session.save(db)
+        }
+    }
+
+    func recentSongs(limit: Int = 12) -> [SongRecord] {
+        guard limit > 0 else { return [] }
+        let rows: [SongRecord]? = try? database.writer.read { db in
+            try SongRecord.fetchAll(
+                db,
+                sql: """
+                SELECT s.*
+                FROM songs s
+                INNER JOIN (
+                    SELECT songId, MAX(lastPlayedAt) AS latestPlayedAt
+                    FROM listening
+                    GROUP BY songId
+                ) l ON l.songId = s.id
+                ORDER BY l.latestPlayedAt DESC, s.id ASC
+                LIMIT ?
+                """,
+                arguments: [limit]
+            )
+        }
+        return rows ?? []
+    }
+
+    // MARK: - Helpers
+
+    private func apply(_ snapshot: LibrarySnapshot) {
+        guard snapshot != lastSnapshot else { return }
+        lastSnapshot = snapshot
+        songs = snapshot.songs
+        let favs = snapshot.songs.filter { $0.favorite }
+        favorites = favs
+        favoriteIds = Set(favs.map(\.id))
+        playlists = snapshot.playlists
+        downloads = snapshot.downloads
+    }
+
+    private func reloadSnapshot() {
+        if let snapshot = try? database.writer.read({ db in
+            try Self.fetchSnapshot(db)
+        }) {
+            apply(snapshot)
+        }
+    }
+
+    nonisolated private static func fetchSnapshot(_ db: Database) throws -> LibrarySnapshot {
+        let songs = try SongRecord.fetchAll(
+            db,
+            sql: """
+            SELECT * FROM songs
+            WHERE saved = 1 OR favorite = 1 OR source = 'local' OR offlineReady = 1
+            ORDER BY addedAt DESC, id ASC
+            """
+        )
+        let playlists = try PlaylistRecord.fetchAll(
+            db,
+            sql: "SELECT * FROM playlists ORDER BY updatedAt DESC, id ASC"
+        )
+        let downloadRows = try DownloadRecord.fetchAll(
+            db,
+            sql: "SELECT * FROM downloads"
+        )
+        var downloadMap: [String: DownloadRecord] = [:]
+        downloadMap.reserveCapacity(downloadRows.count)
+        for row in downloadRows {
+            downloadMap[row.id] = row
+        }
+        return LibrarySnapshot(songs: songs, playlists: playlists, downloads: downloadMap)
+    }
+
+    nonisolated private static func validatedPlaylistName(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...100).contains(trimmed.count) else {
+            throw LibraryError.invalidName
+        }
+        return trimmed
+    }
+
+    nonisolated private static func nowMs() -> Int64 {
+        Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+    }
+
+    nonisolated private static func localArtworkExists(_ path: String, filesRoot: URL) -> Bool {
+        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : filesRoot.appendingPathComponent(path)
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    nonisolated private static func performImport(
+        urls: [URL],
+        database: LibraryDatabase,
+        filesRoot: URL
+    ) async -> ImportSummary {
+        var summary = ImportSummary()
+        let originalsDir = filesRoot.appendingPathComponent("originals", isDirectory: true)
+        let artworkDir = filesRoot.appendingPathComponent("artwork", isDirectory: true)
+
+        do {
+            try FileManager.default.createDirectory(at: originalsDir, withIntermediateDirectories: true)
+        } catch {
+            for url in urls {
+                summary.failed.append(url.lastPathComponent)
+            }
+            return summary
+        }
+
+        for url in urls {
+            let fileName = url.lastPathComponent
+            let ext = url.pathExtension.lowercased()
+            guard supportedExtensions.contains(ext) else {
+                summary.failed.append(fileName)
+                continue
+            }
+
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            let id = UUID().uuidString.lowercased()
+            let partialURL = originalsDir.appendingPathComponent("\(id).partial", isDirectory: false)
+            let finalURL = originalsDir.appendingPathComponent("\(id).\(ext)", isDirectory: false)
+            var movedToFinal = false
+
+            defer {
+                if FileManager.default.fileExists(atPath: partialURL.path) {
+                    try? FileManager.default.removeItem(at: partialURL)
+                }
+            }
+
+            do {
+                let (hash, byteCount) = try copyAndHash(from: url, to: partialURL)
+                guard byteCount > 0 else {
+                    summary.failed.append(fileName)
+                    continue
+                }
+
+                let existingId: String? = try database.writer.read { db in
+                    try String.fetchOne(
+                        db,
+                        sql: "SELECT id FROM songs WHERE hash = ?",
+                        arguments: [hash]
+                    )
+                }
+                if existingId != nil {
+                    summary.duplicates += 1
+                    continue
+                }
+
+                try FileManager.default.moveItem(at: partialURL, to: finalURL)
+                movedToFinal = true
+
+                let metadata = try await readAudioMetadata(at: finalURL, fallbackTitle: url.deletingPathExtension().lastPathComponent)
+
+                var artworkRelativePath: String? = nil
+                if let artworkData = metadata.artworkData, !artworkData.isEmpty {
+                    try FileManager.default.createDirectory(at: artworkDir, withIntermediateDirectories: true)
+                    let artworkRel = "artwork/\(hash).jpg"
+                    let artworkURL = filesRoot.appendingPathComponent(artworkRel, isDirectory: false)
+                    try artworkData.write(to: artworkURL, options: .atomic)
+                    artworkRelativePath = artworkRel
+                }
+
+                let record = SongRecord(
+                    id: id,
+                    title: metadata.title,
+                    artist: metadata.artist,
+                    album: metadata.album,
+                    duration: metadata.durationMs,
+                    artwork: artworkRelativePath,
+                    source: "local",
+                    path: "originals/\(id).\(ext)",
+                    hash: hash,
+                    metadata: "{}",
+                    favorite: false,
+                    saved: true,
+                    offlineReady: true,
+                    artistId: nil,
+                    albumId: nil,
+                    addedAt: nowMs()
+                )
+
+                try database.writer.write { db in
+                    try record.save(db)
+                }
+                summary.imported += 1
+            } catch {
+                if movedToFinal {
+                    try? FileManager.default.removeItem(at: finalURL)
+                }
+                summary.failed.append(fileName)
+            }
+        }
+
+        return summary
+    }
+
+    nonisolated private static func copyAndHash(from sourceURL: URL, to destinationURL: URL) throws -> (String, Int64) {
+        let inputHandle = try FileHandle(forReadingFrom: sourceURL)
+        defer { try? inputHandle.close() }
+
+        guard FileManager.default.createFile(atPath: destinationURL.path, contents: nil) else {
+            throw LibraryError.io("No se pudo crear el archivo temporal.")
+        }
+        let outputHandle = try FileHandle(forWritingTo: destinationURL)
+        defer { try? outputHandle.close() }
+
+        var hasher = SHA256()
+        var totalBytes: Int64 = 0
+        let chunkSize = 1_048_576 // 1 MiB
+
+        while let chunk = try inputHandle.read(upToCount: chunkSize), !chunk.isEmpty {
+            try outputHandle.write(contentsOf: chunk)
+            hasher.update(data: chunk)
+            totalBytes += Int64(chunk.count)
+        }
+
+        let digest = hasher.finalize()
+        let hash = digest.map { String(format: "%02x", $0) }.joined()
+        return (hash, totalBytes)
+    }
+
+    private struct ImportedAudioMetadata: Sendable {
+        let title: String
+        let artist: String
+        let album: String?
+        let durationMs: Int64
+        let artworkData: Data?
+    }
+
+    nonisolated private static func readAudioMetadata(
+        at url: URL,
+        fallbackTitle: String
+    ) async throws -> ImportedAudioMetadata {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.load(.tracks)
+        guard tracks.contains(where: { $0.mediaType == .audio }) else {
+            throw LibraryError.unsupportedFile(url.lastPathComponent)
+        }
+
+        let durationTime = try await asset.load(.duration)
+        let durationSeconds = CMTimeGetSeconds(durationTime)
+        let durationMs: Int64
+        if durationSeconds.isFinite && durationSeconds > 0 {
+            durationMs = Int64((durationSeconds * 1000.0).rounded())
+        } else {
+            durationMs = 0
+        }
+
+        let commonItems = try await asset.load(.commonMetadata)
+        var title: String?
+        var artist: String?
+        var album: String?
+        var artworkData: Data?
+
+        for item in commonItems {
+            guard let key = item.commonKey else { continue }
+            switch key {
+            case .commonKeyTitle:
+                if title == nil, let value = try? await item.load(.stringValue) {
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { title = trimmed }
+                }
+            case .commonKeyArtist:
+                if artist == nil, let value = try? await item.load(.stringValue) {
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { artist = trimmed }
+                }
+            case .commonKeyAlbumName:
+                if album == nil, let value = try? await item.load(.stringValue) {
+                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { album = trimmed }
+                }
+            case .commonKeyArtwork:
+                if artworkData == nil {
+                    artworkData = try? await item.load(.dataValue)
+                }
+            default:
+                break
+            }
+        }
+
+        let resolvedTitle = title ?? (fallbackTitle.isEmpty ? "Canción" : fallbackTitle)
+        return ImportedAudioMetadata(
+            title: resolvedTitle,
+            artist: artist ?? "",
+            album: album,
+            durationMs: durationMs,
+            artworkData: artworkData
+        )
+    }
+}

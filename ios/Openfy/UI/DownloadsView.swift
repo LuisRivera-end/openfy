@@ -1,0 +1,249 @@
+import SwiftUI
+
+/// Offline downloads screen showing storage usage, active/completed downloads, and per-item controls.
+struct DownloadsView: View {
+    private struct Entry: Identifiable {
+        let record: DownloadRecord
+        let song: SongRecord
+
+        var id: String { record.id }
+    }
+
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var playback: PlaybackController
+
+    private var entries: [Entry] {
+        library.downloads.values
+            .filter { $0.downloadState != .removed }
+            .compactMap { record in
+                guard let song = library.song(id: record.id) else { return nil }
+                return Entry(record: record, song: song)
+            }
+            .sorted { lhs, rhs in
+                if lhs.record.updatedAt != rhs.record.updatedAt {
+                    return lhs.record.updatedAt > rhs.record.updatedAt
+                }
+                return lhs.song.title.localizedCaseInsensitiveCompare(rhs.song.title) == .orderedAscending
+            }
+    }
+
+    private var readySongs: [SongRecord] {
+        entries
+            .filter { $0.record.downloadState == .ready }
+            .map(\.song)
+    }
+
+    private var usedSpaceText: String {
+        ByteCountFormatter.string(fromByteCount: downloads.usedBytes(), countStyle: .file)
+    }
+
+    var body: some View {
+        Group {
+            if entries.isEmpty {
+                emptyState
+            } else {
+                downloadsList
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Colors.background.ignoresSafeArea())
+        .navigationTitle("Descargas")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: "arrow.down.circle")
+                .font(.largeTitle)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityHidden(true)
+
+            Text("Aún no hay descargas")
+                .font(Theme.Typography.sectionTitle)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .multilineTextAlignment(.center)
+
+            Text("Descarga canciones desde su menú para escucharlas sin conexión.")
+                .font(Theme.Typography.rowSubtitle)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(Theme.Spacing.xl)
+    }
+
+    private var downloadsList: some View {
+        List {
+            Section {
+                HStack(spacing: Theme.Spacing.sm) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        Text(songCountText(readySongs.count))
+                            .font(Theme.Typography.rowTitle)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+
+                        Text("Espacio usado: \(usedSpaceText)")
+                            .font(Theme.Typography.rowSubtitle)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+
+                    Spacer(minLength: Theme.Spacing.xs)
+
+                    if !readySongs.isEmpty {
+                        Button {
+                            playback.play(readySongs.compactMap(\.track), startAt: 0)
+                        } label: {
+                            Label("Reproducir", systemImage: "play.fill")
+                        }
+                        .buttonStyle(AccentPillButtonStyle())
+                        .accessibilityLabel("Reproducir descargas")
+                    }
+                }
+                .padding(.vertical, Theme.Spacing.xs)
+                .listRowBackground(Theme.Colors.surface)
+                .listRowSeparatorTint(Theme.Colors.border)
+            }
+
+            Section {
+                ForEach(entries) { entry in
+                    VStack(alignment: .leading, spacing: 0) {
+                        SongRowView(
+                            record: entry.song,
+                            isCurrent: playback.current?.songId == entry.song.id,
+                            isPlaying: playback.isPlaying
+                        ) {
+                            playReady(startingAt: entry)
+                        }
+
+                        if entry.record.downloadState != .ready {
+                            downloadStatusBanner(for: entry.record)
+                        }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Theme.Colors.background)
+                    .listRowSeparatorTint(Theme.Colors.border)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            downloads.remove(entry.record.id)
+                        } label: {
+                            Label("Quitar", systemImage: "trash")
+                        }
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        leadingSwipeAction(for: entry.record)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private func leadingSwipeAction(for record: DownloadRecord) -> some View {
+        switch record.downloadState {
+        case .queued, .downloading:
+            Button {
+                downloads.pause(record.id)
+            } label: {
+                Label("Pausar", systemImage: "pause.circle")
+            }
+            .tint(Theme.Colors.textSecondary)
+
+        case .paused:
+            Button {
+                downloads.resume(record.id)
+            } label: {
+                Label("Reanudar", systemImage: "play.circle")
+            }
+            .tint(Theme.Colors.accent)
+
+        case .error:
+            Button {
+                downloads.retry(record.id)
+            } label: {
+                Label("Reintentar", systemImage: "arrow.clockwise")
+            }
+            .tint(Theme.Colors.accent)
+
+        case .ready, .verifying, .removing, .removed:
+            EmptyView()
+        }
+    }
+
+    private func downloadStatusBanner(for record: DownloadRecord) -> some View {
+        let state = record.downloadState
+        let fraction = progressFraction(for: record)
+        let statusText = statusDescription(for: record, fraction: fraction)
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Text(statusText)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(state == .error ? Theme.Colors.error : Theme.Colors.textSecondary)
+                .lineLimit(2)
+
+            if state == .downloading || state == .paused {
+                if let fraction {
+                    ProgressView(value: fraction)
+                        .tint(Theme.Colors.accent)
+                } else if state == .downloading {
+                    ProgressView()
+                        .tint(Theme.Colors.accent)
+                }
+            } else if state == .verifying {
+                ProgressView()
+                    .tint(Theme.Colors.accent)
+            }
+        }
+        .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+        .padding(.trailing, Theme.Spacing.md)
+        .padding(.bottom, Theme.Spacing.xs)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func progressFraction(for record: DownloadRecord) -> Double? {
+        if let live = downloads.progress[record.id], live.isFinite {
+            return min(max(live, 0), 1)
+        }
+        if record.total > 0 {
+            return min(max(Double(record.bytes) / Double(record.total), 0), 1)
+        }
+        return nil
+    }
+
+    private func statusDescription(for record: DownloadRecord, fraction: Double?) -> String {
+        switch record.downloadState {
+        case .queued:
+            return "En cola"
+        case .downloading:
+            if let fraction {
+                return "Descargando \(Int((fraction * 100).rounded())) %"
+            }
+            return "Descargando…"
+        case .paused:
+            if let fraction {
+                return "En pausa · \(Int((fraction * 100).rounded())) %"
+            }
+            return "En pausa"
+        case .verifying:
+            return "Verificando audio…"
+        case .error:
+            if let message = record.error, !message.isEmpty {
+                return message
+            }
+            return "Error al descargar"
+        case .removing:
+            return "Eliminando descarga…"
+        case .ready, .removed:
+            return ""
+        }
+    }
+
+    private func playReady(startingAt entry: Entry) {
+        guard entry.record.downloadState == .ready else { return }
+        let tracks = readySongs.compactMap(\.track)
+        guard let index = tracks.firstIndex(where: { $0.songId == entry.song.id }) else { return }
+        playback.play(tracks, startAt: index)
+    }
+}
