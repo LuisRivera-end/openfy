@@ -8,7 +8,8 @@
         { "type": "new", "text": "Busca canciones, artistas y álbumes en el iPhone y reprodúcelos al instante sin necesitar el PC." },
         { "type": "new", "text": "Sigue escuchando con la pantalla bloqueada, con controles en la pantalla de bloqueo, el Centro de control, audífonos y pausa automática en llamadas." },
         { "type": "new", "text": "Instálala y mantenla al día añadiendo la Source de Openfy en AltStore Classic, SideStore o LiveContainer." },
-        { "type": "new", "text": "Al volver a abrir la app, recupera tu última canción en pausa sin empezar a sonar sola." }
+        { "type": "new", "text": "Al volver a abrir la app, recupera tu última canción en pausa sin empezar a sonar sola." },
+        { "type": "new", "text": "En Ajustes › Reproducción y apariencia, elige si una canción añadida a la cola suena después de la actual o al final (web, Windows y Android)." }
       ]
     },
     {

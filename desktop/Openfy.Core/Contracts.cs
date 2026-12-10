@@ -107,6 +107,14 @@ public sealed class DesktopSettings
         get => bigPictureStyle;
         set => bigPictureStyle = Kinetic.BigPictureStyle(value);
     }
+    private string queuePosition = QueueInsertion.End;
+    /// <summary>Where "Add to queue" places a song: "end" (default) or "next" (after the current song).</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string QueuePosition
+    {
+        get => queuePosition;
+        set => queuePosition = QueueInsertion.Normalize(value);
+    }
     /// <summary>Screen transitions, control motion, and micro-interactions (respects OS animations setting).</summary>
     public bool MotionUi { get; set; } = true;
     private string transparency = "default";

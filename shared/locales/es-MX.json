@@ -628,6 +628,10 @@
     },
     "playbackAndAppearance": {
       "title": "Reproducción y apariencia",
+      "queuePosition": "Añadir a la cola",
+      "queuePositionDesc": "Elige dónde se coloca una canción añadida a la cola: después de la canción actual o al final de la cola.",
+      "queuePositionEnd": "Al final de la cola",
+      "queuePositionNext": "Después de la canción actual",
       "ambientMotion": "Movimiento ambiental",
       "ambientMotionDesc": "Activa los fondos del reproductor y el movimiento de las cabeceras.",
       "ambientMotionAria": "Activar movimiento ambiental",
