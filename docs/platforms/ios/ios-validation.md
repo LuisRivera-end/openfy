@@ -1,0 +1,69 @@
+# Validación física en iPhone (app nativa iOS) — pendiente
+
+> **Categoría:** Plataforma · iOS | **Tipo:** Protocolo y validación física | **Estado:** Pendiente de prueba en iPhone físico | **Código:** `ios/`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+
+La app nativa de iOS cuenta con pruebas unitarias automatizadas en el simulador de macOS (`ios/OpenfyTests`) y pruebas de empaquetado/Source en Vitest, pero **todavía no se ha validado en un iPhone físico**. Las pruebas del simulador no sustituyen la instalación real con SideStore/LiveContainer ni la reproducción prolongada con pantalla bloqueada, audífonos, llamadas y Bluetooth.
+
+Todas las comprobaciones de este protocolo permanecen **pendientes** hasta completar la primera prueba en hardware real.
+
+## Preparación
+
+1. Confirmar que la release 0.13.0 está publicada y que `.github/workflows/ios.yml` terminó correctamente con `publish=true` y relanzó `pages.yml`.
+2. Anotar modelo de iPhone, versión exacta de iOS (17+), método de instalación (SideStore / LiveContainer), modelo de audífonos, fecha y tipo de conexión (Wi-Fi o datos móviles).
+3. Tener preparados **SideStore** (instalado con iloader + **LocalDevVPN**) y, si se va a evaluar esa ruta, **LiveContainer**.
+
+## 1. Source y descarga del `.ipa`
+
+1. Comprobar que `https://luisrivera-end.github.io/openfy/source.json` responde con código HTTP `200` y JSON válido.
+2. Tomar el `downloadURL` y el tamaño (`size`) declarados para la versión `0.13.0` en `source.json`.
+3. Descargar el `.ipa` desde `downloadURL` y verificar que el tamaño descargado coincide exactamente con el declarado y que su SHA-256 coincide con `SHA256SUMS.txt` de la release.
+
+## 2. Instalación con SideStore
+
+1. Activar **LocalDevVPN**, abrir **SideStore → Sources** y añadir `https://luisrivera-end.github.io/openfy/source.json`.
+2. Comprobar que Openfy aparece con su nombre, icono, versión `0.13.0` y sin permisos ni entitlements inesperados (`entitlements: []`).
+3. Instalar Openfy desde SideStore y confirmar que el proceso completa sin alertas ni errores de firma.
+4. Abrir Openfy, comprobar que arranca sin el PC, buscar canciones, artistas y álbumes, y reproducir una pista.
+
+## 3. Instalación y prueba básica en LiveContainer
+
+1. Instalar Openfy dentro de **LiveContainer** (desde la Source o importando el `.ipa` de la release).
+2. Abrir Openfy desde LiveContainer y comprobar que la búsqueda de canciones, artistas y álbumes funciona correctamente.
+3. Reproducir varias canciones y verificar controles básicos dentro de la app (pausa, reanudar, barra de progreso y salto de pista).
+
+## 4. Reproducción de 10 minutos con pantalla bloqueada
+
+Realizar una sesión continua de al menos **10 minutos** con una cola de varias canciones y audífonos Bluetooth conectados:
+
+- Iniciar la reproducción y bloquear el iPhone.
+- Comprobar el **avance automático** al terminar cada canción sin desbloquear la pantalla.
+- Probar **controles en pantalla de bloqueo y Centro de control** (reproducir, pausar, anterior, siguiente, portada y metadatos).
+- Probar **controles desde los audífonos** (pausa/reanudar y cambio de pista).
+- Recibir una **llamada de prueba**: confirmar que el audio se pausa al entrar la llamada y obedece la política de iOS al colgar.
+- **Desconectar los audífonos Bluetooth** durante la reproducción y comprobar que el audio se pausa en lugar de salir inesperadamente por el altavoz; reconectar y reanudar manualmente.
+- Cerrar la app y volver a abrirla: comprobar que restaura la última sesión **en pausa**, sin empezar a sonar sola ni consultar YouTube antes de que el usuario pulse reproducir.
+
+### Contingencia si LiveContainer corta el audio al bloquear
+
+El audio en segundo plano dentro de LiveContainer depende del `Info.plist` del propio LiveContainer. Si el audio se detiene al bloquear la pantalla ejecutando Openfy dentro de LiveContainer:
+
+1. Registrar el comportamiento en la tabla de resultados.
+2. Repetir íntegra la sección **4. Reproducción de 10 minutos con pantalla bloqueada** con Openfy instalado **directamente mediante SideStore** (sin LiveContainer).
+
+## Resultado y evidencia
+
+| Comprobación | Resultado / fecha / observación |
+| --- | --- |
+| `source.json` responde HTTP 200 | Pendiente |
+| `downloadURL` descarga el `.ipa` con el tamaño declarado | Pendiente |
+| SideStore añade la Source e instala Openfy sin alertas | Pendiente |
+| LiveContainer instala Openfy, busca y reproduce | Pendiente |
+| 10 minutos con pantalla bloqueada y avance automático | Pendiente |
+| Controles en pantalla de bloqueo y Centro de control | Pendiente |
+| Controles de audífonos | Pendiente |
+| Interrupción por llamada | Pendiente |
+| Desconexión y reconexión Bluetooth | Pendiente |
+| Restauración de sesión pausada al reabrir la app | Pendiente |
+| Repetición en SideStore directo (si LiveContainer corta al bloquear) | Pendiente |
+
+Si alguna comprobación falla, registrar pasos exactos, minuto aproximado, si corría en SideStore directo o en LiveContainer, versión de iOS y tipo de red antes de modificar código.

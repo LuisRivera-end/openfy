@@ -9,6 +9,8 @@ Openfy is a single-user personal music library. One Node/Nitro server owns a SQL
 - a Nuxt 4 PWA (`app/`), used mainly from an iPhone over Tailscale, with offline downloads;
 - a native Windows app (`desktop/`, .NET 10 / WinUI 3, no WebView) that launches and supervises that same Node server.
 
+There are also standalone mobile clients, including a native iPhone app (`ios/`, Swift/SwiftUI, iOS 17+, `app.openfy.ios`) that searches and streams YouTube Music directly on the phone without the PC.
+
 UI strings, error messages and everything in `docs/` are Spanish; code and code comments are English. Keep both conventions.
 
 ## Commands
@@ -84,6 +86,13 @@ The real library lives in `%LOCALAPPDATA%\Openfy\data` (or `OPENFY_DATA_DIR`). A
 - `Openfy.Setup`: the installer/updater, which embeds the published app as a zip payload and performs a transactional replace with library backup.
 - `Services/BackendHost.cs` spawns Node inside a Job Object, creates a random current-user-only named pipe, waits for the `ready` greeting, verifies the instance id over `GET /api/status`, and restarts the backend on crashes. In `--workspace` mode it uses the repo's `.output`, `.env` and `.openfy-runtime.json`; installed, it uses the bundled `backend/` and `%LOCALAPPDATA%\Openfy\configuration.env`.
 - Ordinary data flows over the same HTTP API the PWA uses. The pipe (`server/utils/desktop-bridge.ts`, newline-delimited JSON) carries only what must not be on HTTP: resolving an asset to an absolute path, importing filesystem paths, artwork preparation, change subscriptions, update maintenance and shutdown. Absolute paths must not be added to HTTP responses.
+
+### iOS app (`ios/`)
+
+- Standalone native iPhone app (Swift/SwiftUI, iOS 17+, `app.openfy.ios`) that searches and plays YouTube Music directly on the phone, including background/lock-screen playback, without a PC (no local library, offline downloads, lyrics, or music videos yet).
+- Reuses `android/provider-js` unchanged: `scripts/build-ios-provider.mjs` bundles it into `ios/build/provider/`, executed in `JavaScriptCore` (`ios/Openfy/Provider/ProviderRuntime.swift`), while `__decipher` runs inside vendored QuickJS-ng v0.18.0 (`ios/third-party/quickjs-ng/`, MIT, 1 s timeout) with the same host allowlist, 16 MiB response cap and timeouts as Android. Audio streams via `AVAssetResourceLoaderDelegate` (`openfy-yt://<videoId>`, ≤ 1 MiB chunks, single URL refresh, never written to disk).
+- The Xcode project is generated from `ios/project.yml` with XcodeGen (`.xcodeproj` is not committed) and built/tested only on macOS in `.github/workflows/ios.yml` (`ios/OpenfyTests`). On Windows, verify the bundling and AltStore Source scripts with `npx vitest run tests/unit/altstore-source.test.ts tests/unit/ios-provider-bundle.test.ts`.
+- Distributed as an unsigned `.ipa` through an AltStore Source at `https://luisrivera-end.github.io/openfy/source.json` (`ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, compatible with AltStore Classic, SideStore and LiveContainer). After creating a release, publish the `.ipa` with `gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true`. See `docs/platforms/ios/ios-native.md`.
 
 ### Contracts shared between TypeScript and .NET
 
