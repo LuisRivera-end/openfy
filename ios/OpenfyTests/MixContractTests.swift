@@ -1,0 +1,411 @@
+import XCTest
+@testable import Openfy
+
+/// Loads `tests/fixtures/mix-contract.json`, the same fixture Vitest, Windows Openfy.Tests,
+/// and Android MixContractTests use, and verifies every contract case within `tolerance`.
+final class MixContractTests: XCTestCase {
+    private enum JSONValue: Decodable {
+        case string(String)
+        case number(Double)
+        case bool(Bool)
+        case null
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if container.decodeNil() {
+                self = .null
+            } else if let b = try? container.decode(Bool.self) {
+                self = .bool(b)
+            } else if let n = try? container.decode(Double.self) {
+                self = .number(n)
+            } else if let s = try? container.decode(String.self) {
+                self = .string(s)
+            } else {
+                self = .null
+            }
+        }
+
+        var stringValue: String? {
+            if case let .string(s) = self { return s }
+            return nil
+        }
+
+        var doubleValue: Double? {
+            if case let .number(n) = self { return n }
+            return nil
+        }
+
+        var boolValue: Bool? {
+            if case let .bool(b) = self { return b }
+            return nil
+        }
+    }
+
+    private struct Fixture: Decodable {
+        struct Constants: Decodable {
+            let defaultTransitionMode: String
+            let defaultCrossfadeSeconds: Double
+            let minCrossfadeSeconds: Double
+            let maxCrossfadeSeconds: Double
+            let beatmatchMaxDiff: Double
+            let preloadLeadSeconds: Double
+            let defaultSmartDuration: Bool
+            let minSmartDurationSeconds: Double
+            let maxSmartOutroWindowSeconds: Double
+        }
+
+        struct CamelotCase: Decodable {
+            let name: String
+            let a: String?
+            let b: String?
+            let expectedDistance: Int?
+            let expectedScore: Double
+        }
+
+        struct BpmMatchExpected: Decodable {
+            let matchedToBpm: Double
+            let ratio: Double
+            let diffFraction: Double
+        }
+
+        struct BpmCase: Decodable {
+            let name: String
+            let fromBpm: Double?
+            let toBpm: Double?
+            let expectedMatch: BpmMatchExpected?
+            let expectedScore: Double
+        }
+
+        struct TrackAnalysisDTO: Decodable {
+            let bpm: Double
+            let beatOffsetMs: Int
+            let camelot: String
+            let introEndMs: Int?
+            let outroStartMs: Int?
+            let introPeakMs: Int?
+            let outroFadeStartMs: Int?
+            let analyzedAt: Int64?
+
+            func toModel() -> MixAnalysisResult {
+                MixAnalysisResult(
+                    bpm: bpm,
+                    beatOffsetMs: beatOffsetMs,
+                    camelot: camelot,
+                    introEndMs: introEndMs,
+                    outroStartMs: outroStartMs,
+                    introPeakMs: introPeakMs,
+                    outroFadeStartMs: outroFadeStartMs,
+                    mixAnalyzedAt: analyzedAt ?? 0
+                )
+            }
+        }
+
+        struct TrackInput: Decodable {
+            let durationSec: Double
+            let analysis: TrackAnalysisDTO?
+        }
+
+        struct PlanOptions: Decodable {
+            let mode: String
+            let crossfadeSeconds: Double
+            let smartDuration: Bool?
+        }
+
+        struct PlanExpected: Decodable {
+            let kind: String
+            let durationSec: Double
+            let outgoingStartSec: Double
+            let incomingStartSec: Double
+            let bassSwap: Bool
+            let initialPlaybackRate: Double
+            let targetPlaybackRate: Double
+            let preloadLeadSec: Double
+            let compatibilityScore: Double
+            let outCurvePower: Double
+            let inCurvePower: Double
+        }
+
+        struct PlanCase: Decodable {
+            let name: String
+            let outgoing: TrackInput
+            let incoming: TrackInput
+            let options: PlanOptions
+            let expected: PlanExpected
+        }
+
+        struct EqualPowerCase: Decodable {
+            let progress: Double
+            let outGain: Double
+            let inGain: Double
+        }
+
+        struct EqualPowerCurvedCase: Decodable {
+            let progress: Double
+            let outCurvePower: Double
+            let inCurvePower: Double
+            let outGain: Double
+            let inGain: Double
+        }
+
+        struct ShuffleModes: Decodable {
+            struct NormalizeCase: Decodable {
+                let mode: String?
+                let legacyShuffle: Bool
+                let expected: String
+            }
+            struct CycleCase: Decodable {
+                let current: String
+                let next: String
+            }
+            let normalize: [NormalizeCase]
+            let cycle: [CycleCase]
+        }
+
+        struct TransitionSettings: Decodable {
+            struct ModeSanitizeCase: Decodable {
+                let input: JSONValue
+                let expected: String
+            }
+            struct CrossfadeSanitizeCase: Decodable {
+                let input: JSONValue
+                let expected: Double
+            }
+            struct SmartDurationSanitizeCase: Decodable {
+                let input: JSONValue
+                let expected: Bool
+            }
+            let modeSanitize: [ModeSanitizeCase]
+            let crossfadeSanitize: [CrossfadeSanitizeCase]
+            let smartDurationSanitize: [SmartDurationSanitizeCase]
+        }
+
+        let tolerance: Double
+        let constants: Constants
+        let camelotDistance: [CamelotCase]
+        let bpmCompatibility: [BpmCase]
+        let transitionPlans: [PlanCase]
+        let smartTransitionPlans: [PlanCase]
+        let equalPower: [EqualPowerCase]
+        let equalPowerCurved: [EqualPowerCurvedCase]
+        let shuffleModes: ShuffleModes
+        let transitionSettings: TransitionSettings
+    }
+
+    private func loadFixture() throws -> Fixture {
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "mix-contract", withExtension: "json", subdirectory: "fixtures")
+        )
+        return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+    }
+
+    func testConstantsMatchContract() throws {
+        let f = try loadFixture()
+        let tol = f.tolerance
+        XCTAssertEqual(MixConstants.defaultTransitionMode.wire, f.constants.defaultTransitionMode)
+        XCTAssertEqual(MixConstants.defaultCrossfadeSeconds, f.constants.defaultCrossfadeSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.minCrossfadeSeconds, f.constants.minCrossfadeSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.maxCrossfadeSeconds, f.constants.maxCrossfadeSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.beatmatchMaxDiff, f.constants.beatmatchMaxDiff, accuracy: tol)
+        XCTAssertEqual(MixConstants.maxBeatmatchDelta, f.constants.beatmatchMaxDiff, accuracy: tol)
+        XCTAssertEqual(MixConstants.preloadLeadSeconds, f.constants.preloadLeadSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.defaultSmartDuration, f.constants.defaultSmartDuration)
+        XCTAssertEqual(MixConstants.minSmartDurationSeconds, f.constants.minSmartDurationSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.maxSmartOutroWindowSeconds, f.constants.maxSmartOutroWindowSeconds, accuracy: tol)
+    }
+
+    func testCamelotDistanceAndScoresMatchContract() throws {
+        let f = try loadFixture()
+        let tol = f.tolerance
+        XCTAssertFalse(f.camelotDistance.isEmpty)
+        for item in f.camelotDistance {
+            XCTAssertEqual(MixAnalysis.camelotDistance(item.a, item.b), item.expectedDistance, "\(item.name) distance")
+            XCTAssertEqual(
+                MixAnalysis.camelotCompatibilityScore(item.a, item.b),
+                item.expectedScore,
+                accuracy: tol,
+                "\(item.name) score"
+            )
+        }
+    }
+
+    func testBpmCompatibilityMatchesContract() throws {
+        let f = try loadFixture()
+        let tol = f.tolerance
+        XCTAssertFalse(f.bpmCompatibility.isEmpty)
+        for item in f.bpmCompatibility {
+            let actualMatch: BpmMatchResult?
+            if let from = item.fromBpm, let to = item.toBpm {
+                actualMatch = MixAnalysis.bpmMatch(fromBpm: from, toBpm: to)
+            } else {
+                actualMatch = nil
+            }
+            if let expected = item.expectedMatch {
+                let actual = try XCTUnwrap(actualMatch, "\(item.name) expected non-null match")
+                XCTAssertEqual(actual.matchedToBpm, expected.matchedToBpm, accuracy: tol, "\(item.name) matchedToBpm")
+                XCTAssertEqual(actual.ratio, expected.ratio, accuracy: tol, "\(item.name) ratio")
+                XCTAssertEqual(actual.diffFraction, expected.diffFraction, accuracy: tol, "\(item.name) diffFraction")
+            } else {
+                XCTAssertNil(actualMatch, "\(item.name) expected nil match")
+            }
+            XCTAssertEqual(
+                MixAnalysis.bpmCompatibilityScore(item.fromBpm, item.toBpm),
+                item.expectedScore,
+                accuracy: tol,
+                "\(item.name) score"
+            )
+        }
+    }
+
+    private func verifyPlans(_ cases: [Fixture.PlanCase], tol: Double) {
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let plan = MixAnalysis.computeTransitionPlan(
+                trackA: item.outgoing.analysis?.toModel(),
+                trackB: item.incoming.analysis?.toModel(),
+                durationASec: item.outgoing.durationSec,
+                durationBSec: item.incoming.durationSec,
+                mode: MixAnalysis.sanitizeTransitionMode(item.options.mode),
+                crossfadeSeconds: item.options.crossfadeSeconds,
+                smartDuration: item.options.smartDuration ?? false
+            )
+            let exp = item.expected
+            XCTAssertEqual(plan.kind.wire, exp.kind, "\(item.name) kind")
+            XCTAssertEqual(plan.durationSec, exp.durationSec, accuracy: tol, "\(item.name) durationSec")
+            XCTAssertEqual(plan.outgoingStartSec, exp.outgoingStartSec, accuracy: tol, "\(item.name) outgoingStartSec")
+            XCTAssertEqual(plan.incomingStartSec, exp.incomingStartSec, accuracy: tol, "\(item.name) incomingStartSec")
+            XCTAssertEqual(plan.bassSwap, exp.bassSwap, "\(item.name) bassSwap")
+            XCTAssertEqual(plan.initialPlaybackRate, exp.initialPlaybackRate, accuracy: tol, "\(item.name) initialPlaybackRate")
+            XCTAssertEqual(plan.targetPlaybackRate, exp.targetPlaybackRate, accuracy: tol, "\(item.name) targetPlaybackRate")
+            XCTAssertEqual(plan.preloadLeadSec, exp.preloadLeadSec, accuracy: tol, "\(item.name) preloadLeadSec")
+            XCTAssertEqual(plan.compatibilityScore, exp.compatibilityScore, accuracy: tol, "\(item.name) compatibilityScore")
+            XCTAssertEqual(plan.outCurvePower, exp.outCurvePower, accuracy: tol, "\(item.name) outCurvePower")
+            XCTAssertEqual(plan.inCurvePower, exp.inCurvePower, accuracy: tol, "\(item.name) inCurvePower")
+        }
+    }
+
+    func testManualTransitionPlansMatchContract() throws {
+        let f = try loadFixture()
+        verifyPlans(f.transitionPlans, tol: f.tolerance)
+    }
+
+    func testSmartTransitionPlansMatchContract() throws {
+        let f = try loadFixture()
+        verifyPlans(f.smartTransitionPlans, tol: f.tolerance)
+    }
+
+    func testEqualPowerAndCurvedGainsMatchContract() throws {
+        let f = try loadFixture()
+        let tol = f.tolerance
+        XCTAssertFalse(f.equalPower.isEmpty)
+        for item in f.equalPower {
+            let gains = MixAnalysis.equalPowerGains(progress: item.progress)
+            XCTAssertEqual(gains.outGain, item.outGain, accuracy: tol)
+            XCTAssertEqual(gains.inGain, item.inGain, accuracy: tol)
+        }
+        XCTAssertFalse(f.equalPowerCurved.isEmpty)
+        for item in f.equalPowerCurved {
+            let gains = MixAnalysis.equalPowerGains(
+                progress: item.progress,
+                outCurvePower: item.outCurvePower,
+                inCurvePower: item.inCurvePower
+            )
+            XCTAssertEqual(gains.outGain, item.outGain, accuracy: tol)
+            XCTAssertEqual(gains.inGain, item.inGain, accuracy: tol)
+        }
+    }
+
+    func testShuffleModesAndTransitionSettingsMatchContract() throws {
+        let f = try loadFixture()
+        let tol = f.tolerance
+        for item in f.shuffleModes.normalize {
+            XCTAssertEqual(
+                MixAnalysis.normalizeShuffleMode(item.mode, legacyShuffle: item.legacyShuffle).wire,
+                item.expected
+            )
+        }
+        for item in f.shuffleModes.cycle {
+            let cur = MixAnalysis.normalizeShuffleMode(item.current)
+            XCTAssertEqual(MixAnalysis.nextShuffleMode(cur).wire, item.next)
+        }
+        for item in f.transitionSettings.modeSanitize {
+            XCTAssertEqual(MixAnalysis.sanitizeTransitionMode(item.input.stringValue).wire, item.expected)
+        }
+        for item in f.transitionSettings.crossfadeSanitize {
+            XCTAssertEqual(MixAnalysis.sanitizeCrossfadeSeconds(item.input.doubleValue), item.expected, accuracy: tol)
+        }
+        for item in f.transitionSettings.smartDurationSanitize {
+            XCTAssertEqual(MixAnalysis.sanitizeSmartDuration(item.input.boolValue), item.expected)
+        }
+    }
+
+    // MARK: - SmartQueue parity tests
+
+    private struct TestQueueItem: Equatable, Hashable {
+        let queueId: String
+        let songId: String
+    }
+
+    func testSmartQueueRestoresOriginalOrderIncludingDuplicates() {
+        let orig = [
+            TestQueueItem(queueId: "q1", songId: "a"),
+            TestQueueItem(queueId: "q2", songId: "b"),
+            TestQueueItem(queueId: "q3", songId: "a"),
+            TestQueueItem(queueId: "q4", songId: "c"),
+            TestQueueItem(queueId: "q5", songId: "d")
+        ]
+        let originalKeys = orig.map(\.queueId)
+
+        let shuffled = SmartQueue.orderPending(
+            entries: orig,
+            index: 1,
+            originalOrder: originalKeys,
+            mode: .shuffle,
+            entryKeyOf: \.queueId,
+            random: { 0.37 }
+        )
+        XCTAssertEqual(Array(shuffled.prefix(2)), Array(orig.prefix(2)))
+        XCTAssertEqual(Set(shuffled), Set(orig))
+
+        let restored = SmartQueue.orderPending(
+            entries: shuffled,
+            index: 1,
+            originalOrder: originalKeys,
+            mode: .off,
+            entryKeyOf: \.queueId
+        )
+        XCTAssertEqual(restored, orig)
+    }
+
+    func testSmartQueuePrefersCompatibleTracksAndWidensEveryFifthStep() {
+        var analyses: [String: MixAnalysisResult] = [
+            "s0": MixAnalysisResult(bpm: 120.0, beatOffsetMs: 0, camelot: "8A"),
+            "far1": MixAnalysisResult(bpm: 175.0, beatOffsetMs: 0, camelot: "2B")
+        ]
+        for i in 1...10 {
+            analyses["compat\(i)"] = MixAnalysisResult(bpm: 120.0 + Double(i) * 0.1, beatOffsetMs: 0, camelot: "8A")
+        }
+        let queue = ["s0"] + (1...10).map { "compat\($0)" } + ["far1"]
+
+        let smart = SmartQueue.orderPending(
+            entries: queue,
+            index: 0,
+            originalOrder: queue,
+            mode: .smart,
+            analysisFor: { analyses[$0] },
+            random: { 0.999999 }
+        )
+        XCTAssertEqual(smart.count, queue.count)
+        XCTAssertEqual(Set(smart), Set(queue))
+        XCTAssertEqual(smart[6], "far1")
+
+        let roundSmart = SmartQueue.mixNextRound(
+            entries: queue,
+            mode: .smart,
+            analysisFor: { analyses[$0] },
+            random: { 0.25 }
+        )
+        XCTAssertEqual(roundSmart.count, queue.count)
+        XCTAssertEqual(Set(roundSmart), Set(queue))
+        XCTAssertNotEqual(roundSmart.first, queue.last)
+    }
+}
