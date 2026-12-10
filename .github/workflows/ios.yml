@@ -93,6 +93,9 @@ jobs:
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Resumen de las pruebas
+        if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
+        run: xcrun xcresulttool get test-results summary --path ios/build/TestResults.xcresult --compact | node ios/scripts/test-summary.mjs
       - name: Guardar resultados de las pruebas
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
