@@ -59,7 +59,7 @@ El audio en segundo plano dentro de LiveContainer depende del `Info.plist` del p
 | SideStore añade la Source e instala Openfy sin alertas | Pendiente (Source sin release). AltStore Classic instala el `.ipa` de prueba: correcto tras añadir la firma ad-hoc (sin ella, `AltServer.ServerError 2005`) — 2026-12-10 |
 | LiveContainer instala Openfy, busca y reproduce | Pendiente |
 | Búsqueda (canciones, artistas, álbumes), reproducción, avance y salto | Correcto (AltStore Classic) — 2026-12-10 |
-| 10 minutos con pantalla bloqueada y avance automático | Correcto (AltStore Classic) — 2026-12-10 |
+| 10 minutos con pantalla bloqueada y avance automático | Reproducción con pantalla bloqueada correcta (AltStore Classic) — 2026-12-10; la sesión de 10 minutos cronometrada sigue pendiente |
 | Controles en pantalla de bloqueo y Centro de control | Correcto — 2026-12-10 |
 | Controles de audífonos | Correcto — 2026-12-10 |
 | Interrupción por llamada | Correcto — 2026-12-10 |
