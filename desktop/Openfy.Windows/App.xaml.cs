@@ -112,7 +112,12 @@ public partial class App : Application
         launching = true;
         try {
         var dispatch = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        model ??= new(action => dispatch.TryEnqueue(() => action()));
+        if (model == null) {
+            model = new(action => dispatch.TryEnqueue(() => action()));
+            // Touching a music video (search, artist shelf) opens Big Picture in video mode.
+            model.VideoPlayerRequested += () => OpenPlayer("fullscreen");
+            if (MemoryTrace.Enabled) MemoryTrace.Attach(model, dispatch, () => fullscreen);
+        }
         splash?.Loading(false);
         bool verifying = Environment.GetCommandLineArgs().Contains("--verify-update");
         await startup.StartAsync(async cancellation => {
@@ -202,10 +207,30 @@ public partial class App : Application
             if (offline >= 0 && offline + 1 < arguments.Length) { await OfflineSmokeAsync(arguments[offline + 1]); return; }
             int players = Array.IndexOf(arguments, "--visual-players");
             if (players >= 0 && players + 1 < arguments.Length) { try { await PlayerVisualAsync(arguments[players + 1]); } finally { await ShutdownAsync(); } return; }
+            int videoCheck = Array.IndexOf(arguments, "--video-check");
+            if (videoCheck >= 0 && videoCheck + 2 < arguments.Length) { try { await VideoCheckAsync(arguments[videoCheck + 1], arguments[videoCheck + 2]); } finally { await ShutdownAsync(); } return; }
             int introCheck = Array.IndexOf(arguments, "--intro-check");
             if (introCheck >= 0 && introCheck + 1 < arguments.Length)
             {
                 try { await main.IntroCheckAsync(arguments[introCheck + 1]); }
+                finally { await ShutdownAsync(); }
+                return;
+            }
+            int recapCheck = Array.IndexOf(arguments, "--recap-check");
+            if (recapCheck >= 0 && recapCheck + 1 < arguments.Length)
+            {
+                try
+                {
+                    if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir"))
+                        throw new IOException("La prueba de Tu resumen requiere --state-dir y --data-dir aislados.");
+                    await main.RecapCheckAsync(arguments[recapCheck + 1]);
+                }
+                catch (Exception error)
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(arguments[recapCheck + 1], "recap-check.json"),
+                        System.Text.Json.JsonSerializer.Serialize(new { passed = false, error = error.ToString() }, Contracts.Json));
+                }
                 finally { await ShutdownAsync(); }
                 return;
             }
@@ -234,7 +259,7 @@ public partial class App : Application
         finally { launching = false; }
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
-    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test"];
+    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--intro-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
     internal static bool CheckRun => Environment.GetCommandLineArgs().Any(CheckModes.Contains);
     private void OpenPlayer(string kind)
     {
@@ -592,7 +617,7 @@ public partial class App : Application
     }
     private async Task ShutdownAsync()
     {
-        if (exiting) return; exiting = true; ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
+        if (exiting) return; exiting = true; MemoryTrace.Stop(); ClearDissolve(); applicationLifetime.Cancel(); startup.Cancel(); timer?.Stop(); themeDebounce?.Stop();
         systemColors.ColorValuesChanged -= SystemColorsChanged;
         model?.Updates?.Dispose();
         splash?.Finish(); splash = null;
@@ -602,6 +627,44 @@ public partial class App : Application
         hostAppWindow = null;
         activationRegistration?.Unregister(null); activationEvent?.Dispose();
         quitRegistration?.Unregister(null); quitEvent?.Dispose(); startup.Dispose(); instance?.ReleaseMutex(); instance?.Dispose(); Exit();
+    }
+    /// <summary>
+    /// Opt-in QA for the Big Picture video stage: <c>--video-check &lt;dir&gt; &lt;clip.mp4&gt; [--video-audio &lt;audio&gt;]</c>.
+    /// The clip is a local AVC file (never the server's video endpoints); with <c>--video-audio</c> (the same clip's audio,
+    /// imported into the isolated library and played muted) the stage reports the measured drift against the audible position.
+    /// </summary>
+    private async Task VideoCheckAsync(string directory, string clip)
+    {
+        directory = Path.GetFullPath(directory); Directory.CreateDirectory(directory);
+        var arguments = Environment.GetCommandLineArgs();
+        try
+        {
+            bool isLoopbackUrl = clip.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase);
+            Uri source;
+            if (isLoopbackUrl) {
+                if (!Uri.TryCreate(clip, UriKind.Absolute, out var parsed) || parsed is null) throw new ArgumentException("La URL local de --video-check no es válida.");
+                source = parsed;
+            } else {
+                if (!File.Exists(clip)) throw new FileNotFoundException("Falta el MP4 de prueba de --video-check.");
+                source = new Uri(Path.GetFullPath(clip));
+            }
+            int audio = Array.IndexOf(arguments, "--video-audio");
+            if (audio >= 0 && audio + 1 < arguments.Length) {
+                await model!.Host.CallAsync<System.Text.Json.JsonElement>("importPaths", new { paths = new[] { Path.GetFullPath(arguments[audio + 1]) } });
+                for (int i = 0; i < 100; i++) { await model.RefreshAsync(); if (model.Library.Tracks.Count > 0) break; await Task.Delay(100); }
+                if (model.Library.Tracks.Count == 0) throw new InvalidOperationException("No se importó el audio de --video-audio.");
+                model.Volume = 0;
+                await model.PlayAsync(model.Describe(new("local", model.Library.Tracks[0].Id)));
+            }
+            model!.Settings.Effects = true;
+            OpenPlayer("fullscreen");
+            await fullscreen!.VerifyVideoAsync(directory, source);
+        }
+        catch (Exception error)
+        {
+            SessionLog.Write("video.check", "failed", error: error);
+            await File.WriteAllTextAsync(Path.Combine(directory, "video-check.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = false, error = error.Message }, Contracts.Json));
+        }
     }
     /// <summary>Opt-in QA for fullscreen (cover, split, stacked), mini and widget, background included.</summary>
     private async Task PlayerVisualAsync(string directory)

@@ -179,7 +179,7 @@ test('plays YouTube in the existing player, persists a mixed queue and never cac
   await closeQueue(page)
   await page.getByRole('button', { name: 'Abrir reproductor ampliado' }).click()
   await expect(page.getByRole('dialog').getByText('YouTube Music', { exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Añadir a favoritas' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Reproductor ampliado' }).getByRole('button', { name: 'Añadir a favoritas' })).toBeVisible()
   await page.getByRole('slider', { name: 'Posición en reproductor ampliado' }).evaluate((element: HTMLInputElement) => { element.value = '6'; element.dispatchEvent(new Event('input', { bubbles: true })) })
   await page.getByRole('button', { name: 'Pausar en reproductor ampliado' }).click()
   await page.getByRole('button', { name: 'Cerrar reproductor ampliado' }).click()
@@ -417,4 +417,24 @@ test('offers to refresh an expired search while keeping the loaded songs', async
   await page.getByRole('button', { name: 'Actualizar búsqueda', exact: true }).click()
   await expect(page.getByText('No hay más canciones para esta búsqueda.')).toBeVisible()
   expect(initialRequests).toBe(2)
+})
+
+test('toggles favorite from the player bar while playing a remote song', async ({ page, request }) => {
+  await request.put('/api/music/saved', { data: { song: songs[0], favorite: false } })
+  try {
+    await mockSearch(page)
+    await boot(page)
+    await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('horizonte')
+    await page.getByRole('button', { name: 'Reproducir Horizonte remoto', exact: true }).click()
+    const playerBar = page.getByRole('contentinfo', { name: 'Reproductor' })
+    const addFavorite = playerBar.getByRole('button', { name: 'Añadir a favoritas' })
+    await expect(addFavorite).toBeVisible()
+    await addFavorite.click()
+    const removeFavorite = playerBar.getByRole('button', { name: 'Quitar de favoritas' })
+    await expect(removeFavorite).toBeVisible()
+    await expect(removeFavorite).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => (await (await request.get('/api/library')).json() as Library).youtubeSongs?.find(saved => saved.song.videoId === songs[0]!.videoId)?.favorite).toBe(true)
+  } finally {
+    await request.put('/api/music/saved', { data: { song: songs[0], favorite: false } })
+  }
 })

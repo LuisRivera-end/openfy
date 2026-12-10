@@ -1,14 +1,75 @@
 {
   "releases": [
     {
+      "version": "0.13.0",
+      "date": "2026-12-10",
+      "summary": "Openfy llega al iPhone como app independiente: instálala desde AltStore o SideStore con la Source de Openfy.",
+      "items": [
+        { "type": "new", "text": "Busca canciones, artistas y álbumes en el iPhone y reprodúcelos al instante sin necesitar el PC." },
+        { "type": "new", "text": "Sigue escuchando con la pantalla bloqueada, con controles en la pantalla de bloqueo, el Centro de control, audífonos y pausa automática en llamadas." },
+        { "type": "new", "text": "Instálala y mantenla al día añadiendo la Source de Openfy en AltStore Classic, SideStore o LiveContainer." },
+        { "type": "new", "text": "Al volver a abrir la app, recupera tu última canción en pausa sin empezar a sonar sola." },
+        { "type": "new", "text": "En Ajustes › Reproducción y apariencia, elige si una canción añadida a la cola suena después de la actual o al final (web, Windows y Android)." }
+      ]
+    },
+    {
+      "version": "0.12.0",
+      "date": "2026-12-07",
+      "summary": "Android se vincula con el PC por la red Wi-Fi, sin Tailscale, y se sincroniza en vivo cuando ambos están en la misma red.",
+      "items": [
+        { "type": "new", "text": "Android se vincula con el PC en la misma red Wi-Fi, sin Tailscale: escanea el QR, elige el PC detectado e introduce su código, o usa una dirección manual." },
+        { "type": "improved", "text": "Mientras ambos estén en la misma red, la biblioteca y la escucha se sincronizan en vivo." },
+        { "type": "new", "text": "Puedes elegir si el historial de escucha se comparte con Android: conjunto o independiente. «Más reproducidas», «Escuchado recientemente» y «Tu resumen» lo combinan." },
+        { "type": "new", "text": "Ajustes → Android también está disponible en el navegador del PC." },
+        { "type": "improved", "text": "«Tu resumen» en Android muestra a qué horas escuchas." }
+      ]
+    },
+    {
+      "version": "0.11.1",
+      "date": "2026-12-06",
+      "summary": "«Tu resumen» pasa a ser anual: sale el 1 de diciembre y cada historia suena con su canción.",
+      "items": [
+        { "type": "improved", "text": "«Tu resumen» es anual: sale el 1 de diciembre y cuenta del 1 de diciembre al 30 de noviembre. La tarjeta se queda en Inicio todo diciembre, con «Volver a ver» cuando ya la viste." },
+        { "type": "new", "text": "Cada historia suena con su canción: se pausa lo que escuchabas y se reanuda al cerrar. Hay un botón para silenciarla." },
+        { "type": "new", "text": "Nuevas historias «Tu artista del año» y «Tu disco del año», con animación." },
+        { "type": "improved", "text": "Los artistas muestran fotos reales y «La que más repetiste» tiene portada animada y fondo Big Picture." },
+        { "type": "improved", "text": "«Tus 5 canciones» se dibuja con un degradado de sus portadas." },
+        { "type": "improved", "text": "Se quitan los resúmenes mensuales y la historia «De dónde vino tu música»." }
+      ]
+    },
+    {
+      "version": "0.11.0",
+      "date": "2026-12-06",
+      "summary": "Vídeos musicales en Windows y Android: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor. Además, «Tu resumen» con tu escucha del mes y del año, primero en la web y la PWA.",
+      "items": [
+        { "type": "new", "text": "Windows y Android tienen ya vídeos musicales: pestaña «Vídeos» en el buscador, «Vídeos musicales» en la página del artista e interruptor «Canción | Vídeo» en el reproductor." },
+        { "type": "new", "text": "En Windows, el vídeo ocupa Big Picture con controles flotantes que se ocultan solos. La vista mini y el widget siguen mostrando la portada." },
+        { "type": "new", "text": "En Android, el vídeo aparece arriba en vertical y ocupa la pantalla al girar el teléfono. Al salir de la app, la música sigue sonando." },
+        { "type": "improved", "text": "Si un vídeo no carga, la canción vuelve a sonar en su versión de siempre y Openfy no lo vuelve a intentar con esa canción durante la sesión. Vale para la web, Windows y Android." },
+        { "type": "new", "text": "«Tu resumen» muestra tu escucha mensual y anual en historias de hasta trece pantallas: minutos, canciones, artistas, álbumes, géneros, horas, racha y descubrimientos." },
+        { "type": "new", "text": "Cada resumen tiene su página y una imagen para compartir. En iPhone se comparte con la hoja del sistema; en otros navegadores se descarga." },
+        { "type": "new", "text": "Accesos desde Inicio, con una tarjeta en «Sugerencias para ti» cuando hay un resumen nuevo, y desde «Más escuchadas»." },
+        { "type": "improved", "text": "Por ahora «Tu resumen» solo está en la web y la PWA. Windows y Android llegarán después." }
+      ]
+    },
+    {
       "version": "0.10.0",
       "date": "2026-12-05",
-      "summary": "Videos musicales en Web/PWA: busca videoclips, míralos desde la página del artista y cambia entre canción y vídeo en el reproductor expandido.",
+      "summary": "Videos musicales y cajón de cola en Big Picture (Web/PWA), iconos semánticos en Escenas, pestaña «Todo» en el buscador de Android y mejoras visuales en Windows y Android.",
       "items": [
         { "type": "new", "text": "El reproductor expandido tiene un interruptor «Canción | Vídeo» en las canciones de YouTube Music que tienen videoclip oficial." },
         { "type": "new", "text": "El buscador tiene una pestaña «Vídeos», con los videoclips oficiales primero." },
-        { "type": "new", "text": "La página de cada artista muestra sus «Vídeos musicales». Al tocar uno, empieza a sonar en modo Vídeo." },
-        { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." }
+        { "type": "new", "text": "La página de cada artista muestra sus «Vídeos musicales»." },
+        { "type": "new", "text": "Al tocar un vídeo se abre un reproductor de vídeo a toda pantalla, como el de YouTube: los controles se ocultan solos y la letra solo aparece, como subtítulos, si la activas." },
+        { "type": "new", "text": "Big Picture en Web/PWA estrena un cajón deslizable para la cola de reproducción: ábrelo con la flecha inferior, el botón de cola, la rueda del ratón o deslizando hacia arriba sin salir de pantalla completa. En modo Vídeo muestra los siguientes vídeos en cuadrícula 16:9." },
+        { "type": "new", "text": "Android: el buscador añade la pestaña «Todo» con un resultado destacado y secciones por canciones, artistas y álbumes." },
+        { "type": "improved", "text": "Big Picture «Escenas» en Web/PWA, Windows y Android ahora muestra iconos acordes con cada palabra de la letra (como estrella, corazón, fuego, luna o lluvia) en lugar de estrellas al azar." },
+        { "type": "improved", "text": "Los videoclips en búsquedas y páginas de artista filtran subidas de fans y actuaciones en directo para priorizar los vídeos musicales oficiales." },
+        { "type": "improved", "text": "Si YouTube falla un momento al cargar un vídeo, Openfy lo vuelve a intentar varias veces antes de avisar." },
+        { "type": "improved", "text": "Con ahorro de datos o red móvil, los vídeos se cargan en 360p. Los vídeos no se descargan y no ocupan espacio en el dispositivo." },
+        { "type": "improved", "text": "Web/PWA y Windows: al abrir páginas con color propio, como artistas o álbumes, el logotipo Color / Automático y el punto de la marca se tiñen con el tono de la página." },
+        { "type": "improved", "text": "Android: ahora puedes tocar el nombre del artista en el reproductor o en un álbum para ir directo a su página, y el fondo animado conserva las portadas animadas también en la pantalla de inicio." },
+        { "type": "fixed", "text": "Windows y Android: correcciones visuales y de espaciado en el estilo Clay (barra de reproducción, barra superior, mosaicos laterales y cabecera de artista) y en los selectores de Ajustes y Ecualizador." }
       ]
     },
     {

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { videoDrift } from '../../shared/utils/music-video'
+import { VIDEO_FIRST_FRAME_TIMEOUT_MS, VIDEO_RETRIES, VIDEO_RETRY_DELAYS_MS, VIDEO_RETRY_FRAME_TIMEOUT_MS, VIDEO_SEEK_LEAD_S, videoDrift } from '../../shared/utils/music-video'
 
 /**
  * The muted picture of a music video, slaved to the active audio deck (which plays the
  * clip's own audio, so both share one timeline). Audio keeps the effects graph, the Media
  * Session and lock-screen playback; this element only follows it. While hidden (collapsed
  * player, hidden tab) it pauses and drops its source so no video data is spent.
+ * A failed load (a 503, a dropped connection, no frame in 8 s) is retried VIDEO_RETRIES times with
+ * growing delays before `failed` is emitted.
  */
 const props = defineProps<{ src: string; visible: boolean }>()
 const emit = defineEmits<{ failed: []; ready: [boolean] }>()
@@ -16,6 +18,8 @@ let attached = false
 let frameRequested = false
 let timer: ReturnType<typeof setInterval> | undefined
 let frameTimeout: ReturnType<typeof setTimeout> | undefined
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let retries = 0
 
 function detach() {
   const element = video.value
@@ -28,17 +32,30 @@ function detach() {
   frameRequested = false
   ready.value = false
 }
+function cancelRetry() { clearTimeout(retryTimer); retryTimer = undefined }
+/** Drop the source and try again later; after the last retry the failure is final. */
+function fail() {
+  detach()
+  cancelRetry()
+  if (retries >= VIDEO_RETRIES) { emit('failed'); return }
+  const delay = VIDEO_RETRY_DELAYS_MS[Math.min(retries, VIDEO_RETRY_DELAYS_MS.length - 1)]
+  retries++
+  retryTimer = setTimeout(() => { retryTimer = undefined; sync() }, delay)
+}
 function armFrameTimer() {
   if (ready.value || frameTimeout) return
-  frameTimeout = setTimeout(() => { frameTimeout = undefined; if (!ready.value) { detach(); emit('failed') } }, 8000)
+  // Retries wait less for a first frame, so a stalled stream reaches the notice in under a minute.
+  frameTimeout = setTimeout(() => { frameTimeout = undefined; if (!ready.value) fail() }, retries ? VIDEO_RETRY_FRAME_TIMEOUT_MS : VIDEO_FIRST_FRAME_TIMEOUT_MS)
 }
-function markReady() { if (ready.value) return; ready.value = true; clearTimeout(frameTimeout); frameTimeout = undefined }
+function markReady() { if (ready.value) return; ready.value = true; retries = 0; clearTimeout(frameTimeout); frameTimeout = undefined }
 
 function sync() {
   const element = video.value
   const audio = player.activeAudio()
   if (!element) return
-  if (!props.visible || document.hidden || !audio) { detach(); return }
+  if (!props.visible || document.hidden || !audio) { cancelRetry(); detach(); return }
+  // Waiting for the next try: the drift loop must not re-attach the source early.
+  if (retryTimer) return
   if (!attached) {
     element.src = props.src
     attached = true
@@ -50,7 +67,7 @@ function sync() {
     const drift = videoDrift(audio.currentTime, element.currentTime)
     if (drift.action === 'seek' || !shouldPlay) {
       // Land slightly ahead while playing: a remote seek takes time and the audio keeps moving.
-      if (Math.abs(element.currentTime - audio.currentTime) > 0.08) element.currentTime = audio.currentTime + (shouldPlay ? 0.15 : 0)
+      if (Math.abs(element.currentTime - audio.currentTime) > 0.08) element.currentTime = audio.currentTime + (shouldPlay ? VIDEO_SEEK_LEAD_S : 0)
     } else if (drift.action === 'nudge') element.playbackRate = drift.rate * (audio.playbackRate || 1)
   }
   if (!shouldPlay) { element.pause(); clearTimeout(frameTimeout); frameTimeout = undefined; return }
@@ -63,14 +80,14 @@ function sync() {
   }
   if (element.paused) element.play().catch(error => {
     if ((error as DOMException)?.name === 'AbortError') return
-    detach(); emit('failed')
+    fail()
   })
 }
 function onPlaying() { if (video.value && !('requestVideoFrameCallback' in video.value)) markReady() }
-function onError() { if (attached) { detach(); emit('failed') } }
+function onError() { if (attached) fail() }
 
 watch(ready, value => emit('ready', value))
-watch(() => props.src, () => { detach(); sync() })
+watch(() => props.src, () => { cancelRetry(); retries = 0; detach(); sync() })
 watch(() => [props.visible, player.playing, player.position] as const, sync)
 onMounted(() => {
   document.addEventListener('visibilitychange', sync)
@@ -80,6 +97,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearInterval(timer)
+  cancelRetry()
   document.removeEventListener('visibilitychange', sync)
   detach()
 })

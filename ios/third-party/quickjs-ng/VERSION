@@ -1,0 +1,5 @@
+quickjs-ng v0.18.0
+https://github.com/quickjs-ng/quickjs/releases/tag/v0.18.0
+asset: quickjs-amalgam.zip
+sha256: 6c05066a6b62b483e2ba0f83d7a16688c6958182b214bfd693529434cef84a9e
+files: quickjs-amalgam.c, quickjs.h, quickjs-libc.h (unmodified); LICENSE from tag v0.18.0

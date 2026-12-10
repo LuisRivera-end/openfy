@@ -30,8 +30,14 @@ if (!existsSync(copy)) {
 
 // Server modules resolve the data directory lazily; set it before loading them.
 process.env.OPENFY_DATA_DIR = root
-process.env.OPENFY_ORIGIN = 'https://openfy.test.ts.net'
+// Design captures only need a pairing screen: describe a fake desktop-owned LAN listener.
+process.env.OPENFY_SYNC_LAN = 'desktop'
+process.env.OPENFY_SYNC_SERVICE_ID = '6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69'
+process.env.OPENFY_SYNC_PIN = 'l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk='
+process.env.OPENFY_SYNC_PORT = '37421'
+process.env.OPENFY_SYNC_NAME = 'PC-DISENO'
 process.env.OPENFY_MOTION_ART = 'off'
+process.env.OPENFY_ARTIST_PHOTOS = 'off'
 const { createPairing, pairDevice, exchangeSync, SyncError } = await import('../server/utils/device-sync')
 const { libraryConnection } = await import('../server/database')
 const db = libraryConnection()

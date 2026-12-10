@@ -166,7 +166,8 @@ public sealed partial class MainViewModel
         trackLoudnessDb = 0;
         if (row.Entry.Source == "youtube")
         {
-            if (!Settings.AudioEffects.Normalize || row.Entry.Song?.VideoId is not { } videoId) return Task.FromResult(0d);
+            // The audible recording sets the loudness: a counterpart clip in video mode, otherwise the song.
+            if (!Settings.AudioEffects.Normalize || AudibleVideoId(row.Entry) is not { } videoId) return Task.FromResult(0d);
             var fetch = youtubeLoudness.GetOrAdd(videoId, FetchYouTubeLoudnessAsync);
             // Never delay playback: open at the cached value (or 0 dB) and ramp when the answer arrives.
             if (fetch.IsCompletedSuccessfully) trackLoudnessDb = Loudness.YouTubeNormalizationGain(fetch.Result);

@@ -51,6 +51,12 @@ internal sealed class SectionFixtureServer : IAsyncDisposable
                 if (uri.Query.Contains("type=artist")) { delay = 350; body = new ArtistPage(Enumerable.Range(more ? 6 : 0, 6).Select(i => new YouTubeArtist("related" + i, "Artista encontrado " + i, null)).ToArray(), more ? null : "artists:6"); }
                 else if (uri.Query.Contains("type=album")) { delay = 700; body = new AlbumSearchPage(Enumerable.Range(more ? 6 : 0, 6).Select(i => new YouTubeAlbum("release" + i, "Álbum encontrado " + i, [], null, 2026)).ToArray(), more ? null : "albums:6"); }
                 else { delay = 80; body = new SongPage(more ? songs.Skip(20).ToArray() : songs.Take(20).ToArray(), more ? null : "songs:20"); }
+            } else if (path == "/api/telemetry/stats") {
+                delay = 20;
+                body = ListeningStats.Empty(uri.Query.Contains("period=30d") ? "30d" : "all");
+            } else if (path == "/api/telemetry/recent") {
+                delay = 20;
+                body = new RecentListening([]);
             } else if (path == "/api/telemetry/top") {
                 string title = uri.Query.Contains("query=slow") ? "slow" : uri.Query.Contains("query=fast") ? "fast" : "base";
                 delay = title == "slow" ? 600 : 150;

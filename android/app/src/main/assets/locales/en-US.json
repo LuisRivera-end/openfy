@@ -90,8 +90,7 @@
     "importMusic": "Import music",
     "releasesOfYear": "{year} releases",
     "recentlyPlayed": "Recently played",
-    "favoritesAndPlaylists": "Your favorites & playlists",
-    "greeting": "Good day"
+    "favoritesAndPlaylists": "Your favorites & playlists"
   },
   "library": {
     "title": "Your library",
@@ -269,6 +268,10 @@
     "previous": "Previous",
     "next": "Next",
     "shuffle": "Shuffle",
+    "shuffleOff": "Off",
+    "shuffleOn": "On",
+    "shuffleSmart": "Smart",
+    "shuffleState": "Shuffle: {mode}",
     "repeat": "Repeat",
     "repeatOff": "Repeat off",
     "repeatAll": "Repeat all",
@@ -433,6 +436,27 @@
   "settings": {
     "greeting": "Your way",
     "title": "Settings",
+    "hub": {
+      "personalizationDesc": "Theme, logo, font, and language.",
+      "libraryDesc": "PC connection, music import, and library address.",
+      "playbackDesc": "Ambient motion, animated artwork, Big Picture, interface, and downloads.",
+      "desktopLibraryDesc": "PC connection, music import, browser session, and iPhone.",
+      "desktopPlaybackDesc": "Motion, animated artwork, Big Picture, transparency, 24 FPS, and windows.",
+      "shortcutsDesc": "Quick shortcuts for playback and navigation.",
+      "windowsAppDesc": "Export or import your desktop session.",
+      "diagnosticsDesc": "Local report and iPhone validation.",
+      "androidDesc": "Link a phone and manage devices.",
+      "systemTitle": "Windows app and diagnostics",
+      "systemDesc": "Discord, sign-in startup, reconnection, and diagnostics.",
+      "transitionsTitle": "Transitions & mixing",
+      "transitionsDesc": "AutoMix, crossfade, and smart duration between songs.",
+      "connectedStatus": "Connected",
+      "disconnectedStatus": "Disconnected",
+      "pendingCount_one": "{count} pending",
+      "pendingCount_other": "{count} pending",
+      "linkedCount_one": "{count} linked",
+      "linkedCount_other": "{count} linked"
+    },
     "updates": {
       "title": "Updates",
       "githubTitle": "GitHub updates",
@@ -461,6 +485,13 @@
     "personalization": {
       "title": "Personalization",
       "subtitle": "Choose Openfy's visual theme and color mode.",
+      "credit": "Colorful started from an idea by Mía Rodriz",
+      "tabs": {
+        "theme": "Theme",
+        "logo": "Logo",
+        "font": "Font",
+        "language": "Language"
+      },
       "modeTitle": "Mode",
       "modeNote": "Choose between light, dark, or following your system setting.",
       "modeLockedNote": "Classic only has dark mode",
@@ -481,32 +512,53 @@
           "name": "Classic",
           "philosophy": "Minimalist"
         },
-        "lilac-glass": {
-          "name": "Lilac Glass",
+        "glass": {
+          "name": "Glass",
           "philosophy": "Frosted glass, translucent layers, and soft light"
         },
-        "lilac-clay": {
-          "name": "Lilac Clay",
+        "clay": {
+          "name": "Clay",
           "philosophy": "Opaque clay with tactile relief"
         },
-        "lilac-minimal": {
-          "name": "Lilac Minimal",
+        "minimal": {
+          "name": "Minimal",
           "philosophy": "Hairlines, flat surfaces and space"
         },
-        "lilac-material": {
-          "name": "Lilac Material 3",
+        "material": {
+          "name": "Material 3",
           "philosophy": "Material You"
         }
+      },
+      "color": {
+        "title": "Colour",
+        "groupLabel": "{style} colour",
+        "custom": "Custom",
+        "customTitle": "Custom colour",
+        "hue": "Hue",
+        "tone": "Tone",
+        "brightness": "Brightness",
+        "hex": "Hex code",
+        "apply": "Apply",
+        "invalidHex": "Enter a colour like #1A237E",
+        "adjusted": "We adjusted the shade so everything stays readable",
+        "preview": "Preview in {style}",
+        "activeLabel": "{style}: {color}",
+        "customWithHex": "Custom ({hex})",
+        "previewIn": "Preview in {style} ({mode})",
+        "previewAccent": "Accent {hex}",
+        "previewBackground": "Background {hex}",
+        "previewChip": "Preview"
       },
       "logo": {
         "title": "Logo",
         "subtitle": "Change Openfy's icon inside and outside the app.",
         "auto": "Automatic",
-        "autoDesc": "Matches the active theme",
+        "autoDesc": "Follows the style and its colour",
         "classic": "Classic",
         "classicDesc": "Original green",
-        "lilac": "Lilac",
-        "lilacDesc": "Lilac accent",
+        "lilac": "Color",
+        "lilacDesc": "Tinted with the style colour",
+        "lilacTintedDesc": "Tinted in {color}",
         "custom": "Custom",
         "customDesc": "Your own image",
         "importImage": "Import image",
@@ -615,6 +667,22 @@
       },
       "normalize": "Normalize volume",
       "normalizeDesc": "Plays every song at a similar volume.",
+      "transitions": {
+        "title": "Transitions",
+        "description": "Blend the end of one song into the next for seamless playback.",
+        "mode": "Mix mode",
+        "off": "Off",
+        "crossfade": "Crossfade",
+        "automix": "AutoMix",
+        "crossfadeDuration": "Crossfade duration",
+        "crossfadeSeconds": "{value} s",
+        "automixDesc": "Automatically matches tempo, key, and cue points when the song has been analyzed.",
+        "smartDuration": "Smart duration",
+        "smartDurationDesc": "Automatically picks the ideal blend length from how the current track fades out and the next one builds up.",
+        "autoReadout": "Automatic",
+        "autoShort": "Auto",
+        "manualDuration": "Manual duration"
+      },
       "presets": {
         "flat": "Flat",
         "acoustic": "Acoustic",
@@ -695,7 +763,7 @@
     "i4Keys": "M",
     "i4Label": "Mute or unmute",
     "i5Keys": "A",
-    "i5Label": "Toggle shuffle",
+    "i5Label": "Cycle shuffle",
     "i6Keys": "R",
     "i6Label": "Cycle repeat",
     "i7Keys": "F",
@@ -855,7 +923,7 @@
     },
     "wallpaper": {
       "title": "Openfy live wallpaper",
-      "description": "On the lock screen, shows the current cover with player lighting and, if already cached, its animated artwork. Dimmed on the home screen.",
+      "description": "Shows the current cover with player lighting and, if already cached, its animated artwork. Dimmed on the home screen.",
       "motionNote": "Moves only while music is playing. When paused it stays still and never downloads anything on its own.",
       "statusInactive": "Not active",
       "statusLock": "Active on lock screen",
@@ -866,6 +934,24 @@
       "changeAction": "Change in system",
       "openFailed": "Couldn't open the system wallpaper picker.",
       "previewAria": "Live wallpaper preview"
+    }
+  },
+  "colorfulIntro": {
+    "dialogAria": "What's new: Colorful",
+    "kicker": "What's new · Openfy {version}",
+    "subtitle": "Update",
+    "skip": "Skip",
+    "mute": "Mute sound",
+    "unmute": "Unmute sound",
+    "highlightsAria": "What's new in Colorful",
+    "explore": "Explore Colorful",
+    "credit": "Colorful started from an idea by mile.rodrizz",
+    "playlistHintTitle": "A place for every mood.",
+    "playlistHintSub": "Create your first playlist.",
+    "highlights": {
+      "one": "Personalization adds a “Color” row with 12 presets (Lilac, Indigo, Blue, Teal, Mint, Green, Amber, Sand, Coral, Red, Pink, and Graphite) plus Custom. Every style remembers its own color.",
+      "two": "Your chosen color tunes surfaces, shadows, highlights, glass, and clay depth, while keeping text contrast easy to read.",
+      "three": "The Color logo tints automatically to match your active style inside Openfy."
     }
   }
 }

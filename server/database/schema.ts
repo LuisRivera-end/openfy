@@ -1,7 +1,7 @@
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { Asset, ImportJob, Track, YouTubeSong, AudioDownloadJob, OfflineCollection } from '../../shared/types/music'
 import type { LyricsContent, LyricsResult } from '../../shared/types/lyrics'
-import type { ListeningSession } from '../../shared/types/telemetry'
+import type { StoredListeningSession } from '../../shared/types/telemetry'
 
 type Metadata = Omit<Track, 'original' | 'mobile' | 'favorite' | 'conversion' | 'conversionError' | 'conversionProgress' | 'loudness' | 'mixAnalysis'>
 
@@ -103,7 +103,12 @@ export const imports = sqliteTable('imports', {
 export const listeningSessions = sqliteTable('listening_sessions', {
   id: text('id').primaryKey(),
   trackKey: text('track_key').notNull(),
-  snapshot: text('snapshot', { mode: 'json' }).$type<ListeningSession>().notNull(),
+  snapshot: text('snapshot', { mode: 'json' }).$type<StoredListeningSession>().notNull(),
+})
+export const listeningChanges = sqliteTable('listening_changes', {
+  cursor: integer('cursor').primaryKey({ autoIncrement: true }),
+  sessionId: text('session_id').notNull(),
+  deviceId: text('device_id').notNull(),
 })
 export const listeningDays = sqliteTable('listening_days', {
   key: text('key').primaryKey(), trackKey: text('track_key').notNull(), day: text('day').notNull(),
@@ -112,4 +117,19 @@ export const listeningDays = sqliteTable('listening_days', {
 })
 export const recommendationCache = sqliteTable('recommendation_cache', {
   key: text('key').primaryKey(), value: text('value', { mode: 'json' }).$type<import('../../shared/types/telemetry').Recommendations>().notNull(),
+})
+export const syncDevices = sqliteTable('sync_devices', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+  lastSeen: integer('last_seen').notNull().default(0),
+  lastSequence: integer('last_sequence').notNull().default(0),
+  revoked: integer('revoked', { mode: 'boolean' }).notNull().default(false),
+  syncLibrary: integer('sync_library', { mode: 'boolean' }).notNull().default(true),
+  syncTelemetry: integer('sync_telemetry', { mode: 'boolean' }).notNull().default(false),
+  telemetryConfirmedAt: integer('telemetry_confirmed_at').notNull().default(0),
+  preferencesUpdatedAt: integer('preferences_updated_at').notNull().default(0),
+  telemetryCursor: integer('telemetry_cursor').notNull().default(0),
+  listeningDeviceId: text('listening_device_id'),
 })

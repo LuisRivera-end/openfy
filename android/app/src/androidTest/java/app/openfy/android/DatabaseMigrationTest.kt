@@ -100,4 +100,61 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate5To6CreatesListeningSessionsTableAndPreservesListeningRows() {
+        val dbName = "migration-5-to-6-test"
+        helper.createDatabase(dbName, 5).apply {
+            execSQL(
+                """
+                INSERT INTO listening (id, songId, day, listenedMs, plays, lastPlayedAt)
+                VALUES ('2026-12-07:youtube:abc12345678', 'youtube:abc12345678', '2026-12-07', 180000, 1, 1765100000000)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 6, true, LibraryDatabase.MIGRATION_5_6)
+        migrated.query("SELECT songId, day, listenedMs, plays, lastPlayedAt FROM listening WHERE id = '2026-12-07:youtube:abc12345678'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("youtube:abc12345678", cursor.getString(0))
+            assertEquals("2026-12-07", cursor.getString(1))
+            assertEquals(180000L, cursor.getLong(2))
+            assertEquals(1, cursor.getInt(3))
+            assertEquals(1765100000000L, cursor.getLong(4))
+        }
+        migrated.execSQL(
+            """
+            INSERT INTO listening_sessions (
+                id, deviceId, sequence, trackKey, entryJson, startedAt, updatedAt,
+                durationMs, listenedMs, daysJson, qualifiedAt, contextJson, synthetic, remote, syncedSequence
+            ) VALUES (
+                '11111111-1111-4111-8111-111111111111',
+                '22222222-2222-4222-8222-222222222222',
+                1,
+                'youtube:abc12345678',
+                '{"source":"youtube","song":{"videoId":"abc12345678","title":"Tema","artists":["Artista"],"album":null,"artwork":null,"duration":200}}',
+                1765100000000,
+                1765100180000,
+                200000,
+                180000,
+                '{"2026-12-07":180000}',
+                1765100180000,
+                NULL,
+                0,
+                0,
+                0
+            )
+            """.trimIndent()
+        )
+        migrated.query("SELECT trackKey, sequence, synthetic, remote, syncedSequence FROM listening_sessions WHERE id = '11111111-1111-4111-8111-111111111111'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("youtube:abc12345678", cursor.getString(0))
+            assertEquals(1, cursor.getInt(1))
+            assertEquals(0, cursor.getInt(2))
+            assertEquals(0, cursor.getInt(3))
+            assertEquals(0, cursor.getInt(4))
+        }
+        migrated.close()
+    }
 }

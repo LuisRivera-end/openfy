@@ -95,6 +95,24 @@ data class LyricsRow(@PrimaryKey val id: String, val status: String, val plainTe
 @Entity(tableName = "listening", indices = [Index("songId")])
 data class ListeningRow(@PrimaryKey val id: String, val songId: String, val day: String,
     val listenedMs: Long = 0, val plays: Int = 0, val lastPlayedAt: Long = 0)
+@Entity(tableName = "listening_sessions", indices = [Index("remote"), Index("trackKey")])
+data class ListeningSessionRow(
+    @PrimaryKey val id: String,
+    val deviceId: String,
+    val sequence: Int,
+    val trackKey: String,
+    val entryJson: String,
+    val startedAt: Long,
+    val updatedAt: Long,
+    val durationMs: Long? = null,
+    val listenedMs: Long = 0L,
+    val daysJson: String = "{}",
+    val qualifiedAt: Long? = null,
+    val contextJson: String? = null,
+    val synthetic: Boolean = false,
+    val remote: Boolean = false,
+    val syncedSequence: Int = 0,
+)
 @Entity(tableName = "outbox")
 data class OutboxRow(@PrimaryKey val operationId: String, val sequence: Long, val kind: String,
     val entityId: String, val baseRevision: Long, val payload: String)
@@ -139,7 +157,22 @@ interface LibraryDao {
     @Query("SELECT * FROM lyrics WHERE id=:id") suspend fun lyrics(id: String): LyricsRow?
     @Upsert suspend fun putLyrics(row: LyricsRow)
     @Query("SELECT * FROM listening WHERE id=:id") suspend fun listening(id: String): ListeningRow?
+    @Query("SELECT * FROM listening") suspend fun listeningRows(): List<ListeningRow>
     @Upsert suspend fun putListening(row: ListeningRow)
+    @Query("DELETE FROM listening WHERE id=:id") suspend fun deleteListening(id: String)
+    @Upsert suspend fun upsertSession(row: ListeningSessionRow)
+    @Query("SELECT * FROM listening_sessions WHERE id=:id") suspend fun session(id: String): ListeningSessionRow?
+    @Query("SELECT * FROM listening_sessions WHERE remote=0 AND sequence>syncedSequence ORDER BY updatedAt ASC, id ASC LIMIT :limit")
+    suspend fun pendingSessions(limit: Int = 100): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions WHERE remote=1") suspend fun remoteSessions(): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions WHERE remote=0") suspend fun ownSessions(): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions") suspend fun allSessions(): List<ListeningSessionRow>
+    @Query("SELECT * FROM listening_sessions") fun observeSessions(): Flow<List<ListeningSessionRow>>
+    @Query("DELETE FROM listening_sessions WHERE remote=1") suspend fun deleteRemoteSessions()
+    @Query("UPDATE listening_sessions SET syncedSequence=0 WHERE remote=0") suspend fun resetSyncedSequences()
+    @Query("UPDATE listening_sessions SET syncedSequence=:sequence WHERE id=:id AND remote=0 AND syncedSequence<:sequence AND sequence>=:sequence")
+    suspend fun acknowledgeSession(id: String, sequence: Int)
+    @Query("SELECT COUNT(*) FROM outbox") fun observeOutboxCount(): Flow<Int>
     @Query("SELECT * FROM outbox ORDER BY sequence LIMIT 100") suspend fun pending(): List<OutboxRow>
     @Query("SELECT * FROM outbox WHERE entityId=:id ORDER BY sequence") suspend fun pendingFor(id: String): List<OutboxRow>
     @Query("DELETE FROM outbox WHERE entityId=:id") suspend fun coalesce(id: String)
@@ -151,7 +184,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,OutboxRow::class,SyncMeta::class], version=5, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,ListeningSessionRow::class,OutboxRow::class,SyncMeta::class], version=6, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -188,6 +221,34 @@ abstract class LibraryDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE songs ADD COLUMN outroFadeStartMs INTEGER")
                 db.execSQL("ALTER TABLE songs ADD COLUMN mixAnalyzedAt INTEGER")
                 db.execSQL("ALTER TABLE songs ADD COLUMN mixScanned INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `listening_sessions` (
+                        `id` TEXT NOT NULL,
+                        `deviceId` TEXT NOT NULL,
+                        `sequence` INTEGER NOT NULL,
+                        `trackKey` TEXT NOT NULL,
+                        `entryJson` TEXT NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `durationMs` INTEGER,
+                        `listenedMs` INTEGER NOT NULL,
+                        `daysJson` TEXT NOT NULL,
+                        `qualifiedAt` INTEGER,
+                        `contextJson` TEXT,
+                        `synthetic` INTEGER NOT NULL,
+                        `remote` INTEGER NOT NULL,
+                        `syncedSequence` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_remote` ON `listening_sessions` (`remote`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_trackKey` ON `listening_sessions` (`trackKey`)")
             }
         }
     }

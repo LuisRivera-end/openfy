@@ -122,7 +122,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -178,7 +177,6 @@ internal fun EqualizerSettingsSection(
         isLightGlass(OpenfyTheme.style, OpenfyTheme.isDark) -> glassAccentInk(OpenfyTheme.style, OpenfyTheme.isDark, OpenfyTheme.tokens, colors.accent)
         else -> colors.accent
     }
-    val stackStatus = LocalDensity.current.fontScale >= 1.4f
 
     SectionTitle(strings.t("settings.equalizer.title"))
     SettingsSectionCard(colors) {
@@ -202,37 +200,20 @@ internal fun EqualizerSettingsSection(
                                 strings.t("settings.equalizer.description"),
                                 style = typography.bodySmall
                             )
-                            if (stackStatus) {
-                                Text(
-                                    statusText,
-                                    color = statusColor,
-                                    style = typography.labelMedium
-                                )
-                            }
+                            Text(
+                                statusText,
+                                color = statusColor,
+                                style = typography.labelMedium
+                            )
                         }
                     },
                     trailingContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (!stackStatus) {
-                                Text(
-                                    statusText,
-                                    color = statusColor,
-                                    style = typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 128.dp)
-                                )
-                            }
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
                     },
                     colors = ListItemDefaults.colors(containerColor = scheme.surfaceContainer),
                     modifier = Modifier
@@ -274,35 +255,18 @@ internal fun EqualizerSettingsSection(
                         color = colors.textMuted,
                         style = typography.bodySmall
                     )
-                    if (stackStatus) {
-                        Text(
-                            statusText,
-                            color = statusColor,
-                            style = typography.labelMedium
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (!stackStatus) {
-                        Text(
-                            statusText,
-                            color = statusColor,
-                            style = typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 120.dp)
-                        )
-                    }
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        statusText,
+                        color = statusColor,
+                        style = typography.labelMedium
                     )
                 }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -681,8 +645,6 @@ private fun PresetSelectorTrigger(
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = if (isManual) FontWeight.Normal else FontWeight.Medium
             ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Icon(
@@ -847,8 +809,6 @@ private fun PresetSheetRow(
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
             ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         if (selected) {

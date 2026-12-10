@@ -1,7 +1,11 @@
+using System.Globalization;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using Openfy.Windows.Services;
 using Windows.Storage.Pickers;
 using Openfy.Core;
@@ -48,7 +52,9 @@ public sealed partial class MainWindow
                 ShortcutSettings();
                 break;
             case "android":
-                catalog.Children.Add(SettingsSubpageHeader(I18n.T("desktop.settings.androidSection")));
+                catalog.Children.Add(SettingsSubpageHeader(
+                    I18n.T("desktop.settings.androidSection"),
+                    I18n.T("lanSync.sectionDesc")));
                 BuildAndroidSettings();
                 break;
             case "system":
@@ -394,6 +400,23 @@ public sealed partial class MainWindow
     private void BuildPlaybackSettings()
     {
         var appearance = SettingsSection();
+        var queuePosition = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.queuePositionEnd"), I18n.T("settings.playbackAndAppearance.queuePositionNext") },
+            SelectedIndex = model.Settings.QueuePosition == QueueInsertion.Next ? 1 : 0
+        };
+        if (Ui.IsClay) { queuePosition.CornerRadius = new(14); ClayVisuals.StyleFocus(queuePosition); }
+        AutomationProperties.SetName(queuePosition, I18n.T("settings.playbackAndAppearance.queuePosition"));
+        SelectionChangedEventHandler queuePositionChanged = (_, _) =>
+        {
+            if (queuePosition.SelectedIndex < 0) return;
+            model.Settings.QueuePosition = queuePosition.SelectedIndex == 1 ? QueueInsertion.Next : QueueInsertion.End;
+            model.NotifySettingsChanged();
+            _ = model.RunAsync(model.PersistAsync);
+        };
+        queuePosition.SelectionChanged += queuePositionChanged;
+        Ui.OnRelease(queuePosition, () => queuePosition.SelectionChanged -= queuePositionChanged);
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.queuePosition"), I18n.T("settings.playbackAndAppearance.queuePositionDesc"), queuePosition));
         var effects = new ToggleSwitch { IsOn = model.Settings.Effects, OffContent = "", OnContent = "", MinWidth = 48 }; AutomationProperties.SetName(effects, I18n.T("settings.playbackAndAppearance.ambientMotionAria"));
         effects.Toggled += (_, _) => { model.Settings.Effects = effects.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.ambientMotion"), I18n.T("desktop.settings.ambientMotionDesc"), effects));
@@ -448,38 +471,537 @@ public sealed partial class MainWindow
         appearance.Children.Add(SettingRow(I18n.T("desktop.settings.widget"), I18n.T("desktop.settings.widgetDesc"), Ui.Button(I18n.T("desktop.settings.openWidget"), () => openPlayer("widget"))));
     }
 
+    private bool androidChoiceOpen;
+
     private void BuildAndroidSettings()
     {
-        var android = SettingsSection();
-        android.Children.Add(SettingRow(I18n.T("desktop.settings.linkPhone"), I18n.T("desktop.settings.linkPhoneDesc"), Ui.AsyncButton(I18n.T("desktop.settings.generateCode"), model, async () =>
+        var pageLifetime = new CancellationTokenSource();
+        var linkSection = SettingsSection();
+        var linkError = new TextBlock
         {
-            var pairing = await model.Host.CallAsync<System.Text.Json.JsonElement>("createPairing");
-            var text = new StackPanel { Spacing = 14 };
-            text.Children.Add(new TextBlock { Text = pairing.GetProperty("origin").GetString(), IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
-            text.Children.Add(new TextBlock { Text = pairing.GetProperty("code").GetString(), IsTextSelectionEnabled = true, FontSize = 28, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            text.Children.Add(Ui.Muted(I18n.T("desktop.settings.linkDialogHint"), 13));
-            var linkDialog = new ContentDialog { Title = I18n.T("desktop.settings.linkDialogTitle"), Content = text, CloseButtonText = I18n.T("common.close"), XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
-            ClayVisuals.StyleDialog(linkDialog);
-            await linkDialog.ShowAsync();
-        })));
-        android.Children.Add(SettingRow(I18n.T("desktop.settings.linkedPhones"), I18n.T("desktop.settings.linkedPhonesDesc"), Ui.AsyncButton(I18n.T("common.manage"), model, async () =>
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Foreground = Ui.Brush(Ui.P.Danger),
+            Visibility = Visibility.Collapsed,
+            Margin = new(0, 8, 0, 0),
+        };
+        AutomationProperties.SetLiveSetting(linkError, AutomationLiveSetting.Polite);
+
+        var devicesSection = SettingsSection(I18n.T("lanSync.devicesTitle"));
+        var devicesHost = new StackPanel { Spacing = 0 };
+        devicesHost.Children.Add(Ui.Muted(I18n.T("lanSync.noDevices"), 13));
+        devicesSection.Children.Add(devicesHost);
+
+        Ui.OnRelease(devicesHost, () =>
         {
-            var devices = await model.Host.CallAsync<System.Text.Json.JsonElement>("listSyncDevices");
-            var content = new StackPanel { Spacing = 12 };
-            if (devices.GetArrayLength() == 0) content.Children.Add(Ui.Muted(I18n.T("desktop.settings.noLinkedPhones"), 13));
-            foreach (var device in devices.EnumerateArray())
+            try { pageLifetime.Cancel(); } catch (ObjectDisposedException) { }
+            pageLifetime.Dispose();
+        });
+
+        async Task LoadDevicesAsync(bool promptUnconfirmed)
+        {
+            if (pageLifetime.IsCancellationRequested) return;
+            try
             {
-                string id = device.GetProperty("id").GetString()!;
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
-                row.Children.Add(Ui.Text(device.GetProperty("name").GetString() ?? "Android", 14));
-                var revoke = Ui.Button(I18n.T("desktop.settings.revokeAccess"), () => { });
-                revoke.Click += async (_, _) => { await model.RunAsync(async () => { await model.Host.CallAsync<System.Text.Json.JsonElement>("revokeSyncDevice", new { id }); revoke.IsEnabled = false; revoke.Content = I18n.T("desktop.settings.accessRevoked"); }); };
-                row.Children.Add(revoke); content.Children.Add(row);
+                var devices = await model.ListSyncDevicesAsync();
+                if (pageLifetime.IsCancellationRequested || released) return;
+                RenderLinkedDevices(devicesHost, devices, () => LoadDevicesAsync(false));
+                if (promptUnconfirmed)
+                {
+                    var pending = devices.FirstOrDefault(d => d.TelemetryConfirmedAt == 0);
+                    if (pending != null)
+                        await PromptTelemetryChoiceAsync(pending, () => LoadDevicesAsync(false));
+                }
             }
-            var devicesDialog = new ContentDialog { Title = I18n.T("desktop.settings.linkedPhones"), Content = content, CloseButtonText = I18n.T("common.close"), XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme };
-            ClayVisuals.StyleDialog(devicesDialog);
-            await devicesDialog.ShowAsync();
-        })));
+            catch (Exception error)
+            {
+                if (!pageLifetime.IsCancellationRequested)
+                    SessionLog.Write("lanSync.devices", "failed", error: error);
+            }
+        }
+
+        var linkButton = Ui.PrimaryButton(I18n.T("desktop.settings.generateCode"), () => { });
+        RoutedEventHandler linkClick = async (_, _) =>
+        {
+            linkButton.IsEnabled = false;
+            linkError.Visibility = Visibility.Collapsed;
+            try
+            {
+                await OpenPairingDialogAsync(pageLifetime.Token, () => LoadDevicesAsync(false));
+            }
+            catch (Exception error)
+            {
+                linkError.Text = FormatSyncError(error);
+                linkError.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                linkButton.IsEnabled = true;
+            }
+        };
+        linkButton.Click += linkClick;
+        Ui.OnRelease(linkButton, () => linkButton.Click -= linkClick);
+
+        linkSection.Children.Add(SettingRow(I18n.T("lanSync.linkPhone"), I18n.T("lanSync.sectionDesc"), linkButton));
+        linkSection.Children.Add(linkError);
+
+        _ = LoadDevicesAsync(promptUnconfirmed: true);
+    }
+
+    private static string FormatSyncError(Exception error)
+    {
+        if (error.Message.Contains("errors.syncLanUnavailable", StringComparison.Ordinal))
+            return I18n.T("errors.syncLanUnavailable");
+        return string.IsNullOrWhiteSpace(error.Message) ? I18n.T("errors.syncLanUnavailable") : error.Message;
+    }
+
+    private static string FormatSyncTimestamp(long unixMs)
+    {
+        var local = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime();
+        return local.Date == DateTimeOffset.Now.Date
+            ? local.ToString("t", CultureInfo.CurrentCulture)
+            : local.ToString("g", CultureInfo.CurrentCulture);
+    }
+
+    private void RenderLinkedDevices(StackPanel host, SyncDeviceInfo[] devices, Func<Task> reload)
+    {
+        foreach (var child in host.Children) Ui.ReleaseTree(child);
+        host.Children.Clear();
+
+        if (devices.Length == 0)
+        {
+            var empty = Ui.Muted(I18n.T("lanSync.noDevices"), 13);
+            empty.Padding = new(0, 8, 0, 8);
+            host.Children.Add(empty);
+            return;
+        }
+
+        for (int i = 0; i < devices.Length; i++)
+        {
+            if (i > 0) host.Children.Add(HubDivider());
+            host.Children.Add(BuildDeviceCard(devices[i], reload));
+        }
+        Appearance.Apply(host);
+    }
+
+    private FrameworkElement BuildDeviceCard(SyncDeviceInfo device, Func<Task> reload)
+    {
+        string deviceName = string.IsNullOrWhiteSpace(device.Name) ? "Android" : device.Name;
+        var card = new StackPanel { Spacing = 0, Padding = new(0, 12, 0, 12) };
+
+        var headerGrid = new Grid { ColumnSpacing = 16, Padding = new(0, 4, 0, 10) };
+        headerGrid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+
+        var identity = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        var nameBlock = Ui.Text(deviceName, 15, true);
+        AutomationProperties.SetHeadingLevel(nameBlock, AutomationHeadingLevel.Level2);
+        identity.Children.Add(nameBlock);
+        string seenText = device.LastSeen > 0
+            ? I18n.T("lanSync.lastSeen", ("time", FormatSyncTimestamp(device.LastSeen)))
+            : I18n.T("lanSync.neverSeen");
+        identity.Children.Add(Ui.Muted(seenText, 12));
+        headerGrid.Children.Add(identity);
+
+        var revokeBtn = Ui.Button(I18n.T("lanSync.revoke"), () => { }, $"{I18n.T("lanSync.revoke")}: {deviceName}");
+        revokeBtn.MinHeight = 44;
+        RoutedEventHandler revokeClick = async (_, _) =>
+        {
+            revokeBtn.IsEnabled = false;
+            try
+            {
+                await model.RevokeSyncDeviceAsync(device.Id);
+                revokeBtn.Content = I18n.T("lanSync.revoked");
+                await reload();
+            }
+            catch (Exception error)
+            {
+                SessionLog.Write("lanSync.revoke", "failed", error: error);
+                revokeBtn.IsEnabled = true;
+            }
+        };
+        revokeBtn.Click += revokeClick;
+        Ui.OnRelease(revokeBtn, () => revokeBtn.Click -= revokeClick);
+
+        FrameworkElement revokeSlot = Ui.IsClay ? ClayVisuals.WrapControl(revokeBtn) : revokeBtn;
+        revokeSlot.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(revokeSlot, 1);
+        headerGrid.Children.Add(revokeSlot);
+        card.Children.Add(headerGrid);
+
+        bool syncingPrefs = false;
+        var libraryToggle = new ToggleSwitch
+        {
+            IsOn = device.SyncLibrary,
+            OffContent = "",
+            OnContent = "",
+            MinWidth = 48,
+        };
+        AutomationProperties.SetName(libraryToggle, $"{I18n.T("lanSync.syncLibrary")}, {deviceName}");
+        RoutedEventHandler libraryToggled = async (_, _) =>
+        {
+            if (syncingPrefs) return;
+            bool nextValue = libraryToggle.IsOn;
+            libraryToggle.IsEnabled = false;
+            try
+            {
+                await model.UpdateSyncDeviceAsync(device.Id, syncLibrary: nextValue);
+            }
+            catch (Exception error)
+            {
+                SessionLog.Write("lanSync.updateLibrary", "failed", error: error);
+                syncingPrefs = true;
+                libraryToggle.IsOn = !nextValue;
+                syncingPrefs = false;
+            }
+            finally
+            {
+                libraryToggle.IsEnabled = true;
+            }
+        };
+        libraryToggle.Toggled += libraryToggled;
+        Ui.OnRelease(libraryToggle, () => libraryToggle.Toggled -= libraryToggled);
+        card.Children.Add(SettingRow(I18n.T("lanSync.syncLibrary"), I18n.T("lanSync.syncLibraryDesc"), libraryToggle));
+
+        var telemetryToggle = new ToggleSwitch
+        {
+            IsOn = device.SyncTelemetry,
+            OnContent = I18n.T("lanSync.syncTelemetryJoint"),
+            OffContent = I18n.T("lanSync.syncTelemetrySeparate"),
+            MinWidth = 48,
+        };
+        AutomationProperties.SetName(telemetryToggle, $"{I18n.T("lanSync.syncTelemetry")}, {deviceName}");
+        RoutedEventHandler telemetryToggled = async (_, _) =>
+        {
+            if (syncingPrefs) return;
+            bool nextValue = telemetryToggle.IsOn;
+            telemetryToggle.IsEnabled = false;
+            try
+            {
+                await model.UpdateSyncDeviceAsync(device.Id, syncTelemetry: nextValue);
+            }
+            catch (Exception error)
+            {
+                SessionLog.Write("lanSync.updateTelemetry", "failed", error: error);
+                syncingPrefs = true;
+                telemetryToggle.IsOn = !nextValue;
+                syncingPrefs = false;
+            }
+            finally
+            {
+                telemetryToggle.IsEnabled = true;
+            }
+        };
+        telemetryToggle.Toggled += telemetryToggled;
+        Ui.OnRelease(telemetryToggle, () => telemetryToggle.Toggled -= telemetryToggled);
+        card.Children.Add(SettingRow(I18n.T("lanSync.syncTelemetry"), I18n.T("lanSync.syncTelemetryDesc"), telemetryToggle));
+
+        return card;
+    }
+
+    private async Task OpenPairingDialogAsync(CancellationToken pageToken, Func<Task> reloadDevices)
+    {
+        var knownDevices = await model.ListSyncDevicesAsync();
+        var knownIds = knownDevices.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
+        var pairing = await model.CreatePairingAsync();
+
+        var hintText = Ui.Muted(I18n.T("lanSync.qrHint"), 13);
+        hintText.LineHeight = 20;
+        hintText.MaxWidth = 420;
+
+        var qrFrame = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 255, 255)),
+            BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x18)),
+            BorderThickness = new(1),
+            CornerRadius = new(Ui.IsMinimal ? 0 : 12),
+            Padding = new(0),
+        };
+
+        var codeTitle = Ui.Muted(I18n.T("lanSync.codeLabel"), 12);
+        codeTitle.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var codeBlock = new TextBlock
+        {
+            FontSize = 28,
+            FontWeight = FontWeights.Bold,
+            CharacterSpacing = 80,
+            IsTextSelectionEnabled = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = Ui.Brush(Ui.P.Text),
+        };
+
+        var expiresBlock = Ui.Muted("", 12);
+        expiresBlock.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var manualBlock = Ui.Muted("", 12);
+        manualBlock.IsTextSelectionEnabled = true;
+        manualBlock.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var dialogError = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Foreground = Ui.Brush(Ui.P.Danger),
+            Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        AutomationProperties.SetLiveSetting(dialogError, AutomationLiveSetting.Polite);
+
+        void ApplyPairing(PairingInfo info)
+        {
+            string formattedCode = LanSync.FormatCode(info.Code) ?? info.Code;
+            qrFrame.Child = BuildQrVisual(info.Qr, $"{I18n.T("lanSync.qrTitle")}. {I18n.T("lanSync.codeLabel")}: {formattedCode}");
+            codeBlock.Text = formattedCode;
+            AutomationProperties.SetName(codeBlock, $"{I18n.T("lanSync.codeLabel")}: {formattedCode}");
+            expiresBlock.Text = I18n.T("lanSync.expiresAt", ("time", FormatSyncTimestamp(info.ExpiresAt)));
+
+            string firstIp = info.Lan.Ips.FirstOrDefault() ?? "127.0.0.1";
+            string address = $"{firstIp}:{info.Lan.Port}";
+            manualBlock.Text = I18n.T("lanSync.manualAddress", ("address", address));
+            manualBlock.Visibility = info.Lan.Ips.Length > 0 && info.Lan.Port > 0 ? Visibility.Visible : Visibility.Collapsed;
+            dialogError.Visibility = Visibility.Collapsed;
+        }
+
+        ApplyPairing(pairing);
+
+        var regenerateButton = Ui.Button(I18n.T("lanSync.newCode"), () => { });
+        regenerateButton.HorizontalAlignment = HorizontalAlignment.Center;
+        RoutedEventHandler regenerateClick = async (_, _) =>
+        {
+            regenerateButton.IsEnabled = false;
+            dialogError.Visibility = Visibility.Collapsed;
+            try
+            {
+                var next = await model.CreatePairingAsync();
+                ApplyPairing(next);
+            }
+            catch (Exception error)
+            {
+                dialogError.Text = FormatSyncError(error);
+                dialogError.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                regenerateButton.IsEnabled = true;
+            }
+        };
+        regenerateButton.Click += regenerateClick;
+        Ui.OnRelease(regenerateButton, () => regenerateButton.Click -= regenerateClick);
+
+        var body = new StackPanel { Spacing = 14 };
+        body.Children.Add(hintText);
+        body.Children.Add(qrFrame);
+        body.Children.Add(new StackPanel { Spacing = 4, Children = { codeTitle, codeBlock } });
+        body.Children.Add(new StackPanel { Spacing = 4, Children = { expiresBlock, manualBlock } });
+        body.Children.Add(dialogError);
+        body.Children.Add(Ui.IsClay ? ClayVisuals.WrapControl(regenerateButton) : regenerateButton);
+        Appearance.Apply(body);
+
+        var dialog = new ContentDialog
+        {
+            Title = I18n.T("lanSync.qrTitle"),
+            Content = body,
+            CloseButtonText = I18n.T("common.close"),
+            XamlRoot = root.XamlRoot,
+            RequestedTheme = ThemeStartup.ElementTheme,
+        };
+        ClayVisuals.StyleDialog(dialog);
+
+        using var dialogCts = CancellationTokenSource.CreateLinkedTokenSource(pageToken);
+        SyncDeviceInfo? newlyLinkedUnconfirmed = null;
+
+        async Task PollDevicesAsync()
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(dialogCts.Token))
+                {
+                    var current = await model.ListSyncDevicesAsync();
+                    if (dialogCts.IsCancellationRequested) break;
+                    var candidate = current.FirstOrDefault(d => !knownIds.Contains(d.Id) && d.TelemetryConfirmedAt == 0);
+                    if (candidate != null)
+                    {
+                        newlyLinkedUnconfirmed = candidate;
+                        try { dialog.Hide(); } catch { }
+                        break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                SessionLog.Write("lanSync.poll", "failed", error: error);
+            }
+        }
+
+        var pollTask = PollDevicesAsync();
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            dialogCts.Cancel();
+            try { await pollTask; } catch { }
+            Ui.ReleaseTree(body, permanent: true);
+        }
+
+        await reloadDevices();
+        if (newlyLinkedUnconfirmed != null && !pageToken.IsCancellationRequested)
+            await PromptTelemetryChoiceAsync(newlyLinkedUnconfirmed, reloadDevices);
+    }
+
+    private static FrameworkElement BuildQrVisual(QrMatrix qr, string accessibleName)
+    {
+        const int quietZone = 4;
+        int size = Math.Max(1, qr.Size);
+        int totalUnits = size + quietZone * 2;
+        var canvas = new Canvas { Width = totalUnits, Height = totalUnits };
+        var darkBrush = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 17, 17, 19));
+
+        string modules = qr.Modules ?? "";
+        for (int row = 0; row < size; row++)
+        {
+            int col = 0;
+            while (col < size)
+            {
+                int idx = row * size + col;
+                bool dark = idx < modules.Length && modules[idx] == '1';
+                if (!dark) { col++; continue; }
+
+                int runEnd = col + 1;
+                while (runEnd < size)
+                {
+                    int nextIdx = row * size + runEnd;
+                    if (nextIdx >= modules.Length || modules[nextIdx] != '1') break;
+                    runEnd++;
+                }
+
+                var rect = new Rectangle
+                {
+                    Width = runEnd - col,
+                    Height = 1,
+                    Fill = darkBrush,
+                };
+                Canvas.SetLeft(rect, col + quietZone);
+                Canvas.SetTop(rect, row + quietZone);
+                canvas.Children.Add(rect);
+                col = runEnd;
+            }
+        }
+
+        var viewbox = new Viewbox
+        {
+            Width = 248,
+            Height = 248,
+            Stretch = Stretch.Uniform,
+            Child = canvas,
+        };
+        AutomationProperties.SetName(viewbox, accessibleName);
+        AutomationProperties.SetAccessibilityView(viewbox, AccessibilityView.Content);
+        return viewbox;
+    }
+
+    private async Task PromptTelemetryChoiceAsync(SyncDeviceInfo device, Func<Task> reloadDevices)
+    {
+        if (androidChoiceOpen || released || root.XamlRoot == null) return;
+        androidChoiceOpen = true;
+        try
+        {
+            string deviceName = string.IsNullOrWhiteSpace(device.Name) ? "Android" : device.Name;
+            var intro = Ui.Muted(I18n.T("lanSync.choiceBody", ("device", deviceName)), 13);
+            intro.LineHeight = 20;
+            intro.MaxWidth = 420;
+
+            var choiceError = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Foreground = Ui.Brush(Ui.P.Danger),
+                Visibility = Visibility.Collapsed,
+            };
+            AutomationProperties.SetLiveSetting(choiceError, AutomationLiveSetting.Polite);
+
+            ContentDialog? dialog = null;
+            Button? jointButton = null;
+            Button? separateButton = null;
+
+            Button BuildChoiceOption(string titleText, string descText, bool joint)
+            {
+                var optionContent = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
+                optionContent.Children.Add(Ui.Text(titleText, 14, true));
+                var desc = Ui.Muted(descText, 12);
+                desc.LineHeight = 19;
+                optionContent.Children.Add(desc);
+
+                var btn = Ui.Button(titleText, () => { }, $"{titleText}. {descText}");
+                btn.Content = optionContent;
+                btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+                btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                btn.CornerRadius = new(Ui.IsMinimal ? MinimalVisuals.ControlRadius : 14);
+                btn.Padding = new(16, 12, 16, 12);
+                btn.MinHeight = 64;
+
+                RoutedEventHandler clicked = async (_, _) =>
+                {
+                    if (jointButton != null) jointButton.IsEnabled = false;
+                    if (separateButton != null) separateButton.IsEnabled = false;
+                    choiceError.Visibility = Visibility.Collapsed;
+                    try
+                    {
+                        await model.UpdateSyncDeviceAsync(device.Id, syncTelemetry: joint);
+                        dialog?.Hide();
+                        await reloadDevices();
+                    }
+                    catch (Exception error)
+                    {
+                        choiceError.Text = FormatSyncError(error);
+                        choiceError.Visibility = Visibility.Visible;
+                        if (jointButton != null) jointButton.IsEnabled = true;
+                        if (separateButton != null) separateButton.IsEnabled = true;
+                    }
+                };
+                btn.Click += clicked;
+                Ui.OnRelease(btn, () => btn.Click -= clicked);
+                return btn;
+            }
+
+            jointButton = BuildChoiceOption(I18n.T("lanSync.choiceJoint"), I18n.T("lanSync.choiceJointDesc"), true);
+            separateButton = BuildChoiceOption(I18n.T("lanSync.choiceSeparate"), I18n.T("lanSync.choiceSeparateDesc"), false);
+
+            var content = new StackPanel { Spacing = 12 };
+            content.Children.Add(intro);
+            content.Children.Add(Ui.IsClay ? ClayVisuals.WrapControl(jointButton) : jointButton);
+            content.Children.Add(Ui.IsClay ? ClayVisuals.WrapControl(separateButton) : separateButton);
+            content.Children.Add(choiceError);
+            Appearance.Apply(content);
+
+            dialog = new ContentDialog
+            {
+                Title = I18n.T("lanSync.choiceTitle"),
+                Content = content,
+                CloseButtonText = I18n.T("common.close"),
+                XamlRoot = root.XamlRoot,
+                RequestedTheme = ThemeStartup.ElementTheme,
+            };
+            ClayVisuals.StyleDialog(dialog);
+
+            try
+            {
+                await dialog.ShowAsync();
+            }
+            finally
+            {
+                Ui.ReleaseTree(content, permanent: true);
+            }
+        }
+        finally
+        {
+            androidChoiceOpen = false;
+        }
     }
 
     private void BuildSystemSettings()

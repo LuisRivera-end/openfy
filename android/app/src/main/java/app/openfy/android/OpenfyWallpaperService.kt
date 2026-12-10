@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.media.Image
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -121,6 +122,10 @@ class OpenfyWallpaperService : WallpaperService() {
         private var failedVideo: String? = null
         private var videoLookup: Job? = null
         private var player: ExoPlayer? = null
+        private var videoBridge: WallpaperVideoBridge? = null
+        private var activeVideoImage: Image? = null
+        private var retiringVideoImage: Image? = null
+        private var videoBitmap: Bitmap? = null
         private var videoShowing = false
         private var videoFrames = 0L
         private var decoderRetries = 0
@@ -142,6 +147,7 @@ class OpenfyWallpaperService : WallpaperService() {
         private var drawnCurrent: LightTexture? = null
         private var drawnPreviousCover: Bitmap? = null
         private var drawnCover: Bitmap? = null
+        private var drawnVideoFrame: Bitmap? = null
         private var drawnScreen: WallpaperScreen? = null
         private var drawnWidth = 0
         private var drawnHeight = 0
@@ -226,7 +232,7 @@ class OpenfyWallpaperService : WallpaperService() {
 
         override fun onSurfaceRedrawNeeded(holder: SurfaceHolder) {
             super.onSurfaceRedrawNeeded(holder)
-            if (player == null) drawFrame(waitForPresent = true)
+            drawFrame(waitForPresent = true)
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
@@ -243,6 +249,7 @@ class OpenfyWallpaperService : WallpaperService() {
             this.visible = visible
             if (visible) {
                 keyguardLocked = keyguard.isKeyguardLocked
+                if (decoderRetries == 0) failedVideo = null
                 // The app may have cached a Motion cover since the last look.
                 if (video == null && song != null && videoLookup?.isActive != true) {
                     videoLookup = scope.launch { resolveVideo() }
@@ -408,9 +415,10 @@ class OpenfyWallpaperService : WallpaperService() {
                 stopVideo()
             }
             drawMode = when {
-                player != null -> WallpaperMode.VIDEO
-                mode == WallpaperMode.VIDEO -> wallpaperMode(input.copy(hasVideo = false, videoAttached = false))
-                else -> mode
+                !input.visible -> WallpaperMode.IDLE
+                input.playing && (input.ambientAllowed && input.hasCover || (player != null && input.motionAllowed)) ->
+                    WallpaperMode.AMBIENT
+                else -> WallpaperMode.STILL
             }
             when (drawMode) {
                 WallpaperMode.AMBIENT -> startLoop()
@@ -426,6 +434,7 @@ class OpenfyWallpaperService : WallpaperService() {
         private fun isFrameDrawn(): Boolean =
             hasDrawn && drawnPrevious === previous && drawnCurrent === current &&
             drawnPreviousCover === previousCover && drawnCover === cover &&
+            drawnVideoFrame === videoBitmap &&
             drawnScreen == screen && drawnWidth == width && drawnHeight == height
 
         private fun recordDrawnFrame() {
@@ -434,6 +443,7 @@ class OpenfyWallpaperService : WallpaperService() {
             drawnCurrent = current
             drawnPreviousCover = previousCover
             drawnCover = cover
+            drawnVideoFrame = videoBitmap
             drawnScreen = screen
             drawnWidth = width
             drawnHeight = height
@@ -445,6 +455,7 @@ class OpenfyWallpaperService : WallpaperService() {
             drawnCurrent = null
             drawnPreviousCover = null
             drawnCover = null
+            drawnVideoFrame = null
             drawnScreen = null
             drawnWidth = 0
             drawnHeight = 0
@@ -452,9 +463,12 @@ class OpenfyWallpaperService : WallpaperService() {
 
         private fun drawFrame(waitForPresent: Boolean = false) {
             val surface = holder?.surface?.takeIf { it.isValid } ?: return
-            if (player != null || width <= 0 || height <= 0) return
+            if (width <= 0 || height <= 0) return
             scene.attach(surface, width, height)
-            scene.draw(WallpaperFrame(previous, current, previousCover, cover, mix, phase, screen), waitForPresent)
+            scene.draw(
+                WallpaperFrame(previous, current, previousCover, cover, mix, phase, screen, videoBitmap),
+                waitForPresent,
+            )
             recordDrawnFrame()
         }
 
@@ -493,12 +507,41 @@ class OpenfyWallpaperService : WallpaperService() {
 
         private fun startVideo() {
             val video = video ?: return
-            val surface = holder?.surface?.takeIf { it.isValid } ?: return
+            if (holder?.surface?.takeIf { it.isValid } == null || width <= 0 || height <= 0) return
             if (!coordinator.prepareReplacement(lease)) return
-            stopLoop()
-            // The decoder can only connect once the renderer has let go of the surface.
-            scene.release()
-            resetDrawnFrame()
+            val coverSide = WallpaperScene.coverBounds(width, height, density).width()
+            var createdBridge: WallpaperVideoBridge? = null
+            createdBridge = WallpaperVideoBridge.create(
+                video = video,
+                coverSidePx = coverSide,
+                mainHandler = main,
+                onFrame = { image, bitmap ->
+                    if (destroyed || videoBridge !== createdBridge) {
+                        image.close()
+                    } else {
+                        val previousRetiring = retiringVideoImage
+                        retiringVideoImage = activeVideoImage
+                        activeVideoImage = image
+                        videoBitmap = bitmap
+                        if (drawMode == WallpaperMode.STILL) drawFrame()
+                        previousRetiring?.close()
+                    }
+                },
+                onFailure = {
+                    if (!destroyed && videoBridge === createdBridge) {
+                        failedVideo = video.url
+                        coordinator.detach(lease, releaseVideo)
+                    }
+                },
+            )
+            val bridgeSurface = createdBridge?.inputSurface
+            if (createdBridge == null || bridgeSurface == null) {
+                createdBridge?.release()
+                failedVideo = video.url
+                coordinator.cancel(lease)
+                return
+            }
+            videoBridge = createdBridge
             val selector = app.motion.decoderSelector(video.maxEdge)
             val renderers = DefaultRenderersFactory(app)
                 .setEnableDecoderFallback(true)
@@ -531,9 +574,7 @@ class OpenfyWallpaperService : WallpaperService() {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .setMaxVideoFrameRate(30)
                 .build()
-            engine.setVideoSurface(surface)
-            // Full screen, like Apple Music's lock screen: the square video is cropped to the surface.
-            engine.videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            engine.setVideoSurface(bridgeSurface)
             engine.setMediaSource(HlsMediaSource.Factory(app.motion.videoFactory(allowNetwork = false))
                 .createMediaSource(MediaItem.fromUri(video.url)))
             engine.playWhenReady = playing
@@ -541,12 +582,23 @@ class OpenfyWallpaperService : WallpaperService() {
         }
 
         private fun stopVideo() {
-            val engine = player ?: return
+            val engine = player
+            val bridge = videoBridge
+            if (engine == null && bridge == null && activeVideoImage == null && retiringVideoImage == null && videoBitmap == null) return
             player = null
+            videoBridge = null
             videoShowing = false
-            videoFrames += engine.videoDecoderCounters?.renderedOutputBufferCount?.toLong() ?: 0L
-            engine.clearVideoSurface()
-            engine.release()
+            videoBitmap = null
+            if (engine != null) {
+                videoFrames += engine.videoDecoderCounters?.renderedOutputBufferCount?.toLong() ?: 0L
+                engine.clearVideoSurface()
+                engine.release()
+            }
+            bridge?.release()
+            activeVideoImage?.close()
+            activeVideoImage = null
+            retiringVideoImage?.close()
+            retiringVideoImage = null
         }
 
         fun dump(out: PrintWriter) {

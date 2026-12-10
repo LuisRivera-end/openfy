@@ -23,6 +23,7 @@ Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3
 |---|---|---|
 | [windows-native.md](windows-native.md) | Arquitectura y guía | Instalación, uso (mini/widget/fullscreen), rutas `%LOCALAPPDATA%\Openfy`, pipe, WASAPI/Direct3D, Motion UI y reglas WinUI 3, empaquetado y verificación reproducible |
 | [performance-and-builds.md](performance-and-builds.md) | Rendimiento y empaquetado | Optimizaciones WinUI/Descargas/Inicio/Biblioteca, mantenimiento de disco/paquetes, navegación (0.4.2), corrección `0x800F0902` en artista (0.6.0) y corrección de fuga de memoria en `LyricGlow` con `CanvasComposition` (0.7.2) |
+| [big-picture-video-memoria.md](big-picture-video-memoria.md) | Memoria e invariantes | Fuga en la cola 16:9 de Big Picture Vídeo (2026-12-08), solución (firma, reutilización por clave, lotes de 24, liberación permanente), invariantes WinUI 3 y mediciones con `OPENFY_MEMORY_TRACE=1` |
 | [native-design-parity.md](native-design-parity.md) | Fidelidad visual y QA | Referencia visual frente a `app/assets/main.css`, `--visual-check`, Motion UI y paridad de interacción, corrección de arranque publicado (`App.xbf`/`Openfy.pri`), artista, álbum y temas en WinUI |
 | [autostart.md](autostart.md) | Funcionalidad y ciclo de vida | Registro `HKCU\...\Run`, parámetro `--background` al iniciar sesión y diagnóstico |
 | [discord-rich-presence-plan.md](discord-rich-presence-plan.md) | Arquitectura y validación | Integración IPC con Discord de escritorio, política de portadas/timings y script `check-discord-presence.ps1` |

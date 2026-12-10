@@ -2,8 +2,12 @@
 
 package app.openfy.android.ui
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
+import android.view.OrientationEventListener
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -33,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
@@ -47,6 +52,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,6 +95,8 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -121,6 +129,7 @@ import app.openfy.android.data.Song
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.activeLyricsWord
 import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.VideoModeStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -137,6 +146,8 @@ private val upcomingLyricsOpacity = floatArrayOf(1f, .52f, .33f, .21f, .11f, .06
 private val BigPictureInactiveWordColor = Color.White.copy(alpha = 0.60f)
 private const val ModePillAlpha = 0.12f
 private const val SelectedModeAlpha = 0.20f
+private const val PortraitLockReleaseMs = 4_000L
+private const val PortraitAngleToleranceDeg = 35
 private val lyricsJson = Json { ignoreUnknownKeys = true }
 internal fun decodePlayerLyrics(lines: String): List<LyricsLine> =
     runCatching { lyricsJson.decodeFromString<List<LyricsLine>>(lines) }.getOrDefault(emptyList())
@@ -161,20 +172,130 @@ internal fun FullPlayer(
     var mode by rememberSaveable { mutableStateOf("Portada") }
     val picture = rememberMobilePicture()
     var pictureQueue by rememberSaveable { mutableStateOf(false) }
+    var videoQueueOpen by rememberSaveable { mutableStateOf(false) }
+    var portraitLockPrev by rememberSaveable { mutableStateOf<Int?>(null) }
+    val activity = LocalActivity.current
+    val configuration = LocalConfiguration.current
+    val context = LocalContext.current
     val reduced = LocalReducedMotion.current
     val motionUi = LocalMotionUiConfig.current
     val swipeOffset = remember { Animatable(0f) }
     var backProgress by remember { mutableFloatStateOf(0f) }
     var skipDirection by remember { mutableIntStateOf(0) }
+
+    val videoMode by VideoModeStore.videoMode.collectAsStateWithLifecycle()
+    val loadedVideo by VideoModeStore.loadedVideo.collectAsStateWithLifecycle()
+    val resolvingVideos by VideoModeStore.resolving.collectAsStateWithLifecycle()
+    val failedVideoIds by VideoModeStore.failedVideoIds.collectAsStateWithLifecycle()
+    val showVideoSwitch = remember(
+        song.id,
+        song.source,
+        song.metadata,
+        videoMode,
+        loadedVideo,
+        resolvingVideos,
+        failedVideoIds,
+    ) {
+        videoMode || VideoModeStore.isVideoOptionAvailable(song)
+    }
+
+    LaunchedEffect(song.id) {
+        VideoModeStore.ensureInitialized(context)
+        vm.resolveCurrentVideo(song)
+    }
+
+    fun releasePortraitLock() {
+        portraitLockPrev?.let { prev ->
+            activity?.requestedOrientation = prev
+            portraitLockPrev = null
+        }
+    }
+
+    fun enterVideoFullscreen() {
+        releasePortraitLock()
+        picture.enter()
+    }
+
+    fun exitVideoFullscreen() {
+        val wasLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        picture.leave()
+        // Returning from landscape uses a temporary portrait lock until the sensor returns upright or timeout elapses.
+        if (wasLandscape && activity != null && !activity.isInMultiWindowMode) {
+            if (portraitLockPrev == null) {
+                val current = activity.requestedOrientation
+                portraitLockPrev = if (
+                    current == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+                    current == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE ||
+                    current == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
+                    current == ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                ) {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                } else {
+                    current
+                }
+            }
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    val portraitLockActive = portraitLockPrev != null
+    LaunchedEffect(portraitLockActive) {
+        if (!portraitLockActive) return@LaunchedEffect
+        delay(PortraitLockReleaseMs)
+        releasePortraitLock()
+    }
+    DisposableEffect(activity, context, portraitLockActive, configuration.orientation) {
+        if (!portraitLockActive || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            return@DisposableEffect onDispose {}
+        }
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val upright = orientation <= PortraitAngleToleranceDeg ||
+                    orientation >= 360 - PortraitAngleToleranceDeg
+                if (upright) {
+                    disable()
+                    releasePortraitLock()
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) {
+            listener.enable()
+        }
+        onDispose { listener.disable() }
+    }
+
+    LaunchedEffect(videoMode) {
+        if (!videoMode) {
+            videoQueueOpen = false
+            releasePortraitLock()
+            vm.app.playbackCommands?.setVideoSurfaceVisible(false)
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                releasePortraitLock()
+                vm.app.playbackCommands?.setVideoSurfaceVisible(false)
+            }
+        }
+    }
+
+    val openArtistFromPlayer: () -> Unit = {
+        if (picture.active) picture.leave()
+        dismiss()
+    }
     fun back() {
         when {
+            videoMode && videoQueueOpen -> videoQueueOpen = false
+            videoMode && picture.active -> exitVideoFullscreen()
             pictureQueue -> pictureQueue = false
             picture.active -> picture.leave()
             else -> dismiss()
         }
     }
     LaunchedEffect(picture.active) { if (!picture.active) pictureQueue = false }
-    PredictiveBackHandler(enabled = !overlayOpen && !picture.active) { progress ->
+    PredictiveBackHandler(enabled = !overlayOpen && !picture.active && !(videoMode && videoQueueOpen)) { progress ->
         try {
             progress.collect { event -> backProgress = event.progress }
             backProgress = 0f
@@ -183,8 +304,10 @@ internal fun FullPlayer(
             backProgress = 0f
         }
     }
-    BackHandler(enabled = !overlayOpen && picture.active && !pictureQueue) { picture.leave() }
-    BackHandler(enabled = !overlayOpen && picture.active && pictureQueue) { pictureQueue = false }
+    BackHandler(enabled = !overlayOpen && videoMode && videoQueueOpen) { videoQueueOpen = false }
+    BackHandler(enabled = !overlayOpen && videoMode && picture.active && !videoQueueOpen) { exitVideoFullscreen() }
+    BackHandler(enabled = !overlayOpen && !videoMode && picture.active && !pictureQueue) { picture.leave() }
+    BackHandler(enabled = !overlayOpen && !videoMode && picture.active && pictureQueue) { pictureQueue = false }
     val sharedBoundsMod = if (sharedTransition != null && motionUi.active && !picture.active) {
         with(sharedTransition.scope) {
             Modifier.sharedBounds(
@@ -208,9 +331,60 @@ internal fun FullPlayer(
             }
             .blockUnderlyingTouches()
     ) {
-        SystemBarAppearance(dark = true, bg = AmbientVeil, transparentDialogBars = true)
+        SystemBarAppearance(dark = true, bg = if (videoMode) Color.Black else AmbientVeil, transparentDialogBars = true)
         ExpandedMotionArtworkScope {
-            if (picture.active) {
+            if (videoMode) {
+                if (picture.active) {
+                    MobilePictureWindow(state.playing)
+                }
+                val videoDismissMod = if (picture.active) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .then(sharedBoundsMod)
+                        .graphicsLayer {
+                            val dragY = swipeOffset.value
+                            val dragP = (dragY / 280.dp.toPx()).coerceIn(0f, 1f)
+                            val p = backProgress
+                            val backY = if (!reduced && p > 0f) p * 64.dp.toPx() else 0f
+                            translationY = dragY + backY
+                            val activeP = maxOf(dragP, if (reduced) 0f else p)
+                            if (activeP > 0.001f) {
+                                val scaleTarget = if (dragP >= p) 1f - dragP * 0.12f else 1f - p * 0.08f
+                                scaleX = scaleTarget
+                                scaleY = scaleTarget
+                                val corner = activeP * 28.dp.toPx()
+                                if (corner > 0.5f) {
+                                    shape = RoundedCornerShape(corner)
+                                    clip = true
+                                }
+                                if (!reduced && p > 0f) alpha = 1f - p * 0.18f
+                            }
+                        }
+                }
+                Box(videoDismissMod) {
+                    MusicVideoStage(
+                        vm = vm,
+                        song = song,
+                        state = state,
+                        library = library,
+                        immersive = picture.active,
+                        canFullscreen = picture.available,
+                        queueOpen = videoQueueOpen,
+                        onToggleQueue = { videoQueueOpen = !videoQueueOpen },
+                        onCloseQueue = { videoQueueOpen = false },
+                        onSetVideoMode = vm::setVideoMode,
+                        onEnterFullscreen = ::enterVideoFullscreen,
+                        onExitFullscreen = ::exitVideoFullscreen,
+                        dismiss = dismiss,
+                        actions = actions,
+                        upcomingIndices = upcomingIndices,
+                        queueOccurrenceKeys = queueOccurrenceKeys,
+                        swipeOffset = swipeOffset,
+                    )
+                }
+            } else if (picture.active) {
                 MobilePictureWindow(state.playing)
                 AnimatedContent(
                     targetState = pictureQueue,
@@ -228,8 +402,12 @@ internal fun FullPlayer(
                             PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys,
                                 Modifier.weight(1f).fillMaxWidth())
                         }
-                    } else MobileBigPicture(vm, song, state, library, effects, motion, overlayOpen,
-                        picture.leave, actions) { pictureQueue = true }
+                    } else MobileBigPicture(
+                        vm, song, state, library, effects, motion, overlayOpen,
+                        picture.leave, actions, { pictureQueue = true }, openArtistFromPlayer,
+                        showVideoSwitch = showVideoSwitch,
+                        onSelectVideoMode = vm::setVideoMode,
+                    )
                 }
             } else Box(
                 Modifier
@@ -259,6 +437,15 @@ internal fun FullPlayer(
                 AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
                     PlayerHeader(contextTitle, dismiss, actions, openPicture = picture.enter.takeIf { picture.available }, swipeOffset = swipeOffset)
+                    if (showVideoSwitch) {
+                        PlaybackModeSwitch(
+                            videoMode = false,
+                            onSelectVideoMode = vm::setVideoMode,
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(bottom = 8.dp),
+                        )
+                    }
                     ModeSelector(mode, onSelect = { mode = it }, reduced = reduced, Modifier.align(Alignment.CenterHorizontally))
                     Spacer(Modifier.height(12.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -298,7 +485,7 @@ internal fun FullPlayer(
                                     content(activeMode, Modifier.fillMaxSize())
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    PlayerMetadata(vm, song, reduced)
+                                    PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                     PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
                                 }
                             }
@@ -317,13 +504,13 @@ internal fun FullPlayer(
                                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                                             content(activeMode, Modifier.weight(1f, fill = false).fillMaxWidth())
                                             Spacer(Modifier.height(24.dp))
-                                            PlayerMetadata(vm, song, reduced)
+                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                         }
                                     } else {
                                         Column(Modifier.fillMaxSize()) {
                                             content(activeMode, Modifier.weight(1f).fillMaxWidth())
                                             Spacer(Modifier.height(10.dp))
-                                            PlayerMetadata(vm, song, reduced)
+                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                         }
                                     }
                                 }
@@ -590,8 +777,20 @@ internal fun PlayerArtwork(
 }
 
 @Composable
-internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, compact: Boolean = false) {
+internal fun PlayerMetadata(
+    vm: OpenfyViewModel,
+    song: Song,
+    reduced: Boolean,
+    compact: Boolean = false,
+    onNavigateToArtist: (() -> Unit)? = null,
+) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val library by vm.library.collectAsStateWithLifecycle()
+    val artistLinks = remember(song.id, song.artist, song.artistId, song.metadata) {
+        song.artistRefs().ifEmpty {
+            song.artist.takeIf { it.isNotBlank() }?.let { listOf(ArtistLinkRef(null, it)) }.orEmpty()
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val marquee = if (reduced) Modifier else Modifier.basicMarquee()
@@ -599,8 +798,99 @@ internal fun PlayerMetadata(vm: OpenfyViewModel, song: Song, reduced: Boolean, c
             Text(song.title, Modifier.fillMaxWidth().then(marquee), color = PlayerText, fontSize = if (compact) 18.sp else 22.sp,
                 lineHeight = if (compact) 21.sp else 27.sp, fontWeight = FontWeight.Bold, fontFamily = titleFont,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist, color = PlayerSecondaryText, fontSize = if (compact) 13.sp else 15.sp, lineHeight = if (compact) 16.sp else 21.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val artistFontSize = if (compact) 13.sp else 15.sp
+            val artistLineHeight = if (compact) 16.sp else 21.sp
+            if (artistLinks.size <= 1) {
+                val single = artistLinks.firstOrNull()
+                val canOpen = single != null && onNavigateToArtist != null && vm.canOpenArtistLink(single, library.songs)
+                if (canOpen) {
+                    val shape = RoundedCornerShape(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(shape)
+                            .clickable(role = Role.Button) {
+                                vm.openArtistLink(single, song.artwork)
+                                onNavigateToArtist()
+                            }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text(
+                            single.name,
+                            modifier = Modifier.weight(1f, fill = false),
+                            color = PlayerSecondaryText,
+                            fontSize = artistFontSize,
+                            lineHeight = artistLineHeight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = PlayerSecondaryText,
+                            modifier = Modifier.size(if (compact) 16.dp else 18.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        song.artist,
+                        color = PlayerSecondaryText,
+                        fontSize = artistFontSize,
+                        lineHeight = artistLineHeight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    artistLinks.forEachIndexed { index, ref ->
+                        val canOpen = onNavigateToArtist != null && vm.canOpenArtistLink(ref, library.songs)
+                        val shape = RoundedCornerShape(6.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (canOpen) {
+                                Modifier
+                                    .clip(shape)
+                                    .clickable(role = Role.Button) {
+                                        vm.openArtistLink(ref, song.artwork)
+                                        onNavigateToArtist()
+                                    }
+                                    .padding(vertical = 2.dp)
+                            } else {
+                                Modifier.padding(vertical = 2.dp)
+                            }
+                        ) {
+                            Text(
+                                ref.name,
+                                color = PlayerSecondaryText,
+                                fontSize = artistFontSize,
+                                lineHeight = artistLineHeight,
+                                maxLines = 1
+                            )
+                            if (canOpen) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = PlayerSecondaryText,
+                                    modifier = Modifier.size(if (compact) 15.dp else 17.dp)
+                                )
+                            }
+                        }
+                        if (index < artistLinks.lastIndex) {
+                            Text(
+                                ", ",
+                                color = PlayerSecondaryText,
+                                fontSize = artistFontSize,
+                                lineHeight = artistLineHeight,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
         val favLabel = if (song.favorite) "Quitar de favoritas" else "Añadir a favoritas"
         IconButton(
@@ -773,8 +1063,13 @@ internal fun PlayerTransport(
                 }
             }
             TransportSkip(Icons.Default.SkipNext, "Siguiente", onNextClick)
-            TransportMode(if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                "Repetición", state.repeat != Player.REPEAT_MODE_OFF, vm::repeat)
+            TransportMode(
+                icon = if (state.repeat == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                label = strings.t("player.expandedRepeat"),
+                active = state.repeat != Player.REPEAT_MODE_OFF,
+                action = vm::repeat,
+                stateLabel = repeatStateDescription(strings, state.repeat),
+            )
         }
     }
 }
@@ -1471,7 +1766,7 @@ private fun Modifier.playerListEdges(fade: androidx.compose.ui.unit.Dp = playerL
 private data class QueueOccurrence(val index: Int, val id: String, val key: String)
 
 @Composable
-private fun PlayerQueue(
+internal fun PlayerQueue(
     vm: OpenfyViewModel,
     song: Song,
     state: PlayerState,

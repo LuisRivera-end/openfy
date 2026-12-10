@@ -74,6 +74,18 @@ El contrato transversal de **Motion UI** y la preferencia compartida **Animacion
   - **`sheetState.hide()` (`Sheets.kt`):** `SongActionsSheet`, `LibraryAddSheet` y `PlaylistPickerSheet` usan `rememberModalBottomSheetState(skipPartiallyExpanded = true)` y esperan a `sheetState.hide()` antes de invocar `dismiss()` y la acción siguiente.
   - **Aislamiento contra recomposición (`MobileBigPicture.kt`):** `vm.position.collectAsStateWithLifecycle()` se evalúa vía `derivedStateOf` (`inPreviewWindow`) y se encapsula en `PictureProgress` (`Canvas`), `PictureProgressTime` y `PictureCountdownText`, evitando recomponer todo `MobileBigPicture` en cada pulso del reloj.
 
+## Vídeos musicales
+
+Los vídeos musicales siguen las reglas de [music-videos.md](../../system/music-videos.md) (sección «Para Windows y Android»). Esta sección recoge solo lo específico de Android.
+
+- **Datos.** El proveedor empaqueta directamente con esbuild `server/utils/youtube-video.ts` y `youtube-catalog.ts`; el emparejamiento no se ha portado a Kotlin. Las URIs `openfy://youtube-video/<id>/<calidad>` no se guardan en caché, y los errores muestran la URI redactada, sin query strings ni URLs firmadas.
+- **Estado.** `VideoModeStore` guarda el modo Vídeo y los fallos de la sesión (`failedVideoIds`) en memoria del proceso.
+- **Reproducción.** `MusicVideoController` vive a nivel de servicio y usa un ExoPlayer mudo, coordinado con `MotionPlaybackCoordinator`. El audio sale del videoclip (la contraparte) o de la grabación de la canción, según la regla de fallo.
+- **Pantalla.** En vertical, el vídeo 16:9 va arriba y los controles debajo, con una fila propia para el chevron de la cola. En horizontal, la pantalla completa es inmersiva y los controles se ocultan a los 3 s; con la cola abierta o con TalkBack activo permanecen visibles. No hay imagen en imagen: al ir a Inicio sigue solo el audio, y al volver el vídeo se reanuda sincronizado.
+- **Accesibilidad.** Cada control interactivo mide al menos 48 × 48 dp. El chevron anuncia «Expandido» o «Contraído».
+- **Buscador y artista.** La pestaña «Vídeos» del buscador y el estante «Vídeos musicales» de la página del artista, con «Ver todos».
+- **Pendiente.** Validar con un vídeo real de YouTube en un emulador o un teléfono. Ver [youtube-validation.md](../../system/youtube-validation.md).
+
 ## Importar desde Spotify
 
 En la [página de privacidad de Spotify](https://www.spotify.com/account/privacy/), abre **Descargar tus datos** y solicita **Datos de la cuenta**. Cuando recibas el correo, guarda `my_spotify_data.zip`. En Openfy para Android, abre **Ajustes → Importar desde Spotify**, elige el ZIP o un JSON individual de la exportación y revisa los recuentos antes de importar.
@@ -84,13 +96,13 @@ Puedes cerrar la pantalla mientras avanza la importación. Si Android la interru
 
 ## Sincronización privada
 
-Windows: Ajustes → Android → Generar código. Android: Ajustes → Vincular con Windows. Introducir el origen HTTPS de Tailscale y el código de un solo uso, válido cinco minutos. Ambos necesitan acceso a la misma red privada para sincronizar; buscar y reproducir son independientes. Las credenciales se cifran mediante Android Keystore y se revocan desde Windows.
+Windows: Ajustes → Android → Generar código. Android: Ajustes → Vincular con Windows. Introducir el código de un solo uso, válido cinco minutos, o escanear el QR; también se puede elegir el PC detectado en la red o escribir su dirección. Ambos dispositivos deben estar en la misma red Wi-Fi para sincronizar en vivo; no hace falta Tailscale. Buscar y reproducir son independientes. Las credenciales se cifran mediante Android Keystore y se revocan desde Windows.
 
-Se comparten favoritos de YouTube y nombre/orden/referencias de YouTube de playlists. Los archivos locales, audio, historial, descargas y cola permanecen en cada dispositivo. En playlists mixtas se reemplazan solo posiciones de YouTube y se conserva el orden relativo de las locales. El borrado compartido conserva una playlist local cuando corresponde; los conflictos mantienen copias. El outbox y las confirmaciones son idempotentes.
+Se comparten favoritos de YouTube y nombre/orden/referencias de YouTube de playlists. Los archivos locales, audio, descargas y cola permanecen en cada dispositivo. El historial también permanece separado, salvo que el usuario elija «Historial conjunto», que lo combina entre ambos. En playlists mixtas se reemplazan solo posiciones de YouTube y se conserva el orden relativo de las locales. El borrado compartido conserva una playlist local cuando corresponde; los conflictos mantienen copias. El outbox y las confirmaciones son idempotentes.
 
-El backend migra aditivamente a SQLite v6. Nuevos endpoints: `POST /api/sync/v1/pair` y `POST /api/sync/v1/exchange`. El código se emite por el puente nativo; no existe una ruta pública para generarlo. Los handlers anteriores de favoritos/playlists alimentan el diario, incluyendo cambios de la PWA. Aplicar a la instalación Windows requiere `scripts/package-desktop.ps1`; una compilación web solo actualiza `.output` del repositorio.
+El backend migra aditivamente a SQLite esquema 10. Endpoints para el teléfono: `POST /api/sync/v1/pair`, `POST /api/sync/v1/exchange` y `GET /api/sync/v1/events`, accesibles solo por el listener TLS dedicado de la LAN con certificado fijado. El código se genera desde Ajustes → Android en el PC (puente nativo o `/api/sync/pairing`, solo loopback). Detalles en `docs/system/lan-sync.md`. Los handlers anteriores de favoritos/playlists alimentan el diario, incluyendo cambios de la PWA. Aplicar a la instalación Windows requiere `scripts/package-desktop.ps1`; una compilación web solo actualiza `.output` del repositorio.
 
-Para pruebas, `scripts/android-sync-host.ts` levanta el protocolo real contra una biblioteca aislada y escucha únicamente en loopback. Solo debug admite HTTP a `127.0.0.1` mediante `adb reverse`; producción exige HTTPS privado.
+Para pruebas, el host HTTPS descrito en `android-emulators.md` levanta el protocolo real contra una biblioteca aislada; el emulador lo alcanza con `adb reverse` y verifica el certificado fijado. Producción exige HTTPS privado.
 
 ## APK y firma
 

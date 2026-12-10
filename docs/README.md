@@ -6,7 +6,7 @@
 
 | Carpeta | Qué contiene | Índice |
 |---|---|---|
-| `docs/platforms/` | Documentación específica por cliente o plataforma (`windows`, `android`, `web-pwa`, `linux`, `site`) | [platforms/README.md](platforms/README.md) |
+| `docs/platforms/` | Documentación específica por cliente o plataforma (`windows`, `android`, `ios`, `web-pwa`, `linux`, `site`) | [platforms/README.md](platforms/README.md) |
 | `docs/system/` | Sistema general: servidor Node/Nitro, SQLite v8, arranque, diagnósticos, streaming YouTube, descargas, letras, motion art, Mixup/AutoMix y telemetría | [system/README.md](system/README.md) |
 | `docs/general/` | Elementos generales transversales: dirección visual, temas, pantallas comunes, iconos, novedades, auditorías e historial | [general/README.md](general/README.md) |
 | `docs/superpowers/` | Especificaciones de diseño (`specs/`) y planes de implementación (`plans/`) fechados | [superpowers/README.md](superpowers/README.md) |
@@ -21,12 +21,14 @@
 | Ciclo de apertura, timeouts y reintentos | [system/startup.md](system/startup.md) | `shared/utils/startup.ts`, `app/stores/startup.ts`, `desktop/Openfy.Core/StartupCoordinator.cs` |
 | App nativa de Windows (WinUI 3, WASAPI, Direct3D, pipe) | [platforms/windows/windows-native.md](platforms/windows/windows-native.md) | `desktop/Openfy.Windows/`, `desktop/Openfy.Core/` |
 | Compilar, empaquetar, instalar o limpiar builds de Windows | [platforms/windows/performance-and-builds.md](platforms/windows/performance-and-builds.md) | `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`, `desktop/Openfy.Setup/` |
+| Memoria e invariantes del escenario de vídeo de Big Picture en Windows | [platforms/windows/big-picture-video-memoria.md](platforms/windows/big-picture-video-memoria.md) | `desktop/Openfy.Windows/Views/PlayerWindow.Video.cs`, `desktop/Openfy.Core/VideoScroll.cs`, `desktop/Openfy.Windows/Services/MemoryTrace.cs` |
 | Inicio automático al iniciar sesión en Windows | [platforms/windows/autostart.md](platforms/windows/autostart.md) | `desktop/Openfy.Windows/Services/StartupEntry.cs` |
 | Discord Rich Presence en Windows | [platforms/windows/discord-rich-presence-plan.md](platforms/windows/discord-rich-presence-plan.md) | `desktop/Openfy.Core/DiscordPresence.cs`, `desktop/Openfy.Windows/Services/DiscordRpcTransport.cs` |
 | Paridad visual WinUI vs Web CSS | [platforms/windows/native-design-parity.md](platforms/windows/native-design-parity.md) | `desktop/Openfy.Windows/Views/`, `app/assets/main.css` |
 | App nativa de Android (Kotlin/Compose, QuickJS-KT, Room, sync) | [platforms/android/android-native.md](platforms/android/android-native.md) | `android/`, `scripts/package-android.ps1` |
 | Arrancar, depurar o capturar emuladores Android | [platforms/android/android-emulators.md](platforms/android/android-emulators.md) | `D:\SDK`, `scripts/test-android.ps1` |
 | Fondo animado / pantalla de bloqueo en Android | [platforms/android/android-lock-screen.md](platforms/android/android-lock-screen.md) | `OpenfyWallpaperService.kt`, `WallpaperScene.kt` |
+| App nativa de iOS (Swift/SwiftUI, JavaScriptCore, QuickJS-ng, AltStore) | [platforms/ios/ios-native.md](platforms/ios/ios-native.md) | `ios/`, `scripts/build-ios-provider.mjs`, `.github/workflows/ios.yml` |
 | UX móvil de la PWA, Safari iOS y áreas seguras | [platforms/web-pwa/mobile-ux.md](platforms/web-pwa/mobile-ux.md) | `app/assets/main.css`, `app/lib/ambient-gl.ts`, `tests/e2e/mobile.spec.ts` |
 | Protocolo y pendientes físicos de iPhone | [platforms/web-pwa/iphone-validation.md](platforms/web-pwa/iphone-validation.md) | `app/`, `app/service-worker/` |
 | Paquete e instalación systemd en Linux | [platforms/linux/linux.md](platforms/linux/linux.md) | `packaging/linux/`, `scripts/package-linux.sh`, `.github/workflows/release-linux.yml` |
@@ -35,7 +37,10 @@
 | Descargas offline, verificación SHA-256 e IndexedDB/SQLite | [system/downloads.md](system/downloads.md) | `server/utils/audio-downloads.ts`, `app/stores/downloads.ts`, `app/service-worker/` |
 | Sistema de letras (incrustadas, LRCLIB, palabra por palabra) | [system/lyrics-validation.md](system/lyrics-validation.md) | `server/utils/lyrics.ts`, `shared/utils/lyrics.ts`, `desktop/Openfy.Core/LyricsMatching.cs` |
 | Portadas animadas, vídeo de artista y presentación de álbum | [system/motion-art.md](system/motion-art.md) | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` |
+| Vídeos musicales y cola de vídeo en Big Picture («Resolver visibles») | [system/music-videos.md](system/music-videos.md) | `server/utils/youtube-video.ts`, `shared/utils/music-video.ts`, `tests/fixtures/music-video-contract.json` |
 | Telemetría (90 %), recientes por contexto, géneros y recomendaciones | [system/telemetry.md](system/telemetry.md) | `server/utils/telemetry.ts`, `shared/utils/telemetry.ts`, `desktop/Openfy.Core/Listening.cs` |
+| Sincronización LAN Android–PC sin Tailscale (QR, código, mDNS, pin TLS, preferencias) | [system/lan-sync.md](system/lan-sync.md) | `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/` |
+| Tu resumen mensual y anual (reglas, API, historias y estado visto) | [system/recap.md](system/recap.md) | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/pages/recap/[[period]].vue` |
 | Mixup / AutoMix, análisis BPM/Camelot y Aleatorio Inteligente | [system/mixup-automix.md](system/mixup-automix.md) | `shared/utils/mix-analysis.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Windows/Audio/DeckMixerProvider.cs` |
 | Dirección visual general y estética | [general/design.md](general/design.md) | `app/assets/main.css`, `shared/utils/` |
 | Animaciones de interfaz (Motion UI) y superficie `liquid` | [general/motion-ui.md](general/motion-ui.md) | `app/lib/motion.ts`, `desktop/Openfy.Windows/Views/Motion/`, `android/.../ui/MotionUi.kt` |
@@ -54,6 +59,7 @@
 |---|---|---|---|
 | **Windows nativo** | .NET 10, WinUI 3, MVVM, NAudio/WASAPI, Direct3D 11, instalador propio | `desktop/` (`Openfy.Core`, `Openfy.Windows`, `Openfy.Setup`) | [platforms/windows/](platforms/windows/README.md) |
 | **Android nativo** | Kotlin, Jetpack Compose, Room, DataStore, Media3, QuickJS-KT, `WallpaperService` | `android/` | [platforms/android/](platforms/android/README.md) |
+| **iOS nativo** | Swift, SwiftUI (iOS 17+, iPhone), JavaScriptCore, QuickJS-ng, AVFoundation, AltStore Source | `ios/` | [platforms/ios/](platforms/ios/README.md) |
 | **Web / PWA (iPhone)** | Nuxt 4 (`ssr: false`), Pinia, Dexie (IndexedDB v4), Service Worker (Workbox), WebGL2 | `app/`, `app/service-worker/` | [platforms/web-pwa/](platforms/web-pwa/README.md) |
 | **Linux (servidor)** | Paquete `.tar.gz` (x64/arm64) con Node, FFmpeg y compilación Nuxt; servicio systemd | `packaging/linux/`, `scripts/package-linux.sh` | [platforms/linux/](platforms/linux/README.md) |
 | **Sitio público** | Landing estática independiente (Vite + TypeScript + GSAP + Lenis) en GitHub Pages | `site/` | [platforms/site/](platforms/site/README.md) |
@@ -70,6 +76,8 @@
 | **Letras y portadas** | Resolución incrustada/LRCLIB/YouTube, sincronización por palabra, recorte de franjas y caché v3 | `server/utils/lyrics.ts`, `server/utils/artwork-cache.ts`, `shared/utils/lyrics.ts` | [system/lyrics-validation.md](system/lyrics-validation.md), [system/artwork-and-legacy-lyrics.md](system/artwork-and-legacy-lyrics.md) |
 | **Motion Art y Apple Music** | Portadas animadas, vídeo editorial de artista, notas/color de álbum y caché `motion-cache/` | `server/utils/apple-motion.ts`, `server/utils/motion-art.ts`, `android/.../MotionRepository.kt` | [system/motion-art.md](system/motion-art.md) |
 | **Telemetría y descubrimiento** | Regla del 90 %, recientes por contexto, géneros iTunes y recomendaciones v2 | `server/utils/telemetry.ts`, `server/utils/recommendations.ts`, `shared/utils/telemetry.ts` | [system/telemetry.md](system/telemetry.md) |
+| **Sincronización LAN** | Vinculación Android–PC sin Tailscale, listener TLS dedicado, mDNS y preferencias de biblioteca y telemetría | `server/utils/device-sync.ts`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/` | [system/lan-sync.md](system/lan-sync.md) |
+| **Tu resumen** | Resumen mensual y anual de escucha (historias, página y imagen para compartir), calculado sobre sesiones de escucha | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/components/recap/` | [system/recap.md](system/recap.md) |
 | **Contratos compartidos** | Reglas duplicadas entre TypeScript, .NET y Kotlin fijadas por JSON | `shared/utils/`, `desktop/Openfy.Core/`, `tests/fixtures/*-contract.json` | [system/README.md#contratos-compartidos](system/README.md#contratos-compartidos) |
 
 ### 3. Elementos generales transversales (`docs/general/`)

@@ -327,7 +327,7 @@ public sealed partial class MainWindow
                 last.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
                 await Task.Delay(300);
                 double bottom = last.TransformToVisual(pageScroll).TransformPoint(new(0, last.ActualHeight)).Y;
-                Require(bottom <= pageScroll.ViewportHeight - (Ui.IsClay ? 0 : PlayerInset) + 2, $"El foco de la última tarjeta quedó bajo la cápsula ({bottom:0}/{pageScroll.ViewportHeight - PlayerInset:0}).");
+                Require(bottom <= pageScroll.ViewportHeight - ActivePlayerInset + 2, $"El foco de la última tarjeta quedó bajo la cápsula ({bottom:0}/{pageScroll.ViewportHeight - ActivePlayerInset:0}).");
                 steps[slug + "-focus-inset"] = true;
                 pageScroll.ChangeView(null, 0, null, true);
             }
@@ -415,13 +415,13 @@ public sealed partial class MainWindow
                 await CheckShadowRecycling();
             }
             if (Ui.IsMinimal) VerifyOpaqueAppearance();
-            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ShellRadius : 32),
+            else Require(playerPill.ActualWidth == EmptyPlayerWidth && playerPill.ActualHeight == EmptyPlayerHeight && playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ContainerRadius : 32),
                 "El reproductor sin canción no es una cápsula compacta.");
             bool systemTransparency = transparencySettings.AdvancedEffectsEnabled;
             string originalTransparency = model.Settings.Transparency;
             SetTransparency("default", systemTransparency);
             steps["transparency-default"] = new { advancedEffectsEnabled = systemTransparency, glass = systemTransparency };
-            Require(Ui.IsClay ? pageScroll.Margin.Bottom == PlayerInset : pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : PlayerInset),
+            Require(pagePanel?.Padding.Bottom == (Ui.IsMinimal ? 32 : ActivePlayerInset) && pageScroll.Margin.Bottom == 0,
                 "Falta el espacio inferior de la página.");
             int fixture = Array.IndexOf(arguments, "--visual-fixtures");
             if (fixture >= 0 && fixture + 1 < arguments.Length)
@@ -569,8 +569,8 @@ public sealed partial class MainWindow
                 if (Ui.IsMinimal)
                     Require(Math.Abs(beforeQueueWidth - pageScroll.ActualWidth - sidePanel.ActualWidth) < 2,
                         "El panel de cola no redujo el ancho del contenido.");
-                else Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == PlayerHeight &&
-                    playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ShellRadius : 36) && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == PlayerInset &&
+                else Require(playerPill.ActualWidth == PlayerMaxWidth && playerPill.ActualHeight == ActivePlayerHeight &&
+                    playerPill.CornerRadius.TopLeft == (Ui.IsClay ? ClayVisuals.ContainerRadius : 36) && playerPill.Margin.Bottom == PlayerMargin && sidePanel.Margin.Bottom == ActivePlayerInset &&
                     Grid.GetColumn(playerPill) == 1, "El reproductor o la cola invaden el espacio de la otra columna.");
                 if (Ui.Find<ListView>(side) is { Items.Count: > 1 } queueRows)
                 {

@@ -1,0 +1,227 @@
+name: iOS
+
+# Swift can only be compiled on macOS: the iOS app is built and tested here, never on Windows.
+# push/pull_request: provider bundle + XcodeGen + unit tests on the simulator.
+# workflow_dispatch with a tag: also the unsigned .ipa and its AltStore Source entry; with
+# publish, both are attached to that release and GitHub Pages regenerates source.json.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'ios/**'
+      - 'android/provider-js/**'
+      - 'server/utils/youtube-*'
+      - 'server/utils/music-*'
+      - 'shared/**'
+      - 'scripts/build-ios-provider.mjs'
+      - 'tests/fixtures/artwork-contract.json'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'ios/**'
+      - 'android/provider-js/**'
+      - 'server/utils/youtube-*'
+      - 'server/utils/music-*'
+      - 'shared/**'
+      - 'scripts/build-ios-provider.mjs'
+      - 'tests/fixtures/artwork-contract.json'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Etiqueta del release, por ejemplo v0.13.0-build.1796500000 (vacío: solo pruebas; sin publicar no tiene que existir)'
+        required: false
+        type: string
+      publish:
+        description: 'Subir el .ipa al release y regenerar la Source'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ inputs.tag || 'ci' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  test:
+    name: Pruebas en el simulador
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Without publish the tag only names the version: the dispatched branch is built (dry run).
+          ref: ${{ inputs.tag && inputs.publish && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Paquete del proveedor
+        run: node scripts/build-ios-provider.mjs ios/build/provider
+      - name: Generar el proyecto
+        run: |
+          brew install xcodegen
+          cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          cd ios && xcodegen generate
+      - name: Elegir el simulador
+        id: simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const runtimes = Object.entries(data.devices)
+              .map(([id, devices]) => ({ version: (/iOS-(\d+)-(\d+)/.exec(id) || []).slice(1).map(Number), devices }))
+              .filter(item => item.version.length && item.version[0] >= 17)
+              .sort((a, b) => b.version[0] - a.version[0] || b.version[1] - a.version[1]);
+            for (const runtime of runtimes) {
+              const phone = runtime.devices.find(device => device.isAvailable && /^iPhone/.test(device.name));
+              if (phone) { console.log(phone.udid); process.exit(0); }
+            }
+            process.exit(1);')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Pruebas
+        run: |
+          set -euo pipefail
+          xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Resumen de las pruebas
+        if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
+        run: xcrun xcresulttool get test-results summary --path ios/build/TestResults.xcresult --compact | node ios/scripts/test-summary.mjs
+      - name: Guardar resultados de las pruebas
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-test-results
+          path: ios/build/TestResults.xcresult
+          if-no-files-found: ignore
+
+  package:
+    name: Paquete .ipa sin firmar
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Comprobar la etiqueta
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-build\.([0-9]+)$ ]] || { echo "Etiqueta no válida: $TAG" >&2; exit 1; }
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "build=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.publish && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - name: Comprobar la versión
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: test "$(node -p "require('./package.json').version")" = "$VERSION"
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Paquete del proveedor
+        run: node scripts/build-ios-provider.mjs ios/build/provider
+      - name: Generar el proyecto
+        run: |
+          brew install xcodegen
+          cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          cd ios && xcodegen generate
+      - name: Compilar sin firma
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD: ${{ steps.tag.outputs.build }}
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Openfy.xcodeproj -scheme Openfy -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/build/dd \
+            OPENFY_VERSION="$VERSION" OPENFY_BUILD="$BUILD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet build
+          rm -rf Payload && mkdir Payload
+          cp -R ios/build/dd/Build/Products/Release-iphoneos/Openfy.app Payload/
+          # Ad-hoc signature (no certificate, no Apple account): AltServer/SideStore read the
+          # entitlements from it before re-signing; a binary with no signature fails with error 2005.
+          codesign --force --sign - --timestamp=none --generate-entitlement-der             --entitlements ios/Openfy/Openfy.entitlements Payload/Openfy.app
+          zip -qry Openfy-ios.ipa Payload
+      - name: Validar el paquete
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          BUILD: ${{ steps.tag.outputs.build }}
+        run: |
+          set -euo pipefail
+          app=Payload/Openfy.app
+          plist="$app/Info.plist"
+          check() { if [ "$2" != "$3" ]; then echo "$1: esperado «$3», obtenido «$2»" >&2; exit 1; fi; }
+          check CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" app.openfy.ios
+          check CFBundleShortVersionString "$(plutil -extract CFBundleShortVersionString raw "$plist")" "$VERSION"
+          check CFBundleVersion "$(plutil -extract CFBundleVersion raw "$plist")" "$BUILD"
+          plutil -extract UIBackgroundModes json -o - "$plist" | grep -q '"audio"' || { echo "UIBackgroundModes no incluye audio" >&2; exit 1; }
+          lipo -archs "$app/Openfy" | grep -qw arm64 || { echo "El binario no es arm64" >&2; exit 1; }
+          [ ! -e "$app/embedded.mobileprovision" ] || { echo "El paquete no debe llevar perfil de aprovisionamiento" >&2; exit 1; }
+          sig="$(codesign -dvv "$app" 2>&1)"
+          grep -q '^Signature=adhoc' <<<"$sig" || { echo "El paquete debe llevar firma ad-hoc (sin certificado)" >&2; echo "$sig" >&2; exit 1; }
+          ! grep -q '^Authority=' <<<"$sig" || { echo "El paquete no debe estar firmado con un certificado" >&2; exit 1; }
+          codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -lint - >/dev/null || { echo "No se pueden leer los entitlements de la firma" >&2; exit 1; }
+          codesign --verify --strict "$app" || { echo "La firma ad-hoc no es válida" >&2; exit 1; }
+          for file in openfy-provider.js polyfills.js ios-polyfills.js NOTICE.txt; do
+            [ -s "$app/provider/$file" ] || { echo "Falta provider/$file" >&2; exit 1; }
+          done
+          plutil -convert json -o Info.json "$plist"
+      - name: Generar la entrada de la Source
+        run: node ios/scripts/source-entry.mjs Openfy-ios.ipa Info.json "${{ inputs.tag }}" "${{ github.repository }}" openfy-ios-source-entry.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-package
+          path: |
+            Openfy-ios.ipa
+            openfy-ios-source-entry.json
+          if-no-files-found: error
+
+  publish:
+    name: Publicar en el release
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.publish
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-package
+          path: dist
+      - name: Subir el .ipa y actualizar SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
+          for file in Openfy-ios.ipa openfy-ios-source-entry.json; do
+            awk -v name="*$file" '$2 != name' SHA256SUMS.txt > sums.tmp
+            sha256sum -b "$file" >> sums.tmp
+            mv sums.tmp SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" -R "$REPO" --clobber Openfy-ios.ipa openfy-ios-source-entry.json SHA256SUMS.txt
+      - name: Regenerar la Source en GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml -R "$REPO" --ref main

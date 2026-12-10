@@ -101,8 +101,10 @@
   color: #ffffff;
 }
 
-:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome .mobile-brand .brand-dot {
-  color: #1ed760;
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome .mobile-brand .brand-dot,
+:root[data-theme="classic"][data-mode="light"].page-chrome .app-shell :is(.brand-dot, .mobile-brand .brand-dot),
+:root[data-theme="classic"][data-mode="light"] .app-shell.artist-chrome :is(.brand-dot, .mobile-brand .brand-dot) {
+  color: var(--chrome-accent, #1ed760);
 }
 
 :root[data-theme="classic"][data-mode="light"] .brand-dot {

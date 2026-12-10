@@ -147,7 +147,7 @@ internal static class ClayVisuals
         tinted ? EffectivePalette(true, fixedDark).Raised : ThemeStartup.Light ? Ui.P.Surface : Ui.P.Raised;
 
     public static string TopbarFill(bool tinted) =>
-        tinted && activeTint != null ? activeTint.Surface : ChromeFill(tinted);
+        tinted && activeTint != null ? activeTint.Surface : Ui.P.Surface;
 
     private static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
 
@@ -821,6 +821,9 @@ internal static class ClayVisuals
 
     public static UIElement? TryGetShadowHost(FrameworkElement? element) =>
         element != null && Bindings.TryGetValue(element, out var b) && !b.Disposed ? b.ShadowHost : null;
+
+    internal static ShadowBinding? TryGetShadowBinding(FrameworkElement? element) =>
+        element != null && Bindings.TryGetValue(element, out var b) && !b.Disposed ? b : null;
 
     public static bool HasAnyDropShadowInSubtree(DependencyObject? node)
     {

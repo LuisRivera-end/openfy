@@ -115,7 +115,25 @@ test('switches a counterpart in proportion, follows seeks, pauses and restores t
   await expect(engine).toHaveJSProperty('paused', false)
 })
 
-test('shows a video failure notice while retaining the artwork and audio', async ({ page, request }) => {
+test('retries a transient video failure until the clip plays', async ({ page, request }) => {
+  const item = song('retryvid001')
+  const flaky = { ...counterpart, videoId: 'omvflaky001' }
+  await installAudio(request, item.videoId)
+  await installAudio(request, flaky.videoId)
+  await installMatch(request, item.videoId, flaky)
+  // The first two picture requests answer 503, as when YouTube fails for a moment.
+  await request.post('/__test/music-video', { data: { videoId: flaky.videoId, failTimes: 2 } })
+  await playSearchSong(page, item)
+  await openExpanded(page)
+  await page.getByRole('radio', { name: 'Vídeo', exact: true }).click()
+  await expect(page.locator('.video-stage')).toBeVisible()
+  await expect.poll(() => page.locator('video.music-video').evaluate((el: HTMLVideoElement) => el.readyState >= 2), { timeout: 30000 }).toBe(true)
+  await expect(page.locator('.video-stage-notice')).toHaveCount(0)
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
+})
+
+test('shows the video failure notice after the retries while the audio keeps playing', async ({ page, request }) => {
+  test.setTimeout(90000)
   const item = song('failvid0001')
   // A clip of its own: the fixture server is shared by both projects, so a failure must not leak into later tests.
   const broken = { ...counterpart, videoId: 'omvbroken01' }
@@ -126,16 +144,59 @@ test('shows a video failure notice while retaining the artwork and audio', async
   await playSearchSong(page, item)
   await openExpanded(page)
   await page.getByRole('radio', { name: 'Vídeo', exact: true }).click()
-  await expect(page.locator('.music-video-notice')).toBeVisible({ timeout: 15000 })
-  await expect(page.locator('.immersive-artwork')).toBeVisible()
+  // Five retries (1 + 2 + 4 + 6 + 8 s) before the notice stays.
+  await expect(page.locator('.video-stage-notice')).toBeVisible({ timeout: 45000 })
+  await expect(page.getByRole('status').filter({ hasText: 'No se pudo cargar el vídeo' })).toHaveCount(1)
+  await expect(page.locator('.video-stage')).toBeVisible()
   await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
 })
 
-test('plays search videos as video mode without opening the expanded player', async ({ page, request }, info) => {
+test('does not offer a failed clip again after the audio falls back to the song', async ({ page, request }, info) => {
+  test.setTimeout(120000)
+  const item = song('failctr0001')
+  // A counterpart of its own: its picture always fails, so the deck must hand the audio back to the song.
+  const broken = { videoId: 'omvfailc001', duration: 40, kind: 'counterpart' as const }
+  await installAudio(request, item.videoId)
+  await installAudio(request, broken.videoId)
+  await installMatch(request, item.videoId, broken)
+  await request.post('/__test/music-video', { data: { videoId: broken.videoId, fail: true } })
+  const clipRequests: string[] = []
+  page.on('request', req => { if (req.url().includes(`/api/music/youtube/${broken.videoId}/video`)) clipRequests.push(req.url()) })
+  await playSearchSong(page, item)
+  await openExpanded(page)
+  await page.getByRole('radio', { name: 'Vídeo', exact: true }).click()
+  // Five retries (1 + 2 + 4 + 6 + 8 s) before the notice stays; the song takes over the audio.
+  await expect(page.locator('.video-stage-notice')).toBeVisible({ timeout: 45000 })
+  await expect(page.getByRole('status').filter({ hasText: 'No se pudo cargar el vídeo' })).toHaveCount(1)
+  await expect.poll(() => page.getByTestId('audio-engine').getAttribute('src')).toContain(`/api/music/youtube/${item.videoId}/stream`)
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
+  const failedAttempts = clipRequests.length
+  // WebKit's media stack fetches the clip outside Playwright's request events (see tests/helpers/server.mjs), so only Chromium counts them.
+  const countsClips = info.project.name === 'chromium'
+  if (countsClips) expect(failedAttempts).toBeGreaterThan(0)
+
+  // Leave the player and start the same song again: its failed clip is not offered, so no picture is requested.
+  const close = page.getByRole('button', { name: 'Cerrar reproductor ampliado', exact: true })
+  if (await close.isVisible()) await close.click()
+  else await page.getByRole('button', { name: 'Salir de Big Picture', exact: true }).click()
+  await page.getByRole('button', { name: `Reproducir ${item.title}`, exact: true }).click()
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((el: HTMLAudioElement) => !el.paused && el.currentTime > 0.3)).toBe(true)
+  await expect(page.getByTestId('audio-engine')).toHaveAttribute('src', new RegExp(`/api/music/youtube/${item.videoId}/stream`))
+  await expect(page.locator('video.music-video')).toHaveCount(0)
+  await expect(page.locator('.video-stage')).toHaveCount(0)
+  if (countsClips) expect(clipRequests.length).toBe(failedAttempts)
+})
+
+test('opens search videos straight into the video player, with lyrics only as captions', async ({ page, request }, info) => {
   const first = { ...video, videoId: 'firstomv001', title: 'OMV primero', videoType: 'OMV' as const }
   const second: YouTubeVideo = { ...video, videoId: 'seconduc001', title: 'Otro video', videoType: 'UGC' }
   await installAudio(request, first.videoId)
   await installMatch(request, first.videoId, { videoId: first.videoId, duration: 20, kind: 'self' })
+  await page.route('**/api/lyrics/resolve', route => route.fulfill({ json: {
+    key: 'fixture', signature: { title: first.title, artists: first.artists, album: null, duration: 20 }, status: 'synced', source: 'lrclib',
+    attribution: 'LRCLIB', sourceUrl: null, fetchedAt: Date.now(), expiresAt: Date.now() + 60_000, format: 4,
+    plainText: 'Primera línea\nSegunda línea', lines: [{ time: 0, text: 'Primera línea' }, { time: 60, text: 'Segunda línea' }],
+  } }))
   await mockSearch(page, [], [first, second])
   await boot(page)
   await page.getByRole('textbox', { name: 'Buscar en YouTube Music' }).fill('Horizonte')
@@ -147,9 +208,48 @@ test('plays search videos as video mode without opening the expanded player', as
   if (info.project.name === 'mobile-webkit') await page.screenshot({ path: 'output/playwright/music-videos/search-videos-mobile.png', fullPage: true })
   await cards.first().click()
   await expect.poll(() => page.getByTestId('audio-engine').evaluate((el: HTMLAudioElement) => !el.paused && el.currentTime > 0.2)).toBe(true)
-  await expect(page.getByRole('dialog', { name: 'Reproductor ampliado' })).toHaveCount(0)
-  await openExpanded(page)
-  await expect(page.getByRole('radio', { name: 'Vídeo', exact: true })).toHaveAttribute('aria-checked', 'true')
+  const expanded = page.getByRole('dialog', { name: 'Reproductor ampliado' })
+  await expect(expanded).toBeVisible()
+  const stage = expanded.getByRole('region', { name: 'Reproductor de vídeo' })
+  await expect(stage).toBeVisible()
+  await expect(stage.getByRole('radio', { name: 'Vídeo', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => page.locator('video.music-video').evaluate((el: HTMLVideoElement) => el.readyState >= 2), { timeout: 15000 }).toBe(true)
+  // No lyrics column in the video player: the synced lyrics are opt-in captions.
+  await expect(expanded.getByRole('region', { name: 'Letras' })).toHaveCount(0)
+  const captions = stage.getByRole('button', { name: 'Subtítulos', exact: true })
+  await expect(captions).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.video-stage-caption')).toHaveCount(0)
+  await captions.click()
+  await expect(captions).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.video-stage-caption')).toHaveText('Primera línea')
+  if (info.project.name === 'chromium') {
+    await page.screenshot({ path: 'output/playwright/music-videos/video-stage-desktop.png' })
+    // Leaving the pointer idle over the bottom controls (including hovering a button) still hides chrome and cursor.
+    await captions.hover()
+    await expect(stage).toHaveClass(/is-chrome-hidden/, { timeout: 8000 })
+    await expect(captions).toHaveCSS('cursor', 'none')
+    await page.mouse.move(720, 460)
+    await expect(stage).not.toHaveClass(/is-chrome-hidden/)
+  }
+  if (info.project.name === 'mobile-webkit') {
+    await page.screenshot({ path: 'output/playwright/music-videos/video-stage-mobile.png' })
+    // Landscape on a touch screen: the controls float and hide; a tap on the clip brings them back, a second tap hides them.
+    await page.setViewportSize({ width: 844, height: 390 })
+    await expect(stage).not.toHaveClass(/is-portrait/)
+    // The emulated click on «Subtítulos» left the mouse over the controls; move it off them.
+    await page.mouse.move(420, 160)
+    await expect(stage).toHaveClass(/is-chrome-hidden/, { timeout: 8000 })
+    await page.screenshot({ path: 'output/playwright/music-videos/video-stage-mobile-landscape.png' })
+    await page.locator('.video-stage-screen').tap({ position: { x: 420, y: 160 } })
+    await expect(stage).not.toHaveClass(/is-chrome-hidden/)
+    await page.locator('.video-stage-screen').tap({ position: { x: 420, y: 160 } })
+    await expect(stage).toHaveClass(/is-chrome-hidden/)
+    await page.locator('.video-stage-screen').tap({ position: { x: 420, y: 160 } })
+    await expect(stage).not.toHaveClass(/is-chrome-hidden/)
+    await page.setViewportSize({ width: 390, height: 664 })
+  }
+  await captions.click()
+  await expect(page.locator('.video-stage-caption')).toHaveCount(0)
 })
 
 test('moves the playback mode radio group with arrow keys', async ({ page, request }) => {

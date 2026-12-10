@@ -16,7 +16,7 @@ export default defineConfig({
   use: { baseURL, locale: 'es-MX', trace: 'retain-on-failure', screenshot: 'only-on-failure', storageState: { cookies: [], origins: [{ origin: baseURL, localStorage: [{ name: 'openfy-release-seen', value: metadata.version }, { name: 'openfy-immersive-lyrics', value: 'on' }] }] } },
   webServer: {
     command: 'node tests/helpers/server.mjs', url: baseURL + '/api/status', reuseExistingServer: false,
-    env: { NITRO_HOST: '127.0.0.1', NITRO_PORT: port, OPENFY_DATA_DIR: join(tmpdir(), `openfy-e2e-${Date.now()}`), OPENFY_ORIGIN: 'https://openfy-test.example', OPENFY_METADATA_LOOKUP: 'off', OPENFY_LYRICS_BACKFILL: 'off', OPENFY_MOTION_ART: 'off', OPENFY_MUSIC_VIDEO: 'off' },
+    env: { NITRO_HOST: '127.0.0.1', NITRO_PORT: port, OPENFY_DATA_DIR: join(tmpdir(), `openfy-e2e-${Date.now()}`), OPENFY_ORIGIN: 'https://openfy-test.example', OPENFY_METADATA_LOOKUP: 'off', OPENFY_LYRICS_BACKFILL: 'off', OPENFY_MOTION_ART: 'off', OPENFY_MUSIC_VIDEO: 'off', OPENFY_ARTIST_PHOTOS: 'off' },
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 1000 } } },

@@ -1,8 +1,8 @@
 # Videos musicales
 
-> **Categoría:** Sistema general · YouTube Music y streaming | **Plataformas:** Backend, Web/PWA (Windows y Android: pendientes) | **Tipo:** Arquitectura, API y validación | **Estado:** Vigente (pendiente iPhone físico) | **Código:** `server/utils/youtube-video.ts`, `server/utils/youtube-catalog.ts`, `shared/utils/music-video.ts`, `app/components/MusicVideo.vue`, `app/composables/useMusicVideo.ts`
+> **Categoría:** Sistema general · YouTube Music y streaming | **Plataformas:** Backend, Web/PWA, Windows y Android | **Tipo:** Arquitectura, API y validación | **Estado:** Vigente (pendientes: iPhone físico y validación con vídeo real en Windows y Android) | **Código:** `server/utils/youtube-video.ts`, `server/utils/youtube-catalog.ts`, `shared/utils/music-video.ts`, `shared/utils/queue-drawer.ts`, `tests/fixtures/music-video-contract.json`, `app/components/MusicVideo.vue`, `app/components/BigPictureVideoQueue.vue`, `app/composables/useMusicVideo.ts`, `desktop/Openfy.Windows/Views/PlayerWindow.Video.cs`, `android/app/src/main/java/app/openfy/android/ui/MusicVideoStage.kt`
 
-Openfy puede mostrar el videoclip de una canción de YouTube Music, como el interruptor «Canción | Vídeo» de YouTube Music. Desde la versión 0.10.0 lo usa la PWA. Hay tres puntos de entrada:
+Openfy puede mostrar el videoclip de una canción de YouTube Music, como el interruptor «Canción | Vídeo» de YouTube Music. Desde la versión 0.10.0 lo usan la PWA, Windows y Android. Hay tres puntos de entrada:
 
 - el interruptor del reproductor expandido;
 - la pestaña **Vídeos** del buscador;
@@ -25,17 +25,21 @@ Datos comprobados el 5 de diciembre de 2026 con YouTube.js 18.3.0, en sesión an
 
 `resolveMusicVideo(song)` (`server/utils/youtube-video.ts`) sigue este orden:
 
-1. Si la canción ya es un vídeo (`videoType` OMV/UGC, o `/player` lo confirma), el resultado es `self`.
-2. Si es una canción (ATV), busca en la lista de vídeos del artista principal. El id del artista sale de `artistRefs` o de una búsqueda por nombre exacto.
-3. Si no lo encuentra, busca vídeos `«artista título»`. Solo cuentan los OMV cuyo canal coincide con el artista principal.
+1. Si la canción ya es un videoclip oficial (`videoType` `OMV`, o `/player` lo confirma), el resultado es `self`. Un `UGC` (vídeo subido por usuarios) nunca cuenta como vídeo propio: el resultado es `NONE`.
+2. Si es una canción (ATV), reúne los candidatos de la lista «Vídeos» de todos los artistas acreditados (hasta 3 `artistRefs` válidos, o hasta 3 artistas resueltos por nombre exacto) antes de elegir, de modo que un videoclip oficial estricto de un colaborador gana siempre a un respaldo «En Vivo» del primer artista.
+3. No usa la búsqueda general de vídeos (`searchYouTubeVideos`) como respaldo: YouTube Music etiqueta subidas de fans reclamadas por Content ID (por ejemplo, vídeos con letra o subtitulados) como `OMV` y sustituye su título y canal por los de la canción oficial.
 
 `matchMusicVideo` (`shared/utils/music-video.ts`) exige tres condiciones:
 
 - **Título normalizado igual.** Se pasa a minúsculas y se quitan acentos, decoraciones como «(Official Video)», «[4K]» o «(Remasterizado 2007)», créditos «ft./feat./con», un artista entre paréntesis y el prefijo «Artista -».
-- **Marcas compatibles.** Se descartan «live/en vivo», «lyric/letra», «audio», «visualizer», «remix», «drumless», «instrumental», «acoustic», «cover» y «sped up/slowed», salvo que la canción también las lleve.
+- **Marcas compatibles.** Se descartan «live/en vivo» (y concierto, concert, tour, gira, festival, unplugged, Tiny Desk, session o sesión), «lyric/letra» (y sub español, subtitulada, traducida, tradução o legendado), «audio», «visualizer», «remix», «drumless», «instrumental», «acoustic», «cover», «sped up/slowed» y «fan» (fan made, fanmade, fancam o fan video), salvo que la canción también las lleve. La marca «fan» se rechaza siempre que la canción no la tenga.
 - **Duración en `[canción − 10 s, canción + 180 s]`.**
 
 Si hay varios candidatos, gana el que lleva «Official/Oficial» en el título y, después, el que aparece antes en la lista. Se prioriza no mostrar nada antes que mostrar un vídeo equivocado.
+
+En el estante de vídeos del artista, si la coincidencia estricta queda vacía, `allowArtistLive` reintenta quitando las decoraciones «(live|en vivo|en directo|ao vivo)» e ignorando la marca `live`. Solo se usa en ese estante.
+
+El catálogo de vídeos (`server/utils/youtube-catalog.ts`) muestra solo `OMV` en la búsqueda `type=video`, en la página de artista, en las listas de vídeos y en el respaldo de vídeos del artista. Omite los estantes cuyo título cumple `LIVE_VIDEO_SHELF` (conciertos y actuaciones en directo) y excluye de «Vídeos» cualquier `videoId` que aparezca también en uno de esos estantes de directos del mismo artista.
 
 Los resultados se guardan en memoria (500 entradas): los aciertos durante 24 h y los fallos durante 6 h. Las resoluciones simultáneas del mismo id se comparten. No se guarda nada en SQLite, así que **no hay cambio de esquema**. Con `OPENFY_MUSIC_VIDEO=off` no se hace ninguna petición al proveedor; las pruebas y las comprobaciones nativas lo usan.
 
@@ -56,22 +60,130 @@ Todos los endpoints son aditivos. Windows ignora los campos nuevos y Android no 
 
 ## PWA
 
-- **Modo Vídeo (`app/stores/player.ts`).** Es un estado de sesión y se mantiene al pasar de pista dentro de la cola. Una cola nueva de canciones, álbumes o listas empieza como canción; una cola iniciada desde vídeos empieza en modo Vídeo. Mientras el modo está activo, el interruptor sigue visible aunque la canción no tenga vídeo, para poder salir. La posición guardada de la sesión se convierte a la línea de tiempo de la canción. Si la canción tiene contraparte, el deck activo carga el **audio del propio videoclip** en la posición proporcional (`mapPosition`). La cola, el contexto y la escucha siguen siendo los de la canción original. La normalización usa el `loudness_db` del videoclip. Mientras el modo está activo, las transiciones son cortes limpios: no hay crossfade ni AutoMix, y los ajustes guardados no cambian. Con el modo Vídeo activo se resuelve también la siguiente pista de la cola.
+- **Modo Vídeo (`app/stores/player.ts`).** Es un estado de sesión y se mantiene al pasar de pista dentro de la cola. Una cola nueva de canciones, álbumes o listas empieza como canción; una cola iniciada desde vídeos empieza en modo Vídeo. Mientras el modo está activo, el interruptor sigue visible aunque la canción no tenga vídeo, para poder salir. La posición guardada de la sesión se convierte a la línea de tiempo de la canción. Si la canción tiene contraparte, el deck activo carga el **audio del propio videoclip** en la posición proporcional (`mapPosition`). La cola, el contexto y la escucha siguen siendo los de la canción original. La normalización usa el `loudness_db` del videoclip. Mientras el modo está activo, las transiciones son cortes limpios: no hay crossfade ni AutoMix, y los ajustes guardados no cambian. Con el modo Vídeo activo se resuelve la pista siguiente y, cuando el usuario desplaza la cola de Big Picture, se resuelven de forma perezosa las tarjetas visibles (ver [Cola de vídeo en Big Picture](#cola-de-vídeo-en-big-picture)). Los vídeos `UGC` ya no se tratan como vídeo propio en web, alineando la PWA con el servidor y `IsSelfVideo`.
 - **Respuestas tardías.** Si la coincidencia llega cuando la canción ya empezó, solo cambia al vídeo durante los primeros 5 s.
 - **`useMusicVideo`.** Resuelve solo con el reproductor expandido abierto o el modo Vídeo activo. La calidad es 360p si el navegador informa ahorro de datos o red móvil (`useMeteredNetwork`); si no, 1080p.
-- **`MusicVideo.vue`.** Un `<video muted playsinline>` que sigue al `<audio>` del deck activo. Comparten línea de tiempo porque suena el mismo vídeo. Corrige el desfase con `videoDrift`: hasta 80 ms no hace nada; entre 80 y 400 ms ajusta `playbackRate` un ±3 %; por encima, salta a la posición del audio. Si el reproductor se pliega o la pestaña se oculta, suelta su `src`. Si hay error o pasan 8 s sin fotograma, la portada vuelve, se muestra «No se pudo cargar el vídeo» y el audio sigue.
-- **Interruptor «Canción | Vídeo».** Va en la cabecera del reproductor expandido (`role="radiogroup"`). El marco 16:9 vive dentro de la ranura de la portada, así que el contrato `immersive.ts` ↔ `Immersive.cs` no cambia. El vídeo no se muestra en Escenas ni en la vista de letra del teléfono (portada de 56 px). Si se elige «Vídeo» desde esa vista, el reproductor vuelve a la portada para que se vea.
-- **Buscador y artista.** Al tocar un vídeo se reproduce la lista desde ese vídeo en modo Vídeo, sin abrir el reproductor expandido.
+- **`MusicVideo.vue`.** Un `<video muted playsinline>` que sigue al `<audio>` del deck activo. Comparten línea de tiempo porque suena el mismo vídeo. Corrige el desfase con `videoDrift`: hasta 80 ms no hace nada; entre 80 y 400 ms ajusta `playbackRate` un ±3 %; por encima, salta a la posición del audio. Si el reproductor se pliega o la pestaña se oculta, suelta su `src`.
+- **Reintentos.** Un fallo al cargar el vídeo (un 503 de YouTube, un corte de red o 8 s sin fotograma) se reintenta `VIDEO_RETRIES` = 5 veces, con esperas de 1, 2, 4, 6 y 8 s (`VIDEO_RETRY_DELAYS_MS`, `shared/utils/music-video.ts`). Solo después del último se muestra «No se pudo cargar el vídeo. La canción sigue sonando.», y el audio no se interrumpe en ningún momento. Los reintentos esperan solo 4 s al primer fotograma, así que un flujo atascado llega al aviso en menos de un minuto. La resolución (`POST /api/music/video/resolve`) también se reintenta 5 veces ante 408, 425, 502, 503 y 504; un 429 o un 500 no se reintentan.
+- **Reproductor de vídeo (`MusicVideoStage.vue`).** En modo Vídeo, cuando la canción tiene clip (o tras su fallo definitivo), el reproductor expandido deja el diseño de canción y pasa a ser un reproductor de vídeo, también en Big Picture y con Escenas activo:
+  - **Pantallas anchas y teléfonos en horizontal.** El vídeo ocupa toda la ventana sobre negro, con `object-fit: contain`. Los controles flotan sobre degradados:
+    - arriba, cerrar, título y artista, el interruptor centrado y «Más»;
+    - abajo, la barra de progreso a todo el ancho y una fila con anterior, reproducir, siguiente, volumen (solo con puntero fino), tiempo «0:01 / 4:10», repetir, subtítulos, cola, favorito y pantalla completa.
+
+    Los controles y el cursor se ocultan tras 3 s de reproducción sin actividad, incluso si el puntero queda inmóvil sobre la barra superior o inferior. No se ocultan en pausa, mientras se mantiene pulsado un control, con un menú o la cola abiertos ni con el foco de teclado dentro. Con ratón, un clic en el vídeo reproduce o pausa y el doble clic cambia la pantalla completa; un toque muestra u oculta los controles.
+  - **Teléfonos en vertical** (`orientation: portrait` y hasta 820 px). Como la app de YouTube: cabecera (cerrar, interruptor y «Más»), el vídeo 16:9 a lo ancho, título y artista con favorito, la barra con tiempos, el transporte completo (aleatorio, anterior, reproducir, siguiente y repetir), subtítulos y cola. Estos controles no se ocultan.
+  - **Letra.** No hay columna de letra. Con letra sincronizada aparece el botón «Subtítulos», desactivado al empezar. Al activarlo, la línea actual se muestra centrada sobre el vídeo, como los subtítulos de YouTube. Con una contraparte, la posición del videoclip se convierte a la de la canción (`mapPosition`) antes de elegir la línea. La elección dura la sesión (`player.videoCaptions`). El atajo «L» activa o desactiva los subtítulos mientras el reproductor de vídeo está abierto.
+  - **Accesibilidad.** Es una región «Reproductor de vídeo». Al cambiar entre canción y vídeo, el foco pasa al interruptor nuevo. Los estados de carga y de fallo se anuncian en una región `status`. Los controles ocultos siguen siendo enfocables y reaparecen al recibir el foco.
+  - **Esperando el emparejamiento.** Al pasar a una canción cuyo vídeo aún se está resolviendo, el reproductor de vídeo se queda con la portada y un indicador de carga, en vez de saltar al diseño de canción y volver.
+  - **Sin vídeo.** Sin clip, sin conexión o con el modo Canción, el reproductor expandido conserva el diseño de canción de siempre.
+  - **Big Picture del teléfono.** Con el teléfono girado («turned»), se usa siempre la disposición con controles flotantes. Si el teléfono tiene Big Picture, el botón de pantalla completa no aparece, igual que en el diseño de canción.
+- **Interruptor «Canción | Vídeo».** Va en la cabecera del reproductor expandido y en la del reproductor de vídeo (`role="radiogroup"`, flechas para cambiar). El contrato `immersive.ts` ↔ `Immersive.cs` no cambia: el reproductor de vídeo sustituye el diseño entero, no una ranura.
+- **Buscador y artista.** Al tocar un vídeo se reproduce la lista desde ese vídeo en modo Vídeo y se abre directamente el reproductor de vídeo.
 - **Service worker.** `/api/music/youtube/*/video` va directo a la red, como `/stream`.
 - **Sin conexión.** Sin conexión no hay interruptor y la canción suena como canción, con su descarga si existe.
 
 ## Límites conocidos
 
-- No hay contraparte oficial: el emparejamiento es heurístico. Algunas canciones no tendrán vídeo, por ejemplo cuando el videoclip está en el canal de otro artista acreditado.
+- No hay contraparte oficial: el emparejamiento es heurístico sobre la lista «Vídeos» de los artistas acreditados. Algunas canciones no tendrán vídeo si el videoclip no aparece en la estantería «Vídeos» de ninguno de ellos.
 - En modo Vídeo con contraparte, la letra sincronizada sigue los tiempos de la canción, no los del videoclip.
 - Si al cambiar al videoclip (más largo) la canción ya había alcanzado el 90 %, la sesión de escucha pasa a medir la duración del videoclip y puede dejar de contar como reproducida hasta llegar al 90 % de este.
 - Si se pierde la conexión con el videoclip en pausa, al reanudar suena la canción en la marca de tiempo del videoclip, sin convertirla.
-- Windows y Android aún no muestran vídeos. Pueden adoptarlos con los endpoints de arriba.
+- En Windows, la latencia de salida es de momento el búfer pedido (100 ms), no el real. La sincronía medida con un clip sintético no sustituye la prueba con un vídeo de YouTube.
+
+## Para Windows y Android
+
+La PWA es la referencia visual y de comportamiento. Windows y Android siguen las mismas reglas que la PWA, salvo lo que se indica en cada plataforma. Lo implementado está en 0.10.0; lo pendiente está al final de esta sección.
+
+### Qué cuenta como vídeo propio
+
+- Solo un videoclip oficial (`OMV`) cuenta como vídeo propio (`self`). Un `UGC` nunca cuenta. El servidor responde `NONE` en ese caso, y Windows y Android siguen esa respuesta.
+- Los catálogos de vídeos (búsqueda, página de artista, listas y estantes) muestran solo `OMV`.
+
+### Entrada y escenario
+
+- Al tocar un vídeo en el buscador o en la página de un artista, se abre el reproductor en modo Vídeo: Big Picture en Windows y el reproductor completo en Android. El modo dura la sesión.
+- **Windows.** El vídeo sustituye a los diseños de Big Picture (Portada, Dividido, Apilado y Escenas): escenario negro con el vídeo a toda la ventana. El fondo Direct3D y la letra lateral se apagan; al volver a Canción regresa el diseño elegido. Mini y widget siguen mostrando la portada y sueltan el vídeo. En Windows el conmutador «Canción | Vídeo» solo está en Big Picture; la barra de reproducción no lo muestra (decisión del dueño, 2026-12-06). Un doble clic activa la pantalla completa real.
+- **Android.** En vertical, el vídeo 16:9 va arriba y los controles debajo. Al girar a horizontal, el vídeo ocupa la pantalla completa sin barras del sistema. Al ir a Inicio sigue solo el audio, sin imagen en imagen; al volver, el vídeo se reanuda sincronizado.
+- **Controles.** En ambas plataformas se ocultan a los 3 s de reproducción sin actividad (`VIDEO_HIDE_CONTROLS_MS`). No se ocultan con la cola abierta, con el foco de teclado dentro del reproductor, ni con Narrador o TalkBack activos. Con la cola abierta permanecen fijos. El botón chevron asoma la cola.
+- **Subtítulos.** Desactivados por defecto. Muestran la línea sincronizada de la canción, centrada abajo. Con contraparte, la posición del videoclip se convierte con `mapPosition` antes de elegir la línea. En Windows, «L» los activa o desactiva.
+
+### Audio y sincronía
+
+- El audio sale del propio videoclip (la contraparte) en la posición proporcional. El vídeo va mudo. Los dos lados comparten el contrato `tests/fixtures/music-video-contract.json`.
+- **Windows.** `MusicVideoSurface` (Win2D) se sincroniza cada 250 ms con `AudioEngine.AudiblePosition`, que resta la latencia de salida.
+- **Android.** Un ExoPlayer mudo a nivel de servicio (`MusicVideoController`), coordinado con `MotionPlaybackCoordinator`. La lógica de sincronía está en `MusicVideoSync.kt`.
+
+### Calidad y red
+
+- **Windows.** Con red medida (coste `Fixed` o `Variable`), en itinerancia o con el límite de datos superado, se usa 360p. En otro caso, 1080p.
+- **Android.** 360p con red medida o con Ahorro de datos.
+
+### Formato del MP4 (solo Windows)
+
+- El MP4 fragmentado de YouTube trae una lista de edición (`edts/elst`) que Media Foundation no acepta: cada archivo falla con `MF_E_END_OF_STREAM` (0xC00D3E84), que el reproductor muestra como `DecodingError`.
+- Windows pide `edits=0` y el servidor renombra `edts` a `free` sin mover ningún byte, así que la longitud y los rangos HTTP no cambian. Solo se reescribe la respuesta que empieza en el byte 0 (`server/utils/mp4-edits.ts`).
+- La PWA y Android no piden `edits` y reciben el archivo original.
+
+### Resolución, reintentos y fallos
+
+- `resolve` (`POST /api/music/video/resolve`) reintenta 5 veces con 1,5 s fijos ante 408, 425, 502, 503 y 504. Un fallo de `resolve` se recuerda 5 minutos.
+- El vídeo reintenta 5 veces (esperas de 1, 2, 4, 6 y 8 s). Tras el último fallo, se muestra «No se pudo cargar el vídeo. La canción sigue sonando.».
+- **Fallo definitivo.** Si sonaba la contraparte, el audio vuelve a la grabación de la canción en la posición proporcional (`mapPosition(pos, clipDur, songDur)`), con corte limpio y conservando la pausa. Si el audio era el propio vídeo (`self`), no cambia.
+- **Memoria de sesión.** El clip fallido queda en `failedVideoIds`, dentro del estado de sesión del modo Vídeo. Al volver a esa canción, suena su grabación con portada, sin aviso y sin reintento. No afecta a otras canciones y no se vacía al salir del modo Vídeo.
+- **Cambio tardío.** La contraparte solo sustituye al audio si la posición es menor de 5 s (`VIDEO_LATE_SWITCH_S`). Con 5 s o más, el audio no cambia a mitad de canción.
+
+### Modo Vídeo y colas
+
+- Los cambios de pista son cortes limpios: sin crossfade ni AutoMix. Los ajustes guardados no cambian.
+- Empezar una cola de canciones sale del modo Vídeo.
+
+## Cola de vídeo en Big Picture
+
+Al abrir la sección «A continuación» dentro del escenario de vídeo de Big Picture, las tarjetas 16:9 ya no marcan como «Solo audio» las canciones de YouTube cuya resolución aún no ha corrido. Las tres plataformas (Web/PWA, Windows y Android) siguen el mismo contrato compartido (`tests/fixtures/music-video-contract.json` → `queueCard`, 13 casos) y la política **«Resolver visibles»** (decisión del propietario, 2026-12-08).
+
+### Estados de tarjeta (`queueCard`)
+
+Dadas las entradas `source`, `videoType`, `songVideoId`, `artworkIsVideoThumbnail`, `resolved`, `matchVideoId` y `failed` (ids fallidos en la sesión), la función pura (`queueCardState` en TypeScript/Kotlin, `MusicVideo.QueueCardState` en .NET) evalúa en orden estricto y devuelve `{ kind: "video" | "pending" | "audio", videoId }`:
+
+1. `source != "youtube"` → `audio`.
+2. `matchVideoId != null` y `matchVideoId ∉ failed` → `video(matchVideoId)`.
+3. `videoType == "OMV"` y `songVideoId ∉ failed` → `video(songVideoId)`. Un `UGC` nunca cuenta como vídeo propio.
+4. `!resolved` → `pending`.
+5. En cualquier otro caso → `audio`.
+
+Reglas de la revisión 2 del contrato:
+- Una portada de `i.ytimg.com` por sí sola **no** promueve la tarjeta a `video`; `artworkIsVideoThumbnail` se conserva como parámetro de entrada (puede usarse para pintar la portada a sangre en `pending`/`audio`), y la detección comprueba estrictamente el host `i.ytimg.com` en las tres plataformas.
+- `resolved` es verdadero ante cualquier respuesta en caché (con o sin clip) o cualquier *miss* registrado, **aunque haya caducado** su TTL de 5 minutos. El TTL solo decide si se vuelve a solicitar la resolución cuando la tarjeta entra en vista; mientras la nueva petición está en vuelo se conserva el estado previo para evitar parpadeos `audio` → `pending`.
+
+Presentación por estado:
+- **`video`**: miniatura `https://i.ytimg.com/vi/{videoId}/hqdefault.jpg` a sangre 16:9.
+- **`pending`**: misma composición que la tarjeta de audio (portada de la canción sobre fondo desenfocado) **sin la etiqueta «Solo audio»**, sin spinner ni textos nuevos.
+- **`audio`**: composición de audio con la etiqueta «Solo audio» (`player.audioOnly`).
+
+### Resolución perezosa («Resolver visibles»)
+
+- Solo actúa mientras el escenario de vídeo de Big Picture está activo y hay conexión. Sin conexión o con `OPENFY_MUSIC_VIDEO=off`, las tarjetas sin resolver permanecen en `pending`.
+- Resuelve únicamente las tarjetas **visibles en el viewport más una fila** (no toda la cola ni todo el lote realizado).
+- Cola **FIFO** con concurrencia máxima de **2** resoluciones simultáneas; si una tarjeta sale de vista antes de empezar, se descarta de la cola pendiente (nunca se cancelan peticiones ya en vuelo).
+- Reutiliza el flujo de resolución existente (deduplicación en vuelo, TTL de *misses* de 5 minutos y reintentos) sin crear endpoints nuevos.
+- Al llegar un resultado, solo se actualiza la tarjeta afectada sin reconstruir la cola completa.
+
+### Archivos por plataforma y notas específicas
+
+| Plataforma | Contrato y estado | Vista y observación de visibles | Pruebas |
+|---|---|---|---|
+| **Compartido / Web (PWA)** | `shared/utils/music-video.ts`, `shared/utils/queue-drawer.ts`, `shared/utils/video-scroll.ts`, `app/stores/player.ts` | `app/components/BigPictureVideoQueue.vue` (`IntersectionObserver` con margen `280px` en ambos ejes e histéresis de poda de `1000 ms`) | `tests/unit/music-video-contract.test.ts`, `tests/unit/queue-drawer.test.ts`, `tests/e2e/big-picture-queue.spec.ts` |
+| **Windows** | `desktop/Openfy.Core/MusicVideo.cs`, `desktop/Openfy.Core/VideoScroll.cs`, `desktop/Openfy.Windows/ViewModels/MainViewModel.Video.cs` | `desktop/Openfy.Windows/Views/PlayerWindow.Video.cs` (throttle de `250 ms`, corte temprano por fila, realización en lotes de 24 y reutilización por clave; ver [big-picture-video-memoria.md](../platforms/windows/big-picture-video-memoria.md)) | `desktop/Openfy.Tests/MusicVideoTests.cs`, `desktop/Openfy.Tests/VideoScrollTests.cs` |
+| **Android** | `android/.../playback/MusicVideoSync.kt`, `android/.../playback/VideoModeStore.kt`, `android/.../playback/VideoScroll.kt`, `android/.../ui/OpenfyViewModel.kt` | `android/.../ui/MusicVideoStage.kt` (`ObserveVisibleQueueVideoResolution` sobre `LazyVerticalGrid` con `snapshotFlow`, debounce `120 ms` y recomposición por tarjeta) | `android/.../MusicVideoContractTest.kt`, `android/.../VideoScrollContractTest.kt` |
+
+**Composición en PWA (iPhone, escenario girado `.picture-turned`):** en WebKit móvil, la capa desenfocada `.video-queue-backdrop` podía ocluir la portada y la etiqueta «Solo audio» porque `:root .album-cover` (`position: relative`) ganaba en especificidad a `.video-queue-audio-cover` y las capas compartían `z-index: auto`. `BigPictureVideoQueue.vue` aísla cada tarjeta con `isolation: isolate`, fija el orden explícito de capas (`backdrop` 0, `scrim` 1, `cover` 2 con `position: absolute`, `badge`/`duration` 3), indexa `broken` por `videoId` del clip y aplica histéresis de poda de 1 s. Se conserva `loading="lazy"` en las imágenes de la cola web porque renderiza todas las tarjetas y quitarlo descargaría todas las miniaturas a la vez. Queda pendiente confirmar la ausencia de parpadeo en un iPhone físico (las ejecuciones WebKit emuladas no la sustituyen).
+
+### Pendiente
+
+- Medir el búfer real de WASAPI en Windows y sustituir la latencia supuesta.
+- Validar con vídeos reales de YouTube en Windows y en Android (emulador o teléfono). Ver [youtube-validation.md](youtube-validation.md).
+- Windows: el menú «…» de opciones de canción en el escenario no está implementado. Requiere exponer `SongMenu`.
+- iPhone físico, como en la PWA.
 
 ## Validación
 

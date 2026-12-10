@@ -1,0 +1,648 @@
+{
+  "constants": {
+    "retries": 5,
+    "retryDelaysMs": [
+      1000,
+      2000,
+      4000,
+      6000,
+      8000
+    ],
+    "hideControlsMs": 3000,
+    "seekLeadSeconds": 0.15,
+    "firstFrameTimeoutMs": 8000,
+    "retryFrameTimeoutMs": 4000,
+    "lateSwitchSeconds": 5
+  },
+  "mapPosition": [
+    {
+      "name": "song to clip start",
+      "position": 0,
+      "from": 200,
+      "to": 240,
+      "expected": 0
+    },
+    {
+      "name": "song to clip sample",
+      "position": 30,
+      "from": 200,
+      "to": 240,
+      "expected": 36
+    },
+    {
+      "name": "song to clip clipped to end minus one",
+      "position": 230,
+      "from": 200,
+      "to": 240,
+      "expected": 239
+    },
+    {
+      "name": "clip to song start",
+      "position": 0,
+      "from": 240,
+      "to": 200,
+      "expected": 0
+    },
+    {
+      "name": "clip to song middle",
+      "position": 120,
+      "from": 240,
+      "to": 200,
+      "expected": 100
+    },
+    {
+      "name": "clip to song final second",
+      "position": 239,
+      "from": 240,
+      "to": 200,
+      "expected": 199
+    },
+    {
+      "name": "null source duration",
+      "position": 120,
+      "from": null,
+      "to": 200,
+      "expected": 120
+    },
+    {
+      "name": "null target duration",
+      "position": 120,
+      "from": 200,
+      "to": null,
+      "expected": 120
+    },
+    {
+      "name": "non finite position",
+      "position": "NaN",
+      "from": 200,
+      "to": 240,
+      "expected": 0
+    }
+  ],
+  "drift": [
+    {
+      "audio": 10,
+      "video": 10.079,
+      "expected": {
+        "action": "none"
+      }
+    },
+    {
+      "audio": 10,
+      "video": 9.921,
+      "expected": {
+        "action": "none"
+      }
+    },
+    {
+      "audio": 10,
+      "video": 10.0799999,
+      "expected": {
+        "action": "none"
+      }
+    },
+    {
+      "audio": 10,
+      "video": 9.92,
+      "expected": {
+        "action": "nudge",
+        "rate": 1.03
+      }
+    },
+    {
+      "audio": 10,
+      "video": 10.08,
+      "expected": {
+        "action": "nudge",
+        "rate": 0.97
+      }
+    },
+    {
+      "audio": 10,
+      "video": 9.601,
+      "expected": {
+        "action": "nudge",
+        "rate": 1.03
+      }
+    },
+    {
+      "audio": 10,
+      "video": 10.399,
+      "expected": {
+        "action": "nudge",
+        "rate": 0.97
+      }
+    },
+    {
+      "audio": 10,
+      "video": 9.6,
+      "expected": {
+        "action": "seek",
+        "to": 10
+      }
+    },
+    {
+      "audio": 10,
+      "video": 10.4,
+      "expected": {
+        "action": "seek",
+        "to": 10
+      }
+    },
+    {
+      "audio": 10,
+      "video": 10.401,
+      "expected": {
+        "action": "seek",
+        "to": 10
+      }
+    },
+    {
+      "audio": 10,
+      "video": 9.599,
+      "expected": {
+        "action": "seek",
+        "to": 10
+      }
+    },
+    {
+      "audio": 10,
+      "video": 11,
+      "expected": {
+        "action": "seek",
+        "to": 10
+      }
+    }
+  ],
+  "selfVideo": [
+    {
+      "videoType": "OMV",
+      "self": true
+    },
+    {
+      "videoType": "UGC",
+      "self": false
+    },
+    {
+      "videoType": "ATV",
+      "self": false
+    },
+    {
+      "videoType": null,
+      "self": false
+    }
+  ],
+  "lateSwitch": [
+    {
+      "position": 0,
+      "switch": true
+    },
+    {
+      "position": 4.999,
+      "switch": true
+    },
+    {
+      "position": 5,
+      "switch": false
+    },
+    {
+      "position": 5.001,
+      "switch": false
+    },
+    {
+      "position": 6,
+      "switch": false
+    }
+  ],
+  "controlsHidden": [
+    {
+      "overlay": true,
+      "idle": true,
+      "playing": true,
+      "queueOpen": false,
+      "hidden": true
+    },
+    {
+      "overlay": true,
+      "idle": true,
+      "playing": true,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": true,
+      "idle": true,
+      "playing": false,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": true,
+      "idle": true,
+      "playing": false,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": true,
+      "idle": false,
+      "playing": true,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": true,
+      "idle": false,
+      "playing": true,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": true,
+      "idle": false,
+      "playing": false,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": true,
+      "idle": false,
+      "playing": false,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": true,
+      "playing": true,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": true,
+      "playing": true,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": true,
+      "playing": false,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": true,
+      "playing": false,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": false,
+      "playing": true,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": false,
+      "playing": true,
+      "queueOpen": true,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": false,
+      "playing": false,
+      "queueOpen": false,
+      "hidden": false
+    },
+    {
+      "overlay": false,
+      "idle": false,
+      "playing": false,
+      "queueOpen": true,
+      "hidden": false
+    }
+  ],
+  "failureRecovery": [
+    {
+      "name": "counterpart mid",
+      "songVideoId": "song0000001",
+      "songDuration": 200,
+      "audibleVideoId": "clip0000001",
+      "audibleDuration": 240,
+      "position": 120,
+      "expected": {
+        "videoId": "song0000001",
+        "position": 100
+      }
+    },
+    {
+      "name": "counterpart start",
+      "songVideoId": "song0000001",
+      "songDuration": 200,
+      "audibleVideoId": "clip0000001",
+      "audibleDuration": 240,
+      "position": 0,
+      "expected": {
+        "videoId": "song0000001",
+        "position": 0
+      }
+    },
+    {
+      "name": "counterpart final second",
+      "songVideoId": "song0000001",
+      "songDuration": 200,
+      "audibleVideoId": "clip0000001",
+      "audibleDuration": 240,
+      "position": 239,
+      "expected": {
+        "videoId": "song0000001",
+        "position": 199
+      }
+    },
+    {
+      "name": "null durations",
+      "songVideoId": "song0000001",
+      "songDuration": null,
+      "audibleVideoId": "clip0000001",
+      "audibleDuration": null,
+      "position": 120,
+      "expected": {
+        "videoId": "song0000001",
+        "position": 120
+      }
+    },
+    {
+      "name": "self audible stays",
+      "songVideoId": "song0000001",
+      "songDuration": 200,
+      "audibleVideoId": "song0000001",
+      "audibleDuration": 200,
+      "position": 120,
+      "expected": null
+    }
+  ],
+  "usableMatch": [
+    {
+      "name": "failed counterpart",
+      "match": {
+        "videoId": "clip0000001",
+        "duration": 240,
+        "kind": "counterpart"
+      },
+      "failed": [
+        "clip0000001"
+      ],
+      "expected": null
+    },
+    {
+      "name": "failed self",
+      "match": {
+        "videoId": "song0000001",
+        "duration": 200,
+        "kind": "self"
+      },
+      "failed": [
+        "song0000001"
+      ],
+      "expected": null
+    },
+    {
+      "name": "other clip failed keeps match",
+      "match": {
+        "videoId": "clip0000001",
+        "duration": 240,
+        "kind": "counterpart"
+      },
+      "failed": [
+        "clip0000002"
+      ],
+      "expected": {
+        "videoId": "clip0000001",
+        "duration": 240,
+        "kind": "counterpart"
+      }
+    },
+    {
+      "name": "no match",
+      "match": null,
+      "failed": [
+        "clip0000001"
+      ],
+      "expected": null
+    },
+    {
+      "name": "null videoId kept",
+      "match": {
+        "videoId": null,
+        "duration": null,
+        "kind": null
+      },
+      "failed": [
+        "clip0000001"
+      ],
+      "expected": {
+        "videoId": null,
+        "duration": null,
+        "kind": null
+      }
+    }
+  ],
+  "queueCard": [
+    {
+      "name": "unresolved ATV is pending",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "resolved without clip is audio",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "resolved counterpart is video",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": "clip0000001",
+      "failed": [],
+      "expected": {
+        "kind": "video",
+        "videoId": "clip0000001"
+      }
+    },
+    {
+      "name": "failed counterpart is audio",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": "clip0000001",
+      "failed": [
+        "clip0000001"
+      ],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "OMV is video without resolving",
+      "source": "youtube",
+      "videoType": "OMV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "video",
+        "videoId": "song0000001"
+      }
+    },
+    {
+      "name": "failed OMV unresolved is pending",
+      "source": "youtube",
+      "videoType": "OMV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [
+        "song0000001"
+      ],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "failed OMV resolved is audio",
+      "source": "youtube",
+      "videoType": "OMV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [
+        "song0000001"
+      ],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "UGC is not self video",
+      "source": "youtube",
+      "videoType": "UGC",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "missing videoType unresolved is pending",
+      "source": "youtube",
+      "videoType": null,
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "video-thumbnail artwork alone is not a video",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": true,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "pending",
+        "videoId": null
+      }
+    },
+    {
+      "name": "video-thumbnail artwork resolved without clip is audio",
+      "source": "youtube",
+      "videoType": "ATV",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": true,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [
+        "song0000001"
+      ],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "local track is audio",
+      "source": "local",
+      "videoType": null,
+      "songVideoId": null,
+      "artworkIsVideoThumbnail": false,
+      "resolved": false,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    },
+    {
+      "name": "UGC with video-thumbnail artwork resolved without clip is audio",
+      "source": "youtube",
+      "videoType": "UGC",
+      "songVideoId": "song0000001",
+      "artworkIsVideoThumbnail": true,
+      "resolved": true,
+      "matchVideoId": null,
+      "failed": [],
+      "expected": {
+        "kind": "audio",
+        "videoId": null
+      }
+    }
+  ]
+}

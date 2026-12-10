@@ -15,6 +15,14 @@ const songs = {
   lastLine: [{ time: 3, text: 'Ño ñandú' }],
   manyLines: Array.from({ length: 11 }, (_, i) => ({ time: i * 2, text: `line ${i} word` })),
   clamped: [{ time: 0, text: 'a b' }, { time: 30, text: 'c' }],
+  semanticIcons: [
+    { time: 1, text: "«Stars!» Star's ¡Corazón! Relámpago," },
+    { time: 4, text: 'love love fire moon' },
+    { time: 7, text: 'SPARKLE SUN cloud SNOW wave leaf flower' },
+    { time: 10, text: 'butterfly planet globe wing eye lips ghost' },
+    { time: 13, text: 'skull crown diamond infinity hourglass key lock' },
+    { time: 16, text: 'music vinyl mic wine home heartbreak' },
+  ],
 }
 const trackId = 'youtube:dQw4w9WgXcQ'
 const out = {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { reconnectDelay } from '../shared/utils/startup'
+import { resolveChromeWebLogo } from '../shared/utils/branding'
 import { clayTint } from '../shared/utils/clay-tint'
+import { colorLogo } from '../shared/utils/theme-colors'
 import type { PageChromeColors } from './composables/usePageChrome'
 import './assets/artist-chrome.css'
 import './assets/page-chrome.css'
@@ -71,12 +73,15 @@ watch([pageChrome, () => appearance.theme], ([colors, theme]) => {
     if (colors) root.style.setProperty(`--chrome-${key}`, colors[key])
     else root.style.removeProperty(`--chrome-${key}`)
   }
+  if (colors) root.style.setProperty('--chrome-accent', colorLogo(colors.background).accent)
+  else root.style.removeProperty('--chrome-accent')
   const tinted = theme === 'clay' && colors ? clayTint(colors.background) : undefined
   for (const [key, cssVar] of Object.entries(CLAY_TINT_VARS) as [keyof typeof CLAY_TINT_VARS, string][]) {
     if (tinted) root.style.setProperty(cssVar, tinted[key])
     else root.style.removeProperty(cssVar)
   }
 }, { immediate: true })
+const chromeLogo = computed(() => resolveChromeWebLogo(appearance.resolvedLogo, appearance.logo, pageChrome.value?.background))
 const importOpen = useState('importOpen', () => false)
 const playlistOpen = useState('playlistOpen', () => false)
 const playlistName = ref('')
@@ -96,9 +101,12 @@ const currentNav = (path: string) => route.path === path || (path === '/search' 
 /** Phone tabs behave like iOS navigation stacks: a detail page keeps the tab it was opened from. */
 const tabRoots = ['/', '/search', '/library', '/downloads']
 const tabFor = (path: string) => tabRoots.includes(path) ? path : path.startsWith('/music/') ? '/search'
-  : ['/album/', '/artist/', '/playlist/'].some(prefix => path.startsWith(prefix)) || ['/favorites', '/most-played'].includes(path) ? '/library' : '/'
+  : ['/album/', '/artist/', '/playlist/'].some(prefix => path.startsWith(prefix)) || ['/favorites', '/most-played', '/recap'].includes(path) || path.startsWith('/recap/') ? '/library' : '/'
 const activeTab = ref(tabFor(route.path))
-watch(() => route.path, path => { if (tabRoots.includes(path)) activeTab.value = path })
+watch(() => route.path, path => {
+  if (tabRoots.includes(path)) activeTab.value = path
+  else if (path === '/recap' || path.startsWith('/recap/')) activeTab.value = '/library'
+})
 /** Tapping the tab you are already on scrolls back to the top (and re-tapping Search focuses the field). */
 function tabClick(to: string) {
   if (route.path === to) {
@@ -216,10 +224,10 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     <a href="#main" class="skip-link">{{ t('common.skipToContent') }}</a>
     <div class="status-backdrop" aria-hidden="true" />
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
-      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="appearance.logoUrl" :class="{ 'is-custom': appearance.resolvedLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
+      <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="chromeLogo.logoUrl" :class="{ 'is-custom': chromeLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
       <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
-        <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
+        <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' || route.path === '/recap' || route.path.startsWith('/recap/') }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
         <NuxtLink to="/favorites" class="collection-link" :class="{ current: route.path === '/favorites' }"><AlbumCover favorite /><span class="track-copy"><strong>{{ t('nav.favorites') }}</strong><span>{{ tp('counts.song', [...library.collectionMap.values()].filter(t => t.favorite).length) }}</span></span></NuxtLink>
         <NuxtLink to="/downloads" class="collection-link" :class="{ current: route.path === '/downloads' }"><span class="download-cover"><OIcon name="download" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.downloads') }}</strong><span>{{ t('nav.onThisDevice') }}</span></span></NuxtLink>
         <NuxtLink v-for="playlist in library.playlists" :key="playlist.id" :to="`/playlist/${playlist.id}`" class="collection-link" :class="{ current: route.path === `/playlist/${playlist.id}` }"><AlbumCover :src="library.collectionMap.get(playlist.trackIds[0] || '')?.artwork" /><span class="track-copy"><strong>{{ playlist.name }}</strong><span>{{ t('common.playlist') }} · {{ tp('counts.song', playlist.trackIds.length) }}</span></span></NuxtLink>

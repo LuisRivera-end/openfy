@@ -166,6 +166,45 @@ test.describe('Artist visual identity and header motion', () => {
     await expect(page.locator('.app-shell')).not.toHaveClass(/\bartist-chrome\b/)
   })
 
+  test('desktop sidebar Openfy logo and dot follow the artist palette and restore on exit', async ({ page }, info) => {
+    test.skip(info.project.name !== 'chromium', 'Sidebar brand mark is desktop-only.')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.route('**/api/motion/resolve', route => route.fulfill({ json: { status: 'none' } satisfies MotionArtResult }))
+
+    await page.addInitScript(() => {
+      localStorage.setItem('openfy-theme', 'glass')
+      localStorage.setItem('openfy-theme-mode', 'dark')
+      localStorage.setItem('openfy-logo', 'auto')
+    })
+
+    await boot(page, `/music/artist/${artist.id}`)
+    await expect(page.locator('.app-shell')).toHaveClass(/\bartist-chrome\b/)
+    await expect.poll(() => page.locator('.artist-page').evaluate(el => getComputedStyle(el).getPropertyValue('--artist-base').trim())).toBe(bannerTheme.base)
+
+    const brandImg = page.locator('.sidebar .brand img')
+    await expect(brandImg).toHaveAttribute('src', /^data:image\/svg\+xml;charset=utf-8,/)
+
+    const chromeAccent = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--chrome-accent').trim().toLowerCase(),
+    )
+    expect(chromeAccent).toMatch(/^#[0-9a-f]{6}$/)
+    expect(chromeAccent).not.toBe('#c3b2ee')
+    await expect.poll(async () => decodeURIComponent((await brandImg.getAttribute('src')) || '').toLowerCase()).toContain(chromeAccent)
+
+    const hexToRgb = (hex: string) => {
+      const value = Number.parseInt(hex.slice(1), 16)
+      return `rgb(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255})`
+    }
+    await expect(page.locator('.sidebar .brand-dot')).toHaveCSS('color', hexToRgb(chromeAccent))
+
+    // Global favicon stays on the user's theme logo while the in-app sidebar logo follows the artist.
+    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
+
+    await page.locator('.sidebar .brand').click()
+    await expect(page.locator('.app-shell')).not.toHaveClass(/\bartist-chrome\b/)
+    await expect(brandImg).toHaveAttribute('src', /\/icons\/lilac\/openfy\.svg$/)
+  })
+
   test('on a phone the header art reaches the status bar and the search row gives way to it', async ({ page }, info) => {
     test.skip(info.project.name !== 'mobile-webkit', 'Phone layout.')
     await page.route('**/api/motion/resolve', route => route.fulfill({ json: { status: 'none' } satisfies MotionArtResult }))

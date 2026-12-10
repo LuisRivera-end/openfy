@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.TextureView
 import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -34,12 +35,16 @@ import androidx.media3.session.MediaSessionService
 import androidx.room.withTransaction
 import app.openfy.android.MainActivity
 import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.LibraryDao
 import app.openfy.android.data.ListeningRow
+import app.openfy.android.data.ListeningSessionRow
 import app.openfy.android.data.RecentContext
 import app.openfy.android.data.Song
 import app.openfy.android.data.SyncMeta
 import app.openfy.android.data.toMixAnalysis
 import app.openfy.android.preferences
+import app.openfy.android.sync.TelemetryCodec
+import app.openfy.android.sync.TelemetrySync
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CancellationException
@@ -96,6 +101,43 @@ interface PlaybackCommandBridge {
 
     /** Replaces the active queue with [items] starting at [startIndex] under an explicit [mode]. */
     fun playQueue(items: List<MediaItem>, startIndex: Int, mode: ShuffleMode)
+
+    /** Toggles Music Video mode for the current session without altering saved transition preferences. */
+    fun setVideoMode(enabled: Boolean) {}
+
+    /** Toggles Music Video synchronized-lyric captions for the current session. */
+    fun setVideoCaptions(enabled: Boolean) {}
+
+    /** Enables Music Video mode and starts playing [items] at [startIndex]. */
+    fun playVideoQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean = false) {
+        setVideoMode(true)
+        playQueue(items, startIndex, shuffled)
+    }
+
+    /** Binds the UI [TextureView] to the service-owned [MusicVideoController]. */
+    fun attachVideoTexture(textureView: TextureView) {}
+
+    /** Unbinds a previously attached [TextureView] (safe across Activity rotation; call on `onDispose`/`onDestroy`). */
+    fun detachVideoTexture(textureView: TextureView) {}
+
+    /** Informs whether the expanded video surface is currently visible (e.g. collapsed mini-player = false). */
+    fun setVideoSurfaceVisible(visible: Boolean) {}
+
+    /** Marks the UI as returning to foreground (`onStart`) so video playback can resume synced. */
+    fun onVideoUiStart() {}
+
+    /**
+     * Marks the UI as leaving to background/Home (`onStop`), releasing the video source and [TextureView] reference immediately.
+     * The UI must re-bind via [attachVideoTexture] when returning to foreground.
+     */
+    fun onVideoUiStop() {}
+
+    /** Requests music-video match resolution for [song] (e.g. when opening the expanded player). */
+    fun resolveCurrentVideo(song: Song) {}
+
+    /** Service-owned video controller exposing `videoReady`, `videoSize`, and `activeVideoId` state flows. */
+    val videoController: MusicVideoController?
+        get() = null
 }
 
 internal data class PendingListening(
@@ -106,13 +148,113 @@ internal data class PendingListening(
     var lastPlayedAt: Long,
 )
 
+internal data class PendingSessionSnapshot(
+    val id: String,
+    val songId: String,
+    val sequence: Int,
+    val startedAt: Long,
+    val updatedAt: Long,
+    val durationMs: Long?,
+    val listenedMs: Long,
+    val days: Map<String, Long>,
+    val qualifiedAt: Long?,
+    val contextJson: String?,
+    val fallbackTitle: String?,
+    val fallbackArtist: String?,
+    val fallbackAlbum: String?,
+    val fallbackArtwork: String?,
+)
+
+internal class ActiveSessionTracker(
+    val id: String = UUID.randomUUID().toString(),
+    val songId: String,
+    private val contextJson: String?,
+    private val fallbackTitle: String?,
+    private val fallbackArtist: String?,
+    private val fallbackAlbum: String?,
+    private val fallbackArtwork: String?,
+) {
+    private var startedAt: Long = 0L
+    private var updatedAt: Long = 0L
+    private var durationMs: Long? = null
+    private val days = LinkedHashMap<String, Long>()
+    private var listenedMs: Long = 0L
+    private var qualifiedAt: Long? = null
+    private var sequence: Int = 0
+    var dirty: Boolean = false
+        private set
+
+    fun record(
+        sampledDays: Map<String, Long>,
+        counted: Boolean,
+        at: Long,
+        rawDurationMs: Long,
+    ) {
+        val sampleMs = sampledDays.values.sum()
+        if (sampleMs <= 0L && !counted) return
+        if (sampleMs > 0L) {
+            if (startedAt == 0L) {
+                startedAt = (at - sampleMs).coerceAtMost(at)
+            }
+            updatedAt = maxOf(updatedAt, startedAt, at)
+            sampledDays.forEach { (day, amount) ->
+                if (amount > 0L) {
+                    days[day] = (days[day] ?: 0L) + amount
+                }
+            }
+            listenedMs = days.values.sum()
+            // Keep the wire invariant listenedMs <= updatedAt - startedAt + 1000 even if the wall clock stepped back.
+            updatedAt = maxOf(updatedAt, startedAt + listenedMs - 1_000L)
+        }
+        val candidateDuration = rawDurationMs.takeIf { it in 1L..86_400_000L }
+        if (candidateDuration != null && (qualifiedAt == null || listenedMs.toDouble() >= candidateDuration * 0.9)) {
+            durationMs = candidateDuration
+        }
+        if (counted && qualifiedAt == null && listenedMs > 0L) {
+            val effectiveDuration = durationMs ?: candidateDuration
+            if (effectiveDuration != null && listenedMs.toDouble() >= effectiveDuration * 0.9) {
+                durationMs = effectiveDuration
+                if (startedAt == 0L) startedAt = at
+                updatedAt = maxOf(updatedAt, startedAt, at)
+                qualifiedAt = at.coerceIn(startedAt, updatedAt)
+            }
+        }
+        if (listenedMs > 0L) {
+            dirty = true
+        }
+    }
+
+    fun drainSnapshot(): PendingSessionSnapshot? {
+        if (!dirty || listenedMs <= 0L || startedAt <= 0L) return null
+        dirty = false
+        sequence += 1
+        return PendingSessionSnapshot(
+            id = id,
+            songId = songId,
+            sequence = sequence,
+            startedAt = startedAt,
+            updatedAt = maxOf(startedAt, updatedAt),
+            durationMs = durationMs,
+            listenedMs = listenedMs,
+            days = LinkedHashMap(days),
+            qualifiedAt = qualifiedAt,
+            contextJson = contextJson,
+            fallbackTitle = fallbackTitle,
+            fallbackArtist = fallbackArtist,
+            fallbackAlbum = fallbackAlbum,
+            fallbackArtwork = fallbackArtwork,
+        )
+    }
+}
+
 internal class ListeningBatcher {
     val pending = mutableMapOf<String, PendingListening>()
+    val pendingSessions = linkedMapOf<String, PendingSessionSnapshot>()
     var recent: RecentContext? = null
         private set
     var lastFlushAt = 0L
 
-    val isEmpty: Boolean get() = pending.isEmpty() && recent == null
+    val isEmpty: Boolean get() = pending.isEmpty() && pendingSessions.isEmpty() && recent == null
 
     fun accumulate(days: Map<String, Long>, songId: String, counted: Boolean, at: Long, recentContext: RecentContext?) {
         days.forEach { (day, amount) ->
@@ -125,21 +267,34 @@ internal class ListeningBatcher {
         if (recentContext != null) recent = recentContext
     }
 
+    fun stageSession(snapshot: PendingSessionSnapshot) {
+        val existing = pendingSessions[snapshot.id]
+        if (existing == null || snapshot.sequence >= existing.sequence) {
+            pendingSessions[snapshot.id] = snapshot
+        }
+    }
+
     fun shouldFlush(counted: Boolean, nowMonotonic: Long, force: Boolean = false): Boolean {
         if (isEmpty) return false
-        return force || counted || (pending.isNotEmpty() && nowMonotonic - lastFlushAt >= 15_000L)
+        return force || counted || ((pending.isNotEmpty() || pendingSessions.isNotEmpty()) && nowMonotonic - lastFlushAt >= 15_000L)
     }
 
-    fun drain(nowMonotonic: Long): Pair<Map<String, PendingListening>, RecentContext?> {
+    fun drain(nowMonotonic: Long): Triple<Map<String, PendingListening>, RecentContext?, List<PendingSessionSnapshot>> {
         val drained = HashMap(pending)
         val drainedRecent = recent
+        val drainedSessions = pendingSessions.values.toList()
         pending.clear()
+        pendingSessions.clear()
         recent = null
         lastFlushAt = nowMonotonic
-        return drained to drainedRecent
+        return Triple(drained, drainedRecent, drainedSessions)
     }
 
-    fun restore(flushed: Map<String, PendingListening>, flushedRecent: RecentContext?) {
+    fun restore(
+        flushed: Map<String, PendingListening>,
+        flushedRecent: RecentContext?,
+        flushedSessions: List<PendingSessionSnapshot> = emptyList(),
+    ) {
         flushed.forEach { (key, p) ->
             val cur = pending[key]
             if (cur == null) {
@@ -148,6 +303,12 @@ internal class ListeningBatcher {
                 cur.listenedMs += p.listenedMs
                 cur.plays += p.plays
                 cur.lastPlayedAt = maxOf(cur.lastPlayedAt, p.lastPlayedAt)
+            }
+        }
+        flushedSessions.forEach { snap ->
+            val cur = pendingSessions[snap.id]
+            if (cur == null || snap.sequence >= cur.sequence) {
+                pendingSessions[snap.id] = snap
             }
         }
         if (flushedRecent != null && recent == null) {
@@ -212,9 +373,17 @@ class PlaybackService : MediaSessionService() {
     private var shuffleJob: Job? = null
     private var speedRampJob: Job? = null
     private var transitionCompletionJob: Job? = null
+    private var videoTrackJob: Job? = null
+    private var videoModeJob: Job? = null
+    private var suppressVideoModeHandler = false
+    private var musicVideoController: MusicVideoController? = null
+    @Volatile private var uiInForeground = false
+    @Volatile private var currentAudibleVideoIdSnapshot: String? = null
 
     private var listening = ListeningClock()
     private val batcher = ListeningBatcher()
+    private val flushMutex = Mutex()
+    private var activeSession: ActiveSessionTracker? = null
     private var songId: String? = null
     private var lastDuration = 0L
     private var recordedRecent = false
@@ -326,9 +495,15 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        override fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
+        private fun launchQueue(
+            items: List<MediaItem>,
+            startIndex: Int,
+            shuffled: Boolean,
+            videoMode: Boolean,
+        ) {
             scope.launch {
                 restore?.cancel()
+                setVideoModeForNewQueue(enabled = videoMode, items = items)
                 val mode = if (shuffled) {
                     if (app.shuffleMode.value == ShuffleMode.Smart) ShuffleMode.Smart else ShuffleMode.Shuffle
                 } else {
@@ -339,13 +514,99 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        override fun playQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
+            launchQueue(items, startIndex, shuffled, videoMode = false)
+        }
+
         override fun playQueue(items: List<MediaItem>, startIndex: Int, mode: ShuffleMode) {
             scope.launch {
                 restore?.cancel()
+                setVideoModeForNewQueue(enabled = false, items = items)
                 val fullShuffle = mode != ShuffleMode.Off && startIndex < 0
                 playQueueInternal(items, startIndex, mode, fullShuffle)
             }
         }
+
+        override fun setVideoMode(enabled: Boolean) {
+            if (enabled) uiInForeground = true
+            VideoModeStore.setVideoMode(enabled)
+        }
+
+        override fun setVideoCaptions(enabled: Boolean) {
+            VideoModeStore.setVideoCaptions(enabled)
+        }
+
+        override fun playVideoQueue(items: List<MediaItem>, startIndex: Int, shuffled: Boolean) {
+            uiInForeground = true
+            launchQueue(items, startIndex, shuffled, videoMode = true)
+        }
+
+        override fun attachVideoTexture(textureView: TextureView) {
+            scope.launch {
+                restore?.join()
+                musicVideoController?.attach(textureView)
+            }
+        }
+
+        override fun detachVideoTexture(textureView: TextureView) {
+            scope.launch {
+                musicVideoController?.detach(textureView)
+            }
+        }
+
+        override fun setVideoSurfaceVisible(visible: Boolean) {
+            scope.launch {
+                musicVideoController?.setSurfaceVisible(visible)
+            }
+        }
+
+        override fun onVideoUiStart() {
+            scope.launch {
+                uiInForeground = true
+                musicVideoController?.onUiStart()
+            }
+        }
+
+        override fun onVideoUiStop() {
+            scope.launch {
+                uiInForeground = false
+                musicVideoController?.onUiStop()
+            }
+        }
+
+        override fun resolveCurrentVideo(song: Song) {
+            VideoModeStore.resolve(song)
+        }
+
+        override val videoController: MusicVideoController?
+            get() = musicVideoController
+    }
+
+    private val videoDelegate = object : VideoPlaybackDelegate {
+        override fun onVideoModeChanged(enabled: Boolean) {
+            if (suppressVideoModeHandler) return
+            videoModeJob?.cancel()
+            videoModeJob = scope.launch {
+                restore?.join()
+                handleVideoModeChanged(enabled)
+            }
+        }
+
+        override fun onVideoResolvedForActiveSong(videoId: String) {
+            scope.launch {
+                restore?.join()
+                handleVideoResolved(videoId)
+            }
+        }
+
+        override fun onVideoFailureSwitchBack(song: Song) {
+            scope.launch {
+                restore?.join()
+                handleVideoFailureSwitchBack(song)
+            }
+        }
+
+        override fun currentAudibleVideoId(): String? = currentAudibleVideoIdSnapshot
     }
 
     private class RestoredPlayback(
@@ -450,6 +711,31 @@ class PlaybackService : MediaSessionService() {
         deckA.addListener(DeckListener(deckA, deckAEffects))
         deckB.addListener(DeckListener(deckB, deckBEffects))
 
+        VideoModeStore.bind(app, videoDelegate)
+        musicVideoController = MusicVideoController(
+            app = app,
+            scope = scope,
+            clock = object : AudioDeckClock {
+                override fun positionMs(): Long = activeDeck.currentPosition
+                override fun durationMs(): Long = activeDeck.duration
+                override fun isPlaying(): Boolean = activeDeck.isPlaying
+                override fun playWhenReady(): Boolean = activeDeck.playWhenReady
+                override fun isBuffering(): Boolean = activeDeck.playbackState == Player.STATE_BUFFERING
+                override fun isReady(): Boolean = activeDeck.playbackState == Player.STATE_READY
+                override fun speed(): Float = activeDeck.playbackParameters.speed
+                override fun audibleVideoId(): String? = audibleVideoIdOfItem(activeDeck.currentMediaItem)
+            },
+            onForegroundChanged = { foreground ->
+                uiInForeground = foreground
+                if (foreground) {
+                    scope.launch {
+                        restore?.join()
+                        syncVideoStoreForCurrentItem(resolveInForeground = true)
+                    }
+                }
+            },
+        ).also { it.start() }
+
         app.playbackCommands = playbackBridge
 
         scope.launch {
@@ -508,7 +794,14 @@ class PlaybackService : MediaSessionService() {
                         } else {
                             UUID.randomUUID().toString().also { seenQueueIds.add(it) }
                         }
-                        restoredItems.add(mediaItem(song, contextOverrideJson = contextObj?.toString(), queueId = qid))
+                        restoredItems.add(
+                            mediaItem(
+                                song,
+                                contextOverrideJson = contextObj?.toString(),
+                                queueId = qid,
+                                allowCounterpart = false,
+                            )
+                        )
                     }
                     if (restoredItems.isEmpty()) return@withContext null
 
@@ -581,6 +874,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             publish()
+            syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
         }
 
         // Listening telemetry & snapshot persist loop
@@ -658,15 +952,12 @@ class PlaybackService : MediaSessionService() {
                         suppressActiveCallbacks = false
                     }
                     val rolledItem = deck.currentMediaItem
-                    effects.onItemTransition(rolledItem?.mediaId)
+                    effects.onItemTransition(audibleEffectsKey(rolledItem))
                     recordListening(forceFlush = true)
-                    songId = rolledItem?.mediaId
-                    listening = ListeningClock()
-                    lastDuration = 0L
-                    recordedRecent = false
-                    playbackContext = rolledItem?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+                    beginListeningTrack(rolledItem)
                     resetClock()
                     publish()
+                    syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
                     scope.launch { persist() }
                     return
                 }
@@ -679,15 +970,12 @@ class PlaybackService : MediaSessionService() {
             cachedNextRound = null
             snapshotActiveQueue()
 
-            effects.onItemTransition(item?.mediaId)
+            effects.onItemTransition(audibleEffectsKey(item))
             recordListening(forceFlush = true)
-            songId = item?.mediaId
-            listening = ListeningClock()
-            lastDuration = 0L
-            recordedRecent = false
-            playbackContext = item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+            beginListeningTrack(item)
             resetClock()
             publish()
+            syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
             scope.launch { persist() }
         }
 
@@ -702,6 +990,7 @@ class PlaybackService : MediaSessionService() {
             }
             recordListening(oldPosition.positionMs, lastDuration, forceFlush = true)
             resetClock()
+            musicVideoController?.syncNow()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -712,6 +1001,7 @@ class PlaybackService : MediaSessionService() {
             }
             recordListening(forceFlush = !isPlaying)
             publish()
+            musicVideoController?.syncNow()
             scope.launch { persist() }
         }
 
@@ -727,6 +1017,15 @@ class PlaybackService : MediaSessionService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (deck === fadingOutDeck && isTransitionActive && playbackState == Player.STATE_ENDED) {
                 onOutgoingEndedEarly()
+            }
+            if (deck === activeDeck && !suppressActiveCallbacks) {
+                musicVideoController?.syncNow()
+            }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            if (deck === activeDeck && !suppressActiveCallbacks) {
+                musicVideoController?.syncNow()
             }
         }
 
@@ -922,6 +1221,26 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun setVideoModeForNewQueue(enabled: Boolean, items: List<MediaItem>) {
+        if (items.isEmpty()) {
+            VideoModeStore.setVideoMode(enabled)
+            return
+        }
+        // Replacing the queue immediately handles recording selection and video sync in playQueueInternal,
+        // so suppress the stale-queue delegate handler to avoid switching recordings on the outgoing queue.
+        videoModeJob?.cancel()
+        suppressVideoModeHandler = true
+        try {
+            VideoModeStore.setVideoMode(enabled)
+        } finally {
+            suppressVideoModeHandler = false
+        }
+        if (!enabled) {
+            VideoModeStore.refreshLoadedVideo(null)
+            musicVideoController?.syncNow()
+        }
+    }
+
     private suspend fun playQueueInternal(
         items: List<MediaItem>,
         startIndex: Int,
@@ -931,6 +1250,7 @@ class PlaybackService : MediaSessionService() {
         if (items.isEmpty()) return
         cancelTransitionAndPreload()
         shuffleJob?.cancel()
+        videoModeJob?.cancel()
         failedPreloadKey = null
         cachedNextRound = null
 
@@ -969,9 +1289,18 @@ class PlaybackService : MediaSessionService() {
             mixed to idx
         }
 
+        val needsVideoRefresh = VideoModeStore.videoMode.value || ordered.any { item ->
+            item.mediaId.startsWith("youtube:") &&
+                audibleVideoIdOfItem(item) != item.mediaId.removePrefix("youtube:")
+        }
+        val finalOrdered = if (needsVideoRefresh) {
+            refreshItemsForVideoMode(ordered)
+        } else {
+            ordered
+        }
         app.shuffleMode.value = mode
         activeDeck.shuffleModeEnabled = false
-        activeDeck.setMediaItems(ordered, resolvedStartIndex, 0L)
+        activeDeck.setMediaItems(finalOrdered, resolvedStartIndex, 0L)
         activeDeck.resetUnshuffledOrder()
         activeSessionPlayer.notifyShuffleModeChanged(mode != ShuffleMode.Off)
         snapshotActiveQueue()
@@ -981,6 +1310,7 @@ class PlaybackService : MediaSessionService() {
             activeDeck.playWhenReady = true
             activeDeck.play()
         }
+        syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
     }
 
     private suspend fun warmSongsSyncIfSmart(mode: ShuffleMode, distinctIds: List<String>) {
@@ -1050,6 +1380,7 @@ class PlaybackService : MediaSessionService() {
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
+        syncVideoStoreForCurrentItem(resolveInForeground = uiInForeground)
     }
 
     internal fun onPlayerAddMediaItems(exo: ExoPlayer, index: Int, items: List<MediaItem>) {
@@ -1079,6 +1410,7 @@ class PlaybackService : MediaSessionService() {
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerRemoveMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int) {
@@ -1100,6 +1432,7 @@ class PlaybackService : MediaSessionService() {
         exo.removeMediaItems(from, to)
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerMoveMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int, newIndex: Int) {
@@ -1111,6 +1444,7 @@ class PlaybackService : MediaSessionService() {
             originalQueueIds = MutableList(exo.mediaItemCount) { queueIdOf(exo.getMediaItemAt(it)) }
         }
         snapshotActiveQueue()
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerReplaceMediaItems(exo: ExoPlayer, fromIndex: Int, toIndex: Int, items: List<MediaItem>) {
@@ -1139,6 +1473,7 @@ class PlaybackService : MediaSessionService() {
         exo.resetUnshuffledOrder()
         snapshotActiveQueue()
         warmSongsAsync(identified.map { it.mediaId })
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerClearMediaItems(exo: ExoPlayer) {
@@ -1230,6 +1565,7 @@ class PlaybackService : MediaSessionService() {
             cancelTransitionAndPreload()
         }
         exo.repeatMode = repeatMode
+        syncNextQueueItemForVideoMode()
     }
 
     internal fun onPlayerStop(exo: ExoPlayer) {
@@ -1245,8 +1581,11 @@ class PlaybackService : MediaSessionService() {
     private fun monitorTransition() {
         if (restore?.isActive == true || suppressActiveCallbacks) return
         val settings = app.effectsSettings.state.value
-        if (settings.transitionMode == TransitionMode.Off || isTransitionActive) {
-            if (settings.transitionMode == TransitionMode.Off && preloadedTarget != null) {
+        val videoTransitionsOff = VideoModeStore.videoMode.value &&
+            activeDeck.mediaItemCount > 0 &&
+            activeDeck.currentMediaItem?.mediaId?.startsWith("youtube:") == true
+        if (settings.transitionMode == TransitionMode.Off || videoTransitionsOff || isTransitionActive) {
+            if ((settings.transitionMode == TransitionMode.Off || videoTransitionsOff) && preloadedTarget != null) {
                 cancelPreloadOnly()
             }
             return
@@ -1413,7 +1752,7 @@ class PlaybackService : MediaSessionService() {
             )
         )
         standbyEffects.setForceLimiter(true)
-        standbyEffects.onItemTransition(nextItem.mediaId)
+        standbyEffects.onItemTransition(audibleEffectsKey(nextItem))
 
         standbyDeck.shuffleModeEnabled = false
         standbyDeck.repeatMode = Player.REPEAT_MODE_OFF
@@ -1561,15 +1900,14 @@ class PlaybackService : MediaSessionService() {
             activeSessionPlayer.notifyShuffleModeChanged(app.shuffleMode.value != ShuffleMode.Off)
             snapshotActiveQueue()
             publishEffectsTimeline(activeEffects, activeDeck.currentTimeline)
-            activeEffects.onItemTransition(targetItem.mediaId)
+            activeEffects.onItemTransition(audibleEffectsKey(targetItem))
 
-            songId = targetItem.mediaId
-            listening = ListeningClock()
-            lastDuration = incomingDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-                ?: songCache[targetItem.mediaId]?.duration
-                ?: 0L
-            recordedRecent = false
-            playbackContext = targetItem.mediaMetadata.extras?.getString("openfy.context").orEmpty()
+            beginListeningTrack(
+                targetItem,
+                initialDurationMs = incomingDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                    ?: songCache[targetItem.mediaId]?.duration
+                    ?: 0L,
+            )
             listening.reset(
                 maxOf(incomingDeck.currentPosition, incomingStartMs),
                 SystemClock.elapsedRealtime(),
@@ -1735,19 +2073,453 @@ class PlaybackService : MediaSessionService() {
 
     // ---- Timeline, Telemetry & Snapshot Persistence ----
 
-    /** Maps every period of the queue to its song so the renderer's stream boundaries can pick the right gain. */
+    private fun audibleVideoIdOfItem(item: MediaItem?): String? {
+        if (item == null || !item.mediaId.startsWith("youtube:")) return null
+        return item.mediaMetadata.extras?.getString(EXTRA_AUDIBLE_VIDEO_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: item.mediaId.removePrefix("youtube:")
+    }
+
+    private fun itemMatchesAudibleVideoId(item: MediaItem, targetId: String): Boolean {
+        if (audibleVideoIdOfItem(item) != targetId) return false
+        val local = item.localConfiguration ?: return false
+        return local.uri.toString() == "openfy://youtube/$targetId" &&
+            local.customCacheKey == "youtube:$targetId"
+    }
+
+    private fun rebuildItemForVideoModeIfNeeded(item: MediaItem, song: Song): MediaItem? {
+        if (song.source != "youtube") return null
+        val targetId = VideoModeStore.audibleVideoId(song) ?: return null
+        if (itemMatchesAudibleVideoId(item, targetId)) return null
+        return mediaItem(
+            song = song,
+            contextOverrideJson = item.mediaMetadata.extras?.getString("openfy.context"),
+            queueId = queueIdOf(item),
+        )
+    }
+
+    private fun audibleEffectsKey(item: MediaItem?): String? {
+        if (item == null) return null
+        if (!item.mediaId.startsWith("youtube:")) return item.mediaId
+        val audibleId = audibleVideoIdOfItem(item) ?: return item.mediaId
+        return "youtube:$audibleId"
+    }
+
+    private suspend fun resolveSongForItem(item: MediaItem): Song? {
+        songCache[item.mediaId]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            app.database.library().song(item.mediaId)
+        }?.also { song ->
+            songCache[song.id] = song
+            fetchedSongIds.add(song.id)
+        }
+    }
+
+    private suspend fun warmYouTubeSongs(mediaIds: Iterable<String>) {
+        val missing = mediaIds.filter { it.startsWith("youtube:") && !songCache.containsKey(it) }.distinct()
+        if (missing.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            missing.chunked(500).forEach { chunk ->
+                app.database.library().songsByIds(chunk).forEach { song ->
+                    songCache[song.id] = song
+                    fetchedSongIds.add(song.id)
+                }
+            }
+        }
+    }
+
+    private fun nextQueueMediaItemIndex(): Int? {
+        if (!::activeDeck.isInitialized) return null
+        val count = activeDeck.mediaItemCount
+        val curIndex = activeDeck.currentMediaItemIndex
+        if (count <= 0 || curIndex !in 0 until count) return null
+        return when {
+            activeDeck.repeatMode == Player.REPEAT_MODE_ONE -> null
+            curIndex + 1 < count -> curIndex + 1
+            activeDeck.repeatMode == Player.REPEAT_MODE_ALL && count > 1 -> 0
+            else -> null
+        }
+    }
+
+    private fun nextQueueMediaItem(): MediaItem? =
+        nextQueueMediaItemIndex()?.let { activeDeck.getMediaItemAt(it) }
+
+    private suspend fun refreshItemsForVideoMode(items: List<MediaItem>): List<MediaItem> {
+        warmYouTubeSongs(items.map { it.mediaId })
+        return items.map { item ->
+            val song = songCache[item.mediaId] ?: return@map item
+            rebuildItemForVideoModeIfNeeded(item, song) ?: item
+        }
+    }
+
+    private suspend fun reconcileNonCurrentQueueItems(filterMediaId: String? = null) {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        val countBefore = activeDeck.mediaItemCount
+        val idsToWarm = buildList {
+            for (i in 0 until countBefore) {
+                val mediaId = activeDeck.getMediaItemAt(i).mediaId
+                if (mediaId.startsWith("youtube:") && (filterMediaId == null || mediaId == filterMediaId)) {
+                    add(mediaId)
+                }
+            }
+        }
+        if (idsToWarm.isEmpty()) return
+        warmYouTubeSongs(idsToWarm)
+
+        val count = activeDeck.mediaItemCount
+        if (count == 0) return
+        val curIdx = activeDeck.currentMediaItemIndex
+        val items = List(count) { activeDeck.getMediaItemAt(it) }
+        val updated = ArrayList<MediaItem>(count)
+        var beforeChanged = false
+        var afterChanged = false
+        var invalidatedPreload = false
+
+        for (i in 0 until count) {
+            val item = items[i]
+            val matchesFilter = filterMediaId == null || item.mediaId == filterMediaId
+            val rebuilt = if (i != curIdx && matchesFilter) {
+                songCache[item.mediaId]?.let { song -> rebuildItemForVideoModeIfNeeded(item, song) }
+            } else {
+                null
+            }
+            if (rebuilt != null) {
+                updated.add(rebuilt)
+                if (preloadedTarget?.queueId == queueIdOf(item)) {
+                    invalidatedPreload = true
+                }
+                if (curIdx !in 0 until count || i < curIdx) beforeChanged = true else afterChanged = true
+            } else {
+                updated.add(item)
+            }
+        }
+
+        if (!beforeChanged && !afterChanged) return
+        if (invalidatedPreload) cancelPreloadOnly()
+        cachedNextRound = null
+
+        suppressActiveCallbacks = true
+        try {
+            if (curIdx !in 0 until count) {
+                activeDeck.replaceMediaItems(0, count, updated)
+            } else {
+                if (beforeChanged && curIdx > 0) {
+                    activeDeck.replaceMediaItems(0, curIdx, updated.subList(0, curIdx).toList())
+                }
+                if (afterChanged && curIdx + 1 < count) {
+                    activeDeck.replaceMediaItems(curIdx + 1, count, updated.subList(curIdx + 1, count).toList())
+                }
+            }
+            activeDeck.resetUnshuffledOrder()
+            snapshotActiveQueue()
+        } finally {
+            suppressActiveCallbacks = false
+        }
+    }
+
+    private fun reconcileNextQueueItemIfNeeded(nextSong: Song) {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        val curIdx = activeDeck.currentMediaItemIndex
+        val nextIdx = nextQueueMediaItemIndex() ?: return
+        if (nextIdx == curIdx) return
+        val nextItem = activeDeck.getMediaItemAt(nextIdx)
+        if (nextItem.mediaId != nextSong.id) return
+        val rebuilt = rebuildItemForVideoModeIfNeeded(nextItem, nextSong) ?: return
+        if (preloadedTarget?.queueId == queueIdOf(nextItem)) {
+            cancelPreloadOnly()
+        }
+        cachedNextRound = null
+        suppressActiveCallbacks = true
+        try {
+            activeDeck.replaceMediaItem(nextIdx, rebuilt)
+            activeDeck.resetUnshuffledOrder()
+            snapshotActiveQueue()
+        } finally {
+            suppressActiveCallbacks = false
+        }
+    }
+
+    private fun syncNextQueueItemForVideoMode() {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        scope.launch {
+            restore?.join()
+            val nextItem = nextQueueMediaItem() ?: return@launch
+            val nextSong = resolveSongForItem(nextItem) ?: return@launch
+            if (nextSong.source == "youtube") {
+                reconcileNextQueueItemIfNeeded(nextSong)
+                if (VideoModeStore.videoMode.value && uiInForeground) {
+                    VideoModeStore.resolveAhead(null, nextSong, inForeground = true)
+                }
+            }
+        }
+    }
+
+    private fun syncVideoStoreForCurrentItem(resolveInForeground: Boolean) {
+        videoTrackJob?.cancel()
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) {
+            currentAudibleVideoIdSnapshot = null
+            VideoModeStore.onCurrentSongChanged(null, null, null)
+            musicVideoController?.syncNow()
+            return
+        }
+        val item = activeDeck.currentMediaItem ?: run {
+            currentAudibleVideoIdSnapshot = null
+            VideoModeStore.onCurrentSongChanged(null, null, null)
+            musicVideoController?.syncNow()
+            return
+        }
+        val qid = queueIdOf(item)
+        val mediaId = item.mediaId
+        val audibleOnDeck = audibleVideoIdOfItem(item)
+        currentAudibleVideoIdSnapshot = audibleOnDeck
+
+        videoTrackJob = scope.launch {
+            val song = resolveSongForItem(item)
+            val nextSong = nextQueueMediaItem()?.let { resolveSongForItem(it) }
+            val currentItem = if (activeDeck.mediaItemCount > 0) activeDeck.currentMediaItem else null
+            if (currentItem == null || currentItem.mediaId != mediaId || queueIdOf(currentItem) != qid) {
+                return@launch
+            }
+            VideoModeStore.onCurrentSongChanged(song, qid, audibleOnDeck)
+
+            if (nextSong != null && nextSong.source == "youtube") {
+                reconcileNextQueueItemIfNeeded(nextSong)
+            }
+
+            if (song != null && song.source == "youtube") {
+                val songVideoId = song.id.removePrefix("youtube:")
+                val targetAudible = VideoModeStore.audibleVideoId(song)
+                if (targetAudible != null && !itemMatchesAudibleVideoId(currentItem, targetAudible)) {
+                    val posMs = activeDeck.currentPosition.coerceAtLeast(0L)
+                    val revertingToSong = targetAudible == songVideoId
+                    if (revertingToSong || MusicVideoSync.shouldLateSwitch(posMs / 1000.0)) {
+                        switchRecording(posMs)
+                        if (VideoModeStore.videoMode.value && resolveInForeground && uiInForeground) {
+                            VideoModeStore.resolveAhead(song, nextSong, inForeground = true)
+                        }
+                        return@launch
+                    }
+                }
+                if (VideoModeStore.videoMode.value && resolveInForeground && uiInForeground) {
+                    VideoModeStore.resolveAhead(song, nextSong, inForeground = true)
+                }
+            } else if (VideoModeStore.videoMode.value && resolveInForeground && uiInForeground) {
+                VideoModeStore.resolveAhead(null, nextSong, inForeground = true)
+            }
+            musicVideoController?.syncNow()
+        }
+    }
+
+    private suspend fun handleVideoModeChanged(enabled: Boolean) {
+        if (enabled) {
+            failedPreloadKey = null
+            cachedNextRound = null
+            cancelTransitionAndPreload()
+        }
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) {
+            currentAudibleVideoIdSnapshot = null
+            VideoModeStore.refreshLoadedVideo(null)
+            musicVideoController?.syncNow()
+            return
+        }
+        reconcileNonCurrentQueueItems()
+
+        val item = activeDeck.currentMediaItem ?: return
+        val qid = queueIdOf(item)
+        val song = resolveSongForItem(item) ?: return
+        val nextSong = nextQueueMediaItem()?.let { resolveSongForItem(it) }
+        val currentItem = if (activeDeck.mediaItemCount > 0) activeDeck.currentMediaItem else null
+        if (currentItem == null || queueIdOf(currentItem) != qid || currentItem.mediaId != item.mediaId) return
+
+        if (song.source != "youtube") {
+            currentAudibleVideoIdSnapshot = null
+            VideoModeStore.onCurrentSongChanged(song, qid, null)
+            musicVideoController?.syncNow()
+            if (!enabled) {
+                monitorTransition()
+            }
+            return
+        }
+        val beforeAudible = audibleVideoIdOfItem(currentItem)
+        val targetAudible = VideoModeStore.audibleVideoId(song)
+        if (enabled && uiInForeground) {
+            VideoModeStore.resolveAhead(song, nextSong, inForeground = true)
+        }
+        if (targetAudible != null && !itemMatchesAudibleVideoId(currentItem, targetAudible)) {
+            switchRecording(activeDeck.currentPosition)
+        } else {
+            currentAudibleVideoIdSnapshot = beforeAudible
+            VideoModeStore.onCurrentSongChanged(song, qid, beforeAudible)
+            musicVideoController?.syncNow()
+        }
+        if (!enabled) {
+            monitorTransition()
+        }
+    }
+
+    private suspend fun handleVideoResolved(videoId: String) {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        if (!VideoModeStore.videoMode.value) return
+
+        val initialItem = activeDeck.currentMediaItem ?: return
+        val initialQid = queueIdOf(initialItem)
+        val initialSongVideoId = initialItem.mediaId.takeIf { it.startsWith("youtube:") }?.removePrefix("youtube:")
+        if (initialSongVideoId == videoId) {
+            val song = resolveSongForItem(initialItem)
+            val liveItem = if (activeDeck.mediaItemCount > 0) activeDeck.currentMediaItem else null
+            if (song != null && liveItem != null && queueIdOf(liveItem) == initialQid && liveItem.mediaId == initialItem.mediaId) {
+                val counterpart = VideoModeStore.videoCounterpart(song)
+                val currentAudible = audibleVideoIdOfItem(liveItem)
+                currentAudibleVideoIdSnapshot = currentAudible
+                val posMs = activeDeck.currentPosition.coerceAtLeast(0L)
+                val counterpartId = counterpart?.videoId
+                if (counterpartId != null && !itemMatchesAudibleVideoId(liveItem, counterpartId)) {
+                    if (MusicVideoSync.shouldLateSwitch(posMs / 1000.0)) {
+                        switchRecording(posMs)
+                    } else {
+                        // >= 5 s: keep current song audio and do not show an out-of-sync counterpart video.
+                        VideoModeStore.refreshLoadedVideo(currentAudible)
+                        musicVideoController?.syncNow()
+                    }
+                } else {
+                    VideoModeStore.refreshLoadedVideo(currentAudible)
+                    musicVideoController?.syncNow()
+                }
+            }
+        }
+
+        reconcileNonCurrentQueueItems(filterMediaId = "youtube:$videoId")
+    }
+
+    private suspend fun handleVideoFailureSwitchBack(song: Song) {
+        if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) return
+        val item = activeDeck.currentMediaItem ?: return
+        if (item.mediaId == song.id) {
+            val currentAudible = audibleVideoIdOfItem(item)
+            val songVideoId = song.id.removePrefix("youtube:")
+            if (currentAudible != null && currentAudible != songVideoId) {
+                switchRecording(activeDeck.currentPosition)
+            } else {
+                VideoModeStore.refreshLoadedVideo(currentAudible)
+                musicVideoController?.syncNow()
+            }
+        }
+        reconcileNonCurrentQueueItems(filterMediaId = song.id)
+    }
+
+    /**
+     * Replaces the active queue item's recording (song <-> counterpart) at the mapped position
+     * without recreating [MediaSession] or double-counting plays in listening telemetry.
+     */
+    private suspend fun switchRecording(fromPositionMs: Long) {
+        if (activeDeck.mediaItemCount == 0) return
+        val idx = activeDeck.currentMediaItemIndex
+        if (idx !in 0 until activeDeck.mediaItemCount) return
+        val initialItem = activeDeck.getMediaItemAt(idx)
+        val qid = queueIdOf(initialItem)
+        val song = resolveSongForItem(initialItem) ?: return
+        if (song.source != "youtube") return
+
+        // Re-read live index and queueId after suspension so a user skip is never undone.
+        val liveIdx = activeDeck.currentMediaItemIndex
+        if (liveIdx != idx || liveIdx !in 0 until activeDeck.mediaItemCount) return
+        val currentItem = activeDeck.getMediaItemAt(liveIdx)
+        if (queueIdOf(currentItem) != qid || currentItem.mediaId != initialItem.mediaId) return
+
+        val contextJson = currentItem.mediaMetadata.extras?.getString("openfy.context")
+        val newItem = mediaItem(song, contextOverrideJson = contextJson, queueId = qid)
+        val toAudibleId = audibleVideoIdOfItem(newItem)
+        if (toAudibleId != null && itemMatchesAudibleVideoId(currentItem, toAudibleId)) {
+            currentAudibleVideoIdSnapshot = toAudibleId
+            VideoModeStore.refreshLoadedVideo(toAudibleId)
+            musicVideoController?.syncNow()
+            return
+        }
+
+        val fromDurationSec = activeDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }?.let { it / 1000.0 }
+            ?: currentItem.mediaMetadata.extras?.let { extras ->
+                if (extras.containsKey(EXTRA_AUDIBLE_DURATION_SEC)) extras.getDouble(EXTRA_AUDIBLE_DURATION_SEC) else null
+            }?.takeIf { it.isFinite() && it > 0.0 }
+            ?: song.duration.takeIf { it > 0L }?.let { it / 1000.0 }
+        val toDurationSec = newItem.mediaMetadata.extras?.let { extras ->
+            if (extras.containsKey(EXTRA_AUDIBLE_DURATION_SEC)) extras.getDouble(EXTRA_AUDIBLE_DURATION_SEC) else null
+        }?.takeIf { it.isFinite() && it > 0.0 }
+            ?: song.duration.takeIf { it > 0L }?.let { it / 1000.0 }
+
+        val safeFromMs = fromPositionMs.coerceAtLeast(0L)
+        val mappedSec = MusicVideoSync.mapPosition(safeFromMs / 1000.0, fromDurationSec, toDurationSec)
+        val targetPosMs = (mappedSec * 1000.0).toLong().coerceAtLeast(0L)
+
+        // Checkpoint telemetry up to `safeFromMs` before switching; keep `qualified` so plays never double-count.
+        recordListening(position = safeFromMs, duration = lastDuration, forceFlush = true)
+        cancelTransitionAndPreload()
+
+        val wasPlayWhenReady = activeDeck.playWhenReady || activeDeck.isPlaying
+        val wasPreparedOrPlaying = wasPlayWhenReady || activeDeck.playbackState != Player.STATE_IDLE
+        val updatedQueue = List(activeDeck.mediaItemCount) { i ->
+            if (i == idx) newItem else activeDeck.getMediaItemAt(i)
+        }
+
+        suppressActiveCallbacks = true
+        try {
+            activeDeck.setMediaItems(updatedQueue, idx, targetPosMs)
+            activeDeck.resetUnshuffledOrder()
+            if (wasPreparedOrPlaying) {
+                activeDeck.prepare()
+            }
+            if (wasPlayWhenReady && requestAudioFocus()) {
+                activeDeck.playWhenReady = true
+                activeDeck.play()
+            } else {
+                activeDeck.playWhenReady = false
+            }
+            snapshotActiveQueue()
+            publishEffectsTimeline(activeEffects, activeDeck.currentTimeline)
+            activeEffects.onItemTransition(audibleEffectsKey(newItem))
+            lastDuration = toDurationSec?.let { (it * 1000.0).toLong() } ?: 0L
+            listening.reset(targetPosMs, SystemClock.elapsedRealtime(), System.currentTimeMillis(), wasPlayWhenReady)
+        } finally {
+            suppressActiveCallbacks = false
+        }
+
+        currentAudibleVideoIdSnapshot = toAudibleId
+        VideoModeStore.onCurrentSongChanged(song, qid, toAudibleId)
+        musicVideoController?.syncNow()
+        publish()
+        scope.launch { persist() }
+    }
+
+    private fun persistedSongPositionMs(item: MediaItem?, posMs: Long): Long {
+        val safePosMs = posMs.coerceAtLeast(0L)
+        if (item == null || !item.mediaId.startsWith("youtube:")) return safePosMs
+        val songVideoId = item.mediaId.removePrefix("youtube:")
+        val audibleId = audibleVideoIdOfItem(item) ?: return safePosMs
+        if (audibleId == songVideoId) return safePosMs
+        val clipDurationSec = activeDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }?.let { it / 1000.0 }
+            ?: item.mediaMetadata.extras?.let { extras ->
+                if (extras.containsKey(EXTRA_AUDIBLE_DURATION_SEC)) extras.getDouble(EXTRA_AUDIBLE_DURATION_SEC) else null
+            }?.takeIf { it.isFinite() && it > 0.0 }
+        val songDurationSec = songCache[item.mediaId]?.duration?.takeIf { it > 0L }?.let { it / 1000.0 }
+        val mappedSec = MusicVideoSync.mapPosition(safePosMs / 1000.0, clipDurationSec, songDurationSec)
+        return (mappedSec * 1000.0).toLong().coerceAtLeast(0L)
+    }
+
+    /** Maps every period of the queue to its audible recording so the renderer's stream boundaries pick the right gain. */
     private fun publishEffectsTimeline(effects: EffectsController, timeline: Timeline) {
         val map = HashMap<Any, String>()
         val window = Timeline.Window()
-        val ids = ArrayList<String>()
+        val effectIds = ArrayList<String>()
+        val songIds = ArrayList<String>()
         for (w in 0 until timeline.windowCount) {
             timeline.getWindow(w, window)
-            val id = window.mediaItem.mediaId
-            ids += id
-            for (p in window.firstPeriodIndex..window.lastPeriodIndex) map[timeline.getUidOfPeriod(p)] = id
+            val songKey = window.mediaItem.mediaId
+            val effectKey = audibleEffectsKey(window.mediaItem) ?: songKey
+            songIds += songKey
+            effectIds += effectKey
+            for (p in window.firstPeriodIndex..window.lastPeriodIndex) map[timeline.getUidOfPeriod(p)] = effectKey
         }
         effects.onTimeline(map)
-        val unknown = effects.missing(ids.distinct())
+        val unknown = effects.missing(effectIds.distinct())
         if (unknown.isNotEmpty()) app.scope.launch {
             runCatching {
                 unknown.chunked(500).forEach { chunk ->
@@ -1760,11 +2532,30 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
-        warmSongsAsync(ids)
+        warmSongsAsync(songIds)
     }
 
     private fun publish() {
         app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying)
+    }
+
+    private fun beginListeningTrack(item: MediaItem?, initialDurationMs: Long = 0L) {
+        songId = item?.mediaId
+        listening = ListeningClock()
+        lastDuration = initialDurationMs
+        recordedRecent = false
+        playbackContext = item?.mediaMetadata?.extras?.getString("openfy.context").orEmpty()
+        activeSession = item?.let { media ->
+            val meta = media.mediaMetadata
+            ActiveSessionTracker(
+                songId = media.mediaId,
+                contextJson = TelemetryCodec.sanitizeWireContext(playbackContext),
+                fallbackTitle = meta.title?.toString(),
+                fallbackArtist = meta.artist?.toString(),
+                fallbackAlbum = meta.albumTitle?.toString(),
+                fallbackArtwork = meta.artworkUri?.toString(),
+            )
+        }
     }
 
     private fun resetClock() {
@@ -1797,42 +2588,110 @@ class PlaybackService : MediaSessionService() {
             if (days.isNotEmpty()) {
                 batcher.accumulate(days, id, counted, at, recent)
             }
-            shouldFlush = batcher.shouldFlush(counted, now, forceFlush)
+            val session = activeSession?.takeIf { it.songId == id }
+            if (session != null && (days.isNotEmpty() || counted)) {
+                session.record(days, counted, at, lastDuration)
+                if (forceFlush) {
+                    session.drainSnapshot()?.let(batcher::stageSession)
+                }
+            }
+            shouldFlush = batcher.shouldFlush(counted, now, forceFlush) ||
+                (session != null && session.dirty && (counted || now - batcher.lastFlushAt >= 15_000L))
         }
         if (shouldFlush) flushListening()
     }
 
+    private suspend fun buildSessionRow(
+        dao: LibraryDao,
+        deviceId: String,
+        snap: PendingSessionSnapshot,
+    ): ListeningSessionRow? {
+        val song = songCache[snap.songId] ?: dao.song(snap.songId) ?: run {
+            if (!snap.songId.startsWith("youtube:")) return null
+            Song(
+                id = snap.songId,
+                title = snap.fallbackTitle?.takeIf { it.isNotBlank() } ?: snap.songId.removePrefix("youtube:"),
+                artist = snap.fallbackArtist.orEmpty(),
+                album = snap.fallbackAlbum.orEmpty(),
+                duration = snap.durationMs ?: 0L,
+                artwork = snap.fallbackArtwork?.takeIf { it.startsWith("https://") },
+                source = "youtube",
+            )
+        }
+        val (trackKey, entryObj) = TelemetryCodec.trackEntryForSong(song, snap.durationMs) ?: return null
+        val existing = dao.session(snap.id)
+        // An older snapshot must never overwrite a newer one (restored or reordered flushes).
+        if (existing != null && snap.sequence <= existing.sequence) return null
+        val priorSynced = existing?.syncedSequence ?: 0
+        val cleanDuration = snap.durationMs?.takeIf { it in 1L..86_400_000L }
+        val cleanQualified = snap.qualifiedAt?.takeIf { q ->
+            cleanDuration != null && snap.listenedMs.toDouble() >= cleanDuration * 0.9 && q in snap.startedAt..snap.updatedAt
+        }
+        return ListeningSessionRow(
+            id = snap.id,
+            deviceId = deviceId,
+            sequence = snap.sequence,
+            trackKey = trackKey,
+            entryJson = entryObj.toString(),
+            startedAt = snap.startedAt,
+            updatedAt = snap.updatedAt,
+            durationMs = cleanDuration,
+            listenedMs = snap.listenedMs,
+            daysJson = TelemetryCodec.encodeDays(snap.days),
+            qualifiedAt = cleanQualified,
+            contextJson = snap.contextJson,
+            synthetic = false,
+            remote = false,
+            syncedSequence = priorSynced,
+        )
+    }
+
     private fun flushListening(blocking: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        val (toFlush, recentToFlush) = synchronized(batcher) {
+        val (toFlush, recentToFlush, sessionsToFlush) = synchronized(batcher) {
+            activeSession?.drainSnapshot()?.let(batcher::stageSession)
             if (batcher.isEmpty) return
             batcher.drain(now)
         }
         val action: suspend () -> Unit = {
-            try {
-                app.database.withTransaction {
-                    val dao = app.database.library()
-                    toFlush.values.forEach { pending ->
-                        val key = "${pending.day}:${pending.songId}"
-                        val prior = dao.listening(key) ?: ListeningRow(key, pending.songId, pending.day)
-                        dao.putListening(
-                            prior.copy(
-                                listenedMs = prior.listenedMs + pending.listenedMs,
-                                plays = prior.plays + pending.plays,
-                                lastPlayedAt = maxOf(prior.lastPlayedAt, pending.lastPlayedAt),
+            flushMutex.withLock {
+                try {
+                    var wroteSession = false
+                    app.database.withTransaction {
+                        val dao = app.database.library()
+                        toFlush.values.forEach { pending ->
+                            val key = "${pending.day}:${pending.songId}"
+                            val prior = dao.listening(key) ?: ListeningRow(key, pending.songId, pending.day)
+                            dao.putListening(
+                                prior.copy(
+                                    listenedMs = prior.listenedMs + pending.listenedMs,
+                                    plays = prior.plays + pending.plays,
+                                    lastPlayedAt = maxOf(prior.lastPlayedAt, pending.lastPlayedAt),
+                                )
                             )
-                        )
+                        }
+                        if (sessionsToFlush.isNotEmpty()) {
+                            val deviceId = dao.meta(TelemetrySync.DEVICE_ID_KEY)
+                                ?.takeIf { runCatching { UUID.fromString(it) }.isSuccess }
+                                ?: UUID.randomUUID().toString().also { dao.putMeta(SyncMeta(TelemetrySync.DEVICE_ID_KEY, it)) }
+                            for (snap in sessionsToFlush) {
+                                val row = buildSessionRow(dao, deviceId, snap) ?: continue
+                                dao.upsertSession(row)
+                                wroteSession = true
+                            }
+                        }
+                        if (recentToFlush != null) {
+                            dao.putMeta(SyncMeta("recent:${recentToFlush.kind}:${recentToFlush.id}", Json.encodeToString(recentToFlush)))
+                            dao.recents().mapNotNull { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }
+                                .sortedByDescending { it.lastPlayedAt }.drop(64)
+                                .forEach { dao.deleteMeta("recent:${it.kind}:${it.id}") }
+                        }
                     }
-                    if (recentToFlush != null) {
-                        dao.putMeta(SyncMeta("recent:${recentToFlush.kind}:${recentToFlush.id}", Json.encodeToString(recentToFlush)))
-                        dao.recents().mapNotNull { runCatching { Json.decodeFromString<RecentContext>(it) }.getOrNull() }
-                            .sortedByDescending { it.lastPlayedAt }.drop(64)
-                            .forEach { dao.deleteMeta("recent:${it.kind}:${it.id}") }
-                    }
+                    if (wroteSession) app.telemetry.notifyLocalChange()
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    synchronized(batcher) { batcher.restore(toFlush, recentToFlush, sessionsToFlush) }
                 }
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                synchronized(batcher) { batcher.restore(toFlush, recentToFlush) }
             }
         }
         if (blocking) {
@@ -1846,7 +2705,8 @@ class PlaybackService : MediaSessionService() {
         if (restore?.isActive == true || activeDeck.mediaItemCount == 0) return
         val count = activeDeck.mediaItemCount
         val index = activeDeck.currentMediaItemIndex
-        val pos = activeDeck.currentPosition
+        val activeItem = if (index in 0 until count) activeDeck.getMediaItemAt(index) else null
+        val pos = persistedSongPositionMs(activeItem, activeDeck.currentPosition)
         val repeat = activeDeck.repeatMode
         val mode = app.shuffleMode.value
         val shuffle = mode != ShuffleMode.Off
@@ -1933,6 +2793,10 @@ class PlaybackService : MediaSessionService() {
             flushListening(blocking = true)
         }
         app.nowPlaying.value = app.nowPlaying.value.copy(playing = false)
+        videoTrackJob?.cancel()
+        musicVideoController?.destroy()
+        musicVideoController = null
+        VideoModeStore.unbind(videoDelegate)
         scope.cancel()
         session?.release()
         if (::deckA.isInitialized) deckA.release()
@@ -1942,48 +2806,75 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "PlaybackService"
+        private const val EXTRA_AUDIBLE_VIDEO_ID = "openfy.audibleVideoId"
+        private const val EXTRA_AUDIBLE_DURATION_SEC = "openfy.audibleDurationSec"
         val SNAPSHOT = stringPreferencesKey("playback.v3")
 
         fun mediaItem(
             song: Song,
             contextOverrideJson: String? = null,
             queueId: String = UUID.randomUUID().toString(),
-        ): MediaItem = MediaItem.Builder()
-            .setMediaId(song.id)
-            .setUri(
-                if (song.source == "local") Uri.fromFile(File(requireNotNull(song.path)))
-                else Uri.parse("openfy://youtube/${song.id.removePrefix("youtube:")}")
-            )
-            .setCustomCacheKey(song.id)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(song.title)
-                    .setArtist(song.artist)
-                    .setAlbumTitle(song.album)
-                    .setExtras(
-                        Bundle().apply {
-                            putString(
-                                "openfy.context",
-                                contextOverrideJson ?: Json.encodeToString(
-                                    RecentContext("song", song.id, song.title, song.artist, song.artwork)
-                                ),
-                            )
-                            putString("openfy.queueId", queueId)
-                        }
-                    )
-                    .setArtworkUri(
-                        song.artwork?.let {
-                            if (it.startsWith("https:")) Uri.parse(app.openfy.android.ui.ArtworkUrls.large(it))
-                            else Uri.fromFile(File(it))
-                        }
-                    )
-                    .build()
-            )
-            .build()
+            allowCounterpart: Boolean = true,
+        ): MediaItem {
+            val counterpart = if (allowCounterpart && song.source == "youtube") {
+                VideoModeStore.videoCounterpart(song)
+            } else {
+                null
+            }
+            val songVideoId = if (song.source == "youtube") song.id.removePrefix("youtube:") else null
+            val audibleVideoId = counterpart?.videoId ?: songVideoId
+            val audibleDurationSec = counterpart?.duration
+                ?: song.duration.takeIf { it > 0L }?.let { it / 1000.0 }
+            val uri = if (song.source == "local") {
+                Uri.fromFile(File(requireNotNull(song.path)))
+            } else {
+                Uri.parse("openfy://youtube/${requireNotNull(audibleVideoId)}")
+            }
+            val cacheKey = if (counterpart?.videoId != null) {
+                "youtube:${counterpart.videoId}"
+            } else {
+                song.id
+            }
+            return MediaItem.Builder()
+                .setMediaId(song.id)
+                .setUri(uri)
+                .setCustomCacheKey(cacheKey)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(song.title)
+                        .setArtist(song.artist)
+                        .setAlbumTitle(song.album)
+                        .setExtras(
+                            Bundle().apply {
+                                putString(
+                                    "openfy.context",
+                                    contextOverrideJson ?: Json.encodeToString(
+                                        RecentContext("song", song.id, song.title, song.artist, song.artwork)
+                                    ),
+                                )
+                                putString("openfy.queueId", queueId)
+                                if (audibleVideoId != null) {
+                                    putString(EXTRA_AUDIBLE_VIDEO_ID, audibleVideoId)
+                                }
+                                if (audibleDurationSec != null && audibleDurationSec.isFinite() && audibleDurationSec > 0.0) {
+                                    putDouble(EXTRA_AUDIBLE_DURATION_SEC, audibleDurationSec)
+                                }
+                            }
+                        )
+                        .setArtworkUri(
+                            song.artwork?.let {
+                                if (it.startsWith("https:")) Uri.parse(app.openfy.android.ui.ArtworkUrls.large(it))
+                                else Uri.fromFile(File(it))
+                            }
+                        )
+                        .build()
+                )
+                .build()
+        }
 
         fun withContext(item: MediaItem, context: JsonObject): MediaItem {
             val existingQid = item.mediaMetadata.extras?.getString("openfy.queueId")
-            val extras = Bundle().apply {
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply {
                 putString("openfy.context", context.toString())
                 if (!existingQid.isNullOrBlank()) putString("openfy.queueId", existingQid)
             }

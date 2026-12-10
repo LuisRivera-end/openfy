@@ -44,6 +44,8 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 | `immersive-layout-contract.json` | `utils/immersive.ts` | `Immersive.cs` | — |
 | `release-notes-contract.json` | `utils/release-notes.ts` | `ReleaseNotes.cs` | — |
 | `shortcuts-contract.json` | `utils/shortcuts.ts` | `Shortcuts.cs` | — |
+| `music-video-contract.json` | `utils/music-video.ts`, `utils/queue-drawer.ts` | `MusicVideo.cs` | `playback/MusicVideoSync.kt` |
+| `video-scroll-contract.json` | `utils/video-scroll.ts` | `VideoScroll.cs` | `playback/VideoScroll.kt` |
 | `appearance-session.json` | `app/stores/player.ts` (sesión v1) | `Contracts.cs` | — |
 
 ---
@@ -89,13 +91,19 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 
 | Documento | Tipo | Qué explica |
 |---|---|---|
-| [music-videos.md](music-videos.md) | Arquitectura, API y validación | Interruptor «Canción \| Vídeo», pestaña Vídeos y vídeos del artista: emparejamiento heurístico sin contraparte oficial, vídeo mudo H.264 por rangos y endpoints para futuros clientes nativos |
+| [music-videos.md](music-videos.md) | Arquitectura, API y validación | Interruptor «Canción \| Vídeo», pestaña Vídeos, vídeos del artista y cola de vídeo en Big Picture («Resolver visibles», contrato `queueCard`, Web/PWA, Windows y Android) |
 
 ### Telemetría, recientes y descubrimiento
 
 | Documento | Tipo | Qué explica |
 |---|---|---|
 | [telemetry.md](telemetry.md) | Arquitectura, API y validación | Regla del 90 %, checkpoints cada 10 s, escuchado recientemente por contexto (`listening-recent-v2`), relleno de géneros iTunes, recomendaciones y ranking |
+
+### Tu resumen
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [recap.md](recap.md) | Reglas, API y validación | Resumen mensual y anual de escucha, umbral de disponibilidad, API `/api/recap`, historias, imagen para compartir y estado visto offline |
 
 ### Mixup / AutoMix y Aleatorio Inteligente
 
