@@ -39,8 +39,18 @@ enum DownloadManagerError: LocalizedError, Equatable {
 final class DownloadManager: ObservableObject {
     typealias AudioResolver = @Sendable (_ videoId: String, _ renew: Bool) async throws -> ResolvedAudio
 
-    static let chunkSize: Int64 = 4 << 20 // 4 MiB
-    static let maxConcurrent = 2
+    nonisolated static let chunkSize: Int64 = 4 << 20 // 4 MiB
+    nonisolated static let maxConcurrent = 2
+
+    nonisolated static let defaultSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 300
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
 
     @Published private(set) var progress: [String: Double] = [:]
 
@@ -53,11 +63,11 @@ final class DownloadManager: ObservableObject {
 
     private var queueOrder: [String] = []
     private var activeTasks: [String: Task<Void, Never>] = [:]
-    private var activeTokens: [String: UUID] = [:]
+    private var activeTokens: [String: CancellationToken] = [:]
     private var pausedIds: Set<String> = []
     private var removedIds: Set<String> = []
 
-    convenience init(catalog: Catalog, library: LibraryRepository, filesRoot: URL, session: URLSession = .shared) {
+    convenience init(catalog: Catalog, library: LibraryRepository, filesRoot: URL, session: URLSession? = nil) {
         self.init(
             resolve: { videoId, renew in try await catalog.resolve(videoId, renew: renew) },
             library: library,
@@ -66,12 +76,12 @@ final class DownloadManager: ObservableObject {
         )
     }
 
-    init(resolve: @escaping AudioResolver, library: LibraryRepository, filesRoot: URL, session: URLSession = .shared) {
+    init(resolve: @escaping AudioResolver, library: LibraryRepository, filesRoot: URL, session: URLSession? = nil) {
         self.resolver = resolve
         self.library = library
         self.filesRoot = filesRoot
         self.downloadsDirectory = filesRoot.appendingPathComponent("downloads", isDirectory: true)
-        self.session = session
+        self.session = session ?? Self.defaultSession
         Self.ensureDownloadsDirectory(self.downloadsDirectory)
     }
 
@@ -111,11 +121,33 @@ final class DownloadManager: ObservableObject {
         return nowMs >= expires
     }
 
+    nonisolated static func parseContentRange(_ header: String?) -> (start: Int64, end: Int64, total: Int64?)? {
+        guard let header else { return nil }
+        let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased().hasPrefix("bytes ") else { return nil }
+        let spec = trimmed.dropFirst("bytes ".count).trimmingCharacters(in: .whitespaces)
+        let slashParts = spec.split(separator: "/", omittingEmptySubsequences: false)
+        guard slashParts.count == 2 else { return nil }
+        let rangeParts = slashParts[0].split(separator: "-", omittingEmptySubsequences: false)
+        guard rangeParts.count == 2,
+              let start = Int64(rangeParts[0].trimmingCharacters(in: .whitespaces)),
+              let end = Int64(rangeParts[1].trimmingCharacters(in: .whitespaces)),
+              start >= 0,
+              end >= start
+        else { return nil }
+        let totalToken = slashParts[1].trimmingCharacters(in: .whitespaces)
+        let total: Int64?
+        if totalToken == "*" {
+            total = nil
+        } else {
+            guard let parsedTotal = Int64(totalToken), parsedTotal > end else { return nil }
+            total = parsedTotal
+        }
+        return (start, end, total)
+    }
+
     nonisolated static func parseContentRangeTotal(_ header: String?) -> Int64? {
-        guard let header, let slash = header.lastIndex(of: "/") else { return nil }
-        let suffix = header[header.index(after: slash)...].trimmingCharacters(in: .whitespaces)
-        guard let total = Int64(suffix), total > 0 else { return nil }
-        return total
+        parseContentRange(header)?.total
     }
 
     nonisolated static func videoId(fromSongId id: String) -> String? {
@@ -226,7 +258,9 @@ final class DownloadManager: ObservableObject {
         removedIds.insert(id)
         pausedIds.remove(id)
         queueOrder.removeAll { $0 == id }
-        activeTokens.removeValue(forKey: id)
+        if let token = activeTokens.removeValue(forKey: id) {
+            token.markRemoved()
+        }
         if let task = activeTasks.removeValue(forKey: id) {
             task.cancel()
         }
@@ -246,6 +280,9 @@ final class DownloadManager: ObservableObject {
         let tasks = Array(activeTasks.values)
         for id in activeTasks.keys {
             removedIds.insert(id)
+        }
+        for token in activeTokens.values {
+            token.markRemoved()
         }
         activeTasks.removeAll()
         activeTokens.removeAll()
@@ -293,10 +330,27 @@ final class DownloadManager: ObservableObject {
 
     func reconcile() {
         Self.ensureDownloadsDirectory(downloadsDirectory)
-        // Clean up any leftover temporary verification files from an interrupted launch.
+        let knownVideoIds = Set(library.downloads.values.compactMap { record -> String? in
+            guard record.downloadState != .removed else { return nil }
+            return Self.videoId(fromSongId: record.id)
+        })
+        // Clean up leftover verification files and any orphan files without a database row.
         if let urls = try? FileManager.default.contentsOfDirectory(at: downloadsDirectory, includingPropertiesForKeys: nil) {
-            for url in urls where url.lastPathComponent.hasSuffix(".verifying.m4a") {
-                try? FileManager.default.removeItem(at: url)
+            for url in urls {
+                let name = url.lastPathComponent
+                if name.hasSuffix(".verifying.m4a") {
+                    try? FileManager.default.removeItem(at: url)
+                } else if name.hasSuffix(".m4a.partial") {
+                    let vid = String(name.dropLast(".m4a.partial".count))
+                    if vid.isEmpty || !knownVideoIds.contains(vid) {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                } else if name.hasSuffix(".m4a") {
+                    let vid = String(name.dropLast(".m4a".count))
+                    if vid.isEmpty || !knownVideoIds.contains(vid) {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
             }
         }
 
@@ -361,7 +415,7 @@ final class DownloadManager: ObservableObject {
         while activeTasks.count < Self.maxConcurrent, !queueOrder.isEmpty {
             let id = queueOrder.removeFirst()
             guard activeTasks[id] == nil, !pausedIds.contains(id), !removedIds.contains(id) else { continue }
-            let token = UUID()
+            let token = CancellationToken()
             activeTokens[id] = token
             activeTasks[id] = Task { [weak self] in
                 guard let self else { return }
@@ -370,13 +424,17 @@ final class DownloadManager: ObservableObject {
         }
     }
 
-    private func isCurrent(songId: String, token: UUID) -> Bool {
-        activeTokens[songId] == token && !pausedIds.contains(songId) && !removedIds.contains(songId) && !Task.isCancelled
+    private func isCurrent(songId: String, token: CancellationToken) -> Bool {
+        activeTokens[songId]?.id == token.id
+            && !token.isRemoved
+            && !pausedIds.contains(songId)
+            && !removedIds.contains(songId)
+            && !Task.isCancelled
     }
 
-    private func runDownload(songId: String, token: UUID) async {
+    private func runDownload(songId: String, token: CancellationToken) async {
         defer {
-            if activeTokens[songId] == token {
+            if activeTokens[songId]?.id == token.id {
                 activeTokens.removeValue(forKey: songId)
                 activeTasks.removeValue(forKey: songId)
                 pumpQueue()
@@ -472,31 +530,60 @@ final class DownloadManager: ObservableObject {
                     expectedTotal = have
                     break
                 }
-                guard http.statusCode == 206 || (http.statusCode == 200 && have == 0) else {
-                    throw DownloadManagerError.httpError(http.statusCode)
-                }
-                guard !data.isEmpty else {
-                    if expectedTotal == nil, have > 0 {
-                        expectedTotal = have
-                        break
+
+                let requestedCount = range.upperBound - range.lowerBound + 1
+                let parsedContentRange: (start: Int64, end: Int64, total: Int64?)?
+                if http.statusCode == 200 {
+                    guard !data.isEmpty else {
+                        throw DownloadManagerError.networkFailed
                     }
-                    throw DownloadManagerError.networkFailed
+                    if have > 0 {
+                        Self.removeFileIfExists(partialURL)
+                        have = 0
+                    }
+                    parsedContentRange = nil
+                } else if http.statusCode == 206 {
+                    guard let contentRange = Self.parseContentRange(http.value(forHTTPHeaderField: "Content-Range")),
+                          contentRange.start == range.lowerBound,
+                          Int64(data.count) <= requestedCount
+                    else {
+                        Self.removeFileIfExists(partialURL)
+                        throw DownloadManagerError.networkFailed
+                    }
+                    guard !data.isEmpty else {
+                        if expectedTotal == nil, have > 0 {
+                            expectedTotal = have
+                            break
+                        }
+                        throw DownloadManagerError.networkFailed
+                    }
+                    parsedContentRange = contentRange
+                } else {
+                    throw DownloadManagerError.httpError(http.statusCode)
                 }
 
                 let writeOffset = have
                 let dir = downloadsDirectory
-                try await Task.detached(priority: .utility) {
-                    try Self.writeChunk(data, to: partialURL, in: dir, at: writeOffset)
-                }.value
+                try await Self.runDetached(priority: .utility) {
+                    try Self.writeChunk(data, to: partialURL, in: dir, at: writeOffset, token: token)
+                }
+
+                if removedIds.contains(songId) || token.isRemoved {
+                    if removedIds.contains(songId) {
+                        Self.removeFileIfExists(partialURL)
+                    }
+                    return
+                }
+                guard isCurrent(songId: songId, token: token) else { return }
 
                 have += Int64(data.count)
 
                 if http.statusCode == 200 {
                     expectedTotal = have
                 } else if expectedTotal == nil {
-                    if let parsedTotal = Self.parseContentRangeTotal(http.value(forHTTPHeaderField: "Content-Range")) {
+                    if let parsedTotal = parsedContentRange?.total {
                         expectedTotal = parsedTotal
-                    } else if Int64(data.count) < (range.upperBound - range.lowerBound + 1) {
+                    } else if Int64(data.count) < requestedCount {
                         expectedTotal = have
                     }
                 }
@@ -506,7 +593,7 @@ final class DownloadManager: ObservableObject {
 
             guard isCurrent(songId: songId, token: token) else { return }
 
-            // Verification phase
+            // Verification phase (hash in place so pausing never loses downloaded bytes).
             try? library.setDownload(DownloadRecord(
                 id: songId,
                 state: DownloadState.verifying.rawValue,
@@ -518,35 +605,37 @@ final class DownloadManager: ObservableObject {
             ))
 
             let targetExpected = expectedTotal
-            let verified: (bytes: Int64, hash: String)
+            let verified: VerifiedDownload
             do {
-                verified = try await Task.detached(priority: .utility) {
+                verified = try await Self.runDetached(priority: .utility) {
                     try await Self.verifyAndHash(
                         partialURL: partialURL,
                         verifyingURL: verifyingURL,
                         expectedTotal: targetExpected
                     )
-                }.value
+                }
             } catch is CancellationError {
-                Self.removeFileIfExists(verifyingURL)
                 return
             } catch {
-                Self.removeFileIfExists(verifyingURL)
+                guard isCurrent(songId: songId, token: token) else { return }
                 Self.removeFileIfExists(partialURL)
                 throw DownloadManagerError.verificationFailed
             }
 
-            guard isCurrent(songId: songId, token: token) else {
-                Self.removeFileIfExists(verifyingURL)
-                return
+            guard isCurrent(songId: songId, token: token) else { return }
+
+            try await Self.runDetached(priority: .utility) {
+                try Self.finalizeFile(from: partialURL, to: finalURL)
             }
 
-            try await Task.detached(priority: .utility) {
-                try Self.finalizeFile(from: verifyingURL, to: finalURL)
-            }.value
-
             guard isCurrent(songId: songId, token: token) else {
-                Self.removeFileIfExists(finalURL)
+                if removedIds.contains(songId) || token.isRemoved {
+                    Self.removeFileIfExists(finalURL)
+                } else if pausedIds.contains(songId),
+                          FileManager.default.fileExists(atPath: finalURL.path),
+                          !FileManager.default.fileExists(atPath: partialURL.path) {
+                    try? FileManager.default.moveItem(at: finalURL, to: partialURL)
+                }
                 return
             }
 
@@ -641,7 +730,7 @@ final class DownloadManager: ObservableObject {
         ))
     }
 
-    private func recordFailure(songId: String, token: UUID, total: Int64, message: String) {
+    private func recordFailure(songId: String, token: CancellationToken, total: Int64, message: String) {
         guard isCurrent(songId: songId, token: token) else { return }
         progress.removeValue(forKey: songId)
         try? library.setDownload(DownloadRecord(
@@ -697,10 +786,53 @@ final class DownloadManager: ObservableObject {
         }
     }
 
-    nonisolated private static func writeChunk(_ data: Data, to partialURL: URL, in directory: URL, at offset: Int64) throws {
+    private struct VerifiedDownload: Sendable {
+        let bytes: Int64
+        let hash: String
+    }
+
+    private final class CancellationToken: @unchecked Sendable {
+        let id = UUID()
+        private let lock = NSLock()
+        private var removed = false
+
+        var isRemoved: Bool {
+            lock.withLock { removed }
+        }
+
+        func markRemoved() {
+            lock.withLock { removed = true }
+        }
+    }
+
+    nonisolated private static func runDetached<T: Sendable>(
+        priority: TaskPriority = .utility,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let task = Task.detached(priority: priority, operation: operation)
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    nonisolated private static func writeChunk(
+        _ data: Data,
+        to partialURL: URL,
+        in directory: URL,
+        at offset: Int64,
+        token: CancellationToken
+    ) throws {
+        if token.isRemoved || Task.isCancelled {
+            throw CancellationError()
+        }
         ensureDownloadsDirectory(directory)
         let fm = FileManager.default
         if !fm.fileExists(atPath: partialURL.path) {
+            if token.isRemoved || Task.isCancelled {
+                throw CancellationError()
+            }
             guard fm.createFile(atPath: partialURL.path, contents: nil) else {
                 throw DownloadManagerError.networkFailed
             }
@@ -723,17 +855,16 @@ final class DownloadManager: ObservableObject {
         partialURL: URL,
         verifyingURL: URL,
         expectedTotal: Int64?
-    ) async throws -> (bytes: Int64, hash: String) {
+    ) async throws -> VerifiedDownload {
+        try Task.checkCancellation()
         let fm = FileManager.default
         let size = fileSize(partialURL)
         guard size > 0 else { throw DownloadManagerError.verificationFailed }
         if let expectedTotal, expectedTotal > 0, size != expectedTotal {
             throw DownloadManagerError.verificationFailed
         }
-        removeFileIfExists(verifyingURL)
-        try fm.moveItem(at: partialURL, to: verifyingURL)
 
-        let handle = try FileHandle(forReadingFrom: verifyingURL)
+        let handle = try FileHandle(forReadingFrom: partialURL)
         defer { try? handle.close() }
         var hasher = SHA256()
         var counted: Int64 = 0
@@ -747,19 +878,25 @@ final class DownloadManager: ObservableObject {
         guard counted == size else { throw DownloadManagerError.verificationFailed }
         let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
 
+        try Task.checkCancellation()
+        removeFileIfExists(verifyingURL)
+        try fm.linkItem(at: partialURL, to: verifyingURL)
+        defer { removeFileIfExists(verifyingURL) }
+
         let asset = AVURLAsset(url: verifyingURL)
         let duration = try await asset.load(.duration)
+        try Task.checkCancellation()
         guard duration.seconds.isFinite, duration.seconds > 0 else {
             throw DownloadManagerError.verificationFailed
         }
-        return (counted, digest)
+        return VerifiedDownload(bytes: counted, hash: digest)
     }
 
-    nonisolated private static func finalizeFile(from verifyingURL: URL, to finalURL: URL) throws {
+    nonisolated private static func finalizeFile(from sourceURL: URL, to finalURL: URL) throws {
         let fm = FileManager.default
         removeFileIfExists(finalURL)
         do {
-            try fm.moveItem(at: verifyingURL, to: finalURL)
+            try fm.moveItem(at: sourceURL, to: finalURL)
             excludeFromBackup(finalURL)
         } catch {
             if isOutOfSpaceError(error) {

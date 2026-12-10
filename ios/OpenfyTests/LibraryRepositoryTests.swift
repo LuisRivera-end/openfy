@@ -185,4 +185,111 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertEqual(summary.failed, ["broken.m4a", "notes.txt"])
         XCTAssertTrue(repo.songs.isEmpty)
     }
+
+    @MainActor
+    func testPlaylistEntriesPreserveRawIndicesWithMissingSongs() throws {
+        let (repo, _) = try makeRepository()
+        let playlist = try repo.createPlaylist(name: "Con huecos")
+
+        let songA = sampleSong(videoId: "aaaaaaaaaaa", title: "Primera")
+        let songB = sampleSong(videoId: "bbbbbbbbbbb", title: "Tercera")
+        let songAId = SongRecord.youtubeId(songA.videoId)
+        let songBId = SongRecord.youtubeId(songB.videoId)
+        let missingId = "youtube:missing0001"
+
+        try repo.addToPlaylist(id: playlist.id, song: songA)
+        try repo.addToPlaylist(id: playlist.id, songId: missingId)
+        try repo.addToPlaylist(id: playlist.id, song: songB)
+
+        let entries = repo.playlistEntries(id: playlist.id)
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries.map(\.index), [0, 2])
+        XCTAssertEqual(entries.map(\.song.id), [songAId, songBId])
+        XCTAssertEqual(entries.map(\.id), ["0:\(songAId)", "2:\(songBId)"])
+
+        try repo.removeFromPlaylist(id: playlist.id, at: entries[1].index)
+
+        let remaining = repo.playlistEntries(id: playlist.id)
+        XCTAssertEqual(remaining.map(\.index), [0])
+        XCTAssertEqual(remaining.map(\.song.id), [songAId])
+        XCTAssertEqual(
+            repo.playlists.first(where: { $0.id == playlist.id })?.entryIds,
+            [songAId, missingId]
+        )
+    }
+
+    @MainActor
+    func testSongsByIdIncludesUnsavedRows() throws {
+        let (repo, _) = try makeRepository()
+        let unsaved = try repo.saveRemote(sampleSong(videoId: "eeeeeeeeeee", title: "Sin guardar"))
+
+        XCTAssertFalse(repo.songs.contains(where: { $0.id == unsaved.id }))
+        XCTAssertEqual(repo.songsById[unsaved.id]?.title, "Sin guardar")
+
+        try repo.toggleFavorite(id: unsaved.id)
+        XCTAssertEqual(repo.songsById[unsaved.id]?.favorite, true)
+        XCTAssertTrue(repo.songs.contains(where: { $0.id == unsaved.id }))
+    }
+
+    @MainActor
+    func testListeningSessionDurationAndDeviceId() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openfy-ios-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: root)
+        }
+        let db = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: db, filesRoot: root)
+
+        let deviceId = repo.listeningDeviceId()
+        XCTAssertNotNil(UUID(uuidString: deviceId))
+        XCTAssertEqual(deviceId, deviceId.lowercased())
+        XCTAssertEqual(repo.listeningDeviceId(), deviceId)
+
+        let secondRepo = LibraryRepository(database: db, filesRoot: root)
+        XCTAssertEqual(secondRepo.listeningDeviceId(), deviceId)
+
+        let unknownDuration = ListeningSessionRecord(
+            id: UUID().uuidString.lowercased(),
+            deviceId: deviceId,
+            sequence: 1,
+            trackKey: "youtube:aaaaaaaaaaa",
+            entryJson: "{}",
+            startedAt: 1_700_000_000_000,
+            updatedAt: 1_700_000_010_000,
+            durationMs: nil,
+            listenedMs: 10_000
+        )
+        XCTAssertNil(unknownDuration.durationMs)
+        try repo.upsertSession(unknownDuration)
+
+        let zeroDuration = ListeningSessionRecord(
+            id: UUID().uuidString.lowercased(),
+            deviceId: deviceId,
+            sequence: 2,
+            trackKey: "youtube:aaaaaaaaaaa",
+            entryJson: "{}",
+            startedAt: 1_700_000_020_000,
+            updatedAt: 1_700_000_030_000,
+            durationMs: 0,
+            listenedMs: 10_000
+        )
+        XCTAssertNil(zeroDuration.durationMs)
+        try repo.upsertSession(zeroDuration)
+
+        let overflowDuration = ListeningSessionRecord(
+            id: UUID().uuidString.lowercased(),
+            deviceId: deviceId,
+            sequence: 3,
+            trackKey: "youtube:aaaaaaaaaaa",
+            entryJson: "{}",
+            startedAt: 1_700_000_040_000,
+            updatedAt: 1_700_000_050_000,
+            durationMs: 86_400_001,
+            listenedMs: 10_000
+        )
+        XCTAssertNil(overflowDuration.durationMs)
+        try repo.upsertSession(overflowDuration)
+    }
 }

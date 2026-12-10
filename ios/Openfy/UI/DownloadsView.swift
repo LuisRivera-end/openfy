@@ -12,19 +12,32 @@ struct DownloadsView: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @State private var usedBytes: Int64 = 0
+
+    private var downloadStatesById: [String: DownloadState] {
+        library.downloads.mapValues(\.downloadState)
+    }
 
     private var entries: [Entry] {
         library.downloads.values
             .filter { $0.downloadState != .removed }
             .compactMap { record in
-                guard let song = library.song(id: record.id) else { return nil }
+                guard let song = library.songsById[record.id] else { return nil }
                 return Entry(record: record, song: song)
             }
             .sorted { lhs, rhs in
-                if lhs.record.updatedAt != rhs.record.updatedAt {
-                    return lhs.record.updatedAt > rhs.record.updatedAt
+                let lhsRank = Self.sortRank(for: lhs.record.downloadState)
+                let rhsRank = Self.sortRank(for: rhs.record.downloadState)
+                if lhsRank != rhsRank {
+                    return lhsRank < rhsRank
                 }
-                return lhs.song.title.localizedCaseInsensitiveCompare(rhs.song.title) == .orderedAscending
+                let titleOrder = lhs.song.title.localizedCaseInsensitiveCompare(rhs.song.title)
+                if titleOrder != .orderedSame {
+                    return titleOrder == .orderedAscending
+                }
+                return lhs.record.id < rhs.record.id
             }
     }
 
@@ -35,7 +48,24 @@ struct DownloadsView: View {
     }
 
     private var usedSpaceText: String {
-        ByteCountFormatter.string(fromByteCount: downloads.usedBytes(), countStyle: .file)
+        ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file)
+    }
+
+    private static func sortRank(for state: DownloadState) -> Int {
+        switch state {
+        case .downloading, .verifying:
+            return 0
+        case .queued:
+            return 1
+        case .paused:
+            return 2
+        case .error:
+            return 3
+        case .ready:
+            return 4
+        case .removing, .removed:
+            return 5
+        }
     }
 
     var body: some View {
@@ -51,6 +81,12 @@ struct DownloadsView: View {
         .navigationTitle("Descargas")
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .onAppear {
+            refreshStorage()
+        }
+        .onChange(of: downloadStatesById) { _, _ in
+            refreshStorage()
+        }
     }
 
     private var emptyState: some View {
@@ -76,33 +112,10 @@ struct DownloadsView: View {
     private var downloadsList: some View {
         List {
             Section {
-                HStack(spacing: Theme.Spacing.sm) {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text(songCountText(readySongs.count))
-                            .font(Theme.Typography.rowTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-
-                        Text("Espacio usado: \(usedSpaceText)")
-                            .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                    .accessibilityElement(children: .combine)
-
-                    Spacer(minLength: Theme.Spacing.xs)
-
-                    if !readySongs.isEmpty {
-                        Button {
-                            playback.play(readySongs.compactMap(\.track), startAt: 0)
-                        } label: {
-                            Label("Reproducir", systemImage: "play.fill")
-                        }
-                        .buttonStyle(AccentPillButtonStyle())
-                        .accessibilityLabel("Reproducir descargas")
-                    }
-                }
-                .padding(.vertical, Theme.Spacing.xs)
-                .listRowBackground(Theme.Colors.surface)
-                .listRowSeparatorTint(Theme.Colors.border)
+                downloadsHeader
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .listRowBackground(Theme.Colors.surface)
+                    .listRowSeparatorTint(Theme.Colors.border)
             }
 
             Section {
@@ -138,6 +151,52 @@ struct DownloadsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private var downloadsHeader: some View {
+        let summary = VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Text(songCountText(readySongs.count))
+                .font(Theme.Typography.rowTitle)
+                .foregroundStyle(Theme.Colors.textPrimary)
+
+            Text("Espacio usado: \(usedSpaceText)")
+                .font(Theme.Typography.rowSubtitle)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
+
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                summary
+                if !readySongs.isEmpty {
+                    playAllButton
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: Theme.Spacing.sm) {
+                summary
+                Spacer(minLength: Theme.Spacing.xs)
+                if !readySongs.isEmpty {
+                    playAllButton
+                }
+            }
+        }
+    }
+
+    private var playAllButton: some View {
+        Button {
+            playback.play(readySongs.compactMap(\.track), startAt: 0)
+        } label: {
+            Label("Reproducir", systemImage: "play.fill")
+        }
+        .buttonStyle(AccentPillButtonStyle())
+        .accessibilityLabel("Reproducir descargas")
+    }
+
+    private func refreshStorage() {
+        usedBytes = downloads.usedBytes()
     }
 
     @ViewBuilder

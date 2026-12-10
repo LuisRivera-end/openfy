@@ -102,7 +102,7 @@ final class LibraryDatabase: @unchecked Sendable {
                 t.column("entryJson", .text).notNull()
                 t.column("startedAt", .integer).notNull()
                 t.column("updatedAt", .integer).notNull()
-                t.column("durationMs", .integer).notNull().defaults(to: 0)
+                t.column("durationMs", .integer)
                 t.column("listenedMs", .integer).notNull().defaults(to: 0)
                 t.column("daysJson", .text).notNull().defaults(to: "{}")
                 t.column("qualifiedAt", .integer)

@@ -10,6 +10,8 @@ struct ArtworkView: View {
         case large
     }
 
+    private static let filesRoot: URL? = try? LibraryDatabase.filesRoot()
+
     let source: String?
     let resolution: Resolution
     let cornerRadius: CGFloat
@@ -63,7 +65,7 @@ struct ArtworkView: View {
         if source.hasPrefix("/") {
             return URL(fileURLWithPath: source)
         }
-        return (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source)
+        return Self.filesRoot?.appendingPathComponent(source)
     }
 
     var body: some View {

@@ -8,6 +8,7 @@ struct PlaylistDetailView: View {
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.dismiss) private var dismiss
 
+    @State private var entries: [PlaylistEntry] = []
     @State private var showRenameAlert = false
     @State private var renameText = ""
     @State private var showDeleteConfirmation = false
@@ -18,7 +19,7 @@ struct PlaylistDetailView: View {
     }
 
     private var songs: [SongRecord] {
-        library.playlistSongs(id: playlistId)
+        entries.map(\.song)
     }
 
     private var artwork: String? {
@@ -38,7 +39,7 @@ struct PlaylistDetailView: View {
                     .listRowSeparator(.hidden)
             }
 
-            if songs.isEmpty {
+            if entries.isEmpty {
                 Section {
                     VStack(spacing: Theme.Spacing.sm) {
                         Text("Esta lista está esperando su primera canción.")
@@ -58,13 +59,13 @@ struct PlaylistDetailView: View {
                 }
             } else {
                 Section {
-                    ForEach(songs) { song in
+                    ForEach(entries) { entry in
                         SongRowView(
-                            record: song,
-                            isCurrent: playback.current?.songId == song.id,
+                            record: entry.song,
+                            isCurrent: playback.current?.songId == entry.song.id,
                             isPlaying: playback.isPlaying
                         ) {
-                            play(startingAt: song)
+                            play(startingAt: entry)
                         }
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Theme.Colors.background)
@@ -81,6 +82,15 @@ struct PlaylistDetailView: View {
         .navigationTitle(playlistName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .task(id: playlistId) {
+            reloadEntries()
+        }
+        .onChange(of: playlist) { _, _ in
+            reloadEntries()
+        }
+        .onChange(of: library.songsById) { _, _ in
+            reloadEntries()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !songs.isEmpty {
@@ -180,28 +190,45 @@ struct PlaylistDetailView: View {
         .padding(.bottom, Theme.Spacing.md)
     }
 
-    private func play(startingAt song: SongRecord) {
-        let tracks = songs.compactMap(\.track)
-        guard let index = tracks.firstIndex(where: { $0.songId == song.id }) else { return }
-        playback.play(tracks, startAt: index)
+    private func reloadEntries() {
+        entries = library.playlistEntries(id: playlistId)
+    }
+
+    private func play(startingAt entry: PlaylistEntry) {
+        guard entry.song.track != nil else { return }
+        let tracks = entries.compactMap(\.song.track)
+        let startIndex = entries
+            .prefix(while: { $0.id != entry.id })
+            .compactMap(\.song.track)
+            .count
+        guard tracks.indices.contains(startIndex) else { return }
+        playback.play(tracks, startAt: startIndex)
     }
 
     private func moveSongs(from source: IndexSet, to destination: Int) {
-        guard let from = source.first else { return }
-        let to = destination > from ? destination - 1 : destination
-        guard from != to else { return }
+        guard let fromVisible = source.first, entries.indices.contains(fromVisible) else { return }
+        let toVisible = destination > fromVisible ? destination - 1 : destination
+        guard entries.indices.contains(toVisible), fromVisible != toVisible else { return }
+        let fromRaw = entries[fromVisible].index
+        let toRaw = entries[toVisible].index
+        guard fromRaw != toRaw else { return }
         do {
-            try library.movePlaylistEntry(id: playlistId, from: from, to: to)
+            try library.movePlaylistEntry(id: playlistId, from: fromRaw, to: toRaw)
+            reloadEntries()
         } catch {
             errorMessage = libraryErrorMessage(error)
         }
     }
 
     private func deleteSongs(at offsets: IndexSet) {
+        let rawIndices = offsets
+            .compactMap { entries.indices.contains($0) ? entries[$0].index : nil }
+            .sorted(by: >)
         do {
-            for index in offsets.sorted(by: >) {
-                try library.removeFromPlaylist(id: playlistId, at: index)
+            for rawIndex in rawIndices {
+                try library.removeFromPlaylist(id: playlistId, at: rawIndex)
             }
+            reloadEntries()
         } catch {
             errorMessage = libraryErrorMessage(error)
         }

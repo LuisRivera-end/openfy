@@ -93,15 +93,7 @@ struct LibraryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Ver biblioteca por", selection: $selectedSection) {
-                ForEach(SectionKind.allCases) { section in
-                    Text(section.title).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.xs)
-            .background(Theme.Colors.background)
+            sectionChips
 
             Divider()
                 .overlay(Theme.Colors.border)
@@ -195,6 +187,41 @@ struct LibraryView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    private var sectionChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.xs) {
+                ForEach(SectionKind.allCases) { section in
+                    let isSelected = selectedSection == section
+                    Button {
+                        selectedSection = section
+                    } label: {
+                        Text(section.title)
+                            .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? Theme.Colors.onAccent : Theme.Colors.textPrimary)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, Theme.Spacing.md)
+                            .padding(.vertical, Theme.Spacing.xs)
+                            .frame(minHeight: Theme.Size.minTouchTarget)
+                            .background(
+                                Capsule()
+                                    .fill(isSelected ? Theme.Colors.accent : Theme.Colors.surface)
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(isSelected ? Color.clear : Theme.Colors.border, lineWidth: 1)
+                            )
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.xs)
+        }
+        .background(Theme.Colors.background)
     }
 
     @ViewBuilder
@@ -482,7 +509,7 @@ struct LibraryView: View {
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> String? {
         for entryId in playlist.entryIds {
-            if let artwork = library.song(id: entryId)?.artwork, !artwork.isEmpty {
+            if let artwork = library.songsById[entryId]?.artwork, !artwork.isEmpty {
                 return artwork
             }
         }

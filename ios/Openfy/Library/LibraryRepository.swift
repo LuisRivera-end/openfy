@@ -6,6 +6,7 @@ import GRDB
 
 private struct LibrarySnapshot: Equatable, Sendable {
     let songs: [SongRecord]
+    let songsById: [String: SongRecord]
     let playlists: [PlaylistRecord]
     let downloads: [String: DownloadRecord]
 }
@@ -15,6 +16,7 @@ private struct LibrarySnapshot: Equatable, Sendable {
 @MainActor
 final class LibraryRepository: ObservableObject {
     @Published private(set) var songs: [SongRecord] = []
+    @Published private(set) var songsById: [String: SongRecord] = [:]
     @Published private(set) var favorites: [SongRecord] = []
     @Published private(set) var playlists: [PlaylistRecord] = []
     @Published private(set) var downloads: [String: DownloadRecord] = [:]
@@ -24,8 +26,10 @@ final class LibraryRepository: ObservableObject {
     private let filesRoot: URL
     private var observationCancellable: (any DatabaseCancellable)?
     private var lastSnapshot: LibrarySnapshot?
+    private var cachedListeningDeviceId: String?
 
     private static let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
+    private static let listeningDeviceIdKey = "listeningDeviceId"
 
     init(database: LibraryDatabase, filesRoot: URL) {
         self.database = database
@@ -274,8 +278,8 @@ final class LibraryRepository: ObservableObject {
         reloadSnapshot()
     }
 
-    func playlistSongs(id: String) -> [SongRecord] {
-        let result: [SongRecord]? = try? database.writer.read { db in
+    func playlistEntries(id: String) -> [PlaylistEntry] {
+        let result: [PlaylistEntry]? = try? database.writer.read { db in
             guard let playlist = try PlaylistRecord.fetchOne(
                 db,
                 sql: "SELECT * FROM playlists WHERE id = ?",
@@ -291,9 +295,16 @@ final class LibraryRepository: ObservableObject {
             for row in rows {
                 byId[row.id] = row
             }
-            return ids.compactMap { byId[$0] }
+            return ids.enumerated().compactMap { index, songId in
+                guard let song = byId[songId] else { return nil }
+                return PlaylistEntry(index: index, song: song)
+            }
         }
         return result ?? []
+    }
+
+    func playlistSongs(id: String) -> [SongRecord] {
+        playlistEntries(id: id).map(\.song)
     }
 
     // MARK: - Local file import
@@ -371,9 +382,36 @@ final class LibraryRepository: ObservableObject {
     }
 
     func upsertSession(_ session: ListeningSessionRecord) throws {
+        var normalized = session
+        normalized.durationMs = ListeningSessionRecord.sanitizedDurationMs(session.durationMs)
+        let record = normalized
         try database.writer.write { db in
-            try session.save(db)
+            try record.save(db)
         }
+    }
+
+    func listeningDeviceId() -> String {
+        if let cached = cachedListeningDeviceId {
+            return cached
+        }
+        let key = Self.listeningDeviceIdKey
+        let resolved = (try? database.writer.write { db -> String in
+            if let existing = try String.fetchOne(
+                db,
+                sql: "SELECT value FROM sync_meta WHERE key = ?",
+                arguments: [key]
+            ), UUID(uuidString: existing) != nil {
+                return existing
+            }
+            let created = UUID().uuidString.lowercased()
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
+                arguments: [key, created]
+            )
+            return created
+        }) ?? UUID().uuidString.lowercased()
+        cachedListeningDeviceId = resolved
+        return resolved
     }
 
     func recentSongs(limit: Int = 12) -> [SongRecord] {
@@ -404,6 +442,7 @@ final class LibraryRepository: ObservableObject {
         guard snapshot != lastSnapshot else { return }
         lastSnapshot = snapshot
         songs = snapshot.songs
+        songsById = snapshot.songsById
         let favs = snapshot.songs.filter { $0.favorite }
         favorites = favs
         favoriteIds = Set(favs.map(\.id))
@@ -420,14 +459,20 @@ final class LibraryRepository: ObservableObject {
     }
 
     nonisolated private static func fetchSnapshot(_ db: Database) throws -> LibrarySnapshot {
-        let songs = try SongRecord.fetchAll(
+        let allSongs = try SongRecord.fetchAll(
             db,
-            sql: """
-            SELECT * FROM songs
-            WHERE saved = 1 OR favorite = 1 OR source = 'local' OR offlineReady = 1
-            ORDER BY addedAt DESC, id ASC
-            """
+            sql: "SELECT * FROM songs ORDER BY addedAt DESC, id ASC"
         )
+        var songsById: [String: SongRecord] = [:]
+        songsById.reserveCapacity(allSongs.count)
+        var songs: [SongRecord] = []
+        songs.reserveCapacity(allSongs.count)
+        for song in allSongs {
+            songsById[song.id] = song
+            if song.saved || song.favorite || song.source == "local" || song.offlineReady {
+                songs.append(song)
+            }
+        }
         let playlists = try PlaylistRecord.fetchAll(
             db,
             sql: "SELECT * FROM playlists ORDER BY updatedAt DESC, id ASC"
@@ -441,7 +486,12 @@ final class LibraryRepository: ObservableObject {
         for row in downloadRows {
             downloadMap[row.id] = row
         }
-        return LibrarySnapshot(songs: songs, playlists: playlists, downloads: downloadMap)
+        return LibrarySnapshot(
+            songs: songs,
+            songsById: songsById,
+            playlists: playlists,
+            downloads: downloadMap
+        )
     }
 
     nonisolated private static func validatedPlaylistName(_ name: String) throws -> String {

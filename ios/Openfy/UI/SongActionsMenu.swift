@@ -90,6 +90,52 @@ enum SongActionTarget: Hashable, Identifiable {
     var canDownload: Bool {
         !isLocal && videoId != nil
     }
+
+    var artistTarget: DetailModel.Target? {
+        switch self {
+        case let .youtube(song):
+            guard let ref = song.artistRefs?.first(where: { ref in
+                guard let id = ref.id?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+                return !id.isEmpty
+            }), let id = ref.id?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                return nil
+            }
+            let refName = ref.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallback = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let name = refName.isEmpty ? (fallback.isEmpty ? "Artista" : fallback) : refName
+            return .artist(id: id, name: name)
+        case let .record(record):
+            guard record.source == "youtube",
+                  let id = record.artistId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !id.isEmpty else {
+                return nil
+            }
+            let primary = record.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let fallback = record.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = primary.isEmpty ? (fallback.isEmpty ? "Artista" : fallback) : primary
+            return .artist(id: id, name: name)
+        }
+    }
+
+    var albumTarget: DetailModel.Target? {
+        switch self {
+        case let .youtube(song):
+            guard let id = song.albumId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !id.isEmpty else {
+                return nil
+            }
+            let title = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return .album(id: id, title: title.isEmpty ? "Álbum" : title)
+        case let .record(record):
+            guard record.source == "youtube",
+                  let id = record.albumId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !id.isEmpty else {
+                return nil
+            }
+            let title = (record.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return .album(id: id, title: title.isEmpty ? "Álbum" : title)
+        }
+    }
 }
 
 /// Reusable menu items for a song (used inside both `Menu` and `.contextMenu`).
@@ -127,6 +173,22 @@ struct SongActionsMenuContent: View {
 
         if target.canDownload {
             downloadButtons
+        }
+
+        if target.artistTarget != nil || target.albumTarget != nil {
+            Divider()
+
+            if let artistTarget = target.artistTarget {
+                NavigationLink(value: artistTarget) {
+                    Label("Ir al artista", systemImage: "person.circle")
+                }
+            }
+
+            if let albumTarget = target.albumTarget {
+                NavigationLink(value: albumTarget) {
+                    Label("Ir al álbum", systemImage: "opticaldisc")
+                }
+            }
         }
     }
 
@@ -433,7 +495,7 @@ struct AddToPlaylistSheet: View {
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> String? {
         for entryId in playlist.entryIds {
-            if let artwork = library.song(id: entryId)?.artwork, !artwork.isEmpty {
+            if let artwork = library.songsById[entryId]?.artwork, !artwork.isEmpty {
                 return artwork
             }
         }

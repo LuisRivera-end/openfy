@@ -65,6 +65,7 @@ struct OpenfyApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { services.playback.save(force: true) }
+            if phase == .background { services.playback.flushListening() }
         }
     }
 }

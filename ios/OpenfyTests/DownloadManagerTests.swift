@@ -286,12 +286,146 @@ final class DownloadManagerTests: XCTestCase {
         ))
         XCTAssertEqual(manager.fileURL(forSongId: songId), finalURL)
 
-        // Removing the underlying file and reconciling must mark the row as error.
+        // Removing the underlying file and reconciling must mark the row as error,
+        // and orphan files without a database row must be deleted.
         try FileManager.default.removeItem(at: finalURL)
         manager.reconcile()
 
         let reconciled = try XCTUnwrap(library.download(id: songId))
         XCTAssertEqual(reconciled.downloadState, .error)
         XCTAssertNil(manager.fileURL(forSongId: songId))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partialURL.path))
+    }
+
+    func testDefaultSessionUsesEphemeralPrivacyConfiguration() {
+        let config = DownloadManager.defaultSession.configuration
+        XCTAssertNil(config.urlCache)
+        XCTAssertFalse(config.httpShouldSetCookies)
+        XCTAssertNil(config.httpCookieStorage)
+    }
+
+    func testParseContentRangeValidatesStartEndAndTotal() {
+        let full = DownloadManager.parseContentRange("bytes 1024-2047/4096")
+        XCTAssertEqual(full?.start, 1024)
+        XCTAssertEqual(full?.end, 2047)
+        XCTAssertEqual(full?.total, 4096)
+
+        let unknown = DownloadManager.parseContentRange("bytes 0-511/*")
+        XCTAssertEqual(unknown?.start, 0)
+        XCTAssertEqual(unknown?.end, 511)
+        XCTAssertNil(unknown?.total)
+
+        XCTAssertNil(DownloadManager.parseContentRange(nil))
+        XCTAssertNil(DownloadManager.parseContentRange("items 0-10/20"))
+        XCTAssertNil(DownloadManager.parseContentRange("bytes 500-100/1000"))
+        XCTAssertNil(DownloadManager.parseContentRange("bytes 0-100/100"))
+    }
+
+    @MainActor
+    func testRejectsMismatchedContentRangeAndDeletesPartial() async throws {
+        let tmp = try makeTempDir()
+        let database = try LibraryDatabase.inMemory()
+        let library = LibraryRepository(database: database, filesRoot: tmp)
+
+        let videoId = "rangetest11"
+        let songId = "youtube:\(videoId)"
+        let downloadsDir = tmp.appendingPathComponent("downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
+        let partialURL = downloadsDir.appendingPathComponent("\(videoId).m4a.partial")
+        try Data(repeating: 0xAA, count: 1024).write(to: partialURL)
+
+        StubURLProtocol.setHandler { request in
+            // Mismatched start offset (0 instead of 1024).
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 206,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Range": "bytes 0-1023/4096"]
+            )!
+            return (response, Data(repeating: 0xBB, count: 1024))
+        }
+
+        let manager = DownloadManager(
+            resolve: { _, _ in
+                ResolvedAudio(
+                    url: "https://rr1.googlevideo.com/videoplayback?id=3",
+                    mime: "audio/mp4; codecs=\"mp4a.40.2\"",
+                    bytes: 4096,
+                    expires: 0,
+                    resource: "\(videoId):140:1:4096:audio/mp4"
+                )
+            },
+            library: library,
+            filesRoot: tmp,
+            session: makeStubSession()
+        )
+
+        manager.enqueue(songId: songId)
+
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if library.download(id: songId)?.downloadState == .error { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        let record = try XCTUnwrap(library.download(id: songId))
+        XCTAssertEqual(record.downloadState, .error)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partialURL.path))
+    }
+
+    @MainActor
+    func testHttp200WithExistingPartialRestartsFromZero() async throws {
+        let tmp = try makeTempDir()
+        let database = try LibraryDatabase.inMemory()
+        let library = LibraryRepository(database: database, filesRoot: tmp)
+
+        let videoId = "full200test"
+        let songId = "youtube:\(videoId)"
+        let downloadsDir = tmp.appendingPathComponent("downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
+        let partialURL = downloadsDir.appendingPathComponent("\(videoId).m4a.partial")
+        try Data(repeating: 0xAA, count: 1024).write(to: partialURL)
+
+        let requestCount = LockedBox(0)
+        StubURLProtocol.setHandler { request in
+            requestCount.withValue { $0 += 1 }
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": "2048"]
+            )!
+            return (response, Data(repeating: 0xCC, count: 2048))
+        }
+
+        let manager = DownloadManager(
+            resolve: { _, _ in
+                ResolvedAudio(
+                    url: "https://rr1.googlevideo.com/videoplayback?id=4",
+                    mime: "audio/mp4; codecs=\"mp4a.40.2\"",
+                    bytes: 4096,
+                    expires: 0,
+                    resource: "\(videoId):140:1:4096:audio/mp4"
+                )
+            },
+            library: library,
+            filesRoot: tmp,
+            session: makeStubSession()
+        )
+
+        manager.enqueue(songId: songId)
+
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if library.download(id: songId)?.downloadState == .error { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        // Single request completed via 200 (restarted from 0 instead of failing with HTTP 200)
+        // and then failed only at AVURLAsset verification because bytes are synthetic.
+        XCTAssertEqual(requestCount.withValue { $0 }, 1)
+        let record = try XCTUnwrap(library.download(id: songId))
+        XCTAssertEqual(record.downloadState, .error)
+        XCTAssertEqual(record.error, "No se pudo verificar el audio descargado.")
     }
 }

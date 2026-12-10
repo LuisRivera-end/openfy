@@ -29,12 +29,16 @@ struct SettingsView: View {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "—"
     }
 
+    private var downloadStatesById: [String: DownloadState] {
+        library.downloads.mapValues(\.downloadState)
+    }
+
     private var clearConfirmationMessage: String {
         let count = max(downloadedCount, activeOrReadyCount)
         if count == 1 {
-            return "Se borrará 1 canción descargada del iPhone. Seguirá en tu biblioteca."
+            return "Se borrará 1 canción descargada del iPhone. Las favoritas y las de tus listas seguirán en tu biblioteca."
         }
-        return "Se borrarán \(count) canciones descargadas del iPhone. Seguirán en tu biblioteca."
+        return "Se borrarán \(count) canciones descargadas del iPhone. Las favoritas y las de tus listas seguirán en tu biblioteca."
     }
 
     var body: some View {
@@ -120,7 +124,7 @@ struct SettingsView: View {
         .onAppear {
             refreshStorage()
         }
-        .onChange(of: library.downloads) { _, _ in
+        .onChange(of: downloadStatesById) { _, _ in
             refreshStorage()
         }
         .confirmationDialog(

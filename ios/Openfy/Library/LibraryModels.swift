@@ -173,6 +173,12 @@ struct PlaylistRecord: Codable, FetchableRecord, PersistableRecord, Hashable, Id
     }
 }
 
+struct PlaylistEntry: Identifiable, Hashable, Sendable {
+    let index: Int
+    let song: SongRecord
+    var id: String { "\(index):\(song.id)" }
+}
+
 struct ListeningRecord: Codable, FetchableRecord, PersistableRecord, Hashable, Sendable {
     static let databaseTableName = "listening"
 
@@ -210,7 +216,7 @@ struct ListeningSessionRecord: Codable, FetchableRecord, PersistableRecord, Hash
     var entryJson: String
     var startedAt: Int64
     var updatedAt: Int64
-    var durationMs: Int64
+    var durationMs: Int64?
     var listenedMs: Int64
     var daysJson: String
     var qualifiedAt: Int64?
@@ -227,7 +233,7 @@ struct ListeningSessionRecord: Codable, FetchableRecord, PersistableRecord, Hash
         entryJson: String,
         startedAt: Int64,
         updatedAt: Int64,
-        durationMs: Int64 = 0,
+        durationMs: Int64? = nil,
         listenedMs: Int64 = 0,
         daysJson: String = "{}",
         qualifiedAt: Int64? = nil,
@@ -243,7 +249,7 @@ struct ListeningSessionRecord: Codable, FetchableRecord, PersistableRecord, Hash
         self.entryJson = entryJson
         self.startedAt = startedAt
         self.updatedAt = updatedAt
-        self.durationMs = durationMs
+        self.durationMs = Self.sanitizedDurationMs(durationMs)
         self.listenedMs = listenedMs
         self.daysJson = daysJson
         self.qualifiedAt = qualifiedAt
@@ -251,6 +257,11 @@ struct ListeningSessionRecord: Codable, FetchableRecord, PersistableRecord, Hash
         self.synthetic = synthetic
         self.remote = remote
         self.syncedSequence = syncedSequence
+    }
+
+    static func sanitizedDurationMs(_ value: Int64?) -> Int64? {
+        guard let value, (1...86_400_000).contains(value) else { return nil }
+        return value
     }
 }
 

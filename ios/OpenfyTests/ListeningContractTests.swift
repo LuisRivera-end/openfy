@@ -90,5 +90,51 @@ final class ListeningContractTests: XCTestCase {
         clock.reset()
         XCTAssertEqual(clock.listenedMs, 0)
         XCTAssertTrue(clock.days.isEmpty)
+        XCTAssertFalse(clock.qualified)
+    }
+
+    func testRebasePreservesAccumulatedListeningAndPreventsDoubleCount() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = ListeningClock.timeZone
+        let start = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 14, minute: 0, second: 0))
+        )
+
+        var clock = ListeningClock()
+        let durationMs: Int64 = 100_000
+
+        // Listen for 50 s before seeking.
+        XCTAssertFalse(clock.sample(positionMs: 0, durationMs: durationMs, monotonicMs: 0, at: start, playing: true))
+        XCTAssertFalse(clock.sample(positionMs: 50_000, durationMs: durationMs, monotonicMs: 50_000, at: start.addingTimeInterval(50), playing: true))
+        XCTAssertEqual(clock.listenedMs, 50_000)
+        XCTAssertEqual(clock.days["2026-11-12"], 50_000)
+        XCTAssertFalse(clock.qualified)
+
+        // Seek back to 10 s: rebase drops only the anchor, preserving accumulated listening.
+        clock.rebase()
+        XCTAssertEqual(clock.listenedMs, 50_000)
+        XCTAssertEqual(clock.days["2026-11-12"], 50_000)
+        XCTAssertFalse(clock.qualified)
+
+        // Re-anchor after seek; discontinuity does not add listening time.
+        XCTAssertFalse(clock.sample(positionMs: 10_000, durationMs: durationMs, monotonicMs: 51_000, at: start.addingTimeInterval(51), playing: true))
+        XCTAssertEqual(clock.listenedMs, 50_000)
+
+        // 40 s more reaches 90 % (90_000 ms) and qualifies once.
+        XCTAssertTrue(clock.sample(positionMs: 50_000, durationMs: durationMs, monotonicMs: 91_000, at: start.addingTimeInterval(91), playing: true))
+        XCTAssertEqual(clock.listenedMs, 90_000)
+        XCTAssertEqual(clock.days["2026-11-12"], 90_000)
+        XCTAssertTrue(clock.qualified)
+
+        // Seek again after qualifying: must keep accumulated time and never count the same play twice.
+        clock.rebase()
+        XCTAssertEqual(clock.listenedMs, 90_000)
+        XCTAssertTrue(clock.qualified)
+
+        XCTAssertFalse(clock.sample(positionMs: 0, durationMs: durationMs, monotonicMs: 92_000, at: start.addingTimeInterval(92), playing: true))
+        XCTAssertFalse(clock.sample(positionMs: 20_000, durationMs: durationMs, monotonicMs: 112_000, at: start.addingTimeInterval(112), playing: true))
+        XCTAssertEqual(clock.listenedMs, 110_000)
+        XCTAssertEqual(clock.days["2026-11-12"], 110_000)
+        XCTAssertTrue(clock.qualified)
     }
 }

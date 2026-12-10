@@ -140,4 +140,76 @@ final class TrackCodingTests: XCTestCase {
         XCTAssertTrue(localTrack.isLocal)
         XCTAssertEqual(localTrack.duration, 215.0)
     }
+
+    func testListeningEntryCodecMatchesYouTubeContract() throws {
+        let track = Track(
+            videoId: "abcdefghijk",
+            title: "Horizonte",
+            artists: ["Openfy"],
+            album: nil,
+            artwork: "https://evil.example.com/cover.jpg",
+            duration: 100
+        )
+        let encoded = try XCTUnwrap(ListeningEntryCodec.trackEntry(for: track, song: nil))
+        XCTAssertEqual(encoded.trackKey, "youtube:abcdefghijk")
+
+        let data = try XCTUnwrap(encoded.entryJson.data(using: .utf8))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(root["source"] as? String, "youtube")
+
+        let song = try XCTUnwrap(root["song"] as? [String: Any])
+        XCTAssertEqual(song["videoId"] as? String, "abcdefghijk")
+        XCTAssertEqual(song["title"] as? String, "Horizonte")
+        XCTAssertEqual(song["artists"] as? [String], ["Openfy"])
+        XCTAssertTrue(song["album"] is NSNull)
+        XCTAssertTrue(song["artwork"] is NSNull)
+        XCTAssertEqual((song["duration"] as? NSNumber)?.doubleValue, 100.0)
+    }
+
+    func testListeningEntryCodecProducesPortableEntryWithoutLocalPaths() throws {
+        let localRow = SongRecord(
+            id: "local-uuid-1",
+            title: "Archivo MP3",
+            artist: "Autor",
+            album: "Álbum",
+            duration: 215_000,
+            artwork: "artwork/deadbeef.jpg",
+            source: "local",
+            path: "originals/deadbeef.mp3",
+            hash: "DEADBEEF",
+            metadata: "{}",
+            favorite: false,
+            saved: true,
+            offlineReady: true,
+            artistId: nil,
+            albumId: nil,
+            addedAt: 1_700_000_000_000
+        )
+        let track = try XCTUnwrap(localRow.track)
+        let encoded = try XCTUnwrap(ListeningEntryCodec.trackEntry(for: track, song: localRow))
+        XCTAssertEqual(encoded.trackKey, "portable:deadbeef")
+        XCTAssertFalse(encoded.entryJson.contains("originals/deadbeef.mp3"))
+
+        let data = try XCTUnwrap(encoded.entryJson.data(using: .utf8))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(root["source"] as? String, "portable")
+        XCTAssertEqual(root["hash"] as? String, "deadbeef")
+        XCTAssertEqual(root["title"] as? String, "Archivo MP3")
+        XCTAssertEqual(root["artist"] as? String, "Autor")
+        XCTAssertEqual(root["album"] as? String, "Álbum")
+        XCTAssertEqual((root["durationMs"] as? NSNumber)?.int64Value, 215_000)
+        XCTAssertNil(root["path"])
+        XCTAssertNil(root["localPath"])
+
+        let outOfRange = ListeningEntryCodec.portableEntry(
+            hash: "abc",
+            title: "",
+            artist: "A",
+            album: "  ",
+            durationMs: 90_000_000
+        )
+        XCTAssertEqual(outOfRange["title"] as? String, "Sin título")
+        XCTAssertTrue(outOfRange["album"] is NSNull)
+        XCTAssertTrue(outOfRange["durationMs"] is NSNull)
+    }
 }

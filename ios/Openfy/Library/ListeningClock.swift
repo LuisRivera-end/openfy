@@ -17,12 +17,19 @@ struct ListeningClock: Sendable {
 
     init() {}
 
-    mutating func reset() {
+    /// Resets the sample anchor on playback discontinuities (such as seeks) without
+    /// clearing accumulated listening time, per-day breakdown, or qualification state.
+    mutating func rebase() {
         hasAnchor = false
         position = 0
         clock = 0
         wall = 0
         audible = false
+    }
+
+    /// Full reset for a new track, clearing both the anchor and all accumulated state.
+    mutating func reset() {
+        rebase()
         listenedMs = 0
         days = [:]
         qualified = false
