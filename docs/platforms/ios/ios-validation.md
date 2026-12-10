@@ -1,10 +1,10 @@
-# Validación física en iPhone (app nativa iOS) — pendiente
+# Validación física en iPhone (app nativa iOS)
 
-> **Categoría:** Plataforma · iOS | **Tipo:** Protocolo y validación física | **Estado:** Pendiente de prueba en iPhone físico | **Código:** `ios/`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Tipo:** Protocolo y validación física | **Estado:** Primera prueba física superada (2026-12-10, AltStore Classic); Source publicada y LiveContainer pendientes | **Código:** `ios/`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 La app nativa de iOS cuenta con pruebas unitarias automatizadas en el simulador de macOS (`ios/OpenfyTests`) y pruebas de empaquetado/Source en Vitest, pero **todavía no se ha validado en un iPhone físico**. Las pruebas del simulador no sustituyen la instalación real con SideStore/LiveContainer ni la reproducción prolongada con pantalla bloqueada, audífonos, llamadas y Bluetooth.
 
-Todas las comprobaciones de este protocolo permanecen **pendientes** hasta completar la primera prueba en hardware real.
+La primera prueba en hardware real se hizo el 2026-12-10 con un `.ipa` de prueba (0.13.0, firma ad-hoc) instalado con **AltStore Classic** (My Apps › +), antes de publicar la release. Pendiente: la ruta por la Source publicada, SideStore y LiveContainer.
 
 ## Preparación
 
@@ -56,14 +56,15 @@ El audio en segundo plano dentro de LiveContainer depende del `Info.plist` del p
 | --- | --- |
 | `source.json` responde HTTP 200 | Pendiente |
 | `downloadURL` descarga el `.ipa` con el tamaño declarado | Pendiente |
-| SideStore añade la Source e instala Openfy sin alertas | Pendiente |
+| SideStore añade la Source e instala Openfy sin alertas | Pendiente (Source sin release). AltStore Classic instala el `.ipa` de prueba: correcto tras añadir la firma ad-hoc (sin ella, `AltServer.ServerError 2005`) — 2026-12-10 |
 | LiveContainer instala Openfy, busca y reproduce | Pendiente |
-| 10 minutos con pantalla bloqueada y avance automático | Pendiente |
-| Controles en pantalla de bloqueo y Centro de control | Pendiente |
-| Controles de audífonos | Pendiente |
-| Interrupción por llamada | Pendiente |
-| Desconexión y reconexión Bluetooth | Pendiente |
-| Restauración de sesión pausada al reabrir la app | Pendiente |
+| Búsqueda (canciones, artistas, álbumes), reproducción, avance y salto | Correcto (AltStore Classic) — 2026-12-10 |
+| 10 minutos con pantalla bloqueada y avance automático | Correcto (AltStore Classic) — 2026-12-10 |
+| Controles en pantalla de bloqueo y Centro de control | Correcto — 2026-12-10 |
+| Controles de audífonos | Correcto — 2026-12-10 |
+| Interrupción por llamada | Correcto — 2026-12-10 |
+| Desconexión y reconexión Bluetooth | Correcto — 2026-12-10 |
+| Restauración de sesión pausada al reabrir la app | Correcto — 2026-12-10 |
 | Repetición en SideStore directo (si LiveContainer corta al bloquear) | Pendiente |
 
 Si alguna comprobación falla, registrar pasos exactos, minuto aproximado, si corría en SideStore directo o en LiveContainer, versión de iOS y tipo de red antes de modificar código.
