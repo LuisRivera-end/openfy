@@ -3,11 +3,14 @@ import SwiftUI
 /// Full-screen player sheet with large artwork, scrubber, transport controls, and error state.
 struct PlayerView: View {
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var library: LibraryRepository
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isScrubbing = false
     @State private var scrubPosition: Double = 0
+    @State private var favoriteFeedbackCount = 0
+    @State private var actionErrorMessage: String?
 
     private var errorMessage: String? {
         if case let .failed(message) = playback.status {
@@ -61,20 +64,36 @@ struct PlayerView: View {
                         .frame(maxWidth: 320)
                         .padding(.horizontal, Theme.Spacing.sm)
 
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            Text(track.title)
-                                .font(Theme.Typography.playerTitle)
-                                .foregroundStyle(Theme.Colors.textPrimary)
-                                .multilineTextAlignment(.leading)
-
-                            if !track.artistLine.isEmpty {
-                                Text(track.artistLine)
-                                    .font(Theme.Typography.playerArtist)
-                                    .foregroundStyle(Theme.Colors.textSecondary)
+                        HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                                Text(track.title)
+                                    .font(Theme.Typography.playerTitle)
+                                    .foregroundStyle(Theme.Colors.textPrimary)
                                     .multilineTextAlignment(.leading)
+
+                                if !track.artistLine.isEmpty {
+                                    Text(track.artistLine)
+                                        .font(Theme.Typography.playerArtist)
+                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .multilineTextAlignment(.leading)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            let isFavorite = library.favoriteIds.contains(track.songId)
+                            Button {
+                                toggleFavorite(for: track)
+                            } label: {
+                                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                                    .font(.title2)
+                                    .foregroundStyle(isFavorite ? Theme.Colors.accent : Theme.Colors.textSecondary)
+                                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isFavorite ? "Quitar de favoritas" : "Añadir a favoritas")
+                            .sensoryFeedback(.selection, trigger: favoriteFeedbackCount)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         if let errorMessage {
                             errorBanner(message: errorMessage)
@@ -94,8 +113,40 @@ struct PlayerView: View {
             }
         }
         .background(Theme.Colors.background.ignoresSafeArea())
-        .onChange(of: playback.current?.videoId) { _, _ in
+        .onChange(of: playback.current?.songId) { _, _ in
             isScrubbing = false
+        }
+        .alert(
+            "No se pudo guardar",
+            isPresented: Binding(
+                get: { actionErrorMessage != nil },
+                set: { if !$0 { actionErrorMessage = nil } }
+            )
+        ) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(actionErrorMessage ?? "")
+        }
+    }
+
+    private func toggleFavorite(for track: Track) {
+        do {
+            if library.song(id: track.songId) != nil || track.isLocal {
+                try library.toggleFavorite(id: track.songId)
+            } else {
+                let song = YouTubeSong(
+                    videoId: track.videoId,
+                    title: track.title,
+                    artists: track.artists,
+                    album: track.album,
+                    artwork: track.artwork,
+                    duration: track.duration
+                )
+                try library.toggleFavorite(song)
+            }
+            favoriteFeedbackCount += 1
+        } catch {
+            actionErrorMessage = libraryErrorMessage(error)
         }
     }
 

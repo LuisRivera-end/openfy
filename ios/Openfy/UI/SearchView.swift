@@ -155,7 +155,7 @@ struct SearchView: View {
         ForEach(Array(search.songs.enumerated()), id: \.element.videoId) { index, song in
             SongRowView(
                 song: song,
-                isCurrent: playback.current?.videoId == song.videoId,
+                isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                 isPlaying: playback.status == .playing || playback.status == .loading
             ) {
                 playback.play(search.songs.map(Track.init(song:)), startAt: index)

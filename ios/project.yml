@@ -19,6 +19,10 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    from: 7.0.0
 targets:
   QuickJS:
     type: library.static
@@ -42,6 +46,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: QuickJS
+      - package: GRDB
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios

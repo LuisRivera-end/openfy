@@ -124,7 +124,7 @@ struct DetailView: View {
                     ForEach(Array(model.songs.enumerated()), id: \.element.videoId) { index, song in
                         SongRowView(
                             song: song,
-                            isCurrent: playback.current?.videoId == song.videoId,
+                            isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                             isPlaying: playback.status == .playing || playback.status == .loading
                         ) {
                             playback.play(model.songs.map(Track.init(song:)), startAt: index)

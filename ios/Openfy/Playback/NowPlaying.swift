@@ -65,7 +65,29 @@ final class NowPlaying {
         artworkSource = track.artwork
         artwork = nil
         artworkTask?.cancel()
-        guard let source = track.artwork else { return }
+        guard let source = track.artwork, !source.isEmpty else { return }
+        if !source.hasPrefix("https://") && !source.hasPrefix("http://") {
+            let localURL: URL?
+            if source.hasPrefix("file://"), let url = URL(string: source) {
+                localURL = url
+            } else if source.hasPrefix("/") {
+                localURL = URL(fileURLWithPath: source)
+            } else {
+                localURL = (try? LibraryDatabase.filesRoot())?.appendingPathComponent(source, isDirectory: false)
+            }
+            guard let filePath = localURL?.path else { return }
+            artworkTask = Task { [weak self] in
+                let image = await Task.detached(priority: .utility) {
+                    UIImage(contentsOfFile: filePath)
+                }.value
+                guard let image, !Task.isCancelled, let self, self.artworkSource == source else { return }
+                let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                self.artwork = artwork
+                self.info[MPMediaItemPropertyArtwork] = artwork
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
+            }
+            return
+        }
         let candidates = [ArtworkUrls.large(source)] + [ArtworkUrls.fallback(ArtworkUrls.large(source))].compactMap { $0 }
         artworkTask = Task { [weak self] in
             for candidate in candidates {
