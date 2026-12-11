@@ -1244,6 +1244,7 @@
       "omitted": "Omitidas"
     },
     "failed": {
+      "title": "La importación se detuvo",
       "resume": "Reanudar"
     },
     "complete": {

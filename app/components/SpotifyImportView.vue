@@ -5,11 +5,26 @@ const { t, tp } = useI18n()
 const store = useSpotifyImportStore()
 const fileInput = ref<HTMLInputElement>()
 const confirmingCancel = ref(false)
+const heading = ref<HTMLElement>()
+const cancelButton = ref<HTMLButtonElement>()
+const keepButton = ref<HTMLButtonElement>()
+const reviewHeading = ref<HTMLElement>()
 
 const job = computed(() => (store.job?.phase === 'cancelled' ? null : store.job))
 const processedPercent = computed(() => {
   const total = job.value?.totals.tracks ?? 0
   return total ? Math.min(100, Math.round(((job.value?.progress.processed ?? 0) / total) * 100)) : 0
+})
+
+/** Announced only when the phase changes, not on every counter update. */
+const phaseAnnouncement = computed(() => {
+  switch (job.value?.phase) {
+    case 'running': return t('spotifyImport.progress.title')
+    case 'paused': return t('spotifyImport.paused')
+    case 'failed': return t('spotifyImport.failed.title')
+    case 'complete': return t('spotifyImport.complete.title')
+    default: return ''
+  }
 })
 
 onMounted(() => { void store.open() })
@@ -22,15 +37,46 @@ function selectFile(event: Event) {
   if (file) void store.upload(file)
 }
 
+async function openCancel() {
+  confirmingCancel.value = true
+  await nextTick()
+  keepButton.value?.focus()
+}
+
+async function closeCancel() {
+  confirmingCancel.value = false
+  await nextTick()
+  cancelButton.value?.focus()
+}
+
 async function confirmCancel() {
   confirmingCancel.value = false
   await store.cancel()
+  // The cancel button is gone once the job is discarded; the heading keeps focus in the section.
+  await nextTick()
+  if (!job.value) heading.value?.focus()
+}
+
+/** Resolves a review item, then moves focus to the next item, or to the review heading when none is left. */
+async function resolveReview(index: number, videoId: string | null) {
+  const position = store.pendingReview.findIndex(item => item.index === index)
+  await store.resolve(index, videoId)
+  // On failure the item stays and the store shows the error; focus stays where it was.
+  if (store.pendingReview.some(item => item.index === index)) return
+  await nextTick()
+  const next = store.pendingReview[position]
+  if (next) {
+    document.querySelector<HTMLElement>(`[data-review-index="${next.index}"] button`)?.focus()
+  } else {
+    reviewHeading.value?.focus()
+  }
 }
 </script>
 
 <template>
   <section class="settings-panel spotify-import" aria-labelledby="spotify-import-title">
-    <h2 id="spotify-import-title">{{ t('spotifyImport.title') }}</h2>
+    <p class="sr-only" aria-live="polite">{{ phaseAnnouncement }}</p>
+    <h2 id="spotify-import-title" ref="heading" tabindex="-1">{{ t('spotifyImport.title') }}</h2>
     <p class="muted">{{ t('spotifyImport.intro') }}</p>
 
     <p v-if="store.error" class="notice error spotify-import-notice" role="alert">
@@ -57,18 +103,18 @@ async function confirmCancel() {
         <div><dt>{{ t('spotifyImport.preview.playlists') }}</dt><dd>{{ job.totals.playlists }}</dd></div>
       </dl>
       <div class="setting-actions spotify-import-actions">
-        <button type="button" class="button subtle" :disabled="store.busy" @click="confirmingCancel = true">{{ t('spotifyImport.cancel.button') }}</button>
+        <button type="button" class="button subtle" :disabled="store.busy" ref="cancelButton" @click="openCancel">{{ t('spotifyImport.cancel.button') }}</button>
         <button type="button" class="button primary" :disabled="store.busy" @click="store.start">{{ t('spotifyImport.preview.start') }}</button>
       </div>
     </template>
 
     <!-- Running or paused: progress. -->
     <template v-else-if="job.phase === 'running' || job.phase === 'paused'">
-      <p v-if="job.phase === 'paused'" class="notice spotify-import-notice" role="status">
+      <p v-if="job.phase === 'paused'" class="notice spotify-import-notice">
         <span>{{ t('spotifyImport.paused') }}</span>
       </p>
       <progress :value="processedPercent" max="100" :aria-label="t('spotifyImport.progress.title')" />
-      <p class="muted" role="status">
+      <p class="muted">
         {{ t('spotifyImport.progress.processed', { processed: job.progress.processed, total: job.totals.tracks }) }}
       </p>
       <dl class="spotify-stats">
@@ -77,7 +123,7 @@ async function confirmCancel() {
         <div><dt>{{ t('spotifyImport.progress.missing') }}</dt><dd>{{ job.progress.missing }}</dd></div>
       </dl>
       <div class="setting-actions spotify-import-actions">
-        <button type="button" class="button subtle" @click="confirmingCancel = true">{{ t('spotifyImport.cancel.button') }}</button>
+        <button type="button" class="button subtle" ref="cancelButton" @click="openCancel">{{ t('spotifyImport.cancel.button') }}</button>
       </div>
     </template>
 
@@ -92,7 +138,7 @@ async function confirmCancel() {
         <div><dt>{{ t('spotifyImport.progress.missing') }}</dt><dd>{{ job.progress.missing }}</dd></div>
       </dl>
       <div class="setting-actions spotify-import-actions">
-        <button type="button" class="button subtle" @click="confirmingCancel = true">{{ t('spotifyImport.cancel.button') }}</button>
+        <button type="button" class="button subtle" ref="cancelButton" @click="openCancel">{{ t('spotifyImport.cancel.button') }}</button>
         <button type="button" class="button primary" :disabled="store.busy" @click="store.start">{{ t('spotifyImport.failed.resume') }}</button>
       </div>
     </template>
@@ -106,14 +152,14 @@ async function confirmCancel() {
         <div><dt>{{ t('spotifyImport.progress.missing') }}</dt><dd>{{ job.progress.missing }}</dd></div>
       </dl>
 
-      <h3 class="spotify-subtitle">{{ t('spotifyImport.review.title') }}</h3>
+      <h3 ref="reviewHeading" class="spotify-subtitle" tabindex="-1">{{ t('spotifyImport.review.title') }}</h3>
       <p v-if="!store.pendingReview.length" class="muted">{{ t('spotifyImport.review.empty') }}</p>
       <template v-else>
         <p><strong>{{ tp('spotifyImport.review.count', store.pendingReview.length) }}</strong></p>
         <p class="muted">{{ t('spotifyImport.review.desc') }}</p>
       </template>
       <ul class="spotify-list">
-        <li v-for="item in store.pendingReview" :key="item.index" class="spotify-entry">
+        <li v-for="item in store.pendingReview" :key="item.index" class="spotify-entry" :data-review-index="item.index">
           <div class="spotify-track">
             <strong>{{ item.track.title }}</strong>
             <span class="muted">{{ item.track.artists.join(', ') }}</span>
@@ -125,7 +171,7 @@ async function confirmCancel() {
                 class="spotify-candidate"
                 :disabled="store.resolving !== null"
                 :aria-label="t('spotifyImport.review.choose', { title: candidate.title, artists: candidate.artists.join(', ') })"
-                @click="store.resolve(item.index, candidate.videoId)"
+                @click="resolveReview(item.index, candidate.videoId)"
               >
                 <strong>{{ candidate.title }}</strong>
                 <span class="muted">
@@ -139,7 +185,7 @@ async function confirmCancel() {
             class="button subtle spotify-omit"
             :disabled="store.resolving !== null"
             :aria-label="t('spotifyImport.review.omitAria', { title: item.track.title })"
-            @click="store.resolve(item.index, null)"
+            @click="resolveReview(item.index, null)"
           >
             {{ t('spotifyImport.review.omit') }}
           </button>
@@ -161,16 +207,16 @@ async function confirmCancel() {
       </template>
 
       <div class="setting-actions spotify-import-actions">
-        <button type="button" class="button subtle" @click="confirmingCancel = true">{{ t('spotifyImport.cancel.button') }}</button>
+        <button type="button" class="button subtle" ref="cancelButton" @click="openCancel">{{ t('spotifyImport.cancel.button') }}</button>
       </div>
     </template>
 
     <!-- Cancel needs a second tap: discarding the job is not undoable. -->
-    <div v-if="confirmingCancel" class="spotify-confirm" role="group" :aria-label="t('spotifyImport.cancel.confirm')">
+    <div v-if="confirmingCancel" class="spotify-confirm" role="group" :aria-label="t('spotifyImport.cancel.confirm')" @keydown.esc="closeCancel">
       <p><strong>{{ t('spotifyImport.cancel.confirm') }}</strong></p>
       <p class="muted">{{ t('spotifyImport.cancel.desc') }}</p>
       <div class="setting-actions spotify-import-actions">
-        <button type="button" class="button subtle" @click="confirmingCancel = false">{{ t('spotifyImport.cancel.keep') }}</button>
+        <button ref="keepButton" type="button" class="button subtle" @click="closeCancel">{{ t('spotifyImport.cancel.keep') }}</button>
         <button type="button" class="button danger" :disabled="store.busy" @click="confirmCancel">{{ t('spotifyImport.cancel.button') }}</button>
       </div>
     </div>
