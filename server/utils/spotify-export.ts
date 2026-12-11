@@ -1,4 +1,8 @@
-import { inflateRawSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { setImmediate as yieldTurn } from 'node:timers/promises'
+import { inflateRaw as inflateRawCallback } from 'node:zlib'
+
+const inflateRaw = promisify(inflateRawCallback)
 import { SPOTIFY_IMPORT_LIMITS, type SpotifyExportError, type SpotifyExportLibrary, type SpotifyExportPlaylist, type SpotifyExportTrack } from '../../shared/types/spotify-import'
 
 /**
@@ -177,6 +181,8 @@ function centralDirectory(data: Buffer): ZipEntry[] {
   }
   if (end < 0) corrupt()
   const count = data.readUInt16LE(end + 10)
+  // More entries than allowed is rejected before walking the directory (Android fails at entry 1025).
+  if (count > ENTRY_COUNT_LIMIT) tooLarge()
   let position = data.readUInt32LE(end + 16)
   const entries: ZipEntry[] = []
   for (let index = 0; index < count; index++) {
@@ -185,11 +191,14 @@ function centralDirectory(data: Buffer): ZipEntry[] {
     entries.push({ name: data.toString('utf8', position + 46, position + 46 + nameLength), compressedSize: data.readUInt32LE(position + 20), offset: data.readUInt32LE(position + 42) })
     position += 46 + nameLength + extraLength + commentLength
   }
-  return entries.sort((a, b) => a.offset - b.offset)
+  entries.sort((a, b) => a.offset - b.offset)
+  // Overlapping entries (several names for the same data) are a zip bomb pattern.
+  if (entries.some((entry, index) => index > 0 && entries[index - 1]!.offset === entry.offset)) corrupt()
+  return entries
 }
 
 /** Reads the export. Throws SpotifyExportException (UNSUPPORTED/TOO_LARGE) or SpotifyExportCorrupt. */
-export function readSpotifyExport(data: Buffer): SpotifyExportLibrary {
+export async function readSpotifyExport(data: Buffer): Promise<SpotifyExportLibrary> {
   const result = new ExportBuilder()
   if (data.length >= 4 && data[0] === 0x50 && data[1] === 0x4b) {
     let expanded = 0, count = 0
@@ -209,7 +218,7 @@ export function readSpotifyExport(data: Buffer): SpotifyExportLibrary {
       let bytes: Buffer
       if (method === 0) bytes = compressed
       else if (method === 8) {
-        try { bytes = inflateRawSync(compressed, { maxOutputLength: budget + 1 }) }
+        try { bytes = await inflateRaw(compressed, { maxOutputLength: budget + 1 }) }
         catch (error) {
           if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE' || error instanceof RangeError) tooLarge()
           return corrupt()
@@ -225,6 +234,8 @@ export function readSpotifyExport(data: Buffer): SpotifyExportLibrary {
         const json = readJson(bytes)
         if (json !== undefined) result.add(json, libraryFile, playlistFile)
       }
+      // Let requests and playback streams run between entries.
+      await yieldTurn()
     }
   } else {
     if (data.length > ENTRY_LIMIT) tooLarge()

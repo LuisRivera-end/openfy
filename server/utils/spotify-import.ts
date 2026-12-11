@@ -16,8 +16,8 @@ import { searchYouTubeMusic } from './youtube-music'
 
 /**
  * Server port of Android's SpotifyImportWorker/SpotifyImportStore. One job at a time, stored as
- * JSON under <data>/spotify-import: plan.json (the immutable export plus run state) and one atomic
- * checkpoint per track in <id>/<index>.json. No SQLite schema change.
+ * JSON under <data>/spotify-import: plan.json (the immutable export, written once), state.json (the
+ * small mutable run state) and one atomic checkpoint per track in <id>/<index>.json. No SQLite schema change.
  */
 interface StoredPlan {
   id: string
@@ -56,6 +56,8 @@ let lastSearchAt: number | undefined
 let stepping = false
 let lastChange = 0
 
+type RunState = Pick<StoredPlan, 'phase' | 'attempts' | 'retryAt' | 'error'>
+
 const root = () => join(dataPaths().root, 'spotify-import')
 const planDirectory = (id: string) => join(root(), id)
 
@@ -74,6 +76,8 @@ function state() {
     const path = join(directory, 'plan.json')
     if (existsSync(path)) plan = JSON.parse(readFileSync(path, 'utf8')) as StoredPlan
     if (plan) {
+      const statePath = join(directory, 'state.json')
+      if (existsSync(statePath)) Object.assign(plan, JSON.parse(readFileSync(statePath, 'utf8')) as RunState)
       const folder = planDirectory(plan.id)
       for (const name of existsSync(folder) ? readdirSync(folder) : []) {
         const match = /^(\d+)\.json$/.exec(name)
@@ -92,9 +96,11 @@ function state() {
   return cache
 }
 
+/** Writes the run state only; the export itself is written once by createSpotifyImport. */
 function savePlan(plan: StoredPlan) {
   mkdirSync(root(), { recursive: true })
-  writeAtomic(join(root(), 'plan.json'), plan)
+  const { phase, attempts, retryAt, error } = plan
+  writeAtomic(join(root(), 'state.json'), { phase, attempts, retryAt, ...(error ? { error } : {}) })
 }
 
 function setResult(plan: StoredPlan, index: number, result: SpotifyTrackResult) {
@@ -153,10 +159,12 @@ function requirePlan(id: string) {
 export function createSpotifyImport(library: SpotifyExportLibrary, now = clock()) {
   const current = state()
   if (current.plan?.phase === 'running') throw new SpotifyImportError(409, 'Ya hay una importación de Spotify en curso. Espera a que termine o cancélala.')
-  const previous = current.plan
   const plan: StoredPlan = { id: randomUUID(), createdAt: new Date(now).toISOString(), phase: 'preview', attempts: 0, retryAt: 0, library }
+  mkdirSync(root(), { recursive: true })
+  // Everything else goes, including orphans left by a damaged plan.json.
+  for (const name of readdirSync(root())) rmSync(join(root(), name), { recursive: true, force: true })
+  writeAtomic(join(root(), 'plan.json'), { id: plan.id, createdAt: plan.createdAt, library })
   savePlan(plan)
-  if (previous) rmSync(planDirectory(previous.id), { recursive: true, force: true })
   cache = { root: root(), plan, results: new Map() }
   lastSearchAt = undefined
   return summarize(plan, cache.results, false)
@@ -180,6 +188,7 @@ export function cancelSpotifyImport(id: string) {
   const plan = requirePlan(id)
   const summary = summarize(plan, state().results, false, 'cancelled')
   rmSync(join(root(), 'plan.json'), { force: true })
+  rmSync(join(root(), 'state.json'), { force: true })
   rmSync(planDirectory(plan.id), { recursive: true, force: true })
   cache = { root: root(), plan: null, results: new Map() }
   lastSearchAt = undefined
@@ -248,8 +257,19 @@ function insertReviewedSong(plan: StoredPlan, index: number, position: number, s
   capturePlaylist(id)
 }
 
+/** A song the library refuses ends as missing instead of failing the whole job. */
+function persistOrMissing(plan: StoredPlan, index: number, candidate: YouTubeSong): string | undefined {
+  try { return persistSong(plan, index, candidate) }
+  catch {
+    console.error('[Openfy] Spotify import could not save a song')
+    setResult(plan, index, { status: 'missing', candidates: [] })
+    return undefined
+  }
+}
+
 function finishReview(plan: StoredPlan, index: number, decision: SpotifyTrackResult): SpotifyTrackResult {
-  const songId = persistSong(plan, index, decision.candidates[0]!)
+  const songId = persistOrMissing(plan, index, decision.candidates[0]!)
+  if (!songId) return state().results.get(index)!
   plan.library.playlists.forEach((playlist, playlistIndex) => {
     const position = playlist.tracks.indexOf(index)
     if (position >= 0) insertReviewedSong(plan, playlistIndex, position, songId)
@@ -264,12 +284,17 @@ async function searchTrack(plan: StoredPlan, index: number): Promise<SpotifyTrac
   const { title, artists, album, durationMs, isrc } = plan.library.tracks[index]!
   try {
     const match = await matchSpotifyTrack({ title, artists, ...(album !== undefined ? { album } : {}), ...(durationMs !== undefined ? { durationMs } : {}), ...(isrc !== undefined ? { isrc } : {}) }, search)
-    const valid = (song: YouTubeSong | undefined): song is YouTubeSong => !!song && typeof song.videoId === 'string' && VIDEO_ID.test(song.videoId)
-    if (match.status === 'matched') return valid(match.song) ? { status: 'accepted', candidates: [match.song] } : null
-    if (match.status === 'review') {
-      const candidates = (match.candidates || []).filter(valid).slice(0, 3)
-      return candidates.length ? { status: 'review', candidates } : null
+    // Only songs the library accepts may be proposed; otherwise one bad answer would block the job.
+    const valid = (song: YouTubeSong | undefined): YouTubeSong[] => {
+      const parsed = song && VIDEO_ID.test(String(song.videoId)) ? youtubeSongSchema.safeParse(song) : undefined
+      return parsed?.success ? [parsed.data as YouTubeSong] : []
     }
+    const candidates = (match.candidates || []).flatMap(valid).slice(0, 3)
+    if (match.status === 'matched') {
+      const [song] = valid(match.song)
+      if (song) return { status: 'accepted', candidates: [song] }
+    }
+    if (match.status === 'matched' || match.status === 'review') return candidates.length ? { status: 'review', candidates } : { status: 'missing', candidates: [] }
     if (match.status === 'missing') return { status: 'missing', candidates: [] }
     return null
   } catch { return null }
@@ -305,7 +330,8 @@ export async function runSpotifyImportStep() {
       }
       const existing = current.results.get(index)
       if (existing?.status === 'accepted') {
-        setResult(plan, index, { status: 'matched', candidates: [], songId: persistSong(plan, index, existing.candidates[0]!) })
+        const songId = persistOrMissing(plan, index, existing.candidates[0]!)
+        if (songId) setResult(plan, index, { status: 'matched', candidates: [], songId })
         changed(false, now)
         continue
       }
@@ -328,7 +354,8 @@ export async function runSpotifyImportStep() {
       }
       setResult(plan, index, decision)
       if (decision.status === 'accepted') {
-        setResult(plan, index, { status: 'matched', candidates: [], songId: persistSong(plan, index, decision.candidates[0]!) })
+        const songId = persistOrMissing(plan, index, decision.candidates[0]!)
+        if (songId) setResult(plan, index, { status: 'matched', candidates: [], songId })
         changed(false, now)
       }
       return

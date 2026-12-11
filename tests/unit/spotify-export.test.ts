@@ -68,8 +68,8 @@ function fixtureInput(test: FixtureCase) {
   return buildZip(entries)
 }
 
-function outcome(data: Buffer) {
-  try { return { expected: readSpotifyExport(data) } }
+async function outcome(data: Buffer) {
+  try { return { expected: await readSpotifyExport(data) } }
   catch (error) {
     if (error instanceof SpotifyExportException) return { error: error.reason }
     throw error
@@ -77,12 +77,12 @@ function outcome(data: Buffer) {
 }
 
 describe('Spotify export contract', () => {
-  it('pins the same limits as the shared contract', () => {
+  it('pins the same limits as the shared contract', async () => {
     expect(contract.limits).toEqual({ entryBytes: SPOTIFY_IMPORT_LIMITS.entryBytes, archiveBytes: SPOTIFY_IMPORT_LIMITS.archiveBytes, entries: SPOTIFY_IMPORT_LIMITS.entries })
   })
   for (const test of contract.cases) {
-    it(test.name, () => {
-      const result = outcome(fixtureInput(test))
+    it(test.name, async () => {
+      const result = await outcome(fixtureInput(test))
       // Optional fields are omitted, never undefined, so the JSON round trip is exact.
       expect(JSON.parse(JSON.stringify(result))).toEqual(test.error ? { error: test.error } : { expected: test.expected })
     })
@@ -90,21 +90,28 @@ describe('Spotify export contract', () => {
 })
 
 describe('Spotify export reader', () => {
-  it('rejects a loose JSON file over the entry limit', () => {
+  it('rejects a loose JSON file over the entry limit', async () => {
     const big = Buffer.alloc(SPOTIFY_IMPORT_LIMITS.entryBytes + 1, 0x20)
-    expect(outcome(big)).toEqual({ error: 'TOO_LARGE' })
+    expect(await outcome(big)).toEqual({ error: 'TOO_LARGE' })
   })
-  it('skips the declared check when the size is in a data descriptor but still counts real bytes', () => {
+  it('skips the declared check when the size is in a data descriptor but still counts real bytes', async () => {
     const library = Buffer.from(JSON.stringify({ tracks: [{ track: 'A', artist: 'B' }] }))
-    expect(outcome(buildZip([{ name: 'YourLibrary.json', data: library, dataDescriptor: true }])).expected?.tracks).toHaveLength(1)
+    expect((await outcome(buildZip([{ name: 'YourLibrary.json', data: library, dataDescriptor: true }]))).expected?.tracks).toHaveLength(1)
     const big = Buffer.alloc(SPOTIFY_IMPORT_LIMITS.entryBytes + 1)
-    expect(outcome(buildZip([{ name: 'YourLibrary.json', data: library }, { name: 'x.bin', data: big, dataDescriptor: true }]))).toEqual({ error: 'TOO_LARGE' })
+    expect(await outcome(buildZip([{ name: 'YourLibrary.json', data: library }, { name: 'x.bin', data: big, dataDescriptor: true }]))).toEqual({ error: 'TOO_LARGE' })
   })
-  it('reports a damaged zip without a contract reason', () => {
+  it('reports a damaged zip without a contract reason', async () => {
     const zip = buildZip([{ name: 'YourLibrary.json', data: Buffer.from('{"tracks":[]}') }])
-    expect(() => readSpotifyExport(zip.subarray(0, zip.length - 10))).toThrow(SpotifyExportCorrupt)
+    await expect(readSpotifyExport(zip.subarray(0, zip.length - 10))).rejects.toThrow(SpotifyExportCorrupt)
   })
-  it('treats files shorter than the zip signature as loose JSON', () => {
-    expect(outcome(Buffer.from('PK'))).toEqual({ error: 'UNSUPPORTED' })
+  it('rejects entries that share the same data offset', async () => {
+    const zip = buildZip([{ name: 'YourLibrary.json', data: Buffer.from('{"tracks":[]}') }, { name: 'Playlist1.json', data: Buffer.from('{}') }])
+    const directory = zip.readUInt32LE(zip.length - 6)
+    const second = directory + 46 + 'YourLibrary.json'.length
+    zip.writeUInt32LE(0, second + 42)
+    await expect(readSpotifyExport(zip)).rejects.toThrow(SpotifyExportCorrupt)
+  })
+  it('treats files shorter than the zip signature as loose JSON', async () => {
+    expect(await outcome(Buffer.from('PK'))).toEqual({ error: 'UNSUPPORTED' })
   })
 })

@@ -201,3 +201,31 @@ describe('Spotify import job', () => {
     setSpotifySearch(async (query) => { queries.push(query); return Object.entries(catalog).find(([key]) => query.toLowerCase().includes(key))?.[1] ?? [] })
   })
 })
+
+describe('Spotify import resilience', () => {
+  afterEach(() => {
+    const job = spotifyImportSummary()
+    if (job) cancelSpotifyImport(job.id)
+  })
+  it('never proposes candidates the library rejects, and keeps the run state out of plan.json', async () => {
+    for (const key of Object.keys(catalog)) delete catalog[key]
+    catalog.alfa = [{ ...song('alfaAAAAAAA', 'Alfa', 'Uno'), artwork: 'http://example.com/x.jpg' }]
+    const { id } = createSpotifyImport({ tracks: [library.tracks[0]!], playlists: [] })
+    startSpotifyImport(id)
+    const planFile = join(root, 'spotify-import', 'plan.json')
+    const before = (await import('node:fs')).statSync(planFile).mtimeMs
+    await drain()
+    expect(spotifyImportSummary()).toMatchObject({ phase: 'complete', progress: { missing: 1 } })
+    const { readFileSync, statSync } = await import('node:fs')
+    expect(statSync(planFile).mtimeMs).toBe(before)
+    expect(JSON.parse(readFileSync(join(root, 'spotify-import', 'state.json'), 'utf8'))).toMatchObject({ phase: 'complete' })
+    expect(JSON.parse(readFileSync(planFile, 'utf8')).phase).toBeUndefined()
+  })
+  it('removes orphans when a new plan is created', async () => {
+    const { mkdirSync, readdirSync } = await import('node:fs')
+    mkdirSync(join(root, 'spotify-import', 'huerfano'), { recursive: true })
+    const { id } = createSpotifyImport(library)
+    expect(readdirSync(join(root, 'spotify-import')).sort()).toEqual(['plan.json', 'state.json'])
+    expect(id).toBeTruthy()
+  })
+})
