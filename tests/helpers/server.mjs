@@ -15,17 +15,16 @@ await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve))
 const upstreamPort = reservation.address().port
 await new Promise(resolve => reservation.close(resolve))
 /**
- * Runs inside the server child (node --import) before the app loads: answers the YouTube Music search
- * bootstrap and search requests from the catalog the spec registers, so Spotify matching is deterministic.
- * Every other request keeps using the real network. Self-contained: it is serialized into a data: URL.
+ * Runs inside the server child (node --import). Only when a spec registered a catalog (POST
+ * /__test/music-catalog), YouTube Music search requests are answered from that catalog, so Spotify
+ * matching is deterministic. Without a catalog the helper answers 404 and the request goes to the real
+ * network, exactly as before. Bootstrap, config, player and every other request are never touched.
+ * Self-contained: it is serialized into a data: URL.
  */
 function installYouTubeSearchFixture() {
   const origin = process.env.OPENFY_TEST_FIXTURE_ORIGIN
   const realFetch = globalThis.fetch
   const json = body => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
-  const device = []
-  device[0] = 'es'; device[1] = 'MX'
-  const bootstrap = ")]}'\n" + JSON.stringify([[null, null, [[device], 'AIzaTestKeyNotReal']]])
   const watch = videoId => ({ watchEndpoint: { videoId, watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' } } } })
   const artistRuns = artists => artists.flatMap((name, index) => [
     ...(index ? [{ text: ', ' }] : []),
@@ -44,18 +43,17 @@ function installYouTubeSearchFixture() {
   const shelf = songs => ({ contents: { tabbedSearchResultsRenderer: { tabs: [{ tabRenderer: { selected: true, content: { sectionListRenderer: { contents: [
     { musicShelfRenderer: { title: { runs: [{ text: 'Canciones' }] }, contents: songs.map(item) } },
   ] } } } }] } } })
-  globalThis.fetch = async (input, init = {}) => {
+  globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-    if (origin && url.hostname.endsWith('youtube.com')) {
-      if (url.pathname === '/sw.js_data') return new Response(bootstrap)
-      if (url.pathname === '/youtubei/v1/config') return json({})
-      if (url.pathname === '/youtubei/v1/search') {
-        const { query } = JSON.parse(String(init.body))
-        const catalog = await realFetch(`${origin}/__test/music-catalog?query=${encodeURIComponent(query)}`)
-        return json(shelf(await catalog.json()))
-      }
-    }
-    return realFetch(input, init)
+    if (!origin || !url.hostname.endsWith('youtube.com') || url.pathname !== '/youtubei/v1/search') return realFetch(input, init)
+    // Read the body from a clone of the request, so a passthrough can still send it.
+    const request = new Request(input, init)
+    const body = await request.text()
+    let query
+    try { query = JSON.parse(body).query } catch { return realFetch(input, init) }
+    const catalog = await realFetch(`${origin}/__test/music-catalog?query=${encodeURIComponent(query)}`)
+    if (catalog.status === 404) return realFetch(request.url, { method: request.method, headers: request.headers, body })
+    return json(shelf(await catalog.json()))
   }
 }
 const youtubeSearchFixture = `data:text/javascript,${encodeURIComponent(`(${installYouTubeSearchFixture})()`)}`
@@ -74,7 +72,7 @@ let requests = 0
 const downloadFixtures = new Map(), downloadIntents = []
 const unavailableAssets = new Set(), playbackRequests = []
 const searchFixtures = new Map()
-let catalog = []
+let catalog = null
 const videoMatches = new Map(), videoFailures = new Set(), videoFixtures = new Set(), videoFailCounts = new Map()
 const fixturePaths = new Set(['/api/music/youtube/abcdefghijk/stream', '/api/music/youtube/12345678901/stream', '/api/music/youtube/Te1emetry01/stream', '/api/music/youtube/RecentCtx01/stream', '/api/music/youtube/saved000000/stream'])
 const server = createServer(async (req, res) => {
@@ -93,9 +91,14 @@ const server = createServer(async (req, res) => {
   if (unavailableAssets.has(url.pathname.replace('/api/assets/', ''))) { res.statusCode = 404; res.end(); return }
   if (url.pathname === '/__test/music-catalog') {
     if (req.method === 'POST') {
+      // { songs: [...] } activates the catalog; { songs: null } deactivates it.
       const chunks = []; for await (const chunk of req) chunks.push(chunk)
-      catalog = JSON.parse(Buffer.concat(chunks).toString()).songs || []; res.end('{"ok":true}'); return
+      const { songs } = JSON.parse(Buffer.concat(chunks).toString())
+      catalog = Array.isArray(songs) ? songs : null
+      res.end('{"ok":true}'); return
     }
+    // Inactive catalogs answer 404 so the child keeps using the real YouTube Music search.
+    if (!catalog) { res.statusCode = 404; res.end(); return }
     // Like a catalog search: songs whose title appears in the query.
     const query = (url.searchParams.get('query') || '').toLowerCase()
     res.setHeader('Content-Type', 'application/json')

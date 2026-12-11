@@ -69,7 +69,18 @@ async function registerCatalog(request: APIRequestContext) {
 }
 
 test.describe('Importar de Spotify', () => {
+  // Other specs must keep the real YouTube Music search: the fake catalog is switched off afterwards.
+  test.afterEach(async ({ request }) => {
+    await request.post('/__test/music-catalog', { data: { songs: null } })
+  })
+
   test('imports a Spotify export: preview, matching, review, missing, playlist and favorites', async ({ page, request }, info) => {
+    // The data directory is shared by the whole run: drop a job left by an earlier project, and clear playback
+    // activity other specs left behind (the importer pauses while any client reports playing).
+    const previousText = await (await request.get('/api/spotify-import')).text()
+    const previous = previousText ? JSON.parse(previousText) as { id: string } : null
+    if (previous) expect((await request.delete(`/api/spotify-import/${previous.id}`)).ok()).toBe(true)
+    expect((await request.post('/api/conversions')).ok()).toBe(true)
     await registerCatalog(request)
     const zip = buildZip([
       { name: 'YourLibrary.json', data: Buffer.from(JSON.stringify(libraryExport)) },
