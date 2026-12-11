@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.14.1",
+      "date": "2026-12-11",
+      "summary": "En Windows, Big Picture se abre al instante y la mezcla de portadas se ve más grande y fluida.",
+      "items": [
+        { "type": "improved", "text": "En Windows, durante AutoMix o Crossfade, las dos portadas se ven grandes y repartidas por la pantalla, con el título debajo." },
+        { "type": "improved", "text": "La mezcla de portadas se mueve a la frecuencia de tu monitor, sin saltos." },
+        { "type": "fixed", "text": "Big Picture ya no se queda en negro unos segundos al abrirse en Windows." }
+      ]
+    },
+    {
       "version": "0.14.0",
       "date": "2026-12-11",
       "summary": "En Windows, Big Picture mezcla las portadas mientras AutoMix o Crossfade mezclan las canciones.",
