@@ -423,6 +423,11 @@ public sealed class DeckMixerProvider : IWaveProvider
     private double cancelFromInBassDb;
     private double cancelFromInRate = 1.0;
 
+    // Render -> UI: the crossfade being heard, so Big Picture can pace its two-cover mix with the audio.
+    // Generation 0 means none; written with Volatile, never locked or allocated.
+    private long publishedTransitionGeneration;
+    private long publishedProgressBits;
+
     public DeckMixerProvider(int sampleRate)
     {
         if (sampleRate < 8000) throw new ArgumentOutOfRangeException(nameof(sampleRate), "Sample rate must be >= 8000 Hz.");
@@ -439,6 +444,25 @@ public sealed class DeckMixerProvider : IWaveProvider
     public WaveFormat WaveFormat { get; }
     public int SampleRate { get; }
     public bool IsTransitionActive => Volatile.Read(ref activeTransitionSeq) != 0;
+
+    /// <summary>Progress (0..1) of the crossfade into <paramref name="generation"/> as rendered so far. False once it
+    /// was cancelled, aborted, cut short by an early EOF or replaced; a completed mix keeps reporting 1.</summary>
+    public bool TryGetTransitionProgress(long generation, out double progress)
+    {
+        // Generation, progress, generation: a progress written for another mix in between is rejected.
+        progress = 0;
+        if (generation == 0 || Volatile.Read(ref publishedTransitionGeneration) != generation) return false;
+        progress = BitConverter.Int64BitsToDouble(Volatile.Read(ref publishedProgressBits));
+        if (Volatile.Read(ref publishedTransitionGeneration) != generation) return false;
+        // A paused output stops calling Read, so an abort or a new deck may not have reached the render thread yet:
+        // the control side already knows the mix is gone. A finished mix keeps reporting 1.
+        return progress >= 1.0 || IsTransitionActive;
+    }
+
+    private void PublishProgress(double progress) =>
+        Volatile.Write(ref publishedProgressBits, BitConverter.DoubleToInt64Bits(progress));
+
+    private void UnpublishTransition() => Volatile.Write(ref publishedTransitionGeneration, 0);
 
     /// <summary>Immediately activates a single deck at unity gain (10 ms anti-click fade-in when replacing live audio).</summary>
     public void SetActiveDeck(DeckChannel? deck)
@@ -650,7 +674,14 @@ public sealed class DeckMixerProvider : IWaveProvider
         }
 
         if (transitionElapsedFrames >= transitionTotalFrames)
+        {
+            PublishProgress(1.0);
             CompleteRenderTransition();
+        }
+        else
+        {
+            PublishProgress(transitionTotalFrames > 0 ? (double)transitionElapsedFrames / transitionTotalFrames : 1.0);
+        }
     }
 
     private void RenderCancellingBlock(int n, Span<float> outStereo, DeckChannel? active, DeckChannel? outgoing)
@@ -711,6 +742,7 @@ public sealed class DeckMixerProvider : IWaveProvider
         renderInCurvePower = 1.0;
         antiClickElapsed = 0;
         cancelTotalFrames = Math.Max(1, rampFrames);
+        UnpublishTransition();
         if (dropOutgoing) renderOutgoing = null;
         renderMode = RenderMode.Cancelling;
     }
@@ -760,6 +792,7 @@ public sealed class DeckMixerProvider : IWaveProvider
         {
             case CommandKind.SetActive:
             {
+                UnpublishTransition();
                 bool hadLiveAudio = cmd.Deck != null && (renderActive != null || renderOutgoing != null);
                 renderOutgoing = null;
                 renderActive = cmd.Deck;
@@ -788,6 +821,7 @@ public sealed class DeckMixerProvider : IWaveProvider
                 if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
                     PushCompleted(renderTransitionGeneration);
 
+                UnpublishTransition();
                 var incoming = cmd.Deck!;
                 var plan = cmd.Plan!;
                 renderOutgoing = renderActive;
@@ -820,6 +854,8 @@ public sealed class DeckMixerProvider : IWaveProvider
                 transitionElapsedFrames = 0;
                 transitionTotalFrames = Math.Max(1, DeckChannel.JsRound(plan.DurationSec * SampleRate));
                 renderMode = RenderMode.Crossfading;
+                PublishProgress(0.0);
+                Volatile.Write(ref publishedTransitionGeneration, renderTransitionGeneration);
                 break;
             }
 
@@ -829,6 +865,7 @@ public sealed class DeckMixerProvider : IWaveProvider
 
             case CommandKind.AbortTransition:
             {
+                UnpublishTransition();
                 if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
                 {
                     renderOutgoing = null;

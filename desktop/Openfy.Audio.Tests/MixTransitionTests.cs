@@ -160,6 +160,78 @@ public class MixTransitionTests
     }
 
     [Fact]
+    public void TransitionProgressGrowsMonotonicallyAndEndsAtOne()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, 6.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.4, 6.0), 2, MixRate), 0, 2);
+        mixer.SetActiveDeck(deckA);
+        RenderFrames(mixer, MixRate / 2);
+        Assert.False(mixer.TryGetTransitionProgress(2, out _));
+
+        mixer.BeginTransition(deckB, Plan(durationSec: 2.0));
+        double last = -1;
+        for (int block = 0; block < 2 * MixRate / 480; block++)
+        {
+            RenderFrames(mixer, 480);
+            Assert.True(mixer.TryGetTransitionProgress(2, out double progress));
+            Assert.False(mixer.TryGetTransitionProgress(1, out _));
+            Assert.True(progress > last, $"progress {progress} after {last}");
+            Assert.InRange(progress, 0.0, 1.0);
+            last = progress;
+        }
+        Assert.Equal(1.0, last, 6);
+        RenderFrames(mixer, 4800);
+        Assert.True(mixer.TryGetTransitionProgress(2, out double after));
+        Assert.Equal(1.0, after, 6);
+        Assert.False(mixer.TryGetTransitionProgress(0, out _));
+    }
+
+    [Fact]
+    public void TransitionProgressIsWithdrawnOnCancelAbortEarlyEofAndNewDeck()
+    {
+        DeckMixerProvider Mixing(out DeckChannel incoming, out DeckChannel outgoing, double outgoingSeconds = 6.0)
+        {
+            var mixer = new DeckMixerProvider(MixRate);
+            var deckA = outgoing = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, outgoingSeconds), 2, MixRate), 0, 1);
+            incoming = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.4, 6.0), 2, MixRate), 0, 2);
+            mixer.SetActiveDeck(deckA);
+            RenderFrames(mixer, 4800);
+            mixer.BeginTransition(incoming, Plan(durationSec: 3.0));
+            RenderFrames(mixer, 4800);
+            Assert.True(mixer.TryGetTransitionProgress(2, out _));
+            return mixer;
+        }
+
+        var cancelled = Mixing(out _, out _);
+        cancelled.CancelTransition();
+        RenderFrames(cancelled, 4800);
+        Assert.False(cancelled.TryGetTransitionProgress(2, out _));
+
+        // A paused output stops reading: the abort is visible before the render thread drains it.
+        var aborted = Mixing(out _, out _);
+        aborted.AbortTransition();
+        Assert.False(aborted.TryGetTransitionProgress(2, out _));
+        RenderFrames(aborted, 480);
+        Assert.False(aborted.TryGetTransitionProgress(2, out _));
+
+        var skipped = Mixing(out var next, out _);
+        skipped.SetActiveDeck(next);
+        Assert.False(skipped.TryGetTransitionProgress(2, out _));
+
+        var replaced = Mixing(out var incoming, out _);
+        replaced.SetActiveDeck(incoming);
+        RenderFrames(replaced, 480);
+        Assert.False(replaced.TryGetTransitionProgress(2, out _));
+
+        // Outgoing ends 0.3 s into a 3 s mix: the early-EOF ramp withdraws the mix.
+        var drained = Mixing(out _, out var ending, outgoingSeconds: 0.4);
+        ending.MarkEof();
+        RenderFrames(drained, MixRate);
+        Assert.False(drained.TryGetTransitionProgress(2, out _));
+    }
+
+    [Fact]
     public void EqualPowerCrossfadeConservesRmsEnergyWithoutDipsOrSpikes()
     {
         var mixer = new DeckMixerProvider(MixRate);

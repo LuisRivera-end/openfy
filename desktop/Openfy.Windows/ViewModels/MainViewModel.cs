@@ -23,6 +23,9 @@ public record SongRow(PlaybackEntry Entry, string Title, string Artist, string A
     public override string ToString() => Title + " · " + Artist;
 }
 
+/// <summary>Start of an engine mix: the audio generation, the planned overlap and the incoming song.</summary>
+public sealed record MixStart(long Generation, double DurationSec, SongRow Incoming);
+
 public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 {
     private const int RepeatShuffleRecoveryMatches = 5;
@@ -187,6 +190,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public event Action? ContentChanged;
     public event Action? SearchLeaving;
     public event Action? ArtworkChanged;
+    /// <summary>Raised when an engine crossfade starts, before the incoming song is promoted (Big Picture two-cover mix).</summary>
+    public event Action<MixStart>? MixStarting;
+    /// <summary>True when the next song arrives through a crossfade/AutoMix instead of a cut.
+    /// Video mode keeps clean cuts for YouTube clips; repeat-one never advances.</summary>
+    public bool MixesTransitions => AudioEffects.TransitionMode != "off" && RepeatMode != "one"
+        && !(VideoMode && Current?.Entry.Source == "youtube");
     public event Action? LyricsChanged;
     public event Action? SettingsChanged;
     public void NotifySettingsChanged() => SettingsChanged?.Invoke();
@@ -853,7 +862,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         if (disposed || !initialized || !Playing) return;
         // Clean cuts while video mode is on (saved settings untouched): two clips' intros and outros do not mix well.
-        if (AudioEffects.TransitionMode == "off" || RepeatMode == "one" || VideoMode && Current?.Entry.Source == "youtube")
+        if (!MixesTransitions)
         {
             if (preparedNextGeneration != 0) InvalidatePreparedNext();
             return;
@@ -997,6 +1006,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             Engine.CancelTransition();
             return;
         }
+
+        if (plan is { Kind: not "none", DurationSec: > 0 })
+            MixStarting?.Invoke(new(incomingGen, plan.DurationSec, startsNewRound ? roundSnapshot![targetIndex] : Queue[targetIndex]));
 
         if (engineKey == Current?.Key)
         {

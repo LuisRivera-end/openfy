@@ -108,6 +108,7 @@ Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.
 - **`MainViewModel.cs` / `.AudioEffects.cs` / `.Discord.cs`:** `Shuffle()` cicla `"off" → "shuffle" → "smart" → "off"` manteniendo intacto `originalQueue`; `MaybePrepareNextAsync()` precarga el Deck B y `OnTransitionStarted` actualiza índice, telemetría determinista de escucha, letras y Discord Rich Presence.
 - **UI:** nuevo glifo `"shuffleSmart"` en `Ui.Icons.cs` / `Ui.cs`, tooltips/accesibilidad de 3 estados en `MainWindow.Player.cs` y `PlayerWindow.cs`, tarjeta de **Transiciones** (`Desactivado`, `Crossfade`, `AutoMix` + slider `2–12 s`) en `MainWindow.Equalizer.cs` y resumen en `MainWindow.Settings.cs`.
 - **QA interno:** `MainWindow.CollectionCheck.cs` y `MainWindow.VisualCheck.cs` actualizados al ciclo completo de 3 estados.
+- **Big Picture (solo Windows):** `MainViewModel.MixesTransitions` reúne la regla de mezcla que antes estaba en línea en `MaybePrepareNextAsync` (transiciones activas, sin «repetir una» y sin cortes del modo vídeo para YouTube). `OnTransitionStarted` lanza `MixStarting` (generación, duración y canción entrante) antes de promover la canción, y `AudioEngine.TryGetTransitionProgress` expone el progreso que publica `DeckMixerProvider` desde el hilo de render. Con eso Big Picture sustituye la tarjeta «A continuación» por la mezcla de portadas (ver `docs/general/big-picture.md`).
 
 ---
 

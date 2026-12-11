@@ -694,9 +694,11 @@ public partial class App : Application
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }
-            if (arguments.Contains("--big-picture-check")) {
+            if (arguments.Contains("--big-picture-check") || arguments.Contains("--big-picture-automix")) {
                 OpenPlayer("fullscreen");
-                steps["bigPicture"] = await fullscreen!.VerifyBigPictureAsync(directory);
+                if (arguments.Contains("--big-picture-check")) steps["bigPicture"] = await fullscreen!.VerifyBigPictureAsync(directory);
+                // The two-cover AutoMix/Crossfade scene; the window may have been reopened by the previous check.
+                if (arguments.Contains("--big-picture-automix")) { if (fullscreen == null) OpenPlayer("fullscreen"); steps["bigPictureAutomix"] = await fullscreen!.VerifyBigPictureAutomixAsync(directory); }
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }

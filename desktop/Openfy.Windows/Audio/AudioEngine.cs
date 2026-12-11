@@ -111,6 +111,13 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
     public bool IsTransitionActive => mixer?.IsTransitionActive ?? false;
 
+    /// <summary>Rendered progress (0..1) of the crossfade into <paramref name="generation"/>; false once it is gone.</summary>
+    public bool TryGetTransitionProgress(long generation, out double progress)
+    {
+        progress = 0;
+        return mixer?.TryGetTransitionProgress(generation, out progress) ?? false;
+    }
+
     public event Action? Ended;
     public event Action<string>? Failed;
     public event Action? Changed;

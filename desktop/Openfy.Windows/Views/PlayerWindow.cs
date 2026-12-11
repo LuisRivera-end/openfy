@@ -669,6 +669,9 @@ public sealed partial class PlayerWindow : Window
             Ui.ReleaseTree(activeWords.Panel);
         }
         activeWordButton = null; activeWordFallback = null;
+        // A row's emphasis transition still running when it is removed would restart on its completion and crash
+        // WinUI (dcompi null dereference): drop the transitions before releasing the rows.
+        foreach (var row in lyricsPanel.Children.OfType<Button>()) if (row.Content is UIElement content) content.OpacityTransition = null;
         foreach (var child in lyricsPanel.Children) Ui.ReleaseTree(child);
         lyricsPanel.Children.Clear(); following = true; active = null; activeIndex = -1; activeWords = null; activeLine = null; UpdateLyricsFollowing();
     }

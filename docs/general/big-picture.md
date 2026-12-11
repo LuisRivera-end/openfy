@@ -38,6 +38,8 @@ La portada centrada usa las mismas filas que el dividido y el mismo tamaño de p
 
 La tarjeta anticipa los últimos diez segundos según la posición del medio, no según un reloj independiente. Muestra la siguiente aparición de la cola efectiva, con su portada, artista, duración y cuenta atrás. No aparece con repetición de una canción, al volver a la misma entrada o al terminar una cola sin repetición. En pausa o buffering conserva el estado real. Buscar hacia atrás fuera de ese intervalo la retira.
 
+En Windows la tarjeta solo aparece cuando la siguiente canción entra por corte: transiciones desactivadas, o AutoMix/Crossfade con el modo vídeo activo y una canción de YouTube (el motor corta sin mezclar). Con AutoMix o Crossfade la sustituye la mezcla de portadas (ver «Mezcla de portadas»), y la portada siguiente se precarga en silencio durante esos diez segundos. Cambiar el modo con la tarjeta visible la retira por la derecha; volver a «Desactivado» la muestra de nuevo si quedan menos de diez segundos. La regla es `MainViewModel.MixesTransitions`, la misma que usa el motor para decidir si mezcla.
+
 Al empezar a mostrarse, la tarjeta y su fondo entran desde el borde derecho y desaceleran durante 320 ms hasta su posición. El movimiento reducido y los efectos desactivados muestran directamente la posición final.
 
 Tiene dos versiones con los mismos datos. Con los controles visibles se coloca a la derecha del contenido, 136 px por encima del dock, con 420 × 120 px. En el modo compacto (reposo) se ancla a la esquina inferior derecha, a 32 px de ambos bordes: es la misma maqueta escalada 4/3 (160 px de alto, portada de 107 px) y más alargada, con el 38 % del ancho de la ventana entre 420 y 640 px. Al entrar o salir del reposo con la tarjeta visible se desplaza entre ambas posiciones en 320 ms, fotograma a fotograma, para que la región del fondo ambiental la siga; con movimiento reducido o efectos desactivados cambia directamente. Las letras terminan 16 px antes de la tarjeta en ambas versiones. Con la portada centrada (sin letra sincronizada), si la tarjeta invade la columna de portada, título y progreso, se estrecha para dejar 24 px (`avoidGap`) y, si no cabe a 420 px, reduce su escala hasta la de la versión acoplada (mínimo 315 px de ancho). La regla está en `nextCardBounds` (`shared/utils/immersive.ts`) e `Immersive.NextCardBounds`, fijada por `cards` en `tests/fixtures/immersive-layout-contract.json` (los casos con `avoid` cubren la columna centrada).
@@ -47,6 +49,22 @@ El shader ambiental comparte su fase y bucle de render con la tarjeta; usa una t
 La web dispone de un fallback CSS. Windows conserva una paleta de respaldo si falla el renderizador. El movimiento reducido y la preferencia de efectos desactivada evitan la expansión. Cerrar cancela timers y animaciones; reabrir restaura los controles completos.
 
 Los tiempos están en `BIG_PICTURE` (`shared/utils/immersive.ts`) y `Immersive` (`desktop/Openfy.Core/Immersive.cs`). Mantenerlos iguales.
+
+## Mezcla de portadas (AutoMix y Crossfade, solo Windows)
+
+Mientras dura una mezcla real del motor (`TransitionPlan.Kind` distinto de `none`), Big Picture muestra las dos canciones:
+
+1. **Entrada:** la portada saliente se encoge hacia la izquierda y la entrante llega desde el borde derecho de la ventana.
+2. **Mezcla:** las dos portadas quedan juntas y centradas en el hueco de la portada, cada una al 45 % de su lado y separadas un 5 %. Detrás, un velo oscuro del 30 % y cuatro haces de luz blancos al 10 % que giran despacio.
+3. **Salida:** la saliente sale por la izquierda y se desvanece; la entrante crece hasta ocupar el hueco completo.
+
+Entrada y salida duran el 30 % de la mezcla, con un máximo de 1 s cada una. Al empezar, el título y el artista pasan a la canción entrante con un fundido cruzado (160 + 240 ms), igual que la barra de progreso; en el diseño dividido la letra saliente se desvanece y la nueva aparece al terminar. Un cambio de dividido a portada centrada (o al revés) se aplica al terminar, con el deslizamiento habitual de 600 ms.
+
+**Sincronía con el audio.** La escena no usa un reloj propio: cada fotograma lee el progreso que publica el hilo de render WASAPI (`DeckMixerProvider.TryGetTransitionProgress`, sin locks ni asignaciones), así que dura lo mismo que la mezcla. Pausar, saltar, cancelar o un final anticipado de la pista saliente retiran ese progreso y la escena termina al momento, con un fundido de 240 ms hacia la canción actual. Si el reposo o un cambio de tamaño mueven el hueco, el par lo sigue en 320 ms.
+
+**Excepciones.** Las mezclas de menos de 1,5 s, el estilo Escenas, el escenario de vídeo, el movimiento reducido y los efectos desactivados no muestran la escena; usan el fundido de escena de 160 + 240 ms (o el cambio directo sin efectos). La tarjeta «A continuación» tampoco aparece en esos casos, porque sigue habiendo mezcla.
+
+La geometría está en `desktop/Openfy.Core/MixScene.cs` (solo Windows por ahora; no forma parte de `Immersive`, que debe coincidir con `BIG_PICTURE`). La vista está en `PlayerWindow.Automix.cs` y los haces, hechos solo con Composition, en `Graphics/MixBeams.cs`. La comprobación aislada `--big-picture-automix` cubre la ausencia de tarjeta, el cambio de modo en directo, la escena con Crossfade de 6 s (capturas `windows-crossfade-pair.png` y `windows-crossfade-done.png`), la pausa a mitad de mezcla y los efectos desactivados. Con los audios sintéticos de prueba, AutoMix planifica mezclas de 1,2 s, por lo que ahí se comprueba la excepción de mezcla corta. Las capturas no incluyen los haces: son visuales de Composition que la captura no compone.
 
 ## Portada animada
 
