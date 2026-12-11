@@ -38,6 +38,12 @@ export const usePlayerStore = defineStore('player', () => {
   const playing = ref(false)
   const buffering = ref(false)
   const repeat = ref<PlaybackSnapshot['repeat']>('off')
+  /** Where "Add to queue" inserts: after the current track (
+ext) or at the end of the queue. Per device. */
+  const queuePosition = ref<'end' | 'next'>('end')
+  const manualQueueIds = new Set<string>()
+  if (import.meta.client) { try { if (localStorage.getItem('openfy-queue-position') === 'next') queuePosition.value = 'next' } catch {} }
+  function setQueuePosition(value: 'end' | 'next') { queuePosition.value = value; try { localStorage.setItem('openfy-queue-position', value) } catch {} }
   const shuffleMode = ref<ShuffleMode>('off')
   const shuffle = computed(() => shuffleMode.value !== 'off')
   const volume = ref(0.75)
@@ -1252,8 +1258,20 @@ export const usePlayerStore = defineStore('player', () => {
   function enqueue(id: string, context?: ListeningContext) { enqueueEntry({ source: 'local', trackId: id, ...(context ? { context: { ...context } } : {}) }) }
   function enqueueYouTube(song: YouTubeSong, context?: ListeningContext) { enqueueEntry({ source: 'youtube', song, ...(context ? { context: { ...context } } : {}) }) }
   function enqueueEntry(entry: PlaybackEntry) {
-    queue.value.push({ ...entry, queueId: crypto.randomUUID() })
-    originalQueue.push(queue.value[queue.value.length - 1]!)
+    const added: PlaybackEntry = { ...entry, queueId: crypto.randomUUID() }
+    if (queuePosition.value === 'next' && queue.value[index.value]) {
+      // Insert after the current track and after items previously added the same way, so they play in the order added.
+      let at = index.value + 1
+      while (at < queue.value.length && manualQueueIds.has(queue.value[at]!.queueId!)) at++
+      queue.value.splice(at, 0, added)
+      manualQueueIds.add(added.queueId!)
+      const previous = queue.value[at - 1]!
+      const originalAt = originalQueue.findIndex(item => item.queueId === previous.queueId)
+      originalQueue.splice(originalAt === -1 ? originalQueue.length : originalAt + 1, 0, added)
+    } else {
+      queue.value.push(added)
+      originalQueue.push(added)
+    }
     invalidatePreparedNext()
     void persist()
     void maybePreloadOrTransition()
@@ -1591,5 +1609,5 @@ export const usePlayerStore = defineStore('player', () => {
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
-    toggle, advance, seek, toggleShuffle, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, exportDiagnostics, exportDesktopSession, importSession }
+    toggle, advance, seek, toggleShuffle, queuePosition, setQueuePosition, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, exportDiagnostics, exportDesktopSession, importSession }
 })

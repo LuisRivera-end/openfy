@@ -43,6 +43,7 @@ const updates = useUpdatesStore()
 const releaseNotes = useReleaseNotesStore()
 const appearance = useAppearanceStore()
 const effects = useAudioEffectsStore()
+function onQueuePosition(event: Event) { player.setQueuePosition((event.target as HTMLSelectElement).value === 'next' ? 'next' : 'end') }
 const importOpen = useState('importOpen', () => false)
 
 /** A precise pointer stands for a keyboard; phones and tablets do not get the shortcut list. */
@@ -416,6 +417,16 @@ function moveTab(event: KeyboardEvent) {
 
     <section v-else-if="currentSubpage === 'playback'" class="settings-panel">
       <h2>{{ t('settings.playbackAndAppearance.title') }}</h2>
+      <div class="setting-row">
+        <div>
+          <h3>{{ t('settings.playbackAndAppearance.queuePosition') }}</h3>
+          <p>{{ t('settings.playbackAndAppearance.queuePositionDesc') }}</p>
+        </div>
+        <select :value="player.queuePosition" class="period-select setting-select" data-testid="queue-position" :aria-label="t('settings.playbackAndAppearance.queuePosition')" @change="onQueuePosition">
+          <option value="end">{{ t('settings.playbackAndAppearance.queuePositionEnd') }}</option>
+          <option value="next">{{ t('settings.playbackAndAppearance.queuePositionNext') }}</option>
+        </select>
+      </div>
       <div class="setting-row">
         <div>
           <h3>{{ t('settings.playbackAndAppearance.ambientMotion') }}</h3>

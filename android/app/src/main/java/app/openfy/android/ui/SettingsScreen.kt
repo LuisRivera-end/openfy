@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.BuildConfig
 import app.openfy.android.lyrics.BigPictureStyle
 import app.openfy.android.lyrics.bigPictureStyle
+import app.openfy.android.playback.QueuePosition
 import app.openfy.android.preferences
 import app.openfy.android.sync.DiscoveredPc
 import app.openfy.android.sync.PAIRING_CODE_LENGTH
@@ -93,6 +94,7 @@ internal val Effects = booleanPreferencesKey("effects")
 internal val Motion = booleanPreferencesKey("motionArt")
 internal val MotionUi = booleanPreferencesKey("motionUi")
 internal val BigPictureStylePref = stringPreferencesKey("bigPictureStyle")
+internal val QueuePositionPref = stringPreferencesKey("queuePosition")
 
 internal enum class SettingsPage {
     Hub,
@@ -895,10 +897,15 @@ private fun PlaybackSettingsPage(
     val colors = OpenfyTheme.colors
     val devicePrefs by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
     val currentBigPictureStyle = bigPictureStyle(devicePrefs[BigPictureStylePref])
+    val currentQueuePosition = QueuePosition.from(devicePrefs[QueuePositionPref])
 
     SettingsLazyPage(title = strings.t("settings.playbackAndAppearance.title"), onBack = onBack) {
         item(key = "playback:card") {
             SettingsSectionCard(colors) {
+                QueuePositionSetting(
+                    selected = currentQueuePosition,
+                    onSelect = { chosen -> vm.run { vm.app.preferences.edit { it[QueuePositionPref] = chosen.value } } },
+                )
                 SettingSwitch(
                     strings.t("settings.playbackAndAppearance.ambientMotion"),
                     effects,
@@ -1762,21 +1769,55 @@ private fun StorageSettingsPage(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun BigPictureStyleSetting(selected: BigPictureStyle, onSelect: (BigPictureStyle) -> Unit) {
     val strings = LocalStrings.current
+    ChoiceSetting(
+        title = strings.t("settings.playbackAndAppearance.bigPictureStyle"),
+        description = strings.t("settings.playbackAndAppearance.bigPictureStyleDesc"),
+        choices = listOf(
+            BigPictureStyle.Classic to strings.t("settings.playbackAndAppearance.bigPictureStyleClassic"),
+            BigPictureStyle.Scenes to strings.t("settings.playbackAndAppearance.bigPictureStyleScenes")
+        ),
+        selected = selected,
+        settingTag = "big-picture-style-setting",
+        choiceTag = { "big-picture-style-${it.value}" },
+        onSelect = onSelect,
+    )
+}
+
+@Composable private fun QueuePositionSetting(selected: QueuePosition, onSelect: (QueuePosition) -> Unit) {
+    val strings = LocalStrings.current
+    ChoiceSetting(
+        title = strings.t("settings.playbackAndAppearance.queuePosition"),
+        description = strings.t("settings.playbackAndAppearance.queuePositionDesc"),
+        choices = listOf(
+            QueuePosition.End to strings.t("settings.playbackAndAppearance.queuePositionEnd"),
+            QueuePosition.Next to strings.t("settings.playbackAndAppearance.queuePositionNext")
+        ),
+        selected = selected,
+        settingTag = "queue-position-setting",
+        choiceTag = { "queue-position-${it.value}" },
+        onSelect = onSelect,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun <T> ChoiceSetting(
+    title: String,
+    description: String,
+    choices: List<Pair<T, String>>,
+    selected: T,
+    settingTag: String,
+    choiceTag: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
     val typography = MaterialTheme.typography
     val colors = OpenfyTheme.colors
     val material = OpenfyTheme.material
     val clay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val title = strings.t("settings.playbackAndAppearance.bigPictureStyle")
-    val description = strings.t("settings.playbackAndAppearance.bigPictureStyleDesc")
-    val choices = listOf(
-        BigPictureStyle.Classic to strings.t("settings.playbackAndAppearance.bigPictureStyleClassic"),
-        BigPictureStyle.Scenes to strings.t("settings.playbackAndAppearance.bigPictureStyleScenes")
-    )
 
     Column(
         Modifier
             .fillMaxWidth()
-            .semantics { testTag = "big-picture-style-setting" },
+            .semantics { testTag = settingTag },
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (material) {
@@ -1816,7 +1857,7 @@ private fun StorageSettingsPage(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .openfyFocusRing(MaterialTheme.shapes.small)
-                            .semantics { testTag = "big-picture-style-${style.value}" }
+                            .semantics { testTag = choiceTag(style) }
                     )
                 }
             }
@@ -1856,7 +1897,7 @@ private fun StorageSettingsPage(
                             } else null,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .semantics { testTag = "big-picture-style-${style.value}" }
+                                .semantics { testTag = choiceTag(style) }
                         )
                     }
                 }

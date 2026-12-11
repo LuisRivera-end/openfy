@@ -628,6 +628,10 @@
     },
     "playbackAndAppearance": {
       "title": "Playback & appearance",
+      "queuePosition": "Add to queue",
+      "queuePositionDesc": "Choose where a song added to the queue is placed: after the current song or at the end of the queue.",
+      "queuePositionEnd": "At the end of the queue",
+      "queuePositionNext": "After the current song",
       "ambientMotion": "Ambient motion",
       "ambientMotionDesc": "Enable player backgrounds and header motion.",
       "ambientMotionAria": "Enable ambient motion",

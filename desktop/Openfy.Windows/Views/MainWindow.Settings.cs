@@ -400,6 +400,23 @@ public sealed partial class MainWindow
     private void BuildPlaybackSettings()
     {
         var appearance = SettingsSection();
+        var queuePosition = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.queuePositionEnd"), I18n.T("settings.playbackAndAppearance.queuePositionNext") },
+            SelectedIndex = model.Settings.QueuePosition == QueueInsertion.Next ? 1 : 0
+        };
+        if (Ui.IsClay) { queuePosition.CornerRadius = new(14); ClayVisuals.StyleFocus(queuePosition); }
+        AutomationProperties.SetName(queuePosition, I18n.T("settings.playbackAndAppearance.queuePosition"));
+        SelectionChangedEventHandler queuePositionChanged = (_, _) =>
+        {
+            if (queuePosition.SelectedIndex < 0) return;
+            model.Settings.QueuePosition = queuePosition.SelectedIndex == 1 ? QueueInsertion.Next : QueueInsertion.End;
+            model.NotifySettingsChanged();
+            _ = model.RunAsync(model.PersistAsync);
+        };
+        queuePosition.SelectionChanged += queuePositionChanged;
+        Ui.OnRelease(queuePosition, () => queuePosition.SelectionChanged -= queuePositionChanged);
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.queuePosition"), I18n.T("settings.playbackAndAppearance.queuePositionDesc"), queuePosition));
         var effects = new ToggleSwitch { IsOn = model.Settings.Effects, OffContent = "", OnContent = "", MinWidth = 48 }; AutomationProperties.SetName(effects, I18n.T("settings.playbackAndAppearance.ambientMotionAria"));
         effects.Toggled += (_, _) => { model.Settings.Effects = effects.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.ambientMotion"), I18n.T("desktop.settings.ambientMotionDesc"), effects));
