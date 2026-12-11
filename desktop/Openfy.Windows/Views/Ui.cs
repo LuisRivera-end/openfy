@@ -218,6 +218,18 @@ public static partial class Ui
         }
         callbacks.Add(release);
     }
+    /// <summary>
+    /// Sets Opacity, fading over <paramref name="fadeMilliseconds"/> through an implicit transition that is never left armed.
+    /// WinUI reads OpacityTransition only when Opacity is set; a transition left on an element lets the composition batch
+    /// completion restart an animation re-entrantly, which crashed dcompi while skipping songs in Big Picture (2026-12-08/10 dumps).
+    /// </summary>
+    public static void SetOpacity(UIElement element, double value, int fadeMilliseconds = 0)
+    {
+        if (fadeMilliseconds <= 0) { element.OpacityTransition = null; element.Opacity = value; return; }
+        element.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(fadeMilliseconds) };
+        element.Opacity = value;
+        element.OpacityTransition = null;
+    }
     public static void ReleaseTree(DependencyObject element, bool permanent = false) => ReleaseTree(element, [], permanent);
     private static void ReleaseTree(DependencyObject? element, HashSet<DependencyObject> visited, bool permanent)
     {

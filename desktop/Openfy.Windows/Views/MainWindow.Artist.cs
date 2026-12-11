@@ -171,9 +171,7 @@ public sealed partial class MainWindow
         if (pageWash == null || pagePanel == null) return;
         LayoutArtistMedia();
         bool visible = ArtistSurfacePage && artistTheme != null && pageScroll.Visibility == Visibility.Visible;
-        if (!PageEffects) pageWash.OpacityTransition = null;
-        else pageWash.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(240) };
-        pageWash.Opacity = visible ? 1 : 0;
+        Ui.SetOpacity(pageWash, visible ? 1 : 0, PageEffects ? 240 : 0);
         if (AlbumSurfacePage) SyncAlbumVideo();
         SyncArtistVideo();
         UpdateArtistTopBarOnScroll();
