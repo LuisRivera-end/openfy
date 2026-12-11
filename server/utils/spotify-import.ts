@@ -24,7 +24,7 @@ interface StoredPlan {
   createdAt: string
   /** Persisted phase; `paused` is derived from playback and `cancelled` is never stored. */
   phase: 'preview' | 'running' | 'failed' | 'complete'
-  /** WorkManager's runAttemptCount: failed searches of this run, never reset by progress. */
+  /** Consecutive failed searches; any successful search resets it. */
   attempts: number
   retryAt: number
   error?: string
@@ -352,6 +352,7 @@ export async function runSpotifyImportStep() {
         } else fail(plan, SEARCH_FAILED)
         return
       }
+      if (plan.attempts) { plan.attempts = 0; savePlan(plan) }
       setResult(plan, index, decision)
       if (decision.status === 'accepted') {
         const songId = persistOrMissing(plan, index, decision.candidates[0]!)

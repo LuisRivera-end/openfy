@@ -155,6 +155,25 @@ describe('Spotify import job', () => {
     expect(spotifyImportSummary()!.phase).toBe('complete')
   })
 
+  it('counts only consecutive failed searches', async () => {
+    setCatalog()
+    const { id } = createSpotifyImport(library)
+    startSpotifyImport(id)
+    const step = async () => { now += spotifyImportDelay()!; await runSpotifyImportStep() }
+    // Four failures, one success, four more failures: never five in a row.
+    failing = true
+    for (let attempt = 0; attempt < 4; attempt++) await step()
+    failing = false
+    await step()
+    failing = true
+    const delays: number[] = []
+    for (let attempt = 0; attempt < 4; attempt++) { delays.push(spotifyImportDelay()!); await step() }
+    expect(delays[1]).toBe(10_000)
+    expect(spotifyImportSummary()).toMatchObject({ phase: 'running', progress: { processed: 1 } })
+    await step()
+    expect(spotifyImportSummary()!.phase).toBe('failed')
+  })
+
   it('resumes from disk after a restart without searching resolved tracks again', async () => {
     setCatalog()
     const { id } = createSpotifyImport(library)

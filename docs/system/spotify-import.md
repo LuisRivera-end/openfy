@@ -22,7 +22,7 @@ El trabajo corre en el servidor (Node/Nitro), dentro del trabajador serial, de u
 Ritmo y reintentos:
 
 - **Espaciado de 700 ms** entre búsquedas: cada búsqueda espera 700 ms desde que volvió la anterior, para no golpear a YouTube Music.
-- **5 intentos con espera exponencial desde 10 s**: si la búsqueda falla, se reintenta tras 10 s, 20 s, 40 s y 80 s; al quinto fallo el trabajo pasa a `failed` con un mensaje genérico en español y se puede reanudar más tarde con un presupuesto nuevo.
+- **5 fallos seguidos con espera exponencial desde 10 s**: si la búsqueda falla, se reintenta tras 10 s, 20 s, 40 s y 80 s; cada búsqueda correcta pone el contador a cero, y solo al quinto fallo seguido el trabajo pasa a `failed` con un mensaje genérico en español y se puede reanudar más tarde con un presupuesto nuevo.
 - **Pausa mientras se reproduce**: el trabajador no avanza la importación mientras hay reproducción activa en algún cliente; el resumen muestra entonces la fase `paused` (derivada de la actividad, no guardada).
 
 ## Estados de cada canción
