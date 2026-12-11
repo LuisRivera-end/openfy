@@ -32,6 +32,11 @@ public sealed partial class PlayerWindow
     private int mixCoverGeneration, mixInfoGeneration;
     private MixScene.Box mixSlot, mixSlotFrom, mixSlotTo;
     private long mixSlotMoveStarted;
+    // The mixer reports progress once per audio block (about 20 times a second with the 100 ms WASAPI buffer):
+    // the scene runs on its own frame clock and only leans on those reports, so it moves at the monitor's rate.
+    private const double MixClockPull = 0.15, MixClockMaxLead = 0.1, MixClockResync = 0.25;
+    private double mixClock, mixReported, mixReportedAt, mixLastFrame;
+    private bool mixClocked;
 
     private void InitializeAutomix(Grid root)
     {
@@ -97,6 +102,7 @@ public sealed partial class PlayerWindow
         UpdatePresentation();
         mixSlot = mixSlotFrom = mixSlotTo = SlotBox();
         mixScene = mix; mixSeen = false; mixStarted = Stopwatch.GetTimestamp(); mixSlotMoveStarted = 0;
+        mixClock = 0; mixClocked = false;
 
         mixOutImage.Source = artwork.Source;
         string queueId = mix.Incoming.Entry.QueueId;
@@ -150,17 +156,51 @@ public sealed partial class PlayerWindow
             mixSlot = new(Mix(mixSlotFrom.X, mixSlotTo.X), Mix(mixSlotFrom.Y, mixSlotTo.Y), Mix(mixSlotFrom.Width, mixSlotTo.Width), Mix(mixSlotFrom.Height, mixSlotTo.Height));
             if (raw >= 1) mixSlotMoveStarted = 0;
         }
-        PlaceMix(MixScene.Frame(Math.Clamp(progress, 0, 1) * mix.DurationSec, mix.DurationSec, mixSlot, pictureRoot.ActualWidth));
-        if (live && progress >= 1) FinishMix(abrupt: false);
+        double frameTime = args is RenderingEventArgs rendering ? rendering.RenderingTime.TotalSeconds : now / (double)Stopwatch.Frequency;
+        PlaceMix(MixScene.Frame(AdvanceMixClock(live, progress, mix.DurationSec, frameTime), mix.DurationSec, mixSlot, pictureRoot.ActualWidth));
+        // The mix ended: finish once the frame clock has caught up, so the incoming cover lands on the slot smoothly.
+        if (live && progress >= 1 && mixClock >= mix.DurationSec) FinishMix(abrupt: false);
     }
 
+    /// <summary>
+    /// Seconds into the mix for this frame. Between two mixer reports the clock extrapolates by frame time (never more
+    /// than <see cref="MixClockMaxLead"/> past the last report, so a stall holds it), and eases toward that estimate.
+    /// </summary>
+    private double AdvanceMixClock(bool live, double progress, double duration, double frameTime)
+    {
+        double dt = mixClocked ? Math.Clamp(frameTime - mixLastFrame, 0, 0.1) : 0;
+        mixLastFrame = frameTime;
+        if (!live) return mixClock = 0;
+        double reported = Math.Clamp(progress, 0, 1) * duration;
+        if (!mixClocked || reported != mixReported) { mixReported = reported; mixReportedAt = frameTime; }
+        double estimate = mixReported + Math.Min(frameTime - mixReportedAt, MixClockMaxLead);
+        if (!mixClocked) { mixClocked = true; mixClock = estimate; }
+        // Reported end: catch up at three times real speed (at most ~0.1 s for the largest lag) instead of jumping.
+        else if (reported >= duration) mixClock += Math.Max(3 * dt, 0.001);
+        else {
+            mixClock += dt;
+            double error = estimate - mixClock;
+            mixClock = Math.Abs(error) > MixClockResync ? estimate : mixClock + error * MixClockPull;
+        }
+        return mixClock = Math.Clamp(mixClock, 0, duration);
+    }
+
+    /// <summary>
+    /// Places both covers through composition-backed Translation, Scale and Opacity: each keeps the slot's size, so a
+    /// frame never runs layout or rescales the bitmap, and the scene keeps up with high refresh rates.
+    /// </summary>
     private void PlaceMix(MixScene.State state)
     {
-        static void Place(Border? cover, MixScene.Box box, double opacity)
+        double baseWidth = Math.Max(1, mixSlot.Width), baseHeight = Math.Max(1, mixSlot.Height);
+        void Place(Border? cover, MixScene.Box box, double opacity)
         {
             if (cover == null) return;
-            Canvas.SetLeft(cover, box.X); Canvas.SetTop(cover, box.Y);
-            cover.Width = Math.Max(1, box.Width); cover.Height = Math.Max(1, box.Height);
+            if (cover.Width != baseWidth || cover.Height != baseHeight) {
+                cover.Width = baseWidth; cover.Height = baseHeight;
+                Canvas.SetLeft(cover, 0); Canvas.SetTop(cover, 0);
+            }
+            cover.Translation = new System.Numerics.Vector3((float)box.X, (float)box.Y, 0);
+            cover.Scale = new System.Numerics.Vector3((float)(box.Width / baseWidth), (float)(box.Height / baseHeight), 1);
             cover.Opacity = opacity;
         }
         Place(mixOut, state.Outgoing, state.OutgoingOpacity);
@@ -183,6 +223,8 @@ public sealed partial class PlayerWindow
             if (mixInImage?.Source != null && mixCover?.QueueId == mix.Incoming.Entry.QueueId) artwork.Source = mixInImage.Source;
             artworkFrame.Opacity = 1;
             if (mixIn != null) {
+                // The frame clock trails the last report by a few milliseconds: land exactly on the slot first.
+                PlaceMix(MixScene.Frame(mix.DurationSec, mix.DurationSec, mixSlot, pictureRoot?.ActualWidth ?? 0));
                 var cover = mixIn;
                 cover.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(MixHandoffMilliseconds) };
                 cover.Opacity = 0;

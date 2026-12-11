@@ -28,16 +28,35 @@ public sealed class MixSceneTests
     }
 
     [Fact]
-    public void PairRestsCentredInsideTheSlotWithEqualSizeAndFivePercentGap()
+    public void PairSpreadsAcrossTheStageWithLargeEqualCovers()
     {
         var s = MixScene.Frame(3, 6, Slot, Viewport);
         Assert.Equal(1, s.Beams);
         Assert.Equal(s.Outgoing.Width, s.Incoming.Width, 9);
         Assert.Equal(Slot.Width * MixScene.PairScale, s.Outgoing.Width, 9);
-        Assert.Equal(Slot.Width * MixScene.PairGap, s.Incoming.X - (s.Outgoing.X + s.Outgoing.Width), 9);
-        Assert.True(s.Outgoing.X >= Slot.X && s.Incoming.X + s.Incoming.Width <= Slot.X + Slot.Width);
-        Assert.Equal(Slot.X + Slot.Width / 2, (s.Outgoing.X + s.Incoming.X + s.Incoming.Width) / 2, 9);
+        Assert.Equal(s.Outgoing.Width, s.Outgoing.Height, 9);
+        // Symmetric margins: the slot's left edge, capped at 10 % of the viewport.
+        double margin = Viewport * MixScene.PairMaxMargin;
+        Assert.Equal(margin, s.Outgoing.X, 9);
+        Assert.Equal(Viewport - margin, s.Incoming.X + s.Incoming.Width, 9);
+        Assert.True(s.Incoming.X - (s.Outgoing.X + s.Outgoing.Width) >= s.Outgoing.Width * MixScene.PairMinGap);
         Assert.Equal(Slot.Y + Slot.Height / 2, s.Outgoing.Y + s.Outgoing.Height / 2, 9);
+    }
+
+    [Fact]
+    public void LeftAlignedSlotKeepsItsEdgeAndNarrowStagesShrinkThePair()
+    {
+        var leftSlot = new MixScene.Box(120, 100, 500, 500);
+        var (left, right) = MixScene.Pair(leftSlot, 1800);
+        Assert.Equal(120, left.X, 9);
+        Assert.Equal(1800 - 120, right.X + right.Width, 9);
+        Assert.Equal(500 * MixScene.PairScale, left.Width, 9);
+
+        var (narrowLeft, narrowRight) = MixScene.Pair(leftSlot, 900);
+        double gap = narrowRight.X - (narrowLeft.X + narrowLeft.Width);
+        Assert.True(narrowLeft.Width < 500 * MixScene.PairScale);
+        Assert.Equal(narrowLeft.Width * MixScene.PairMinGap, gap, 9);
+        Assert.True(narrowRight.X + narrowRight.Width <= 900);
     }
 
     [Fact]
@@ -46,7 +65,7 @@ public sealed class MixSceneTests
         const double d = MixScene.MinPresentSeconds;
         double e = MixScene.PhaseSeconds(d);
         Assert.True(e < d - e);
-        var (left, right) = MixScene.Pair(Slot);
+        var (left, right) = MixScene.Pair(Slot, Viewport);
         var rest = MixScene.Frame(e, d, Slot, Viewport);
         Assert.Equal(left, rest.Outgoing);
         Assert.Equal(right, rest.Incoming);

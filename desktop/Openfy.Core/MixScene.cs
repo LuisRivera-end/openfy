@@ -2,7 +2,7 @@ namespace Openfy.Core;
 
 /// <summary>
 /// Big Picture two-cover AutoMix/Crossfade scene: the outgoing cover shrinks to the left, the incoming one
-/// arrives from the right edge, both rest side by side in the cover slot, then the outgoing leaves to the left
+/// arrives from the right edge, both rest side by side across the stage, then the outgoing leaves to the left
 /// and the incoming grows back to the full slot. Paced by the real mix progress, not by a clock of its own.
 /// Windows-only for now; port it with a shared fixture when Web/Android adopt it (it is not part of
 /// <see cref="Immersive"/>, whose values must match BIG_PICTURE in TypeScript).
@@ -13,8 +13,13 @@ public static class MixScene
     public const double MinPresentSeconds = 1.5;
     /// <summary>Enter and exit last min(cap, share of the mix) each.</summary>
     public const double MaxPhaseSeconds = 1.0, PhaseShare = 0.3;
-    /// <summary>Each cover of the pair measures 45 % of the slot side, 5 % apart (95 % of the slot width).</summary>
-    public const double PairScale = 0.45, PairGap = 0.05;
+    /// <summary>
+    /// Each cover of the pair keeps 85 % of the slot side. The pair spreads across the stage: the left cover on the
+    /// slot's left edge, the right one mirrored on the right margin, at least 8 % of a cover apart.
+    /// </summary>
+    public const double PairScale = 0.85, PairMinGap = 0.08;
+    /// <summary>The margins follow the slot's left edge, capped at 10 % of the viewport (centred layouts).</summary>
+    public const double PairMaxMargin = 0.10;
     public const int BeamsFadeMilliseconds = 600;
     public const double VeilOpacity = 0.30, BeamAlpha = 0.10;
 
@@ -29,12 +34,17 @@ public static class MixScene
     /// <summary>True when a mix of <paramref name="durationSec"/> is long enough for the two-cover scene.</summary>
     public static bool Presents(double durationSec) => double.IsFinite(durationSec) && durationSec >= MinPresentSeconds;
 
-    /// <summary>Left and right cover of the resting pair, centred in <paramref name="slot"/>.</summary>
-    public static (Box Left, Box Right) Pair(Box slot)
+    /// <summary>
+    /// Left and right cover of the resting pair, spread across a viewport of <paramref name="viewportWidth"/> with
+    /// symmetric margins and centred vertically on <paramref name="slot"/>; smaller when the stage is too narrow.
+    /// </summary>
+    public static (Box Left, Box Right) Pair(Box slot, double viewportWidth)
     {
-        double w = slot.Width * PairScale, h = slot.Height * PairScale, gap = slot.Width * PairGap;
-        double x = slot.X + (slot.Width - (2 * w + gap)) / 2, y = slot.Y + (slot.Height - h) / 2;
-        return (new Box(x, y, w, h), new Box(x + w + gap, y, w, h));
+        double vw = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : slot.X + slot.Width;
+        double margin = Math.Clamp(slot.X, 0, vw * PairMaxMargin), span = Math.Max(0, vw - 2 * margin);
+        double side = Math.Min(Math.Min(slot.Width, slot.Height) * PairScale, span / (2 + PairMinGap));
+        double y = slot.Y + (slot.Height - side) / 2;
+        return (new Box(margin, y, side, side), new Box(margin + span - side, y, side, side));
     }
 
     /// <summary>
@@ -47,7 +57,7 @@ public static class MixScene
         if (!double.IsFinite(durationSec) || durationSec <= 0) return new State(slot, 0, slot, 1, 0);
         double d = durationSec, t = double.IsFinite(elapsedSec) ? Math.Clamp(elapsedSec, 0, d) : 0;
         double e = PhaseSeconds(d), x = e;
-        var (left, right) = Pair(slot);
+        var (left, right) = Pair(slot, viewportWidth);
         var offRight = right with { X = Math.Max(viewportWidth, right.X + right.Width) };
 
         Box outgoing;

@@ -84,10 +84,14 @@ public sealed partial class PlayerWindow
                 Require(Elapsed() < start.DurationSec - e, "La fase de reposo terminó antes de comprobarla.");
                 await Task.Delay(50);
                 var slot = presentationArtBounds;
-                double outLeft = Canvas_Left(mixOut), inLeft = Canvas_Left(mixIn);
                 Require(mixOut!.Visibility == Visibility.Visible && mixIn!.Visibility == Visibility.Visible, "Faltan las dos portadas de la mezcla.");
-                Require(outLeft >= slot.Left - 1 && inLeft + mixIn.Width <= slot.Right + 1 && outLeft + mixOut.Width <= inLeft, $"El par no cabe en el hueco: {outLeft:0}/{inLeft:0} en {slot}.");
-                Require(Math.Abs(mixOut.Width - slot.Width * MixScene.PairScale) < 1.5, "El tamaño del par no es el 45 % del hueco.");
+                // Covers keep the slot size and move through Translation/Scale, never through layout.
+                double outLeft = mixOut.Translation.X, inLeft = mixIn.Translation.X;
+                double outWidth = mixOut.Width * mixOut.Scale.X, inWidth = mixIn.Width * mixIn.Scale.X, stage = pictureRoot!.ActualWidth;
+                var (expectedLeft, expectedRight) = MixScene.Pair(new(slot.X, slot.Y, slot.Width, slot.Height), stage);
+                Require(outLeft >= -1 && inLeft + inWidth <= stage + 1 && outLeft + outWidth <= inLeft, $"El par no cabe en el escenario: {outLeft:0}/{inLeft:0} de {stage:0}.");
+                Require(Math.Abs(outLeft - expectedLeft.X) < 1.5 && Math.Abs(inLeft - expectedRight.X) < 1.5 && Math.Abs(outWidth - expectedLeft.Width) < 1.5,
+                    $"El par no se reparte por el escenario: {outLeft:0}/{inLeft:0}, {outWidth:0} px; esperado {expectedLeft.X:0}/{expectedRight.X:0}, {expectedLeft.Width:0} px.");
                 Require(mixBeams?.Shown == true, "Los haces de luz no están encendidos durante la mezcla.");
                 Require(mixInImage?.Source != null, "La portada entrante no estaba lista.");
                 if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-pair.png"));
@@ -150,6 +154,5 @@ public sealed partial class PlayerWindow
             model.SetTransitionMode("off");
             model.SetSmartDuration(smartDuration);
         }
-        static double Canvas_Left(FrameworkElement? element) => element == null ? double.NaN : Microsoft.UI.Xaml.Controls.Canvas.GetLeft(element);
     }
 }
