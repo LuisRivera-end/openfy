@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.14.0",
+      "date": "2026-12-11",
+      "summary": "En Windows, Big Picture mezcla las portadas mientras AutoMix o Crossfade mezclan las canciones.",
+      "items": [
+        { "type": "new", "text": "En Windows, con AutoMix o Crossfade, Big Picture muestra las dos portadas durante la mezcla: la saliente se aparta a la izquierda, la entrante llega por la derecha y, al terminar, ocupa todo el hueco. Detrás se mueven unos haces de luz suaves." },
+        { "type": "improved", "text": "Con AutoMix o Crossfade ya no aparece la tarjeta «A continuación»: la mezcla de portadas la sustituye. La tarjeta sigue en la reproducción sin transiciones." },
+        { "type": "fixed", "text": "Big Picture en Windows ya no se cierra de golpe al cambiar de canción justo después de pausar." }
+      ]
+    },
+    {
       "version": "0.13.0",
       "date": "2026-12-10",
       "summary": "Importar desde Spotify en la web y en Windows: sube el zip de tus datos de Spotify desde Ajustes y Openfy busca tus canciones, favoritas y listas.",
