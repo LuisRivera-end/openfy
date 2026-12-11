@@ -1217,5 +1217,68 @@
       "plural5": "viernes",
       "plural6": "sábados"
     }
+  },
+  "spotifyImport": {
+    "title": "Importar de Spotify",
+    "intro": "Sube el .zip de «Descarga tus datos» de Spotify, o su YourLibrary.json o Playlist.json. Openfy busca cada canción en YouTube Music y la añade a tu biblioteca.",
+    "chooseTitle": "Archivo de Spotify",
+    "chooseDesc": "Acepta el .zip completo, YourLibrary.json o Playlist.json.",
+    "chooseFile": "Elegir archivo",
+    "uploading": "Subiendo…",
+    "entry": {
+      "desc": "Trae tus canciones guardadas y tus listas desde la descarga de datos de Spotify."
+    },
+    "preview": {
+      "tracks": "Canciones",
+      "saved": "Guardadas",
+      "playlists": "Listas",
+      "start": "Empezar"
+    },
+    "paused": "En pausa mientras se reproduce música.",
+    "progress": {
+      "title": "Progreso de la importación",
+      "processed": "{processed} de {total} canciones procesadas",
+      "matched": "Encontradas",
+      "review": "Por revisar",
+      "missing": "Sin coincidencia",
+      "omitted": "Omitidas"
+    },
+    "failed": {
+      "resume": "Reanudar"
+    },
+    "complete": {
+      "title": "Importación terminada"
+    },
+    "review": {
+      "title": "Por revisar",
+      "count_one": "{count} canción por revisar",
+      "count_other": "{count} canciones por revisar",
+      "desc": "Elige la coincidencia correcta o omite la canción.",
+      "empty": "No quedan canciones por revisar.",
+      "candidates": "Coincidencias para {title}",
+      "choose": "Elegir {title} de {artists}",
+      "omit": "Omitir",
+      "omitAria": "Omitir {title}"
+    },
+    "missing": {
+      "title": "Sin coincidencia",
+      "count_one": "{count} canción sin coincidencia",
+      "count_other": "{count} canciones sin coincidencia",
+      "desc": "No se encontraron en YouTube Music, así que no se importarán."
+    },
+    "cancel": {
+      "button": "Cancelar importación",
+      "confirm": "¿Cancelar la importación?",
+      "desc": "Las canciones y listas ya guardadas se conservan. Lo pendiente se descarta y no se puede recuperar.",
+      "keep": "Seguir importando"
+    },
+    "errors": {
+      "connection": "No se pudo conectar con el PC.",
+      "tooLarge": "El archivo de Spotify es demasiado grande: el límite es 50 MB por archivo y 200 MB en total.",
+      "upload": "No se pudo subir el archivo. Revisa la conexión con el PC.",
+      "start": "No se pudo iniciar la importación.",
+      "review": "No se pudo guardar tu elección. Inténtalo de nuevo.",
+      "cancel": "No se pudo cancelar la importación."
+    }
   }
 }
