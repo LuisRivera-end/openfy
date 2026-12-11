@@ -132,6 +132,8 @@ public partial class App : Application
         var host = new Window();
         hostAppWindow = host.AppWindow;
         main = new(host, hostAppWindow, model, OpenPlayer) { Title = "Openfy · Preparando" };
+        // Big Picture's Direct3D shaders compile (or load from disk) off the UI thread before it is first opened.
+        Graphics.ShaderCache.Warm();
         await main.RevealStartupAsync(placement, () => { splash?.Finish(); splash = null; }, applicationLifetime.Token);
         startup.Complete();
         SessionLog.Write("startup.window", "revealed", background ? "sign-in" : null);
