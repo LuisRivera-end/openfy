@@ -61,6 +61,10 @@ public sealed partial class MainWindow
                 catalog.Children.Add(SettingsSubpageHeader(I18n.T("settings.hub.systemTitle")));
                 BuildSystemSettings();
                 break;
+            case "spotify-import":
+                catalog.Children.Add(SettingsSubpageHeader(I18n.T("spotifyImport.title")));
+                BuildSpotifyImportSettings();
+                break;
             default:
                 BuildSettingsHub();
                 break;
@@ -179,6 +183,7 @@ public sealed partial class MainWindow
         {
             SettingsCategoryRow(I18n.T("settings.personalization.title"), I18n.T("settings.hub.personalizationDesc"), PersonalizationHubSummary(), false, () => OpenSection("personalization")).Row,
             SettingsCategoryRow(I18n.T("settings.library.title"), I18n.T("settings.hub.desktopLibraryDesc"), librarySummary, pending > 0, () => OpenSection("library")).Row,
+            SettingsCategoryRow(I18n.T("spotifyImport.title"), I18n.T("spotifyImport.entry.desc"), null, false, () => OpenSection("spotify-import")).Row,
             SettingsCategoryRow(I18n.T("settings.playbackAndAppearance.title"), I18n.T("settings.hub.desktopPlaybackDesc"), null, false, () => OpenSection("playback")).Row,
             eqRow,
             transitionsRow,

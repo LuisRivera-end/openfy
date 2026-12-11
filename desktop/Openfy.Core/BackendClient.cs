@@ -33,6 +33,50 @@ public sealed class BackendClient : IDisposable
             return (result, retryAfter);
         }, cancellation);
 
+    // Spotify import (shared/types/spotify-import.ts). The current job endpoint answers null (possibly as an empty body).
+    public Task<SpotifyImportJob?> SpotifyImportJobAsync(CancellationToken cancellation = default)
+        => Task.Run(async () => {
+            using var response = await Http.GetAsync(SpotifyImport.Root, cancellation);
+            await EnsureAsync(response);
+            string text = await response.Content.ReadAsStringAsync(cancellation);
+            return string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<SpotifyImportJob?>(text, Contracts.Json);
+        }, cancellation);
+    /// <summary>Streams the export as the raw request body; parsing a large archive can exceed the default timeout.</summary>
+    public Task<SpotifyImportJob> UploadSpotifyExportAsync(Stream content, long? length, CancellationToken cancellation = default)
+        => Task.Run(async () => {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            using var request = new HttpRequestMessage(HttpMethod.Post, SpotifyImport.Root) { Content = new StreamContent(content) };
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+            if (length is { } bytes) request.Content.Headers.ContentLength = bytes;
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            SessionLog.Write("http.POST", "started", SpotifyImport.Root);
+            try {
+                using var response = await UploadHttp.SendAsync(request, timeout.Token);
+                await EnsureAsync(response);
+                var job = (await response.Content.ReadFromJsonAsync<SpotifyImportJob>(Contracts.Json, timeout.Token))!;
+                SessionLog.Write("http.POST", "completed", SpotifyImport.Root, elapsed.Elapsed.TotalMilliseconds, (int)response.StatusCode);
+                return job;
+            } catch (Exception error) { SessionLog.Write("http.POST", "failed", SpotifyImport.Root, elapsed.Elapsed.TotalMilliseconds, error: error); throw; }
+        }, cancellation);
+    public Task<SpotifyImportJob> StartSpotifyImportAsync(string id, CancellationToken cancellation = default)
+        => SendAsync<SpotifyImportJob>(SpotifyImport.StartPath(id), HttpMethod.Post, null, cancellation);
+    public Task<SpotifyReviewItem[]> SpotifyReviewAsync(string id, CancellationToken cancellation = default)
+        => GetAsync<SpotifyReviewItem[]>(SpotifyImport.ReviewPath(id), cancellation);
+    public Task<SpotifyTrackResult> ResolveSpotifyReviewAsync(string id, int index, string? videoId, CancellationToken cancellation = default)
+        => SendAsync<SpotifyTrackResult>(SpotifyImport.ReviewPath(id), HttpMethod.Post, new SpotifyReviewChoice(index, videoId), cancellation);
+    public Task<SpotifyImportJob> CancelSpotifyImportAsync(string id, CancellationToken cancellation = default)
+        => SendAsync<SpotifyImportJob>(SpotifyImport.JobPath(id), HttpMethod.Delete, null, cancellation);
+    private HttpClient? uploadHttp;
+    private HttpClient UploadHttp
+    {
+        get {
+            var client = uploadHttp ??= new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            if (client.BaseAddress != Http.BaseAddress) client.BaseAddress = Http.BaseAddress;
+            return client;
+        }
+    }
+
     private async Task<T> SendCoreAsync<T>(string path, HttpMethod method, object? body, CancellationToken cancellation, Action<HttpResponseMessage>? readHeaders = null)
     {
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body, options: Contracts.Json) };
@@ -65,5 +109,5 @@ public sealed class BackendClient : IDisposable
         if (retryMs == null && retry?.Date is { } date) retryMs = (date - DateTimeOffset.UtcNow).TotalMilliseconds;
         return retryMs > 0 ? (long)Math.Min(retryMs.Value, 30L * 24 * 3_600_000) : 0;
     }
-    public void Dispose() => Http.Dispose();
+    public void Dispose() { Http.Dispose(); uploadHttp?.Dispose(); }
 }

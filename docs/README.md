@@ -76,6 +76,7 @@
 | **Telemetría y descubrimiento** | Regla del 90 %, recientes por contexto, géneros iTunes y recomendaciones v2 | `server/utils/telemetry.ts`, `server/utils/recommendations.ts`, `shared/utils/telemetry.ts` | [system/telemetry.md](system/telemetry.md) |
 | **Sincronización LAN** | Vinculación Android–PC sin Tailscale, listener TLS dedicado, mDNS y preferencias de biblioteca y telemetría | `server/utils/device-sync.ts`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/` | [system/lan-sync.md](system/lan-sync.md) |
 | **Tu resumen** | Resumen mensual y anual de escucha (historias, página y imagen para compartir), calculado sobre sesiones de escucha | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/components/recap/` | [system/recap.md](system/recap.md) |
+| **Importación desde Spotify** | Subida del zip de datos de Spotify en la web y Windows, búsqueda en el servidor, revisión de coincidencias, favoritas y listas | `server/utils/spotify-import.ts`, `server/utils/spotify-export.ts`, `shared/types/spotify-import.ts` | [system/spotify-import.md](system/spotify-import.md) |
 | **Contratos compartidos** | Reglas duplicadas entre TypeScript, .NET y Kotlin fijadas por JSON | `shared/utils/`, `desktop/Openfy.Core/`, `tests/fixtures/*-contract.json` | [system/README.md#contratos-compartidos](system/README.md#contratos-compartidos) |
 
 ### 3. Elementos generales transversales (`docs/general/`)

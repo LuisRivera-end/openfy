@@ -5,6 +5,7 @@ type SettingsSubpage =
   | ''
   | 'personalization'
   | 'library'
+  | 'spotify-import'
   | 'playback'
   | 'equalizer'
   | 'transitions'
@@ -19,6 +20,7 @@ const VALID_SUBPAGES = new Set<string>([
   '',
   'personalization',
   'library',
+  'spotify-import',
   'playback',
   'equalizer',
   'transitions',
@@ -168,6 +170,11 @@ const hubItems = computed<HubItem[]>(() => {
       summaryAccent: librarySummaryAccent.value,
     },
     {
+      to: '/settings/spotify-import',
+      title: t('spotifyImport.title'),
+      subtitle: t('spotifyImport.entry.desc'),
+    },
+    {
       to: '/settings/playback',
       title: t('settings.playbackAndAppearance.title'),
       subtitle: t('settings.hub.playbackDesc'),
@@ -220,6 +227,7 @@ const subpageTitle = computed(() => ({
   '': t('settings.title'),
   personalization: t('settings.personalization.title'),
   library: t('settings.library.title'),
+  'spotify-import': t('spotifyImport.title'),
   playback: t('settings.playbackAndAppearance.title'),
   equalizer: t('settings.equalizer.title'),
   transitions: t('settings.hub.transitionsTitle'),
@@ -414,6 +422,8 @@ function moveTab(event: KeyboardEvent) {
         </div>
       </section>
     </template>
+
+    <SpotifyImportView v-else-if="currentSubpage === 'spotify-import'" />
 
     <section v-else-if="currentSubpage === 'playback'" class="settings-panel">
       <h2>{{ t('settings.playbackAndAppearance.title') }}</h2>
