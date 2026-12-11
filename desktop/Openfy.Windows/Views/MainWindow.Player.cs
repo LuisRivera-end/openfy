@@ -1050,7 +1050,7 @@ internal static class PlayerControls
         return text;
     }
 
-    public static Slider Seek(MainViewModel model, ThemePalette? palette = null)
+    public static Slider Seek(MainViewModel model, ThemePalette? palette = null, Action<double>? scrub = null, Action<double>? commit = null)
     {
         var seek = Track(palette); seek.StepFrequency = .1; seek.ThumbToolTipValueConverter = new TimeLabel();
         // No OneWay binding on Value: a drag or arrow key writes Value locally, which would discard the binding
@@ -1060,17 +1060,22 @@ internal static class PlayerControls
         void Sync() { if (holding || pending > 0) return; seek.Maximum = Math.Max(0, model.Duration); seek.Value = Math.Clamp(model.Position, 0, seek.Maximum); }
         async Task CommitAsync() {
             holding = false; pending++;
+            commit?.Invoke(seek.Value);
             try { await model.SeekAsync(seek.Value); } finally { pending--; Sync(); }
         }
         PropertyChangedEventHandler changed = (_, args) => { if (args.PropertyName is nameof(model.Position) or nameof(model.Duration)) Sync(); };
         PointerEventHandler pressed = (_, _) => holding = true;
         PointerEventHandler released = (_, _) => { if (holding) _ = model.RunAsync(CommitAsync); };
         PointerEventHandler lost = (_, _) => { if (holding) _ = model.RunAsync(CommitAsync); };
+        // Optional preview hook: reports the thumb position while the person is still choosing it.
+        Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventHandler valueChanged = (_, args) => { if (holding) scrub?.Invoke(args.NewValue); };
+        if (scrub != null) seek.ValueChanged += valueChanged;
         model.PropertyChanged += changed;
         seek.AddHandler(UIElement.PointerPressedEvent, pressed, true); seek.AddHandler(UIElement.PointerReleasedEvent, released, true);
         seek.AddHandler(UIElement.PointerCaptureLostEvent, lost, true); seek.AddHandler(UIElement.PointerCanceledEvent, lost, true);
         Ui.OnRelease(seek, () => {
             model.PropertyChanged -= changed;
+            if (scrub != null) seek.ValueChanged -= valueChanged;
             seek.RemoveHandler(UIElement.PointerPressedEvent, pressed); seek.RemoveHandler(UIElement.PointerReleasedEvent, released);
             seek.RemoveHandler(UIElement.PointerCaptureLostEvent, lost); seek.RemoveHandler(UIElement.PointerCanceledEvent, lost);
         });

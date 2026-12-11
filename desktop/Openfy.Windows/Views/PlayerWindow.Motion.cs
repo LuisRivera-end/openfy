@@ -38,6 +38,19 @@ public sealed partial class PlayerWindow
     private int motionFrameQueued;
     private bool motionFramePending;
     private int motionFramesDrawn;
+    // Normal use presents off the UI thread (see MusicVideoSurface): the decoder callback copies the frame and presents
+    // it into a transparent swap chain, so pointer floods on the UI thread never delay the cover video. Check runs keep
+    // the CanvasControl path because RenderTargetBitmap captures cannot read a swap chain.
+    private readonly bool motionCompat = App.CheckRun;
+    private readonly object motionGate = new();
+    private FrameworkElement? motionElement;
+    private CanvasSwapChainPanel? motionPanel;
+    private CanvasSwapChain? motionChain;
+    private float motionWidth, motionHeight, motionDpi = 96, motionRadius;
+    private int motionRevealQueued, motionRedrawQueued;
+    private int motionDelivered, motionPresented, motionDropped;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? motionFpsTimer;
+    private long motionFpsTick;
 
     // The 56 px cover of the stacked layout stays static; the split and docked-cover artwork can play it.
     private bool MotionWanted => Full && !released && !VideoStageOn && model.Settings.MotionArt && PictureMotion && layout is Immersive.Split or Immersive.Cover;
@@ -121,7 +134,7 @@ public sealed partial class PlayerWindow
         CancelMotionFade();
         motionHiding = false;
         motionGeneration++;
-        if (motionPlayer == null || motionView == null) {
+        if (motionPlayer == null || motionElement == null) {
             motionPlayer = new MediaPlayer { IsLoopingEnabled = true, IsMuted = true, AutoPlay = false, IsVideoFrameServerEnabled = true };
             // The system media controls belong to the music, never to this video.
             motionPlayer.CommandManager.IsEnabled = false;
@@ -129,15 +142,25 @@ public sealed partial class PlayerWindow
             motionPlayer.MediaFailed += MotionFailed;
             // A normal XAML surface can be clipped. MediaPlayerElement's independent video surface cannot.
             // Frames stay on the GPU; redraw only when the decoder supplies a frame or XAML resizes the cover.
-            motionView = new CanvasControl { ClearColor = Microsoft.UI.Colors.Transparent, Opacity = 0, IsHitTestVisible = false, IsTabStop = false };
-            AutomationProperties.SetAccessibilityView(motionView, AccessibilityView.Raw);
-            motionView.CreateResources += (_, _) => { motionFrame?.Dispose(); motionFrame = null; motionFramePending = motionUrl != null; };
-            motionView.Draw += DrawMotion;
-            artHost.Children.Add(motionView);
+            if (motionCompat) {
+                motionView = new CanvasControl { ClearColor = Microsoft.UI.Colors.Transparent, Opacity = 0, IsHitTestVisible = false, IsTabStop = false };
+                motionView.CreateResources += (_, _) => { motionFrame?.Dispose(); motionFrame = null; motionFramePending = motionUrl != null; };
+                motionView.Draw += DrawMotion;
+                motionElement = motionView;
+            } else {
+                motionPanel = new CanvasSwapChainPanel { Opacity = 0, IsHitTestVisible = false };
+                motionPanel.SizeChanged += MotionPanelSizeChanged;
+                motionPanel.CompositionScaleChanged += MotionPanelScaleChanged;
+                motionElement = motionPanel;
+            }
+            AutomationProperties.SetAccessibilityView(motionElement, AccessibilityView.Raw);
+            artHost.Children.Add(motionElement);
         }
         motionUrl = url; motionShown = false;
-        ElementCompositionPreview.GetElementVisual(motionView).StopAnimation("Opacity");
-        motionView.Opacity = 0;
+        motionRadius = (float)artworkFrame.CornerRadius.TopLeft;
+        ElementCompositionPreview.GetElementVisual(motionElement).StopAnimation("Opacity");
+        motionElement.Opacity = 0;
+        StartMotionFps();
         SetMotionSource(global::Windows.Media.Core.MediaSource.CreateFromUri(new Uri(origin, url)));
         SyncMotionPlayback();
     }
@@ -165,19 +188,19 @@ public sealed partial class PlayerWindow
         bool wasShown = motionShown;
         motionKey = null; motionUrl = null; motionShown = false;
         motionRetryTimer?.Stop();
-        if (motionView == null || !wasShown || !PictureMotion || released) {
+        if (motionElement == null || !wasShown || !PictureMotion || released) {
             motionHiding = false;
-            if (motionView != null) {
-                ElementCompositionPreview.GetElementVisual(motionView).StopAnimation("Opacity");
-                motionView.Opacity = 0;
+            if (motionElement != null) {
+                ElementCompositionPreview.GetElementVisual(motionElement).StopAnimation("Opacity");
+                motionElement.Opacity = 0;
             }
             if (motionPlayer != null) { motionPlayer.Pause(); SetMotionSource(null); }
-            motionFramePending = false;
-            motionFrame?.Dispose(); motionFrame = null;
+            DropMotionFrame();
             return;
         }
         motionHiding = true;
-        var visual = ElementCompositionPreview.GetElementVisual(motionView);
+        var element = motionElement;
+        var visual = ElementCompositionPreview.GetElementVisual(element);
         var compositor = visual.Compositor;
         var anim = compositor.CreateScalarKeyFrameAnimation();
         anim.InsertKeyFrame(1f, 0f, compositor.CreateCubicBezierEasingFunction(new(0.4f, 0f), new(1f, 1f)));
@@ -188,21 +211,190 @@ public sealed partial class PlayerWindow
             if (released || own != motionGeneration) return;
             motionHiding = false;
             visual.StopAnimation("Opacity");
-            motionView.Opacity = 0;
+            element.Opacity = 0;
             if (motionPlayer != null) { motionPlayer.Pause(); SetMotionSource(null); }
-            motionFramePending = false;
-            motionFrame?.Dispose(); motionFrame = null;
+            DropMotionFrame();
         };
         batch.Completed += motionFadeCompleted;
         visual.StartAnimation("Opacity", anim);
         batch.End();
     }
 
-    // Coalesce decoder events: a busy UI never accumulates a queue of obsolete frames.
+    private void DropMotionFrame()
+    {
+        motionFramePending = false;
+        StopMotionFps();
+        lock (motionGate) { motionFrame?.Dispose(); motionFrame = null; }
+    }
+
     private void MotionFrameAvailable(MediaPlayer sender, object args)
     {
+        Interlocked.Increment(ref motionDelivered);
+        if (motionCompat) QueueMotionCanvasFrame(sender); else PresentMotionFrame(sender);
+    }
+
+    // Swap chain path, on the decoder's callback thread: a frame that arrives while the previous one is still
+    // being presented is dropped instead of queued.
+    private void PresentMotionFrame(MediaPlayer sender)
+    {
         int own = Volatile.Read(ref motionGeneration);
-        if (Interlocked.Exchange(ref motionFrameQueued, 1) != 0) return;
+        if (!Monitor.TryEnter(motionGate)) { Interlocked.Increment(ref motionDropped); return; }
+        bool presented = false;
+        try {
+            if (released || !ReferenceEquals(sender, motionPlayer) || own != Volatile.Read(ref motionGeneration)) return;
+            presented = RenderMotionLocked(sender);
+        } catch (Exception error) {
+            HandleMotionRenderErrorLocked(error, own);
+            return;
+        } finally { Monitor.Exit(motionGate); }
+        if (!presented) return;
+        Interlocked.Increment(ref motionFramesDrawn);
+        Interlocked.Increment(ref motionPresented);
+        // Reveal only after a decoded frame is actually on the swap chain. Retried on later frames until it sticks:
+        // a hide racing the first frame must not leave the cover video hidden (and motion.fps silent) for the load.
+        if (Volatile.Read(ref motionShown) || Interlocked.Exchange(ref motionRevealQueued, 1) == 1) return;
+        if (!DispatcherQueue.TryEnqueue(() => {
+            Volatile.Write(ref motionRevealQueued, 0);
+            if (released || own != motionGeneration || motionPanel == null || motionUrl == null) return;
+            RevealMotion(motionPanel);
+        })) Volatile.Write(ref motionRevealQueued, 0);
+    }
+
+    // Must hold motionGate. Copies a new frame when a source is supplied, then draws the latest one.
+    private bool RenderMotionLocked(MediaPlayer? source)
+    {
+        var device = CanvasDevice.GetSharedDevice();
+        if (source != null) {
+            var session = source.PlaybackSession;
+            uint width = session.NaturalVideoWidth, height = session.NaturalVideoHeight;
+            if (width == 0 || height == 0) return false;
+            if (motionFrame == null || motionFrame.Device != device || motionFrame.SizeInPixels.Width != width || motionFrame.SizeInPixels.Height != height) {
+                motionFrame?.Dispose();
+                motionFrame = new CanvasRenderTarget(device, width, height, 96, global::Windows.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized, CanvasAlphaMode.Ignore);
+            }
+            source.CopyFrameToVideoSurface(motionFrame);
+        }
+        var chain = motionChain;
+        if (chain == null || motionWidth <= 0 || motionHeight <= 0) return false;
+        if (Math.Abs(chain.Size.Width - motionWidth) > 0.5 || Math.Abs(chain.Size.Height - motionHeight) > 0.5 || Math.Abs(chain.Dpi - motionDpi) > 0.01)
+            chain.ResizeBuffers(motionWidth, motionHeight, motionDpi);
+        using (var drawing = chain.CreateDrawingSession(Microsoft.UI.Colors.Transparent))
+            DrawMotionFrame(drawing, new(0, 0, chain.Size.Width, chain.Size.Height), motionRadius);
+        chain.Present(0);
+        return motionFrame != null && source != null;
+    }
+
+    private void HandleMotionRenderErrorLocked(Exception error, int own)
+    {
+        bool lost = motionChain?.Device.IsDeviceLost(error.HResult) == true || motionFrame?.Device.IsDeviceLost(error.HResult) == true;
+        motionFrame?.Dispose(); motionFrame = null;
+        if (lost) {
+            // The shared device is replaced after a loss; rebuild the swap chain on the UI thread.
+            motionChain?.Dispose(); motionChain = null;
+            DispatcherQueue.TryEnqueue(() => {
+                if (released || motionPanel == null) return;
+                motionPanel.SwapChain = null;
+                EnsureMotionChain();
+            });
+            return;
+        }
+        DispatcherQueue.TryEnqueue(() => {
+            if (released || own != motionGeneration) return;
+            SessionLog.Write("motion.render", "failed", error: error);
+            string? key = motionKey; HideMotion(); motionKey = key;
+        });
+    }
+
+    // Redraws the last frame (resize, DPI or corner change) off the UI thread.
+    private void RequestMotionRedraw()
+    {
+        if (motionCompat || released) return;
+        if (Interlocked.Exchange(ref motionRedrawQueued, 1) != 0) return;
+        ThreadPool.QueueUserWorkItem(_ => {
+            Interlocked.Exchange(ref motionRedrawQueued, 0);
+            lock (motionGate) {
+                if (released) return;
+                try { RenderMotionLocked(null); }
+                catch (Exception error) { HandleMotionRenderErrorLocked(error, Volatile.Read(ref motionGeneration)); }
+            }
+        });
+    }
+
+    private void MotionPanelSizeChanged(object sender, SizeChangedEventArgs args) => EnsureMotionChain();
+    private void MotionPanelScaleChanged(SwapChainPanel sender, object args) => EnsureMotionChain();
+
+    private void EnsureMotionChain()
+    {
+        if (released || motionPanel == null) return;
+        double width = motionPanel.ActualWidth, height = motionPanel.ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        bool created = false;
+        lock (motionGate) {
+            motionWidth = (float)width; motionHeight = (float)height;
+            motionDpi = 96f * Math.Max(0.1f, motionPanel.CompositionScaleX);
+            motionRadius = (float)artworkFrame.CornerRadius.TopLeft;
+            if (motionChain == null) {
+                try {
+                    // Premultiplied (the default) keeps the rounded corners transparent over the static cover.
+                    motionChain = new CanvasSwapChain(CanvasDevice.GetSharedDevice(), motionWidth, motionHeight, motionDpi);
+                    created = true;
+                } catch (Exception error) {
+                    SessionLog.Write("motion.render", "swapchain-failed", error: error);
+                    return;
+                }
+            }
+        }
+        if (created) motionPanel.SwapChain = motionChain;
+        RequestMotionRedraw();
+    }
+
+    private void RevealMotion(FrameworkElement element)
+    {
+        if (motionShown || motionHiding) return;
+        motionShown = true;
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation("Opacity");
+        element.Opacity = 1;
+        if (!PictureMotion) return;
+        var compositor = visual.Compositor;
+        var anim = compositor.CreateScalarKeyFrameAnimation();
+        anim.InsertKeyFrame(0f, 0f);
+        anim.InsertKeyFrame(1f, 1f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
+        anim.Duration = TimeSpan.FromMilliseconds(450);
+        visual.StartAnimation("Opacity", anim);
+    }
+
+    private void StartMotionFps()
+    {
+        if (motionFpsTimer == null) {
+            motionFpsTimer = DispatcherQueue.CreateTimer();
+            motionFpsTimer.Interval = TimeSpan.FromSeconds(1); motionFpsTimer.IsRepeating = true;
+            motionFpsTimer.Tick += ReportMotionFps;
+        }
+        motionFpsTick = Environment.TickCount64;
+        Interlocked.Exchange(ref motionDelivered, 0); Interlocked.Exchange(ref motionPresented, 0); Interlocked.Exchange(ref motionDropped, 0);
+        motionFpsTimer.Start();
+    }
+    private void StopMotionFps() => motionFpsTimer?.Stop();
+
+    // Once per second while the cover video is visible; the file write runs on the thread pool so it never blocks.
+    private void ReportMotionFps(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        long now = Environment.TickCount64, elapsed = now - motionFpsTick;
+        motionFpsTick = now;
+        int delivered = Interlocked.Exchange(ref motionDelivered, 0);
+        int presented = Interlocked.Exchange(ref motionPresented, 0);
+        int dropped = Interlocked.Exchange(ref motionDropped, 0);
+        if (released || !MotionVisible || !AppWindow.IsVisible) return;
+        string outcome = $"mode={(motionCompat ? "canvas" : "swapchain")} delivered={delivered} presented={presented} dropped={dropped}";
+        ThreadPool.QueueUserWorkItem(_ => { try { SessionLog.Write("motion.fps", outcome, elapsedMs: elapsed); } catch { } });
+    }
+
+    // Canvas (check-run) path: coalesce decoder events so a busy UI never accumulates a queue of obsolete frames.
+    private void QueueMotionCanvasFrame(MediaPlayer sender)
+    {
+        int own = Volatile.Read(ref motionGeneration);
+        if (Interlocked.Exchange(ref motionFrameQueued, 1) != 0) { Interlocked.Increment(ref motionDropped); return; }
         if (!DispatcherQueue.TryEnqueue(() => {
             Interlocked.Exchange(ref motionFrameQueued, 0);
             if (released || own != motionGeneration || sender != motionPlayer || motionUrl == null || motionView == null) return;
@@ -225,40 +417,28 @@ public sealed partial class PlayerWindow
                 }
                 motionPlayer.CopyFrameToVideoSurface(motionFrame);
                 motionFramePending = false;
-                motionFramesDrawn++;
+                Interlocked.Increment(ref motionFramesDrawn);
+                Interlocked.Increment(ref motionPresented);
             }
             if (motionFrame == null) return;
             var destination = new global::Windows.Foundation.Rect(0, 0, sender.ActualWidth, sender.ActualHeight);
-            DrawMotionFrame(args.DrawingSession, destination);
+            DrawMotionFrame(args.DrawingSession, destination, (float)artworkFrame.CornerRadius.TopLeft);
             // Reveal only after a decoded frame has actually been drawn, never on PlaybackState alone.
-            if (!motionShown && !motionHiding) {
-                motionShown = true;
-                var visual = ElementCompositionPreview.GetElementVisual(sender);
-                visual.StopAnimation("Opacity");
-                sender.Opacity = 1;
-                if (PictureMotion) {
-                    var compositor = visual.Compositor;
-                    var anim = compositor.CreateScalarKeyFrameAnimation();
-                    anim.InsertKeyFrame(0f, 0f);
-                    anim.InsertKeyFrame(1f, 1f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
-                    anim.Duration = TimeSpan.FromMilliseconds(450);
-                    visual.StartAnimation("Opacity", anim);
-                }
-            }
+            RevealMotion(sender);
         } catch (Exception error) when (!sender.Device.IsDeviceLost(error.HResult)) {
             SessionLog.Write("motion.render", "failed", error: error);
             string? key = motionKey; HideMotion(); motionKey = key;
         }
     }
 
-    private void DrawMotionFrame(CanvasDrawingSession drawing, global::Windows.Foundation.Rect destination)
+    // Callable from any thread: the corner radius is passed in, never read from XAML here.
+    private void DrawMotionFrame(CanvasDrawingSession drawing, global::Windows.Foundation.Rect destination, float radius)
     {
         if (motionFrame == null) return;
         double width = motionFrame.Size.Width, height = motionFrame.Size.Height;
         double scale = Math.Max(destination.Width / width, destination.Height / height);
         double cropWidth = destination.Width / scale, cropHeight = destination.Height / scale;
         var source = new global::Windows.Foundation.Rect((width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight);
-        float radius = (float)artworkFrame.CornerRadius.TopLeft;
         using var clip = CanvasGeometry.CreateRoundedRectangle(drawing, destination, radius, radius);
         using (drawing.CreateLayer(1, clip)) drawing.DrawImage(motionFrame, destination, source);
     }
@@ -277,8 +457,13 @@ public sealed partial class PlayerWindow
         motionPlayer.VideoFrameAvailable -= MotionFrameAvailable; motionPlayer.MediaFailed -= MotionFailed;
         motionPlayer.Pause(); SetMotionSource(null);
         if (motionView != null) { motionView.Draw -= DrawMotion; motionView.RemoveFromVisualTree(); }
-        motionFrame?.Dispose(); motionFrame = null;
-        motionPlayer.Dispose(); motionPlayer = null; motionView = null; motionUrl = null; motionKey = null;
+        if (motionFpsTimer != null) { motionFpsTimer.Stop(); motionFpsTimer.Tick -= ReportMotionFps; motionFpsTimer = null; }
+        if (motionPanel != null) {
+            motionPanel.SizeChanged -= MotionPanelSizeChanged; motionPanel.CompositionScaleChanged -= MotionPanelScaleChanged;
+            motionPanel.SwapChain = null; motionPanel.RemoveFromVisualTree();
+        }
+        lock (motionGate) { motionChain?.Dispose(); motionChain = null; motionFrame?.Dispose(); motionFrame = null; }
+        motionPlayer.Dispose(); motionPlayer = null; motionView = null; motionPanel = null; motionElement = null; motionUrl = null; motionKey = null;
     }
 
     // Isolated opt-in QA, driven by --visual-players --motion-check. The backend of a check run never contacts
@@ -326,7 +511,7 @@ public sealed partial class PlayerWindow
             Require(motionFrame != null, "Se perdió el fotograma durante la prueba de esquinas.");
             int w = (int)Math.Round(motionView.ActualWidth), h = (int)Math.Round(motionView.ActualHeight);
             using var target = new CanvasRenderTarget(motionView, w, h, 96);
-            using (var draw = target.CreateDrawingSession()) { draw.Clear(Microsoft.UI.Colors.Transparent); DrawMotionFrame(draw, new(0, 0, w, h)); }
+            using (var draw = target.CreateDrawingSession()) { draw.Clear(Microsoft.UI.Colors.Transparent); DrawMotionFrame(draw, new(0, 0, w, h), (float)artworkFrame.CornerRadius.TopLeft); }
             byte[] pixels = target.GetPixelBytes();
             int[] alpha = [pixels[3], pixels[(w - 1) * 4 + 3], pixels[((h - 1) * w) * 4 + 3], pixels[(h * w - 1) * 4 + 3]];
             Require(alpha.All(a => a == 0) && pixels[((h / 2) * w + w / 2) * 4 + 3] == 255, "El vídeo no tiene las cuatro esquinas transparentes y el centro opaco.");

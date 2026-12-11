@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
@@ -633,36 +633,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (autoplay || prepare)
         {
             double openGain = await PrepareNormalizationAsync(row, own);
-            string? openedVideoId = null;
-            if (row.Entry.Source == "youtube") {
-                // In video mode a counterpart clip is the audible recording: its stream replaces the song and any download of it.
-                var local = VideoCounterpart(row.Entry) == null ? Library.AudioFor(row.Entry) : null;
-                engineRemote = local == null;
-                if (local != null) {
-                    try { var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id }); await Engine.OpenAsync(path.Path, false, restore, autoplay, own, openGain); }
-                    catch (Exception failure) when (failure is IOException or System.Net.Http.HttpRequestException or InvalidOperationException) {
-                        SessionLog.Write("audio.local", "failed", row.Key, error: failure);
-                        throw new IOException("No se pudo abrir la copia descargada. Vuelve a descargar esta canción.", failure);
-                    }
-                }
-                else
-                {
-                    openedVideoId = AudibleVideoId(row.Entry);
-                    await Engine.OpenAsync($"http://127.0.0.1:{Host.Port}/api/music/youtube/{openedVideoId}/stream", true, restore, autoplay, own, openGain);
-                }
-            }
-            else
-            {
-                engineRemote = false;
-                var track = Library.Tracks.Find(track => track.Id == row.Entry.TrackId) ?? throw new IOException("La canción ya no está en la biblioteca.");
-                var original = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Original.Id });
-                try { await Engine.OpenAsync(original.Path, false, restore, autoplay, own, openGain); }
-                catch when (track.Mobile != null && track.Mobile.Id != track.Original.Id)
-                {
-                    var mobile = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Mobile.Id });
-                    await Engine.OpenAsync(mobile.Path, false, restore, autoplay, own, openGain);
-                }
-            }
+            string? openedVideoId = await OpenAudioAsync(row, restore, autoplay, own, openGain);
             if (own != selectionGeneration) return false;
             engineKey = row.Key;
             engineGeneration = own;
@@ -726,11 +697,87 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         bool playing = Playing;
         if (Current == null) return;
         double target = Math.Clamp(seconds, 0, Duration);
+        if (await SeekWithinTrackAsync(playing, target)) return;
         // Reopen on the decoder worker so network seeks never block the output thread.
         if (await LoadCurrentAsync(playing, target, true))
         {
             Position = target; await PersistAsync();
         }
+    }
+    /// <summary>
+    /// Seeks inside the already loaded song without treating it as a new selection: the queue entry, upcoming
+    /// rows, lyrics, artwork and video identity stay as they are and only position-related state is published.
+    /// The engine has no in-place seek, so the same source is reopened at the target. Returns false when the
+    /// full selection path must run instead (nothing loaded, another song loaded, or the source changed).
+    /// </summary>
+    private async Task<bool> SeekWithinTrackAsync(bool playing, double target)
+    {
+        var row = Current;
+        if (row == null || engineKey != row.Key || engineGeneration != selectionGeneration || engineGeneration == 0 || Error.Length > 0) return false;
+        // A video-mode counterpart or a newly finished download changes the audible source: take the full path.
+        if (row.Entry.Source == "youtube")
+        {
+            bool local = VideoCounterpart(row.Entry) == null && Library.AudioFor(row.Entry) != null;
+            if (local == engineRemote || (!local && AudibleVideoId(row.Entry) != engineAudibleVideoId)) return false;
+        }
+        Listening.Reset(target);
+        int own = selectionGeneration = ++generationSeed;
+        Engine.InvalidateSelection(own);
+        // Keep Discord on the same song; only its position/state is refreshed once the reopen settles.
+        Position = target;
+        PromoteDiscordSelection(row, own, playing);
+        try
+        {
+            double openGain = await PrepareNormalizationAsync(row, own);
+            if (own != selectionGeneration) return true;
+            await OpenAudioAsync(row, target, playing, own, openGain);
+            if (own != selectionGeneration) return true;
+            engineGeneration = own;
+            ReconcileNormalization(openGain);
+            if (Engine.Duration > 0) Duration = Engine.Duration;
+            // Artwork still loading under the previous generation would be discarded: restart it for this one.
+            if (ArtworkPending && row.Artwork != null) _ = PrepareArtworkAsync(row.Artwork, own);
+            CompleteDiscordSelection(own);
+            Position = target;
+            await PersistAsync();
+            return true;
+        }
+        catch { FailDiscordSelection(own); throw; }
+    }
+    /// <summary>Opens the current row's audible source at <paramref name="restore"/>; returns the YouTube id streamed, if any.</summary>
+    private async Task<string?> OpenAudioAsync(SongRow row, double restore, bool autoplay, int own, double openGain)
+    {
+        string? openedVideoId = null;
+        if (row.Entry.Source == "youtube") {
+            // In video mode a counterpart clip is the audible recording: its stream replaces the song and any download of it.
+            var local = VideoCounterpart(row.Entry) == null ? Library.AudioFor(row.Entry) : null;
+            engineRemote = local == null;
+            if (local != null) {
+                try { var path = await Host.CallAsync<AssetPath>("resolveAsset", new { id = local.Asset.Id }); await Engine.OpenAsync(path.Path, false, restore, autoplay, own, openGain); }
+                catch (Exception failure) when (failure is IOException or System.Net.Http.HttpRequestException or InvalidOperationException) {
+                    SessionLog.Write("audio.local", "failed", row.Key, error: failure);
+                    throw new IOException("No se pudo abrir la copia descargada. Vuelve a descargar esta canción.", failure);
+                }
+            }
+            else
+            {
+                openedVideoId = AudibleVideoId(row.Entry);
+                await Engine.OpenAsync($"http://127.0.0.1:{Host.Port}/api/music/youtube/{openedVideoId}/stream", true, restore, autoplay, own, openGain);
+            }
+        }
+        else
+        {
+            engineRemote = false;
+            var track = Library.Tracks.Find(track => track.Id == row.Entry.TrackId) ?? throw new IOException("La canción ya no está en la biblioteca.");
+            var original = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Original.Id });
+            try { await Engine.OpenAsync(original.Path, false, restore, autoplay, own, openGain); }
+            catch when (track.Mobile != null && track.Mobile.Id != track.Original.Id)
+            {
+                var mobile = await Host.CallAsync<AssetPath>("resolveAsset", new { id = track.Mobile.Id });
+                await Engine.OpenAsync(mobile.Path, false, restore, autoplay, own, openGain);
+            }
+        }
+        return openedVideoId;
     }
     public async Task AdvanceAsync(int direction, bool automatic = false, long? expectedGeneration = null)
     {

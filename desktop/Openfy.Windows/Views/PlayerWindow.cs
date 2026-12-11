@@ -650,6 +650,9 @@ public sealed partial class PlayerWindow : Window
             else if (!hidden) { surface?.Resume(); ResetBigPicture(); UpdateLyricsPane(); RefreshScenes(); RefreshMotion(); }
         }
         UpdateSongModeSwitch();
+        // VideoChanged also fires on every seek (LoadCurrentAsync -> OnCurrentEntryChanged). In song mode with the
+        // stage already collapsed, the off branch of UpdateVideoStage only repeats its teardown on the UI thread.
+        if (!on && videoStage?.Visibility == Visibility.Collapsed) return;
         UpdateVideoStage();
         RestoreFocusToVideoStage(pendingVideoFocus);
     }

@@ -101,7 +101,7 @@ public sealed partial class PlayerWindow
         InitializeAutomix(root);
         pictureTimer = DispatcherQueue.CreateTimer(); pictureTimer.Interval = TimeSpan.FromMilliseconds(100); pictureTimer.Tick += PictureTick;
         model.PropertyChanged += PictureChanged; model.QueueChanged += PictureQueueChanged;
-        PointerEventHandler moved = (_, args) => { var point = args.GetCurrentPoint(root).Position; if (lastPointer == point) return; lastPointer = point; pointerAway = false; keyboardInput = false; PictureActivity(); };
+        PointerEventHandler moved = (_, args) => { var point = args.GetCurrentPoint(root).Position; if (lastPointer == point) return; lastPointer = point; pointerAway = false; keyboardInput = false; if (!pictureIdle) { lastInteraction = Environment.TickCount64; return; } PictureActivity(); };
         PointerEventHandler pressed = (_, args) => { pointerHeld = true; mouseHeld = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse; pointerAway = false; keyboardInput = false; PictureActivity(); };
         PointerEventHandler releasedPointer = (_, _) => { pointerHeld = false; mouseHeld = false; PictureActivity(); };
         PointerEventHandler exited = (_, args) => {

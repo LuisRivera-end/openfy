@@ -112,6 +112,7 @@ public sealed partial class PlayerWindow
     private string? videoQueueSignature;
 
     private DispatcherQueueTimer? videoHideTimer;
+    private long lastVideoActivity;
     private DispatcherQueueTimer? videoTapTimer;
     private DispatcherQueueTimer? videoQueueResolveTimer;
     private long videoQueueResolveLastTick;
@@ -153,6 +154,7 @@ public sealed partial class PlayerWindow
             () => model.Engine.Buffering);
         videoSurface.ReadyChanged += OnVideoSurfaceReadyChanged;
         videoSurface.Failed += OnVideoSurfaceFailed;
+        videoSurface.IsOnScreen = () => VideoStageOn && !videoDisposed;
 
         videoStage = new VideoCursorGrid
         {
@@ -199,7 +201,8 @@ public sealed partial class PlayerWindow
         videoHeroHost.Children.Add(videoMainGrid);
         videoScrollContent.Children.Add(videoHeroHost);
 
-        // Layer 1: Win2D 16:9 letterboxed video canvas (kept Visible and faded via Opacity so Draw stays active).
+        // Layer 1: Win2D 16:9 letterboxed video (swap chain panel, or canvas in check runs), first child so every
+        // later layer (poster, chrome, bars, captions) stays above it. Kept Visible and faded via Opacity.
         if (videoSurface.View is FrameworkElement surfaceElement)
         {
             surfaceElement.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -622,7 +625,9 @@ public sealed partial class PlayerWindow
         videoBottomBar.RowDefinitions.Add(new() { Height = GridLength.Auto });
         videoBottomBar.RowDefinitions.Add(new() { Height = GridLength.Auto });
 
-        videoSeek = PlayerControls.Seek(model, Fixed);
+        videoSeek = PlayerControls.Seek(model, Fixed,
+            scrub: value => videoSurface?.Scrub(TimeSpan.FromSeconds(value)),
+            commit: value => videoSurface?.SeekHint(TimeSpan.FromSeconds(value)));
         StyleVideoSlider(videoSeek);
         AutomationProperties.SetName(videoSeek, I18n.T("player.expandedSeek"));
         Grid.SetRow(videoSeek, 0);
@@ -1519,6 +1524,13 @@ public sealed partial class PlayerWindow
             var pos = args.GetCurrentPoint(videoStage).Position;
             if (videoLastPointer == pos) return;
             videoLastPointer = pos;
+            videoSurface?.NotePointerMove();
+            // Already awake with the hide timer armed: only refresh the activity timestamp, no other work.
+            if (!videoIdle && !videoChromeHidden && videoHideTimer?.IsRunning == true)
+            {
+                lastVideoActivity = Environment.TickCount64;
+                return;
+            }
             WakeVideoControls();
         };
         PointerEventHandler stagePressed = (_, args) =>
@@ -2335,11 +2347,18 @@ public sealed partial class PlayerWindow
         EvaluateVideoHideTimer();
     }
 
+    // Records activity and arms the hide timer only when it is idle: restarting a DispatcherQueueTimer on every
+    // pointer move floods the UI thread. The tick reschedules itself for the remaining time instead.
     private void EvaluateVideoHideTimer()
     {
         if (videoHideTimer == null || videoDisposed) return;
-        videoHideTimer.Stop();
-        if (videoCheckActive || (!VideoStageOn) || !model.Playing || videoQueueOpen) return;
+        lastVideoActivity = Environment.TickCount64;
+        if (videoCheckActive || (!VideoStageOn) || !model.Playing || videoQueueOpen)
+        {
+            videoHideTimer.Stop();
+            return;
+        }
+        if (videoHideTimer.IsRunning) return;
         videoHideTimer.Interval = TimeSpan.FromMilliseconds(MusicVideo.HideControlsMs);
         videoHideTimer.Start();
     }
@@ -2348,6 +2367,13 @@ public sealed partial class PlayerWindow
     {
         sender.Stop();
         if (videoDisposed || videoCheckActive || !VideoStageOn) return;
+        long idleMs = Environment.TickCount64 - lastVideoActivity;
+        if (idleMs < MusicVideo.HideControlsMs)
+        {
+            sender.Interval = TimeSpan.FromMilliseconds(Math.Max(1, MusicVideo.HideControlsMs - idleMs));
+            sender.Start();
+            return;
+        }
         // Reconcile a mouse release that happened outside this window.
         if (videoPointerHeld && videoMouseHeld && !WindowsIntegration.PointerButtonsDown)
         {
