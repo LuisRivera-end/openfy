@@ -278,7 +278,8 @@ public sealed partial class PlayerWindow
         }
         var steps = new Dictionary<string, object?>();
         Require(Full, "La comprobación de Escenas necesita la pantalla completa.");
-        await Until(() => ReactiveSurface.ScenesAvailable || ReactiveSurface.ScenesFailure != null, "La superficie Direct3D no se inicializó.");
+        // Without a cached bytecode the scene shader compiles in the background for 10–15 s.
+        await Until(() => ReactiveSurface.ScenesAvailable || ReactiveSurface.ScenesFailure != null, "La superficie Direct3D no se inicializó.", 60000);
         Require(ReactiveSurface.ScenesAvailable, "El shader de escenas no compiló: " + ReactiveSurface.ScenesFailure);
         var song = model.Library.Tracks.OrderBy(track => track.Title).First();
         await model.PlayAsync(model.Describe(new("local", song.Id)));

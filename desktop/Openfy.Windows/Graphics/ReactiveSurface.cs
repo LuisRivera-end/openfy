@@ -24,6 +24,8 @@ public sealed class ReactiveSurface : IDisposable
     private static ID3D11PixelShader? pixel;
     private static ID3D11PixelShader? scenePixel;
     private static string? sceneFailure;
+    private static bool sceneRequested;
+    private static event Action? ScenesReady;
     private readonly SwapChainPanel panel;
     // «Escenas» Big Picture: the same swap chain draws SceneShader instead of the ambient artwork (app/lib/scenes-gl.ts).
     private static readonly Dictionary<string, float> SceneStillTime = new() { ["aurora"] = 11.4f, ["relief"] = 16.2f, ["contours"] = 29.8f };
@@ -154,6 +156,7 @@ public sealed class ReactiveSurface : IDisposable
         policyTimer = owner.DispatcherQueue.CreateTimer(); policyTimer.Interval = TimeSpan.FromSeconds(1); policyTimer.Tick += OnPolicyTick;
         panel.Loaded += OnLoaded;
         panel.SizeChanged += OnSizeChanged;
+        ScenesReady += OnScenesReady;
         model.ArtworkChanged += OnArtwork;
         model.SettingsChanged += OnSettingsChanged;
         WindowsIntegration.AnimationsEnabledChanged += OnAnimationsChanged;
@@ -194,13 +197,26 @@ public sealed class ReactiveSurface : IDisposable
                 D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out device, out context).CheckError();
                 using var protection = context.QueryInterface<ID3D11Multithread>();
                 protection.SetMultithreadProtected(true);
-                var vs = Vortice.D3DCompiler.Compiler.Compile(Shader, "VS", "openfy.hlsl", "vs_5_0");
-                var ps = Vortice.D3DCompiler.Compiler.Compile(Shader, "PS", "openfy.hlsl", "ps_5_0");
-                vertex = device.CreateVertexShader(vs.Span); pixel = device.CreatePixelShader(ps.Span);
-                sampler = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Mirror, TextureAddressMode.Mirror, TextureAddressMode.Mirror));
-                try { var scene = Vortice.D3DCompiler.Compiler.Compile(SceneShader.Source, "PS", "openfy-scenes.hlsl", "ps_5_0"); scenePixel = device.CreatePixelShader(scene.Span); }
-                catch (Exception error) { sceneFailure = error.Message; Debug.WriteLine("Scenes shader: " + error); }
+                // Bytecode comes from ShaderCache, warmed at startup: compiling here blocked the UI thread for seconds.
+                try {
+                    var shaders = ShaderCache.CoreShaders.GetAwaiter().GetResult();
+                    try { CreateCoreShaders(shaders.Vertex, shaders.Pixel); }
+                    catch {
+                        // A cached file the device rejects: drop it and use freshly compiled bytecode (about 75 ms).
+                        ShaderCache.Discard("ambient-vs", Shader, "VS", "vs_5_0"); ShaderCache.Discard("ambient-ps", Shader, "PS", "ps_5_0");
+                        CreateCoreShaders(ShaderCache.Compile("ambient-vs", Shader, "VS", "vs_5_0"), ShaderCache.Compile("ambient-ps", Shader, "PS", "ps_5_0"));
+                    }
+                    sampler = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Mirror, TextureAddressMode.Mirror, TextureAddressMode.Mirror));
+                }
+                catch {
+                    // Leave no half-built device behind: the next window must retry instead of drawing with null shaders.
+                    vertex?.Dispose(); vertex = null; pixel?.Dispose(); pixel = null; sampler?.Dispose(); sampler = null;
+                    context?.Dispose(); context = null; device?.Dispose(); device = null;
+                    throw;
+                }
             }
+            // «Escenas» falls back to the ambient background until its shader arrives (DrawsScene checks scenePixel).
+            if (!sceneRequested) { sceneRequested = true; ShaderCache.SceneShaderBytecode.ContinueWith(CreateScenePixel, TaskScheduler.Default); }
             sceneConstants = device.CreateBuffer((uint)Marshal.SizeOf<SceneConstants>(), BindFlags.ConstantBuffer, ResourceUsage.Default);
             for (int i = 0; i < 3; i++)
             {
@@ -221,6 +237,38 @@ public sealed class ReactiveSurface : IDisposable
             width = (float)Math.Max(1, panel.ActualWidth); height = (float)Math.Max(1, panel.ActualHeight);
         }
     }
+    // Caller holds GraphicsGate.
+    private static void CreateCoreShaders(byte[] vs, byte[] ps)
+    {
+        vertex?.Dispose(); vertex = null; pixel?.Dispose(); pixel = null;
+        vertex = device!.CreateVertexShader(vs); pixel = device.CreatePixelShader(ps);
+    }
+    private static void CreateScenePixel(Task<byte[]> bytecode)
+    {
+        byte[]? bytes = null; Exception? error = null;
+        try { bytes = bytecode.GetAwaiter().GetResult(); } catch (Exception compile) { error = compile; }
+        for (int attempt = 0; bytes != null && attempt < 2; attempt++)
+        {
+            lock (GraphicsGate)
+            {
+                if (device == null || scenePixel != null) return;
+                try { scenePixel = device.CreatePixelShader(bytes); error = null; break; }
+                catch (Exception rejected) { error = rejected; }
+            }
+            if (attempt > 0) break;
+            // A cached file the device rejects: compile from source once, outside the gate (it takes seconds).
+            ShaderCache.Discard("scenes-ps", SceneShader.Source, "PS", "ps_5_0");
+            try { bytes = ShaderCache.Compile("scenes-ps", SceneShader.Source, "PS", "ps_5_0"); } catch (Exception compile) { error = compile; bytes = null; }
+        }
+        if (error != null) {
+            lock (GraphicsGate) sceneFailure = error.Message;
+            Debug.WriteLine("Scenes shader: " + error);
+            SessionLog.Write("graphics.scenes-shader", "failed", elapsedMs: ShaderCache.ElapsedMs, error: error);
+        }
+        else SessionLog.Write("graphics.scenes-shader", "ready", elapsedMs: ShaderCache.ElapsedMs);
+        ScenesReady?.Invoke();
+    }
+    private void OnScenesReady() { if (disposed) return; dirty = true; try { wake.Set(); } catch (ObjectDisposedException) { } }
     private unsafe void Attach(nint value)
     {
         nint inspectable = WinRT.MarshalInspectable<object>.FromManaged(panel);
@@ -414,7 +462,7 @@ public sealed class ReactiveSurface : IDisposable
         if (disposed) return; disposed = true;
         cancellation.Cancel(); wake.Set(); policyTimer.Stop(); model.ArtworkChanged -= OnArtwork;
         model.SettingsChanged -= OnSettingsChanged; WindowsIntegration.AnimationsEnabledChanged -= OnAnimationsChanged;
-        panel.Loaded -= OnLoaded; panel.SizeChanged -= OnSizeChanged; window.AppWindow.Changed -= OnWindowChanged; policyTimer.Tick -= OnPolicyTick;
+        panel.Loaded -= OnLoaded; panel.SizeChanged -= OnSizeChanged; ScenesReady -= OnScenesReady; window.AppWindow.Changed -= OnWindowChanged; policyTimer.Tick -= OnPolicyTick;
         if (!suspended) { WindowsIntegration.PresentationChanged -= OnPresentation; WindowsIntegration.UnwatchPresentation(); }
         rendering?.GetAwaiter().GetResult();
         if (swap != null) Attach(0);
@@ -430,7 +478,7 @@ public sealed class ReactiveSurface : IDisposable
     // Twin of the GLSL in app/lib/ambient-gl.ts. Grading constants come from Openfy.Core.Ambient
     // (tests/fixtures/ambient-contract.json). v=(phase,bass,mid,high) look=(aspect,mix,scrim,lyricsScrim)
     // grading=(floor,ceiling,saturation,textureSize).
-    private const string Shader = """
+    internal const string Shader = """
     cbuffer Settings : register(b0) { float4 v; float4 look; float4 grading; float4 previewRect; float4 previewLook; float4 previewExtra; };
     Texture2D previousArt : register(t0); Texture2D currentArt : register(t1); Texture2D previewArt : register(t2); SamplerState mirror : register(s0);
     struct Vertex { float4 p : SV_POSITION; float2 uv : TEXCOORD; };

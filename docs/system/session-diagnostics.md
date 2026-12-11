@@ -45,6 +45,7 @@ Campos habituales: `at` (UTC), `session`, `operation`, `outcome`, `target`, `ela
 - `discord.presence`: solicitud de actualización (`updated`) o retirada (`cleared`). No registra títulos, artistas, portadas ni información de la cuenta; no acredita por sí sola la presentación visual.
 - `discord.rpc` / `discord.worker`: errores del adaptador o del trabajador. En `discord.rpc`, `status` contiene un código de Discord RPC, no un estado HTTP. Los mensajes y payloads del SDK no se vuelcan al registro.
 - `startup`, `startup.essential`, `startup.content` y `startup.window`: preparación y revelado de la interfaz. `startup.content: deferred` significa que se agotó la espera opcional de 5 segundos; la petición puede seguir activa. Véase [startup.md](startup.md).
+- `graphics.scenes-shader`: el shader de Escenas de Big Picture llegó (`ready`) o falló (`failed`); `elapsedMs` cuenta desde que la app empezó a prepararlo al arrancar. Se compila fuera del hilo de interfaz y se guarda en `shader-cache/` dentro del directorio de estado; sin caché tarda 10–15 s y, mientras tanto, Escenas muestra el fondo ambiente.
 - `memory.sample`: muestreo opcional de memoria del proceso nativo en Windows (solo cuando `OPENFY_MEMORY_TRACE=1` está definido al arrancar; sin definir tiene coste cero).
 
 ## Traza de memoria (`OPENFY_MEMORY_TRACE=1`)
