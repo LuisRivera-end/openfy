@@ -220,7 +220,14 @@ public sealed partial class PlayerWindow
             // The incoming cover rests exactly on the slot: the real artwork takes over under it.
             SyncPicture();
             // Reuse the incoming cover already decoded: a fresh decode of model.Cover could show the old bitmap for a frame.
-            if (mixInImage?.Source != null && mixCover?.QueueId == mix.Incoming.Entry.QueueId) artwork.Source = mixInImage.Source;
+            if (mixInImage?.Source != null && mixCover?.QueueId == mix.Incoming.Entry.QueueId)
+            {
+                artwork.Source = mixInImage.Source;
+                // SyncPicture's Ui.Cover may have parked the artwork visual at opacity 0 waiting for ImageOpened
+                // of its own still-decoding bitmap; this already-decoded reuse may never raise that event again,
+                // which would leave the placeholder showing for the whole song. Restore opacity explicitly.
+                MotionUi.SetOpacity(artwork, 1f, durationMs: 0, requireRich: false);
+            }
             artworkFrame.Opacity = 1;
             if (mixIn != null) {
                 // The frame clock trails the last report by a few milliseconds: land exactly on the slot first.

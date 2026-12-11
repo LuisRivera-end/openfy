@@ -60,6 +60,7 @@ public sealed partial class PlayerWindow
             async Task<object> RunMix(string mode, string? capture) {
                 // A fixed 6 s crossfade: smart duration shortens it on the quiet synthetic fixtures.
                 if (mode == "crossfade") { model.SetSmartDuration(false); model.SetCrossfadeSeconds(6); }
+                else model.SetSmartDuration(smartDuration); // Restore what the crossfade leg changed.
                 await Prepare(mode, 14);
                 lastStart = null;
                 string incomingId = NextId(), incomingTitle = model.Queue[1].Title;
@@ -103,9 +104,19 @@ public sealed partial class PlayerWindow
                 Require(artworkFrame.Opacity == 1 && mixOut.Visibility == Visibility.Collapsed && model.Playing, "La portada no volvió completa o se detuvo el audio.");
                 await Until(() => mixIn.Visibility == Visibility.Collapsed, "La portada entrante de la mezcla quedó visible.", 1000);
                 if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-done.png"));
+                // The landed cover must be actually visible, not just inside an opaque frame: SyncPicture's
+                // Ui.Cover parks the image visual at opacity 0 while its bitmap decodes, and FinishMix then
+                // reuses the mix bitmap directly, which may never raise ImageOpened on artwork again.
+                double ArtworkOpacity() => MotionUi.GetAttachment(artwork)?.Visual?.Opacity ?? (float)artwork.Opacity;
+                Trace($"artwork landed: opacity={ArtworkOpacity():0.00}, source={(artwork.Source != null)}");
+                await Until(() => ArtworkOpacity() > .99, "La imagen de la portada no recuperó la opacidad tras la mezcla.", 1500);
+                Require(artwork.Source != null, "La portada restaurada no tiene imagen asignada.");
                 return new { mode, durationSec = start.DurationSec, scene = true };
             }
-            var automix = await RunMix("automix", "windows-automix");
+            // The crossfade scene leg runs first: its incoming song has never been the current one yet, so the
+            // cover size SyncPicture decodes at is still cold in Ui.Cover's cache. That is the exact condition
+            // under which the landed cover used to stay invisible after FinishMix reused the mix bitmap.
+            var crossfade = await RunMix("crossfade", "windows-crossfade");
 
             Trace("step 6");
 
@@ -128,8 +139,8 @@ public sealed partial class PlayerWindow
 
             Trace("step 7");
 
-            // 7. Crossfade, summarised.
-            var crossfade = await RunMix("crossfade", "windows-crossfade");
+            // 7. AutoMix, summarised (short mix on the synthetic fixtures, so usually no two-cover scene).
+            var automix = await RunMix("automix", "windows-automix");
             Trace("step 8");
 
             // 8. Effects off: neither card nor scene, the change is direct.
