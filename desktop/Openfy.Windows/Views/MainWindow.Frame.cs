@@ -170,9 +170,7 @@ public sealed partial class MainWindow
         // Album and artist colours replace the theme atmosphere.
         if (atmosphere != null)
         {
-            if (!PageEffects) atmosphere.OpacityTransition = null;
-            else atmosphere.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(240) };
-            atmosphere.Opacity = tinted ? 0 : 1;
+            Ui.SetOpacity(atmosphere, tinted ? 0 : 1, PageEffects ? 240 : 0);
         }
         string? surfaceTag = tinted ? "dark-surface" : null;
         if (!Equals(catalog.Tag, surfaceTag)) { catalog.Tag = surfaceTag; TrackArtwork.RefreshIn(catalog); }
@@ -386,9 +384,7 @@ public sealed partial class MainWindow
         }
         if (topbarScrollBackdrop != null && !Ui.IsMinimal)
         {
-            if (!PageEffects) topbarScrollBackdrop.OpacityTransition = null;
-            else topbarScrollBackdrop.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
-            topbarScrollBackdrop.Opacity = show ? 1 : 0;
+            Ui.SetOpacity(topbarScrollBackdrop, show ? 1 : 0, PageEffects ? 180 : 0);
         }
         if (topbarArtistScrolled == show) return;
         topbarArtistScrolled = show;

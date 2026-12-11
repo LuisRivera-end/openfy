@@ -480,7 +480,7 @@ public sealed partial class PlayerWindow
         destinationBounds = presentationArtBounds;
         promoting = true; morphStarted = Stopwatch.GetTimestamp();
         flyingCover.Source = nextCover.Source; flyingCover.Visibility = Visibility.Visible;
-        nextCard.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) }; nextCard.Opacity = 0;
+        Ui.SetOpacity(nextCard, 0, 150);
         ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
         artworkFrame.Opacity = 0;
         if (info != null) AnimateFade(info, false, true);

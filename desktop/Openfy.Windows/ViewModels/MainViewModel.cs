@@ -126,7 +126,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public string SettingsSection => settingsSection;
     public static string NormalizeSettingsSection(string? section) => section switch
     {
-        "personalization" or "library" or "playback" or "equalizer" or "transitions" or "shortcuts" or "android" or "system" => section,
+        "personalization" or "library" or "playback" or "equalizer" or "transitions" or "shortcuts" or "android" or "system" or "spotify-import" => section,
         _ => "",
     };
     private static string SettingsHeading(string section) => NormalizeSettingsSection(section) switch
@@ -139,6 +139,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         "shortcuts" => I18n.T("shortcuts.title"),
         "android" => I18n.T("desktop.settings.androidSection"),
         "system" => I18n.T("settings.hub.systemTitle"),
+        "spotify-import" => I18n.T("spotifyImport.title"),
         _ => I18n.T("settings.title"),
     };
     private string? CurrentLocalId => page == "settings" ? settingsSection : null;
@@ -578,7 +579,22 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         await LoadCurrentAsync(true, 0);
     }
     public void Enqueue(SongRow song) => Enqueue(song, ItemContext);
-    public void Enqueue(SongRow song, ListeningContext? context) { var row = song with { Entry = song.Entry with { QueueId = Guid.NewGuid().ToString(), Context = context } }; Queue.Add(row); originalQueue.Add(row.Entry); RefreshQueue(); _ = PersistAsync(); }
+    private readonly HashSet<string> manualQueueIds = [];
+    public void Enqueue(SongRow song, ListeningContext? context)
+    {
+        var row = song with { Entry = song.Entry with { QueueId = Guid.NewGuid().ToString(), Context = context } };
+        var at = QueueInsertion.Index(Settings.QueuePosition, index, Queue.Count, i => manualQueueIds.Contains(Queue[i].Entry.QueueId!));
+        if (at >= Queue.Count) { Queue.Add(row); originalQueue.Add(row.Entry); }
+        else
+        {
+            failedPreload = null; InvalidatePreparedNext();
+            Queue.Insert(at, row); manualQueueIds.Add(row.Entry.QueueId!);
+            var previous = Queue[at - 1].Entry.QueueId;
+            var originalAt = originalQueue.FindIndex(entry => entry.QueueId == previous);
+            originalQueue.Insert(originalAt < 0 ? originalQueue.Count : originalAt + 1, row.Entry);
+        }
+        RefreshQueue(); _ = PersistAsync();
+    }
     public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
     public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
     public async Task ToggleAsync()

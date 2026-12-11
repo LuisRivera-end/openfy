@@ -628,6 +628,10 @@
     },
     "playbackAndAppearance": {
       "title": "Playback & appearance",
+      "queuePosition": "Add to queue",
+      "queuePositionDesc": "Choose where a song added to the queue is placed: after the current song or at the end of the queue.",
+      "queuePositionEnd": "At the end of the queue",
+      "queuePositionNext": "After the current song",
       "ambientMotion": "Ambient motion",
       "ambientMotionDesc": "Enable player backgrounds and header motion.",
       "ambientMotionAria": "Enable ambient motion",
@@ -1212,6 +1216,70 @@
       "plural4": "Thursdays",
       "plural5": "Fridays",
       "plural6": "Saturdays"
+    }
+  },
+  "spotifyImport": {
+    "title": "Import from Spotify",
+    "intro": "Upload the .zip from Spotify's «Download your data», or its YourLibrary.json or Playlist.json. Openfy searches each song on YouTube Music and adds it to your library.",
+    "chooseTitle": "Spotify file",
+    "chooseDesc": "Accepts the full .zip, YourLibrary.json or Playlist.json.",
+    "chooseFile": "Choose file",
+    "uploading": "Uploading…",
+    "entry": {
+      "desc": "Bring your saved songs and playlists from Spotify's data download."
+    },
+    "preview": {
+      "tracks": "Songs",
+      "saved": "Saved",
+      "playlists": "Playlists",
+      "start": "Start"
+    },
+    "paused": "Paused while music is playing.",
+    "progress": {
+      "title": "Import progress",
+      "processed": "{processed} of {total} songs processed",
+      "matched": "Matched",
+      "review": "To review",
+      "missing": "No match",
+      "omitted": "Skipped"
+    },
+    "failed": {
+      "title": "Import stopped",
+      "resume": "Resume"
+    },
+    "complete": {
+      "title": "Import complete"
+    },
+    "review": {
+      "title": "To review",
+      "count_one": "{count} song to review",
+      "count_other": "{count} songs to review",
+      "desc": "Pick the right match or skip the song.",
+      "empty": "No songs left to review.",
+      "candidates": "Matches for {title}",
+      "choose": "Pick {title} by {artists}",
+      "omit": "Skip",
+      "omitAria": "Skip {title}"
+    },
+    "missing": {
+      "title": "No match",
+      "count_one": "{count} song without a match",
+      "count_other": "{count} songs without a match",
+      "desc": "Not found on YouTube Music, so they won't be imported."
+    },
+    "cancel": {
+      "button": "Cancel import",
+      "confirm": "Cancel the import?",
+      "desc": "Songs and playlists already saved are kept. Anything pending is discarded and can't be recovered.",
+      "keep": "Keep importing"
+    },
+    "errors": {
+      "connection": "Couldn't connect to the PC.",
+      "tooLarge": "The Spotify file is too large: the limit is 50 MB per file and 200 MB in total.",
+      "upload": "Couldn't upload the file. Check the connection to the PC.",
+      "start": "Couldn't start the import.",
+      "review": "Couldn't save your choice. Try again.",
+      "cancel": "Couldn't cancel the import."
     }
   }
 }

@@ -448,20 +448,17 @@ public sealed partial class PlayerWindow : Window
                 view.Opacity = 0;
                 await Task.Delay(Immersive.LayoutMilliseconds - 250);
                 if (own != lyricsPaneGeneration || released) return;
-                view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
+                Ui.SetOpacity(view, 1, 250);
             } else {
-                view.OpacityTransition = null;
+                Ui.SetOpacity(view, 1);
             }
-            view.Opacity = 1;
         } else {
             if (motion && view.Visibility == Visibility.Visible && view.Opacity > 0) {
-                view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(250) };
-                view.Opacity = 0;
+                Ui.SetOpacity(view, 0, 250);
                 await Task.Delay(250);
                 if (own != lyricsPaneGeneration || released) return;
             } else {
-                view.OpacityTransition = null;
-                view.Opacity = 0;
+                Ui.SetOpacity(view, 0);
             }
             view.Visibility = Visibility.Collapsed;
             if (layout == Immersive.Cover) ClearLyricsPanel();
@@ -807,9 +804,7 @@ public sealed partial class PlayerWindow : Window
             double opacity = distance == 0 ? 1 : !following ? .72 : distance < 0 ? .08 : UpcomingLyricsOpacity[Math.Min(distance, UpcomingLyricsOpacity.Length - 1)];
             if (content.Opacity != opacity)
             {
-                if (animate) content.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
-                else content.OpacityTransition = null;
-                content.Opacity = opacity;
+                Ui.SetOpacity(content, opacity, animate ? 220 : 0);
             }
             if (button.Content is LyricSlot slot)
             {

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Bundle
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.mutableStateMapOf
@@ -25,6 +26,8 @@ import app.openfy.android.playback.AudioEffectsSettings
 import app.openfy.android.playback.CustomPreset
 import app.openfy.android.playback.EqualizerEdits
 import app.openfy.android.playback.PlaybackService
+import app.openfy.android.playback.QueuePosition
+import app.openfy.android.playback.queueInsertIndex
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TransitionMode
 import app.openfy.android.playback.VideoModeStore
@@ -184,6 +187,8 @@ private val discoveryCacheKey = stringPreferencesKey("home-discovery-v1")
 private const val discoveryCacheTtl = 60 * 60 * 1000L
 private val recapSeenKey = stringPreferencesKey("recap-seen")
 private val recapMutedKey = booleanPreferencesKey("recap-muted")
+/** Marks songs added with the "after the current song" queue setting so later additions are placed behind them. */
+private const val ManualQueueExtra = "openfy.manualQueue"
 
 private data class DiscoveryInputs(val songs: List<Song>, val playlists: List<PlaylistRow>, val listenedIds: Set<String>) {
     constructor(library: LibraryState) : this(library.songs, library.playlists, library.listening.mapTo(hashSetOf()) { it.songId })
@@ -834,7 +839,17 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun repeat() { controller?.let { it.repeatMode=(it.repeatMode+1)%3 } }
     fun queue(song: Song) = run {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
-        controller?.addMediaItem(PlaybackService.mediaItem(song)); notice.value="Añadida a la cola"
+        val c = controller
+        if (c != null) {
+            val position = QueuePosition.from(app.preferences.data.first()[QueuePositionPref])
+            val at = queueInsertIndex(position, c.currentMediaItemIndex, c.mediaItemCount) { index ->
+                c.getMediaItemAt(index).mediaMetadata.extras?.getBoolean(ManualQueueExtra) == true
+            }
+            val item = PlaybackService.mediaItem(song)
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply { putBoolean(ManualQueueExtra, position == QueuePosition.Next) }
+            c.addMediaItem(at, item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build())
+        }
+        notice.value="Añadida a la cola"
     }
     fun removeQueue(index: Int) { controller?.removeMediaItem(index) }
     fun moveQueue(from: Int,to: Int) { controller?.moveMediaItem(from,to) }

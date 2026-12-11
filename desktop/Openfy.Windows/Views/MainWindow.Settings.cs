@@ -61,6 +61,10 @@ public sealed partial class MainWindow
                 catalog.Children.Add(SettingsSubpageHeader(I18n.T("settings.hub.systemTitle")));
                 BuildSystemSettings();
                 break;
+            case "spotify-import":
+                catalog.Children.Add(SettingsSubpageHeader(I18n.T("spotifyImport.title")));
+                BuildSpotifyImportSettings();
+                break;
             default:
                 BuildSettingsHub();
                 break;
@@ -179,6 +183,7 @@ public sealed partial class MainWindow
         {
             SettingsCategoryRow(I18n.T("settings.personalization.title"), I18n.T("settings.hub.personalizationDesc"), PersonalizationHubSummary(), false, () => OpenSection("personalization")).Row,
             SettingsCategoryRow(I18n.T("settings.library.title"), I18n.T("settings.hub.desktopLibraryDesc"), librarySummary, pending > 0, () => OpenSection("library")).Row,
+            SettingsCategoryRow(I18n.T("spotifyImport.title"), I18n.T("spotifyImport.entry.desc"), null, false, () => OpenSection("spotify-import")).Row,
             SettingsCategoryRow(I18n.T("settings.playbackAndAppearance.title"), I18n.T("settings.hub.desktopPlaybackDesc"), null, false, () => OpenSection("playback")).Row,
             eqRow,
             transitionsRow,
@@ -400,6 +405,23 @@ public sealed partial class MainWindow
     private void BuildPlaybackSettings()
     {
         var appearance = SettingsSection();
+        var queuePosition = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.queuePositionEnd"), I18n.T("settings.playbackAndAppearance.queuePositionNext") },
+            SelectedIndex = model.Settings.QueuePosition == QueueInsertion.Next ? 1 : 0
+        };
+        if (Ui.IsClay) { queuePosition.CornerRadius = new(14); ClayVisuals.StyleFocus(queuePosition); }
+        AutomationProperties.SetName(queuePosition, I18n.T("settings.playbackAndAppearance.queuePosition"));
+        SelectionChangedEventHandler queuePositionChanged = (_, _) =>
+        {
+            if (queuePosition.SelectedIndex < 0) return;
+            model.Settings.QueuePosition = queuePosition.SelectedIndex == 1 ? QueueInsertion.Next : QueueInsertion.End;
+            model.NotifySettingsChanged();
+            _ = model.RunAsync(model.PersistAsync);
+        };
+        queuePosition.SelectionChanged += queuePositionChanged;
+        Ui.OnRelease(queuePosition, () => queuePosition.SelectionChanged -= queuePositionChanged);
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.queuePosition"), I18n.T("settings.playbackAndAppearance.queuePositionDesc"), queuePosition));
         var effects = new ToggleSwitch { IsOn = model.Settings.Effects, OffContent = "", OnContent = "", MinWidth = 48 }; AutomationProperties.SetName(effects, I18n.T("settings.playbackAndAppearance.ambientMotionAria"));
         effects.Toggled += (_, _) => { model.Settings.Effects = effects.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.ambientMotion"), I18n.T("desktop.settings.ambientMotionDesc"), effects));

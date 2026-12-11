@@ -1,0 +1,798 @@
+{
+  "description": "Contrato del lector de exportaciones de Spotify (SpotifyExport.kt y server/utils/spotify-export.ts). kind zip: cada entrada se comprime con deflate en el orden dado; json se serializa, text se escribe tal cual (UTF-8); declaredSize sustituye el tamano descomprimido de la cabecera local; filler añade count entradas 'filler/N.bin' de bytes ceros cada una, al final. kind json: el archivo es content serializado o text. expected es la biblioteca; error es UNSUPPORTED o TOO_LARGE.",
+  "limits": {
+    "entryBytes": 52428800,
+    "archiveBytes": 209715200,
+    "entries": 1024
+  },
+  "cases": [
+    {
+      "name": "biblioteca y playlist con deduplicacion por uri y saved acumulado",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "Spotify Account Data/YourLibrary.json",
+          "json": {
+            "tracks": [
+              {
+                "artist": "Bad Bunny",
+                "album": "Un Verano Sin Ti",
+                "track": "Tití Me Preguntó",
+                "uri": "spotify:track:1xzi1Jq"
+              },
+              {
+                "artist": "Rosalía",
+                "album": "Motomami",
+                "track": "Saoko",
+                "uri": "spotify:track:2abc"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Spotify Account Data/Playlist1.json",
+          "json": {
+            "playlists": [
+              {
+                "name": "Fiesta",
+                "items": [
+                  {
+                    "track": {
+                      "trackName": "Tití Me Preguntó",
+                      "artistName": "Bad Bunny",
+                      "albumName": "Un Verano Sin Ti",
+                      "trackUri": "spotify:track:1xzi1Jq"
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Despechá",
+                      "artistName": "Rosalía",
+                      "albumName": "Motomami +",
+                      "trackUri": "spotify:track:3def"
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Tití Me Preguntó",
+                      "artistName": "Bad Bunny",
+                      "trackUri": "spotify:track:1xzi1Jq"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "tracks": [
+          {
+            "title": "Tití Me Preguntó",
+            "artists": [
+              "Bad Bunny"
+            ],
+            "album": "Un Verano Sin Ti",
+            "uri": "spotify:track:1xzi1Jq",
+            "saved": true
+          },
+          {
+            "title": "Saoko",
+            "artists": [
+              "Rosalía"
+            ],
+            "album": "Motomami",
+            "uri": "spotify:track:2abc",
+            "saved": true
+          },
+          {
+            "title": "Despechá",
+            "artists": [
+              "Rosalía"
+            ],
+            "album": "Motomami +",
+            "uri": "spotify:track:3def",
+            "saved": false
+          }
+        ],
+        "playlists": [
+          {
+            "name": "Fiesta",
+            "tracks": [
+              0,
+              2
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "nombres por basename, sin distinguir mayusculas; el resto se ignora",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "a/b/yourlibrary.JSON",
+          "json": {
+            "tracks": [
+              {
+                "track": "Uno",
+                "artist": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "x\\PLAYLIST12.json",
+          "json": {
+            "playlists": [
+              {
+                "name": "Doce",
+                "items": [
+                  {
+                    "track": {
+                      "trackName": "Dos",
+                      "artistName": "B"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "Playlist-a.json",
+          "json": {
+            "playlists": [
+              {
+                "name": "Ignorada",
+                "items": []
+              }
+            ]
+          }
+        },
+        {
+          "name": "Playlist1.json.bak",
+          "json": {
+            "playlists": [
+              {
+                "name": "Ignorada",
+                "items": []
+              }
+            ]
+          }
+        },
+        {
+          "name": "Userdata.json",
+          "json": {
+            "username": "privado",
+            "email": "privado@example.com"
+          }
+        },
+        {
+          "name": "Playlist2.json/",
+          "text": ""
+        }
+      ],
+      "expected": {
+        "tracks": [
+          {
+            "title": "Uno",
+            "artists": [
+              "A"
+            ],
+            "saved": true
+          },
+          {
+            "title": "Dos",
+            "artists": [
+              "B"
+            ],
+            "saved": false
+          }
+        ],
+        "playlists": [
+          {
+            "name": "Doce",
+            "tracks": [
+              1
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "descarta episodios, locales y uris de spotify que no son pistas",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "Playlist1.json",
+          "json": {
+            "playlists": [
+              {
+                "name": "Mezcla",
+                "items": [
+                  {
+                    "track": null,
+                    "episode": {
+                      "episodeName": "Podcast",
+                      "showName": "Show"
+                    }
+                  },
+                  {
+                    "episode": "spotify:episode:9",
+                    "trackName": "Con episodio"
+                  },
+                  {
+                    "episode": 5,
+                    "trackName": "Episodio numerico no cuenta",
+                    "artistName": "E"
+                  },
+                  {
+                    "track": null,
+                    "localTrack": {
+                      "trackName": "Local"
+                    }
+                  },
+                  {
+                    "localTrack": "archivo.mp3",
+                    "trackName": "Local 2"
+                  },
+                  {
+                    "isLocal": true,
+                    "trackName": "Local 3"
+                  },
+                  {
+                    "is_local": "true",
+                    "trackName": "Local 4"
+                  },
+                  {
+                    "localTrack": false,
+                    "trackName": "No local",
+                    "artistName": "N"
+                  },
+                  {
+                    "localTrack": "   ",
+                    "trackName": "Tampoco local",
+                    "artistName": "N"
+                  },
+                  {
+                    "track": {
+                      "trackName": "Anidada local",
+                      "localTrack": true
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Show",
+                      "trackUri": "spotify:episode:abc"
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Mal",
+                      "trackUri": "spotify:track:"
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Otra fuente",
+                      "artistName": "W",
+                      "trackUri": "https://open.spotify.com/track/x"
+                    }
+                  },
+                  "texto",
+                  {
+                    "sinPista": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "tracks": [
+          {
+            "title": "Episodio numerico no cuenta",
+            "artists": [
+              "E"
+            ],
+            "saved": false
+          },
+          {
+            "title": "No local",
+            "artists": [
+              "N"
+            ],
+            "saved": false
+          },
+          {
+            "title": "Tampoco local",
+            "artists": [
+              "N"
+            ],
+            "saved": false
+          },
+          {
+            "title": "Otra fuente",
+            "artists": [
+              "W"
+            ],
+            "saved": false
+          }
+        ],
+        "playlists": [
+          {
+            "name": "Mezcla",
+            "tracks": [
+              0,
+              1,
+              2,
+              3
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "deduplicacion por metadatos: acentos y separadores; uris distintas no se fusionan; rellena huecos",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": [
+              {
+                "track": "Canción, de Amor!",
+                "artist": "José",
+                "uri": "spotify:track:aaa"
+              },
+              {
+                "track": "cancion de amor",
+                "artist": "JOSE",
+                "uri": "spotify:track:bbb"
+              },
+              {
+                "track": "Sin artista"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Playlist1.json",
+          "json": {
+            "playlists": [
+              {
+                "name": "P",
+                "items": [
+                  {
+                    "track": {
+                      "trackName": "CANCION DE AMOR",
+                      "artistName": "jose",
+                      "albumName": "Disco",
+                      "durationMs": 200000,
+                      "isrc": "USABC"
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Sin  artista",
+                      "artists": [
+                        {
+                          "name": "Nadie"
+                        },
+                        "Otro",
+                        3
+                      ],
+                      "album": {
+                        "name": "Obj"
+                      },
+                      "external_ids": {
+                        "isrc": "ES123"
+                      },
+                      "duration_ms": "1500"
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Orden",
+                      "artists": [
+                        "A",
+                        "B"
+                      ]
+                    }
+                  },
+                  {
+                    "track": {
+                      "trackName": "Orden",
+                      "artists": [
+                        "B",
+                        "A"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "tracks": [
+          {
+            "title": "Canción, de Amor!",
+            "artists": [
+              "José"
+            ],
+            "uri": "spotify:track:aaa",
+            "album": "Disco",
+            "durationMs": 200000,
+            "isrc": "USABC",
+            "saved": true
+          },
+          {
+            "title": "cancion de amor",
+            "artists": [
+              "JOSE"
+            ],
+            "uri": "spotify:track:bbb",
+            "saved": true
+          },
+          {
+            "title": "Sin artista",
+            "artists": [],
+            "saved": true
+          },
+          {
+            "title": "Sin  artista",
+            "artists": [
+              "Nadie",
+              "Otro"
+            ],
+            "album": "Obj",
+            "isrc": "ES123",
+            "durationMs": 1500,
+            "saved": false
+          },
+          {
+            "title": "Orden",
+            "artists": [
+              "A",
+              "B"
+            ],
+            "saved": false
+          },
+          {
+            "title": "Orden",
+            "artists": [
+              "B",
+              "A"
+            ],
+            "saved": false
+          }
+        ],
+        "playlists": [
+          {
+            "name": "P",
+            "tracks": [
+              0,
+              3,
+              4,
+              5
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "BOM, JSON mal formado ignorado y entrada posterior valida que rescata",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "Playlist1.json",
+          "text": "{\"playlists\": [ roto"
+        },
+        {
+          "name": "YourLibrary.json",
+          "text": "﻿{\"tracks\": [{\"track\": \"Con BOM\", \"artist\": \"X\", \"durationMs\": null, \"duration_ms\": 900}]}"
+        }
+      ],
+      "expected": {
+        "tracks": [
+          {
+            "title": "Con BOM",
+            "artists": [
+              "X"
+            ],
+            "saved": true
+          }
+        ],
+        "playlists": []
+      }
+    },
+    {
+      "name": "solo entradas no reconocidas: UNSUPPORTED",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "Userdata.json",
+          "json": {
+            "tracks": []
+          }
+        },
+        {
+          "name": "Playlist1.json",
+          "json": [
+            {
+              "name": "Sin items"
+            }
+          ]
+        }
+      ],
+      "error": "UNSUPPORTED"
+    },
+    {
+      "name": "zip vacio: UNSUPPORTED",
+      "kind": "zip",
+      "entries": [],
+      "error": "UNSUPPORTED"
+    },
+    {
+      "name": "YourLibrary con tracks vacio se reconoce",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": [],
+            "albums": []
+          }
+        }
+      ],
+      "expected": {
+        "tracks": [],
+        "playlists": []
+      }
+    },
+    {
+      "name": "arreglo raiz de playlists, playlistName, nombre largo truncado y playlist sin nombre",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "Playlist3.json",
+          "json": [
+            {
+              "playlistName": "Lista xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx   yz",
+              "items": [
+                {
+                  "trackName": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT  abc",
+                  "artistName": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+                  "track": 5
+                }
+              ]
+            },
+            {
+              "name": 7,
+              "items": [
+                {
+                  "track": {
+                    "trackName": "Huerfana",
+                    "artistName": "H"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Vacia"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "tracks": [
+          {
+            "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+            "artists": [
+              "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+            ],
+            "saved": false
+          }
+        ],
+        "playlists": [
+          {
+            "name": "Lista xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "tracks": [
+              0
+            ]
+          },
+          {
+            "name": "Vacia",
+            "tracks": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "demasiadas entradas: TOO_LARGE",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": []
+          }
+        }
+      ],
+      "filler": {
+        "count": 1024,
+        "bytes": 0
+      },
+      "error": "TOO_LARGE"
+    },
+    {
+      "name": "1024 entradas exactas se aceptan",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": []
+          }
+        }
+      ],
+      "filler": {
+        "count": 1023,
+        "bytes": 0
+      },
+      "expected": {
+        "tracks": [],
+        "playlists": []
+      }
+    },
+    {
+      "name": "tamano declarado mayor de 50 MiB: TOO_LARGE sin leer",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": []
+          }
+        },
+        {
+          "name": "otro.bin",
+          "text": "pequeno",
+          "declaredSize": 52428801
+        }
+      ],
+      "error": "TOO_LARGE"
+    },
+    {
+      "name": "entrada ignorada con mas de 50 MiB reales: TOO_LARGE",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": []
+          }
+        }
+      ],
+      "filler": {
+        "count": 1,
+        "bytes": 52428801
+      },
+      "error": "TOO_LARGE"
+    },
+    {
+      "name": "entrada de 50 MiB exactos se acepta",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": []
+          }
+        }
+      ],
+      "filler": {
+        "count": 1,
+        "bytes": 52428800
+      },
+      "expected": {
+        "tracks": [],
+        "playlists": []
+      }
+    },
+    {
+      "name": "mas de 200 MiB expandidos en total: TOO_LARGE",
+      "kind": "zip",
+      "entries": [
+        {
+          "name": "YourLibrary.json",
+          "json": {
+            "tracks": []
+          }
+        }
+      ],
+      "filler": {
+        "count": 5,
+        "bytes": 41943040
+      },
+      "error": "TOO_LARGE"
+    },
+    {
+      "name": "JSON suelto: YourLibrary",
+      "kind": "json",
+      "content": {
+        "tracks": [
+          {
+            "track": "Suelta",
+            "artist": "S"
+          }
+        ]
+      },
+      "expected": {
+        "tracks": [
+          {
+            "title": "Suelta",
+            "artists": [
+              "S"
+            ],
+            "saved": true
+          }
+        ],
+        "playlists": []
+      }
+    },
+    {
+      "name": "JSON suelto: playlist individual con name e items",
+      "kind": "json",
+      "content": {
+        "name": "Sola",
+        "items": [
+          {
+            "track": {
+              "trackName": "A",
+              "artistName": "B"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "tracks": [
+          {
+            "title": "A",
+            "artists": [
+              "B"
+            ],
+            "saved": false
+          }
+        ],
+        "playlists": [
+          {
+            "name": "Sola",
+            "tracks": [
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "JSON suelto: playlistName no basta para la playlist individual",
+      "kind": "json",
+      "content": {
+        "playlistName": "Sola",
+        "items": []
+      },
+      "error": "UNSUPPORTED"
+    },
+    {
+      "name": "JSON suelto mal formado: UNSUPPORTED",
+      "kind": "json",
+      "text": "no es json",
+      "error": "UNSUPPORTED"
+    }
+  ]
+}
