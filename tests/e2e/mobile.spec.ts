@@ -207,9 +207,11 @@ test.describe('phone shell', () => {
     expect(categories).toEqual([
       'Personalización',
       'Tu biblioteca personal',
+      'Importar de Spotify',
       'Reproducción y apariencia',
       'Ecualizador',
       'Transiciones y mezclas',
+      'Sincronización con Android',
       'Aplicación para Windows',
       'Diagnóstico y prueba en iPhone',
     ])
