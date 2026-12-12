@@ -448,6 +448,7 @@ bool narrow = available < 900, compactTools = width < 480;
             AutomationProperties.SetName(shuffle, shuffleLabel); ToolTipService.SetToolTip(shuffle, shuffleLabel);
             menuShuffle.Text = shuffleLabel; menuShuffle.IsEnabled = enabled;
             string repeatLabel = "Repetición: " + (model.RepeatMode == "off" ? "desactivada" : model.RepeatMode == "all" ? "toda la cola" : "una canción");
+            AutomationProperties.SetName(repeat, repeatLabel); ToolTipService.SetToolTip(repeat, repeatLabel);
 UpdatePanels(); LayoutPlayer();
         }
         PropertyChangedEventHandler changed = (_, args) => {
