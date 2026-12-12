@@ -14,6 +14,8 @@ public sealed partial class PlayerWindow
     private Canvas? picturePresentation;
     private (double Width, double Height, bool Idle, bool Card, string Layout)? presentationKey;
     private Rect presentationArtBounds, presentationLyricsBounds;
+    // Free height for the AutoMix/Crossfade pair: under the header, above the dock (or the bottom edge when idle).
+    private Rect presentationStageBounds;
     private Rect? presentationColumnBounds;
     private double pictureScale = 1;
     private double lyricsAnchorOffset;
@@ -109,6 +111,8 @@ public sealed partial class PlayerWindow
         double bottom = Math.Min(pictureIdle ? height - 24 : dock.Top - 20, cardTop);
         double lyricWidth = Math.Max(1, right - left), lyricHeight = Math.Max(48, bottom - top);
         presentationArtBounds = new(x, y, side, side);
+        double stageTop = head.Bottom + 24, stageBottom = pictureIdle ? height - 24 : dock.Top - 20;
+        presentationStageBounds = new(0, stageTop, width, Math.Max(1, stageBottom - stageTop));
         // Without a lyrics column the fading view keeps its last place. A column that has just appeared is placed
         // directly; its own fade (ShowLyricsPane) reveals it once the song has moved aside.
         if (!cover) {

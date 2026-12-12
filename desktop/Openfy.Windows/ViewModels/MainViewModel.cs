@@ -23,8 +23,8 @@ public record SongRow(PlaybackEntry Entry, string Title, string Artist, string A
     public override string ToString() => Title + " · " + Artist;
 }
 
-/// <summary>Start of an engine mix: the audio generation, the planned overlap and the incoming song.</summary>
-public sealed record MixStart(long Generation, double DurationSec, SongRow Incoming);
+/// <summary>An AutoMix/Crossfade mix about to start: <see cref="Outgoing"/> is the song still current when it is raised.</summary>
+public sealed record MixStart(long Generation, double DurationSec, SongRow Incoming, TransitionPlan? Plan = null, SongRow? Outgoing = null);
 
 public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 {
@@ -173,7 +173,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public bool ShuffleEnabled => shuffleMode != "off";
     public bool SmartShuffleEnabled => shuffleMode == "smart";
     public string RepeatMode => repeat;
-    private TrackMixAnalysis? TrackAnalysisFor(SongRow? row)
+    internal TrackMixAnalysis? TrackAnalysisFor(SongRow? row)
         => row?.Entry.Source == "local" ? FindTrack(row.Entry.TrackId)?.MixAnalysis : null;
     public SongRow? NextAutomatic {
         get {
@@ -1119,7 +1119,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
 
         if (plan is { Kind: not "none", DurationSec: > 0 })
-            MixStarting?.Invoke(new(incomingGen, plan.DurationSec, startsNewRound ? roundSnapshot![targetIndex] : Queue[targetIndex]));
+            MixStarting?.Invoke(new(incomingGen, plan.DurationSec, startsNewRound ? roundSnapshot![targetIndex] : Queue[targetIndex], plan, Current));
 
         if (engineKey == Current?.Key)
         {

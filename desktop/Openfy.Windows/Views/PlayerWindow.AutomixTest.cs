@@ -14,8 +14,13 @@ public sealed partial class PlayerWindow
         void Trace(string step) => File.AppendAllText(Path.Combine(directory, "automix-trace.txt"), $"{DateTime.Now:HH:mm:ss.fff} {step}{Environment.NewLine}");
         async Task Until(Func<bool> condition, string message, int milliseconds = 10000) {
             long start = Environment.TickCount64;
-            while (!condition() && Environment.TickCount64 - start < milliseconds) { model.Tick(); await Task.Delay(30); }
+            while (!condition() && Environment.TickCount64 - start < milliseconds) { model.Tick(); PumpMixIfStalled(); await Task.Delay(30); }
             Require(condition(), message);
+        }
+        // Waits while the scene keeps moving, even if the window is occluded (see PumpMixIfStalled).
+        async Task Hold(int milliseconds) {
+            long start = Environment.TickCount64;
+            while (Environment.TickCount64 - start < milliseconds) { model.Tick(); PumpMixIfStalled(); await Task.Delay(30); }
         }
         var songs = model.Library.Tracks.Take(2).Select(track => model.Describe(new("local", track.Id))).ToArray();
         Require(Full && songs.Length == 2, "Se necesitan dos canciones para comprobar la mezcla de portadas.");
@@ -65,8 +70,20 @@ public sealed partial class PlayerWindow
                 lastStart = null;
                 string incomingId = NextId(), incomingTitle = model.Queue[1].Title;
                 Require(previewSong == null, $"La tarjeta sigue visible con {mode}.");
-                await model.ToggleAsync();
-                await Until(() => lastStart != null, $"{mode} no empezó a mezclar.", 16000);
+                // Baseline frame pacing of Big Picture while the outgoing song plays, before the scene exists.
+                var baseline = new List<double>();
+                double lastBaseline = -1;
+                void SampleBaseline(object? sender, object args) {
+                    if (args is not RenderingEventArgs r) return;
+                    double now = r.RenderingTime.TotalSeconds;
+                    if (lastBaseline >= 0 && lastStart == null) baseline.Add(now - lastBaseline);
+                    lastBaseline = now;
+                }
+                CompositionTarget.Rendering += SampleBaseline;
+                try {
+                    await model.ToggleAsync();
+                    await Until(() => lastStart != null, $"{mode} no empezó a mezclar.", 16000);
+                } finally { CompositionTarget.Rendering -= SampleBaseline; }
                 var start = lastStart!;
                 if (!MixScene.Presents(start.DurationSec)) {
                     await Until(() => visualQueueId == incomingId, $"La mezcla corta de {mode} no cambió de escena.", 8000);
@@ -78,24 +95,48 @@ public sealed partial class PlayerWindow
                 Require(mixScene?.Generation == start.Generation && artworkFrame.Opacity == 0, $"No empezó la escena de mezcla de {mode}.");
                 await Until(() => title.Text == incomingTitle, "El título no pasó a la canción entrante al empezar la mezcla.", 800);
                 Trace("step 4");
-                // 4. Mixing phase: the pair rests inside the slot without overlapping, over the beams.
+                // 4. Mixing phase: a centred pair, each cover about its resting place (depth and bass pulse scale it
+                // about its own centre), with captions and the crossfader, over the beams.
                 double e = MixScene.PhaseSeconds(start.DurationSec);
                 double Elapsed() => model.Engine.TryGetTransitionProgress(start.Generation, out double p) ? p * start.DurationSec : -1;
                 await Until(() => Elapsed() > e + 0.1, "La mezcla no llegó a la fase de reposo.", 6000);
                 Require(Elapsed() < start.DurationSec - e, "La fase de reposo terminó antes de comprobarla.");
-                await Task.Delay(50);
-                var slot = presentationArtBounds;
-                Require(mixOut!.Visibility == Visibility.Visible && mixIn!.Visibility == Visibility.Visible, "Faltan las dos portadas de la mezcla.");
-                // Covers keep the slot size and move through Translation/Scale, never through layout.
-                double outLeft = mixOut.Translation.X, inLeft = mixIn.Translation.X;
-                double outWidth = mixOut.Width * mixOut.Scale.X, inWidth = mixIn.Width * mixIn.Scale.X, stage = pictureRoot!.ActualWidth;
-                var (expectedLeft, expectedRight) = MixScene.Pair(new(slot.X, slot.Y, slot.Width, slot.Height), stage);
-                Require(outLeft >= -1 && inLeft + inWidth <= stage + 1 && outLeft + outWidth <= inLeft, $"El par no cabe en el escenario: {outLeft:0}/{inLeft:0} de {stage:0}.");
-                Require(Math.Abs(outLeft - expectedLeft.X) < 1.5 && Math.Abs(inLeft - expectedRight.X) < 1.5 && Math.Abs(outWidth - expectedLeft.Width) < 1.5,
-                    $"El par no se reparte por el escenario: {outLeft:0}/{inLeft:0}, {outWidth:0} px; esperado {expectedLeft.X:0}/{expectedRight.X:0}, {expectedLeft.Width:0} px.");
+                await Hold(60);
+                void CheckPair(string state) {
+                    Require(mixOut!.Visibility == Visibility.Visible && mixIn!.Visibility == Visibility.Visible, "Faltan las dos portadas de la mezcla.");
+                    var stageBox = new MixScene.Box(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height);
+                    var (left, right, bridge) = MixScene.Pair(stageBox, pictureRoot!.ActualWidth);
+                    // Covers keep the slot size and move through Translation/Scale, never through layout.
+                    double outWidth = mixOut!.Width * mixOut.Scale.X, inWidth = mixIn!.Width * mixIn.Scale.X;
+                    double outCentre = mixOut.Translation.X + outWidth / 2, inCentre = mixIn.Translation.X + inWidth / 2;
+                    Require(Math.Abs(outCentre - (left.X + left.Width / 2)) < 2 && Math.Abs(inCentre - (right.X + right.Width / 2)) < 2,
+                        $"El par no está centrado ({state}): {outCentre:0}/{inCentre:0}; esperado {left.X + left.Width / 2:0}/{right.X + right.Width / 2:0} (fotogramas {mixFrameCount}, reloj {mixClock:0.00} s, motor {Elapsed():0.00} s).");
+                    double low = left.Width * (1 - MixScene.DepthScale) - 1, high = left.Width * (1 + MixScene.PulseScale) + 1;
+                    Require(outWidth >= low && outWidth <= high && inWidth >= low && inWidth <= high, $"Tamaño de portada fuera de rango ({state}): {outWidth:0}/{inWidth:0} de {left.Width:0}.");
+                    Require(mixInCaption!.Visibility == Visibility.Visible && mixInTitle!.Text == incomingTitle && mixOutTitle!.Text.Length > 0, $"Faltan los títulos de cada portada ({state}).");
+                    Require(mixBridge!.Visibility == Visibility.Visible && mixBridge.Opacity > .9 && mixLabel!.Text == (mode == "automix" ? "AUTOMIX" : "CROSSFADE"), $"Falta el crossfader ({state}).");
+                    Require(mixBridge.Translation.X >= bridge.X && mixBridge.Translation.X + mixBridge.Width <= bridge.Right, $"El crossfader no cabe entre las portadas ({state}).");
+                }
+                CheckPair("controles");
                 Require(mixBeams?.Shown == true, "Los haces de luz no están encendidos durante la mezcla.");
                 Require(mixInImage?.Source != null, "La portada entrante no estaba lista.");
+                // Entry pacing: every frame so far, before any capture blocks the UI thread.
+                var entry = MixFramePacing();
                 if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-pair.png"));
+                double sideFull = MixScene.Pair(new(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height), pictureRoot!.ActualWidth).Left.Width;
+                object? compact = null;
+                // 4b. Compact (idle) mode mid-mix: the stage grows to the bottom edge and the pair glides to it.
+                if (Elapsed() < start.DurationSec - e - 0.8) {
+                    SetPictureIdle(true);
+                    await Hold(Immersive.CompactMilliseconds + 120);
+                    if (Elapsed() < start.DurationSec - e) {
+                        CheckPair("compacto");
+                        double sideCompact = MixScene.Pair(new(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height), pictureRoot!.ActualWidth).Left.Width;
+                        Require(sideCompact >= sideFull - 0.5, $"El par compacto ({sideCompact:0} px) es menor que con controles ({sideFull:0} px).");
+                        if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-compact.png"));
+                        compact = new { sideFull = Math.Round(sideFull), sideCompact = Math.Round(sideCompact), slot = Math.Round(presentationArtBounds.Width) };
+                    }
+                }
                 Trace("step 5");
                 // 5. End: the incoming cover owns the slot again, audio continues, no mix cover is left behind.
                 Trace("waiting end " + mode);
@@ -111,7 +152,16 @@ public sealed partial class PlayerWindow
                 Trace($"artwork landed: opacity={ArtworkOpacity():0.00}, source={(artwork.Source != null)}");
                 await Until(() => ArtworkOpacity() > .99, "La imagen de la portada no recuperó la opacidad tras la mezcla.", 1500);
                 Require(artwork.Source != null, "La portada restaurada no tiene imagen asignada.");
-                return new { mode, durationSec = start.DurationSec, scene = true };
+                var pacing = MixFramePacing();
+                object Pace(IEnumerable<double> seconds) {
+                    var sorted = seconds.Order().ToArray();
+                    return sorted.Length == 0 ? new { count = 0 } : new { count = sorted.Length, medianMs = Math.Round(sorted[sorted.Length / 2] * 1000, 2),
+                        p95Ms = Math.Round(sorted[(int)Math.Min(sorted.Length - 1, Math.Ceiling(sorted.Length * 0.95) - 1)] * 1000, 2), maxMs = Math.Round(sorted[^1] * 1000, 2) };
+                }
+                return new { mode, durationSec = start.DurationSec, scene = true, compact, occludedPacing = mixPumped,
+                    framesBeforeMix = Pace(baseline),
+                    framesEntry = new { count = entry.Frames, medianMs = Math.Round(entry.MedianMs, 2), p95Ms = Math.Round(entry.P95Ms, 2), maxMs = Math.Round(entry.MaxMs, 2) },
+                    framesWithCaptures = new { count = pacing.Frames, medianMs = Math.Round(pacing.MedianMs, 2), p95Ms = Math.Round(pacing.P95Ms, 2), maxMs = Math.Round(pacing.MaxMs, 2) } };
             }
             // The crossfade scene leg runs first: its incoming song has never been the current one yet, so the
             // cover size SyncPicture decodes at is still cold in Ui.Cover's cache. That is the exact condition

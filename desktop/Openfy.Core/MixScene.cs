@@ -1,9 +1,11 @@
 namespace Openfy.Core;
 
 /// <summary>
-/// Big Picture two-cover AutoMix/Crossfade scene: the outgoing cover shrinks to the left, the incoming one
-/// arrives from the right edge, both rest side by side across the stage, then the outgoing leaves to the left
-/// and the incoming grows back to the full slot. Paced by the real mix progress, not by a clock of its own.
+/// Big Picture "Cruce" scene while AutoMix/Crossfade mixes two songs. The outgoing cover leaves the slot for the
+/// left half of a centred pair and the incoming one arrives from the right edge; while both rest, each cover's size
+/// and brightness follow its equal-power gain (the fading song recedes, the arriving one comes forward) and a
+/// crossfader between them shows how far the mix has gone. Then the outgoing drifts out to the left and the incoming
+/// grows back to the slot. Paced by the real mix progress, not by a clock of its own.
 /// Windows-only for now; port it with a shared fixture when Web/Android adopt it (it is not part of
 /// <see cref="Immersive"/>, whose values must match BIG_PICTURE in TypeScript).
 /// </summary>
@@ -13,19 +15,40 @@ public static class MixScene
     public const double MinPresentSeconds = 1.5;
     /// <summary>Enter and exit last min(cap, share of the mix) each.</summary>
     public const double MaxPhaseSeconds = 1.0, PhaseShare = 0.3;
-    /// <summary>
-    /// Each cover of the pair keeps 85 % of the slot side. The pair spreads across the stage: the left cover on the
-    /// slot's left edge, the right one mirrored on the right margin, at least 8 % of a cover apart.
-    /// </summary>
-    public const double PairScale = 0.85, PairMinGap = 0.08;
-    /// <summary>The margins follow the slot's left edge, capped at 10 % of the viewport (centred layouts).</summary>
-    public const double PairMaxMargin = 0.10;
+    /// <summary>The pair is centred on the viewport, keeping at least 6 % of its width on each side.</summary>
+    public const double StageMargin = 0.06;
+    /// <summary>The crossfader between the covers takes 34 % of a cover side, never less than 132 px.</summary>
+    public const double BridgeShare = 0.34, BridgeMin = 132;
+    /// <summary>A cover side is at most 66 % of the stage height, and cover plus caption always fit the stage.</summary>
+    public const double MaxHeightShare = 0.66;
+    /// <summary>Room under each cover for its title and artist, and the gap above them.</summary>
+    public const double CaptionSpace = 76, CaptionGap = 18;
+    /// <summary>A silent deck rests at 88 % of the pair size and 55 % opacity; a full one at 100 %.</summary>
+    public const double DepthScale = 0.12, DepthDim = 0.45;
+    /// <summary>Largest bass pulse of the louder cover (the view scales by 1 + PulseScale × bass × gain).</summary>
+    public const double PulseScale = 0.02;
     public const int BeamsFadeMilliseconds = 600;
-    public const double VeilOpacity = 0.30, BeamAlpha = 0.10;
+    public const double VeilOpacity = 0.30, BeamAlpha = 0.12;
 
-    public readonly record struct Box(double X, double Y, double Width, double Height);
+    public readonly record struct Box(double X, double Y, double Width, double Height)
+    {
+        public double Right => X + Width;
+        public double Bottom => Y + Height;
+        /// <summary>The box scaled by <paramref name="k"/> about its centre.</summary>
+        public Box Scaled(double k) => new(X + Width * (1 - k) / 2, Y + Height * (1 - k) / 2, Width * k, Height * k);
+    }
 
-    public readonly record struct State(Box Outgoing, double OutgoingOpacity, Box Incoming, double IncomingOpacity, double Beams);
+    /// <summary>
+    /// One frame. <c>OutgoingGain</c>/<c>IncomingGain</c> are the equal-power levels (cos/sin of the mix position),
+    /// <c>Fader</c> the linear position of the mix (0..1), <c>Beams</c> the light beams and veil, <c>Captions</c> the
+    /// captions and crossfader (they leave before the incoming cover grows back).
+    /// </summary>
+    public readonly record struct State(
+        Box Outgoing, double OutgoingOpacity, Box Incoming, double IncomingOpacity,
+        double Beams, double Captions, double Fader, double OutgoingGain, double IncomingGain);
+
+    /// <summary>The resting pair and the room between them for the crossfader.</summary>
+    public readonly record struct Layout(Box Left, Box Right, Box Bridge);
 
     /// <summary>Length of the enter (and exit) phase for a mix of <paramref name="durationSec"/>.</summary>
     public static double PhaseSeconds(double durationSec) =>
@@ -35,52 +58,83 @@ public static class MixScene
     public static bool Presents(double durationSec) => double.IsFinite(durationSec) && durationSec >= MinPresentSeconds;
 
     /// <summary>
-    /// Left and right cover of the resting pair, spread across a viewport of <paramref name="viewportWidth"/> with
-    /// symmetric margins and centred vertically on <paramref name="slot"/>; smaller when the stage is too narrow.
+    /// The resting pair: two equal covers centred on a viewport of <paramref name="viewportWidth"/> with the
+    /// crossfader between them, as large as the margins and <paramref name="stage"/> (the free height between the
+    /// header and the dock, or the bottom edge in compact mode) allow; cover plus caption are centred in the stage.
     /// </summary>
-    public static (Box Left, Box Right) Pair(Box slot, double viewportWidth)
+    public static Layout Pair(Box stage, double viewportWidth)
     {
-        double vw = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : slot.X + slot.Width;
-        double margin = Math.Clamp(slot.X, 0, vw * PairMaxMargin), span = Math.Max(0, vw - 2 * margin);
-        double side = Math.Min(Math.Min(slot.Width, slot.Height) * PairScale, span / (2 + PairMinGap));
-        double y = slot.Y + (slot.Height - side) / 2;
-        return (new Box(margin, y, side, side), new Box(margin + span - side, y, side, side));
+        double vw = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.Right;
+        double available = Math.Max(0, vw * (1 - 2 * StageMargin));
+        double side = Math.Min(Math.Min(available / (2 + BridgeShare), (available - BridgeMin) / 2),
+            Math.Min(stage.Height * MaxHeightShare, stage.Height - CaptionSpace));
+        side = Math.Max(1, side);
+        double gap = Math.Max(BridgeMin, side * BridgeShare);
+        double x = (vw - 2 * side - gap) / 2, y = stage.Y + (stage.Height - side - CaptionSpace) / 2;
+        return new(new Box(x, y, side, side), new Box(x + side + gap, y, side, side), new Box(x + side, y, gap, side));
     }
 
     /// <summary>
-    /// The scene at <paramref name="elapsedSec"/> into a mix of <paramref name="durationSec"/>. <paramref name="slot"/>
-    /// and the result share the viewport's coordinates; the incoming cover always enters from its right edge
-    /// (<paramref name="viewportWidth"/>) and the outgoing one leaves past x = 0.
+    /// The scene at <paramref name="elapsedSec"/> into a mix of <paramref name="durationSec"/>. <paramref name="slot"/>,
+    /// <paramref name="stage"/> and the result share the viewport's coordinates; the incoming cover enters past its
+    /// right edge (<paramref name="viewportWidth"/>).
     /// </summary>
-    public static State Frame(double elapsedSec, double durationSec, Box slot, double viewportWidth)
+    public static State Frame(double elapsedSec, double durationSec, Box slot, Box stage, double viewportWidth)
     {
-        if (!double.IsFinite(durationSec) || durationSec <= 0) return new State(slot, 0, slot, 1, 0);
+        if (!double.IsFinite(durationSec) || durationSec <= 0) return new State(slot, 0, slot, 1, 0, 0, 1, 0, 1);
         double d = durationSec, t = double.IsFinite(elapsedSec) ? Math.Clamp(elapsedSec, 0, d) : 0;
         double e = PhaseSeconds(d), x = e;
-        var (left, right) = Pair(slot, viewportWidth);
-        var offRight = right with { X = Math.Max(viewportWidth, right.X + right.Width) };
+        var (left, right, _) = Pair(stage, viewportWidth);
+
+        double fader = t / d, outGain = Math.Cos(fader * Math.PI / 2), inGain = Math.Sin(fader * Math.PI / 2);
+        var restOut = left.Scaled(Depth(outGain));
+        var restIn = right.Scaled(Depth(inGain));
+        double outDim = Dim(outGain), inDim = Dim(inGain);
 
         Box outgoing;
-        double outgoingOpacity = 1;
+        double outgoingOpacity;
         double exitStart = d - x, outEnd = d - 0.3 * x;
-        if (t <= 0.6 * e) outgoing = Lerp(slot, left, EaseOutCubic(Unit(t, 0, 0.6 * e)));
-        else if (t < exitStart) outgoing = left;
+        if (t <= 0.7 * e)
+        {
+            double u = EaseOutCubic(Unit(t, 0, 0.7 * e));
+            outgoing = Lerp(slot, restOut, u);
+            outgoingOpacity = Mix(1, outDim, u);
+        }
+        else if (t < exitStart) { outgoing = restOut; outgoingOpacity = outDim; }
         else
         {
+            // A short drift to the left while it fades: a full trip off-screen reads as a cut.
             double u = EaseInCubic(Unit(t, exitStart, outEnd));
-            outgoing = left with { X = Mix(left.X, -left.Width, u) };
-            outgoingOpacity = 1 - u;
+            var shrunk = restOut.Scaled(1 - 0.08 * u);
+            outgoing = shrunk with { X = shrunk.X - 0.35 * restOut.Width * u };
+            outgoingOpacity = outDim * (1 - u);
         }
 
         Box incoming;
+        double incomingOpacity;
         double growStart = d - 0.7 * x;
         if (t < growStart)
-            incoming = Lerp(offRight, right, EaseOutCubic(Unit(t, 0.3 * e, e)));
-        else incoming = Lerp(right, slot, EaseInOutCubic(Unit(t, growStart, d)));
+        {
+            var offRight = restIn with { X = Math.Max(viewportWidth, restIn.Right) };
+            incoming = Lerp(offRight, restIn, EaseOutCubic(Unit(t, 0.15 * e, e)));
+            incomingOpacity = inDim * Unit(t, 0.15 * e, 0.75 * e);
+        }
+        else
+        {
+            double u = EaseInOutCubic(Unit(t, growStart, d));
+            incoming = Lerp(restIn, slot, u);
+            incomingOpacity = Mix(inDim, 1, u);
+        }
 
         double beams = e > 0 ? Math.Clamp(Math.Min(t / e, (d - t) / x), 0, 1) : 0;
-        return new State(outgoing, outgoingOpacity, incoming, 1, beams);
+        double captions = e > 0 ? Math.Clamp(Math.Min((t - 0.4 * e) / (0.6 * e), (growStart - t) / (0.3 * x)), 0, 1) : 0;
+        return new State(outgoing, outgoingOpacity, incoming, incomingOpacity, beams, captions, fader, outGain, inGain);
     }
+
+    /// <summary>Relative size of a resting cover whose deck plays at <paramref name="gain"/>.</summary>
+    public static double Depth(double gain) => 1 - DepthScale * (1 - Math.Clamp(gain, 0, 1));
+    /// <summary>Opacity of a resting cover whose deck plays at <paramref name="gain"/>.</summary>
+    public static double Dim(double gain) => 1 - DepthDim * (1 - Math.Clamp(gain, 0, 1));
 
     static double Unit(double t, double from, double to) => to <= from ? (t >= to ? 1 : 0) : Math.Clamp((t - from) / (to - from), 0, 1);
     static double Mix(double a, double b, double u) => a + (b - a) * u;
