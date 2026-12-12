@@ -389,6 +389,8 @@ internal fun FullPlayer(
                         upcomingIndices = upcomingIndices,
                         queueOccurrenceKeys = queueOccurrenceKeys,
                         swipeOffset = swipeOffset,
+                        contextTitle = contextTitle,
+                        onNavigateToArtist = openArtistFromPlayer,
                     )
                 }
             } else if (picture.active) {
@@ -535,15 +537,18 @@ internal fun FullPlayer(
 }
 
 @Composable
-private fun PlayerHeader(
+internal fun PlayerHeader(
     context: String?,
     dismiss: () -> Unit,
     actions: () -> Unit,
-    swipeOffset: Animatable<Float, AnimationVector1D>? = null
+    swipeOffset: Animatable<Float, AnimationVector1D>? = null,
+    swipeEnabled: Boolean = true,
 ) {
     val strings = LocalStrings.current
     Row(
-        Modifier.fillMaxWidth().playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset),
+        Modifier.fillMaxWidth().then(
+            if (swipeEnabled) Modifier.playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset) else Modifier
+        ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ActionIcon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", tint = PlayerText, action = dismiss)
@@ -576,36 +581,14 @@ private fun PlayerActionRow(
     openPicture: (() -> Unit)?,
 ) {
     val strings = LocalStrings.current
-    val motionUi = LocalMotionUiConfig.current
-    val view = LocalView.current
-    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (showVideoSwitch) {
-            val chipLabel = strings.t("player.switchToVideo")
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = chipLabel) {
-                        MotionHaptics.tick(view, motionUi)
-                        onSwitchToVideo()
-                    }
-                    .semantics { testTag = "player-switch-to-video" },
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Row(
-                    Modifier
-                        .background(Color.White.copy(alpha = VideoChipAlpha), CircleShape)
-                        .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.SmartDisplay, contentDescription = null, tint = PlayerText, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(chipLabel, color = PlayerText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            PlayerModeChip(
+                icon = Icons.Outlined.SmartDisplay,
+                label = strings.t("player.switchToVideo"),
+                tag = "player-switch-to-video",
+                onClick = onSwitchToVideo,
+            )
         }
         Spacer(Modifier.weight(1f))
         val lyricsOpen = mode == ModeLyrics
@@ -632,12 +615,53 @@ private fun PlayerActionRow(
     }
 }
 
+/**
+ * Quiet tinted chip that switches between song and video playback. Shared by the song action
+ * row («Cambiar a vídeo») and the video stage («Cambiar a canción») so both modes read alike.
+ */
 @Composable
-private fun PlayerToggleIcon(
+internal fun PlayerModeChip(
+    icon: ImageVector,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val motionUi = LocalMotionUiConfig.current
+    val view = LocalView.current
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label) {
+                MotionHaptics.tick(view, motionUi)
+                onClick()
+            }
+            .semantics { testTag = tag },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            Modifier
+                .background(Color.White.copy(alpha = VideoChipAlpha), CircleShape)
+                .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = PlayerText, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = PlayerText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+internal fun PlayerToggleIcon(
     icon: ImageVector,
     label: String,
     active: Boolean,
     iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    stateLabel: String? = null,
     action: () -> Unit,
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
@@ -654,7 +678,10 @@ private fun PlayerToggleIcon(
         modifier = Modifier
             .size(48.dp)
             .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
-            .semantics { selected = active }
+            .semantics {
+                selected = active
+                if (stateLabel != null) stateDescription = stateLabel
+            }
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, label, Modifier.size(iconSize), tint = tint)
@@ -1203,7 +1230,15 @@ private fun TransportMode(
 }
 
 @Composable
-private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, playing: Boolean, compact: Boolean) {
+internal fun PlayerProgress(
+    vm: OpenfyViewModel,
+    songId: String,
+    duration: Long,
+    playing: Boolean,
+    compact: Boolean,
+    showTimestamps: Boolean = true,
+    onUserActivity: (() -> Unit)? = null,
+) {
     val position by vm.position.collectAsStateWithLifecycle()
     val end = duration.coerceAtLeast(1L).toFloat()
     var provisional by remember(songId) { mutableStateOf<Float?>(null) }
@@ -1239,8 +1274,12 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
         Box(Modifier.fillMaxWidth().onSizeChanged { trackWidthPx = it.width }) {
             Slider(
                 value = shown,
-                onValueChange = { provisional = it },
+                onValueChange = {
+                    onUserActivity?.invoke()
+                    provisional = it
+                },
                 onValueChangeFinished = {
+                    onUserActivity?.invoke()
                     provisional?.let { vm.seek(it.roundToLong()) }
                     provisional = null
                 },
@@ -1313,9 +1352,11 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-            Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+        if (showTimestamps) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+                Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+            }
         }
     }
 }

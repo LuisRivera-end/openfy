@@ -371,6 +371,7 @@
     "modeSong": "Canción",
     "modeVideo": "Vídeo",
     "switchToVideo": "Cambiar a vídeo",
+    "switchToSong": "Cambiar a canción",
     "playingFrom": "Reproduciendo desde",
     "videoFailed": "No se pudo cargar el vídeo. La canción sigue sonando.",
     "videoPlayer": "Reproductor de vídeo",

@@ -371,6 +371,7 @@
     "modeSong": "Song",
     "modeVideo": "Video",
     "switchToVideo": "Switch to video",
+    "switchToSong": "Switch to song",
     "playingFrom": "Playing from",
     "videoFailed": "The video couldn't load. The song keeps playing.",
     "videoPlayer": "Video player",
