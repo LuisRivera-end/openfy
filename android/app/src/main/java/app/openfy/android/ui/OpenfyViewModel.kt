@@ -583,7 +583,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             context = context,
             upcoming = upcoming,
             nextIndex = nextIndex,
-            buffering = c.playbackState == Player.STATE_BUFFERING,
+            buffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady,
             failed = c.playerError != null,
             shuffleMode = shuffleMode,
         )
@@ -790,7 +790,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             play(first, songs, explicitContext = context)
         }
     }
-    fun toggle() { controller?.let { if(it.isPlaying) it.pause() else { it.prepare(); it.play() } } }
+    fun toggle() { controller?.let { if(it.isPlaying || (it.playWhenReady && it.playbackState == Player.STATE_BUFFERING)) it.pause() else { it.prepare(); it.play() } } }
     fun openRecap(periodId: String) { activeRecapPeriodId.value = periodId }
     fun openLatestRecap() { recapPeriods.value.firstOrNull()?.let { activeRecapPeriodId.value = it.id } }
     fun closeRecap() { activeRecapPeriodId.value = null }

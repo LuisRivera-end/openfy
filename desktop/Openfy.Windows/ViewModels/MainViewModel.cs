@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net.NetworkInformation;
 using System.Runtime.CompilerServices;
@@ -73,7 +73,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private SongRow[]? nextShuffleRound;
     private int index, selectionGeneration, generationSeed, lyricsGeneration;
     private string shuffleMode = "off", repeat = "off", heading = "Tu música, a tu manera.", status = "Iniciando Openfy…", error = "", title = "Tu música, contigo", artist = "Elige una canción para empezar", album = "", cover = "", query = "", page = "home", settingsSection = "";
-    private bool busy, initialized;
+    private bool busy, initialized, playbackLoading, lastNotifiedBuffering;
+    private int playbackLoadingGeneration;
     private long preparedNextGeneration;
     private string? preparedNextKey, preparedNextQueueId;
     private SongRow? preparedNextRow;
@@ -145,6 +146,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     private string? CurrentLocalId => page == "settings" ? settingsSection : null;
     public bool Busy { get => busy; private set { busy = value; Notify(); } }
     public bool Playing => Engine.Playing;
+    public bool Buffering => playbackLoading || (Engine.Playing && Engine.Buffering);
+    private void NotifyBuffering()
+    {
+        bool current = Buffering;
+        if (current == lastNotifiedBuffering) return;
+        lastNotifiedBuffering = current;
+        Notify(nameof(Buffering));
+    }
     public string PlayLabel => Playing ? "Pausar" : "Reproducir";
     public string ShuffleMode => shuffleMode;
     public bool ShuffleEnabled => shuffleMode != "off";
@@ -236,7 +245,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         };
         Host.Reconnected += () => ui(() => { failedPreload = null; RefreshCurrentVideoResolution(); if (initialized) _ = RunAsync(async () => { await RefreshAsync(); await ActivityAsync(); await Listening.FlushAsync(); await RefreshListeningAsync(); if (WantsLyrics && NeedsLyricsRefresh) await LoadLyricsAsync(); }); });
         Engine.PresenceChanged += snapshot => ui(() => OnAudioPresence(snapshot));
-        Engine.Changed += () => ui(() => { SampleListening(); if (!Engine.Playing) _ = Listening.CheckpointAsync(); Notify(nameof(Playing)); Notify(nameof(PlayLabel)); _ = ActivityAsync(); _ = MaybePrepareNextAsync(); });
+        Engine.Changed += () => ui(() => { SampleListening(); if (!Engine.Playing) _ = Listening.CheckpointAsync(); Notify(nameof(Playing)); Notify(nameof(PlayLabel)); NotifyBuffering(); _ = ActivityAsync(); _ = MaybePrepareNextAsync(); });
         Engine.TransitionStarted += gen => ui(() => OnTransitionStarted(gen));
         Engine.TransitionCompleted += gen => ui(() => OnTransitionCompleted(gen));
     }
@@ -600,6 +609,17 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public async Task ToggleAsync()
     {
         if (Current == null) return;
+        if (playbackLoading)
+        {
+            selectionGeneration = ++generationSeed;
+            Engine.InvalidateSelection(selectionGeneration);
+            playbackLoading = false;
+            playbackLoadingGeneration = selectionGeneration;
+            Engine.Pause();
+            NotifyBuffering();
+            await PersistAsync();
+            return;
+        }
         if (Engine.Duration == 0 || engineKey != Current.Key || !Engine.Playing && error.Length > 0 || Engine.CapturePresence().State == PlaybackPresenceState.Ended) await LoadCurrentAsync(true, Engine.CapturePresence().State == PlaybackPresenceState.Ended ? 0 : Position);
         else { presenceStarted = true; Engine.Toggle(); }
         await PersistAsync();
@@ -617,6 +637,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         try { Queue[index] = row; }
         finally { suppressQueueInvalidation = false; }
         int own = selectionGeneration = ++generationSeed;
+        playbackLoading = autoplay;
+        playbackLoadingGeneration = own;
+        NotifyBuffering();
         BeginDiscordSelection(row, own, autoplay);
         try {
         bool sameLyricsTrack = (Lyrics != null && Lyrics.Key == row.Key) || (LyricsPending && pendingLyricsKey == row.Key);
@@ -676,6 +699,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
         return own == selectionGeneration;
         } catch { FailDiscordSelection(own); throw; }
+        finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
     private async Task PrepareArtworkAsync(string url, int own)
     {
@@ -722,6 +746,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
         Listening.Reset(target);
         int own = selectionGeneration = ++generationSeed;
+        playbackLoading = playing;
+        playbackLoadingGeneration = own;
+        NotifyBuffering();
         Engine.InvalidateSelection(own);
         // Keep Discord on the same song; only its position/state is refreshed once the reopen settles.
         Position = target;
@@ -743,6 +770,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
             return true;
         }
         catch { FailDiscordSelection(own); throw; }
+        finally { if (playbackLoadingGeneration == own) { playbackLoading = false; NotifyBuffering(); } }
     }
     /// <summary>Opens the current row's audible source at <paramref name="restore"/>; returns the YouTube id streamed, if any.</summary>
     private async Task<string?> OpenAudioAsync(SongRow row, double restore, bool autoplay, int own, double openGain)

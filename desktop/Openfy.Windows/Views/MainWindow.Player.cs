@@ -178,12 +178,30 @@ public sealed partial class MainWindow
         if (Ui.CustomPalette && !Ui.IsClay) play.Resources["ButtonForegroundDisabled"] = emptyPlayInk;
         var next = Control("next", "Canción siguiente", Next, 21);
         var repeat = Control("repeat", "Repetición desactivada", model.CycleRepeat, 17);
+        bool hasPlayback = false, wasPillPlayback = false;
+        double lastPillWidth = EmptyPlayerWidth, lastPillHeight = EmptyPlayerHeight;
         Grid? pebbleHost = Ui.IsClay
             ? ClayVisuals.WrapCardWithShadow(play, EmptyPlaySize / 2, isChrome: true, blurRadius: 16f, offsetY: 6f, pebble: true)
             : null;
+        var playHost = PlayLoadingRing.Wrap(pebbleHost is null ? play : pebbleHost, out var playRing);
+        void SyncPlayRing()
+        {
+            double buttonSize = hasPlayback ? (Ui.IsClay ? ClayPlaySize : 40) : EmptyPlaySize;
+            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            var ringColor = minimal
+                ? ArtistThemes.Color((tinted ? MinimalVisuals.Dark : Ui.P).Accent)
+                : Ui.IsClay
+                    ? ArtistThemes.Color(ClayVisuals.EffectivePalette(tinted).Accent)
+                    : Ui.IsGlass
+                        ? ArtistThemes.Color(tinted ? "#FFFFFF" : Ui.P.Accent)
+                        : ArtistThemes.Color(tinted ? "#FFFFFF" : Ui.P.Text);
+            double cornerRadius = minimal ? MinimalVisuals.ControlRadius : buttonSize / 2;
+            double outset = minimal ? 3.5 : Ui.IsClay ? 3.5 : 1.5;
+            playRing.Update(model.Buffering && model.Current != null, buttonSize, cornerRadius, ringColor, outset, stroke: 2.2);
+        }
         transport.Children.Add(shuffle);
         transport.Children.Add(previous);
-        transport.Children.Add(pebbleHost is null ? play : pebbleHost);
+        transport.Children.Add(playHost);
         transport.Children.Add(next);
         transport.Children.Add(repeat);
         layout.Children.Add(transport);
@@ -265,8 +283,6 @@ public sealed partial class MainWindow
         }
         Grid.SetColumn(tools, 2); layout.Children.Add(tools);
 
-        bool hasPlayback = false, wasPillPlayback = false;
-        double lastPillWidth = EmptyPlayerWidth, lastPillHeight = EmptyPlayerHeight;
         void LayoutPlayer()
         {
             double available = main.ActualWidth;
@@ -371,6 +387,7 @@ bool narrow = available < 900, compactTools = width < 480;
             copy.Visibility = hasPlayback && width >= 310 ? Visibility.Visible : Visibility.Collapsed;
             PaintHeart();
             now.ColumnSpacing = copy.Visibility == Visibility.Visible ? 12 : 0;
+            SyncPlayRing();
         }
         void PaintToggle(Button toggle, bool active)
         {
@@ -409,7 +426,7 @@ bool narrow = available < 900, compactTools = width < 480;
             menuPrevious.IsEnabled = menuNext.IsEnabled = enabled;
             if (minimal) MinimalVisuals.Play(play, AlbumSurfacePage || ArtistSurfacePage ? MinimalVisuals.Dark : Ui.P);
             else if (!Ui.IsClay) play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
-            Ui.SetIcon(play, model.Playing ? "pause" : "play", hasPlayback ? (Ui.IsClay ? 21 : 26) : 20);
+            Ui.SetIcon(play, (model.Playing || model.Buffering) ? "pause" : "play", hasPlayback ? (Ui.IsClay ? 21 : 26) : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
             string shuffleIcon = model.ShuffleMode == "smart" ? "shuffleSmart" : "shuffle";
             if (!string.Equals(shuffle.Tag as string, shuffleIcon, StringComparison.Ordinal))
@@ -434,7 +451,7 @@ bool narrow = available < 900, compactTools = width < 480;
 UpdatePanels(); LayoutPlayer();
         }
         PropertyChangedEventHandler changed = (_, args) => {
-            if (args.PropertyName is nameof(model.Playing) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode) or nameof(model.VideoMode)) UpdatePlayback();
+            if (args.PropertyName is nameof(model.Playing) or nameof(model.Buffering) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode) or nameof(model.VideoMode)) UpdatePlayback();
             else if (args.PropertyName is nameof(model.Artist) or nameof(model.Library)) { UpdateArtist(); PaintHeart(); }
             else if (dockedTime != null && args.PropertyName is nameof(model.PositionText) or nameof(model.DurationText))
                 dockedTime.Text = model.PositionText + " / " + model.DurationText;
@@ -449,6 +466,7 @@ UpdatePanels(); LayoutPlayer();
                 MinimalVisuals.Play(play, palette);
                 if (dockedVolume != null) MinimalVisuals.PaintSlider(dockedVolume, palette, tinted);
                 MinimalVisuals.PaintSlider(volumePopup, palette, tinted);
+                SyncPlayRing();
                 return;
             }
             if (Ui.IsClay)
@@ -488,6 +506,7 @@ UpdatePanels(); LayoutPlayer();
                 if (!hasPlayback) playStates.Set(emptyPlayDisabledColor, "ButtonBackgroundDisabled");
             }
             StateBrushes.Refresh();
+            SyncPlayRing();
         };
         updateEmptyPlayerBrushes(AlbumSurfacePage || ArtistSurfacePage);
         model.PropertyChanged += changed;

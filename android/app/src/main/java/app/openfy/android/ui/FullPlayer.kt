@@ -1008,7 +1008,8 @@ internal fun PlayerTransport(
     val shuffleLabel = strings.t("player.shuffleControl")
     val shuffleIcon = if (effectiveShuffleMode == ShuffleMode.Smart) ShuffleSmartIcon else Icons.Default.Shuffle
     val shuffleActive = effectiveShuffleMode != ShuffleMode.Off
-    val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
+    val isPlayingOrBuffering = state.playing || state.buffering
+    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
     Column(Modifier.fillMaxWidth()) {
         PlayerProgress(vm, song.id, state.duration, state.playing, compact)
         Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
@@ -1021,45 +1022,65 @@ internal fun PlayerTransport(
                 stateLabel = shuffleModeText,
             )
             TransportSkip(Icons.Default.SkipPrevious, "Anterior", onPreviousClick)
+            val buttonSize = if (compact) 48.dp else 72.dp
+            val ringStroke = if (compact) 2.5.dp else 3.dp
+            val ringOutset = if (compact) 3.5.dp else 4.5.dp
             if (isClay) {
                 // ONLY the play/pause button becomes the Clay Pebble inside the fixed-colour expanded player.
-                val pebbleSize = if (compact) 48.dp else 72.dp
                 val darkClayColors = OpenfyTheme.darkColors
                 val darkClayTokens = OpenfyTheme.darkClay
-                Box(
-                    Modifier
-                        .size(pebbleSize)
-                        .clayPressFeedback(darkClayTokens, CircleShape, scaleTarget = 0.97f)
-                        .clay(
-                            tier = ClayTier.Pebble,
-                            shape = CircleShape,
-                            colors = darkClayColors,
-                            clay = darkClayTokens,
-                            dark = true,
-                            tinted = true,
-                            darkFallbackColors = darkClayColors,
-                            darkFallbackClay = darkClayTokens,
-                            focusable = true
-                        )
-                        .clickable(role = Role.Button, onClick = vm::toggle)
-                        .semantics { contentDescription = playPauseLabel },
-                    contentAlignment = Alignment.Center
-                ) {
-                    MotionPlayPauseIcon(state.playing, darkClayColors.onAccent, Modifier.size(if (compact) 27.dp else 38.dp))
+                Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                    PlayLoadingRing(
+                        active = state.buffering,
+                        color = Color.White,
+                        modifier = Modifier.matchParentSize(),
+                        strokeWidth = ringStroke,
+                        outset = ringOutset,
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clayPressFeedback(darkClayTokens, CircleShape, scaleTarget = 0.97f)
+                            .clay(
+                                tier = ClayTier.Pebble,
+                                shape = CircleShape,
+                                colors = darkClayColors,
+                                clay = darkClayTokens,
+                                dark = true,
+                                tinted = true,
+                                darkFallbackColors = darkClayColors,
+                                darkFallbackClay = darkClayTokens,
+                                focusable = true
+                            )
+                            .clickable(role = Role.Button, onClick = vm::toggle)
+                            .semantics { contentDescription = playPauseLabel },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MotionPlayPauseIcon(isPlayingOrBuffering, darkClayColors.onAccent, Modifier.size(if (compact) 27.dp else 38.dp))
+                    }
                 }
             } else {
                 val ctaContainer = playerPrimaryContainer()
                 val ctaContent = playerPrimaryContent()
-                FilledIconButton(
-                    onClick = vm::toggle,
-                    modifier = Modifier
-                        .size(if (compact) 48.dp else 72.dp)
-                        .motionPressScale(MotionPressTier.PrimaryFab, squircleInMaterial = true)
-                        .semantics { contentDescription = playPauseLabel },
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ctaContainer, contentColor = ctaContent)
-                ) {
-                    MotionPlayPauseIcon(state.playing, ctaContent, Modifier.size(if (compact) 27.dp else 38.dp))
+                Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                    PlayLoadingRing(
+                        active = state.buffering,
+                        color = Color.White,
+                        modifier = Modifier.matchParentSize(),
+                        strokeWidth = ringStroke,
+                        outset = ringOutset,
+                    )
+                    FilledIconButton(
+                        onClick = vm::toggle,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .motionPressScale(MotionPressTier.PrimaryFab, squircleInMaterial = true)
+                            .semantics { contentDescription = playPauseLabel },
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = ctaContainer, contentColor = ctaContent)
+                    ) {
+                        MotionPlayPauseIcon(isPlayingOrBuffering, ctaContent, Modifier.size(if (compact) 27.dp else 38.dp))
+                    }
                 }
             }
             TransportSkip(Icons.Default.SkipNext, "Siguiente", onNextClick)

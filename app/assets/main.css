@@ -121,7 +121,59 @@ h3 { font-size: 15px; font-weight: 650; }
 .icon-button.toggle.active::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
 /* A saved song shows a filled heart, as in the native app (Ui.SetActive), not only a green outline. */
 .icon-button.active svg[data-icon="heart"], .favorite-action.active svg { fill: currentColor; }
-.play-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px; color: #111; background: var(--text); border-radius: 50%; }
+.play-button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px; color: #111; background: var(--text); border-radius: 50%; }
+.video-stage-play { position: relative; }
+.play-loading-ring {
+  --play-ring-color: var(--text-strong);
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  color: var(--play-ring-color);
+  z-index: 1;
+}
+.player-bar .play-loading-ring { inset: -3px; }
+.video-stage-play .play-loading-ring { inset: 1px; }
+.play-button.green .play-loading-ring { --play-ring-color: var(--accent); }
+.immersive .play-loading-ring,
+.video-stage .play-loading-ring { --play-ring-color: #ffffff; }
+:root[data-theme="glass"] .app-shell:not(.artist-chrome) > .player-bar .play-loading-ring,
+:root[data-theme="clay"] .app-shell > .player-bar .play-loading-ring,
+:root[data-theme="minimal"] .app-shell > .player-bar .play-loading-ring { --play-ring-color: var(--accent); }
+:root[data-theme="glass"] .app-shell.artist-chrome > .player-bar .play-loading-ring { --play-ring-color: #ffffff; }
+:root[data-theme="minimal"].page-chrome .app-shell > .player-bar .play-loading-ring,
+:root[data-theme="minimal"] .app-shell.artist-chrome > .player-bar .play-loading-ring { --play-ring-color: var(--lm-tint-accent); }
+.play-loading-ring-shape { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; fill: none; }
+.play-loading-ring-track { opacity: .18; }
+.play-loading-ring-rect { display: none; }
+:root[data-theme="minimal"] .app-shell > .player-bar .play-loading-ring-circle { display: none; }
+:root[data-theme="minimal"] .app-shell > .player-bar .play-loading-ring-rect { display: inline; }
+.play-loading-ring-circle.play-loading-ring-arc {
+  stroke-dasharray: 62 38;
+  transform-origin: 24px 24px;
+  animation: play-ring-spin 1.15s linear infinite, play-ring-sweep 1.5s ease-in-out infinite;
+}
+.play-loading-ring-rect.play-loading-ring-arc {
+  stroke-dasharray: 34 66;
+  animation: play-ring-rect-orbit 1.15s linear infinite;
+}
+@keyframes play-ring-spin { to { transform: rotate(360deg); } }
+@keyframes play-ring-sweep {
+  0%, 100% { stroke-dasharray: 22 78; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 68 32; stroke-dashoffset: -14; }
+}
+@keyframes play-ring-rect-orbit { to { stroke-dashoffset: -100; } }
+:root.reduce-motion .play-loading-ring-circle.play-loading-ring-arc,
+:root.reduce-motion .play-loading-ring-rect.play-loading-ring-arc {
+  stroke-dasharray: 68 32;
+  animation: spin-reduced 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-loading-ring-circle.play-loading-ring-arc,
+  .play-loading-ring-rect.play-loading-ring-arc {
+    stroke-dasharray: 68 32 !important;
+    animation: spin-reduced 1.6s ease-in-out infinite !important;
+  }
+}
 .play-button.green { width: 56px; height: 56px; background: var(--green); color: var(--on-accent-alt); }
 @media (hover: hover) {
   .play-button:hover:not(:disabled) { transform: scale(1.05); }

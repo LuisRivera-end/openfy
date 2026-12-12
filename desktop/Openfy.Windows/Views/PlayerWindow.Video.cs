@@ -85,6 +85,7 @@ public sealed partial class PlayerWindow
     private Slider? videoSeek;
     private Button? videoPrevButton;
     private Button? videoPlayButton;
+    private PlayLoadingRing? videoPlayRing;
     private Button? videoNextButton;
     private Slider? videoVolume;
     private TextBlock? videoTimeText;
@@ -649,6 +650,7 @@ public sealed partial class PlayerWindow
         };
         videoPrevButton = CreateVideoIconButton("previous", I18n.T("player.expandedPrevious"), () => { WakeVideoControls(); _ = model.RunAsync(() => model.AdvanceAsync(-1)); }, 22);
         videoPlayButton = CreateVideoIconButton("play", I18n.T("player.expandedPlay"), () => { WakeVideoControls(); _ = model.RunAsync(model.ToggleAsync); }, 26);
+        var videoPlayHost = PlayLoadingRing.Wrap(videoPlayButton, out videoPlayRing);
         videoNextButton = CreateVideoIconButton("next", I18n.T("player.expandedNext"), () => { WakeVideoControls(); _ = model.RunAsync(() => model.AdvanceAsync(1)); }, 22);
 
         var volIcon = Ui.Icon("volume", 19, Fixed);
@@ -673,7 +675,7 @@ public sealed partial class PlayerWindow
         videoTimeText.Margin = new(4, 0, 0, 0);
 
         leftGroup.Children.Add(videoPrevButton);
-        leftGroup.Children.Add(videoPlayButton);
+        leftGroup.Children.Add(videoPlayHost);
         leftGroup.Children.Add(videoNextButton);
         leftGroup.Children.Add(volumeRow);
         leftGroup.Children.Add(videoTimeText);
@@ -1660,6 +1662,7 @@ public sealed partial class PlayerWindow
                 UpdateVideoCaption();
                 break;
             case nameof(model.Playing):
+            case nameof(model.Buffering):
             case nameof(model.PlayLabel):
             case nameof(model.RepeatMode):
                 UpdateVideoPlaybackControls();
@@ -2019,12 +2022,20 @@ public sealed partial class PlayerWindow
         if (videoPlayButton != null)
         {
             videoPlayButton.IsEnabled = hasTrack;
-            string playIcon = model.Playing ? "pause" : "play";
+            bool activeIcon = model.Playing || model.Buffering;
+            string playIcon = activeIcon ? "pause" : "play";
             if (!string.Equals(videoPlayButton.Tag as string, playIcon, StringComparison.Ordinal))
             {
                 Ui.SetIcon(videoPlayButton, playIcon, 26);
                 Ui.Tint((FrameworkElement)videoPlayButton.Content, videoPlayButton.Foreground);
             }
+            videoPlayRing?.Update(
+                model.Buffering && hasTrack,
+                44,
+                22,
+                global::Windows.UI.Color.FromArgb(255, 255, 255, 255),
+                ringOutset: -2,
+                stroke: 2.2);
             string label = I18n.T(model.Playing ? "player.expandedPause" : "player.expandedPlay");
             AutomationProperties.SetName(videoPlayButton, label);
             ToolTipService.SetToolTip(videoPlayButton, label);

@@ -263,7 +263,8 @@ internal fun MiniPlayer(
     } else {
         Modifier.padding(start = startPadding)
     }
-    val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
+    val isPlayingOrBuffering = state.playing || state.buffering
+    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
     val playerContent: @Composable () -> Unit = {
         val containerClick = if (clay) {
             Modifier.clickable(
@@ -335,14 +336,26 @@ internal fun MiniPlayer(
                     )
                 }
                 if (material) {
-                    FilledIconButton(
-                        onClick = toggle,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                            .motionPressScale(MotionPressTier.Row)
-                            .semantics { contentDescription = playPauseLabel }
-                            .openfyFocusRing(CircleShape, offset = (-1).dp).size(34.dp)
-                    ) {
-                        MotionPlayPauseIcon(state.playing, LocalContentColor.current, Modifier.size(20.dp))
+                    Box(Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            PlayLoadingRing(
+                                active = state.buffering,
+                                color = colors.accent,
+                                modifier = Modifier.matchParentSize(),
+                                strokeWidth = 2.dp,
+                                outset = 3.dp,
+                            )
+                            FilledIconButton(
+                                onClick = toggle,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .motionPressScale(MotionPressTier.Row)
+                                    .semantics { contentDescription = playPauseLabel }
+                                    .openfyFocusRing(CircleShape, offset = (-1).dp)
+                            ) {
+                                MotionPlayPauseIcon(isPlayingOrBuffering, LocalContentColor.current, Modifier.size(20.dp))
+                            }
+                        }
                     }
                     ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = colors.text,
                         modifier = Modifier.motionPressScale(MotionPressTier.Row).openfyFocusRing(CircleShape, offset = (-1).dp), action = next)
@@ -354,8 +367,17 @@ internal fun MiniPlayer(
                             .semantics { contentDescription = playPauseLabel }
                             .openfyFocusRing(CircleShape, offset = (-1).dp)
                     ) {
-                        Box(Modifier.size(34.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
-                            MotionPlayPauseIcon(state.playing, colors.onAccent, Modifier.size(20.dp))
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            PlayLoadingRing(
+                                active = state.buffering,
+                                color = colors.accent,
+                                modifier = Modifier.matchParentSize(),
+                                strokeWidth = 2.dp,
+                                outset = 3.dp,
+                            )
+                            Box(Modifier.matchParentSize().background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+                                MotionPlayPauseIcon(isPlayingOrBuffering, colors.onAccent, Modifier.size(20.dp))
+                            }
                         }
                     }
                     ActionIcon(
@@ -376,21 +398,30 @@ internal fun MiniPlayer(
                             .semantics { contentDescription = playPauseLabel },
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .clayPressFeedback(clayTokens, CircleShape, scaleTarget = 0.97f)
-                                .clay(
-                                    tier = ClayTier.Pebble,
-                                    shape = CircleShape,
-                                    colors = clayColors,
-                                    clay = clayTokens,
-                                    tinted = tintedClay,
-                                    tintedPalette = clayResolved
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            MotionPlayPauseIcon(state.playing, clayColors.onAccent, Modifier.size(20.dp))
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            PlayLoadingRing(
+                                active = state.buffering,
+                                color = clayColors.accent,
+                                modifier = Modifier.matchParentSize(),
+                                strokeWidth = 2.dp,
+                                outset = 3.dp,
+                            )
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .clayPressFeedback(clayTokens, CircleShape, scaleTarget = 0.97f)
+                                    .clay(
+                                        tier = ClayTier.Pebble,
+                                        shape = CircleShape,
+                                        colors = clayColors,
+                                        clay = clayTokens,
+                                        tinted = tintedClay,
+                                        tintedPalette = clayResolved
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MotionPlayPauseIcon(isPlayingOrBuffering, clayColors.onAccent, Modifier.size(20.dp))
+                            }
                         }
                     }
                     ActionIcon(
@@ -405,7 +436,16 @@ internal fun MiniPlayer(
                             .motionPressScale(MotionPressTier.Row)
                             .semantics { contentDescription = playPauseLabel }
                     ) {
-                        MotionPlayPauseIcon(state.playing, PlayerText, Modifier.size(24.dp))
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            PlayLoadingRing(
+                                active = state.buffering,
+                                color = Color.White,
+                                modifier = Modifier.matchParentSize(),
+                                strokeWidth = 2.dp,
+                                outset = 2.dp,
+                            )
+                            MotionPlayPauseIcon(isPlayingOrBuffering, PlayerText, Modifier.size(24.dp))
+                        }
                     }
                     ActionIcon(Icons.Default.SkipNext, "Siguiente", tint = PlayerText,
                         modifier = Modifier.motionPressScale(MotionPressTier.Row), action = next)
@@ -532,7 +572,8 @@ private fun MinimalMiniPlayer(
         fontWeight = FontWeight.Normal
     )
     val coverBg = if (isTintedPage) MinimalTintedLine else minimalArtworkFallbackColor(OpenfyTheme.tokens)
-    val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
+    val isPlayingOrBuffering = state.playing || state.buffering
+    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
     val progressTrack = if (isTintedPage) MinimalTintedControlBorder else minimalControlBorderColor(OpenfyTheme.tokens)
     val progressFill = minimalAccentColor(colors, OpenfyTheme.darkColors, isTintedPage)
 
@@ -628,15 +669,25 @@ private fun MinimalMiniPlayer(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(MinimalControlShape)
-                        .background(playBg, MinimalControlShape)
-                        .border(1.dp, minimalControlBorder(colors, OpenfyTheme.tokens, tinted = isTintedPage, pressed = playPressed), MinimalControlShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    MotionPlayPauseIcon(state.playing, titleColor, Modifier.size(20.dp))
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    PlayLoadingRing(
+                        active = state.buffering,
+                        color = progressFill,
+                        modifier = Modifier.matchParentSize(),
+                        strokeWidth = 2.dp,
+                        outset = 2.5.dp,
+                        cornerRadius = 6.dp,
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(MinimalControlShape)
+                            .background(playBg, MinimalControlShape)
+                            .border(1.dp, minimalControlBorder(colors, OpenfyTheme.tokens, tinted = isTintedPage, pressed = playPressed), MinimalControlShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MotionPlayPauseIcon(isPlayingOrBuffering, titleColor, Modifier.size(20.dp))
+                    }
                 }
             }
         }

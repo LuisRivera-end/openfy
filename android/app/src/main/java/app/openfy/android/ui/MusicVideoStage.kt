@@ -940,26 +940,36 @@ private fun PortraitVideoStage(
                                     onClick = vm::previous,
                                     iconSize = 34.dp,
                                 )
-                                FilledIconButton(
-                                    onClick = vm::toggle,
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .semantics {
-                                            contentDescription = strings.t(
-                                                if (state.playing) "player.expandedPause" else "player.expandedPlay"
-                                            )
-                                        },
-                                    shape = CircleShape,
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = PlayerText,
-                                        contentColor = Color.Black,
-                                    ),
-                                ) {
-                                    MotionPlayPauseIcon(
-                                        playing = state.playing,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(34.dp),
+                                val isPlayingOrBuffering = state.playing || state.buffering
+                                Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                                    PlayLoadingRing(
+                                        active = state.buffering,
+                                        color = Color.White,
+                                        modifier = Modifier.matchParentSize(),
+                                        strokeWidth = 3.dp,
+                                        outset = 4.dp,
                                     )
+                                    FilledIconButton(
+                                        onClick = vm::toggle,
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .semantics {
+                                                contentDescription = strings.t(
+                                                    if (isPlayingOrBuffering) "player.expandedPause" else "player.expandedPlay"
+                                                )
+                                            },
+                                        shape = CircleShape,
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = PlayerText,
+                                            contentColor = Color.Black,
+                                        ),
+                                    ) {
+                                        MotionPlayPauseIcon(
+                                            playing = isPlayingOrBuffering,
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(34.dp),
+                                        )
+                                    }
                                 }
                                 StageIconButton(
                                     icon = Icons.Default.SkipNext,
@@ -1364,21 +1374,31 @@ private fun ImmersiveLandscapeVideoStage(
                                             onClick = { wakeControls(); vm.previous() },
                                             iconSize = 26.dp,
                                         )
+                                        val isPlayingOrBuffering = state.playing || state.buffering
                                         IconButton(
                                             onClick = { wakeControls(); vm.toggle() },
                                             modifier = Modifier
                                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                                 .semantics {
                                                     contentDescription = strings.t(
-                                                        if (state.playing) "player.expandedPause" else "player.expandedPlay"
+                                                        if (isPlayingOrBuffering) "player.expandedPause" else "player.expandedPlay"
                                                     )
                                                 },
                                         ) {
-                                            MotionPlayPauseIcon(
-                                                playing = state.playing,
-                                                tint = PlayerText,
-                                                modifier = Modifier.size(30.dp),
-                                            )
+                                            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                                PlayLoadingRing(
+                                                    active = state.buffering,
+                                                    color = Color.White,
+                                                    modifier = Modifier.matchParentSize(),
+                                                    strokeWidth = 2.dp,
+                                                    outset = 2.dp,
+                                                )
+                                                MotionPlayPauseIcon(
+                                                    playing = isPlayingOrBuffering,
+                                                    tint = PlayerText,
+                                                    modifier = Modifier.size(30.dp),
+                                                )
+                                            }
                                         }
                                         StageIconButton(
                                             icon = Icons.Default.SkipNext,

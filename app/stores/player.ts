@@ -1116,6 +1116,7 @@ ext) or at the end of the queue. Per device. */
     if (!audio.getAttribute('src') || audio.error) { loadCurrent(true, position.value); return }
     wantsPlayback = true
     error.value = ''
+    if (audio.readyState < 3) buffering.value = true
     const requestedSource = audio.getAttribute('src')
     if (deckA && deckB) connectAudioDecks(deckA, deckB)
     void audio.play().catch((reason: DOMException) => {

@@ -275,11 +275,13 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
             deck.Producer = Task.Run(() => ProduceAsync(deck), deck.Cancellation.Token);
             Playing = autoplay;
+            if (!autoplay) Buffering = false;
             Report(autoplay ? PlaybackPresenceState.Buffering : PlaybackPresenceState.Paused);
             WakeMonitor();
         }
         catch (Exception error)
         {
+            Buffering = false;
             await DisposeRawDecoderAsync(reader, net, deckCts);
             await StopDecksAsync(keepOutput: true);
             if (generation == Volatile.Read(ref requestedGeneration)) Report(PlaybackPresenceState.Failed, error.Message);
@@ -744,6 +746,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
                     active.HasReportedEnd = true;
                     Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Duration));
                     Playing = false;
+                    Buffering = false;
                     currentOutput.Pause();
                     fireEnded = true;
                 }
@@ -779,6 +782,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
 
         Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Position));
         Playing = false;
+        Buffering = false;
         output?.Pause();
 
         DeckSession? active;
@@ -817,6 +821,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
     {
         Volatile.Write(ref pausedPositionBits, BitConverter.DoubleToInt64Bits(Position));
         Playing = false;
+        Buffering = false;
         output?.Pause();
         if (IsTransitionActive) AbortActiveTransitionOnPause();
         var state = Volatile.Read(ref presence).State;

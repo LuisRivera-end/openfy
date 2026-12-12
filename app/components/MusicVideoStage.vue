@@ -252,14 +252,14 @@ defineExpose({ queueRevealed, toggleQueueScroll, scrollToTop })
           <div v-if="portrait" class="video-stage-transport transport">
             <button class="icon-button toggle" :class="{ active: player.shuffle }" :title="shuffleLabel" :aria-label="shuffleLabel" :aria-pressed="player.shuffle" @click="player.toggleShuffle"><OIcon :name="player.shuffleMode === 'smart' ? 'shuffleSmart' : 'shuffle'" :size="22" /></button>
             <button class="icon-button" :aria-label="t('player.expandedPrevious')" @click="player.advance(-1)"><OIcon name="previous" :size="30" /></button>
-            <button class="play-button" :aria-label="player.playing ? t('player.expandedPause') : t('player.expandedPlay')" @click="player.toggle"><OIcon :name="player.playing ? 'pause' : 'play'" morph :size="30" /></button>
+            <button class="play-button" :class="{ 'is-buffering': player.buffering }" :data-buffering="player.buffering ? 'true' : undefined" :aria-label="player.playing ? t('player.expandedPause') : t('player.expandedPlay')" @click="player.toggle"><PlayLoadingRing v-if="player.buffering" /><OIcon :name="player.playing ? 'pause' : 'play'" morph :size="30" /></button>
             <button class="icon-button" :aria-label="t('player.expandedNext')" @click="player.advance(1)"><OIcon name="next" :size="30" /></button>
             <button class="icon-button toggle" :class="{ active: player.repeat !== 'off' }" :aria-label="t('player.expandedRepeat')" @click="player.cycleRepeat"><OIcon :name="player.repeat === 'one' ? 'repeatOne' : 'repeat'" :size="22" /></button>
           </div>
           <div class="video-stage-row">
             <div v-if="!portrait" class="video-stage-group">
               <button class="icon-button" :aria-label="t('player.expandedPrevious')" @click="player.advance(-1)"><OIcon name="previous" :size="24" /></button>
-              <button class="icon-button video-stage-play" :aria-label="player.playing ? t('player.expandedPause') : t('player.expandedPlay')" @click="player.toggle"><OIcon :name="player.playing ? 'pause' : 'play'" morph :size="28" /></button>
+              <button class="icon-button video-stage-play" :class="{ 'is-buffering': player.buffering }" :data-buffering="player.buffering ? 'true' : undefined" :aria-label="player.playing ? t('player.expandedPause') : t('player.expandedPlay')" @click="player.toggle"><PlayLoadingRing v-if="player.buffering" /><OIcon :name="player.playing ? 'pause' : 'play'" morph :size="28" /></button>
               <button class="icon-button" :aria-label="t('player.expandedNext')" @click="player.advance(1)"><OIcon name="next" :size="24" /></button>
               <span v-if="finePointer" class="video-stage-volume"><OIcon name="volume" :size="20" /><input :aria-label="t('player.expandedVolume')" class="volume-slider" type="range" min="0" max="1" step="0.01" :value="player.volume" :aria-valuetext="`${Math.round(player.volume * 100)} %`" @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"></span>
               <span class="video-stage-time">{{ timeText }}</span>
