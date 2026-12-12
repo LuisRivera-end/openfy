@@ -323,9 +323,9 @@ class DesignQaTest {
             settle(3000); capture("12-home-miniplayer")
             compose.onNodeWithContentDescription("Abrir reproductor").performClick()
             settle(8000); capture("13-player-cover")
-            compose.onNodeWithText("Letras").performClick(); settle(9000); capture("14-player-lyrics")
-            compose.onNodeWithText("Cola").performClick(); settle(2000); capture("15-player-queue")
-            compose.onNodeWithText("Portada").performClick()
+            compose.onNodeWithContentDescription("Mostrar letras").performClick(); settle(9000); capture("14-player-lyrics")
+            compose.onNodeWithContentDescription("Mostrar cola").performClick(); settle(2000); capture("15-player-queue")
+            compose.onNodeWithContentDescription("Cerrar cola").performClick()
             compose.onNodeWithContentDescription("Cerrar reproductor").performClick(); settle(1000)
             main { model.toggle() }
         } else {

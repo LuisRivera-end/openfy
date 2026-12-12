@@ -368,6 +368,8 @@
     "playbackMode": "Modo de reproducción",
     "modeSong": "Canción",
     "modeVideo": "Vídeo",
+    "switchToVideo": "Cambiar a vídeo",
+    "playingFrom": "Reproduciendo desde",
     "videoFailed": "No se pudo cargar el vídeo. La canción sigue sonando.",
     "videoPlayer": "Reproductor de vídeo",
     "captions": "Subtítulos",

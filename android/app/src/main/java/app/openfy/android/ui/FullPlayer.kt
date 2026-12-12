@@ -53,7 +53,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,6 +85,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
@@ -104,6 +108,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -140,12 +145,14 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
-private val playerModes = listOf("Portada", "Letras", "Cola")
+// Portrait player modes: the cover is the resting state; lyrics and queue are toggled from the action row.
+private const val ModeCover = "Portada"
+private const val ModeLyrics = "Letras"
+private const val ModeQueue = "Cola"
 private val playerListFade = 32.dp
 private val upcomingLyricsOpacity = floatArrayOf(1f, .52f, .33f, .21f, .11f, .06f)
 private val BigPictureInactiveWordColor = Color.White.copy(alpha = 0.60f)
-private const val ModePillAlpha = 0.12f
-private const val SelectedModeAlpha = 0.20f
+private const val VideoChipAlpha = 0.12f
 private const val PortraitLockReleaseMs = 4_000L
 private const val PortraitAngleToleranceDeg = 35
 private val lyricsJson = Json { ignoreUnknownKeys = true }
@@ -169,7 +176,7 @@ internal fun FullPlayer(
     overlayOpen: Boolean = false,
     sharedTransition: PlayerSharedTransition? = null
 ) {
-    var mode by rememberSaveable { mutableStateOf("Portada") }
+    var mode by rememberSaveable { mutableStateOf(ModeCover) }
     val picture = rememberMobilePicture()
     var pictureQueue by rememberSaveable { mutableStateOf(false) }
     var videoQueueOpen by rememberSaveable { mutableStateOf(false) }
@@ -436,29 +443,28 @@ internal fun FullPlayer(
             ) {
                 AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
                 Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                    PlayerHeader(contextTitle, dismiss, actions, openPicture = picture.enter.takeIf { picture.available }, swipeOffset = swipeOffset)
-                    if (showVideoSwitch) {
-                        PlaybackModeSwitch(
-                            videoMode = false,
-                            onSelectVideoMode = vm::setVideoMode,
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .padding(bottom = 8.dp),
-                        )
-                    }
-                    ModeSelector(mode, onSelect = { mode = it }, reduced = reduced, Modifier.align(Alignment.CenterHorizontally))
-                    Spacer(Modifier.height(12.dp))
+                    PlayerHeader(contextTitle, dismiss, actions, swipeOffset = swipeOffset)
+                    Spacer(Modifier.height(8.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         val wide = maxWidth > maxHeight * 1.2f
+                        val actionRow: @Composable () -> Unit = {
+                            PlayerActionRow(
+                                mode = mode,
+                                onSelectMode = { mode = it },
+                                showVideoSwitch = showVideoSwitch,
+                                onSwitchToVideo = { vm.setVideoMode(true) },
+                                openPicture = picture.enter.takeIf { picture.available },
+                            )
+                        }
                         val content: @Composable (String, Modifier) -> Unit = { activeMode, modifier ->
                             when (activeMode) {
-                                "Portada" -> PlayerArtwork(
+                                ModeCover -> PlayerArtwork(
                                     song = song,
                                     playing = state.playing,
                                     motion = effects && motion,
                                     dismiss = dismiss,
                                     modifier = modifier,
-                                    alignment = if (wide) Alignment.Center else Alignment.BottomCenter,
+                                    alignment = Alignment.Center,
                                     reduced = reduced,
                                     swipeOffset = swipeOffset,
                                     onNext = { skipDirection = 1; vm.next() },
@@ -466,8 +472,8 @@ internal fun FullPlayer(
                                     skipDirection = skipDirection,
                                     sharedTransition = sharedTransition
                                 )
-                                "Letras" -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
-                                "Cola" -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
+                                ModeLyrics -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
+                                ModeQueue -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
                             }
                         }
                         if (wide) {
@@ -487,6 +493,7 @@ internal fun FullPlayer(
                                 Column(Modifier.weight(1f)) {
                                     PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                     PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                                    actionRow()
                                 }
                             }
                         } else {
@@ -500,11 +507,13 @@ internal fun FullPlayer(
                                     },
                                     label = "playerPortraitMode"
                                 ) { activeMode ->
-                                    if (activeMode == "Portada") {
-                                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                                            content(activeMode, Modifier.weight(1f, fill = false).fillMaxWidth())
-                                            Spacer(Modifier.height(24.dp))
+                                    if (activeMode == ModeCover) {
+                                        // The cover is centred in the free space; the title stays anchored above the progress bar.
+                                        Column(Modifier.fillMaxSize()) {
+                                            content(activeMode, Modifier.weight(1f).fillMaxWidth())
+                                            Spacer(Modifier.height(20.dp))
                                             PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
+                                            Spacer(Modifier.height(8.dp))
                                         }
                                     } else {
                                         Column(Modifier.fillMaxSize()) {
@@ -515,6 +524,7 @@ internal fun FullPlayer(
                                     }
                                 }
                                 PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                                actionRow()
                             }
                         }
                     }
@@ -529,91 +539,133 @@ private fun PlayerHeader(
     context: String?,
     dismiss: () -> Unit,
     actions: () -> Unit,
-    openPicture: (() -> Unit)? = null,
     swipeOffset: Animatable<Float, AnimationVector1D>? = null
 ) {
+    val strings = LocalStrings.current
     Row(
         Modifier.fillMaxWidth().playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ActionIcon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", tint = PlayerText, action = dismiss)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Sonando ahora", color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-            if (!context.isNullOrBlank()) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (context.isNullOrBlank()) {
+                Text(strings.t("player.nowPlaying"), color = PlayerText, fontSize = 13.sp, lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+            } else {
+                Text(strings.t("player.playingFrom").uppercase(), color = PlayerSecondaryText, fontSize = 10.sp,
+                    lineHeight = 13.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 Text(context, color = PlayerText, fontSize = 13.sp, lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        if (openPicture != null) {
-            ActionIcon(Icons.Default.Fullscreen, "Abrir Big Picture", tint = PlayerText, action = openPicture)
         }
         ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
     }
 }
 
+/**
+ * Quiet row under the transport: the «switch to video» chip on the left and the secondary
+ * destinations (lyrics, Big Picture, queue) as plain icons on the right. Lyrics and queue toggle
+ * against the cover, so tapping the active one returns to it.
+ */
 @Composable
-private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Boolean, modifier: Modifier = Modifier) {
-    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val largeClayFont = isClay && LocalDensity.current.fontScale >= 1.3f
-    val selectedOverlay = (SelectedModeAlpha - ModePillAlpha) / (1f - ModePillAlpha)
+private fun PlayerActionRow(
+    mode: String,
+    onSelectMode: (String) -> Unit,
+    showVideoSwitch: Boolean,
+    onSwitchToVideo: () -> Unit,
+    openPicture: (() -> Unit)?,
+) {
+    val strings = LocalStrings.current
     val motionUi = LocalMotionUiConfig.current
     val view = LocalView.current
-    val selectedIndex = playerModes.indexOf(mode).coerceAtLeast(0)
-    val indicatorPos = remember { Animatable(selectedIndex.toFloat()) }
-    LaunchedEffect(selectedIndex, motionUi.active, reduced) {
-        if (motionUi.active && !reduced) {
-            indicatorPos.animateTo(selectedIndex.toFloat(), motionUi.specs.defaultSpatial())
-        } else {
-            indicatorPos.snapTo(selectedIndex.toFloat())
-        }
-    }
-    val rowBgMod = if (isClay) {
-        Modifier.background(Color.White.copy(alpha = ModePillAlpha), CircleShape)
-    } else {
-        Modifier.clip(CircleShape).background(Color.White.copy(alpha = ModePillAlpha))
-    }
-    Row(
-        modifier
-            .then(rowBgMod)
-            .selectableGroup()
-            .then(if (largeClayFont) Modifier.wrapContentWidth() else Modifier)
-            .padding(3.dp)
-            .drawBehind {
-                if (!largeClayFont) {
-                    val slotWidth = size.width / playerModes.size.toFloat()
-                    val x = indicatorPos.value.coerceIn(0f, (playerModes.size - 1).toFloat()) * slotWidth
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = selectedOverlay),
-                        topLeft = Offset(x, 0f),
-                        size = Size(slotWidth, size.height),
-                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                    )
-                }
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        for (label in playerModes) {
-            val selected = mode == label
-            val textColor by animateColorAsState(
-                if (selected) PlayerText else PlayerSecondaryText,
-                if (reduced) snap() else tween(180),
-                label = "modePillText"
-            )
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (showVideoSwitch) {
+            val chipLabel = strings.t("player.switchToVideo")
             Box(
-                (if (largeClayFont) Modifier.wrapContentWidth() else Modifier.width(78.dp)).heightIn(min = 48.dp)
-                    .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier)
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
                     .clip(CircleShape)
-                    .then(if (largeClayFont && selected) Modifier.background(Color.White.copy(alpha = SelectedModeAlpha), CircleShape) else Modifier)
-                    .selectable(selected = selected, role = Role.Tab, onClick = {
+                    .clickable(role = Role.Button, onClickLabel = chipLabel) {
                         MotionHaptics.tick(view, motionUi)
-                        onSelect(label)
-                    })
-                    .padding(horizontal = if (largeClayFont) 5.dp else 8.dp),
-                contentAlignment = Alignment.Center
+                        onSwitchToVideo()
+                    }
+                    .semantics { testTag = "player-switch-to-video" },
+                contentAlignment = Alignment.CenterStart
             ) {
-                Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    softWrap = false, overflow = TextOverflow.Clip)
+                Row(
+                    Modifier
+                        .background(Color.White.copy(alpha = VideoChipAlpha), CircleShape)
+                        .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.SmartDisplay, contentDescription = null, tint = PlayerText, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(chipLabel, color = PlayerText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+        }
+        Spacer(Modifier.weight(1f))
+        val lyricsOpen = mode == ModeLyrics
+        PlayerToggleIcon(
+            icon = Icons.Outlined.Lyrics,
+            label = strings.t(if (lyricsOpen) "player.hideLyrics" else "player.showLyrics"),
+            active = lyricsOpen,
+        ) { onSelectMode(if (lyricsOpen) ModeCover else ModeLyrics) }
+        if (openPicture != null) {
+            PlayerToggleIcon(
+                icon = Icons.Default.OpenInFull,
+                label = strings.t("player.enterBigPicture"),
+                active = false,
+                iconSize = 20.dp,
+                action = openPicture,
+            )
+        }
+        val queueOpen = mode == ModeQueue
+        PlayerToggleIcon(
+            icon = Icons.AutoMirrored.Filled.QueueMusic,
+            label = strings.t(if (queueOpen) "player.closeQueue" else "player.showQueue"),
+            active = queueOpen,
+        ) { onSelectMode(if (queueOpen) ModeCover else ModeQueue) }
+    }
+}
+
+@Composable
+private fun PlayerToggleIcon(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    action: () -> Unit,
+) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val reduced = LocalReducedMotion.current
+    val motionUi = LocalMotionUiConfig.current
+    val view = LocalView.current
+    val activeColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
+    val tint by animateColorAsState(if (active) activeColor else PlayerText,
+        if (reduced) snap() else tween(200), label = "playerToggleTint")
+    val dot by animateFloatAsState(if (active) 1f else 0f,
+        if (reduced) snap() else tween(200), label = "playerToggleDot")
+    IconButton(
+        onClick = { MotionHaptics.tick(view, motionUi); action() },
+        modifier = Modifier
+            .size(48.dp)
+            .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
+            .semantics { selected = active }
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(iconSize), tint = tint)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 5.dp)
+                    .size(4.dp)
+                    .graphicsLayer { scaleX = dot; scaleY = dot; alpha = dot }
+                    .background(activeColor, CircleShape)
+            )
         }
     }
 }
@@ -1811,10 +1863,27 @@ internal fun PlayerQueue(
     }
     val songs = remember(library.songs) { library.songs.associateBy { it.id } }
     val current = rows.getOrNull(state.index)
-    val displayed = listOfNotNull(current) + upcoming
     val motionUi = LocalMotionUiConfig.current
     val placementSpec = if (motionUi.active) motionUi.specs.defaultSpatial<androidx.compose.ui.unit.IntOffset>() else null
-    LazyColumn(modifier.fillMaxWidth().playerListEdges(),
+    val listState = rememberLazyListState()
+    // Shuffle shows the upcoming rows in play order, not queue order, so a drop there has no
+    // unambiguous queue index; the row menu keeps "Subir"/"Bajar" for that case.
+    val canReorder = !activeShuffle && upcoming.size > 1
+    val latestUpcoming by rememberUpdatedState(upcoming)
+    val reorder = rememberQueueReorderState(listState, queueVersion = state.queue to state.index) { key, position ->
+        val from = latestUpcoming.firstOrNull { it.key == key }?.index
+        val to = latestUpcoming.getOrNull(position)?.index
+        if (from != null && to != null && from != to) vm.moveQueue(from, to)
+    }
+    // Remembered so the gesture modifiers below keep the same pointerInput block across the frequent
+    // recompositions driven by playback position; a new block would restart the detector mid-drag.
+    val upcomingKeys = remember { { latestUpcoming.map { it.key } } }
+    val orderedUpcoming = reorder.order?.let { keys ->
+        val byKey = upcoming.associateBy { it.key }
+        keys.mapNotNull { byKey[it] }.takeIf { it.size == upcoming.size }
+    } ?: upcoming
+    val displayed = listOfNotNull(current) + orderedUpcoming
+    LazyColumn(modifier.fillMaxWidth().playerListEdges(), state = listState,
         contentPadding = PaddingValues(top = playerListFade - 12.dp, bottom = playerListFade)) {
         if (current != null) {
             item("now-heading") { QueueHeading("Ahora suena") }
@@ -1824,9 +1893,23 @@ internal fun PlayerQueue(
             }
         }
         item("next-heading") { QueueHeading("A continuación") }
-        items(upcoming, key = { it.key }, contentType = { "track" }) { row ->
+        items(orderedUpcoming, key = { it.key }, contentType = { "track" }) { row ->
+            val dragging = reorder.isDragging(row.key)
+            val rowModifier = if (dragging) {
+                Modifier.zIndex(1f).graphicsLayer {
+                    translationY = reorder.offset
+                    shadowElevation = 12.dp.toPx()
+                    shape = RoundedCornerShape(Radii.row)
+                    clip = true
+                    if (motionUi.active) { scaleX = 1.02f; scaleY = 1.02f }
+                }.background(PlayerSurface)
+            } else Modifier.animateItem(placementSpec = placementSpec)
+            val longPress = remember(reorder, row.key) { Modifier.queueLongPressDrag(reorder, row.key, upcomingKeys) }
+            val handle = remember(reorder, row.key) { Modifier.queueDragHandle(reorder, row.key, upcomingKeys) }
             QueueRow(vm, row, songs[row.id], displayed, active = false, playing = false,
-                modifier = Modifier.animateItem(placementSpec = placementSpec))
+                modifier = if (canReorder) rowModifier.then(longPress) else rowModifier,
+                dragHandle = if (canReorder) handle else null,
+                swallowClick = reorder::swallowsClick)
         }
     }
 }
@@ -1845,7 +1928,9 @@ private fun QueueRow(
     displayed: List<QueueOccurrence>,
     active: Boolean,
     playing: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dragHandle: Modifier? = null,
+    swallowClick: () -> Boolean = { false }
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     var menu by remember { mutableStateOf(false) }
@@ -1866,7 +1951,7 @@ private fun QueueRow(
     } else Modifier
     Row(
         modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row).then(status)
-            .then(flatActiveMod).clickable { vm.jump(row.index) },
+            .then(flatActiveMod).clickable { if (!swallowClick()) vm.jump(row.index) },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = PlayerSurface)
@@ -1884,6 +1969,14 @@ private fun QueueRow(
         if (isClay && active) {
             ClayEqualizerBars(playing = playing, color = accentColor, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
+        }
+        if (dragHandle != null) {
+            Box(
+                dragHandle.size(48.dp).semantics { contentDescription = "Arrastrar para mover ${song?.title ?: "la canción"}" },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.DragHandle, contentDescription = null, tint = PlayerSecondaryText, modifier = Modifier.size(22.dp))
+            }
         }
         Box {
             ActionIcon(Icons.Default.MoreVert, "Opciones de la pista", tint = PlayerText) { menu = true }
