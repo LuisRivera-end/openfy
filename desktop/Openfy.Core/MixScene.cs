@@ -17,8 +17,8 @@ public static class MixScene
     public const double MaxPhaseSeconds = 1.0, PhaseShare = 0.3;
     /// <summary>The pair is centred on the viewport, keeping at least 6 % of its width on each side.</summary>
     public const double StageMargin = 0.06;
-    /// <summary>The crossfader between the covers takes 34 % of a cover side, never less than 132 px.</summary>
-    public const double BridgeShare = 0.34, BridgeMin = 132;
+    /// <summary>The crossfader between the covers takes half a cover side, never less than 168 px.</summary>
+    public const double BridgeShare = 0.5, BridgeMin = 168;
     /// <summary>A cover side is at most 66 % of the stage height, and cover plus caption always fit the stage.</summary>
     public const double MaxHeightShare = 0.66;
     /// <summary>Room under each cover for its title and artist, and the gap above them.</summary>
@@ -28,6 +28,13 @@ public static class MixScene
     /// <summary>Largest bass pulse of the louder cover (the view scales by 1 + PulseScale × bass × gain).</summary>
     public const double PulseScale = 0.02;
     public const int BeamsFadeMilliseconds = 600;
+    /// <summary>The incoming cover starts to arrive after a quarter of the enter phase, once the lyrics have left.</summary>
+    public const double ArriveShare = 0.25;
+    /// <summary>
+    /// How far the incoming cover has grown back (see <see cref="Grow"/>) when the picture's title and mini progress
+    /// return under the slot, and when the lyrics return beside it (the cover has cleared their column by then).
+    /// </summary>
+    public const double InfoLands = 0.55, LyricsLand = 0.8;
     public const double VeilOpacity = 0.30, BeamAlpha = 0.12;
 
     public readonly record struct Box(double X, double Y, double Width, double Height)
@@ -116,8 +123,8 @@ public static class MixScene
         if (t < growStart)
         {
             var offRight = restIn with { X = Math.Max(viewportWidth, restIn.Right) };
-            incoming = Lerp(offRight, restIn, EaseOutCubic(Unit(t, 0.15 * e, e)));
-            incomingOpacity = inDim * Unit(t, 0.15 * e, 0.75 * e);
+            incoming = Lerp(offRight, restIn, EaseOutCubic(Unit(t, ArriveShare * e, e)));
+            incomingOpacity = inDim * Unit(t, ArriveShare * e, 0.8 * e);
         }
         else
         {
@@ -129,6 +136,16 @@ public static class MixScene
         double beams = e > 0 ? Math.Clamp(Math.Min(t / e, (d - t) / x), 0, 1) : 0;
         double captions = e > 0 ? Math.Clamp(Math.Min((t - 0.4 * e) / (0.6 * e), (growStart - t) / (0.3 * x)), 0, 1) : 0;
         return new State(outgoing, outgoingOpacity, incoming, incomingOpacity, beams, captions, fader, outGain, inGain);
+    }
+
+    /// <summary>
+    /// Progress (0..1, linear) of the incoming cover's way back to the slot at <paramref name="elapsedSec"/>: 0 while
+    /// the pair rests, 1 when it lands.
+    /// </summary>
+    public static double Grow(double elapsedSec, double durationSec)
+    {
+        if (!double.IsFinite(durationSec) || durationSec <= 0 || !double.IsFinite(elapsedSec)) return 0;
+        return Unit(elapsedSec, durationSec - 0.7 * PhaseSeconds(durationSec), durationSec);
     }
 
     /// <summary>Relative size of a resting cover whose deck plays at <paramref name="gain"/>.</summary>

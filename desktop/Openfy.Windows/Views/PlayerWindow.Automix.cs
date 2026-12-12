@@ -24,8 +24,11 @@ public sealed partial class PlayerWindow
     // The mixer publishes its generation on its next render pass; until then the scene waits at t = 0.
     private const int MixStartGraceMilliseconds = 750;
     private const int MixHandoffMilliseconds = 200;
+    // The picture's title changes to the incoming song only once its fade-out has had this long on screen, counted
+    // from the scene's first rendered frame: a busy UI thread may hold the fade until then.
+    private const int MixInfoSwapMilliseconds = 220;
     // The fader cap and the height reserved for the crossfader (label, rail, figure and its caption).
-    private const double MixCapWidth = 14, MixCapHeight = 30, MixBridgeHeight = 148;
+    private const double MixCapWidth = 16, MixCapHeight = 34, MixBridgeHeight = 188;
 
     private Border? mixOut, mixIn, mixKnob;
     private Image? mixOutImage, mixInImage;
@@ -40,14 +43,22 @@ public sealed partial class PlayerWindow
     private (string QueueId, string? Artwork, string Path, string[] Palette)? mixCover;
     private (string QueueId, string? Artwork)? mixCoverFailed;
     private string? mixCoverLoading;
-    private int mixCoverGeneration, mixInfoGeneration;
+    private int mixCoverGeneration;
+    // Picture title swapped to the incoming song; title/mini progress and lyrics already back while the cover lands.
+    private bool mixInfoSwapped, mixInfoLanded, mixLyricsLanded;
+    private long mixFirstFrameAt;
+    // Without tempo analysis the figure counts the mix down; its size fits the longest text it will show.
+    private bool mixCountdown;
+    private int mixFigureChars;
     // The slot and the free stage glide together when idle (compact) mode or a resize moves them.
     private (MixScene.Box Slot, MixScene.Box Stage) mixPlace, mixPlaceFrom, mixPlaceTo;
     private long mixPlaceMoveStarted;
     private double mixPairSide, mixBridgeWidth, mixBass;
     // The mixer reports progress once per audio block (about 20 times a second with the 100 ms WASAPI buffer):
     // the scene runs on its own frame clock and only leans on those reports, so it moves at the monitor's rate.
-    private const double MixClockPull = 0.15, MixClockMaxLead = 0.1, MixClockResync = 0.25;
+    // A lag of up to MixClockCatchUp seconds (the UI thread was busy when the mix began) is recovered at up to three
+    // times real speed instead of jumping; a larger one, or a clock ahead of the audio, resyncs at once.
+    private const double MixClockPull = 0.15, MixClockMaxLead = 0.1, MixClockResync = 0.25, MixClockCatchUp = 1.0;
     private double mixClock, mixReported, mixReportedAt, mixLastFrame;
     private bool mixClocked;
     // Frame pacing of the scene (QA): intervals between rendered frames, in seconds.
@@ -102,24 +113,26 @@ public sealed partial class PlayerWindow
     /// </summary>
     private StackPanel MixBridge()
     {
-        mixLabel = Ui.Text("", 12, true, Fixed);
-        mixLabel.CharacterSpacing = 260; mixLabel.Foreground = Ui.Brush("#FFFFFFD9"); mixLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        mixLabel = Ui.Text("", 13, true, Fixed);
+        mixLabel.CharacterSpacing = 280; mixLabel.Foreground = Ui.Brush("#FFFFFFD9"); mixLabel.HorizontalAlignment = HorizontalAlignment.Center;
         mixTrack = new Grid { Height = MixCapHeight };
         mixRailFrom = new GradientStop { Offset = 0, Color = Ui.Brush("#FFFFFF").Color };
         mixRailTo = new GradientStop { Offset = 1, Color = Ui.Brush("#FFFFFF").Color };
         var rail = new LinearGradientBrush { StartPoint = new(0, 0.5), EndPoint = new(1, 0.5), GradientStops = { mixRailFrom, mixRailTo }, Opacity = 0.85 };
-        mixTrack.Children.Add(new Border { Height = 4, CornerRadius = new(2), VerticalAlignment = VerticalAlignment.Center, Background = rail });
+        mixTrack.Children.Add(new Border { Height = 6, CornerRadius = new(3), VerticalAlignment = VerticalAlignment.Center, Background = rail });
         // End ticks: the outgoing deck on the left, the incoming one on the right.
         foreach (var align in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
-            mixTrack.Children.Add(new Border { Width = 2, Height = 16, CornerRadius = new(1), HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, Background = Ui.Brush("#FFFFFF66") });
+            mixTrack.Children.Add(new Border { Width = 2, Height = 20, CornerRadius = new(1), HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, Background = Ui.Brush("#FFFFFF66") });
         // A DJ fader cap: a white key with a dark groove across it.
         var cap = new Grid { Width = MixCapWidth, Height = MixCapHeight, HorizontalAlignment = HorizontalAlignment.Left };
         cap.Children.Add(new Border { CornerRadius = new(4), Background = Ui.Brush("#FFFFFF"), BorderThickness = new(1), BorderBrush = Ui.Brush("#00000033") });
-        cap.Children.Add(new Border { Width = 8, Height = 2, CornerRadius = new(1), Background = Ui.Brush("#0000004D"), VerticalAlignment = VerticalAlignment.Center });
+        cap.Children.Add(new Border { Width = 10, Height = 2, CornerRadius = new(1), Background = Ui.Brush("#0000004D"), VerticalAlignment = VerticalAlignment.Center });
         mixKnob = new Border { Child = cap, HorizontalAlignment = HorizontalAlignment.Left };
         mixTrack.Children.Add(mixKnob);
+        // Sized by PlaceMix to the gap; tabular digits keep the countdown from shifting sideways as it ticks.
         mixFigure = PlayerControls.SingleLine("", 26, true, Fixed); mixFigure.HorizontalAlignment = HorizontalAlignment.Center;
-        mixFigureNote = PlayerControls.SingleLine("", 13, palette: Fixed); mixFigureNote.Foreground = Ui.Brush("#FFFFFF99"); mixFigureNote.HorizontalAlignment = HorizontalAlignment.Center;
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(mixFigure, FontNumeralAlignment.Tabular);
+        mixFigureNote = PlayerControls.SingleLine("", 15, palette: Fixed); mixFigureNote.Foreground = Ui.Brush("#FFFFFFA6"); mixFigureNote.HorizontalAlignment = HorizontalAlignment.Center;
         var figure = new StackPanel { Spacing = 2, Margin = new(0, 4, 0, 0) }; figure.Children.Add(mixFigure); figure.Children.Add(mixFigureNote);
         var bridge = new StackPanel { Spacing = 12, Height = MixBridgeHeight, Visibility = Visibility.Collapsed, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
         bridge.Children.Add(mixLabel); bridge.Children.Add(mixTrack); bridge.Children.Add(figure);
@@ -172,6 +185,7 @@ public sealed partial class PlayerWindow
         UpdatePresentation();
         mixPlace = mixPlaceFrom = mixPlaceTo = MixPlaceNow();
         mixScene = mix; mixSeen = false; mixStarted = Stopwatch.GetTimestamp(); mixPlaceMoveStarted = 0;
+        mixInfoSwapped = mixInfoLanded = mixLyricsLanded = false; mixFirstFrameAt = 0;
         mixClock = 0; mixClocked = false; mixBass = 0; mixFrameCount = 0; mixPairSide = mixBridgeWidth = -1;
         mixRenderedAt = Stopwatch.GetTimestamp(); mixPumped = false;
 
@@ -191,9 +205,11 @@ public sealed partial class PlayerWindow
 
         ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
         artworkFrame.Opacity = 0;
-        if (lyricsHost != null) AnimateFade(lyricsHost, false, true);
-        // Each cover carries its own title now: the picture's title, artist and mini progress step aside until landing.
-        _ = SwapMixInfoAsync(mix.Incoming, ++mixInfoGeneration);
+        // The lyrics clear their column before the incoming cover arrives (ArriveShare of the enter phase).
+        if (lyricsHost != null) AnimateFade(lyricsHost, false, true, 200);
+        // Each cover carries its own title now: the picture's title, artist and mini progress step aside until the
+        // incoming cover lands; the title changes to that song in MixFrame, once this fade has really run.
+        if (info != null) AnimateFade(info, false, true, 160);
         ShowMiniProgress(false);
         mixBeams?.Show();
         CompositionTarget.Rendering += MixFrame;
@@ -205,7 +221,7 @@ public sealed partial class PlayerWindow
         if (mixLabel == null || mixFigure == null || mixFigureNote == null || mixBridge == null) return;
         bool automix = model.AudioEffects.TransitionMode == "automix";
         mixLabel.Text = automix ? "AUTOMIX" : "CROSSFADE";
-        string length = $"{mix.DurationSec.ToString("0.#", CultureInfo.GetCultureInfo("es-MX"))} s";
+        string length = MixSeconds(mix.DurationSec);
         string figure = length, note = automix ? "Mezcla automática" : "Fundido cruzado";
         if (automix) {
             var from = model.TrackAnalysisFor(mix.Outgoing); var to = model.TrackAnalysisFor(mix.Incoming);
@@ -218,18 +234,46 @@ public sealed partial class PlayerWindow
             } else if (key.Length > 0) note = key;
         }
         mixFigure.Text = figure; mixFigureNote.Text = note;
-        AutomationProperties.SetName(mixBridge, $"Mezclando con {(automix ? "AutoMix" : "Crossfade")}: {figure}, {note}");
+        // The length counts down to the landing; BPM stay put. Size is fitted to the widest text, once.
+        mixCountdown = ReferenceEquals(figure, length); mixFigureChars = figure.Length; mixBridgeWidth = -1;
+        AutomationProperties.SetName(mixBridge, $"Mezclando con {(automix ? "AutoMix" : "Crossfade")}: {(mixCountdown ? $"{length} de mezcla" : figure)}, {note}");
         if (mixRailFrom != null) mixRailFrom.Color = RailColor(model.Palette);
         if (mixRailTo != null) mixRailTo.Color = RailColor(mixCover is { } cover && cover.QueueId == mix.Incoming.Entry.QueueId ? cover.Palette : null);
     }
 
-    /// <summary>Title and artist fade out as the mix begins and change to the incoming song, which lands with them.</summary>
-    private async Task SwapMixInfoAsync(SongRow incoming, int own)
+    /// <summary>Seconds of mix with one decimal, as the crossfader shows them ("8.6 s").</summary>
+    private static string MixSeconds(double seconds) =>
+        $"{Math.Max(0, seconds).ToString("0.0", CultureInfo.GetCultureInfo("es-MX"))} s";
+
+    /// <summary>
+    /// Per-frame steps that are not geometry: the title swap once its fade-out has run, the countdown, and the
+    /// picture's title, mini progress and lyrics returning while the incoming cover is still growing back, so the
+    /// landing never shows a bare cover.
+    /// </summary>
+    private void StepMixInfo(MixStart mix, long now)
     {
-        if (info != null) AnimateFade(info, false, true, 160);
-        await Task.Delay(160);
-        if (released || own != mixInfoGeneration) return;
-        title.Text = incoming.Title; artist.Text = incoming.Artist;
+        if (!mixInfoSwapped && (now - mixFirstFrameAt) * 1000 >= MixInfoSwapMilliseconds * Stopwatch.Frequency) {
+            mixInfoSwapped = true;
+            title.Text = mix.Incoming.Title; artist.Text = mix.Incoming.Artist;
+        }
+        if (mixCountdown && mixFigure != null) {
+            string left = MixSeconds(mix.DurationSec - mixClock);
+            if (mixFigure.Text != left) mixFigure.Text = left;
+        }
+        double grow = MixScene.Grow(mixClock, mix.DurationSec);
+        if (grow <= 0 || model.Current?.Entry.QueueId != mix.Incoming.Entry.QueueId || model.Error.Length > 0) return;
+        if (!mixInfoLanded && grow >= MixScene.InfoLands) {
+            mixInfoLanded = mixInfoSwapped = true;
+            title.Text = model.Title; artist.Text = model.Artist;
+            if (info != null) AnimateFade(info, true, true, 280, explicitStart: true);
+            ShowMiniProgress(true, 280);
+        }
+        if (!mixLyricsLanded && grow >= MixScene.LyricsLand) {
+            // From here BuildLyrics and the word sweep run again (see HoldingLyrics).
+            mixLyricsLanded = true;
+            BuildLyrics();
+            if (lyricsHost != null) AnimateFade(lyricsHost, true, true, 320, explicitStart: true);
+        }
     }
 
     /// <summary>The compact mini progress belongs to the song under the slot: it steps aside while the pair is out.</summary>
@@ -271,6 +315,7 @@ public sealed partial class PlayerWindow
             if (raw >= 1) mixPlaceMoveStarted = 0;
         }
         if (args is RenderingEventArgs) mixRenderedAt = now;
+        if (mixFirstFrameAt == 0) mixFirstFrameAt = now;
         double frameTime = args is RenderingEventArgs rendering ? rendering.RenderingTime.TotalSeconds : now / (double)Stopwatch.Frequency;
         // A switch between the compositor clock and the QA pump has no meaningful interval.
         if (mixClocked && mixFrameCount < mixFrameIntervals.Length && frameTime - mixLastFrame is > 0 and < 1) mixFrameIntervals[mixFrameCount++] = frameTime - mixLastFrame;
@@ -279,6 +324,7 @@ public sealed partial class PlayerWindow
         double bass = model.Engine.Playing ? model.Engine.Analyzer.At(model.Engine.Position).Bass : 0;
         mixBass += (bass - mixBass) * (1 - Math.Exp(-dt / (bass > mixBass ? 0.06 : 0.26)));
         PlaceMix(Frame(AdvanceMixClock(live, progress, mix.DurationSec, frameTime), mix.DurationSec));
+        StepMixInfo(mix, now);
         // The mix ended: finish once the frame clock has caught up, so the incoming cover lands on the slot smoothly.
         if (live && progress >= 1 && mixClock >= mix.DurationSec) FinishMix(abrupt: false);
     }
@@ -295,13 +341,15 @@ public sealed partial class PlayerWindow
         double reported = Math.Clamp(progress, 0, 1) * duration;
         if (!mixClocked || reported != mixReported) { mixReported = reported; mixReportedAt = frameTime; }
         double estimate = mixReported + Math.Min(frameTime - mixReportedAt, MixClockMaxLead);
-        if (!mixClocked) { mixClocked = true; mixClock = estimate; }
+        // The first frame starts the scene from its beginning even if the mixer is already a little ahead.
+        if (!mixClocked) { mixClocked = true; mixClock = estimate > MixClockCatchUp ? estimate : 0; }
         // Reported end: catch up at three times real speed (at most ~0.1 s for the largest lag) instead of jumping.
         else if (reported >= duration) mixClock += Math.Max(3 * dt, 0.001);
         else {
             mixClock += dt;
             double error = estimate - mixClock;
-            mixClock = Math.Abs(error) > MixClockResync ? estimate : mixClock + error * MixClockPull;
+            if (error > MixClockResync && error <= MixClockCatchUp) mixClock += Math.Min(error, 2 * dt);
+            else mixClock = Math.Abs(error) > MixClockResync ? estimate : mixClock + error * MixClockPull;
         }
         return mixClock = Math.Clamp(mixClock, 0, duration);
     }
@@ -350,13 +398,15 @@ public sealed partial class PlayerWindow
 
         if (mixBridge != null && mixTrack != null && mixKnob != null) {
             double width = Math.Max(40, layout.Bridge.Width - 32);
-            if (mixBridgeWidth != width) { mixBridgeWidth = width; mixBridge.Width = width; }
+            if (mixBridgeWidth != width) {
+                mixBridgeWidth = width; mixBridge.Width = width;
+                // The figure grows with the gap: "8.6 s" reads at a glance, "124 → 126 BPM" still fits on one line.
+                if (mixFigure != null) mixFigure.FontSize = Math.Round(Math.Clamp(width / (0.6 * Math.Max(4, mixFigureChars)), 20, 44));
+            }
             mixBridge.Translation = new System.Numerics.Vector3((float)(layout.Bridge.X + 16), (float)(layout.Bridge.Y + (layout.Bridge.Height - MixBridgeHeight) / 2), 0);
             mixBridge.Opacity = state.Captions;
             // The cap travels the whole rail: flush with the left tick at the start, with the right one at the end.
             mixKnob.Translation = new System.Numerics.Vector3((float)(state.Fader * (width - MixCapWidth)), 0, 0);
-            // A narrow gap shrinks the figure rather than cutting "124 → 126 BPM".
-            if (mixFigure != null) { double size = width >= 170 ? 26 : 20; if (mixFigure.FontSize != size) mixFigure.FontSize = size; }
         }
     }
 
@@ -390,7 +440,7 @@ public sealed partial class PlayerWindow
     {
         if (mixScene is not { } mix) return;
         CompositionTarget.Rendering -= MixFrame;
-        mixScene = null; mixInfoGeneration++;
+        mixScene = null;
         mixBeams?.Hide();
         HideMixExtras();
         ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
@@ -421,18 +471,21 @@ public sealed partial class PlayerWindow
                 cover.Opacity = 0;
                 _ = CollapseMixInAsync(cover);
             }
-            if (info != null) AnimateFade(info, true, true, 240, explicitStart: true);
-            BuildLyrics();
-            if (lyricsHost != null) AnimateFade(lyricsHost, true, true, explicitStart: true);
+            // Usually both came back while the cover was growing (StepMixInfo); a frame-starved landing does it here.
+            if (info != null && !mixInfoLanded) AnimateFade(info, true, true, 240, explicitStart: true);
+            if (!mixLyricsLanded) {
+                BuildLyrics();
+                if (lyricsHost != null) AnimateFade(lyricsHost, true, true, explicitStart: true);
+            }
         } else {
             // Paused, skipped or cut short: the slot is already empty, so the current song simply fades in.
             if (mixIn != null) mixIn.Visibility = Visibility.Collapsed;
             CancelSceneFade(); SyncPicture();
             artworkFrame.Opacity = 1;
             AnimateFade(artworkFrame, true, PictureMotion, 240, explicitStart: true);
-            if (info != null) AnimateFade(info, true, PictureMotion, 240, explicitStart: true);
+            if (info != null) AnimateFade(info, true, PictureMotion, 240, explicitStart: !mixInfoLanded);
             BuildLyrics();
-            if (lyricsHost != null) AnimateFade(lyricsHost, true, PictureMotion, 240, explicitStart: true);
+            if (lyricsHost != null) AnimateFade(lyricsHost, true, PictureMotion, 240, explicitStart: !mixLyricsLanded);
         }
         QueuePresentation();
         UpdatePicture();
@@ -450,7 +503,7 @@ public sealed partial class PlayerWindow
     {
         if (mixScene == null) return;
         CompositionTarget.Rendering -= MixFrame;
-        mixScene = null; mixInfoGeneration++;
+        mixScene = null;
         mixBeams?.Hide(immediate);
         HideMixExtras();
         ShowMiniProgress(true, 0);

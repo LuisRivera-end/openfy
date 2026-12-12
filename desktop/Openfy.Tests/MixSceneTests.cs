@@ -101,6 +101,32 @@ public sealed class MixSceneTests
     }
 
     [Fact]
+    public void IncomingCoverWaitsForTheLyricsToLeave()
+    {
+        double d = 6, e = MixScene.PhaseSeconds(d);
+        Assert.Equal(0, At(MixScene.ArriveShare * e, d).IncomingOpacity, 9);
+        Assert.True(At(MixScene.ArriveShare * e + 0.05, d).IncomingOpacity > 0);
+    }
+
+    [Fact]
+    public void GrowTracksTheWayBackToTheSlot()
+    {
+        double d = 6, e = MixScene.PhaseSeconds(d), growStart = d - 0.7 * e;
+        Assert.Equal(0, MixScene.Grow(growStart, d), 9);
+        Assert.Equal(0, MixScene.Grow(e, d), 9);
+        Assert.Equal(1, MixScene.Grow(d, d), 9);
+        Assert.Equal(0, MixScene.Grow(double.NaN, d));
+        Assert.Equal(0, MixScene.Grow(1, 0));
+        // The picture's info and lyrics return during the grow, after the captions have left.
+        Assert.True(MixScene.InfoLands is > 0 and < 1 && MixScene.LyricsLand > MixScene.InfoLands && MixScene.LyricsLand < 1);
+        double infoAt = growStart + MixScene.InfoLands * 0.7 * e;
+        Assert.Equal(0, At(infoAt, d).Captions, 9);
+        // By the time the lyrics return the cover is close to the slot.
+        var lyrics = At(growStart + MixScene.LyricsLand * 0.7 * e, d);
+        Assert.True(lyrics.Incoming.X - Slot.X < 0.1 * (MixScene.Pair(Stage, Viewport).Right.X - Slot.X));
+    }
+
+    [Fact]
     public void ShortMixFinishesEnteringBeforeItStartsLeaving()
     {
         const double d = MixScene.MinPresentSeconds;

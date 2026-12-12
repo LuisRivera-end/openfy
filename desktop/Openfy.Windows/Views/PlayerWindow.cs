@@ -715,7 +715,7 @@ public sealed partial class PlayerWindow : Window
     private void BuildLyrics()
     {
         if (hidden) { lyricsStale = true; return; }
-        if (HoldingBigPicture || UpdateLyricsPane()) return;
+        if (HoldingLyrics || UpdateLyricsPane()) return;
         if (Full && layout == Immersive.Cover) return;
         if (Full) {
             lyricsNeedSnap = true;
@@ -760,7 +760,7 @@ public sealed partial class PlayerWindow : Window
     private void PositionChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(model.Playing) or nameof(model.Buffering) or nameof(model.PlayLabel) or nameof(model.Current) or nameof(model.ShuffleMode) or nameof(model.ShuffleEnabled) or nameof(model.RepeatMode)) UpdatePlayback();
-        if (HoldingBigPicture) { StopSweep(); return; }
+        if (HoldingLyrics) { StopSweep(); return; }
         if (hidden) return;
         if (args.PropertyName != nameof(model.Position) || model.Lyrics is not { Status: "synced" } lyrics || !LyricsOn) return;
         double? time = RenderPolicy.ActiveLyricsTime(lyrics.Lines, model.Position);

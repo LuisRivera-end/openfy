@@ -49,6 +49,8 @@ public sealed partial class PlayerWindow
     // During an AutoMix/Crossfade mix the two-cover scene owns the picture; otherwise the card's song is held until it promotes.
     private bool HoldingBigPicture => Full && (mixScene != null
         || previewSong != null && previewSong.Entry.QueueId == model.Current?.Entry.QueueId && visualQueueId != model.Current?.Entry.QueueId);
+    // The lyrics come back while the incoming cover is still landing (MixScene.LyricsLand), before the scene ends.
+    private bool HoldingLyrics => HoldingBigPicture && !(mixScene != null && mixLyricsLanded);
     private bool PictureMotion => model.Settings.Effects && WindowsIntegration.AnimationsEnabled;
 
     private static Grid Dock(FrameworkElement child)
