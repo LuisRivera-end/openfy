@@ -180,6 +180,13 @@ internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEm
  */
 internal fun DetailState.forHistory() = if (loading && hasContent) copy(loading = false) else this
 
+/** Next repeat mode on each tap: off -> all (playlist) -> one (song) -> off, matching web and desktop. */
+internal fun nextRepeatMode(current: Int): Int = when (current) {
+    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+    else -> Player.REPEAT_MODE_OFF
+}
+
 @Serializable
 private data class DiscoveryCache(val songs: List<Song>, val albums: List<JsonObject>, val fetchedAt: Long)
 
@@ -836,7 +843,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
         }
     }
-    fun repeat() { controller?.let { it.repeatMode=(it.repeatMode+1)%3 } }
+    fun repeat() { controller?.let { it.repeatMode = nextRepeatMode(it.repeatMode) } }
     fun queue(song: Song) = run {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
         val c = controller
