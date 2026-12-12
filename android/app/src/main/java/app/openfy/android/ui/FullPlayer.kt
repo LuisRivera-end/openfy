@@ -1862,6 +1862,8 @@ internal fun PlayerQueue(
         indices.distinct().filter { it != state.index }.mapNotNull { rows.getOrNull(it) }
     }
     val songs = remember(library.songs) { library.songs.associateBy { it.id } }
+    // Repeat-all: the round after this one, in the order the service will play it.
+    val nextRound by vm.nextRound.collectAsState()
     val current = rows.getOrNull(state.index)
     val motionUi = LocalMotionUiConfig.current
     val placementSpec = if (motionUi.active) motionUi.specs.defaultSpatial<androidx.compose.ui.unit.IntOffset>() else null
@@ -1911,6 +1913,36 @@ internal fun PlayerQueue(
                 dragHandle = if (canReorder) handle else null,
                 swallowClick = reorder::swallowsClick)
         }
+        if (nextRound.isNotEmpty()) {
+            item("next-round-heading") {
+                QueueHeading("Siguiente vuelta · ${nextRound.size} ${if (nextRound.size == 1) "canción" else "canciones"}")
+            }
+            items(nextRound, key = { "next:${it.queueId}" }, contentType = { "track" }) { entry ->
+                NextRoundRow(songs[entry.songId], Modifier.animateItem(placementSpec = placementSpec)) {
+                    if (!reorder.swallowsClick()) vm.jumpToNextRound(entry.queueId)
+                }
+            }
+        }
+    }
+}
+
+/** Read-only row of the repeat-all next round; aligned with [QueueRow] (cover, titles, options column). */
+@Composable
+private fun NextRoundRow(song: Song?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    Row(
+        modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row)
+            .then(if (isClay) Modifier.clip(RoundedCornerShape(Radii.row)).padding(start = 10.dp) else Modifier)
+            .clickable(onClickLabel = "Escuchar ${song?.title ?: "la canción"}", onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = PlayerSurface)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(song?.title ?: "Canción", color = PlayerText, fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song?.artist.orEmpty(), color = PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(48.dp))
     }
 }
 

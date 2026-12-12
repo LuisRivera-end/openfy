@@ -34,6 +34,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.room.withTransaction
 import app.openfy.android.MainActivity
+import app.openfy.android.NextRoundSong
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.data.LibraryDao
 import app.openfy.android.data.ListeningRow
@@ -101,6 +102,9 @@ interface PlaybackCommandBridge {
 
     /** Replaces the active queue with [items] starting at [startIndex] under an explicit [mode]. */
     fun playQueue(items: List<MediaItem>, startIndex: Int, mode: ShuffleMode)
+
+    /** Repeat-all: plays the song [queueId] of the next round, adopting that round as the queue first. */
+    fun playFromNextRound(queueId: String) {}
 
     /** Toggles Music Video mode for the current session without altering saved transition preferences. */
     fun setVideoMode(enabled: Boolean) {}
@@ -495,6 +499,13 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        override fun playFromNextRound(queueId: String) {
+            scope.launch {
+                restore?.join()
+                playFromNextRoundInternal(queueId)
+            }
+        }
+
         private fun launchQueue(
             items: List<MediaItem>,
             startIndex: Int,
@@ -765,6 +776,7 @@ class PlaybackService : MediaSessionService() {
                     )
                 }
                 cachedNextRound = null
+                publishNextRound()
             }
         }
 
@@ -920,7 +932,7 @@ class PlaybackService : MediaSessionService() {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             publishEffectsTimeline(effects, timeline)
             if (deck === activeDeck && !suppressActiveCallbacks) {
-                cachedNextRound = null
+                // Source updates (a duration becoming known) keep the queue; snapshotActiveQueue drops the round only on a real change.
                 snapshotActiveQueue()
             }
         }
@@ -967,7 +979,7 @@ class PlaybackService : MediaSessionService() {
                 cancelTransitionAndPreload()
             }
             failedPreloadKey = null
-            cachedNextRound = null
+            // The round stays as previewed while the queue is the same; snapshotActiveQueue drops it otherwise.
             snapshotActiveQueue()
 
             effects.onItemTransition(audibleEffectsKey(item))
@@ -1008,6 +1020,7 @@ class PlaybackService : MediaSessionService() {
         override fun onRepeatModeChanged(repeatMode: Int) {
             if (deck !== activeDeck || suppressActiveCallbacks) return
             cachedNextRound = null
+            publishNextRound()
             if (repeatMode == Player.REPEAT_MODE_ONE) {
                 cancelTransitionAndPreload()
             }
@@ -1126,7 +1139,55 @@ class PlaybackService : MediaSessionService() {
     private fun snapshotActiveQueue() {
         val count = activeDeck.mediaItemCount
         trackedIndex = activeDeck.currentMediaItemIndex
-        trackedQueueSnapshot = List(count) { activeDeck.getMediaItemAt(it) }
+        val items = List(count) { activeDeck.getMediaItemAt(it) }
+        // A different queue (or order) gets a new round; the same queue keeps the round already previewed,
+        // with its items refreshed (video-mode rebuilds replace items under the same queue ids).
+        if (items.map(::queueIdOf) != trackedQueueSnapshot.map(::queueIdOf)) cachedNextRound = null
+        else cachedNextRound = cachedNextRound?.let { round ->
+            val byQid = items.associateBy(::queueIdOf)
+            round.map { byQid[queueIdOf(it)] ?: it }
+        }
+        trackedQueueSnapshot = items
+        publishNextRound()
+    }
+
+    /**
+     * Fixes the repeat-all next round (the same list the wrap, Next and AutoMix will adopt) and publishes it
+     * on [OpenfyApplication.nextRound] so the queue can list it after the pending songs.
+     */
+    private fun publishNextRound() {
+        if (!::activeDeck.isInitialized) return
+        val deck = activeDeck
+        val count = deck.mediaItemCount
+        val round = when {
+            deck.repeatMode != Player.REPEAT_MODE_ALL || count == 0 -> emptyList()
+            app.shuffleMode.value != ShuffleMode.Off && count > 1 -> cachedNextRound?.takeIf { it.size == count }
+                ?: computeNextRound(List(count) { deck.getMediaItemAt(it) }).also { cachedNextRound = it }
+            else -> List(count) { deck.getMediaItemAt(it) }
+        }
+        val published = round.map { NextRoundSong(it.mediaId, queueIdOf(it)) }
+        if (app.nextRound.value != published) app.nextRound.value = published
+    }
+
+    private fun playFromNextRoundInternal(queueId: String) {
+        val deck = activeDeck
+        val count = deck.mediaItemCount
+        if (deck.repeatMode != Player.REPEAT_MODE_ALL || count == 0) return
+        cancelTransitionAndPreload()
+        failedPreloadKey = null
+        if (app.shuffleMode.value != ShuffleMode.Off && count > 1) {
+            val round = cachedNextRound?.takeIf { it.size == count }
+                ?: computeNextRound(List(count) { deck.getMediaItemAt(it) })
+            val target = round.indexOfFirst { queueIdOf(it) == queueId }.takeIf { it >= 0 } ?: return
+            cachedNextRound = null
+            deck.setMediaItems(round, target, 0L)
+            deck.resetUnshuffledOrder()
+            deck.prepare()
+            snapshotActiveQueue()
+        } else {
+            val target = (0 until count).firstOrNull { queueIdOf(deck.getMediaItemAt(it)) == queueId } ?: return
+            deck.seekTo(target, 0L)
+        }
     }
 
     internal fun onExternalSetShuffleEnabled(enabled: Boolean) {
@@ -1147,6 +1208,7 @@ class PlaybackService : MediaSessionService() {
         cancelTransitionAndPreload()
         cachedNextRound = null
         app.shuffleMode.value = mode
+        publishNextRound()
         activeDeck.shuffleModeEnabled = false
         activeSessionPlayer.notifyShuffleModeChanged(mode != ShuffleMode.Off)
 
@@ -2196,7 +2258,6 @@ class PlaybackService : MediaSessionService() {
 
         if (!beforeChanged && !afterChanged) return
         if (invalidatedPreload) cancelPreloadOnly()
-        cachedNextRound = null
 
         suppressActiveCallbacks = true
         try {
@@ -2228,7 +2289,6 @@ class PlaybackService : MediaSessionService() {
         if (preloadedTarget?.queueId == queueIdOf(nextItem)) {
             cancelPreloadOnly()
         }
-        cachedNextRound = null
         suppressActiveCallbacks = true
         try {
             activeDeck.replaceMediaItem(nextIdx, rebuilt)
@@ -2776,6 +2836,7 @@ class PlaybackService : MediaSessionService() {
         if (app.playbackCommands === playbackBridge) {
             app.playbackCommands = null
         }
+        app.nextRound.value = emptyList()
         if (noisyReceiverRegistered) {
             runCatching { unregisterReceiver(becomingNoisyReceiver) }
             noisyReceiverRegistered = false

@@ -57,10 +57,24 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public ObservableCollection<SongRow> Queue { get; } = new BatchedObservableCollection<SongRow>();
     public ObservableCollection<SongRow> Upcoming { get; } = new BatchedObservableCollection<SongRow>();
+    /// <summary>Repeat-all preview of the round after this one: the same reshuffled round transport will adopt, or the queue again in order.</summary>
+    public ObservableCollection<SongRow> NextRound { get; } = new BatchedObservableCollection<SongRow>();
     public int CurrentIndex => index;
     internal int VideoMissCount => videoMisses.Count;
     public event Action? QueueChanged;
-    private void RefreshQueue() { Replace(Upcoming, Queue.Skip(index + 1)); QueueChanged?.Invoke(); }
+    private void RefreshQueue()
+    {
+        Replace(Upcoming, Queue.Skip(index + 1));
+        Replace(NextRound, repeat != "all" || Queue.Count == 0 ? [] : ShuffleEnabled && Queue.Count > 1 ? NextShuffleRound() : Queue);
+        QueueChanged?.Invoke();
+    }
+    /// <summary>Plays a song of the next round, adopting that round as the queue first.</summary>
+    public async Task JumpToNextRoundAsync(string queueId)
+    {
+        if (repeat != "all") return;
+        if (ShuffleEnabled && Queue.Count > 1) Replace(Queue, NextShuffleRound());
+        await JumpAsync(Queue.ToList().FindIndex(row => row.Entry.QueueId == queueId));
+    }
     public ObservableCollection<SongRow> Songs { get; private set; } = new BatchedObservableCollection<SongRow>();
     public ObservableCollection<YouTubeArtist> Artists { get; } = [];
     public ObservableCollection<YouTubeAlbum> Albums { get; } = [];
@@ -211,8 +225,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public void NotifySettingsChanged() => SettingsChanged?.Invoke();
     public MainViewModel(Action<Action> dispatch)
     {
-        Queue.CollectionChanged += (_, _) => {
-            nextShuffleRound = null;
+        Queue.CollectionChanged += (_, change) => {
+            // Refreshing a row's description keeps the round (and its preview) as it is; any other change reshuffles it.
+            if (change.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Replace && nextShuffleRound != null
+                && change.OldItems is [SongRow before] && change.NewItems is [SongRow after] && before.Entry.QueueId == after.Entry.QueueId
+                && Array.FindIndex(nextShuffleRound, row => row.Entry.QueueId == after.Entry.QueueId) is var slot and >= 0)
+                nextShuffleRound[slot] = after;
+            else nextShuffleRound = null;
             queueRevision++;
             if (!suppressQueueInvalidation) {
                 failedPreload = null;
@@ -833,7 +852,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         else
         {
             mixed = CollectionQueue.Mix(Queue);
-            if (mixed[0].Entry.QueueId == Current!.Entry.QueueId) {
+            // The round starts after the last song, so that one never plays twice in a row.
+            if (mixed[0].Entry.QueueId == Queue[^1].Entry.QueueId) {
                 int other = Random.Shared.Next(1, mixed.Length);
                 (mixed[0], mixed[other]) = (mixed[other], mixed[0]);
             }
@@ -882,7 +902,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         if (from < 0 || to < 0 || to >= ids.Count) return;
         ids.RemoveAt(from); ids.Insert(to, id); ReorderUpcoming(ids);
     }
-    public void CycleRepeat() { nextShuffleRound = null; failedPreload = null; InvalidatePreparedNext(); repeat = repeat == "off" ? "all" : repeat == "all" ? "one" : "off"; Notify(nameof(RepeatMode)); Notify(nameof(NextAutomatic)); Status = "Repetición: " + (repeat == "off" ? "desactivada" : repeat == "all" ? "toda la cola" : "una canción"); _ = PersistAsync(); }
+    public void CycleRepeat() { nextShuffleRound = null; failedPreload = null; InvalidatePreparedNext(); repeat = repeat == "off" ? "all" : repeat == "all" ? "one" : "off"; Notify(nameof(RepeatMode)); Notify(nameof(NextAutomatic)); RefreshQueue(); Status = "Repetición: " + (repeat == "off" ? "desactivada" : repeat == "all" ? "toda la cola" : "una canción"); _ = PersistAsync(); }
     public async Task FavoriteAsync(SongRow song)
     {
         bool favorite = !Library.IsFavorite(song.Entry);

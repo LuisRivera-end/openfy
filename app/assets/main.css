@@ -741,6 +741,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 .queue-dragging, .queue-dragging * { cursor: grabbing !important; }
 .queue-item .icon-button { width: 32px; min-height: 44px; padding: 0; }
 .queue-item .queue-grip { width: 28px; cursor: grab; touch-action: none; font-size: 22px; }
+/* Repeat-all preview of the following round: read-only rows aligned with the song column above. */
+.queue-next-round { margin-top: 18px; }
+.queue-next-round > .queue-count { font-weight: 600; }
+.queue-item-next { grid-template-columns: minmax(0,1fr) 32px; padding-left: 39px; padding-right: 45px; }
 .queue-song { display: flex; text-align: left; align-items: center; gap: 10px; min-width: 0; }
 .queue-song .album-cover { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 6px; }
 .queue-song strong { font-size: 13px; }.queue-song .track-copy > span { font-size: 11px; }

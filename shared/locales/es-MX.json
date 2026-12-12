@@ -352,6 +352,8 @@
     "pendingSongs_one": "{count} canción pendiente",
     "pendingSongs_other": "{count} canciones pendientes",
     "queueEmptyHint": "No hay más canciones en la cola. Añade música para seguir escuchando.",
+    "nextRound_one": "Siguiente vuelta · {count} canción",
+    "nextRound_other": "Siguiente vuelta · {count} canciones",
     "movedToPosition": "Canción movida a la posición {position}",
     "queueOrderUpdated": "Orden de reproducción actualizado",
     "moveItem": "Mover {title}",

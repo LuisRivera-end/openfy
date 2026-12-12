@@ -89,6 +89,19 @@ ext) or at the end of the queue. Per device. */
       ? mixNextRound(queue.value, shuffleMode.value === 'smart' ? 'smart' : 'shuffle', mixAnalysisFor)
       : undefined,
   )
+  /** What repeat-all plays after the current round: the same reshuffled round transport will adopt, or the queue again in order. */
+  const nextRound = computed(() =>
+    repeat.value !== 'all' || !queue.value.length
+      ? []
+      : (nextShuffleRound.value ?? queue.value).map((entry, i) => ({ entry, track: describeEntry(entry), index: i })),
+  )
+  /** Plays a song of the next round, adopting that round as the queue first. */
+  function jumpToNextRound(i: number) {
+    const round = nextShuffleRound.value
+    if (repeat.value !== 'all' || i < 0 || i >= (round ?? queue.value).length) return
+    if (round) queue.value = round
+    jump(i)
+  }
   const automaticStart = computed(() => repeat.value === 'one' ? index.value : index.value + 1)
   function* playbackCandidates(start: number) {
     const entries = queue.value
@@ -1607,7 +1620,7 @@ ext) or at the end of the queue. Per device. */
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
   return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
-    currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
+    currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextRound, jumpToNextRound, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
     toggle, advance, seek, toggleShuffle, queuePosition, setQueuePosition, cycleRepeat, setVolume, enqueue, enqueueYouTube, jump, removeFromQueue, exportDiagnostics, exportDesktopSession, importSession }

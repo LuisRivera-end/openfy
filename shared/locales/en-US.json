@@ -352,6 +352,8 @@
     "pendingSongs_one": "{count} song up next",
     "pendingSongs_other": "{count} songs up next",
     "queueEmptyHint": "No more songs in the queue. Add music to keep listening.",
+    "nextRound_one": "Next round · {count} song",
+    "nextRound_other": "Next round · {count} songs",
     "movedToPosition": "Song moved to position {position}",
     "queueOrderUpdated": "Playback order updated",
     "moveItem": "Move {title}",
