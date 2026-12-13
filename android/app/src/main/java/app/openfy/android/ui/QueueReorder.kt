@@ -180,6 +180,21 @@ internal fun rememberQueueReorderState(
     return state
 }
 
+/**
+ * The `moveMediaItem(from, newIndex)` call for a move inside the upcoming rows.
+ *
+ * [playOrder] holds the player index of each upcoming row in the order it plays, shuffled or not, and
+ * [fromPosition] / [toPosition] are positions in that same list. Media3's `newIndex` is the index the moved
+ * item has after the move, which in both directions is the index the row at [toPosition] has right now.
+ * Returns null when the move is empty or out of range.
+ */
+internal fun queueMoveCall(playOrder: List<Int>, fromPosition: Int, toPosition: Int): Pair<Int, Int>? {
+    if (fromPosition == toPosition) return null
+    val from = playOrder.getOrNull(fromPosition) ?: return null
+    val to = playOrder.getOrNull(toPosition) ?: return null
+    return from to to
+}
+
 /** Immediate drag from the grip handle. */
 internal fun Modifier.queueDragHandle(state: QueueReorderState, key: String, upcoming: () -> List<String>): Modifier =
     pointerInput(state, key) {

@@ -1909,14 +1909,15 @@ internal fun PlayerQueue(
     val motionUi = LocalMotionUiConfig.current
     val placementSpec = if (motionUi.active) motionUi.specs.defaultSpatial<androidx.compose.ui.unit.IntOffset>() else null
     val listState = rememberLazyListState()
-    // Shuffle shows the upcoming rows in play order, not queue order, so a drop there has no
-    // unambiguous queue index; the row menu keeps "Subir"/"Bajar" for that case.
-    val canReorder = !activeShuffle && upcoming.size > 1
+    // The upcoming rows are listed in play order, shuffled or not: PlaybackService keeps the pending items
+    // physically in the order they play, so a move here changes what plays next in every mode.
+    val canReorder = upcoming.size > 1
     val latestUpcoming by rememberUpdatedState(upcoming)
     val reorder = rememberQueueReorderState(listState, queueVersion = state.queue to state.index) { key, position ->
-        val from = latestUpcoming.firstOrNull { it.key == key }?.index
-        val to = latestUpcoming.getOrNull(position)?.index
-        if (from != null && to != null && from != to) vm.moveQueue(from, to)
+        val from = latestUpcoming.indexOfFirst { it.key == key }
+        queueMoveCall(latestUpcoming.map { it.index }, from, position)?.let { (fromIndex, toIndex) ->
+            vm.moveQueue(fromIndex, toIndex)
+        }
     }
     // Remembered so the gesture modifiers below keep the same pointerInput block across the frequent
     // recompositions driven by playback position; a new block would restart the detector mid-drag.
@@ -1949,7 +1950,7 @@ internal fun PlayerQueue(
             } else Modifier.animateItem(placementSpec = placementSpec)
             val longPress = remember(reorder, row.key) { Modifier.queueLongPressDrag(reorder, row.key, upcomingKeys) }
             val handle = remember(reorder, row.key) { Modifier.queueDragHandle(reorder, row.key, upcomingKeys) }
-            QueueRow(vm, row, songs[row.id], displayed, active = false, playing = false,
+            QueueRow(vm, row, songs[row.id], orderedUpcoming, active = false, playing = false,
                 modifier = if (canReorder) rowModifier.then(longPress) else rowModifier,
                 dragHandle = if (canReorder) handle else null,
                 swallowClick = reorder::swallowsClick)
@@ -1998,7 +1999,8 @@ private fun QueueRow(
     vm: OpenfyViewModel,
     row: QueueOccurrence,
     song: Song?,
-    displayed: List<QueueOccurrence>,
+    /** Rows that "Subir"/"Bajar" move within: the whole list for the playing row, the pending rows otherwise. */
+    moveOrder: List<QueueOccurrence>,
     active: Boolean,
     playing: Boolean = false,
     modifier: Modifier = Modifier,
@@ -2008,9 +2010,11 @@ private fun QueueRow(
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     var menu by remember { mutableStateOf(false) }
     val motionUi = LocalMotionUiConfig.current
-    val at = displayed.indexOf(row)
-    val previous = displayed.getOrNull(at - 1)
-    val next = displayed.getOrNull(at + 1)
+    // Same rule as drag and drop: a pending row never moves in front of the song that is playing.
+    val at = moveOrder.indexOf(row)
+    val playOrder = moveOrder.map { it.index }
+    val moveUp = queueMoveCall(playOrder, at, at - 1)
+    val moveDown = queueMoveCall(playOrder, at, at + 1)
     val status = if (active) Modifier.semantics { stateDescription = "Sonando" } else Modifier
     val rowShape = RoundedCornerShape(Radii.row)
     val accentColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
@@ -2054,13 +2058,13 @@ private fun QueueRow(
         Box {
             ActionIcon(Icons.Default.MoreVert, "Opciones de la pista", tint = PlayerText) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Subir") }, enabled = previous != null, onClick = {
+                DropdownMenuItem(text = { Text("Subir") }, enabled = moveUp != null, onClick = {
                     menu = false
-                    previous?.let { vm.moveQueue(row.index, it.index) }
+                    moveUp?.let { vm.moveQueue(it.first, it.second) }
                 })
-                DropdownMenuItem(text = { Text("Bajar") }, enabled = next != null, onClick = {
+                DropdownMenuItem(text = { Text("Bajar") }, enabled = moveDown != null, onClick = {
                     menu = false
-                    next?.let { vm.moveQueue(row.index, it.index) }
+                    moveDown?.let { vm.moveQueue(it.first, it.second) }
                 })
                 DropdownMenuItem(text = { Text("Quitar de la cola") }, onClick = {
                     menu = false
