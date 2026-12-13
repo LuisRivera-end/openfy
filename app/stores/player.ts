@@ -3,8 +3,10 @@ import {
   ambientAnalysis,
   cancelMixTransition,
   cancelPreparedMixGraph,
+  clampMixElapsed,
   connectAudioDecks,
   finishMixTransition,
+  mixElapsedSec,
   prepareMixGraph,
   scheduleMixTransition,
   setActiveAudioDeck,
@@ -19,11 +21,32 @@ import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
 import { artworkUrl, localArtwork } from '../../shared/utils/artwork'
 import { describePlayback, playbackKey, youtubeStreamUrl } from '../../shared/utils/playback'
-import type { MusicVideoResult, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
+import type { MusicVideoResult, NowPlaying, PlaybackEntry, PlaybackEvent, PlaybackSnapshot, PlaybackSnapshotV2, PlaybackSnapshotV3, ShuffleMode, TrackMixAnalysis, YouTubeSong } from '../../shared/types/music'
 import { isSelfVideoType, mapPosition, shouldLateSwitch, usableVideoMatch, VIDEO_RETRIES } from '../../shared/utils/music-video'
 import type { ListeningContext } from '../../shared/types/telemetry'
 import { isThemeId, isThemeMode } from '../../shared/utils/themes'
 import { migrateThemeId, normalizeThemeColors } from '../../shared/utils/theme-colors'
+
+export interface MixSceneSignal {
+  generation: number            // increments on every mix start
+  durationSec: number           // finalPlan.durationSec as scheduled
+  mode: 'automix' | 'crossfade' // effects.transitionMode at start
+  planKind: TransitionPlan['kind']
+  outgoing: NowPlaying
+  incoming: NowPlaying
+  startedAtMs: number           // performance.now() at start (fallback clock)
+}
+
+/** Computes clamped elapsed seconds for an active mix scene, preferring the Web Audio clock over `performance.now()`. */
+export function resolveMixSceneElapsedSec(
+  scene: Pick<MixSceneSignal, 'durationSec' | 'startedAtMs'> | null,
+  audioElapsedSec: number | null,
+  nowMs: number,
+): number {
+  if (!scene || !Number.isFinite(scene.durationSec) || scene.durationSec <= 0) return 0
+  const raw = audioElapsedSec !== null ? audioElapsedSec : (nowMs - scene.startedAtMs) / 1000
+  return clampMixElapsed(raw, scene.durationSec)
+}
 
 export const usePlayerStore = defineStore('player', () => {
   const appearance = useAppearanceStore()
@@ -187,6 +210,11 @@ ext) or at the end of the queue. Per device. */
   let failedPreload: { key: string; queueId?: string; generation: number } | null = null
 
   let fadingOutDeckKey: AudioDeckId | null = null
+  const mixScene = ref<MixSceneSignal | null>(null)
+  let mixSceneGeneration = 0
+  function mixSceneElapsedSec(): number {
+    return resolveMixSceneElapsedSec(mixScene.value, mixElapsedSec(), performance.now())
+  }
   let transitionStarting = false
   let transitionFinishTimer: ReturnType<typeof setTimeout> | undefined
   let transitionTriggerTimer: ReturnType<typeof setTimeout> | undefined
@@ -364,6 +392,7 @@ ext) or at the end of the queue. Per device. */
     if (!on) void maybePreloadOrTransition()
   }
   const transitionsOff = () => effects.transitionMode === 'off' || (videoMode.value && currentEntry.value?.source === 'youtube')
+  const mixesTransitions = computed(() => !transitionsOff() && repeat.value !== 'one')
 
   function describeEntry(entry: PlaybackEntry | undefined) {
     const track = describePlayback(entry, library.trackMap)
@@ -627,6 +656,7 @@ ext) or at the end of the queue. Per device. */
     }
     const outEl = deckElement(outKey)
     fadingOutDeckKey = null
+    mixScene.value = null
     resetDeckElement(outEl)
     finishMixTransition(inKey, recoveryMs)
     updateMediaPosition()
@@ -635,6 +665,7 @@ ext) or at the end of the queue. Per device. */
 
   function abortActiveTransition(immediatePauseOutgoing = true) {
     const wasStarting = transitionStarting
+    mixScene.value = null
     clearTransitionTimers()
     const activeEl = activeAudio()
     if (activeEl) {
@@ -769,8 +800,7 @@ ext) or at the end of the queue. Per device. */
       || !preparedEntry
       || !preparedPlan
       || !preparedReady
-      || transitionsOff()
-      || repeat.value === 'one'
+      || !mixesTransitions.value
     ) return
 
     const outgoingKey = activeDeckKey
@@ -867,12 +897,29 @@ ext) or at the end of the queue. Per device. */
 
     scheduleMixTransition(outgoingKey, incomingKey, finalPlan)
 
+    const startedAtMs = performance.now()
+    if (finalPlan.durationSec > 0.01) {
+      const outgoingTrack = describeEntry(currentEntry.value)
+      const incomingTrack = describeEntry(targetEntry)
+      const mode = effects.transitionMode
+      if (outgoingTrack && incomingTrack && (mode === 'automix' || mode === 'crossfade')) {
+        mixScene.value = {
+          generation: ++mixSceneGeneration,
+          durationSec: finalPlan.durationSec,
+          mode,
+          planKind: finalPlan.kind,
+          outgoing: outgoingTrack,
+          incoming: incomingTrack,
+          startedAtMs,
+        }
+      }
+    }
+
     if (!hasWebAudio) {
-      const startedAt = performance.now()
       const durationMs = Math.max(1, finalPlan.durationSec * 1000)
       clearInterval(fallbackMixTimer)
       fallbackMixTimer = setInterval(() => {
-        const p = Math.min(1, Math.max(0, (performance.now() - startedAt) / durationMs))
+        const p = Math.min(1, Math.max(0, (performance.now() - startedAtMs) / durationMs))
         const gains = equalPowerGains(p, finalPlan.outCurvePower, finalPlan.inCurvePower)
         outgoingEl.volume = Math.max(0, Math.min(1, volume.value * gains.outGain))
         incomingEl.volume = Math.max(0, Math.min(1, volume.value * gains.inGain))
@@ -941,8 +988,7 @@ ext) or at the end of the queue. Per device. */
       || buffering.value
       || transitionStarting
       || fadingOutDeckKey !== null
-      || transitionsOff()
-      || repeat.value === 'one'
+      || !mixesTransitions.value
     ) return
     const timeUntilStart = preparedPlan.outgoingStartSec - activeEl.currentTime
     if (timeUntilStart <= 0.03) {
@@ -970,7 +1016,7 @@ ext) or at the end of the queue. Per device. */
       || transitionStarting
     ) return
 
-    if (transitionsOff() || repeat.value === 'one') {
+    if (!mixesTransitions.value) {
       if (preparedKey) invalidatePreparedNext()
       return
     }
@@ -1364,6 +1410,7 @@ ext) or at the end of the queue. Per device. */
       })
       el.addEventListener('pause', () => {
         if (id !== activeDeckKey) return
+        mixScene.value = null
         telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
       })
       el.addEventListener('playing', () => {
@@ -1447,7 +1494,7 @@ ext) or at the end of the queue. Per device. */
         }
         if (id !== activeDeckKey) return
         telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint()
-        if (!wantsPlayback) return
+        if (!wantsPlayback) { mixScene.value = null; return }
         // Some native decoders report completion without ever starting playback.
         // Keep that failure on the selected song instead of exhausting the queue.
         if (!startedCurrent) {
@@ -1473,7 +1520,7 @@ ext) or at the end of the queue. Per device. */
         buffering.value = false
         const entry = currentEntry.value
         const track = entry?.source === 'local' ? library.trackMap.get(entry.trackId) : undefined
-        if (!wantsPlayback) { log('restore-unavailable'); return }
+        if (!wantsPlayback) { mixScene.value = null; log('restore-unavailable'); return }
         abortActiveTransition(true)
         invalidatePreparedNext()
         if (entry?.source === 'youtube' && currentAsset.startsWith('/api/assets/')) {
@@ -1619,7 +1666,7 @@ ext) or at the end of the queue. Per device. */
     const audio = activeAudio()
     return pendingSeekPosition ?? (audio && !audio.seeking ? audio.currentTime : position.value)
   }
-  return { livePosition, activeAudio, videoMode, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
+  return { livePosition, activeAudio, mixScene, mixSceneElapsedSec, mixesTransitions, videoMode, videoCaptions, videoResolving, videoMatches, videoMisses, failedVideoIds, loadedVideo, setVideoMode, resolveVideo, isVideoResolved, shouldRequestVideo, resolveQueueVideos, pruneQueuedVideoResolutions, markVideoFailed,
     currentVideoMatch: computed(() => videoMatch(currentEntry.value)), queue, queueTracks, upcoming, nextRound, jumpToNextRound, nextAutomatic, moveInQueue, persist, savePlayback, checkpointTab, cancelTabCheckpoint, readyForUpdate, index, position, duration, playing, buffering, repeat, shuffle, shuffleMode, volume, error, expanded, queueOpen, current, events, songDuration,
     initialize, playTracks, playYouTube, playEntries: (entries: PlaybackEntry[], start = 0, context?: ListeningContext) => startQueue(entries, start, false, context),
     playCollection: (entries: PlaybackEntry[], options: { shuffle?: boolean; context?: ListeningContext } = {}) => startQueue(entries, 0, options.shuffle, options.context),
