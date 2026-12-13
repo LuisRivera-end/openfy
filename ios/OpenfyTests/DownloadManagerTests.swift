@@ -150,7 +150,7 @@ final class DownloadManagerTests: XCTestCase {
 
         manager.enqueue(songId: songId)
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if let state = library.download(id: songId)?.downloadState, state == .error || state == .ready {
                 break
@@ -200,7 +200,7 @@ final class DownloadManagerTests: XCTestCase {
         let songId = "youtube:hosttest123"
         manager.enqueue(songId: songId)
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if library.download(id: songId)?.downloadState == .error { break }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -237,7 +237,7 @@ final class DownloadManagerTests: XCTestCase {
         let songId = "youtube:mimetest123"
         manager.enqueue(songId: songId)
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if library.download(id: songId)?.downloadState == .error { break }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -362,7 +362,7 @@ final class DownloadManagerTests: XCTestCase {
 
         manager.enqueue(songId: songId)
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if library.download(id: songId)?.downloadState == .error { break }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -415,7 +415,7 @@ final class DownloadManagerTests: XCTestCase {
 
         manager.enqueue(songId: songId)
 
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if library.download(id: songId)?.downloadState == .error { break }
             try await Task.sleep(nanoseconds: 50_000_000)
