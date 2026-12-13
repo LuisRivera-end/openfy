@@ -32,7 +32,29 @@ struct Catalog: Sendable {
         try await runtime.call("resolve", params: ["id": videoId, "renew": renew], timeout: Self.resolveTimeout, as: ResolvedAudio.self)
     }
 
+    func recommendations(seed: YouTubeSong, excluded: [String], year: Int) async throws -> RecommendationsResponse {
+        let seedData = try JSONEncoder().encode(seed)
+        guard let seedObject = try JSONSerialization.jsonObject(with: seedData) as? [String: Any] else {
+            throw ProviderError.invalidResponse
+        }
+        return try await runtime.call(
+            "recommendations",
+            params: [
+                "seed": seedObject,
+                "excluded": excluded,
+                "year": year,
+            ],
+            as: RecommendationsResponse.self
+        )
+    }
+
     private func params(_ values: [String: Any?]) -> [String: Any] {
         values.compactMapValues { $0 }
     }
+}
+
+/// `openfy.recommendations` result: candidate songs and albums for one seed artist.
+struct RecommendationsResponse: Codable, Equatable, Sendable {
+    let songs: [YouTubeSong]
+    let albums: [YouTubeAlbum]
 }

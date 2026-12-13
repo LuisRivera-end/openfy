@@ -4,11 +4,39 @@ import SwiftUI
 struct DetailView: View {
     @StateObject private var model: DetailModel
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var recents: RecentContextStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @State private var artworkTintHex: String?
 
     @MainActor
     init(model: @autoclosure @escaping @MainActor () -> DetailModel) {
         _model = StateObject(wrappedValue: model())
+    }
+
+    private var isClayTinted: Bool {
+        colors.style == .clay
+    }
+
+    private var effectiveColors: OpenfyColors {
+        guard isClayTinted else { return colors }
+        return colors.applyingClayTint(ClayTint.from(artworkTintHex))
+    }
+
+    private var clayTintTaskId: String {
+        "\(isClayTinted)-\(model.artwork ?? "")"
+    }
+
+    /// Remembers this album or artist for Home's "Escuchado recientemente" and quick access.
+    private func recordRecentContext() {
+        switch model.target {
+        case let .album(id, _):
+            recents.record(RecentContext(kind: .album, id: id, title: model.title, subtitle: model.subtitle, artwork: model.artwork))
+        case let .artist(id, _):
+            recents.record(RecentContext(kind: .artist, id: id, title: model.title, subtitle: "Artista", artwork: model.artwork))
+        }
     }
 
     private var isArtist: Bool {
@@ -17,58 +45,88 @@ struct DetailView: View {
     }
 
     var body: some View {
+        let activeColors = effectiveColors
+
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
-                header
+                header(colors: activeColors)
 
                 if model.isLoading && model.songs.isEmpty && model.albums.isEmpty {
-                    loadingBlock
+                    loadingBlock(colors: activeColors)
                 } else if let error = model.errorMessage, model.songs.isEmpty && model.albums.isEmpty {
-                    errorBlock(message: error)
+                    errorBlock(message: error, colors: activeColors)
                 } else {
-                    contentSections
+                    contentSections(colors: activeColors)
                 }
             }
             .padding(.bottom, Theme.Spacing.lg)
         }
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .environment(\.openfyColors, activeColors)
+        .background {
+            if isClayTinted {
+                activeColors.bg.ignoresSafeArea()
+            } else {
+                OpenfyScreenBackground()
+            }
+        }
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            isClayTinted
+                ? AnyShapeStyle(activeColors.bg)
+                : activeColors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
+        .toolbarBackground(isClayTinted ? .visible : .automatic, for: .navigationBar)
+        .toolbarColorScheme(isClayTinted ? .dark : nil, for: .navigationBar)
         .task {
             if model.songs.isEmpty && model.albums.isEmpty {
                 await model.load()
             }
         }
+        .task(id: clayTintTaskId) {
+            guard isClayTinted else {
+                artworkTintHex = nil
+                return
+            }
+            artworkTintHex = await ClayTint.extractHex(fromArtwork: model.artwork)
+        }
     }
 
-    private var header: some View {
+    private func header(colors: OpenfyColors) -> some View {
         VStack(spacing: Theme.Spacing.md) {
             ArtworkView(
                 source: model.artwork,
                 resolution: .large,
-                cornerRadius: isArtist ? 0 : Theme.Radius.lg,
+                cornerRadius: isArtist ? 0 : colors.radii.card,
                 isCircular: isArtist
             )
             .frame(maxWidth: 220)
             .padding(.top, Theme.Spacing.sm)
+            .shadow(
+                color: isClayTinted ? (colors.clay?.dropContact ?? .clear) : .clear,
+                radius: 8,
+                x: 0,
+                y: 4
+            )
 
             VStack(spacing: Theme.Spacing.xxs) {
                 Text(model.title)
                     .font(Theme.Typography.screenTitle)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(colors.text)
                     .multilineTextAlignment(.center)
 
                 if !model.subtitle.isEmpty {
                     Text(model.subtitle)
                         .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                         .multilineTextAlignment(.center)
                 }
             }
             .padding(.horizontal, Theme.Spacing.md)
 
             Button {
+                recordRecentContext()
                 playback.play(model.songs.map(Track.init(song:)), startAt: 0)
             } label: {
                 Label("Reproducir", systemImage: "play.fill")
@@ -78,30 +136,44 @@ struct DetailView: View {
             .accessibilityLabel("Reproducir")
             .accessibilityHint("Reproduce todas las canciones")
         }
+        .padding(.bottom, isClayTinted ? Theme.Spacing.md : 0)
         .frame(maxWidth: .infinity)
+        .background {
+            if isClayTinted {
+                if reduceTransparency {
+                    colors.bg
+                } else {
+                    LinearGradient(
+                        colors: [colors.surface, colors.bg],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            }
+        }
     }
 
-    private var loadingBlock: some View {
+    private func loadingBlock(colors: OpenfyColors) -> some View {
         VStack(spacing: Theme.Spacing.sm) {
             ProgressView()
-                .tint(Theme.Colors.accent)
+                .tint(colors.accent)
             Text("Cargando…")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
         }
         .padding(.vertical, Theme.Spacing.xl)
     }
 
-    private func errorBlock(message: String) -> some View {
+    private func errorBlock(message: String, colors: OpenfyColors) -> some View {
         VStack(spacing: Theme.Spacing.md) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.error)
+                .foregroundStyle(colors.danger)
                 .accessibilityHidden(true)
 
             Text(message)
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Button("Reintentar") {
@@ -113,11 +185,11 @@ struct DetailView: View {
     }
 
     @ViewBuilder
-    private var contentSections: some View {
+    private func contentSections(colors: OpenfyColors) -> some View {
         if !model.songs.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 if isArtist {
-                    sectionHeader("Canciones")
+                    sectionHeader("Canciones", colors: colors)
                 }
 
                 LazyVStack(spacing: 0) {
@@ -127,12 +199,11 @@ struct DetailView: View {
                             isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                             isPlaying: playback.status == .playing || playback.status == .loading
                         ) {
+                            recordRecentContext()
                             playback.play(model.songs.map(Track.init(song:)), startAt: index)
                         }
 
-                        Divider()
-                            .overlay(Theme.Colors.border)
-                            .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                        OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                     }
                 }
             }
@@ -140,7 +211,7 @@ struct DetailView: View {
 
         if isArtist && !model.albums.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                sectionHeader("Álbumes")
+                sectionHeader("Álbumes", colors: colors)
 
                 LazyVStack(spacing: 0) {
                     ForEach(model.albums) { album in
@@ -151,21 +222,21 @@ struct DetailView: View {
                                 ArtworkView(
                                     source: album.artwork,
                                     resolution: .sized(Theme.Size.rowArtwork),
-                                    cornerRadius: Theme.Radius.sm
+                                    cornerRadius: colors.radii.art
                                 )
                                 .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                     Text(album.title)
                                         .font(Theme.Typography.rowTitle)
-                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                        .foregroundStyle(colors.text)
                                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                         .multilineTextAlignment(.leading)
 
                                     if !metadata.isEmpty {
                                         Text(metadata)
                                             .font(Theme.Typography.rowSubtitle)
-                                            .foregroundStyle(Theme.Colors.textSecondary)
+                                            .foregroundStyle(colors.textMuted)
                                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                             .multilineTextAlignment(.leading)
                                     }
@@ -175,7 +246,7 @@ struct DetailView: View {
 
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Theme.Colors.textSecondary)
+                                    .foregroundStyle(colors.textMuted)
                                     .accessibilityHidden(true)
                             }
                             .padding(.horizontal, Theme.Spacing.md)
@@ -188,9 +259,7 @@ struct DetailView: View {
                         .accessibilityLabel(metadata.isEmpty ? album.title : "\(album.title), \(metadata)")
                         .accessibilityHint("Abre el álbum")
 
-                        Divider()
-                            .overlay(Theme.Colors.border)
-                            .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                        OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                     }
                 }
             }
@@ -199,15 +268,15 @@ struct DetailView: View {
         if !model.isLoading && model.songs.isEmpty && model.albums.isEmpty {
             Text("No hay canciones disponibles.")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .padding(Theme.Spacing.xl)
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
+    private func sectionHeader(_ title: String, colors: OpenfyColors) -> some View {
         Text(title)
             .font(Theme.Typography.sectionTitle)
-            .foregroundStyle(Theme.Colors.textPrimary)
+            .foregroundStyle(colors.text)
             .padding(.horizontal, Theme.Spacing.md)
             .accessibilityAddTraits(.isHeader)
     }

@@ -9,6 +9,7 @@ struct SongRowView: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
+    @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var showPlaylistSheet = false
@@ -73,7 +74,7 @@ struct SongRowView: View {
                     ArtworkView(
                         source: target.artwork,
                         resolution: .sized(Theme.Size.rowArtwork),
-                        cornerRadius: Theme.Radius.sm
+                        cornerRadius: colors.radii.art
                     )
                     .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
@@ -82,12 +83,12 @@ struct SongRowView: View {
                             if isCurrent {
                                 Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
                                     .font(.caption)
-                                    .foregroundStyle(Theme.Colors.accent)
+                                    .foregroundStyle(colors.accent)
                                     .accessibilityHidden(true)
                             }
                             Text(target.title)
-                                .font(Theme.Typography.rowTitle)
-                                .foregroundStyle(isCurrent ? Theme.Colors.accent : Theme.Colors.textPrimary)
+                                .font(isCurrent ? Theme.Typography.rowTitle.weight(.semibold) : Theme.Typography.rowTitle)
+                                .foregroundStyle(isCurrent ? colors.accentText : colors.text)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
                         }
@@ -95,7 +96,7 @@ struct SongRowView: View {
                         if !target.artistLine.isEmpty {
                             Text(target.artistLine)
                                 .font(Theme.Typography.rowSubtitle)
-                                .foregroundStyle(Theme.Colors.textSecondary)
+                                .foregroundStyle(colors.textMuted)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
                         }
@@ -111,7 +112,7 @@ struct SongRowView: View {
                     if let duration = target.durationSeconds, duration > 0 {
                         Text(Theme.TimeFormat.mmss(duration))
                             .font(Theme.Typography.duration)
-                            .foregroundStyle(isCurrent ? Theme.Colors.accent : Theme.Colors.textSecondary)
+                            .foregroundStyle(isCurrent ? colors.accentText : colors.textMuted)
                             .fixedSize()
                             .accessibilityHidden(true)
                     }
@@ -147,7 +148,20 @@ struct SongRowView: View {
             )
             .padding(.trailing, Theme.Spacing.xxs)
         }
-        .background(isCurrent ? Theme.Colors.surface : Color.clear)
+        .background(
+            isCurrent && colors.style != .minimal && colors.style != .clay
+                ? colors.surface
+                : Color.clear
+        )
+        .overlay(alignment: .leading) {
+            if isCurrent {
+                Rectangle()
+                    .fill(colors.accent)
+                    .frame(width: 3)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .accessibilityHidden(true)
+            }
+        }
         .contextMenu {
             SongActionsMenuContent(
                 target: target,

@@ -6,6 +6,9 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var recents: RecentContextStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dismiss) private var dismiss
 
     @State private var entries: [PlaylistEntry] = []
@@ -44,12 +47,12 @@ struct PlaylistDetailView: View {
                     VStack(spacing: Theme.Spacing.sm) {
                         Text("Esta lista está esperando su primera canción.")
                             .font(Theme.Typography.sectionTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
                         Text("Abre las opciones de una canción y añádela a esta lista.")
                             .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
@@ -68,8 +71,8 @@ struct PlaylistDetailView: View {
                             play(startingAt: entry)
                         }
                         .listRowInsets(EdgeInsets())
-                        .listRowBackground(Theme.Colors.background)
-                        .listRowSeparatorTint(Theme.Colors.border)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(colors.line)
                     }
                     .onMove(perform: moveSongs)
                     .onDelete(perform: deleteSongs)
@@ -78,10 +81,13 @@ struct PlaylistDetailView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle(playlistName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
         .task(id: playlistId) {
             reloadEntries()
         }
@@ -159,7 +165,7 @@ struct PlaylistDetailView: View {
             ArtworkView(
                 source: artwork,
                 resolution: .large,
-                cornerRadius: Theme.Radius.lg
+                cornerRadius: colors.radii.card
             )
             .frame(maxWidth: 200)
             .padding(.top, Theme.Spacing.sm)
@@ -167,16 +173,17 @@ struct PlaylistDetailView: View {
             VStack(spacing: Theme.Spacing.xxs) {
                 Text(playlistName)
                     .font(Theme.Typography.screenTitle)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(colors.text)
                     .multilineTextAlignment(.center)
 
                 Text(songCountText(songs.count))
                     .font(Theme.Typography.rowSubtitle)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .foregroundStyle(colors.textMuted)
             }
             .padding(.horizontal, Theme.Spacing.md)
 
             Button {
+                recordRecentContext()
                 playback.play(songs.compactMap(\.track), startAt: 0)
             } label: {
                 Label("Reproducir", systemImage: "play.fill")
@@ -194,6 +201,12 @@ struct PlaylistDetailView: View {
         entries = library.playlistEntries(id: playlistId)
     }
 
+    /// Remembers this playlist for Home's quick access and recents.
+    private func recordRecentContext() {
+        guard let playlist else { return }
+        recents.record(RecentContext(kind: .playlist, id: playlist.id, title: playlist.name, artwork: artwork))
+    }
+
     private func play(startingAt entry: PlaylistEntry) {
         guard entry.song.track != nil else { return }
         let tracks = entries.compactMap(\.song.track)
@@ -202,6 +215,7 @@ struct PlaylistDetailView: View {
             .compactMap(\.song.track)
             .count
         guard tracks.indices.contains(startIndex) else { return }
+        recordRecentContext()
         playback.play(tracks, startAt: startIndex)
     }
 

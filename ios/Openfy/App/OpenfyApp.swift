@@ -11,6 +11,10 @@ final class AppServices {
     let downloads: DownloadManager
     let playback: PlaybackController
     let search: SearchModel
+    let themeStore: ThemeStore
+    let lyrics: LyricsModel
+    let recents: RecentContextStore
+    let home: HomeModel
     let libraryWarning: String?
 
     init() {
@@ -36,6 +40,21 @@ final class AppServices {
             downloads: downloads
         )
         search = SearchModel(catalog: catalog)
+        themeStore = ThemeStore()
+
+        let providerRuntime = runtime
+        let lyricsRepository = LyricsRepository(
+            cache: SQLiteLyricsCache(database: database),
+            youtubeLyrics: { videoId in
+                struct YouTubeLyricsResponse: Decodable { let plainText: String? }
+                let response = try await providerRuntime.call("lyrics", params: ["id": videoId], as: YouTubeLyricsResponse.self)
+                return response.plainText
+            },
+            isOnline: { NetworkReachability.shared.isOnline }
+        )
+        lyrics = LyricsModel(repository: lyricsRepository, playback: playback, library: library)
+        recents = RecentContextStore(database: database)
+        home = HomeModel(catalog: catalog, library: library, recents: recents)
     }
 
     func makeDetail(_ target: DetailModel.Target) -> DetailModel {
@@ -49,6 +68,7 @@ struct OpenfyApp: App {
     private let services: AppServices
 
     init() {
+        NetworkReachability.shared.start()
         services = AppServices()
         let runtime = services.runtime
         // Evaluates the provider bundle ahead of the first search; makes no network request.
@@ -57,15 +77,42 @@ struct OpenfyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(makeDetail: services.makeDetail, libraryWarning: services.libraryWarning)
-                .environmentObject(services.playback)
-                .environmentObject(services.search)
-                .environmentObject(services.library)
-                .environmentObject(services.downloads)
+            ThemeHostView(themeStore: services.themeStore) {
+                RootView(makeDetail: services.makeDetail, libraryWarning: services.libraryWarning)
+                    .environmentObject(services.playback)
+                    .environmentObject(services.search)
+                    .environmentObject(services.library)
+                    .environmentObject(services.downloads)
+                    .environmentObject(services.lyrics)
+                    .environmentObject(services.recents)
+                    .environmentObject(services.home)
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { services.playback.save(force: true) }
             if phase == .background { services.playback.flushListening() }
         }
+    }
+}
+
+/// Resolves `OpenfyColors` from `ThemeStore` and the system `ColorScheme` and injects them into the view hierarchy.
+private struct ThemeHostView<Content: View>: View {
+    @ObservedObject var themeStore: ThemeStore
+    @Environment(\.colorScheme) private var systemColorScheme
+    let content: () -> Content
+
+    var body: some View {
+        let colors = themeStore.palette(for: systemColorScheme)
+        content()
+            .environmentObject(themeStore)
+            .environment(\.openfyColors, colors)
+            .preferredColorScheme(themeStore.preferredColorScheme)
+            .tint(colors.accentText)
+            .onAppear {
+                themeStore.mode.applyToActiveWindows()
+            }
+            .onChange(of: themeStore.mode) { _, newMode in
+                newMode.applyToActiveWindows()
+            }
     }
 }

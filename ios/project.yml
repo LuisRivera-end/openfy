@@ -72,7 +72,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIUserInterfaceStyle: Dark
+        # No UIUserInterfaceStyle: ThemeStore follows the system or forces light/dark per user choice.
     scheme:
       testTargets: [OpenfyTests]
   OpenfyTests:

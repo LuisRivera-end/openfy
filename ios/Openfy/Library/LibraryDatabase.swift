@@ -117,6 +117,18 @@ final class LibraryDatabase: @unchecked Sendable {
                 t.column("value", .text).notNull()
             }
         }
+        migrator.registerMigration("v2-lyrics") { db in
+            try db.create(table: "lyrics") { t in
+                t.primaryKey("id", .text)
+                t.column("status", .text).notNull()
+                t.column("plainText", .text).notNull().defaults(to: "")
+                t.column("lines", .text).notNull().defaults(to: "[]")
+                t.column("source", .text).notNull().defaults(to: "")
+                t.column("fetchedAt", .integer).notNull().defaults(to: 0)
+                t.column("expiresAt", .integer).notNull().defaults(to: 0)
+                t.column("format", .integer).notNull().defaults(to: 2)
+            }
+        }
         return migrator
     }
 }

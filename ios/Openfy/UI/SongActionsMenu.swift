@@ -286,6 +286,8 @@ struct SongMoreButton: View {
     let onAddToPlaylist: () -> Void
     let onError: (String) -> Void
 
+    @Environment(\.openfyColors) private var colors
+
     var body: some View {
         Menu {
             SongActionsMenuContent(
@@ -296,7 +298,7 @@ struct SongMoreButton: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                 .contentShape(Rectangle())
         }
@@ -312,6 +314,7 @@ struct SongStatusIndicators: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
+    @Environment(\.openfyColors) private var colors
 
     private var isFavorite: Bool {
         library.favoriteIds.contains(songId)
@@ -330,7 +333,7 @@ struct SongStatusIndicators: View {
             if isFavorite {
                 Image(systemName: "heart.fill")
                     .font(.caption)
-                    .foregroundStyle(Theme.Colors.accent)
+                    .foregroundStyle(colors.accent)
                     .accessibilityLabel("Favorita")
             }
 
@@ -346,17 +349,17 @@ struct SongStatusIndicators: View {
         case .ready:
             Image(systemName: "arrow.down.circle.fill")
                 .font(.caption)
-                .foregroundStyle(Theme.Colors.accent)
+                .foregroundStyle(colors.accent)
                 .accessibilityLabel("Descargada")
 
         case .downloading:
             if let fraction = downloadProgress, fraction > 0, fraction < 1 {
                 ZStack {
                     Circle()
-                        .stroke(Theme.Colors.border, lineWidth: 2)
+                        .stroke(colors.line, lineWidth: 2)
                     Circle()
                         .trim(from: 0, to: CGFloat(fraction))
-                        .stroke(Theme.Colors.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .stroke(colors.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
                 .frame(width: 14, height: 14)
@@ -364,26 +367,26 @@ struct SongStatusIndicators: View {
             } else {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(Theme.Colors.accent)
+                    .tint(colors.accent)
                     .accessibilityLabel("Descargando")
             }
 
         case .queued, .verifying:
             ProgressView()
                 .controlSize(.mini)
-                .tint(Theme.Colors.textSecondary)
+                .tint(colors.textMuted)
                 .accessibilityLabel(state == .verifying ? "Verificando descarga" : "Descarga en cola")
 
         case .paused:
             Image(systemName: "pause.circle")
                 .font(.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .accessibilityLabel("Descarga en pausa")
 
         case .error:
             Image(systemName: "exclamationmark.circle")
                 .font(.caption)
-                .foregroundStyle(Theme.Colors.error)
+                .foregroundStyle(colors.danger)
                 .accessibilityLabel("Error al descargar")
 
         case .removing, .removed:
@@ -397,6 +400,8 @@ struct AddToPlaylistSheet: View {
     let target: SongActionTarget
 
     @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
 
     @State private var showNewPlaylistAlert = false
@@ -413,9 +418,9 @@ struct AddToPlaylistSheet: View {
                     } label: {
                         Label("Nueva lista", systemImage: "plus.circle.fill")
                             .font(Theme.Typography.rowTitle)
-                            .foregroundStyle(Theme.Colors.accent)
+                            .foregroundStyle(colors.accentText)
                     }
-                    .listRowBackground(Theme.Colors.surface)
+                    .listRowBackground(colors.surface)
                 }
 
                 if !library.playlists.isEmpty {
@@ -428,19 +433,19 @@ struct AddToPlaylistSheet: View {
                                     ArtworkView(
                                         source: playlistArtwork(playlist),
                                         resolution: .sized(Theme.Size.rowArtwork),
-                                        cornerRadius: Theme.Radius.sm
+                                        cornerRadius: colors.radii.art
                                     )
                                     .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
                                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                         Text(playlist.name)
                                             .font(Theme.Typography.rowTitle)
-                                            .foregroundStyle(Theme.Colors.textPrimary)
+                                            .foregroundStyle(colors.text)
                                             .lineLimit(1)
 
                                         Text(songCountText(playlist.entryIds.count))
                                             .font(Theme.Typography.rowSubtitle)
-                                            .foregroundStyle(Theme.Colors.textSecondary)
+                                            .foregroundStyle(colors.textMuted)
                                             .lineLimit(1)
                                     }
 
@@ -450,7 +455,7 @@ struct AddToPlaylistSheet: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .listRowBackground(Theme.Colors.surface)
+                            .listRowBackground(colors.surface)
                             .accessibilityElement(children: .combine)
                             .accessibilityHint("Añade \(target.title) a esta lista")
                         }
@@ -458,7 +463,7 @@ struct AddToPlaylistSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.Colors.background.ignoresSafeArea())
+            .background(colors.bg.ignoresSafeArea())
             .navigationTitle("Añadir a una lista")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -489,8 +494,8 @@ struct AddToPlaylistSheet: View {
                 Text(errorMessage ?? "")
             }
         }
-        .preferredColorScheme(.dark)
-        .tint(Theme.Colors.accent)
+        .preferredColorScheme(themeStore.preferredColorScheme)
+        .tint(colors.accentText)
     }
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> String? {

@@ -3,7 +3,7 @@ import SwiftUI
 /// Root tab shell hosting Search, Library, Downloads, and Settings, each with detail navigation and a persistent mini player.
 struct RootView: View {
     enum Tab: Hashable {
-        // Phase 4 will add `.home` ("Inicio") as the first tab here.
+        case home
         case search
         case library
         case downloads
@@ -14,7 +14,10 @@ struct RootView: View {
     let libraryWarning: String?
 
     @EnvironmentObject private var playback: PlaybackController
-    @State private var selectedTab: Tab = .search
+    @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var selectedTab: Tab = .home
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
 
@@ -28,7 +31,14 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            // Phase 4 will add "Inicio" as the first tab before Buscar.
+            tabStack {
+                HomeView(onOpenSearch: { selectedTab = .search })
+            }
+            .tabItem {
+                Label("Inicio", systemImage: "house")
+            }
+            .tag(Tab.home)
+
             tabStack {
                 SearchView()
             }
@@ -65,7 +75,9 @@ struct RootView: View {
             PlayerView()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .presentationBackground(Theme.Colors.background)
+                .presentationBackground(colors.bg)
+                .preferredColorScheme(themeStore.preferredColorScheme)
+                .tint(colors.accentText)
         }
         .onChange(of: playback.current == nil) { _, isEmpty in
             if isEmpty {
@@ -82,8 +94,7 @@ struct RootView: View {
         } message: {
             Text(libraryWarning ?? "")
         }
-        .preferredColorScheme(.dark)
-        .tint(Theme.Colors.accent)
+        .tint(colors.accentText)
     }
 
     @ViewBuilder
@@ -94,6 +105,11 @@ struct RootView: View {
                     DetailView(model: makeDetail(target))
                 }
         }
+        .toolbarBackground(
+            colors.tabBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .tabBar
+        )
+        .toolbarBackground(.visible, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if playback.current != nil {
                 MiniPlayerView {

@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Design tokens and shared styling aligned with Openfy's Android Classic dark theme.
+/// Shared layout, typography, formatting, and fallback tokens for Openfy on iOS.
+/// Views should read semantic colors and style radii from `@Environment(\.openfyColors)`.
 enum Theme {
+    /// Fallback Classic dark palette kept only for legacy callers; prefer `@Environment(\.openfyColors)`.
     enum Colors {
         /// Primary screen background (#09090B).
         static let background = Color("LaunchBackground")
@@ -76,23 +78,62 @@ enum Theme {
     }
 }
 
-/// Primary pill button using the brand accent and a minimum 44 pt touch target.
+/// Primary pill/action button adapting to the active Openfy theme with a minimum 44 pt touch target.
 struct AccentPillButtonStyle: ButtonStyle {
+    @Environment(\.openfyColors) private var colors
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let isMinimal = colors.style == .minimal
+        let isClay = colors.style == .clay
+        let cornerRadius: CGFloat = isMinimal ? 4 : 999
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let fill: Color = {
+            if !isEnabled {
+                return isClay ? colors.surface : colors.raised
+            }
+            return configuration.isPressed ? colors.accentPressed : colors.accent
+        }()
+        let foreground: Color = isEnabled ? colors.onAccent : colors.textMuted
+        let scale: CGFloat = {
+            guard configuration.isPressed && !reduceMotion && !isMinimal else { return 1 }
+            return isClay ? 0.97 : 0.98
+        }()
+
         configuration.label
             .font(Theme.Typography.buttonLabel)
-            .foregroundStyle(Theme.Colors.onAccent)
+            .foregroundStyle(foreground)
             .padding(.horizontal, Theme.Spacing.lg)
             .frame(minHeight: Theme.Size.minTouchTarget)
-            .background(
-                Capsule()
-                    .fill(isEnabled ? Theme.Colors.accent : Theme.Colors.border)
+            .background(shape.fill(fill))
+            .clipShape(shape)
+            .overlay {
+                if isClay, let clay = colors.clay, isEnabled {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [clay.highlight, .clear, clay.shade],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.25
+                    )
+                }
+            }
+            .shadow(
+                color: isClay && isEnabled && !configuration.isPressed ? (colors.clay?.dropContact ?? .clear) : .clear,
+                radius: 3,
+                x: 0,
+                y: 2
             )
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .shadow(
+                color: isClay && isEnabled && !configuration.isPressed ? (colors.clay?.dropAmbient ?? .clear) : .clear,
+                radius: 8,
+                x: 0,
+                y: 4
+            )
+            .opacity(configuration.isPressed && !isMinimal ? 0.92 : 1)
+            .scaleEffect(scale)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

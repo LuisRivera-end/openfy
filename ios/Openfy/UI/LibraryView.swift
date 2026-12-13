@@ -23,6 +23,8 @@ struct LibraryView: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedSection: SectionKind = .songs
@@ -95,29 +97,31 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             sectionChips
 
-            Divider()
-                .overlay(Theme.Colors.border)
+            OpenfyDivider()
 
             if isImporting {
                 HStack(spacing: Theme.Spacing.xs) {
                     ProgressView()
-                        .tint(Theme.Colors.accent)
+                        .tint(colors.accent)
                     Text("Importando archivos…")
                         .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Theme.Spacing.xs)
-                .background(Theme.Colors.surface)
+                .background(colors.surface)
             }
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle("Biblioteca")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -197,22 +201,7 @@ struct LibraryView: View {
                     Button {
                         selectedSection = section
                     } label: {
-                        Text(section.title)
-                            .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? Theme.Colors.onAccent : Theme.Colors.textPrimary)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .padding(.vertical, Theme.Spacing.xs)
-                            .frame(minHeight: Theme.Size.minTouchTarget)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? Theme.Colors.accent : Theme.Colors.surface)
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isSelected ? Color.clear : Theme.Colors.border, lineWidth: 1)
-                            )
-                            .contentShape(Capsule())
+                        sectionChipLabel(title: section.title, isSelected: isSelected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -221,7 +210,63 @@ struct LibraryView: View {
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
         }
-        .background(Theme.Colors.background)
+        .background(colors.bg)
+    }
+
+    @ViewBuilder
+    private func sectionChipLabel(title: String, isSelected: Bool) -> some View {
+        let isClay = colors.style == .clay
+        let isMinimal = colors.style == .minimal
+        let chipRadius: CGFloat = isMinimal ? 4 : colors.radii.control
+
+        let textColor: Color = {
+            if !isSelected { return colors.text }
+            if isClay { return colors.accentText }
+            if isMinimal { return colors.text }
+            return colors.onAccent
+        }()
+
+        let labelContent = HStack(spacing: Theme.Spacing.xxs) {
+            if isSelected && isClay {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .accessibilityHidden(true)
+            } else if isSelected && isMinimal {
+                Rectangle()
+                    .fill(colors.text)
+                    .frame(width: 5, height: 5)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .foregroundStyle(textColor)
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(minHeight: Theme.Size.minTouchTarget)
+
+        if isSelected && isClay {
+            labelContent
+                .openfySurface(.well, cornerRadius: chipRadius)
+                .contentShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
+        } else if isSelected && isMinimal {
+            labelContent
+                .background(RoundedRectangle(cornerRadius: chipRadius, style: .continuous).fill(colors.surface))
+                .overlay(
+                    RoundedRectangle(cornerRadius: chipRadius, style: .continuous)
+                        .strokeBorder(colors.text, lineWidth: 1.5)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
+        } else if isSelected {
+            labelContent
+                .background(Capsule().fill(colors.accent))
+                .contentShape(Capsule())
+        } else {
+            labelContent
+                .openfySurface(.control, cornerRadius: chipRadius)
+                .contentShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
+        }
     }
 
     @ViewBuilder
@@ -283,7 +328,7 @@ struct LibraryView: View {
                                     ArtworkView(
                                         source: group.artwork,
                                         resolution: .sized(Theme.Size.rowArtwork),
-                                        cornerRadius: group.kind == .artist ? 0 : Theme.Radius.sm,
+                                        cornerRadius: group.kind == .artist ? 0 : colors.radii.art,
                                         isCircular: group.kind == .artist
                                     )
                                     .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
@@ -291,13 +336,13 @@ struct LibraryView: View {
                                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                         Text(group.name)
                                             .font(Theme.Typography.rowTitle)
-                                            .foregroundStyle(Theme.Colors.textPrimary)
+                                            .foregroundStyle(colors.text)
                                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                             .multilineTextAlignment(.leading)
 
                                         Text(songCountText(group.count))
                                             .font(Theme.Typography.rowSubtitle)
-                                            .foregroundStyle(Theme.Colors.textSecondary)
+                                            .foregroundStyle(colors.textMuted)
                                             .lineLimit(1)
                                     }
 
@@ -305,7 +350,7 @@ struct LibraryView: View {
 
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .foregroundStyle(colors.textMuted)
                                         .accessibilityHidden(true)
                                 }
                                 .padding(.horizontal, Theme.Spacing.md)
@@ -336,17 +381,17 @@ struct LibraryView: View {
                     VStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "music.note.list")
                             .font(.largeTitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .foregroundStyle(colors.textMuted)
                             .accessibilityHidden(true)
 
                         Text("Aún no tienes listas")
                             .font(Theme.Typography.sectionTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
                         Text("Crea una lista con el botón Añadir o desde el menú de cualquier canción.")
                             .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
 
                         Button("Nueva lista") {
@@ -366,20 +411,20 @@ struct LibraryView: View {
                                 ArtworkView(
                                     source: playlistArtwork(playlist),
                                     resolution: .sized(Theme.Size.rowArtwork),
-                                    cornerRadius: Theme.Radius.sm
+                                    cornerRadius: colors.radii.art
                                 )
                                 .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                     Text(playlist.name)
                                         .font(Theme.Typography.rowTitle)
-                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                        .foregroundStyle(colors.text)
                                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                         .multilineTextAlignment(.leading)
 
                                     Text(songCountText(playlist.entryIds.count))
                                         .font(Theme.Typography.rowSubtitle)
-                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .foregroundStyle(colors.textMuted)
                                         .lineLimit(1)
                                 }
 
@@ -387,7 +432,7 @@ struct LibraryView: View {
 
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Theme.Colors.textSecondary)
+                                    .foregroundStyle(colors.textMuted)
                                     .accessibilityHidden(true)
                             }
                             .padding(.horizontal, Theme.Spacing.md)
@@ -413,28 +458,23 @@ struct LibraryView: View {
         } label: {
             HStack(spacing: Theme.Spacing.sm) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                        .fill(Theme.Colors.surface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
-                                .strokeBorder(Theme.Colors.border, lineWidth: 0.5)
-                        )
                     Image(systemName: "heart.fill")
                         .font(.title3)
-                        .foregroundStyle(Theme.Colors.accent)
+                        .foregroundStyle(colors.accent)
                 }
                 .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
+                .openfySurface(.surface, cornerRadius: colors.radii.art)
                 .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text("Tus favoritas")
                         .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(colors.text)
                         .lineLimit(1)
 
                     Text(songCountText(library.favorites.count))
                         .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                         .lineLimit(1)
                 }
 
@@ -442,7 +482,7 @@ struct LibraryView: View {
 
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .foregroundStyle(colors.textMuted)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -459,17 +499,17 @@ struct LibraryView: View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "books.vertical")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
             Text("Tu biblioteca está vacía")
                 .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Marca canciones como favoritas, añádelas a listas, descárgalas o importa archivos de audio desde Archivos.")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
 
             Button("Importar archivos") {
@@ -485,26 +525,24 @@ struct LibraryView: View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "magnifyingglass")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
             Text("Ninguna canción coincide.")
                 .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Prueba con otro título, artista o álbum.")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(Theme.Spacing.xl)
     }
 
     private var rowDivider: some View {
-        Divider()
-            .overlay(Theme.Colors.border)
-            .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+        OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
     }
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> String? {
@@ -616,6 +654,8 @@ struct LocalCollectionView: View {
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var songs: [SongRecord] {
         library.songs.filter { song in
@@ -648,7 +688,7 @@ struct LocalCollectionView: View {
                     ArtworkView(
                         source: artwork,
                         resolution: .large,
-                        cornerRadius: kind == .artist ? 0 : Theme.Radius.lg,
+                        cornerRadius: kind == .artist ? 0 : colors.radii.card,
                         isCircular: kind == .artist
                     )
                     .frame(maxWidth: 200)
@@ -657,12 +697,12 @@ struct LocalCollectionView: View {
                     VStack(spacing: Theme.Spacing.xxs) {
                         Text(title)
                             .font(Theme.Typography.screenTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
                         Text(subtitle)
                             .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, Theme.Spacing.md)
@@ -682,7 +722,7 @@ struct LocalCollectionView: View {
                 if songs.isEmpty {
                     Text("No hay canciones en esta colección.")
                         .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                         .padding(Theme.Spacing.xl)
                 } else {
                     LazyVStack(spacing: 0) {
@@ -698,19 +738,20 @@ struct LocalCollectionView: View {
                                 }
                             }
 
-                            Divider()
-                                .overlay(Theme.Colors.border)
-                                .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
                     }
                 }
             }
             .padding(.bottom, Theme.Spacing.lg)
         }
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
     }
 }
 
@@ -718,38 +759,37 @@ struct LocalCollectionView: View {
 struct FavoritesView: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var recents: RecentContextStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
                 VStack(spacing: Theme.Spacing.md) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                            .fill(Theme.Colors.surface)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                                    .strokeBorder(Theme.Colors.border, lineWidth: 0.5)
-                            )
                         Image(systemName: "heart.fill")
                             .font(.largeTitle)
-                            .foregroundStyle(Theme.Colors.accent)
+                            .foregroundStyle(colors.accent)
                     }
                     .frame(width: 140, height: 140)
+                    .openfySurface(.surface, cornerRadius: colors.radii.card)
                     .padding(.top, Theme.Spacing.sm)
                     .accessibilityHidden(true)
 
                     VStack(spacing: Theme.Spacing.xxs) {
                         Text("Tus favoritas")
                             .font(Theme.Typography.screenTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
                         Text(songCountText(library.favorites.count))
                             .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .foregroundStyle(colors.textMuted)
                     }
 
                     Button {
+                        recents.record(.favorites)
                         playback.play(library.favorites.compactMap(\.track), startAt: 0)
                     } label: {
                         Label("Reproducir", systemImage: "play.fill")
@@ -765,12 +805,12 @@ struct FavoritesView: View {
                     VStack(spacing: Theme.Spacing.sm) {
                         Text("Aquí van las que más te gustan.")
                             .font(Theme.Typography.sectionTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
                         Text("Toca el corazón de cualquier canción para guardarla aquí.")
                             .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
                     }
                     .padding(Theme.Spacing.xl)
@@ -784,22 +824,24 @@ struct FavoritesView: View {
                             ) {
                                 let tracks = library.favorites.compactMap(\.track)
                                 if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
+                                    recents.record(.favorites)
                                     playback.play(tracks, startAt: index)
                                 }
                             }
 
-                            Divider()
-                                .overlay(Theme.Colors.border)
-                                .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
                     }
                 }
             }
             .padding(.bottom, Theme.Spacing.lg)
         }
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle("Tus favoritas")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
     }
 }

@@ -14,9 +14,10 @@ struct ArtworkView: View {
 
     let source: String?
     let resolution: Resolution
-    let cornerRadius: CGFloat
+    let cornerRadius: CGFloat?
     let isCircular: Bool
 
+    @Environment(\.openfyColors) private var colors
     @Environment(\.displayScale) private var displayScale
     @State private var attemptedPrimary: String?
     @State private var fallbackURLString: String?
@@ -25,13 +26,21 @@ struct ArtworkView: View {
     init(
         source: String?,
         resolution: Resolution,
-        cornerRadius: CGFloat = Theme.Radius.sm,
+        cornerRadius: CGFloat? = nil,
         isCircular: Bool = false
     ) {
         self.source = source
         self.resolution = resolution
         self.cornerRadius = cornerRadius
         self.isCircular = isCircular
+    }
+
+    private var effectiveCornerRadius: CGFloat {
+        cornerRadius ?? colors.radii.art
+    }
+
+    private var borderWidth: CGFloat {
+        colors.style == .minimal ? 1.0 / max(displayScale, 1.0) : 0.5
     }
 
     private var isRemoteSource: Bool {
@@ -82,14 +91,14 @@ struct ArtworkView: View {
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .strokeBorder(Theme.Colors.border, lineWidth: 0.5)
+                            .strokeBorder(colors.line, lineWidth: borderWidth)
                     )
             } else {
                 content
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: effectiveCornerRadius, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(Theme.Colors.border, lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: effectiveCornerRadius, style: .continuous)
+                            .strokeBorder(colors.line, lineWidth: borderWidth)
                     )
             }
         }
@@ -148,10 +157,10 @@ struct ArtworkView: View {
 
     private var placeholder: some View {
         ZStack {
-            Theme.Colors.surface
+            colors.artworkFallback
             Image(systemName: "music.note")
                 .font(placeholderIconFont)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
         }
     }
 

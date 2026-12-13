@@ -4,6 +4,7 @@ import SwiftUI
 struct PlayerView: View {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var library: LibraryRepository
+    @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -11,6 +12,7 @@ struct PlayerView: View {
     @State private var scrubPosition: Double = 0
     @State private var favoriteFeedbackCount = 0
     @State private var actionErrorMessage: String?
+    @State private var isLyricsPresented = false
 
     private var errorMessage: String? {
         if case let .failed(message) = playback.status {
@@ -59,7 +61,7 @@ struct PlayerView: View {
                         ArtworkView(
                             source: track.artwork,
                             resolution: .large,
-                            cornerRadius: Theme.Radius.xl
+                            cornerRadius: colors.radii.player
                         )
                         .frame(maxWidth: 320)
                         .padding(.horizontal, Theme.Spacing.sm)
@@ -68,17 +70,29 @@ struct PlayerView: View {
                             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                 Text(track.title)
                                     .font(Theme.Typography.playerTitle)
-                                    .foregroundStyle(Theme.Colors.textPrimary)
+                                    .foregroundStyle(colors.text)
                                     .multilineTextAlignment(.leading)
 
                                 if !track.artistLine.isEmpty {
                                     Text(track.artistLine)
                                         .font(Theme.Typography.playerArtist)
-                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .foregroundStyle(colors.textMuted)
                                         .multilineTextAlignment(.leading)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Button {
+                                isLyricsPresented = true
+                            } label: {
+                                Image(systemName: "quote.bubble")
+                                    .font(.title2)
+                                    .foregroundStyle(colors.textMuted)
+                                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Ver letra")
 
                             let isFavorite = library.favoriteIds.contains(track.songId)
                             Button {
@@ -86,7 +100,7 @@ struct PlayerView: View {
                             } label: {
                                 Image(systemName: isFavorite ? "heart.fill" : "heart")
                                     .font(.title2)
-                                    .foregroundStyle(isFavorite ? Theme.Colors.accent : Theme.Colors.textSecondary)
+                                    .foregroundStyle(isFavorite ? colors.accent : colors.textMuted)
                                     .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                                     .contentShape(Rectangle())
                             }
@@ -112,7 +126,10 @@ struct PlayerView: View {
                 }
             }
         }
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
+        .sheet(isPresented: $isLyricsPresented) {
+            LyricsView()
+        }
         .onChange(of: playback.current?.songId) { _, _ in
             isScrubbing = false
         }
@@ -157,7 +174,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(colors.text)
                     .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                     .contentShape(Rectangle())
             }
@@ -168,7 +185,7 @@ struct PlayerView: View {
 
             Text(album.flatMap { $0.isEmpty ? nil : $0 } ?? "Reproduciendo")
                 .font(Theme.Typography.caption.weight(.semibold))
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .lineLimit(1)
 
             Spacer()
@@ -189,15 +206,12 @@ struct PlayerView: View {
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(Theme.Colors.error)
+        .foregroundStyle(colors.danger)
         .padding(Theme.Spacing.sm)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .fill(Theme.Colors.surface)
-        )
+        .openfySurface(.surface, cornerRadius: colors.radii.card)
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-                .strokeBorder(Theme.Colors.error.opacity(0.45), lineWidth: 1)
+            RoundedRectangle(cornerRadius: colors.radii.card, style: .continuous)
+                .strokeBorder(colors.danger.opacity(0.45), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
     }
@@ -214,7 +228,7 @@ struct PlayerView: View {
                 }
             }
             .disabled(safeDuration <= 0)
-            .tint(Theme.Colors.accent)
+            .tint(colors.accent)
             .accessibilityLabel("Posición de reproducción")
             .accessibilityValue(
                 "\(Theme.TimeFormat.mmss(displayedPosition)) de \(Theme.TimeFormat.mmss(safeDuration))"
@@ -226,7 +240,7 @@ struct PlayerView: View {
                 Text(remainingTimeText)
             }
             .font(Theme.Typography.duration)
-            .foregroundStyle(Theme.Colors.textSecondary)
+            .foregroundStyle(colors.textMuted)
             .accessibilityHidden(true)
         }
     }
@@ -238,7 +252,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "backward.fill")
                     .font(.title2)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(colors.text)
                     .frame(width: 52, height: 52)
                     .contentShape(Rectangle())
             }
@@ -249,20 +263,18 @@ struct PlayerView: View {
                 playback.togglePlayPause()
             } label: {
                 ZStack {
-                    Circle()
-                        .fill(Theme.Colors.accent)
-                        .frame(width: 68, height: 68)
-
                     if playback.status == .loading {
                         ProgressView()
-                            .tint(Theme.Colors.onAccent)
+                            .tint(colors.onAccent)
                     } else {
                         Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
                             .font(.title2.weight(.bold))
-                            .foregroundStyle(Theme.Colors.onAccent)
+                            .foregroundStyle(colors.onAccent)
                             .offset(x: playback.status == .playing ? 0 : 2)
                     }
                 }
+                .frame(width: 68, height: 68)
+                .openfySurface(.pebble)
                 .contentShape(Circle())
             }
             .buttonStyle(PlayPauseCircleButtonStyle(reduceMotion: reduceMotion))
@@ -276,8 +288,8 @@ struct PlayerView: View {
                     .font(.title2)
                     .foregroundStyle(
                         playback.hasNext
-                            ? Theme.Colors.textPrimary
-                            : Theme.Colors.textSecondary.opacity(0.35)
+                            ? colors.text
+                            : colors.textMuted.opacity(0.35)
                     )
                     .frame(width: 52, height: 52)
                     .contentShape(Rectangle())

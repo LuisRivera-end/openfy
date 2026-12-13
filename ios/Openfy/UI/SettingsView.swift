@@ -4,6 +4,9 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var usedBytes: Int64 = 0
     @State private var showClearConfirmation = false
@@ -43,21 +46,49 @@ struct SettingsView: View {
 
     var body: some View {
         List {
+            Section("Personalización") {
+                NavigationLink {
+                    PersonalizationView()
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "paintpalette.fill")
+                            .font(.body)
+                            .foregroundStyle(colors.accent)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tema y colores")
+                                .font(Theme.Typography.rowTitle)
+                                .foregroundStyle(colors.text)
+
+                            Text("\(themeStore.style.displayName) · \(themeStore.mode.displayName)")
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(colors.textMuted)
+                        }
+                    }
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
+                .accessibilityLabel("Tema y colores, \(themeStore.style.displayName), \(themeStore.mode.displayName)")
+            }
+
             Section("Almacenamiento") {
                 HStack {
                     Text("Descargas")
                         .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(colors.text)
 
                     Spacer(minLength: Theme.Spacing.xs)
 
                     Text(formattedSize)
                         .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                 }
                 .frame(minHeight: Theme.Size.minTouchTarget)
-                .listRowBackground(Theme.Colors.surface)
-                .listRowSeparatorTint(Theme.Colors.border)
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Descargas: \(formattedSize)")
 
@@ -70,57 +101,60 @@ struct SettingsView: View {
                         Spacer()
                         if isClearing {
                             ProgressView()
-                                .tint(Theme.Colors.error)
+                                .tint(colors.danger)
                         }
                     }
                     .frame(minHeight: Theme.Size.minTouchTarget)
                     .contentShape(Rectangle())
                 }
                 .disabled(isClearing || (activeOrReadyCount == 0 && usedBytes == 0))
-                .listRowBackground(Theme.Colors.surface)
-                .listRowSeparatorTint(Theme.Colors.border)
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
             }
 
             Section("Acerca de") {
                 HStack {
                     Text("Versión")
                         .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(colors.text)
 
                     Spacer(minLength: Theme.Spacing.xs)
 
                     Text(appVersion)
                         .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                 }
                 .frame(minHeight: Theme.Size.minTouchTarget)
-                .listRowBackground(Theme.Colors.surface)
-                .listRowSeparatorTint(Theme.Colors.border)
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
                 .accessibilityElement(children: .combine)
 
                 HStack {
                     Text("Compilación")
                         .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(colors.text)
 
                     Spacer(minLength: Theme.Spacing.xs)
 
                     Text(buildNumber)
                         .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                 }
                 .frame(minHeight: Theme.Size.minTouchTarget)
-                .listRowBackground(Theme.Colors.surface)
-                .listRowSeparatorTint(Theme.Colors.border)
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
                 .accessibilityElement(children: .combine)
             }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
         .onAppear {
             refreshStorage()
         }

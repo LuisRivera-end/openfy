@@ -4,6 +4,9 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var search: SearchModel
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var recents: RecentContextStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var currentKindIsEmpty: Bool {
@@ -24,18 +27,20 @@ struct SearchView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
-            .background(Theme.Colors.background)
+            .background(colors.bg)
 
-            Divider()
-                .overlay(Theme.Colors.border)
+            OpenfyDivider()
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle("Buscar")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
         .searchable(
             text: $search.query,
             placement: .navigationBarDrawer(displayMode: .always),
@@ -65,17 +70,17 @@ struct SearchView: View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "magnifyingglass")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
             Text("Busca tu música")
                 .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Busca canciones, artistas o álbumes")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(Theme.Spacing.xl)
@@ -84,10 +89,10 @@ struct SearchView: View {
     private var loadingState: some View {
         VStack(spacing: Theme.Spacing.sm) {
             ProgressView()
-                .tint(Theme.Colors.accent)
+                .tint(colors.accent)
             Text("Buscando…")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
         }
         .padding(Theme.Spacing.xl)
     }
@@ -96,12 +101,12 @@ struct SearchView: View {
         VStack(spacing: Theme.Spacing.md) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.error)
+                .foregroundStyle(colors.danger)
                 .accessibilityHidden(true)
 
             Text(message)
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Button("Reintentar") {
@@ -116,17 +121,17 @@ struct SearchView: View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "music.note.list")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
             Text("No hay resultados para «\(search.submittedQuery)»")
                 .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Prueba con otro título, artista o álbum.")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(Theme.Spacing.xl)
@@ -158,6 +163,7 @@ struct SearchView: View {
                 isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                 isPlaying: playback.status == .playing || playback.status == .loading
             ) {
+                recents.record(RecentContext(kind: .song, id: SongRecord.youtubeId(song.videoId), title: song.title, subtitle: song.artists.joined(separator: ", "), artwork: song.artwork))
                 playback.play(search.songs.map(Track.init(song:)), startAt: index)
             }
             .onAppear {
@@ -183,7 +189,7 @@ struct SearchView: View {
 
                     Text(artist.name)
                         .font(Theme.Typography.rowTitle)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(colors.text)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.leading)
 
@@ -191,7 +197,7 @@ struct SearchView: View {
 
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, Theme.Spacing.md)
@@ -222,21 +228,21 @@ struct SearchView: View {
                     ArtworkView(
                         source: album.artwork,
                         resolution: .sized(Theme.Size.rowArtwork),
-                        cornerRadius: Theme.Radius.sm
+                        cornerRadius: colors.radii.art
                     )
                     .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(album.title)
                             .font(Theme.Typography.rowTitle)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(colors.text)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                             .multilineTextAlignment(.leading)
 
                         if !metadata.isEmpty {
                             Text(metadata)
                                 .font(Theme.Typography.rowSubtitle)
-                                .foregroundStyle(Theme.Colors.textSecondary)
+                                .foregroundStyle(colors.textMuted)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                 .multilineTextAlignment(.leading)
                         }
@@ -246,7 +252,7 @@ struct SearchView: View {
 
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(colors.textMuted)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, Theme.Spacing.md)
@@ -273,17 +279,17 @@ struct SearchView: View {
         if search.isLoading {
             HStack(spacing: Theme.Spacing.xs) {
                 ProgressView()
-                    .tint(Theme.Colors.accent)
+                    .tint(colors.accent)
                 Text("Cargando más…")
                     .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .foregroundStyle(colors.textMuted)
             }
             .padding(Theme.Spacing.md)
         } else if let error = search.errorMessage {
             VStack(spacing: Theme.Spacing.sm) {
                 Text(error)
                     .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.error)
+                    .foregroundStyle(colors.danger)
                     .multilineTextAlignment(.center)
 
                 Button("Reintentar") {
@@ -296,9 +302,7 @@ struct SearchView: View {
     }
 
     private var rowDivider: some View {
-        Divider()
-            .overlay(Theme.Colors.border)
-            .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+        OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
     }
 
     private func albumMetadata(_ album: YouTubeAlbum) -> String {

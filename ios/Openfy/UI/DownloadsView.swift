@@ -12,6 +12,8 @@ struct DownloadsView: View {
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var usedBytes: Int64 = 0
@@ -77,10 +79,13 @@ struct DownloadsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(OpenfyScreenBackground())
         .navigationTitle("Descargas")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(Theme.Colors.background, for: .navigationBar)
+        .toolbarBackground(
+            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+            for: .navigationBar
+        )
         .onAppear {
             refreshStorage()
         }
@@ -93,17 +98,17 @@ struct DownloadsView: View {
         VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "arrow.down.circle")
                 .font(.largeTitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
             Text("Aún no hay descargas")
                 .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
             Text("Descarga canciones desde su menú para escucharlas sin conexión.")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(Theme.Spacing.xl)
@@ -114,8 +119,8 @@ struct DownloadsView: View {
             Section {
                 downloadsHeader
                     .padding(.vertical, Theme.Spacing.xs)
-                    .listRowBackground(Theme.Colors.surface)
-                    .listRowSeparatorTint(Theme.Colors.border)
+                    .listRowBackground(colors.surface)
+                    .listRowSeparatorTint(colors.line)
             }
 
             Section {
@@ -134,8 +139,8 @@ struct DownloadsView: View {
                         }
                     }
                     .listRowInsets(EdgeInsets())
-                    .listRowBackground(Theme.Colors.background)
-                    .listRowSeparatorTint(Theme.Colors.border)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(colors.line)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
                             downloads.remove(entry.record.id)
@@ -158,11 +163,11 @@ struct DownloadsView: View {
         let summary = VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(songCountText(readySongs.count))
                 .font(Theme.Typography.rowTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .foregroundStyle(colors.text)
 
             Text("Espacio usado: \(usedSpaceText)")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.textMuted)
         }
         .accessibilityElement(children: .combine)
 
@@ -208,7 +213,7 @@ struct DownloadsView: View {
             } label: {
                 Label("Pausar", systemImage: "pause.circle")
             }
-            .tint(Theme.Colors.textSecondary)
+            .tint(colors.textMuted)
 
         case .paused:
             Button {
@@ -216,7 +221,7 @@ struct DownloadsView: View {
             } label: {
                 Label("Reanudar", systemImage: "play.circle")
             }
-            .tint(Theme.Colors.accent)
+            .tint(colors.accent)
 
         case .error:
             Button {
@@ -224,7 +229,7 @@ struct DownloadsView: View {
             } label: {
                 Label("Reintentar", systemImage: "arrow.clockwise")
             }
-            .tint(Theme.Colors.accent)
+            .tint(colors.accent)
 
         case .ready, .verifying, .removing, .removed:
             EmptyView()
@@ -239,20 +244,20 @@ struct DownloadsView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(statusText)
                 .font(Theme.Typography.caption)
-                .foregroundStyle(state == .error ? Theme.Colors.error : Theme.Colors.textSecondary)
+                .foregroundStyle(state == .error ? colors.danger : colors.textMuted)
                 .lineLimit(2)
 
             if state == .downloading || state == .paused {
                 if let fraction {
                     ProgressView(value: fraction)
-                        .tint(Theme.Colors.accent)
+                        .tint(colors.accent)
                 } else if state == .downloading {
                     ProgressView()
-                        .tint(Theme.Colors.accent)
+                        .tint(colors.accent)
                 }
             } else if state == .verifying {
                 ProgressView()
-                    .tint(Theme.Colors.accent)
+                    .tint(colors.accent)
             }
         }
         .padding(.leading, Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)

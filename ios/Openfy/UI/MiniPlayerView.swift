@@ -3,6 +3,7 @@ import SwiftUI
 /// Persistent bottom mini player bar shown above the safe area when a track is loaded.
 struct MiniPlayerView: View {
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
     let onTap: () -> Void
 
     private var errorMessage: String? {
@@ -26,14 +27,14 @@ struct MiniPlayerView: View {
                             ArtworkView(
                                 source: track.artwork,
                                 resolution: .sized(Theme.Size.miniArtwork),
-                                cornerRadius: Theme.Radius.sm
+                                cornerRadius: colors.radii.art
                             )
                             .frame(width: Theme.Size.miniArtwork, height: Theme.Size.miniArtwork)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(track.title)
                                     .font(Theme.Typography.rowTitle)
-                                    .foregroundStyle(Theme.Colors.textPrimary)
+                                    .foregroundStyle(colors.text)
                                     .lineLimit(1)
 
                                 if let errorMessage {
@@ -45,11 +46,11 @@ struct MiniPlayerView: View {
                                             .font(Theme.Typography.caption)
                                             .lineLimit(1)
                                     }
-                                    .foregroundStyle(Theme.Colors.error)
+                                    .foregroundStyle(colors.danger)
                                 } else if !track.artistLine.isEmpty {
                                     Text(track.artistLine)
                                         .font(Theme.Typography.caption)
-                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .foregroundStyle(colors.textMuted)
                                         .lineLimit(1)
                                 }
                             }
@@ -70,13 +71,29 @@ struct MiniPlayerView: View {
                             playback.togglePlayPause()
                         } label: {
                             Group {
-                                if playback.status == .loading {
-                                    ProgressView()
-                                        .tint(Theme.Colors.textPrimary)
+                                if colors.style == .clay {
+                                    Group {
+                                        if playback.status == .loading {
+                                            ProgressView()
+                                                .controlSize(.small)
+                                                .tint(colors.onAccent)
+                                        } else {
+                                            Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
+                                                .font(.subheadline.weight(.bold))
+                                                .foregroundStyle(colors.onAccent)
+                                        }
+                                    }
+                                    .frame(width: 36, height: 36)
+                                    .openfySurface(.pebble)
                                 } else {
-                                    Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                    if playback.status == .loading {
+                                        ProgressView()
+                                            .tint(colors.text)
+                                    } else {
+                                        Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
+                                            .font(.title3)
+                                            .foregroundStyle(colors.text)
+                                    }
                                 }
                             }
                             .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
@@ -93,8 +110,8 @@ struct MiniPlayerView: View {
                                 .font(.body)
                                 .foregroundStyle(
                                     playback.hasNext
-                                        ? Theme.Colors.textPrimary
-                                        : Theme.Colors.textSecondary.opacity(0.4)
+                                        ? colors.text
+                                        : colors.textMuted.opacity(0.4)
                                 )
                                 .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                                 .contentShape(Rectangle())
@@ -110,24 +127,19 @@ struct MiniPlayerView: View {
 
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Theme.Colors.border
-                        Theme.Colors.accent
+                        colors.clay?.well ?? colors.line
+                        colors.accent
                             .frame(width: proxy.size.width * progress)
                     }
                 }
                 .frame(height: 2.5)
                 .accessibilityHidden(true)
             }
-            .background(Theme.Colors.elevated)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
-                    .strokeBorder(Theme.Colors.border, lineWidth: 0.75)
-            )
+            .openfySurface(.raised, cornerRadius: colors.style == .minimal ? 8 : colors.radii.player)
             .padding(.horizontal, Theme.Spacing.xs)
             .padding(.top, Theme.Spacing.xxs)
             .padding(.bottom, Theme.Spacing.xs)
-            .background(Theme.Colors.background.opacity(0.95))
+            .background(colors.bg.opacity(0.95))
         }
     }
 
