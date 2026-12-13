@@ -92,15 +92,16 @@ public sealed partial class PlayerWindow
                 }
                 Trace("step 3");
                 // 3. Scene starts: the slot is empty under the pair and the info belongs to the incoming song.
-                Require(mixScene?.Generation == start.Generation && artworkFrame.Opacity == 0, $"No empezó la escena de mezcla de {mode}.");
-                await Until(() => title.Text == incomingTitle, "El título no pasó a la canción entrante al empezar la mezcla.", 800);
+                Require(mixScene?.Generation == start.Generation && (mixMotionFading || artworkFrame.Opacity == 0), $"No empezó la escena de mezcla de {mode}.");
+                await Until(() => !mixMotionFading && artworkFrame.Opacity == 0 && title.Text == incomingTitle, "El título no pasó a la canción entrante al empezar la mezcla.", 800);
                 Trace("step 4");
                 // 4. Mixing phase: a centred pair, each cover about its resting place (depth and bass pulse scale it
                 // about its own centre), with captions and the crossfader, over the beams.
                 double e = MixScene.PhaseSeconds(start.DurationSec);
                 double Elapsed() => model.Engine.TryGetTransitionProgress(start.Generation, out double p) ? p * start.DurationSec : -1;
-                await Until(() => Elapsed() > e + 0.1, "La mezcla no llegó a la fase de reposo.", 6000);
-                Require(Elapsed() < start.DurationSec - e, "La fase de reposo terminó antes de comprobarla.");
+                // The visual clock trails the mixer on purpose (bounded catch-up, see MixScene.StepClock): wait for it.
+                await Until(() => mixClock > e + 0.1, "La mezcla no llegó a la fase de reposo.", 6000);
+                Require(mixClock < start.DurationSec - e, "La fase de reposo terminó antes de comprobarla.");
                 await Hold(60);
                 void CheckPair(string state) {
                     Require(mixOut!.Visibility == Visibility.Visible && mixIn!.Visibility == Visibility.Visible, "Faltan las dos portadas de la mezcla.");

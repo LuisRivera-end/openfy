@@ -62,6 +62,7 @@ public sealed partial class PlayerWindow
     /// <summary>Follows the scene on screen, reusing videos and respecting negative-answer deadlines.</summary>
     private void RefreshMotion()
     {
+        if (mixScene != null) return;
         if (!MotionWanted || model.Current is not { } current) { HideMotion(); return; }
         // While a transition is held the outgoing scene, and its video, stay as they are.
         if (current.Entry.QueueId != visualQueueId) return;
@@ -188,14 +189,14 @@ public sealed partial class PlayerWindow
         if (motionUrl != null) motionPlayer?.Pause();
     }
 
-    private void HideMotion()
+    private void HideMotion(bool immediate = false)
     {
         CancelMotionFade();
         int own = ++motionGeneration;
         bool wasShown = motionShown;
         motionKey = null; motionUrl = null; motionShown = false;
         motionRetryTimer?.Stop();
-        if (motionElement == null || !wasShown || !PictureMotion || released) {
+        if (immediate || motionElement == null || !wasShown || !PictureMotion || released) {
             motionHiding = false;
             if (motionElement != null) {
                 ElementCompositionPreview.GetElementVisual(motionElement).StopAnimation("Opacity");
