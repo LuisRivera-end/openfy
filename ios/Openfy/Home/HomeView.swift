@@ -4,6 +4,7 @@ import SwiftUI
 /// recently played contexts/songs, user collections, and empty-state onboarding.
 struct HomeView: View {
     let onOpenSearch: () -> Void
+    let onOpenSettings: () -> Void
 
     @EnvironmentObject private var home: HomeModel
     @EnvironmentObject private var library: LibraryRepository
@@ -11,12 +12,17 @@ struct HomeView: View {
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @State private var playlistTarget: SongActionTarget?
     @State private var actionErrorMessage: String?
 
-    init(onOpenSearch: @escaping () -> Void = {}) {
+    init(
+        onOpenSearch: @escaping () -> Void = {},
+        onOpenSettings: @escaping () -> Void = {}
+    ) {
         self.onOpenSearch = onOpenSearch
+        self.onOpenSettings = onOpenSettings
     }
 
     private var quickAccessColumns: [GridItem] {
@@ -43,10 +49,23 @@ struct HomeView: View {
         return nil
     }
 
+    private var shouldShowQuickAccess: Bool {
+        !home.quickAccess.isEmpty || !library.songsById.isEmpty
+    }
+
+    /// Prevents "Tus favoritas" from repeating in both "Escuchado recientemente" and "Tus favoritas y playlists".
+    private var displayedRecentContexts: [RecentContext] {
+        let hasFavoritesInCollections = home.collections.contains { $0.kind == .favorites }
+        if hasFavoritesInCollections {
+            return home.recentContexts.filter { $0.kind != .favorites }
+        }
+        return home.recentContexts
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                if !home.quickAccess.isEmpty {
+                if shouldShowQuickAccess {
                     quickAccessSection
                 }
 
@@ -62,7 +81,7 @@ struct HomeView: View {
                     releasesSection
                 }
 
-                if !home.recentContexts.isEmpty || !home.recentSongs.isEmpty {
+                if !displayedRecentContexts.isEmpty || !home.recentSongs.isEmpty {
                     recentSection
                 }
 
@@ -73,10 +92,21 @@ struct HomeView: View {
             .padding(.top, Theme.Spacing.xs)
             .padding(.bottom, Theme.Spacing.xl)
         }
-        .background(colors.bg.ignoresSafeArea())
+        .contentMargins(.bottom, Theme.Spacing.lg, for: .scrollContent)
+        .background(OpenfyScreenBackground())
         .navigationTitle("Inicio")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(colors.bg, for: .navigationBar)
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onOpenSettings) {
+                    Image(systemName: "person.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                }
+                .accessibilityLabel("Ajustes")
+            }
+        }
         .task {
             home.setActiveSongId(playback.current?.songId)
             await home.discover(force: false)
@@ -103,10 +133,22 @@ struct HomeView: View {
     // MARK: - Sections
 
     private var quickAccessSection: some View {
-        LazyVGrid(columns: quickAccessColumns, spacing: Theme.Spacing.xs) {
-            ForEach(home.quickAccess, id: \.homeKey) { item in
+        let displayedQuickAccess = Array(home.quickAccess.prefix(max(0, Discovery.maxQuickAccess - 1)))
+
+        return LazyVGrid(columns: quickAccessColumns, spacing: Theme.Spacing.xs) {
+            ForEach(displayedQuickAccess, id: \.homeKey) { item in
                 quickAccessLink(for: item)
             }
+
+            NavigationLink {
+                MostPlayedView()
+            } label: {
+                HomeMostPlayedTile()
+            }
+            .buttonStyle(HomeCardButtonStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Más escuchadas, Tu resumen")
+            .accessibilityHint("Abre tus canciones más escuchadas")
         }
         .padding(.horizontal, Theme.Spacing.md)
     }
@@ -229,8 +271,8 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.Spacing.md)
 
             horizontalRail {
-                if !home.recentContexts.isEmpty {
-                    ForEach(home.recentContexts, id: \.homeKey) { context in
+                if !displayedRecentContexts.isEmpty {
+                    ForEach(displayedRecentContexts, id: \.homeKey) { context in
                         contextCardLink(for: context)
                     }
                 } else {
@@ -327,56 +369,60 @@ struct HomeView: View {
 
     @ViewBuilder
     private func quickAccessLink(for context: RecentContext) -> some View {
+        let subtitle = contextSubtitle(context)
+        let tile = HomeQuickAccessTile(context: context, subtitle: subtitle)
+        let spokenLabel = subtitle.isEmpty ? context.title : "\(context.title), \(subtitle)"
+
         switch context.kind {
         case .favorites:
             NavigationLink {
                 FavoritesView()
             } label: {
-                HomeQuickAccessTile(context: context)
+                tile
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(context.title)
+            .accessibilityLabel(spokenLabel)
             .accessibilityHint("Abre tus canciones favoritas")
 
         case .playlist:
             NavigationLink {
                 PlaylistDetailView(playlistId: context.id)
             } label: {
-                HomeQuickAccessTile(context: context)
+                tile
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(context.title)
+            .accessibilityLabel(spokenLabel)
             .accessibilityHint("Abre la lista")
 
         case .album:
             NavigationLink(value: DetailModel.Target.album(id: context.id, title: context.title)) {
-                HomeQuickAccessTile(context: context)
+                tile
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(context.title)
+            .accessibilityLabel(spokenLabel)
             .accessibilityHint("Abre el álbum")
 
         case .artist:
             NavigationLink(value: DetailModel.Target.artist(id: context.id, name: context.title)) {
-                HomeQuickAccessTile(context: context)
+                tile
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(context.title)
+            .accessibilityLabel(spokenLabel)
             .accessibilityHint("Abre el artista")
 
         case .song:
             Button {
                 playRecentSongContext(context)
             } label: {
-                HomeQuickAccessTile(context: context)
+                tile
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(context.title)
+            .accessibilityLabel(spokenLabel)
             .accessibilityHint("Toca dos veces para reproducir")
             .accessibilityAction(named: "Reproducir") {
                 playRecentSongContext(context)

@@ -49,7 +49,7 @@ struct ProviderSources: Sendable {
 /// cursors cannot be reused.
 final class ProviderRuntime: @unchecked Sendable {
     static let allowedMethods: Set<String> = [
-        "probe", "probeAudio", "search", "resolve", "artist", "album",
+        "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
         "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
         "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
     ]

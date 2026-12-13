@@ -2,13 +2,21 @@ import SwiftUI
 
 /// Shared song row used across Search, Detail, Library, Playlists, and Downloads.
 struct SongRowView: View {
+    enum Leading: Equatable, Hashable {
+        case artwork
+        case number(Int)
+    }
+
     let target: SongActionTarget
     let isCurrent: Bool
     let isPlaying: Bool
+    let leading: Leading
+    let playlistContext: PlaylistActionContext?
     let onSelect: () -> Void
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -19,11 +27,15 @@ struct SongRowView: View {
         song: YouTubeSong,
         isCurrent: Bool,
         isPlaying: Bool,
+        leading: Leading = .artwork,
+        playlistContext: PlaylistActionContext? = nil,
         onSelect: @escaping () -> Void
     ) {
         self.target = .youtube(song)
         self.isCurrent = isCurrent
         self.isPlaying = isPlaying
+        self.leading = leading
+        self.playlistContext = playlistContext
         self.onSelect = onSelect
     }
 
@@ -31,11 +43,15 @@ struct SongRowView: View {
         record: SongRecord,
         isCurrent: Bool,
         isPlaying: Bool,
+        leading: Leading = .artwork,
+        playlistContext: PlaylistActionContext? = nil,
         onSelect: @escaping () -> Void
     ) {
         self.target = .record(record)
         self.isCurrent = isCurrent
         self.isPlaying = isPlaying
+        self.leading = leading
+        self.playlistContext = playlistContext
         self.onSelect = onSelect
     }
 
@@ -45,6 +61,19 @@ struct SongRowView: View {
 
     private var downloadState: DownloadState? {
         library.downloads[target.songId]?.downloadState
+    }
+
+    private var downloadProgress: Double? {
+        downloads.progress[target.songId]
+    }
+
+    private var playableTrack: Track? {
+        switch target {
+        case let .youtube(song):
+            return Track(song: song)
+        case let .record(record):
+            return record.track
+        }
     }
 
     private var accessibilityValueText: String {
@@ -71,16 +100,11 @@ struct SongRowView: View {
         HStack(spacing: Theme.Spacing.xxs) {
             Button(action: onSelect) {
                 HStack(spacing: Theme.Spacing.sm) {
-                    ArtworkView(
-                        source: target.artwork,
-                        resolution: .sized(Theme.Size.rowArtwork),
-                        cornerRadius: colors.radii.art
-                    )
-                    .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
+                    leadingAccessory
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         HStack(spacing: Theme.Spacing.xs) {
-                            if isCurrent {
+                            if isCurrent && leading == .artwork {
                                 Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
                                     .font(.caption)
                                     .foregroundStyle(colors.accent)
@@ -101,13 +125,11 @@ struct SongRowView: View {
                                 .multilineTextAlignment(.leading)
                         }
                     }
+                    .layoutPriority(1)
 
                     Spacer(minLength: Theme.Spacing.xs)
 
-                    SongStatusIndicators(
-                        songId: target.songId,
-                        canDownload: target.canDownload
-                    )
+                    compactDownloadStatus
 
                     if let duration = target.durationSeconds, duration > 0 {
                         Text(Theme.TimeFormat.mmss(duration))
@@ -127,6 +149,9 @@ struct SongRowView: View {
             .accessibilityValue(accessibilityValueText)
             .accessibilityHint("Reproduce la canción")
             .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(named: "A la cola") {
+                enqueueInPlayback()
+            }
             .accessibilityAction(named: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas") {
                 toggleFavorite()
             }
@@ -144,7 +169,8 @@ struct SongRowView: View {
             SongMoreButton(
                 target: target,
                 onAddToPlaylist: { showPlaylistSheet = true },
-                onError: { errorMessage = $0 }
+                onError: { errorMessage = $0 },
+                playlist: playlistContext
             )
             .padding(.trailing, Theme.Spacing.xxs)
         }
@@ -162,11 +188,33 @@ struct SongRowView: View {
                     .accessibilityHidden(true)
             }
         }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if playableTrack != nil {
+                Button {
+                    enqueueInPlayback()
+                } label: {
+                    Label("A la cola", systemImage: "text.badge.plus")
+                }
+                .tint(colors.accent)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button {
+                toggleFavorite()
+            } label: {
+                Label(
+                    isFavorite ? "Quitar de favoritas" : "Favorita",
+                    systemImage: isFavorite ? "heart.slash.fill" : "heart.fill"
+                )
+            }
+            .tint(colors.danger)
+        }
         .contextMenu {
             SongActionsMenuContent(
                 target: target,
                 onAddToPlaylist: { showPlaylistSheet = true },
-                onError: { errorMessage = $0 }
+                onError: { errorMessage = $0 },
+                playlist: playlistContext
             )
         }
         .sheet(isPresented: $showPlaylistSheet) {
@@ -183,6 +231,86 @@ struct SongRowView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    @ViewBuilder
+    private var leadingAccessory: some View {
+        switch leading {
+        case .artwork:
+            ArtworkView(
+                source: target.artwork,
+                resolution: .sized(Theme.Size.rowArtwork),
+                cornerRadius: colors.radii.art
+            )
+            .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
+        case let .number(index):
+            Group {
+                if isCurrent {
+                    Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.accent)
+                } else {
+                    Text("\(index)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(colors.textMuted)
+                }
+            }
+            .frame(width: 28, alignment: .center)
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var compactDownloadStatus: some View {
+        if target.canDownload, let state = downloadState {
+            switch state {
+            case .ready:
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(colors.accent)
+                    .accessibilityLabel("Descargada")
+            case .downloading:
+                if let fraction = downloadProgress, fraction > 0, fraction < 1 {
+                    ZStack {
+                        Circle()
+                            .stroke(colors.line, lineWidth: 1.75)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(fraction))
+                            .stroke(colors.accent, style: StrokeStyle(lineWidth: 1.75, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 12, height: 12)
+                    .accessibilityLabel("Descargando \(Int((fraction * 100).rounded())) por ciento")
+                } else {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(colors.accent)
+                        .accessibilityLabel("Descargando")
+                }
+            case .queued, .verifying:
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(colors.textMuted)
+                    .accessibilityLabel(state == .verifying ? "Verificando descarga" : "Descarga en cola")
+            case .paused:
+                Image(systemName: "pause.circle")
+                    .font(.caption2)
+                    .foregroundStyle(colors.textMuted)
+                    .accessibilityLabel("Descarga en pausa")
+            case .error:
+                Image(systemName: "exclamationmark.circle")
+                    .font(.caption2)
+                    .foregroundStyle(colors.danger)
+                    .accessibilityLabel("Error al descargar")
+            case .removing, .removed:
+                EmptyView()
+            }
+        }
+    }
+
+    private func enqueueInPlayback() {
+        guard let track = playableTrack else { return }
+        playback.addToQueue([track])
     }
 
     private func toggleFavorite() {

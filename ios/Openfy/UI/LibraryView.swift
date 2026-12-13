@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Local library screen with Songs, Albums, Artists, and Playlists views plus file import.
+/// Local library screen with Songs, Albums, Artists, and Playlists views, filtering, sorting, and file import.
 struct LibraryView: View {
     enum SectionKind: String, CaseIterable, Identifiable {
         case songs
@@ -29,6 +29,10 @@ struct LibraryView: View {
 
     @State private var selectedSection: SectionKind = .songs
     @State private var searchQuery = ""
+    @State private var filters: LibraryFilters = LibraryFilters.load()
+    @State private var collectionSortOrder: CollectionSortOrder = .alphabetical
+    @State private var listeningStats: [String: SongListeningStats] = [:]
+    @State private var isFilterSheetPresented = false
     @State private var isImporterPresented = false
     @State private var isImporting = false
     @State private var showNewPlaylistAlert = false
@@ -47,57 +51,35 @@ struct LibraryView: View {
         return types
     }()
 
+    private var hasSearchOrFilters: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filters.hasActiveFilters
+    }
+
     private var filteredSongs: [SongRecord] {
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return library.songs }
-        return library.songs.filter { song in
-            song.title.localizedCaseInsensitiveContains(trimmed)
-                || song.artist.localizedCaseInsensitiveContains(trimmed)
-                || (song.album?.localizedCaseInsensitiveContains(trimmed) ?? false)
-        }
+        LibraryQuery.filterAndSort(
+            songs: library.songs,
+            searchQuery: searchQuery,
+            filters: filters,
+            downloads: library.downloads,
+            listeningStats: listeningStats
+        )
     }
 
     private var albumGroups: [LocalCollectionGroup] {
-        let grouped = Dictionary(grouping: library.songs) { song -> String in
-            let name = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return name.isEmpty ? "Sin álbum" : name
-        }
-        return grouped
-            .map { key, songs in
-                LocalCollectionGroup(
-                    kind: .album,
-                    name: key,
-                    artwork: songs.compactMap(\.artwork).first(where: { !$0.isEmpty }),
-                    count: songs.count
-                )
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        LibraryQuery.albumGroups(from: library.songs, sort: collectionSortOrder)
     }
 
     private var artistGroups: [LocalCollectionGroup] {
-        let grouped = Dictionary(grouping: library.songs) { song -> String in
-            let primary = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let fallback = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = primary.isEmpty ? fallback : primary
-            return name.isEmpty ? "Artista desconocido" : name
-        }
-        return grouped
-            .map { key, songs in
-                LocalCollectionGroup(
-                    kind: .artist,
-                    name: key,
-                    artwork: songs.compactMap(\.artwork).first(where: { !$0.isEmpty }),
-                    count: songs.count
-                )
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        LibraryQuery.artistGroups(from: library.songs, sort: collectionSortOrder)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            sectionChips
+            sectionPicker
 
-            OpenfyDivider()
+            if !colors.usesSystemGlass {
+                OpenfyDivider()
+            }
 
             if isImporting {
                 HStack(spacing: Theme.Spacing.xs) {
@@ -123,7 +105,53 @@ struct LibraryView: View {
             for: .navigationBar
         )
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if selectedSection == .songs {
+                    Button {
+                        isFilterSheetPresented = true
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .font(.body.weight(.semibold))
+                                .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+                                .contentShape(Rectangle())
+
+                            if filters.hasActiveFilters {
+                                Circle()
+                                    .fill(colors.accent)
+                                    .frame(width: 8, height: 8)
+                                    .offset(x: -8, y: 10)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    .accessibilityLabel(
+                        filters.hasActiveFilters
+                            ? "Filtros y orden, filtros activos"
+                            : "Filtros y orden"
+                    )
+                } else if selectedSection == .albums || selectedSection == .artists {
+                    Menu {
+                        ForEach(CollectionSortOrder.allCases) { option in
+                            Button {
+                                collectionSortOrder = option
+                            } label: {
+                                if collectionSortOrder == option {
+                                    Label(option.title, systemImage: "checkmark")
+                                } else {
+                                    Text(option.title)
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.body.weight(.semibold))
+                            .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Ordenar")
+                }
+
                 Menu {
                     Button {
                         isImporterPresented = true
@@ -135,7 +163,7 @@ struct LibraryView: View {
                         newPlaylistName = ""
                         showNewPlaylistAlert = true
                     } label: {
-                        Label("Nueva lista", systemImage: "text.badge.plus")
+                        Label("Crear playlist", systemImage: "text.badge.plus")
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -153,6 +181,22 @@ struct LibraryView: View {
                 prompt: "Buscar en tu biblioteca"
             )
         )
+        .task {
+            reloadListeningStats()
+        }
+        .onChange(of: filters.sortOrder) { _, next in
+            if next == .plays || next == .minutes {
+                reloadListeningStats()
+            }
+        }
+        .onReceive(library.sessionChanges) { _ in
+            if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+                reloadListeningStats()
+            }
+        }
+        .sheet(isPresented: $isFilterSheetPresented) {
+            LibraryFilterSheet(filters: $filters)
+        }
         .fileImporter(
             isPresented: $isImporterPresented,
             allowedContentTypes: Self.importableAudioTypes,
@@ -160,9 +204,9 @@ struct LibraryView: View {
         ) { result in
             handleFileImport(result)
         }
-        .alert("Nueva lista", isPresented: $showNewPlaylistAlert) {
-            TextField("Por ejemplo, Gym", text: $newPlaylistName)
-            Button("Crear") {
+        .alert("Crear playlist", isPresented: $showNewPlaylistAlert) {
+            TextField("Nombre", text: $newPlaylistName)
+            Button("Guardar") {
                 createPlaylist()
             }
             Button("Cancelar", role: .cancel) {}
@@ -193,24 +237,37 @@ struct LibraryView: View {
         }
     }
 
-    private var sectionChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.xs) {
+    @ViewBuilder
+    private var sectionPicker: some View {
+        if colors.usesSystemGlass {
+            Picker("Sección de biblioteca", selection: $selectedSection) {
                 ForEach(SectionKind.allCases) { section in
-                    let isSelected = selectedSection == section
-                    Button {
-                        selectedSection = section
-                    } label: {
-                        sectionChipLabel(title: section.title, isSelected: isSelected)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    Text(section.title).tag(section)
                 }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    ForEach(SectionKind.allCases) { section in
+                        let isSelected = selectedSection == section
+                        Button {
+                            selectedSection = section
+                        } label: {
+                            sectionChipLabel(title: section.title, isSelected: isSelected)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.xs)
+            }
+            .background(colors.bg)
         }
-        .background(colors.bg)
     }
 
     @ViewBuilder
@@ -284,31 +341,116 @@ struct LibraryView: View {
     }
 
     private var songsSection: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                favoritesShortcutRow
-                rowDivider
+        let songs = filteredSongs
+        return List {
+            if !songs.isEmpty {
+                Section {
+                    songsPlaybackActions(for: songs)
+                        .listRowInsets(EdgeInsets(
+                            top: Theme.Spacing.xs,
+                            leading: Theme.Spacing.md,
+                            bottom: Theme.Spacing.xs,
+                            trailing: Theme.Spacing.md
+                        ))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
 
-                if library.songs.isEmpty && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Section {
+                favoritesShortcutRow
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(colors.line)
+
+                mostPlayedShortcutRow
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(colors.line)
+            }
+
+            if hasSearchOrFilters {
+                Section {
+                    Text(matchCountText(songs.count))
+                        .font(Theme.Typography.caption.weight(.medium))
+                        .foregroundStyle(colors.textMuted)
+                        .listRowInsets(EdgeInsets(
+                            top: Theme.Spacing.xs,
+                            leading: Theme.Spacing.md,
+                            bottom: Theme.Spacing.xxs,
+                            trailing: Theme.Spacing.md
+                        ))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
+
+            if library.songs.isEmpty && !hasSearchOrFilters {
+                Section {
                     emptyLibraryView
-                } else if filteredSongs.isEmpty {
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            } else if songs.isEmpty {
+                Section {
                     noFilterMatchesView
-                } else {
-                    ForEach(filteredSongs) { song in
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            } else {
+                Section {
+                    ForEach(songs) { song in
                         SongRowView(
                             record: song,
                             isCurrent: playback.current?.songId == song.id,
                             isPlaying: playback.isPlaying
                         ) {
-                            playSongs(filteredSongs, startingAt: song)
+                            playSongs(songs, startingAt: song)
                         }
-                        rowDivider
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(colors.line)
                     }
                 }
             }
-            .padding(.bottom, Theme.Spacing.md)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaPadding(.bottom, Theme.Spacing.lg)
+    }
+
+    private func songsPlaybackActions(for songs: [SongRecord]) -> some View {
+        let tracks = songs.compactMap(\.track)
+        return HStack(spacing: Theme.Spacing.sm) {
+            Button {
+                guard !tracks.isEmpty else { return }
+                playback.play(tracks, startAt: 0)
+            } label: {
+                Label("Reproducir", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(AccentPillButtonStyle())
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel("Reproducir")
+
+            Button {
+                guard !tracks.isEmpty else { return }
+                playback.playShuffled(tracks)
+            } label: {
+                Label("Aleatorio", systemImage: "shuffle")
+                    .font(Theme.Typography.buttonLabel)
+                    .foregroundStyle(colors.accentText)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .modifier(SecondaryActionPillBackground())
+            }
+            .buttonStyle(.plain)
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel("Aleatorio")
+        }
     }
 
     private func collectionsSection(groups: [LocalCollectionGroup]) -> some View {
@@ -340,7 +482,7 @@ struct LibraryView: View {
                                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                             .multilineTextAlignment(.leading)
 
-                                        Text(songCountText(group.count))
+                                        Text(collectionSubtitle(for: group))
                                             .font(Theme.Typography.rowSubtitle)
                                             .foregroundStyle(colors.textMuted)
                                             .lineLimit(1)
@@ -365,7 +507,7 @@ struct LibraryView: View {
                             rowDivider
                         }
                     }
-                    .padding(.bottom, Theme.Spacing.md)
+                    .padding(.bottom, Theme.Spacing.lg)
                 }
             }
         }
@@ -375,6 +517,8 @@ struct LibraryView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 favoritesShortcutRow
+                rowDivider
+                mostPlayedShortcutRow
                 rowDivider
 
                 if library.playlists.isEmpty {
@@ -394,7 +538,7 @@ struct LibraryView: View {
                             .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
 
-                        Button("Nueva lista") {
+                        Button("Crear playlist") {
                             newPlaylistName = ""
                             showNewPlaylistAlert = true
                         }
@@ -422,7 +566,7 @@ struct LibraryView: View {
                                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                                         .multilineTextAlignment(.leading)
 
-                                    Text(songCountText(playlist.entryIds.count))
+                                    Text("Playlist · \(songCountText(playlist.entryIds.count))")
                                         .font(Theme.Typography.rowSubtitle)
                                         .foregroundStyle(colors.textMuted)
                                         .lineLimit(1)
@@ -448,7 +592,7 @@ struct LibraryView: View {
                     }
                 }
             }
-            .padding(.bottom, Theme.Spacing.md)
+            .padding(.bottom, Theme.Spacing.lg)
         }
     }
 
@@ -472,7 +616,58 @@ struct LibraryView: View {
                         .foregroundStyle(colors.text)
                         .lineLimit(1)
 
-                    Text(songCountText(library.favorites.count))
+                    Text("Playlist")
+                        .font(Theme.Typography.rowSubtitle)
+                        .foregroundStyle(colors.textMuted)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: Theme.Spacing.xs)
+
+                if !library.favorites.isEmpty {
+                    Text("\(library.favorites.count)")
+                        .font(Theme.Typography.duration)
+                        .foregroundStyle(colors.textMuted)
+                        .accessibilityHidden(true)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(colors.textMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.xs)
+            .frame(minHeight: Theme.Size.minTouchTarget + Theme.Spacing.sm)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(songCountText(library.favorites.count))
+        .accessibilityHint("Abre tus canciones favoritas")
+    }
+
+    private var mostPlayedShortcutRow: some View {
+        NavigationLink {
+            MostPlayedView()
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                ZStack {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.title3)
+                        .foregroundStyle(colors.accent)
+                }
+                .frame(width: Theme.Size.rowArtwork, height: Theme.Size.rowArtwork)
+                .openfySurface(.surface, cornerRadius: colors.radii.art)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text("Más reproducidas")
+                        .font(Theme.Typography.rowTitle)
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+
+                    Text("Historial")
                         .font(Theme.Typography.rowSubtitle)
                         .foregroundStyle(colors.textMuted)
                         .lineLimit(1)
@@ -492,7 +687,7 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Abre tus canciones favoritas")
+        .accessibilityHint("Abre tu historial de canciones más escuchadas")
     }
 
     private var emptyLibraryView: some View {
@@ -507,7 +702,7 @@ struct LibraryView: View {
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
-            Text("Marca canciones como favoritas, añádelas a listas, descárgalas o importa archivos de audio desde Archivos.")
+            Text("Guarda canciones o importa tus archivos.")
                 .font(Theme.Typography.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
@@ -528,21 +723,39 @@ struct LibraryView: View {
                 .foregroundStyle(colors.textMuted)
                 .accessibilityHidden(true)
 
-            Text("Ninguna canción coincide.")
+            Text("Sin coincidencias")
                 .font(Theme.Typography.sectionTitle)
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
-            Text("Prueba con otro título, artista o álbum.")
+            Text("Prueba con otro título, artista, álbum o ajusta tus filtros.")
                 .font(Theme.Typography.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
+
+            Button("Limpiar filtros") {
+                searchQuery = ""
+                let reset = LibraryFilters.default
+                filters = reset
+                reset.save()
+            }
+            .buttonStyle(AccentPillButtonStyle())
+            .padding(.top, Theme.Spacing.xs)
         }
         .padding(Theme.Spacing.xl)
     }
 
     private var rowDivider: some View {
         OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
+    }
+
+    private func collectionSubtitle(for group: LocalCollectionGroup) -> String {
+        let prefix = group.kind == .album ? "Álbum" : "Artista"
+        return "\(prefix) · \(songCountText(group.count))"
+    }
+
+    private func matchCountText(_ count: Int) -> String {
+        count == 1 ? "1 coincidencia" : "\(count) coincidencias"
     }
 
     private func playlistArtwork(_ playlist: PlaylistRecord) -> String? {
@@ -552,6 +765,10 @@ struct LibraryView: View {
             }
         }
         return nil
+    }
+
+    private func reloadListeningStats() {
+        listeningStats = library.listeningStatsBySong()
     }
 
     private func playSongs(_ songs: [SongRecord], startingAt song: SongRecord) {
@@ -614,6 +831,24 @@ struct LibraryView: View {
     }
 }
 
+/// Applies Liquid Glass capsule on Classic/Glass and themed surface on Clay/Minimal for secondary pills.
+struct SecondaryActionPillBackground: ViewModifier {
+    @Environment(\.openfyColors) private var colors
+
+    func body(content: Content) -> some View {
+        if colors.usesSystemGlass {
+            content
+                .openfyGlass(Capsule(), interactive: true)
+                .contentShape(Capsule())
+        } else {
+            let cornerRadius: CGFloat = colors.style == .minimal ? 4 : 999
+            content
+                .openfySurface(.control, cornerRadius: cornerRadius)
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+    }
+}
+
 private struct ConditionalSearchableModifier: ViewModifier {
     let enabled: Bool
     @Binding var text: String
@@ -633,8 +868,8 @@ private struct ConditionalSearchableModifier: ViewModifier {
 }
 
 /// Grouping model for local albums and artists in `LibraryView`.
-struct LocalCollectionGroup: Identifiable, Hashable {
-    enum Kind: Hashable {
+struct LocalCollectionGroup: Identifiable, Hashable, Sendable {
+    enum Kind: Hashable, Sendable {
         case album
         case artist
     }
@@ -643,8 +878,23 @@ struct LocalCollectionGroup: Identifiable, Hashable {
     let name: String
     let artwork: String?
     let count: Int
+    let latestAddedAt: Int64
 
     var id: String { "\(kind):\(name)" }
+
+    init(
+        kind: Kind,
+        name: String,
+        artwork: String?,
+        count: Int,
+        latestAddedAt: Int64 = 0
+    ) {
+        self.kind = kind
+        self.name = name
+        self.artwork = artwork
+        self.count = count
+        self.latestAddedAt = latestAddedAt
+    }
 }
 
 /// Local detail view for a grouped album or artist from the user's library.
@@ -682,8 +932,8 @@ struct LocalCollectionView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
+        List {
+            Section {
                 VStack(spacing: Theme.Spacing.md) {
                     ArtworkView(
                         source: artwork,
@@ -691,7 +941,7 @@ struct LocalCollectionView: View {
                         cornerRadius: kind == .artist ? 0 : colors.radii.card,
                         isCircular: kind == .artist
                     )
-                    .frame(maxWidth: 200)
+                    .frame(width: 176, height: 176)
                     .padding(.top, Theme.Spacing.sm)
 
                     VStack(spacing: Theme.Spacing.xxs) {
@@ -707,44 +957,73 @@ struct LocalCollectionView: View {
                     }
                     .padding(.horizontal, Theme.Spacing.md)
 
-                    Button {
-                        playback.play(songs.compactMap(\.track), startAt: 0)
-                    } label: {
-                        Label("Reproducir", systemImage: "play.fill")
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Button {
+                            playback.play(songs.compactMap(\.track), startAt: 0)
+                        } label: {
+                            Label("Reproducir", systemImage: "play.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(AccentPillButtonStyle())
+                        .disabled(songs.isEmpty)
+                        .accessibilityLabel("Reproducir")
+                        .accessibilityHint("Reproduce todas las canciones")
+
+                        Button {
+                            playback.playShuffled(songs.compactMap(\.track))
+                        } label: {
+                            Label("Aleatorio", systemImage: "shuffle")
+                                .font(Theme.Typography.buttonLabel)
+                                .foregroundStyle(colors.accentText)
+                                .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .modifier(SecondaryActionPillBackground())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(songs.isEmpty)
+                        .accessibilityLabel("Aleatorio")
                     }
-                    .buttonStyle(AccentPillButtonStyle())
-                    .disabled(songs.isEmpty)
-                    .accessibilityLabel("Reproducir")
-                    .accessibilityHint("Reproduce todas las canciones")
+                    .padding(.horizontal, Theme.Spacing.md)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.bottom, Theme.Spacing.md)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
 
-                if songs.isEmpty {
+            if songs.isEmpty {
+                Section {
                     Text("No hay canciones en esta colección.")
                         .font(Theme.Typography.rowSubtitle)
                         .foregroundStyle(colors.textMuted)
+                        .frame(maxWidth: .infinity)
                         .padding(Theme.Spacing.xl)
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(songs) { song in
-                            SongRowView(
-                                record: song,
-                                isCurrent: playback.current?.songId == song.id,
-                                isPlaying: playback.isPlaying
-                            ) {
-                                let tracks = songs.compactMap(\.track)
-                                if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
-                                    playback.play(tracks, startAt: index)
-                                }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            } else {
+                Section {
+                    ForEach(songs) { song in
+                        SongRowView(
+                            record: song,
+                            isCurrent: playback.current?.songId == song.id,
+                            isPlaying: playback.isPlaying
+                        ) {
+                            let tracks = songs.compactMap(\.track)
+                            if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
+                                playback.play(tracks, startAt: index)
                             }
-
-                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(colors.line)
                     }
                 }
             }
-            .padding(.bottom, Theme.Spacing.lg)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(OpenfyScreenBackground())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -752,6 +1031,7 @@ struct LocalCollectionView: View {
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
             for: .navigationBar
         )
+        .safeAreaPadding(.bottom, Theme.Spacing.lg)
     }
 }
 
@@ -764,8 +1044,8 @@ struct FavoritesView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.lg) {
+        List {
+            Section {
                 VStack(spacing: Theme.Spacing.md) {
                     ZStack {
                         Image(systemName: "heart.fill")
@@ -783,25 +1063,50 @@ struct FavoritesView: View {
                             .foregroundStyle(colors.text)
                             .multilineTextAlignment(.center)
 
-                        Text(songCountText(library.favorites.count))
+                        Text("Playlist · \(songCountText(library.favorites.count))")
                             .font(Theme.Typography.rowSubtitle)
                             .foregroundStyle(colors.textMuted)
                     }
 
-                    Button {
-                        recents.record(.favorites)
-                        playback.play(library.favorites.compactMap(\.track), startAt: 0)
-                    } label: {
-                        Label("Reproducir", systemImage: "play.fill")
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Button {
+                            recents.record(.favorites)
+                            playback.play(library.favorites.compactMap(\.track), startAt: 0)
+                        } label: {
+                            Label("Reproducir", systemImage: "play.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(AccentPillButtonStyle())
+                        .disabled(library.favorites.isEmpty)
+                        .accessibilityLabel("Reproducir")
+                        .accessibilityHint("Reproduce tus canciones favoritas")
+
+                        Button {
+                            recents.record(.favorites)
+                            playback.playShuffled(library.favorites.compactMap(\.track))
+                        } label: {
+                            Label("Aleatorio", systemImage: "shuffle")
+                                .font(Theme.Typography.buttonLabel)
+                                .foregroundStyle(colors.accentText)
+                                .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .modifier(SecondaryActionPillBackground())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(library.favorites.isEmpty)
+                        .accessibilityLabel("Aleatorio")
                     }
-                    .buttonStyle(AccentPillButtonStyle())
-                    .disabled(library.favorites.isEmpty)
-                    .accessibilityLabel("Reproducir")
-                    .accessibilityHint("Reproduce tus canciones favoritas")
+                    .padding(.horizontal, Theme.Spacing.md)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.bottom, Theme.Spacing.md)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
 
-                if library.favorites.isEmpty {
+            if library.favorites.isEmpty {
+                Section {
                     VStack(spacing: Theme.Spacing.sm) {
                         Text("Aquí van las que más te gustan.")
                             .font(Theme.Typography.sectionTitle)
@@ -813,29 +1118,34 @@ struct FavoritesView: View {
                             .foregroundStyle(colors.textMuted)
                             .multilineTextAlignment(.center)
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(Theme.Spacing.xl)
-                } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(library.favorites) { song in
-                            SongRowView(
-                                record: song,
-                                isCurrent: playback.current?.songId == song.id,
-                                isPlaying: playback.isPlaying
-                            ) {
-                                let tracks = library.favorites.compactMap(\.track)
-                                if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
-                                    recents.record(.favorites)
-                                    playback.play(tracks, startAt: index)
-                                }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+            } else {
+                Section {
+                    ForEach(library.favorites) { song in
+                        SongRowView(
+                            record: song,
+                            isCurrent: playback.current?.songId == song.id,
+                            isPlaying: playback.isPlaying
+                        ) {
+                            let tracks = library.favorites.compactMap(\.track)
+                            if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
+                                recents.record(.favorites)
+                                playback.play(tracks, startAt: index)
                             }
-
-                            OpenfyDivider(leadingInset: Theme.Spacing.md + Theme.Size.rowArtwork + Theme.Spacing.sm)
                         }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(colors.line)
                     }
                 }
             }
-            .padding(.bottom, Theme.Spacing.lg)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(OpenfyScreenBackground())
         .navigationTitle("Tus favoritas")
         .navigationBarTitleDisplayMode(.inline)
@@ -843,5 +1153,6 @@ struct FavoritesView: View {
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
             for: .navigationBar
         )
+        .safeAreaPadding(.bottom, Theme.Spacing.lg)
     }
 }

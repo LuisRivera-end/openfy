@@ -10,6 +10,7 @@ struct SettingsView: View {
     @EnvironmentObject private var themeStore: ThemeStore
     @EnvironmentObject private var sync: SyncCoordinator
     @EnvironmentObject private var mixSettings: MixSettings
+    @ObservedObject private var equalizer = EqualizerSettings.shared
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -45,6 +46,10 @@ struct SettingsView: View {
         library.downloads.mapValues(\.downloadState)
     }
 
+    private var equalizerSummary: String {
+        equalizer.enabled ? equalizer.presetName : "Desactivado"
+    }
+
     private var clearConfirmationMessage: String {
         let count = max(downloadedCount, activeOrReadyCount)
         if count == 1 {
@@ -73,7 +78,7 @@ struct SettingsView: View {
 
                             Text("\(themeStore.style.displayName) · \(themeStore.mode.displayName)")
                                 .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.textMuted)
+                                .foregroundStyle(colors.secondaryForeground)
                         }
                     }
                     .frame(minHeight: Theme.Size.minTouchTarget)
@@ -84,6 +89,32 @@ struct SettingsView: View {
             }
 
             Section("Reproducción") {
+                NavigationLink {
+                    EqualizerView()
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "slider.vertical.3")
+                            .font(.body)
+                            .foregroundStyle(colors.accent)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ecualizador")
+                                .font(Theme.Typography.rowTitle)
+                                .foregroundStyle(colors.text)
+
+                            Text(equalizerSummary)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(colors.secondaryForeground)
+                        }
+                    }
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
+                .accessibilityLabel("Ecualizador, \(equalizerSummary)")
+
                 NavigationLink {
                     TransitionsSettingsView()
                 } label: {
@@ -101,7 +132,7 @@ struct SettingsView: View {
 
                             Text(mixSettings.summaryText)
                                 .font(Theme.Typography.caption)
-                                .foregroundStyle(colors.textMuted)
+                                .foregroundStyle(colors.secondaryForeground)
                         }
                     }
                     .frame(minHeight: Theme.Size.minTouchTarget)
@@ -241,13 +272,11 @@ struct SettingsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onAppear {
             refreshStorage()
         }

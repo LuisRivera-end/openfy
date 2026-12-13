@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// Playlist detail screen with header, play action, rename/delete menu, reorder, and delete.
+/// Playlist detail screen with cover art header, play/shuffle/download actions,
+/// keep-downloaded toggle, rename/delete menu, drag-to-reorder, and row actions.
 struct PlaylistDetailView: View {
     let playlistId: String
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -15,6 +17,7 @@ struct PlaylistDetailView: View {
     @State private var showRenameAlert = false
     @State private var renameText = ""
     @State private var showDeleteConfirmation = false
+    @State private var showDownloadConfirmation = false
     @State private var errorMessage: String?
 
     private var playlist: PlaylistRecord? {
@@ -25,12 +28,35 @@ struct PlaylistDetailView: View {
         entries.map(\.song)
     }
 
+    /// Resolves playlist cover synchronously from entries or `songsById` so it never renders empty.
     private var artwork: String? {
-        songs.compactMap(\.artwork).first(where: { !$0.isEmpty })
+        if let fromEntries = songs.compactMap(\.artwork).first(where: { !$0.isEmpty }) {
+            return fromEntries
+        }
+        if let entryIds = playlist?.entryIds {
+            for entryId in entryIds {
+                if let candidate = library.songsById[entryId]?.artwork, !candidate.isEmpty {
+                    return candidate
+                }
+            }
+        }
+        return nil
     }
 
     private var playlistName: String {
         playlist?.name ?? "Lista"
+    }
+
+    private var downloadableSongs: [SongRecord] {
+        songs.filter { song in
+            guard !song.isLocal, song.videoId != nil else { return false }
+            let state = library.downloads[song.id]?.downloadState
+            return state != .ready && state != .downloading && state != .queued && state != .verifying
+        }
+    }
+
+    private var isKeepDownloaded: Bool {
+        playlist?.keepDownloaded ?? false
     }
 
     var body: some View {
@@ -66,7 +92,12 @@ struct PlaylistDetailView: View {
                         SongRowView(
                             record: entry.song,
                             isCurrent: playback.current?.songId == entry.song.id,
-                            isPlaying: playback.isPlaying
+                            isPlaying: playback.isPlaying,
+                            playlistContext: PlaylistActionContext(
+                                id: playlistId,
+                                index: entry.index,
+                                count: playlist?.entryIds.count ?? entries.count
+                            )
                         ) {
                             play(startingAt: entry)
                         }
@@ -88,6 +119,7 @@ struct PlaylistDetailView: View {
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
             for: .navigationBar
         )
+        .safeAreaPadding(.bottom, Theme.Spacing.lg)
         .task(id: playlistId) {
             reloadEntries()
         }
@@ -109,13 +141,23 @@ struct PlaylistDetailView: View {
                             renameText = playlistName
                             showRenameAlert = true
                         } label: {
-                            Label("Renombrar", systemImage: "pencil")
+                            Label("Cambiar nombre", systemImage: "pencil")
                         }
 
                         Button(role: .destructive) {
                             showDeleteConfirmation = true
                         } label: {
-                            Label("Eliminar lista", systemImage: "trash")
+                            Label("Eliminar", systemImage: "trash")
+                        }
+
+                        Button {
+                            toggleKeepDownloaded()
+                        } label: {
+                            if isKeepDownloaded {
+                                Label("Mantener descargada", systemImage: "checkmark")
+                            } else {
+                                Label("Mantener descargada", systemImage: "arrow.down.circle")
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -126,7 +168,7 @@ struct PlaylistDetailView: View {
                 }
             }
         }
-        .alert("Renombrar lista", isPresented: $showRenameAlert) {
+        .alert("Cambiar nombre", isPresented: $showRenameAlert) {
             TextField("Nombre", text: $renameText)
             Button("Guardar") {
                 renamePlaylist()
@@ -140,12 +182,22 @@ struct PlaylistDetailView: View {
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Eliminar lista", role: .destructive) {
+            Button("Eliminar", role: .destructive) {
                 deletePlaylist()
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text("Tus canciones seguirán en tu biblioteca.")
+        }
+        .confirmationDialog(
+            "Descargar \(songCountText(downloadableSongs.count))",
+            isPresented: $showDownloadConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Descargar") {
+                enqueueDownloadableSongs()
+            }
+            Button("Cancelar", role: .cancel) {}
         }
         .alert(
             "No se pudo completar",
@@ -161,13 +213,14 @@ struct PlaylistDetailView: View {
     }
 
     private var header: some View {
-        VStack(spacing: Theme.Spacing.md) {
+        let tracks = songs.compactMap(\.track)
+        return VStack(spacing: Theme.Spacing.md) {
             ArtworkView(
                 source: artwork,
                 resolution: .large,
                 cornerRadius: colors.radii.card
             )
-            .frame(maxWidth: 200)
+            .frame(width: 176, height: 176)
             .padding(.top, Theme.Spacing.sm)
 
             VStack(spacing: Theme.Spacing.xxs) {
@@ -176,22 +229,56 @@ struct PlaylistDetailView: View {
                     .foregroundStyle(colors.text)
                     .multilineTextAlignment(.center)
 
-                Text(songCountText(songs.count))
+                Text("Playlist · \(songCountText(songs.count))")
                     .font(Theme.Typography.rowSubtitle)
                     .foregroundStyle(colors.textMuted)
             }
             .padding(.horizontal, Theme.Spacing.md)
 
-            Button {
-                recordRecentContext()
-                playback.play(songs.compactMap(\.track), startAt: 0)
-            } label: {
-                Label("Reproducir", systemImage: "play.fill")
+            HStack(spacing: Theme.Spacing.sm) {
+                Button {
+                    recordRecentContext()
+                    playback.play(tracks, startAt: 0)
+                } label: {
+                    Label("Reproducir", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(AccentPillButtonStyle())
+                .disabled(tracks.isEmpty)
+                .accessibilityLabel("Reproducir")
+                .accessibilityHint("Reproduce todas las canciones de la lista")
+
+                Button {
+                    recordRecentContext()
+                    playback.playShuffled(tracks)
+                } label: {
+                    Label("Aleatorio", systemImage: "shuffle")
+                        .font(Theme.Typography.buttonLabel)
+                        .foregroundStyle(colors.accentText)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .modifier(SecondaryActionPillBackground())
+                }
+                .buttonStyle(.plain)
+                .disabled(tracks.isEmpty)
+                .accessibilityLabel("Aleatorio")
+
+                if !downloadableSongs.isEmpty {
+                    Button {
+                        requestDownloadAll()
+                    } label: {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(colors.accentText)
+                            .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                            .modifier(SecondaryActionCircleBackground())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Descargar")
+                    .accessibilityHint("Descarga las canciones de esta lista")
+                }
             }
-            .buttonStyle(AccentPillButtonStyle())
-            .disabled(songs.isEmpty)
-            .accessibilityLabel("Reproducir")
-            .accessibilityHint("Reproduce todas las canciones de la lista")
+            .padding(.horizontal, Theme.Spacing.md)
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, Theme.Spacing.md)
@@ -217,6 +304,34 @@ struct PlaylistDetailView: View {
         guard tracks.indices.contains(startIndex) else { return }
         recordRecentContext()
         playback.play(tracks, startAt: startIndex)
+    }
+
+    private func requestDownloadAll() {
+        let pending = downloadableSongs
+        guard !pending.isEmpty else { return }
+        if pending.count > 10 {
+            showDownloadConfirmation = true
+        } else {
+            enqueueDownloadableSongs()
+        }
+    }
+
+    private func enqueueDownloadableSongs() {
+        for song in downloadableSongs {
+            downloads.enqueue(songId: song.id)
+        }
+    }
+
+    private func toggleKeepDownloaded() {
+        let nextValue = !isKeepDownloaded
+        do {
+            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: nextValue)
+            if nextValue {
+                enqueueDownloadableSongs()
+            }
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
     }
 
     private func moveSongs(from source: IndexSet, to destination: Int) {
@@ -267,6 +382,23 @@ struct PlaylistDetailView: View {
             dismiss()
         } catch {
             errorMessage = libraryErrorMessage(error)
+        }
+    }
+}
+
+private struct SecondaryActionCircleBackground: ViewModifier {
+    @Environment(\.openfyColors) private var colors
+
+    func body(content: Content) -> some View {
+        if colors.usesSystemGlass {
+            content
+                .openfyGlass(Circle(), interactive: true)
+                .contentShape(Circle())
+        } else {
+            let cornerRadius: CGFloat = colors.style == .minimal ? 4 : 999
+            content
+                .openfySurface(.control, cornerRadius: cornerRadius)
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
     }
 }

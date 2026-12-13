@@ -27,14 +27,19 @@ extension Track {
 
 /// Persisted paused session: restored at launch without asking YouTube (as on Android).
 struct PlaybackSession: Codable, Equatable {
-    static func nextIndex(after index: Int, count: Int) -> Int? {
-        guard index >= 0, index < count - 1 else { return nil }
-        return index + 1
+    static func nextIndex(after index: Int, count: Int, repeatMode: RepeatMode = .off,
+                          sleepAtTrackEnd: Bool = false) -> Int? {
+        guard !sleepAtTrackEnd, index >= 0, index < count else { return nil }
+        if repeatMode == .one { return index }
+        if index + 1 < count { return index + 1 }
+        return repeatMode == .all ? 0 : nil
     }
 
     var queue: [Track]
     var index: Int
     var position: Double
+    var queueContext: String?
+    var repeatMode: RepeatMode?
     var shuffleMode: ShuffleMode?
     var queueEntryKeys: [String]?
     var originalOrder: [String]?
@@ -45,7 +50,9 @@ struct PlaybackSession: Codable, Equatable {
         position: Double,
         shuffleMode: ShuffleMode? = nil,
         queueEntryKeys: [String]? = nil,
-        originalOrder: [String]? = nil
+        originalOrder: [String]? = nil,
+        repeatMode: RepeatMode? = nil,
+        queueContext: String? = nil
     ) {
         self.queue = queue
         self.index = index
@@ -53,6 +60,8 @@ struct PlaybackSession: Codable, Equatable {
         self.shuffleMode = shuffleMode
         self.queueEntryKeys = queueEntryKeys
         self.originalOrder = originalOrder
+        self.repeatMode = repeatMode
+        self.queueContext = queueContext
     }
 }
 
@@ -104,11 +113,24 @@ final class PlaybackController: ObservableObject {
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
     @Published private(set) var shuffleMode: ShuffleMode = .off
     /// True while two decks are overlapping in a crossfade/AutoMix transition.
+    @Published private(set) var queueContext: String?
+    @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var sleepTimerEnd: Date?
+    @Published private(set) var sleepAtTrackEnd = false
+    private var sleepTask: Task<Void, Never>?
+    private var isFadingToSleep = false
     @Published private(set) var isTransitionActive = false
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var isPlaying: Bool { status == .playing || status == .loading }
-    private var nextIndex: Int? { PlaybackSession.nextIndex(after: index, count: queue.count) }
+    // Explicit skips bypass repeat-one. Only natural completion loops the current song.
+    private var nextIndex: Int? {
+        PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)
+    }
+    private var mixIndex: Int? {
+        guard !sleepAtTrackEnd, !isFadingToSleep, repeatMode != .one else { return nil }
+        return PlaybackSession.nextIndex(after: index, count: queue.count)
+    }
     var hasNext: Bool { nextIndex != nil }
     var hasPrevious: Bool { index > 0 }
 
@@ -152,6 +174,7 @@ final class PlaybackController: ObservableObject {
     // Preload & active overlap state.
     private var preloadedKey: String?
     private var preloadedPlan: TransitionPlan?
+    private var preloadedEntryID: String?
     private var preloadedIndex: Int?
     private var preloadedTrack: Track?
     private var isStandbyReady = false
@@ -201,6 +224,8 @@ final class PlaybackController: ObservableObject {
         deckB.automaticallyWaitsToMinimizeStalling = true
 
         if let session = store.load() {
+            queueContext = session.queueContext
+            repeatMode = session.repeatMode ?? .off
             queue = session.queue
             index = session.index
             let track = session.queue[session.index]
@@ -208,12 +233,14 @@ final class PlaybackController: ObservableObject {
             duration = track.playbackSeconds(itemSeconds: nil)
             status = .paused
             needsItem = true
-            if let savedKeys = session.queueEntryKeys, savedKeys.count == session.queue.count {
+            if let savedKeys = session.queueEntryKeys, savedKeys.count == session.queue.count,
+               Set(savedKeys).count == savedKeys.count {
                 queueEntryKeys = savedKeys
             } else {
                 queueEntryKeys = Self.makeEntryKeys(count: session.queue.count)
             }
-            if let savedOriginal = session.originalOrder, !savedOriginal.isEmpty {
+            if let savedOriginal = session.originalOrder, savedOriginal.count == queueEntryKeys.count,
+               Set(savedOriginal) == Set(queueEntryKeys) {
                 originalOrder = savedOriginal
             } else {
                 originalOrder = queueEntryKeys
@@ -298,6 +325,7 @@ final class PlaybackController: ObservableObject {
     }
 
     deinit {
+        sleepTask?.cancel()
         if let timeObserverA { deckA.removeTimeObserver(timeObserverA) }
         if let timeObserverB { deckB.removeTimeObserver(timeObserverB) }
     }
@@ -306,6 +334,138 @@ final class PlaybackController: ObservableObject {
 
     /// Replaces the queue and starts `tracks[startAt]`.
     func play(_ tracks: [Track], startAt: Int = 0) {
+        play(tracks, startAt: startAt, context: nil)
+    }
+
+    func play(_ tracks: [Track], startAt: Int = 0, context: String?) {
+        guard tracks.indices.contains(startAt) else { return }
+        queueContext = context
+        replaceQueue(tracks, startAt: startAt, shuffleFirst: false)
+    }
+
+    func playShuffled(_ tracks: [Track]) {
+        playShuffled(tracks, context: nil)
+    }
+
+    func playShuffled(_ tracks: [Track], context: String?) {
+        guard !tracks.isEmpty else { return }
+        queueContext = context
+        shuffleMode = .shuffle
+        mixSettings.setShuffleMode(.shuffle)
+        replaceQueue(tracks, startAt: 0, shuffleFirst: true)
+    }
+
+    func cycleRepeatMode() {
+        repeatMode = repeatMode.next
+        refreshQueue()
+    }
+
+    var upcoming: [QueueItem] {
+        zip(queueEntryKeys.dropFirst(index + 1), queue.dropFirst(index + 1))
+            .map { QueueItem(id: $0.0, track: $0.1) }
+    }
+
+    func addToQueue(_ tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        editQueue { $0.insert(tracks, playNext: false) }
+    }
+
+    func playNext(_ tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        editQueue { $0.insert(tracks, playNext: true) }
+    }
+
+    func moveUpcoming(fromOffsets: IndexSet, toOffset: Int) {
+        editQueue { $0.moveUpcoming(fromOffsets: fromOffsets, toOffset: toOffset) }
+    }
+
+    func removeUpcoming(id: String) {
+        editQueue { $0.removeUpcoming(id: id) }
+    }
+
+    func jump(toEntry id: String) {
+        guard let target = queueEntryKeys.firstIndex(of: id) else { return }
+        shuffleTask?.cancel()
+        load(index: target, from: 0, autoplay: true)
+    }
+
+    private func editQueue(_ edit: (inout QueueState) -> Void) {
+        var state = QueueState(queue: queue, keys: queueEntryKeys, originalOrder: originalOrder,
+                               index: index, shuffleMode: shuffleMode)
+        edit(&state)
+        let keys = state.entries.map(\.id)
+        guard keys != queueEntryKeys else { return }
+        shuffleTask?.cancel()
+        let wasEmpty = queue.isEmpty
+        queueEntryKeys = keys
+        originalOrder = state.originalOrder
+        queue = state.entries.map(\.track)
+        if wasEmpty, let track = current {
+            needsItem = true
+            status = .paused
+            position = 0
+            duration = track.playbackSeconds(itemSeconds: nil)
+        }
+        refreshQueue()
+    }
+
+    private func refreshQueue() {
+        if let target = preloadedIndex,
+           !queueEntryKeys.indices.contains(target) || target != mixIndex || preloadedEntryID != queueEntryKeys[target] {
+            cancelPreloadOnly()
+        }
+        failedPreloadKey = nil
+        save(force: true)
+        refreshNowPlaying()
+        scheduleUpcomingAnalysis()
+        monitorTransition()
+    }
+
+    func setSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        guard minutes > 0 else { return }
+        let end = SleepTimer.end(minutes: minutes)
+        sleepTimerEnd = end
+        sleepTask = SleepTimer.schedule(until: end) { [weak self] in self?.fadeToSleep() }
+    }
+
+    func setSleepAtTrackEnd() {
+        clearTimer()
+        sleepAtTrackEnd = true
+        cancelPreloadOnly()
+        scheduleUpcomingAnalysis()
+    }
+
+    func cancelSleepTimer() {
+        clearTimer()
+        scheduleUpcomingAnalysis()
+        monitorTransition()
+    }
+
+    private func clearTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        if isFadingToSleep { activeDeck.volume = 1 }
+        isFadingToSleep = false
+        sleepTimerEnd = nil
+        sleepAtTrackEnd = false
+    }
+
+    private func fadeToSleep() {
+        cancelTransitionAndPreload()
+        isFadingToSleep = true
+        sleepTask = Task { [weak self] in
+            for step in 1...20 {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.activeDeck.volume = 1 - Float(step) / 20
+            }
+            self?.pause()
+            self?.cancelSleepTimer()
+        }
+    }
+
+    private func replaceQueue(_ tracks: [Track], startAt: Int, shuffleFirst: Bool) {
         guard tracks.indices.contains(startAt) else { return }
         shuffleTask?.cancel()
         cancelTransitionAndPreload()
@@ -320,7 +480,7 @@ final class PlaybackController: ObservableObject {
             let paired = zip(keys, tracks).map { QueueEntry(key: $0.0, track: $0.1) }
             let reordered = SmartQueue.orderPending(
                 entries: paired,
-                index: startAt,
+                index: shuffleFirst ? -1 : startAt,
                 originalOrder: originalOrder,
                 mode: shuffleMode,
                 entryKeyOf: \.key,
@@ -448,8 +608,7 @@ final class PlaybackController: ObservableObject {
             )
             queue = reordered.map(\.track)
             queueEntryKeys = reordered.map(\.key)
-            save(force: true)
-            scheduleUpcomingAnalysis()
+            refreshQueue()
             return
         }
 
@@ -482,8 +641,7 @@ final class PlaybackController: ObservableObject {
             )
             self.queue = reordered.map(\.track)
             self.queueEntryKeys = reordered.map(\.key)
-            self.save(force: true)
-            self.scheduleUpcomingAnalysis()
+            self.refreshQueue()
         }
     }
 
@@ -516,8 +674,7 @@ final class PlaybackController: ObservableObject {
             )
             self.queue = reordered.map(\.track)
             self.queueEntryKeys = reordered.map(\.key)
-            self.save(force: true)
-            self.scheduleUpcomingAnalysis()
+            self.refreshQueue()
         }
     }
 
@@ -565,6 +722,7 @@ final class PlaybackController: ObservableObject {
             // Catalog lengths are whole seconds; the margin keeps the real tail audible.
             item.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds, preferredTimescale: 600)
         }
+        AudioEffects.shared.attach(to: item, track: track)
         return item
     }
 
@@ -646,7 +804,10 @@ final class PlaybackController: ObservableObject {
     private func finished() {
         cancelTransitionAndPreload()
         sampleListening(forceFlush: true)
-        if let nextIndex {
+        let stop = sleepAtTrackEnd || isFadingToSleep || (sleepTimerEnd.map { $0 <= Date() } ?? false)
+        if stop { clearTimer() }
+        if let nextIndex = PlaybackSession.nextIndex(after: index, count: queue.count,
+                                                     repeatMode: repeatMode, sleepAtTrackEnd: stop) {
             load(index: nextIndex, from: 0, autoplay: true)
         } else {
             activeDeck.pause()
@@ -681,7 +842,7 @@ final class PlaybackController: ObservableObject {
         var videoIds: [String: String] = [:]
         if !currentTrack.videoId.isEmpty { videoIds[currentTrack.songId] = currentTrack.videoId }
 
-        let nextTrack: Track? = hasNext ? queue[index + 1] : nil
+        let nextTrack: Track? = mixIndex.map { queue[$0] }
         if let nextTrack {
             idsToWarm.append(nextTrack.songId)
             if !nextTrack.videoId.isEmpty { videoIds[nextTrack.songId] = nextTrack.videoId }
@@ -721,7 +882,7 @@ final class PlaybackController: ObservableObject {
     private func monitorTransition() {
         guard !needsItem, activeTransition == nil, let currentTrack = current else { return }
 
-        let nextTrack: Track? = hasNext ? queue[index + 1] : nil
+        let nextTrack: Track? = mixIndex.map { queue[$0] }
         let currentKey = queueEntryKeys.indices.contains(index) ? queueEntryKeys[index] : currentTrack.songId
         let nextKey: String? = nextTrack.map { track in
             let nextIdx = index + 1
@@ -782,6 +943,7 @@ final class PlaybackController: ObservableObject {
 
         preloadedKey = targetKey
         preloadedPlan = plan
+        preloadedEntryID = queueEntryKeys[nextIndex]
         preloadedIndex = nextIndex
         preloadedTrack = nextTrack
         isStandbyReady = false
@@ -840,7 +1002,8 @@ final class PlaybackController: ObservableObject {
     }
 
     private func beginTransition(plan: TransitionPlan, effectiveDurationSec: Double) {
-        guard let nextIndex = preloadedIndex,
+        guard let nextIndex = preloadedIndex, nextIndex == mixIndex,
+              preloadedEntryID == queueEntryKeys[nextIndex],
               let nextTrack = preloadedTrack,
               standbyDeck.currentItem != nil
         else {
@@ -914,6 +1077,7 @@ final class PlaybackController: ObservableObject {
         isTransitionActive = true
         preloadedKey = nil
         preloadedPlan = nil
+        preloadedEntryID = nil
         preloadedIndex = nil
         preloadedTrack = nil
         isStandbyReady = false
@@ -1027,6 +1191,7 @@ final class PlaybackController: ObservableObject {
         }
         preloadedKey = nil
         preloadedPlan = nil
+        preloadedEntryID = nil
         preloadedIndex = nil
         preloadedTrack = nil
         isStandbyReady = false
@@ -1350,7 +1515,9 @@ final class PlaybackController: ObservableObject {
                     position: position,
                     shuffleMode: shuffleMode,
                     queueEntryKeys: queueEntryKeys,
-                    originalOrder: originalOrder
+                    originalOrder: originalOrder,
+                    repeatMode: repeatMode,
+                    queueContext: queueContext
                 )
         )
     }

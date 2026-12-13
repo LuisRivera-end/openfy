@@ -60,6 +60,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             let created = Task { [self] () throws -> ResolvedAudio in
                 let resolved = try await resolve(renew: false)
                 guard let bytes = resolved.bytes, bytes > 0 else { throw AudioStreamError.missingLength }
+                await AudioEffects.shared.cache(resolved.loudnessDb, for: videoId)
                 return resolved
             }
             opening = created
@@ -122,6 +123,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             throw AudioStreamError.formatChanged
         }
         lock.withLock { audio = replacement }
+        await AudioEffects.shared.cache(replacement.loudnessDb, for: videoId)
     }
 
     private func resolve(renew: Bool) async throws -> ResolvedAudio {

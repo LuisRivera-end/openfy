@@ -19,9 +19,11 @@ struct YouTubeSong: Codable, Hashable, Identifiable, Sendable {
     let artistRefs: [YouTubeArtistRef]?
     let albumId: String?
     let videoType: String?
+    let trackNumber: Int?
 
     init(videoId: String, title: String, artists: [String], album: String? = nil, artwork: String? = nil,
-         duration: Double? = nil, artistRefs: [YouTubeArtistRef]? = nil, albumId: String? = nil, videoType: String? = nil) {
+         duration: Double? = nil, artistRefs: [YouTubeArtistRef]? = nil, albumId: String? = nil, videoType: String? = nil,
+         trackNumber: Int? = nil) {
         self.videoId = videoId
         self.title = title
         self.artists = artists
@@ -31,6 +33,7 @@ struct YouTubeSong: Codable, Hashable, Identifiable, Sendable {
         self.artistRefs = artistRefs
         self.albumId = albumId
         self.videoType = videoType
+        self.trackNumber = trackNumber
     }
 }
 
@@ -60,6 +63,13 @@ struct YouTubeAlbumDetail: Codable, Hashable, Sendable {
     let description: String?
 }
 
+struct YouTubeArtistExpandable: Codable, Hashable, Sendable {
+    let songs: Bool?
+    let albums: Bool?
+    let singles: Bool?
+    let videos: Bool?
+}
+
 struct YouTubeArtistProfile: Codable, Hashable, Sendable {
     let id: String
     let name: String
@@ -69,6 +79,32 @@ struct YouTubeArtistProfile: Codable, Hashable, Sendable {
     let topSongs: [YouTubeSong]
     let albums: [YouTubeAlbum]
     let singles: [YouTubeAlbum]
+    let similar: [YouTubeArtist]?
+    let expandable: YouTubeArtistExpandable?
+
+    init(
+        id: String,
+        name: String,
+        artwork: String? = nil,
+        banner: String? = nil,
+        description: String? = nil,
+        topSongs: [YouTubeSong] = [],
+        albums: [YouTubeAlbum] = [],
+        singles: [YouTubeAlbum] = [],
+        similar: [YouTubeArtist]? = nil,
+        expandable: YouTubeArtistExpandable? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.artwork = artwork
+        self.banner = banner
+        self.description = description
+        self.topSongs = topSongs
+        self.albums = albums
+        self.singles = singles
+        self.similar = similar
+        self.expandable = expandable
+    }
 }
 
 struct SongPage: Codable, Sendable {

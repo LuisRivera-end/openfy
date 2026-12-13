@@ -62,7 +62,9 @@ struct PersonalizationView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 Text("Elige el tema visual y el modo de color de Openfy.")
                     .font(Theme.Typography.rowSubtitle)
-                    .foregroundStyle(colors.textMuted)
+                    .foregroundStyle(colors.secondaryForeground)
+
+                chromePreviewSection
 
                 styleSection
 
@@ -80,16 +82,23 @@ struct PersonalizationView: View {
             .padding(.top, Theme.Spacing.xs)
             .padding(.bottom, Theme.Spacing.xl)
         }
+        .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Personalización")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onDisappear {
             themeStore.flushPendingPersistence()
         }
+    }
+
+    // MARK: - Live Chrome Preview
+
+    private var chromePreviewSection: some View {
+        ThemeChromePreview(
+            colors: colors,
+            reduceTransparency: reduceTransparency
+        )
     }
 
     // MARK: - Style cards
@@ -433,6 +442,156 @@ struct PersonalizationView: View {
         let gi = min(255, max(0, Int((g * 255.0).rounded())))
         let bi = min(255, max(0, Int((b * 255.0).rounded())))
         return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
+}
+
+// MARK: - Live Chrome Preview (Floating Tab Bar + Mini Player)
+
+private struct ThemeChromePreview: View {
+    let colors: OpenfyColors
+    let reduceTransparency: Bool
+
+    private var containerShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: colors.style == .minimal ? 8 : 16, style: .continuous)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Vista previa")
+                .font(Theme.Typography.caption.weight(.semibold))
+                .foregroundStyle(colors.secondaryForeground)
+
+            VStack(spacing: Theme.Spacing.xs) {
+                miniPlayerMock
+                tabBarMock
+            }
+            .padding(Theme.Spacing.sm)
+            .background {
+                ZStack {
+                    containerShape.fill(colors.bg)
+                    if colors.style == .glass && !reduceTransparency {
+                        containerShape.fill(
+                            RadialGradient(
+                                colors: [colors.atmosphereGlow, .clear],
+                                center: UnitPoint(x: 0.25, y: 0.1),
+                                startRadius: 8,
+                                endRadius: 180
+                            )
+                        )
+                    }
+                }
+            }
+            .clipShape(containerShape)
+            .overlay(
+                containerShape.strokeBorder(colors.line, lineWidth: 1)
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Vista previa de la barra y el mini reproductor en \(colors.style.displayName)")
+    }
+
+    @ViewBuilder
+    private var miniPlayerMock: some View {
+        let isMinimal = colors.style == .minimal
+        let inner = VStack(spacing: 0) {
+            HStack(spacing: Theme.Spacing.xs) {
+                RoundedRectangle(cornerRadius: isMinimal ? 4 : 6, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [colors.accent, colors.focus],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 30, height: 30)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sonando ahora")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+                    Text("Openfy · \(colors.style.displayName)")
+                        .font(.caption2)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "play.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(colors.text)
+                Image(systemName: "forward.fill")
+                    .font(.caption2)
+                    .foregroundStyle(colors.text)
+            }
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, 6)
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(colors.clay?.well ?? colors.line)
+                    Capsule().fill(colors.accent).frame(width: proxy.size.width * 0.42)
+                }
+            }
+            .frame(height: 2)
+            .padding(.horizontal, colors.usesSystemGlass ? Theme.Spacing.md : 0)
+            .padding(.bottom, colors.usesSystemGlass ? 2 : 0)
+        }
+
+        if colors.usesSystemGlass {
+            inner.openfyGlass(Capsule(), interactive: false)
+        } else {
+            inner.openfySurface(.raised, cornerRadius: isMinimal ? 6 : colors.radii.player)
+        }
+    }
+
+    @ViewBuilder
+    private var tabBarMock: some View {
+        if colors.usesSystemGlass {
+            OpenfyGlassGroup(spacing: Theme.Spacing.xs) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: 0) {
+                        previewTabItem(icon: "house.fill", title: "Inicio", active: true)
+                        previewTabItem(icon: "books.vertical", title: "Biblioteca", active: false)
+                        previewTabItem(icon: "arrow.down.circle", title: "Descargas", active: false)
+                        previewTabItem(icon: "gearshape", title: "Ajustes", active: false)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                    .openfyGlass(Capsule(), interactive: false)
+
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                        .frame(width: 42, height: 42)
+                        .openfyGlass(Circle(), interactive: false)
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                previewTabItem(icon: "house.fill", title: "Inicio", active: true)
+                previewTabItem(icon: "magnifyingglass", title: "Buscar", active: false)
+                previewTabItem(icon: "books.vertical", title: "Biblioteca", active: false)
+                previewTabItem(icon: "arrow.down.circle", title: "Descargas", active: false)
+                previewTabItem(icon: "gearshape", title: "Ajustes", active: false)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 6)
+            .openfySurface(.raised, cornerRadius: colors.style == .minimal ? 6 : colors.radii.card)
+        }
+    }
+
+    private func previewTabItem(icon: String, title: String, active: Bool) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon)
+                .font(.caption.weight(active ? .semibold : .regular))
+            Text(title)
+                .font(.system(size: 9, weight: active ? .semibold : .regular))
+                .lineLimit(1)
+        }
+        .foregroundStyle(active ? colors.accentText : colors.tabInactiveForeground)
+        .frame(maxWidth: .infinity)
     }
 }
 

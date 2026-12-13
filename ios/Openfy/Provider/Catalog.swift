@@ -20,12 +20,24 @@ struct Catalog: Sendable {
         try await runtime.call("search", params: params(["query": query, "kind": "albums", "cursor": cursor]), as: AlbumPage.self)
     }
 
+    func searchSuggestions(_ query: String) async throws -> [String] {
+        try await runtime.call("searchSuggestions", params: ["query": query], as: [String].self)
+    }
+
     func album(_ id: String) async throws -> YouTubeAlbumDetail {
         try await runtime.call("album", params: ["id": id], as: YouTubeAlbumDetail.self)
     }
 
     func artist(_ id: String) async throws -> YouTubeArtistProfile {
         try await runtime.call("artist", params: ["id": id], as: YouTubeArtistProfile.self)
+    }
+
+    func artistSongs(_ id: String, cursor: String? = nil) async throws -> SongPage {
+        try await runtime.call("artistSongs", params: params(["id": id, "cursor": cursor]), as: SongPage.self)
+    }
+
+    func artistReleases(_ id: String, kind: String, cursor: String? = nil) async throws -> AlbumPage {
+        try await runtime.call("artistReleases", params: params(["id": id, "kind": kind, "cursor": cursor]), as: AlbumPage.self)
     }
 
     func resolve(_ videoId: String, renew: Bool) async throws -> ResolvedAudio {

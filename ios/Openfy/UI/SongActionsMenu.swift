@@ -138,11 +138,21 @@ enum SongActionTarget: Hashable, Identifiable {
     }
 }
 
+/// Use the stored entry index, even when a playlist is filtered or sorted.
+struct PlaylistActionContext {
+    let id: String
+    let index: Int
+    let count: Int
+}
+
 /// Reusable menu items for a song (used inside both `Menu` and `.contextMenu`).
 struct SongActionsMenuContent: View {
     let target: SongActionTarget
     let onAddToPlaylist: () -> Void
     let onError: (String) -> Void
+    var playlist: PlaylistActionContext? = nil
+    var canNavigate = true
+    @EnvironmentObject private var playback: PlaybackController
 
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
@@ -165,31 +175,61 @@ struct SongActionsMenuContent: View {
             )
         }
 
-        Button {
-            onAddToPlaylist()
-        } label: {
-            Label("Añadir a una lista…", systemImage: "text.badge.plus")
+        if let track = playableTrack {
+            Button("Reproducir a continuación", systemImage: "text.insert") {
+                playback.playNext([track])
+            }
+            Button("Añadir a la cola", systemImage: "text.append") {
+                playback.addToQueue([track])
+            }
         }
-
-        if target.canDownload {
-            downloadButtons
+        if target.canDownload { downloadButtons }
+        if canNavigate, let album = target.albumTarget {
+            NavigationLink(value: album) { Label("Ir al álbum", systemImage: "opticaldisc") }
         }
-
-        if target.artistTarget != nil || target.albumTarget != nil {
+        if canNavigate, let artist = target.artistTarget {
+            NavigationLink(value: artist) { Label("Ir al artista", systemImage: "person.circle") }
+        }
+        Button("Añadir a playlist", systemImage: "text.badge.plus", action: onAddToPlaylist)
+        if !target.isLocal, let id = target.videoId, ListeningEntryCodec.isValidYouTubeVideoId(id),
+           let url = URL(string: "https://music.youtube.com/watch?v=\(id)") {
+            ShareLink(item: url) { Label("Compartir", systemImage: "square.and.arrow.up") }
+        }
+        if let context = playlist {
             Divider()
-
-            if let artistTarget = target.artistTarget {
-                NavigationLink(value: artistTarget) {
-                    Label("Ir al artista", systemImage: "person.circle")
-                }
+            Button("Quitar de esta playlist", systemImage: "minus.circle", role: .destructive) {
+                changePlaylist(context, delta: nil)
             }
-
-            if let albumTarget = target.albumTarget {
-                NavigationLink(value: albumTarget) {
-                    Label("Ir al álbum", systemImage: "opticaldisc")
-                }
+            if context.index > 0 {
+                Button("Subir en la playlist", systemImage: "arrow.up") { changePlaylist(context, delta: -1) }
+            }
+            if context.index + 1 < context.count {
+                Button("Bajar en la playlist", systemImage: "arrow.down") { changePlaylist(context, delta: 1) }
             }
         }
+    }
+
+    private var playableTrack: Track? {
+        switch target {
+        case .youtube(let song): return Track(song: song)
+        case .record(let record): return record.track
+        }
+    }
+
+    private func changePlaylist(_ context: PlaylistActionContext, delta: Int?) {
+        guard library.playlistEntries(id: context.id).contains(where: {
+            $0.index == context.index && $0.song.id == target.songId
+        }) else {
+            onError("La playlist ha cambiado. Vuelve a intentarlo.")
+            return
+        }
+        do {
+            if let delta {
+                try library.movePlaylistEntry(id: context.id, from: context.index, to: context.index + delta)
+            } else {
+                try library.removeFromPlaylist(id: context.id, at: context.index)
+            }
+        } catch { onError(libraryErrorMessage(error)) }
     }
 
     @ViewBuilder
@@ -212,7 +252,7 @@ struct SongActionsMenuContent: View {
             Button(role: .destructive) {
                 downloads.remove(target.songId)
             } label: {
-                Label("Quitar descarga", systemImage: "trash")
+                Label("Eliminar descarga", systemImage: "trash")
             }
 
         case .paused:
@@ -225,14 +265,14 @@ struct SongActionsMenuContent: View {
             Button(role: .destructive) {
                 downloads.remove(target.songId)
             } label: {
-                Label("Quitar descarga", systemImage: "trash")
+                Label("Eliminar descarga", systemImage: "trash")
             }
 
         case .verifying:
             Button(role: .destructive) {
                 downloads.remove(target.songId)
             } label: {
-                Label("Quitar descarga", systemImage: "trash")
+                Label("Eliminar descarga", systemImage: "trash")
             }
 
         case .error:
@@ -245,14 +285,14 @@ struct SongActionsMenuContent: View {
             Button(role: .destructive) {
                 downloads.remove(target.songId)
             } label: {
-                Label("Quitar descarga", systemImage: "trash")
+                Label("Eliminar descarga", systemImage: "trash")
             }
 
         case .ready:
             Button(role: .destructive) {
                 downloads.remove(target.songId)
             } label: {
-                Label("Quitar descarga", systemImage: "trash")
+                Label("Eliminar descarga", systemImage: "trash")
             }
         }
     }
@@ -285,6 +325,7 @@ struct SongMoreButton: View {
     let target: SongActionTarget
     let onAddToPlaylist: () -> Void
     let onError: (String) -> Void
+    var playlist: PlaylistActionContext? = nil
 
     @Environment(\.openfyColors) private var colors
 
@@ -293,7 +334,8 @@ struct SongMoreButton: View {
             SongActionsMenuContent(
                 target: target,
                 onAddToPlaylist: onAddToPlaylist,
-                onError: onError
+                onError: onError,
+                playlist: playlist
             )
         } label: {
             Image(systemName: "ellipsis")

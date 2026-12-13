@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Message shown for any catalog failure; provider messages are already Spanish.
@@ -7,14 +8,138 @@ func catalogMessage(_ error: Error) -> String {
     return "No se pudo consultar YouTube Music. Vuelve a intentarlo."
 }
 
-/// Search screen state: one query, three result kinds, cursor pagination per kind.
+/// Top result highlight selected for the "Todo" search tab ("Resultado más relevante").
+enum TopSearchResult: Equatable, Sendable {
+    case artist(YouTubeArtist)
+    case song(YouTubeSong)
+    case album(YouTubeAlbum)
+
+    var title: String {
+        switch self {
+        case let .artist(artist): artist.name
+        case let .song(song): song.title
+        case let .album(album): album.title
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .artist:
+            return "Artista"
+        case let .song(song):
+            let artistLine = song.artists.joined(separator: ", ")
+            return artistLine.isEmpty ? "Canción" : "Canción · \(artistLine)"
+        case let .album(album):
+            let artistLine = album.artistLine
+            return artistLine.isEmpty ? "Álbum" : "Álbum · \(artistLine)"
+        }
+    }
+
+    var artwork: String? {
+        switch self {
+        case let .artist(artist): artist.artwork
+        case let .song(song): song.artwork
+        case let .album(album): album.artwork
+        }
+    }
+
+    var isCircularArtwork: Bool {
+        if case .artist = self { return true }
+        return false
+    }
+}
+
+/// Pure catalog search rules shared by SearchModel, DetailModel, and unit tests.
+enum SearchCatalogLogic {
+    /// Normalizes text for accent- and case-insensitive comparison using Spanish locale rules.
+    static func normalize(_ text: String) -> String {
+        text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
+    }
+
+    /// Removes duplicate songs by `videoId`, preserving first occurrence order.
+    static func deduplicateSongs(_ songs: [YouTubeSong]) -> [YouTubeSong] {
+        var seen = Set<String>()
+        return songs.filter { seen.insert($0.videoId).inserted }
+    }
+
+    /// Removes duplicate artists by `id`, preserving first occurrence order.
+    static func deduplicateArtists(_ artists: [YouTubeArtist]) -> [YouTubeArtist] {
+        var seen = Set<String>()
+        return artists.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Removes duplicate albums by `id`, preserving first occurrence order.
+    static func deduplicateAlbums(_ albums: [YouTubeAlbum]) -> [YouTubeAlbum] {
+        var seen = Set<String>()
+        return albums.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Selects "Resultado más relevante" using Android's exact rule:
+    /// 1. Exact accent/case-insensitive match with priority: artist > song > album.
+    /// 2. Otherwise, first available result with priority: song > artist > album.
+    static func selectTopResult(
+        query: String,
+        artists: [YouTubeArtist],
+        songs: [YouTubeSong],
+        albums: [YouTubeAlbum]
+    ) -> TopSearchResult? {
+        let target = normalize(query)
+        if !target.isEmpty {
+            if let exactArtist = artists.first(where: { normalize($0.name) == target }) {
+                return .artist(exactArtist)
+            }
+            if let exactSong = songs.first(where: { normalize($0.title) == target }) {
+                return .song(exactSong)
+            }
+            if let exactAlbum = albums.first(where: { normalize($0.title) == target }) {
+                return .album(exactAlbum)
+            }
+        }
+        if let firstSong = songs.first {
+            return .song(firstSong)
+        }
+        if let firstArtist = artists.first {
+            return .artist(firstArtist)
+        }
+        if let firstAlbum = albums.first {
+            return .album(firstAlbum)
+        }
+        return nil
+    }
+
+    /// Disambiguates album metadata when multiple albums share similar titles or long names.
+    static func albumSubtitle(_ album: YouTubeAlbum) -> String {
+        let parts = [album.artistLine, album.year.map(String.init)]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? "Álbum" : parts.joined(separator: " · ")
+    }
+
+    /// Secondary disambiguating label for a song when duplicate titles appear in a list.
+    static func disambiguatedSongSubtitle(_ song: YouTubeSong, duplicateTitles: Set<String>) -> String {
+        let artistLine = song.artists.joined(separator: ", ")
+        let normalizedTitle = normalize(song.title)
+        if duplicateTitles.contains(normalizedTitle), let album = song.album, !album.isEmpty {
+            return artistLine.isEmpty ? album : "\(artistLine) · \(album)"
+        }
+        return artistLine
+    }
+}
+
+/// Search screen state: live debounced search, suggestions, recent history, "Todo" overview,
+/// and cursor-paginated category tabs.
 @MainActor
 final class SearchModel: ObservableObject {
     enum Kind: String, CaseIterable, Identifiable {
-        case songs, artists, albums
+        case all, songs, artists, albums
+
         var id: String { rawValue }
+
         var title: String {
             switch self {
+            case .all: "Todo"
             case .songs: "Canciones"
             case .artists: "Artistas"
             case .albums: "Álbumes"
@@ -22,164 +147,463 @@ final class SearchModel: ObservableObject {
         }
     }
 
-    @Published var query = ""
-    /// Changing the kind loads that kind for the submitted query if it was not loaded yet.
-    @Published var kind: Kind = .songs {
-        didSet { if kind != oldValue { loadKindIfNeeded() } }
+    enum SectionState: Equatable {
+        case idle
+        case loading
+        case loaded
+        case failed(String)
+
+        var isLoading: Bool {
+            if case .loading = self { return true }
+            return false
+        }
+
+        var errorMessage: String? {
+            if case let .failed(message) = self { return message }
+            return nil
+        }
     }
+
+    static let minimumQueryLength = 2
+    static let debounceNanoseconds: UInt64 = 300_000_000
+
+    @Published var query = "" {
+        didSet {
+            if query != oldValue {
+                handleQueryChange()
+            }
+        }
+    }
+
+    /// Changing the category loads that category for the active query if it was not loaded yet.
+    @Published var kind: Kind = .all {
+        didSet {
+            if kind != oldValue {
+                loadKindIfNeeded()
+            }
+        }
+    }
+
     @Published private(set) var submittedQuery = ""
     @Published private(set) var songs: [YouTubeSong] = []
     @Published private(set) var artists: [YouTubeArtist] = []
     @Published private(set) var albums: [YouTubeAlbum] = []
-    @Published private(set) var isLoading = false
-    @Published private(set) var errorMessage: String?
+
+    @Published private(set) var songsState: SectionState = .idle
+    @Published private(set) var artistsState: SectionState = .idle
+    @Published private(set) var albumsState: SectionState = .idle
+
+    @Published private(set) var isLoadingMore = false
+    @Published private(set) var paginationError: String?
+
+    @Published private(set) var suggestions: [String] = []
+    @Published private(set) var isLoadingSuggestions = false
+
+    let recentSearches: RecentSearchesStore
 
     private let catalog: Catalog
     private var cursors: [Kind: String] = [:]
     private var loaded: Set<Kind> = []
-    private var task: Task<Void, Never>?
+    private var debounceTask: Task<Void, Never>?
+    private var suggestionsTask: Task<Void, Never>?
+    private var songsTask: Task<Void, Never>?
+    private var artistsTask: Task<Void, Never>?
+    private var albumsTask: Task<Void, Never>?
+    private var recentCancellable: AnyCancellable?
+    private var suppressNextQueryChange = false
 
-    init(catalog: Catalog) {
+    init(catalog: Catalog, recentSearches: RecentSearchesStore? = nil) {
         self.catalog = catalog
-    }
-
-    var isEmptyResult: Bool {
-        guard loaded.contains(kind), !isLoading, errorMessage == nil else { return false }
-        switch kind {
-        case .songs: return songs.isEmpty
-        case .artists: return artists.isEmpty
-        case .albums: return albums.isEmpty
+        let store = recentSearches ?? RecentSearchesStore()
+        self.recentSearches = store
+        self.recentCancellable = store.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
         }
     }
 
-    var canLoadMore: Bool { cursors[kind] != nil && !isLoading }
+    var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
-    /// Starts a new search for `query` (trimmed); clears every kind.
+    /// Suggestions filtered to exclude an exact match with the current text.
+    var visibleSuggestions: [String] {
+        let current = SearchCatalogLogic.normalize(trimmedQuery)
+        guard !current.isEmpty else { return [] }
+        return suggestions.filter { SearchCatalogLogic.normalize($0) != current }
+    }
+
+    /// Top result for the "Todo" view ("Resultado más relevante").
+    var topResult: TopSearchResult? {
+        SearchCatalogLogic.selectTopResult(
+            query: submittedQuery,
+            artists: artists,
+            songs: songs,
+            albums: albums
+        )
+    }
+
+    /// True while any section is loading in the "Todo" overview.
+    var isAnySectionLoading: Bool {
+        songsState.isLoading || artistsState.isLoading || albumsState.isLoading
+    }
+
+    /// True when all three sections have settled (loaded or failed) in "Todo" with zero matches.
+    var allSectionsEmpty: Bool {
+        !isAnySectionLoading
+            && songs.isEmpty
+            && artists.isEmpty
+            && albums.isEmpty
+            && songsState != .idle
+            && artistsState != .idle
+            && albumsState != .idle
+    }
+
+    var isLoading: Bool {
+        switch kind {
+        case .all: return isAnySectionLoading
+        case .songs: return songsState.isLoading || isLoadingMore
+        case .artists: return artistsState.isLoading || isLoadingMore
+        case .albums: return albumsState.isLoading || isLoadingMore
+        }
+    }
+
+    var errorMessage: String? {
+        switch kind {
+        case .all: return nil
+        case .songs: return songsState.errorMessage ?? paginationError
+        case .artists: return artistsState.errorMessage ?? paginationError
+        case .albums: return albumsState.errorMessage ?? paginationError
+        }
+    }
+
+    var isEmptyResult: Bool {
+        switch kind {
+        case .all:
+            return allSectionsEmpty
+        case .songs:
+            return loaded.contains(.songs) && !songsState.isLoading && songsState.errorMessage == nil && songs.isEmpty
+        case .artists:
+            return loaded.contains(.artists) && !artistsState.isLoading && artistsState.errorMessage == nil && artists.isEmpty
+        case .albums:
+            return loaded.contains(.albums) && !albumsState.isLoading && albumsState.errorMessage == nil && albums.isEmpty
+        }
+    }
+
+    var canLoadMore: Bool {
+        guard kind != .all else { return false }
+        return cursors[kind] != nil && !isLoading
+    }
+
+    var hasReachedEnd: Bool {
+        guard kind != .all else { return false }
+        return loaded.contains(kind) && cursors[kind] == nil && !isLoading && errorMessage == nil
+    }
+
+    /// Explicitly submits the current query (keyboard Search button), records history, and searches now.
     func submit() {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = trimmedQuery
         guard !trimmed.isEmpty else { return }
-        task?.cancel()
-        submittedQuery = trimmed
+        debounceTask?.cancel()
+        suggestionsTask?.cancel()
+        suggestions = []
+        recentSearches.record(trimmed)
+        executeSearch(for: trimmed)
+    }
+
+    /// Applies a tapped suggestion or recent search term, records history, and launches search immediately.
+    func applyTerm(_ term: String) {
+        let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        debounceTask?.cancel()
+        suggestionsTask?.cancel()
+        suggestions = []
+        if query != trimmed {
+            suppressNextQueryChange = true
+            query = trimmed
+        }
+        recentSearches.record(trimmed)
+        executeSearch(for: trimmed)
+    }
+
+    /// Records the active submitted query in recent searches when the user opens a result.
+    func recordCurrentSearchIfNeeded() {
+        guard !submittedQuery.isEmpty else { return }
+        recentSearches.record(submittedQuery)
+    }
+
+    func loadMore() {
+        guard canLoadMore else { return }
+        loadSection(kind, append: true)
+    }
+
+    func retry() {
+        if kind == .all {
+            if case .failed = songsState { loadSection(.songs, append: false) }
+            if case .failed = artistsState { loadSection(.artists, append: false) }
+            if case .failed = albumsState { loadSection(.albums, append: false) }
+            return
+        }
+        loadSection(kind, append: loaded.contains(kind))
+    }
+
+    func retrySection(_ section: Kind) {
+        guard section != .all, !submittedQuery.isEmpty else { return }
+        loadSection(section, append: false)
+    }
+
+    /// Switches to a specific category tab (used by "Ver todas" / "Ver todos").
+    func openCategory(_ target: Kind) {
+        kind = target
+    }
+
+    /// Resolves playable songs when the user taps Play on the "Resultado más relevante" card.
+    func loadTracksForTopResult(_ result: TopSearchResult) async -> [YouTubeSong] {
+        switch result {
+        case let .song(song):
+            if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
+                return Array(songs[index...])
+            }
+            return [song]
+        case let .artist(artist):
+            if let profile = try? await catalog.artist(artist.id), !profile.topSongs.isEmpty {
+                return SearchCatalogLogic.deduplicateSongs(profile.topSongs)
+            }
+            return songs
+        case let .album(album):
+            if let detail = try? await catalog.album(album.id), !detail.songs.isEmpty {
+                return SearchCatalogLogic.deduplicateSongs(detail.songs.map { song in
+                    YouTubeSong(
+                        videoId: song.videoId,
+                        title: song.title,
+                        artists: song.artists,
+                        album: song.album ?? detail.title,
+                        artwork: song.artwork ?? detail.artwork,
+                        duration: song.duration,
+                        artistRefs: song.artistRefs ?? (detail.artists.isEmpty ? nil : detail.artists),
+                        albumId: song.albumId ?? detail.id,
+                        videoType: song.videoType,
+                        trackNumber: song.trackNumber
+                    )
+                })
+            }
+            return songs
+        }
+    }
+
+    // MARK: - Private search pipeline
+
+    private func handleQueryChange() {
+        if suppressNextQueryChange {
+            suppressNextQueryChange = false
+            return
+        }
+
+        let trimmed = trimmedQuery
+        debounceTask?.cancel()
+        suggestionsTask?.cancel()
+
+        if trimmed.isEmpty {
+            resetResults()
+            suggestions = []
+            isLoadingSuggestions = false
+            return
+        }
+
+        if trimmed.count < Self.minimumQueryLength {
+            resetResults()
+            suggestions = []
+            isLoadingSuggestions = false
+            return
+        }
+
+        debounceTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: Self.debounceNanoseconds)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.fetchSuggestions(for: trimmed)
+            self.executeSearch(for: trimmed)
+        }
+    }
+
+    private func fetchSuggestions(for term: String) {
+        suggestionsTask?.cancel()
+        isLoadingSuggestions = true
+        suggestionsTask = Task { [catalog] in
+            do {
+                let results = try await catalog.searchSuggestions(term)
+                guard !Task.isCancelled else { return }
+                self.suggestions = Array(results.prefix(6))
+                self.isLoadingSuggestions = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.isLoadingSuggestions = false
+            }
+        }
+    }
+
+    private func executeSearch(for term: String) {
+        if submittedQuery == term && hasLoadedRequiredSections(for: kind) {
+            return
+        }
+        cancelResultTasks()
+        submittedQuery = term
         songs = []
         artists = []
         albums = []
         cursors = [:]
         loaded = []
-        load(kind, append: false)
+        songsState = .idle
+        artistsState = .idle
+        albumsState = .idle
+        isLoadingMore = false
+        paginationError = nil
+
+        switch kind {
+        case .all:
+            loadSection(.songs, append: false)
+            loadSection(.artists, append: false)
+            loadSection(.albums, append: false)
+        case .songs, .artists, .albums:
+            loadSection(kind, append: false)
+        }
     }
 
-    func loadMore() {
-        guard canLoadMore else { return }
-        load(kind, append: true)
-    }
-
-    func retry() {
-        load(kind, append: loaded.contains(kind))
+    private func hasLoadedRequiredSections(for target: Kind) -> Bool {
+        switch target {
+        case .all:
+            return loaded.contains(.songs) && loaded.contains(.artists) && loaded.contains(.albums)
+        case .songs, .artists, .albums:
+            return loaded.contains(target)
+        }
     }
 
     private func loadKindIfNeeded() {
-        guard !submittedQuery.isEmpty, !loaded.contains(kind) else { return }
-        task?.cancel()
-        load(kind, append: false)
+        guard !submittedQuery.isEmpty else { return }
+        switch kind {
+        case .all:
+            if !loaded.contains(.songs) && !songsState.isLoading { loadSection(.songs, append: false) }
+            if !loaded.contains(.artists) && !artistsState.isLoading { loadSection(.artists, append: false) }
+            if !loaded.contains(.albums) && !albumsState.isLoading { loadSection(.albums, append: false) }
+        case .songs:
+            if !loaded.contains(.songs) && !songsState.isLoading { loadSection(.songs, append: false) }
+        case .artists:
+            if !loaded.contains(.artists) && !artistsState.isLoading { loadSection(.artists, append: false) }
+        case .albums:
+            if !loaded.contains(.albums) && !albumsState.isLoading { loadSection(.albums, append: false) }
+        }
     }
 
-    private func load(_ kind: Kind, append: Bool) {
-        let query = submittedQuery
-        guard !query.isEmpty else { return }
-        let cursor = append ? cursors[kind] : nil
-        isLoading = true
-        errorMessage = nil
-        task = Task { [catalog] in
+    private func loadSection(_ section: Kind, append: Bool) {
+        guard section != .all else { return }
+        let activeQuery = submittedQuery
+        guard !activeQuery.isEmpty else { return }
+        let cursor = append ? cursors[section] : nil
+
+        if append {
+            isLoadingMore = true
+            paginationError = nil
+        } else {
+            setState(.loading, for: section)
+        }
+
+        let task = Task { [catalog] in
             do {
-                switch kind {
+                switch section {
                 case .songs:
-                    let page = try await catalog.searchSongs(query, cursor: cursor)
+                    let page = try await catalog.searchSongs(activeQuery, cursor: cursor)
                     try Task.checkCancellation()
-                    songs = append ? songs + page.songs.filter { song in !songs.contains { $0.videoId == song.videoId } } : page.songs
-                    cursors[kind] = page.nextCursor
+                    guard self.submittedQuery == activeQuery else { return }
+                    let merged = append ? self.songs + page.songs : page.songs
+                    self.songs = SearchCatalogLogic.deduplicateSongs(merged)
+                    self.cursors[.songs] = page.nextCursor
+                    self.loaded.insert(.songs)
+                    self.songsState = .loaded
                 case .artists:
-                    let page = try await catalog.searchArtists(query, cursor: cursor)
+                    let page = try await catalog.searchArtists(activeQuery, cursor: cursor)
                     try Task.checkCancellation()
-                    artists = append ? artists + page.artists.filter { artist in !artists.contains { $0.id == artist.id } } : page.artists
-                    cursors[kind] = page.nextCursor
+                    guard self.submittedQuery == activeQuery else { return }
+                    let merged = append ? self.artists + page.artists : page.artists
+                    self.artists = SearchCatalogLogic.deduplicateArtists(merged)
+                    self.cursors[.artists] = page.nextCursor
+                    self.loaded.insert(.artists)
+                    self.artistsState = .loaded
                 case .albums:
-                    let page = try await catalog.searchAlbums(query, cursor: cursor)
+                    let page = try await catalog.searchAlbums(activeQuery, cursor: cursor)
                     try Task.checkCancellation()
-                    albums = append ? albums + page.albums.filter { album in !albums.contains { $0.id == album.id } } : page.albums
-                    cursors[kind] = page.nextCursor
+                    guard self.submittedQuery == activeQuery else { return }
+                    let merged = append ? self.albums + page.albums : page.albums
+                    self.albums = SearchCatalogLogic.deduplicateAlbums(merged)
+                    self.cursors[.albums] = page.nextCursor
+                    self.loaded.insert(.albums)
+                    self.albumsState = .loaded
+                case .all:
+                    break
                 }
-                loaded.insert(kind)
-                isLoading = false
+                if append {
+                    self.isLoadingMore = false
+                }
             } catch is CancellationError {
-                // A newer search replaced this one.
+                // Replaced by a newer search.
             } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = catalogMessage(error)
-                isLoading = false
-            }
-        }
-    }
-}
-
-/// Album or artist page: header plus the songs that can be queued.
-@MainActor
-final class DetailModel: ObservableObject {
-    enum Target: Hashable {
-        case album(id: String, title: String)
-        case artist(id: String, name: String)
-    }
-
-    let target: Target
-    @Published private(set) var title: String
-    @Published private(set) var subtitle = ""
-    @Published private(set) var artwork: String?
-    @Published private(set) var songs: [YouTubeSong] = []
-    /// Artist pages only: albums and singles.
-    @Published private(set) var albums: [YouTubeAlbum] = []
-    @Published private(set) var isLoading = false
-    @Published private(set) var errorMessage: String?
-
-    private let catalog: Catalog
-
-    init(target: Target, catalog: Catalog) {
-        self.target = target
-        self.catalog = catalog
-        switch target {
-        case let .album(_, title): self.title = title
-        case let .artist(_, name): self.title = name
-        }
-    }
-
-    func load() async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            switch target {
-            case let .album(id, _):
-                let album = try await catalog.album(id)
-                title = album.title
-                subtitle = [album.artists.map(\.name).joined(separator: ", "), album.year.map(String.init)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                artwork = album.artwork
-                // Album tracks inherit the album cover when the provider omits it.
-                songs = album.songs.map { song in
-                    song.artwork == nil
-                        ? YouTubeSong(videoId: song.videoId, title: song.title, artists: song.artists, album: song.album ?? album.title,
-                                      artwork: album.artwork, duration: song.duration, artistRefs: song.artistRefs, albumId: song.albumId ?? album.id,
-                                      videoType: song.videoType)
-                        : song
+                guard !Task.isCancelled, self.submittedQuery == activeQuery else { return }
+                let message = catalogMessage(error)
+                if append {
+                    self.paginationError = message
+                    self.isLoadingMore = false
+                } else {
+                    self.setState(.failed(message), for: section)
                 }
-            case let .artist(id, _):
-                let artist = try await catalog.artist(id)
-                title = artist.name
-                subtitle = "Artista"
-                artwork = artist.artwork
-                songs = artist.topSongs
-                albums = artist.albums + artist.singles
             }
-        } catch {
-            errorMessage = catalogMessage(error)
         }
+
+        switch section {
+        case .songs:
+            songsTask?.cancel()
+            songsTask = task
+        case .artists:
+            artistsTask?.cancel()
+            artistsTask = task
+        case .albums:
+            albumsTask?.cancel()
+            albumsTask = task
+        case .all:
+            break
+        }
+    }
+
+    private func setState(_ state: SectionState, for section: Kind) {
+        switch section {
+        case .songs: songsState = state
+        case .artists: artistsState = state
+        case .albums: albumsState = state
+        case .all: break
+        }
+    }
+
+    private func cancelResultTasks() {
+        songsTask?.cancel()
+        artistsTask?.cancel()
+        albumsTask?.cancel()
+        songsTask = nil
+        artistsTask = nil
+        albumsTask = nil
+    }
+
+    private func resetResults() {
+        cancelResultTasks()
+        submittedQuery = ""
+        songs = []
+        artists = []
+        albums = []
+        cursors = [:]
+        loaded = []
+        songsState = .idle
+        artistsState = .idle
+        albumsState = .idle
+        isLoadingMore = false
+        paginationError = nil
     }
 }

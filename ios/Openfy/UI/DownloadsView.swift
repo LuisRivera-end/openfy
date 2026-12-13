@@ -2,6 +2,9 @@ import SwiftUI
 
 /// Offline downloads screen showing storage usage, active/completed downloads, and per-item controls.
 struct DownloadsView: View {
+    /// Switches to the Search tab from the empty state CTA.
+    var onOpenSearch: (() -> Void)? = nil
+
     private struct Entry: Identifiable {
         let record: DownloadRecord
         let song: SongRecord
@@ -82,10 +85,7 @@ struct DownloadsView: View {
         .background(OpenfyScreenBackground())
         .navigationTitle("Descargas")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onAppear {
             refreshStorage()
         }
@@ -108,8 +108,18 @@ struct DownloadsView: View {
 
             Text("Descarga canciones desde su menú para escucharlas sin conexión.")
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
+                .foregroundStyle(colors.secondaryForeground)
                 .multilineTextAlignment(.center)
+
+            if let onOpenSearch {
+                Button {
+                    onOpenSearch()
+                } label: {
+                    Label("Buscar música", systemImage: "magnifyingglass")
+                }
+                .buttonStyle(AccentPillButtonStyle())
+                .padding(.top, Theme.Spacing.xs)
+            }
         }
         .padding(Theme.Spacing.xl)
     }
@@ -156,6 +166,7 @@ struct DownloadsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
     }
 
     @ViewBuilder

@@ -37,20 +37,34 @@ struct HomeFavoritesArtwork: View {
 /// Compact quick-access tile used in the top 2-column grid (1-column at accessibility Dynamic Type).
 struct HomeQuickAccessTile: View {
     let context: RecentContext
+    let subtitle: String?
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    init(context: RecentContext, subtitle: String? = nil) {
+        self.context = context
+        self.subtitle = subtitle
+    }
+
+    private var tileRadius: CGFloat {
+        switch colors.style {
+        case .minimal: return 8
+        case .clay: return colors.radii.card
+        case .classic, .glass: return 14
+        }
+    }
+
     private var tileShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: colors.radii.row, style: .continuous)
+        RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
     }
 
     private var surfaceFill: Color {
         switch colors.style {
         case .classic:
-            return colors.raised
+            return colors.surface
         case .glass:
-            return colors.glass
+            return colors.surface
         case .clay:
             return colors.clay?.raised ?? colors.raised
         case .minimal:
@@ -61,9 +75,9 @@ struct HomeQuickAccessTile: View {
     private var borderColor: Color {
         switch colors.style {
         case .classic:
-            return .clear
+            return colors.line
         case .glass:
-            return colors.glassBorder
+            return colors.cardBorder
         case .clay:
             return colors.clay?.boundary ?? colors.cardBorder
         case .minimal:
@@ -71,24 +85,40 @@ struct HomeQuickAccessTile: View {
         }
     }
 
+    private var resolvedSubtitle: String? {
+        let value = (subtitle ?? context.subtitle).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
             tileArtwork
-                .frame(width: 56, height: 56)
+                .frame(width: 44, height: 44)
 
-            Text(context.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(colors.text)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, Theme.Spacing.xs)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(context.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(colors.text)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let resolvedSubtitle {
+                    Text(resolvedSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: 56)
+        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(minHeight: 60)
         .background(tileShape.fill(surfaceFill))
         .clipShape(tileShape)
         .overlay(
-            tileShape.strokeBorder(borderColor, lineWidth: colors.style == .classic ? 0 : 1)
+            tileShape.strokeBorder(borderColor, lineWidth: colors.style == .classic ? 0.5 : 1)
         )
         .contentShape(tileShape)
     }
@@ -96,15 +126,98 @@ struct HomeQuickAccessTile: View {
     @ViewBuilder
     private var tileArtwork: some View {
         if context.kind == .favorites {
-            HomeFavoritesArtwork(cornerRadius: 0, iconFont: .body)
+            HomeFavoritesArtwork(cornerRadius: colors.style == .minimal ? 4 : 8, iconFont: .body)
         } else {
             ArtworkView(
                 source: context.artwork,
-                resolution: .sized(56),
-                cornerRadius: 0,
+                resolution: .sized(44),
+                cornerRadius: colors.style == .minimal ? 4 : 8,
                 isCircular: false
             )
         }
+    }
+}
+
+/// Dedicated quick-access tile opening "Más escuchadas" ("Tu resumen").
+struct HomeMostPlayedTile: View {
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var tileRadius: CGFloat {
+        switch colors.style {
+        case .minimal: return 8
+        case .clay: return colors.radii.card
+        case .classic, .glass: return 14
+        }
+    }
+
+    private var tileShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
+    }
+
+    private var artworkShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: colors.style == .minimal ? 4 : 8, style: .continuous)
+    }
+
+    private var surfaceFill: Color {
+        switch colors.style {
+        case .classic, .glass, .minimal:
+            return colors.surface
+        case .clay:
+            return colors.clay?.raised ?? colors.raised
+        }
+    }
+
+    private var borderColor: Color {
+        switch colors.style {
+        case .classic, .minimal:
+            return colors.line
+        case .glass:
+            return colors.cardBorder
+        case .clay:
+            return colors.clay?.boundary ?? colors.cardBorder
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            ZStack {
+                artworkShape
+                    .fill(colors.raised)
+                Image(systemName: "waveform")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(colors.accent)
+            }
+            .overlay(
+                artworkShape.strokeBorder(colors.line, lineWidth: 0.5)
+            )
+            .frame(width: 44, height: 44)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Más escuchadas")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(colors.text)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Tu resumen")
+                    .font(.caption)
+                    .foregroundStyle(colors.secondaryForeground)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(minHeight: 60)
+        .background(tileShape.fill(surfaceFill))
+        .clipShape(tileShape)
+        .overlay(
+            tileShape.strokeBorder(borderColor, lineWidth: colors.style == .classic ? 0.5 : 1)
+        )
+        .contentShape(tileShape)
     }
 }
 
@@ -227,7 +340,7 @@ struct HomeSuggestionCard: View {
                 if !artistLine.isEmpty {
                     Text(artistLine)
                         .font(.caption)
-                        .foregroundStyle(colors.textMuted)
+                        .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.leading)
                 }
@@ -331,7 +444,7 @@ struct HomeCollectionCard: View {
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(colors.textMuted)
+                        .foregroundStyle(colors.secondaryForeground)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.leading)
                 }

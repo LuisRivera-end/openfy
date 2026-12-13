@@ -44,8 +44,33 @@ extension OpenfyColors {
         }
     }
 
+    /// High-contrast secondary text/icon foreground; boosts legibility in Glass to satisfy WCAG AA.
+    var secondaryForeground: Color {
+        switch style {
+        case .glass:
+            return isDark ? Color(openfyHex: "#B5C0D4") : Color(openfyHex: "#3E475C")
+        case .classic, .clay, .minimal:
+            return textMuted
+        }
+    }
+
+    /// Inactive tab bar item foreground guaranteeing WCAG AA contrast across all themes.
+    var tabInactiveForeground: Color {
+        switch style {
+        case .glass:
+            return isDark ? Color(openfyHex: "#C6D0E4") : Color(openfyHex: "#3A4252")
+        case .classic:
+            return isDark ? Color(openfyHex: "#B8B8C2") : Color(openfyHex: "#3F3F46")
+        case .clay, .minimal:
+            return textMuted
+        }
+    }
+
     /// ShapeStyle for the bottom tab bar matching the active visual style and Reduce Transparency.
     func tabBarBackgroundStyle(reduceTransparency: Bool) -> AnyShapeStyle {
+        if #available(iOS 26.0, *), usesSystemGlass, !reduceTransparency {
+            return AnyShapeStyle(.clear)
+        }
         switch style {
         case .glass:
             return reduceTransparency ? AnyShapeStyle(glassSolid) : AnyShapeStyle(.regularMaterial)
@@ -54,12 +79,15 @@ extension OpenfyColors {
         case .minimal:
             return AnyShapeStyle(surface)
         case .classic:
-            return AnyShapeStyle(surface)
+            return reduceTransparency ? AnyShapeStyle(surface) : AnyShapeStyle(.regularMaterial)
         }
     }
 
     /// ShapeStyle for navigation bars matching the active visual style and Reduce Transparency.
     func navBarBackgroundStyle(reduceTransparency: Bool) -> AnyShapeStyle {
+        if #available(iOS 26.0, *), usesSystemGlass, !reduceTransparency {
+            return AnyShapeStyle(.clear)
+        }
         switch style {
         case .glass:
             return reduceTransparency ? AnyShapeStyle(bg) : AnyShapeStyle(.ultraThinMaterial)
@@ -330,5 +358,21 @@ extension View {
     /// Applies the active Openfy visual style's surface treatment for `level`.
     func openfySurface(_ level: OpenfySurfaceLevel, cornerRadius: CGFloat? = nil) -> some View {
         modifier(OpenfySurfaceModifier(level: level, cornerRadius: cornerRadius))
+    }
+
+    /// Applies an explicit navigation bar background only when system Liquid Glass is not active.
+    @ViewBuilder
+    func openfyNavigationBarBackground(
+        colors: OpenfyColors,
+        reduceTransparency: Bool
+    ) -> some View {
+        if #available(iOS 26.0, *), colors.usesSystemGlass, !reduceTransparency {
+            self
+        } else {
+            self.toolbarBackground(
+                colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
+                for: .navigationBar
+            )
+        }
     }
 }

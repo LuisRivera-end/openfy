@@ -3,6 +3,7 @@ import SwiftUI
 /// Full-screen lyrics sheet supporting synchronized line/word highlighting, plain text,
 /// instrumental, not-found, loading, and retryable error states.
 struct LyricsView: View {
+    var embedded = false
     @EnvironmentObject private var lyrics: LyricsModel
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
@@ -18,15 +19,15 @@ struct LyricsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-
-            Divider()
-                .overlay(colors.line)
+            if !embedded {
+                header
+                Divider().overlay(colors.line)
+            }
 
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(colors.bg.ignoresSafeArea())
+        .background { if !embedded { colors.bg.ignoresSafeArea() } }
         .onAppear {
             syncClockAnchor(position: playback.position)
         }
@@ -126,7 +127,7 @@ struct LyricsView: View {
         case .notFound:
             statusMessage(
                 systemImage: "quote.bubble",
-                title: "No encontramos la letra de esta canción.",
+                title: "No encontramos letras para esta canción.",
                 source: nil,
                 showRetry: true
             )
@@ -186,7 +187,7 @@ struct LyricsView: View {
                     Button {
                         resumeAutoScroll()
                     } label: {
-                        Label("Seguir letra", systemImage: "arrow.down.circle.fill")
+                        Label("Seguir reproducción", systemImage: "arrow.down.circle.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(colors.onAccent)
                             .padding(.horizontal, Theme.Spacing.md)
@@ -195,7 +196,7 @@ struct LyricsView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, Theme.Spacing.md)
-                    .accessibilityLabel("Seguir letra")
+                    .accessibilityLabel("Seguir reproducción")
                     .transition(reduceMotion ? .identity : .opacity)
                 }
             }
@@ -319,11 +320,11 @@ struct LyricsView: View {
     private func sourceCredit(for source: LyricsSource) -> String? {
         switch source {
         case .lrclib:
-            return "Letra: LRCLIB"
+            return "Fuente: LRCLIB"
         case .youtube:
-            return "Letra: YouTube Music"
+            return "Fuente: YouTube Music"
         case .embedded:
-            return "Letra incrustada"
+            return "Fuente: Letra incrustada"
         case .none:
             return nil
         }

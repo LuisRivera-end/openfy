@@ -49,13 +49,11 @@ struct SyncSettingsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
         .background(OpenfyScreenBackground())
         .navigationTitle("Openfy en tu PC")
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .sheet(isPresented: $showPairing) {
             NavigationStack {
                 PairingView()

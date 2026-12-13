@@ -44,6 +44,7 @@ final class AppServices {
 
         mixSettings = MixSettings()
         mixStore = MixStore(database: database)
+        AudioEffects.shared.database = database
         playback = PlaybackController(
             loader: YouTubeResourceLoader(catalog: catalog),
             library: library,
