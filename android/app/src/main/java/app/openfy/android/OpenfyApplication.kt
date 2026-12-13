@@ -40,10 +40,10 @@ val android.content.Context.preferences by preferencesDataStore("openfy")
 val android.content.Context.themePreferences by preferencesDataStore("openfy-theme",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() })
 
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 /** One song of the repeat-all next round: [queueId] tells repeated songs apart. */
 data class NextRoundSong(val songId: String, val queueId: String)
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OpenfyApplication : Application() {
     val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     val database by lazy {
