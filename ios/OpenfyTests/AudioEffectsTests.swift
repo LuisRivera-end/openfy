@@ -224,7 +224,10 @@ final class AudioEffectsTests: XCTestCase {
             tap.publish(.zero)
             for i in 0..<4800 { samples[0][i * stride] = 0.25 }
             tap.process(buffer.mutableAudioBufferList, frames: 4800)
-            XCTAssertEqual(samples[0][1199 * stride], 0.18765, accuracy: 0.001)
+            // At 1200/2400 frames, dry = 0.25 * (10^(-6/20) + 1) / 2 = 0.1876484.
+            // After the 3.0 peak and FIR tail, the 100 ms release leaves the envelope
+            // at ~0.63717. Halfway to bypass, output = dry * (1 + (0.63717 - 1) * 0.5).
+            XCTAssertEqual(samples[0][1199 * stride], 0.153606, accuracy: 0.001)
             XCTAssertEqual(samples[0][2399 * stride], 0.25, accuracy: 0.00001)
 
             values[10] = -6
