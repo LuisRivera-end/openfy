@@ -414,6 +414,7 @@ public class MixTransitionTests
 
     [Theory]
     [InlineData(0.5, false)]
+    [InlineData(0.75, false)]
     [InlineData(0.875, true)]
     public void LateCueSkipsAtInitialRateAndShortensOrCutsTheOverlap(double late, bool cut)
     {
@@ -424,9 +425,15 @@ public class MixTransitionTests
         RenderFrames(mixer, (int)(late * MixRate));
         mixer.ScheduleTransition(a, b, Plan("beatmatch", durationSec: 1, outgoingStartSec: 0, initialRate: 1.05), 0);
         RenderFrames(mixer, 480);
-        Assert.Equal((late + 0.01) * 1.05, b.ConsumedSourceSeconds, 8);
+        Assert.Equal(late * 1.05 + 0.01 * (cut ? 1 : 1.05), b.ConsumedSourceSeconds, 8);
         Assert.Equal(!cut, mixer.IsTransitionActive);
-        if (!cut)
+        if (cut)
+        {
+            // Past the original hold boundary there must be no recovery ramp either.
+            RenderFrames(mixer, MixRate / 2);
+            Assert.Equal(late * 1.05 + 0.51, b.ConsumedSourceSeconds, 8);
+        }
+        else
         {
             Assert.True(mixer.TryGetTransitionProgress(2, out double progress));
             Assert.Equal(0.01 / (1 - late), progress, 10);
@@ -446,10 +453,48 @@ public class MixTransitionTests
         mixer.SetActiveDeck(a);
         mixer.ScheduleTransition(a, b, Plan(outgoingStartSec: 0.1), 0);
         RenderFrames(mixer, 480);
-        mixer.CancelScheduledTransition(a);
+        Assert.True(mixer.TryCancelScheduledTransition());
         RenderFrames(mixer, MixRate / 2);
         Assert.False(mixer.HasStarted(b));
         Assert.Equal(0.0, b.ConsumedSourceFrames);
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
+    }
+
+    [Fact]
+    public void EarlyEofCutsBeatmatchAtUnityFromTheFirstIncomingFrame()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(new float[17], 1, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(new float[1024], 1, MixRate), generation: 2);
+        a.MarkEof();
+        mixer.SetActiveDeck(a);
+        mixer.ScheduleTransition(a, b, Plan("beatmatch", initialRate: 0.96), 0);
+
+        RenderFrames(mixer, 18);
+        Assert.Equal(1.0, b.ConsumedSourceFrames);
+        Assert.False(mixer.IsTransitionActive);
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.125)]
+    public void CancellationAfterRenderClaimBeforeMonitorCannotRestoreOutgoing(double duration)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(new float[MixRate], 1, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Enumerable.Repeat(0.5f, MixRate).ToArray(), 1, MixRate), generation: 2);
+        mixer.SetActiveDeck(a);
+        mixer.ScheduleTransition(a, b, Plan(durationSec: duration, outgoingStartSec: 0), 0);
+        RenderFrames(mixer, 480);
+
+        // No monitor has consumed the start or completion yet.
+        Assert.False(mixer.TryCancelScheduledTransition());
+        var tail = RenderFrames(mixer, MixRate / 2);
+        Assert.True(mixer.HasStarted(b));
+        Assert.Equal(480.0 + MixRate / 2, b.ConsumedSourceFrames);
+        Assert.Equal(0.5f, tail[^1]);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long generation));
+        Assert.Equal(2, generation);
         Assert.False(mixer.ConsumeTransitionCompleted(out _));
     }
 

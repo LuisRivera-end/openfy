@@ -539,12 +539,13 @@ public sealed class DeckMixerProvider : IWaveProvider
 
     internal bool HasStarted(DeckChannel deck) => ReferenceEquals(Volatile.Read(ref startedDeck), deck);
 
-    internal void CancelScheduledTransition(DeckChannel restore)
+    internal bool TryCancelScheduledTransition()
     {
         lock (controlLock)
         {
-            if (Interlocked.Exchange(ref scheduled, null) == null)
-                SetActiveDeck(restore); // Render won the race before the monitor promoted the deck.
+            // Once claimed, the incoming deck belongs to the render thread, even
+            // in the interval before it publishes startedDeck.
+            return Interlocked.Exchange(ref scheduled, null) != null;
         }
     }
 
@@ -986,6 +987,7 @@ public sealed class DeckMixerProvider : IWaveProvider
 
         if (renderOutgoing == null || plan.Kind == "none" || cut || plan.DurationSec <= 0)
         {
+            ResetRate();
             CompleteRenderTransition();
             return;
         }

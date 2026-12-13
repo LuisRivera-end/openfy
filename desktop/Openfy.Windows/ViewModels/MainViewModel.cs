@@ -629,7 +629,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         RefreshQueue(); _ = PersistAsync();
     }
     public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
-    public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
+    public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); if (value == index) return; originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
     public async Task ToggleAsync()
     {
         if (Current == null) return;
@@ -962,6 +962,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     private void InvalidatePreparedNext(bool cancelEngine = true)
     {
+        if (cancelEngine)
+        {
+            long pending = preparedNextGeneration;
+            Engine.CancelPreparedNext();
+            // The monitor's UI notification may still be queued. Consume the
+            // promotion while the queue snapshot for this generation is intact.
+            if (pending != preparedNextGeneration) return;
+            if (!disposed && pending > 0 && Engine.ActiveGeneration == pending)
+            {
+                OnTransitionStarted(pending);
+                return;
+            }
+        }
         preparedNextGeneration = 0;
         preparedNextKey = null;
         preparedNextQueueId = null;
@@ -972,7 +985,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         preparedNextPlan = null;
         preparingNext = false;
         preparedNextLoudnessDb = 0;
-        if (cancelEngine) Engine.CancelPreparedNext();
     }
     private async Task MaybePrepareNextAsync()
     {
@@ -1016,7 +1028,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 && preparedNextStartsNewRound == startsNewRound
                 && preparedNextPlan == plan)
                 return;
+            int previousSelection = selectionGeneration;
             InvalidatePreparedNext();
+            if (selectionGeneration != previousSelection) return;
         }
 
         double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
@@ -1113,7 +1127,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
 
         if (!valid)
         {
-            InvalidatePreparedNext();
+            InvalidatePreparedNext(cancelEngine: false);
             Engine.CancelTransition();
             return;
         }
