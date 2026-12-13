@@ -30,7 +30,7 @@ struct OpenfyGlassModifier<S: Shape>: ViewModifier {
                     .background(shape.fill(solidFill))
                     .clipShape(shape)
                     .overlay(
-                        shape.strokeBorder(borderColor, lineWidth: 1)
+                        shape.stroke(borderColor, lineWidth: 1)
                     )
             } else {
                 let tintFill: Color = colors.style == .glass
@@ -46,7 +46,7 @@ struct OpenfyGlassModifier<S: Shape>: ViewModifier {
                     }
                     .clipShape(shape)
                     .overlay(
-                        shape.strokeBorder(borderColor, lineWidth: 1)
+                        shape.stroke(borderColor, lineWidth: 1)
                     )
             }
         } else {
