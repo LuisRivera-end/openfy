@@ -34,9 +34,10 @@ final class ProviderRuntimeTests: XCTestCase {
                         decipher: { source, env in try await DecipherSandbox.evaluate(source: source, env: env) })
     }
 
+    // iOS also allows searchSuggestions (owner-approved 2026-12-13); Android does not call it yet.
     func testAllowListMatchesAndroid() {
         XCTAssertEqual(ProviderRuntime.allowedMethods, [
-            "probe", "probeAudio", "search", "resolve", "artist", "album", "artistSongs", "artistReleases", "lyrics",
+            "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album", "artistSongs", "artistReleases", "lyrics",
             "recommendations", "spotifyMatch", "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
         ])
         let runtime = makeRuntime()
