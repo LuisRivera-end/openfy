@@ -28,7 +28,7 @@
 | App nativa de Android (Kotlin/Compose, QuickJS-KT, Room, sync) | [platforms/android/android-native.md](platforms/android/android-native.md) | `android/`, `scripts/package-android.ps1` |
 | Arrancar, depurar o capturar emuladores Android | [platforms/android/android-emulators.md](platforms/android/android-emulators.md) | `D:\SDK`, `scripts/test-android.ps1` |
 | Fondo animado / pantalla de bloqueo en Android | [platforms/android/android-lock-screen.md](platforms/android/android-lock-screen.md) | `OpenfyWallpaperService.kt`, `WallpaperScene.kt` |
-| App nativa de iOS (Swift/SwiftUI, JavaScriptCore, QuickJS-ng, AltStore) | [platforms/ios/ios-native.md](platforms/ios/ios-native.md) | `ios/`, `scripts/build-ios-provider.mjs`, `.github/workflows/ios.yml` |
+| App nativa de iOS (Swift/SwiftUI, GRDB, JavaScriptCore, QuickJS-ng, sync LAN, Mixup, AltStore) | [platforms/ios/ios-native.md](platforms/ios/ios-native.md) | `ios/`, `scripts/build-ios-provider.mjs`, `.github/workflows/ios.yml` |
 | UX móvil de la PWA, Safari iOS y áreas seguras | [platforms/web-pwa/mobile-ux.md](platforms/web-pwa/mobile-ux.md) | `app/assets/main.css`, `app/lib/ambient-gl.ts`, `tests/e2e/mobile.spec.ts` |
 | Protocolo y pendientes físicos de iPhone | [platforms/web-pwa/iphone-validation.md](platforms/web-pwa/iphone-validation.md) | `app/`, `app/service-worker/` |
 | Paquete e instalación systemd en Linux | [platforms/linux/linux.md](platforms/linux/linux.md) | `packaging/linux/`, `scripts/package-linux.sh`, `.github/workflows/release-linux.yml` |
@@ -59,7 +59,7 @@
 |---|---|---|---|
 | **Windows nativo** | .NET 10, WinUI 3, MVVM, NAudio/WASAPI, Direct3D 11, instalador propio | `desktop/` (`Openfy.Core`, `Openfy.Windows`, `Openfy.Setup`) | [platforms/windows/](platforms/windows/README.md) |
 | **Android nativo** | Kotlin, Jetpack Compose, Room, DataStore, Media3, QuickJS-KT, `WallpaperService` | `android/` | [platforms/android/](platforms/android/README.md) |
-| **iOS nativo** | Swift, SwiftUI (iOS 17+, iPhone), JavaScriptCore, QuickJS-ng, AVFoundation, AltStore Source | `ios/` | [platforms/ios/](platforms/ios/README.md) |
+| **iOS nativo** | Swift, SwiftUI (iOS 17+, iPhone), GRDB (SQLite), ZIPFoundation, JavaScriptCore, QuickJS-ng, AVFoundation, sync LAN, Mixup, AltStore Source | `ios/` | [platforms/ios/](platforms/ios/README.md) |
 | **Web / PWA (iPhone)** | Nuxt 4 (`ssr: false`), Pinia, Dexie (IndexedDB v4), Service Worker (Workbox), WebGL2 | `app/`, `app/service-worker/` | [platforms/web-pwa/](platforms/web-pwa/README.md) |
 | **Linux (servidor)** | Paquete `.tar.gz` (x64/arm64) con Node, FFmpeg y compilación Nuxt; servicio systemd | `packaging/linux/`, `scripts/package-linux.sh` | [platforms/linux/](platforms/linux/README.md) |
 | **Sitio público** | Landing estática independiente (Vite + TypeScript + GSAP + Lenis) en GitHub Pages | `site/` | [platforms/site/](platforms/site/README.md) |

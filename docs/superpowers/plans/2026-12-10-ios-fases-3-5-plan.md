@@ -79,4 +79,12 @@ Riesgos: el análisis en streaming gasta batería y datos (se limita a la siguie
 
 ## Notas de ejecución
 
-(Se completan durante la implementación: tarea, agente, reintentos y motivo de cualquier código escrito por el Orquestador.)
+Todo el código de producto lo escribió Gemini Neon Medium (`agy`); Opus hizo una revisión en frío por fase y los mismos agentes corrigieron en una ronda. Cada fase se compiló y probó en `ios.yml` (macOS) desde ramas `ci-scratch/*` antes de confirmarse.
+
+| Fase | Tareas (agente) | Incidencias |
+|---|---|---|
+| 3 | 3a datos, 3b reproducción y descargas, 3c pantallas (Gemini) | CI: `await` en lecturas async de GRDB. Revisión: `ListeningClock` contaba dos veces tras un salto (`rebase()` como Android), índices crudos de listas, contrato de sesiones, sesión de descarga efímera y `Content-Range`. 61 pruebas. |
+| 4 | 4a letras, 4b temas, 4c Inicio (Gemini); lógica 4a/4b compilada antes de la UI | Pausa el 2026-12-10 por cuota de Gemini (regla del dueño), reanudada el 2026-12-12. CI: una prueba colgada agotaba los 45 min; `ios.yml` gana límite por prueba (60 s) y por paso. Causa: el mock de `URLProtocol` no terminaba tras una redirección rechazada. Revisión: profundidad del YAML, puerta de LRCLIB reentrante, cancelación, texto de LRC, `accentText` ≥ 4,5:1, modo del sistema. 110 pruebas. |
+| 5 | 5a-1/5c-1 lógica, 5a-2 vinculación, 5b Spotify, 5c-2 Mixup (Gemini) | CI: métodos opcionales de `SyncStore` solo en la extensión (despacho estático; pasan a requisitos del protocolo); `MixSettings()` como argumento por defecto fuera del actor principal. Revisión: nombre de conflicto > 100 caracteres en el servidor, carreras al desvincular, acuses y `baseRevision`, cancelación del análisis en streaming, listas de Spotify atómicas. |
+
+Código del Orquestador: cableado en `OpenfyApp.swift`, `RootView`, `SettingsView`, `PlayerView` (botón de letras), registro de recientes en las vistas de detalle, migraciones `v3-sync`/`v4-mix`, claves de `Info.plist` y paquete ZIPFoundation en `project.yml` (contratos previos a las tareas en paralelo), las dos correcciones de CI anteriores y el límite de tiempo de `ios.yml`.
