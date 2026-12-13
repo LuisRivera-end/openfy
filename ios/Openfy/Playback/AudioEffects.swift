@@ -1,10 +1,55 @@
 import AVFoundation
 import Combine
+import GRDB
 
 @MainActor
 final class AudioEffects {
     static let shared = AudioEffects()
-    var database: LibraryDatabase?
+    var database: LibraryDatabase? {
+        didSet { observeLocalFiles() }
+    }
+    private var observation: (any DatabaseCancellable)?
+    private var scan: Task<Void, Never>?
+
+    private func observeLocalFiles() {
+        observation?.cancel()
+        scan?.cancel()
+        guard let database else { return }
+        let pendingFile = ValueObservation.tracking { db in
+            try Loudness.PendingFile.fetchOne(db, sql: """
+                SELECT id, CASE WHEN source = 'local' THEN path ELSE '' END AS path
+                FROM songs WHERE loudnessLufs IS NULL AND loudnessScanned = 0 AND (
+                    (source = 'local' AND path IS NOT NULL AND path != '') OR
+                    (source = 'youtube' AND id IN (SELECT id FROM downloads WHERE state = 'ready'))
+                ) ORDER BY rowid LIMIT 1
+                """)
+        }
+        observation = pendingFile.removeDuplicates().start(
+            in: database.writer, scheduling: .immediate, onError: { _ in },
+            onChange: { [weak self] file in
+                MainActor.assumeIsolated {
+                    self?.scan?.cancel()
+                    guard let file else { return }
+                    self?.scan = Task.detached(priority: .background) {
+                        await file.scan(database: database)
+                    }
+                }
+            })
+    }
+
+    var rendering: Bool {
+        decks.contains { deck in
+            guard let timebase = deck.item?.timebase else { return false }
+            return CMTimebaseGetRate(timebase) != 0
+        }
+    }
+
+    func measured(_ value: Loudness, songId: String) {
+        for deck in decks where deck.track.songId == songId {
+            deck.measurement = value
+            update(deck)
+        }
+    }
 
     private final class Deck {
         weak var item: AVPlayerItem?
@@ -40,8 +85,9 @@ final class AudioEffects {
     }
 
     func cache(_ db: Double?, for videoId: String) {
+        guard let db, db.isFinite else { return }
         if streams.count >= 128, let first = streams.keys.first { streams[first] = nil }
-        let measurement = db.map(Loudness.youtube)
+        let measurement = Loudness.youtube(db)
         streams[videoId] = measurement
         for deck in decks where !deck.track.isLocal && deck.track.videoId == videoId {
             deck.measurement = measurement
@@ -59,17 +105,21 @@ final class AudioEffects {
 
     private var active: Bool { settings.enabled || settings.normalizeVolume }
 
+    private func parameters(_ deck: Deck) -> SIMD16<Float> {
+        var values = SIMD16<Float>.zero
+        if settings.enabled {
+            for i in 0..<10 { values[i] = Float(settings.gains[i]) }
+            values[10] = Float(settings.preamp)
+        }
+        if settings.normalizeVolume { values[11] = Float(deck.measurement?.gain() ?? 0) }
+        values[12] = active ? 1 : 0
+        return values
+    }
+
     private func update(_ deck: Deck) {
         guard let item = deck.item else { return }
         if let tap = deck.tap {
-            var values = SIMD16<Float>.zero
-            if settings.enabled {
-                for i in 0..<10 { values[i] = Float(settings.gains[i]) }
-                values[10] = Float(settings.preamp)
-            }
-            if settings.normalizeVolume { values[11] = Float(deck.measurement?.gain() ?? 0) }
-            values[12] = active ? 1 : 0
-            tap.publish(values)
+            tap.publish(parameters(deck))
             if active {
                 deck.removal?.cancel()
                 deck.removal = nil
@@ -91,17 +141,17 @@ final class AudioEffects {
         Task { @MainActor [weak deck] in
             guard let deck else { return }
             defer { deck.loading = false }
-            if deck.track.isLocal, let database = self.database {
-                deck.measurement = try? await Loudness.local(songId: deck.track.songId, database: database)
+            if deck.measurement == nil, let database = self.database {
+                let stored = try? await Loudness.local(songId: deck.track.songId, database: database)
+                if deck.measurement == nil { deck.measurement = stored }
             }
             guard self.active, deck.item != nil,
                   let tracks = try? await asset.loadTracks(withMediaType: .audio),
                   let audio = tracks.first, self.active, let item = deck.item,
                   self.decks.contains(where: { $0 === deck }) else { return }
-            let tap = AudioEffectsTap()
+            let tap = AudioEffectsTap(initial: self.parameters(deck))
             guard let processor = tap.makeProcessor() else { return }
             deck.tap = tap
-            self.update(deck)
             let input = AVMutableAudioMixInputParameters(track: audio)
             input.audioTapProcessor = processor
             let mix = AVMutableAudioMix()

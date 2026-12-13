@@ -11,6 +11,7 @@ struct PlaylistDetailView: View {
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
 
     @State private var entries: [PlaylistEntry] = []
@@ -18,6 +19,7 @@ struct PlaylistDetailView: View {
     @State private var renameText = ""
     @State private var showDeleteConfirmation = false
     @State private var showDownloadConfirmation = false
+    @State private var enableKeepDownloadedOnConfirm = false
     @State private var errorMessage: String?
 
     private var playlist: PlaylistRecord? {
@@ -97,7 +99,10 @@ struct PlaylistDetailView: View {
                                 id: playlistId,
                                 index: entry.index,
                                 count: playlist?.entryIds.count ?? entries.count
-                            )
+                            ),
+                            swipeActions: .playlist(onRemove: {
+                                removeEntry(entry)
+                            })
                         ) {
                             play(startingAt: entry)
                         }
@@ -121,10 +126,12 @@ struct PlaylistDetailView: View {
         )
         .safeAreaPadding(.bottom, Theme.Spacing.lg)
         .task(id: playlistId) {
+            wireKeepDownloadedEnqueuer()
             reloadEntries()
         }
         .onChange(of: playlist) { _, _ in
             reloadEntries()
+            syncKeepDownloadedIfActive()
         }
         .onChange(of: library.songsById) { _, _ in
             reloadEntries()
@@ -195,9 +202,16 @@ struct PlaylistDetailView: View {
             titleVisibility: .visible
         ) {
             Button("Descargar") {
-                enqueueDownloadableSongs()
+                if enableKeepDownloadedOnConfirm {
+                    enableKeepDownloadedOnConfirm = false
+                    enableKeepDownloadedAndEnqueue()
+                } else {
+                    enqueueDownloadableSongs()
+                }
             }
-            Button("Cancelar", role: .cancel) {}
+            Button("Cancelar", role: .cancel) {
+                enableKeepDownloadedOnConfirm = false
+            }
         }
         .alert(
             "No se pudo completar",
@@ -235,12 +249,15 @@ struct PlaylistDetailView: View {
             }
             .padding(.horizontal, Theme.Spacing.md)
 
-            HStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.xs) {
                 Button {
                     recordRecentContext()
-                    playback.play(tracks, startAt: 0)
+                    playback.play(tracks, startAt: 0, context: playlistName)
                 } label: {
                     Label("Reproducir", systemImage: "play.fill")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(AccentPillButtonStyle())
@@ -250,13 +267,15 @@ struct PlaylistDetailView: View {
 
                 Button {
                     recordRecentContext()
-                    playback.playShuffled(tracks)
+                    playback.playShuffled(tracks, context: playlistName)
                 } label: {
                     Label("Aleatorio", systemImage: "shuffle")
                         .font(Theme.Typography.buttonLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(colors.accentText)
                         .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
-                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.horizontal, Theme.Spacing.sm)
                         .modifier(SecondaryActionPillBackground())
                 }
                 .buttonStyle(.plain)
@@ -303,13 +322,14 @@ struct PlaylistDetailView: View {
             .count
         guard tracks.indices.contains(startIndex) else { return }
         recordRecentContext()
-        playback.play(tracks, startAt: startIndex)
+        playback.play(tracks, startAt: startIndex, context: playlistName)
     }
 
     private func requestDownloadAll() {
         let pending = downloadableSongs
         guard !pending.isEmpty else { return }
         if pending.count > 10 {
+            enableKeepDownloadedOnConfirm = false
             showDownloadConfirmation = true
         } else {
             enqueueDownloadableSongs()
@@ -324,11 +344,52 @@ struct PlaylistDetailView: View {
 
     private func toggleKeepDownloaded() {
         let nextValue = !isKeepDownloaded
-        do {
-            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: nextValue)
-            if nextValue {
-                enqueueDownloadableSongs()
+        if nextValue {
+            if downloadableSongs.count > 10 {
+                enableKeepDownloadedOnConfirm = true
+                showDownloadConfirmation = true
+            } else {
+                enableKeepDownloadedAndEnqueue()
             }
+            return
+        }
+        do {
+            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: false)
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
+    private func enableKeepDownloadedAndEnqueue() {
+        do {
+            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: true)
+            enqueueDownloadableSongs()
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+        }
+    }
+
+    private func wireKeepDownloadedEnqueuer() {
+        guard library.keepDownloadedEnqueuer == nil else { return }
+        let manager = downloads
+        library.keepDownloadedEnqueuer = { [weak manager] songIds in
+            for songId in songIds {
+                manager?.enqueue(songId: songId)
+            }
+        }
+    }
+
+    private func syncKeepDownloadedIfActive() {
+        guard isKeepDownloaded else { return }
+        for songId in library.pendingKeepDownloadedSongIds(playlistId: playlistId) {
+            downloads.enqueue(songId: songId)
+        }
+    }
+
+    private func removeEntry(_ entry: PlaylistEntry) {
+        do {
+            try library.removeFromPlaylist(id: playlistId, at: entry.index)
+            reloadEntries()
         } catch {
             errorMessage = libraryErrorMessage(error)
         }

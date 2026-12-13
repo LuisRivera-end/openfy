@@ -27,6 +27,16 @@ extension Track {
 
 /// Persisted paused session: restored at launch without asking YouTube (as on Android).
 struct PlaybackSession: Codable, Equatable {
+    // The evaluator sees a linear timeline. Append one virtual slot when wrapping,
+    // but always address the real entry for analysis, preloading and playback.
+    static func mixTarget(after index: Int, count: Int, repeatMode: RepeatMode,
+                          sleeping: Bool) -> (index: Int, timelineCount: Int)? {
+        guard count > 1, repeatMode != .one,
+              let target = nextIndex(after: index, count: count, repeatMode: repeatMode,
+                                     sleepAtTrackEnd: sleeping) else { return nil }
+        return (target, target == 0 ? count + 1 : count)
+    }
+
     static func nextIndex(after index: Int, count: Int, repeatMode: RepeatMode = .off,
                           sleepAtTrackEnd: Bool = false) -> Int? {
         guard !sleepAtTrackEnd, index >= 0, index < count else { return nil }
@@ -127,10 +137,11 @@ final class PlaybackController: ObservableObject {
     private var nextIndex: Int? {
         PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)
     }
-    private var mixIndex: Int? {
-        guard !sleepAtTrackEnd, !isFadingToSleep, repeatMode != .one else { return nil }
-        return PlaybackSession.nextIndex(after: index, count: queue.count)
+    private var mixTarget: (index: Int, timelineCount: Int)? {
+        PlaybackSession.mixTarget(after: index, count: queue.count, repeatMode: repeatMode,
+                                  sleeping: sleepAtTrackEnd || isFadingToSleep)
     }
+    private var mixIndex: Int? { mixTarget?.index }
     var hasNext: Bool { nextIndex != nil }
     var hasPrevious: Bool { index > 0 }
 
@@ -882,12 +893,10 @@ final class PlaybackController: ObservableObject {
     private func monitorTransition() {
         guard !needsItem, activeTransition == nil, let currentTrack = current else { return }
 
-        let nextTrack: Track? = mixIndex.map { queue[$0] }
+        let target = mixTarget
+        let nextTrack = target.map { queue[$0.index] }
         let currentKey = queueEntryKeys.indices.contains(index) ? queueEntryKeys[index] : currentTrack.songId
-        let nextKey: String? = nextTrack.map { track in
-            let nextIdx = index + 1
-            return queueEntryKeys.indices.contains(nextIdx) ? queueEntryKeys[nextIdx] : track.songId
-        }
+        let nextKey = target.map { queueEntryKeys[$0.index] }
 
         let standbyDuration = nextTrack.map {
             playbackSeconds(for: $0, item: isStandbyReady ? standbyDeck.currentItem : nil)
@@ -895,7 +904,7 @@ final class PlaybackController: ObservableObject {
 
         let snapshot = MixPlaybackSnapshot(
             currentIndex: index,
-            queueCount: queue.count,
+            queueCount: target?.timelineCount ?? queue.count,
             currentKey: currentKey,
             nextKey: nextKey,
             positionSec: position,
@@ -920,8 +929,8 @@ final class PlaybackController: ObservableObject {
         case .cancelPreload:
             cancelPreloadOnly()
         case let .preload(targetKey, plan):
-            guard let nextTrack else { return }
-            prepareStandbyDeck(nextTrack: nextTrack, nextIndex: index + 1, targetKey: targetKey, plan: plan)
+            guard let target, let nextTrack else { return }
+            prepareStandbyDeck(nextTrack: nextTrack, nextIndex: target.index, targetKey: targetKey, plan: plan)
         case let .reconfigurePreload(plan):
             reconfigureStandbyDeck(plan: plan)
         case let .beginTransition(plan, effectiveDurationSec):

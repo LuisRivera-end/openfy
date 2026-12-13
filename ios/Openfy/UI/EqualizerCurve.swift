@@ -4,7 +4,6 @@ struct EqualizerCurve: View {
     @ObservedObject var settings: EqualizerSettings
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var opaque
-    @ScaledMetric(relativeTo: .caption) private var column: CGFloat = 45
     @ScaledMetric(relativeTo: .caption) private var labelHeight: CGFloat = 25
     @GestureState private var editing: Int?
     @State private var dragOrigin: Double?
@@ -40,31 +39,32 @@ struct EqualizerCurve: View {
                     }
                 }
                 .font(.caption.monospacedDigit())
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(colors.secondaryForeground)
                 .offset(y: 22 - height / 4)
                 .accessibilityHidden(true)
 
                 GeometryReader { proxy in
-                    let step = max(44, column, proxy.size.width / 10)
-                    ScrollView(.horizontal) {
-                        ZStack(alignment: .topLeading) {
-                            plot(step: step)
-                                .frame(width: step * 10, height: height + 44)
+                    let step = proxy.size.width / CGFloat(labels.count)
+                    ZStack(alignment: .topLeading) {
+                        plot(step: step)
+                            .frame(width: proxy.size.width, height: height + 44)
+                            .accessibilityHidden(true)
+                        ForEach(labels.indices, id: \.self) { i in
+                            let x = (CGFloat(i) + 0.5) * step
+                            handle(i, width: step)
+                                .position(x: x, y: height / 2 + 22)
+                            Text(labels[i])
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(colors.secondaryForeground)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.3)
+                                .frame(width: max(1, step - 2))
+                                .position(x: x, y: height + 44 + labelHeight / 2)
                                 .accessibilityHidden(true)
-                            ForEach(0..<10, id: \.self) { i in
-                                let x = (CGFloat(i) + 0.5) * step
-                                handle(i).position(x: x, y: y(settings.gains[i]))
-                                Text(labels[i])
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(colors.secondaryForeground)
-                                    .position(x: x, y: height + 44 + labelHeight / 2)
-                                    .accessibilityHidden(true)
-                            }
                         }
-                        .frame(width: step * 10, height: height + 44 + labelHeight)
-                        .coordinateSpace(name: "eqPlot")
                     }
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .coordinateSpace(name: "eqPlot")
                 }
             }
             .frame(height: height + 52 + labelHeight, alignment: .top)
@@ -91,12 +91,13 @@ struct EqualizerCurve: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func handle(_ i: Int) -> some View {
+    private func handle(_ i: Int, width: CGFloat) -> some View {
         Circle()
             .fill(editing == i ? ink : colors.surface)
             .stroke(ink, lineWidth: 2.5)
-            .frame(width: 15, height: 15)
-            .frame(width: 44, height: 44)
+            .frame(width: 13, height: 13)
+            .offset(y: y(settings.gains[i]) - height / 2 - 22)
+            .frame(width: width, height: height + 44)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { settings.setBand(i, db: 0) }
             .highPriorityGesture(

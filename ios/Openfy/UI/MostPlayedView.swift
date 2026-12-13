@@ -2,6 +2,11 @@ import SwiftUI
 
 /// Listening history ranking screen ("Más escuchadas") backed by local SQLite `listening` rows.
 struct MostPlayedView: View {
+    private struct ReloadKey: Equatable {
+        let period: ListeningPeriod
+        let revision: Int
+    }
+
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
@@ -47,11 +52,8 @@ struct MostPlayedView: View {
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
             for: .navigationBar
         )
-        .task(id: selectedPeriod) {
-            reloadData()
-        }
-        .onReceive(library.sessionChanges) { _ in
-            reloadData()
+        .task(id: ReloadKey(period: selectedPeriod, revision: library.listeningRevision)) {
+            await reloadData()
         }
         .sheet(item: $playlistSheetTarget) { target in
             AddToPlaylistSheet(target: target)
@@ -80,7 +82,7 @@ struct MostPlayedView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(.horizontal, Theme.Spacing.md)
-        } else {
+        } else if dynamicTypeSize.isAccessibilitySize {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Spacing.xs) {
                     ForEach(ListeningPeriod.allCases) { period in
@@ -88,7 +90,7 @@ struct MostPlayedView: View {
                         Button {
                             selectedPeriod = period
                         } label: {
-                            periodChipLabel(title: period.title, isSelected: isSelected)
+                            periodChipLabel(title: period.title, isSelected: isSelected, compact: false)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -96,11 +98,26 @@ struct MostPlayedView: View {
                 }
                 .padding(.horizontal, Theme.Spacing.md)
             }
+        } else {
+            HStack(spacing: Theme.Spacing.xxs) {
+                ForEach(ListeningPeriod.allCases) { period in
+                    let isSelected = selectedPeriod == period
+                    Button {
+                        selectedPeriod = period
+                    } label: {
+                        periodChipLabel(title: period.title, isSelected: isSelected, compact: true)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
         }
     }
 
     @ViewBuilder
-    private func periodChipLabel(title: String, isSelected: Bool) -> some View {
+    private func periodChipLabel(title: String, isSelected: Bool, compact: Bool) -> some View {
         let isClay = colors.style == .clay
         let isMinimal = colors.style == .minimal
         let chipRadius: CGFloat = isMinimal ? 4 : colors.radii.control
@@ -114,11 +131,13 @@ struct MostPlayedView: View {
 
         let label = Text(title)
             .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
-            .fixedSize(horizontal: true, vertical: false)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .fixedSize(horizontal: !compact, vertical: false)
             .foregroundStyle(textColor)
-            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.horizontal, compact ? Theme.Spacing.xs : Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
-            .frame(minHeight: Theme.Size.minTouchTarget)
+            .frame(maxWidth: compact ? .infinity : nil, minHeight: Theme.Size.minTouchTarget)
 
         if isSelected && isClay {
             label.openfySurface(.well, cornerRadius: chipRadius)
@@ -390,16 +409,18 @@ struct MostPlayedView: View {
         .accessibilityHint("Abre las canciones del artista")
     }
 
-    private func reloadData() {
+    private func reloadData() async {
         let cutoff = selectedPeriod.cutoffDay()
-        totals = library.listeningTotals(since: cutoff)
-        rankedSongs = library.mostPlayed(since: cutoff, limit: 50)
-        topArtists = library.topArtists(since: cutoff, limit: 10)
+        let snapshot = await library.mostPlayedSnapshot(since: cutoff, songLimit: 50, artistLimit: 10)
+        guard !Task.isCancelled else { return }
+        totals = snapshot.totals
+        rankedSongs = snapshot.songs
+        topArtists = snapshot.artists
     }
 
     private func playRanked(startingAt item: MostPlayedSong) {
         let tracks = rankedSongs.compactMap(\.song.track)
         guard let index = tracks.firstIndex(where: { $0.songId == item.song.id }) else { return }
-        playback.play(tracks, startAt: index)
+        playback.play(tracks, startAt: index, context: "Más escuchadas")
     }
 }

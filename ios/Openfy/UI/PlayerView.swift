@@ -37,6 +37,7 @@ struct PlayerView: View {
                             center(track, context: context)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .clipped()
+                                .padding(.bottom, mode == .art || wide ? 0 : compact ? 8 : 16)
                                 .layoutPriority(-1)
                         }
                         controls(track, target: target, compact: compact, wide: wide)
@@ -90,29 +91,49 @@ struct PlayerView: View {
         ZStack {
             colors.bg
             if colors.usesSystemGlass {
-                if reduceTransparency {
-                    if let tint { Color(openfyHex: tint).opacity(0.16) }
-                } else {
+                if !reduceTransparency {
                     GeometryReader { bounds in
                         let side = max(bounds.size.width, bounds.size.height)
-                        ArtworkView(source: track.artwork, resolution: .sized(120), cornerRadius: 0)
+                        // Use the cover's cache key and fallback, including late remote loads.
+                        ArtworkView(source: track.artwork, resolution: .large, cornerRadius: 0)
                             .frame(width: side, height: side)
+                            .saturation(1.6)
                             .blur(radius: 46, opaque: true)
-                            .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
+                            .position(x: bounds.size.width * 0.65, y: bounds.size.height / 2)
+                            .id(track.artwork)
+                            .transition(.opacity)
                     }
                     .clipped()
-                    LinearGradient(colors: [colors.bg.opacity(0.76), colors.bg.opacity(mode == .art ? 0.53 : 0.84),
-                                            colors.bg.opacity(0.86)], startPoint: .top, endPoint: .bottom)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: track.artwork)
+                    LinearGradient(stops: [
+                        .init(color: colors.bg.opacity(0.88), location: 0),
+                        .init(color: colors.bg.opacity(mode == .art ? 0.38 : 0.92), location: 0.34),
+                        .init(color: colors.bg.opacity(0.93), location: 0.64),
+                        .init(color: colors.bg.opacity(0.96), location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+                if let tint {
+                    let pigment = Color(openfyHex: tint)
+                    if reduceTransparency {
+                        pigment.opacity(0.12)
+                    } else {
+                        LinearGradient(stops: [
+                            .init(color: pigment.opacity(0.08), location: 0),
+                            .init(color: pigment.opacity(mode == .art ? 0.42 : 0.08), location: 0.32),
+                            .init(color: pigment.opacity(0.04), location: 0.64)
+                        ], startPoint: .top, endPoint: .bottom)
+                            .saturation(1.5)
+                    }
                 }
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-        .task(id: reduceTransparency ? track.artwork : nil) {
-            tint = nil
-            guard reduceTransparency, colors.usesSystemGlass else { return }
-            let hex = await ClayTint.extractHex(fromArtwork: track.artwork)
-            if !Task.isCancelled { tint = hex }
+        .task(id: colors.usesSystemGlass ? track.artwork : nil) {
+            let source = colors.usesSystemGlass ? track.artwork : nil
+            let hex = await ClayTint.extractHex(fromArtwork: source)
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { tint = hex }
         }
     }
 

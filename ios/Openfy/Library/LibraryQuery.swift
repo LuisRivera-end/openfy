@@ -47,6 +47,15 @@ struct MostPlayedArtist: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Combined listening history payload loaded off the main thread for "Más escuchadas".
+struct MostPlayedSnapshot: Equatable, Hashable, Sendable {
+    let totals: ListeningTotals
+    let songs: [MostPlayedSong]
+    let artists: [MostPlayedArtist]
+
+    static let empty = MostPlayedSnapshot(totals: .zero, songs: [], artists: [])
+}
+
 /// Time windows for "Más escuchadas", matching Android's `listening` cutoffs.
 enum ListeningPeriod: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
     case sevenDays

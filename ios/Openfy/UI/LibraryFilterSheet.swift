@@ -20,26 +20,41 @@ struct LibraryFilterSheet: View {
             Form {
                 Section("Filtrar por") {
                     LabeledContent("Artista") {
-                        TextField("Artista", text: $draft.artist)
-                            .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        TextField(
+                            "Artista",
+                            text: $draft.artist,
+                            prompt: Text("Artista").foregroundStyle(colors.secondaryForeground)
+                        )
+                        .foregroundStyle(colors.text)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                     }
                     .listRowBackground(colors.surface)
 
                     LabeledContent("Álbum") {
-                        TextField("Álbum", text: $draft.album)
-                            .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        TextField(
+                            "Álbum",
+                            text: $draft.album,
+                            prompt: Text("Álbum").foregroundStyle(colors.secondaryForeground)
+                        )
+                        .foregroundStyle(colors.text)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                     }
                     .listRowBackground(colors.surface)
 
                     LabeledContent("Género") {
-                        TextField("Género", text: $draft.genre)
-                            .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        TextField(
+                            "Género",
+                            text: $draft.genre,
+                            prompt: Text("Género").foregroundStyle(colors.secondaryForeground)
+                        )
+                        .foregroundStyle(colors.text)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                     }
                     .listRowBackground(colors.surface)
                 }

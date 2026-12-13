@@ -1,3 +1,4 @@
+import GRDB
 import XCTest
 @testable import Openfy
 
@@ -375,5 +376,129 @@ final class LibraryQueryAndHistoryTests: XCTestCase {
 
         try repo.setPlaylistKeepDownloaded(id: playlist.id, keepDownloaded: false)
         XCTAssertEqual(repo.playlists.first(where: { $0.id == playlist.id })?.keepDownloaded, false)
+    }
+
+    func testListeningDayIndexMigrationCreatesIdempotentIndex() throws {
+        let db = try LibraryDatabase.inMemory()
+        let indexName: String? = try db.writer.read { db in
+            try String.fetchOne(
+                db,
+                sql: "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'listening' AND name = 'idx_listening_day'"
+            )
+        }
+        XCTAssertEqual(indexName, "idx_listening_day")
+    }
+
+    @MainActor
+    func testMostPlayedSnapshotAndListeningRevisionBehavior() async throws {
+        let repo = try makeRepository()
+        let yt = YouTubeSong(
+            videoId: "ddddddddddd",
+            title: "Canción D",
+            artists: ["Rosalía"],
+            album: "Motomami",
+            artwork: "https://example.com/d.jpg",
+            duration: 180,
+            artistRefs: [YouTubeArtistRef(id: "UC_rosalia", name: "Rosalía")],
+            albumId: nil
+        )
+        let song = try repo.saveRemote(yt)
+        let initialRevision = repo.listeningRevision
+
+        // Saving a session without touching `listening` must not bump `listeningRevision`.
+        let session = ListeningSessionRecord(
+            id: "sess-1",
+            deviceId: "dev-1",
+            trackKey: song.id,
+            entryJson: "{}",
+            startedAt: 1_000,
+            updatedAt: 2_000
+        )
+        try repo.upsertSession(session)
+        XCTAssertEqual(repo.listeningRevision, initialRevision)
+
+        // Recording actual listening bumps `listeningRevision`.
+        try repo.recordListening(
+            songId: song.id,
+            day: "2026-12-13",
+            deltaMs: 180_000,
+            counted: true,
+            at: Date(timeIntervalSince1970: 1_797_150_000)
+        )
+        XCTAssertEqual(repo.listeningRevision, initialRevision + 1)
+
+        let snapshot = await repo.mostPlayedSnapshot(since: "2026-12-07", songLimit: 10, artistLimit: 5)
+        XCTAssertEqual(snapshot.totals.plays, 1)
+        XCTAssertEqual(snapshot.totals.minutes, 3)
+        XCTAssertEqual(snapshot.songs.map(\.song.id), [song.id])
+        XCTAssertEqual(snapshot.artists.map(\.name), ["Rosalía"])
+        XCTAssertEqual(snapshot.artists.map(\.plays), [1])
+
+        let asyncStats = await repo.fetchListeningStatsBySong()
+        XCTAssertEqual(asyncStats[song.id], SongListeningStats(plays: 1, listenedMs: 180_000))
+    }
+
+    @MainActor
+    func testKeepDownloadedAutoEnqueuesNewlyAddedYouTubeSongsOnly() throws {
+        let repo = try makeRepository()
+        let playlist = try repo.createPlaylist(name: "GYM")
+
+        let yt1 = YouTubeSong(
+            videoId: "eeeeeeeeeee",
+            title: "Uno",
+            artists: ["Artista"],
+            album: nil,
+            artwork: nil,
+            duration: 180,
+            artistRefs: nil,
+            albumId: nil
+        )
+        let yt2 = YouTubeSong(
+            videoId: "fffffffffff",
+            title: "Dos",
+            artists: ["Artista"],
+            album: nil,
+            artwork: nil,
+            duration: 180,
+            artistRefs: nil,
+            albumId: nil
+        )
+        let ytAlreadyDownloaded = YouTubeSong(
+            videoId: "ggggggggggg",
+            title: "Tres",
+            artists: ["Artista"],
+            album: nil,
+            artwork: nil,
+            duration: 180,
+            artistRefs: nil,
+            albumId: nil
+        )
+
+        var enqueuedIds: [String] = []
+        repo.keepDownloadedEnqueuer = { ids in
+            enqueuedIds.append(contentsOf: ids)
+        }
+
+        // Adding before keepDownloaded is enabled must not auto-enqueue.
+        try repo.addToPlaylist(id: playlist.id, song: yt1)
+        XCTAssertTrue(enqueuedIds.isEmpty)
+
+        // Enable keepDownloaded: pendingKeepDownloadedSongIds reports yt1.
+        try repo.setPlaylistKeepDownloaded(id: playlist.id, keepDownloaded: true)
+        XCTAssertEqual(repo.pendingKeepDownloadedSongIds(playlistId: playlist.id), [SongRecord.youtubeId("eeeeeeeeeee")])
+        // Toggling keepDownloaded itself does not fire the auto-enqueuer (UI handles >10 confirmation).
+        XCTAssertTrue(enqueuedIds.isEmpty)
+
+        // Mark ytAlreadyDownloaded as already ready before adding.
+        let saved3 = try repo.saveRemote(ytAlreadyDownloaded)
+        try repo.setDownload(DownloadRecord(id: saved3.id, state: DownloadState.ready.rawValue))
+
+        // Adding a new YouTube song while keepDownloaded is active auto-enqueues it once.
+        try repo.addToPlaylist(id: playlist.id, song: yt2)
+        XCTAssertEqual(enqueuedIds, [SongRecord.youtubeId("fffffffffff")])
+
+        // Adding an already-downloaded song does not auto-enqueue.
+        try repo.addToPlaylist(id: playlist.id, songId: saved3.id)
+        XCTAssertEqual(enqueuedIds, [SongRecord.youtubeId("fffffffffff")])
     }
 }

@@ -57,6 +57,39 @@ final class MixPlaybackTests: XCTestCase {
         XCTAssertEqual(overlap, 6, accuracy: 0.001)
     }
 
+    func testRepeatAllPreloadsAndStartsFirstEntryFromLast() throws {
+        let keys = ["first", "middle", "last"]
+        let target = try XCTUnwrap(PlaybackSession.mixTarget(after: 2, count: keys.count,
+                                                            repeatMode: .all, sleeping: false))
+        XCTAssertEqual(target.index, 0)
+        for mode in [TransitionMode.crossfade, .automix] {
+            let snapshot = makeSnapshot(currentIndex: 2, queueCount: target.timelineCount,
+                                        currentKey: keys[2], nextKey: keys[target.index],
+                                        positionSec: 194, mode: mode)
+            guard case let .preload(key, plan) = MixTransitionEvaluator.evaluate(snapshot) else {
+                return XCTFail("Expected wraparound preload for \(mode)")
+            }
+            XCTAssertTrue(key.hasPrefix("last->first@"))
+            let ready = makeSnapshot(currentIndex: 2, queueCount: target.timelineCount,
+                                     currentKey: keys[2], nextKey: keys[target.index],
+                                     positionSec: plan.outgoingStartSec, mode: mode,
+                                     isStandbyReady: true, preloadedKey: key, preloadedPlan: plan)
+            guard case .beginTransition = MixTransitionEvaluator.evaluate(ready) else {
+                return XCTFail("Expected wraparound transition for \(mode)")
+            }
+        }
+    }
+
+    func testMixTargetRespectsSleepAndRepeatExclusions() {
+        XCTAssertNil(PlaybackSession.mixTarget(after: 2, count: 3, repeatMode: .off, sleeping: false))
+        XCTAssertNil(PlaybackSession.mixTarget(after: 1, count: 3, repeatMode: .one, sleeping: false))
+        XCTAssertNil(PlaybackSession.mixTarget(after: 2, count: 3, repeatMode: .all, sleeping: true))
+        XCTAssertNil(PlaybackSession.mixTarget(after: 0, count: 1, repeatMode: .all, sleeping: false))
+        let next = PlaybackSession.mixTarget(after: 1, count: 3, repeatMode: .all, sleeping: false)
+        XCTAssertEqual(next?.index, 2)
+        XCTAssertEqual(next?.timelineCount, 3)
+    }
+
     func testListeningQualifiesAtNinetyPercentOfCatalogTime() {
         let seconds = track(191).playbackSeconds(itemSeconds: 381)
         var clock = ListeningClock()

@@ -457,6 +457,7 @@ final class DownloadManager: ObservableObject {
             guard isCurrent(songId: songId, token: token) else { return }
 
             try validateResolved(resolved)
+            var loudnessDb = resolved.loudnessDb
 
             if let resolvedBytes = resolved.bytes, resolvedBytes > 0 {
                 if let prior = expectedTotal, prior != resolvedBytes {
@@ -488,6 +489,7 @@ final class DownloadManager: ObservableObject {
                     )
                     guard isCurrent(songId: songId, token: token) else { return }
                     resolved = nextResolved
+                    loudnessDb = resolved.loudnessDb ?? loudnessDb
                     expectedTotal = resolved.bytes ?? expectedTotal
                     if restarted {
                         have = 0
@@ -513,6 +515,7 @@ final class DownloadManager: ObservableObject {
                     )
                     guard isCurrent(songId: songId, token: token) else { return }
                     resolved = nextResolved
+                    loudnessDb = resolved.loudnessDb ?? loudnessDb
                     if restarted {
                         have = 0
                         expectedTotal = resolved.bytes
@@ -624,6 +627,13 @@ final class DownloadManager: ObservableObject {
 
             guard isCurrent(songId: songId, token: token) else { return }
 
+            if let loudnessDb, loudnessDb.isFinite, let database = AudioEffects.shared.database {
+                let measurement = Loudness.youtube(loudnessDb)
+                if (try? await measurement.save(songId: songId, database: database)) == true {
+                    AudioEffects.shared.cache(loudnessDb, for: videoId)
+                }
+                guard isCurrent(songId: songId, token: token) else { return }
+            }
             try await Self.runDetached(priority: .utility) {
                 try Self.finalizeFile(from: partialURL, to: finalURL)
             }

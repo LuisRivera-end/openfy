@@ -1,10 +1,40 @@
 import Combine
 import Foundation
 
+/// Returns true when the error represents an offline or network connectivity failure.
+func isNetworkCatalogError(_ error: Error) -> Bool {
+    if error is URLError { return true }
+    if case ProviderError.timeout = error { return true }
+    if case let ProviderError.provider(code, message, _) = error {
+        let normalizedCode = (code ?? "").lowercased()
+        let normalizedMessage = message.lowercased()
+        if normalizedCode.contains("network") || normalizedCode.contains("offline") {
+            return true
+        }
+        if normalizedMessage.contains("offline")
+            || normalizedMessage.contains("internet")
+            || normalizedMessage.contains("sin conexión")
+            || normalizedMessage.contains("no hay conexión")
+            || normalizedMessage.contains("network")
+            || normalizedMessage.contains("could not connect")
+            || normalizedMessage.contains("failed to fetch")
+            || normalizedMessage.contains("timed out")
+        {
+            return true
+        }
+    }
+    return false
+}
+
 /// Message shown for any catalog failure; provider messages are already Spanish.
 func catalogMessage(_ error: Error) -> String {
+    if case ProviderError.timeout = error {
+        return "El catálogo tardó demasiado en responder. Reintenta."
+    }
+    if isNetworkCatalogError(error) {
+        return "Sin conexión. Revisa tu red y reintenta."
+    }
     if let provider = error as? ProviderError, let message = provider.errorDescription { return message }
-    if error is URLError { return "No hay conexión con YouTube Music. Revisa tu red y reintenta." }
     return "No se pudo consultar YouTube Music. Vuelve a intentarlo."
 }
 
@@ -151,15 +181,30 @@ final class SearchModel: ObservableObject {
         case idle
         case loading
         case loaded
-        case failed(String)
+        case failed(String, isOffline: Bool)
 
         var isLoading: Bool {
             if case .loading = self { return true }
             return false
         }
 
+        var isLoaded: Bool {
+            if case .loaded = self { return true }
+            return false
+        }
+
+        var isFailed: Bool {
+            if case .failed = self { return true }
+            return false
+        }
+
+        var isOfflineError: Bool {
+            if case let .failed(_, isOffline) = self { return isOffline }
+            return false
+        }
+
         var errorMessage: String? {
-            if case let .failed(message) = self { return message }
+            if case let .failed(message, _) = self { return message }
             return nil
         }
     }
@@ -247,15 +292,30 @@ final class SearchModel: ObservableObject {
         songsState.isLoading || artistsState.isLoading || albumsState.isLoading
     }
 
-    /// True when all three sections have settled (loaded or failed) in "Todo" with zero matches.
+    /// True when all three sections have loaded in "Todo" with zero matches.
     var allSectionsEmpty: Bool {
-        !isAnySectionLoading
+        songsState.isLoaded
+            && artistsState.isLoaded
+            && albumsState.isLoaded
             && songs.isEmpty
             && artists.isEmpty
             && albums.isEmpty
-            && songsState != .idle
-            && artistsState != .idle
-            && albumsState != .idle
+    }
+
+    /// True when all three sections failed in "Todo" (e.g. offline or network outage).
+    var allSectionsFailed: Bool {
+        songsState.isFailed && artistsState.isFailed && albumsState.isFailed
+    }
+
+    /// True when all three sections failed due to a network or offline error.
+    var allSectionsOffline: Bool {
+        allSectionsFailed && (songsState.isOfflineError || artistsState.isOfflineError || albumsState.isOfflineError)
+    }
+
+    /// Unified error message when every section in "Todo" failed.
+    var allSectionsErrorMessage: String? {
+        guard allSectionsFailed else { return nil }
+        return songsState.errorMessage ?? artistsState.errorMessage ?? albumsState.errorMessage
     }
 
     var isLoading: Bool {
@@ -357,7 +417,9 @@ final class SearchModel: ObservableObject {
     }
 
     /// Resolves playable songs when the user taps Play on the "Resultado más relevante" card.
-    func loadTracksForTopResult(_ result: TopSearchResult) async -> [YouTubeSong] {
+    /// For artists, plays their popular songs; for albums, plays the album tracks.
+    /// Never falls back to unrelated general search songs if loading fails or returns empty.
+    func loadTracksForTopResult(_ result: TopSearchResult) async throws -> [YouTubeSong] {
         switch result {
         case let .song(song):
             if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
@@ -365,28 +427,24 @@ final class SearchModel: ObservableObject {
             }
             return [song]
         case let .artist(artist):
-            if let profile = try? await catalog.artist(artist.id), !profile.topSongs.isEmpty {
-                return SearchCatalogLogic.deduplicateSongs(profile.topSongs)
-            }
-            return songs
+            let profile = try await catalog.artist(artist.id)
+            return SearchCatalogLogic.deduplicateSongs(profile.topSongs)
         case let .album(album):
-            if let detail = try? await catalog.album(album.id), !detail.songs.isEmpty {
-                return SearchCatalogLogic.deduplicateSongs(detail.songs.map { song in
-                    YouTubeSong(
-                        videoId: song.videoId,
-                        title: song.title,
-                        artists: song.artists,
-                        album: song.album ?? detail.title,
-                        artwork: song.artwork ?? detail.artwork,
-                        duration: song.duration,
-                        artistRefs: song.artistRefs ?? (detail.artists.isEmpty ? nil : detail.artists),
-                        albumId: song.albumId ?? detail.id,
-                        videoType: song.videoType,
-                        trackNumber: song.trackNumber
-                    )
-                })
-            }
-            return songs
+            let detail = try await catalog.album(album.id)
+            return SearchCatalogLogic.deduplicateSongs(detail.songs.map { song in
+                YouTubeSong(
+                    videoId: song.videoId,
+                    title: song.title,
+                    artists: song.artists,
+                    album: song.album ?? detail.title,
+                    artwork: song.artwork ?? detail.artwork,
+                    duration: song.duration,
+                    artistRefs: song.artistRefs ?? (detail.artists.isEmpty ? nil : detail.artists),
+                    albumId: song.albumId ?? detail.id,
+                    videoType: song.videoType,
+                    trackNumber: song.trackNumber
+                )
+            })
         }
     }
 
@@ -550,11 +608,12 @@ final class SearchModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled, self.submittedQuery == activeQuery else { return }
                 let message = catalogMessage(error)
+                let isOffline = isNetworkCatalogError(error)
                 if append {
                     self.paginationError = message
                     self.isLoadingMore = false
                 } else {
-                    self.setState(.failed(message), for: section)
+                    self.setState(.failed(message, isOffline: isOffline), for: section)
                 }
             }
         }

@@ -22,7 +22,6 @@ struct LibraryView: View {
     }
 
     @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -32,6 +31,9 @@ struct LibraryView: View {
     @State private var filters: LibraryFilters = LibraryFilters.load()
     @State private var collectionSortOrder: CollectionSortOrder = .alphabetical
     @State private var listeningStats: [String: SongListeningStats] = [:]
+    @State private var filteredSongs: [SongRecord] = []
+    @State private var albumGroups: [LocalCollectionGroup] = []
+    @State private var artistGroups: [LocalCollectionGroup] = []
     @State private var isFilterSheetPresented = false
     @State private var isImporterPresented = false
     @State private var isImporting = false
@@ -53,24 +55,6 @@ struct LibraryView: View {
 
     private var hasSearchOrFilters: Bool {
         !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filters.hasActiveFilters
-    }
-
-    private var filteredSongs: [SongRecord] {
-        LibraryQuery.filterAndSort(
-            songs: library.songs,
-            searchQuery: searchQuery,
-            filters: filters,
-            downloads: library.downloads,
-            listeningStats: listeningStats
-        )
-    }
-
-    private var albumGroups: [LocalCollectionGroup] {
-        LibraryQuery.albumGroups(from: library.songs, sort: collectionSortOrder)
-    }
-
-    private var artistGroups: [LocalCollectionGroup] {
-        LibraryQuery.artistGroups(from: library.songs, sort: collectionSortOrder)
     }
 
     var body: some View {
@@ -98,6 +82,7 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(OpenfyScreenBackground())
+        .background(KeepDownloadedSyncBridge())
         .navigationTitle("Biblioteca")
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(
@@ -181,17 +166,44 @@ struct LibraryView: View {
                 prompt: "Buscar en tu biblioteca"
             )
         )
-        .task {
-            reloadListeningStats()
+        .onAppear {
+            recomputeFilteredSongs()
+            recomputeCollections()
         }
-        .onChange(of: filters.sortOrder) { _, next in
-            if next == .plays || next == .minutes {
-                reloadListeningStats()
+        .task {
+            if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+                await reloadListeningStats()
             }
         }
-        .onReceive(library.sessionChanges) { _ in
+        .onChange(of: library.songs) { _, _ in
+            recomputeFilteredSongs()
+            recomputeCollections()
+        }
+        .onChange(of: searchQuery) { _, _ in
+            recomputeFilteredSongs()
+        }
+        .onChange(of: filters) { _, next in
+            recomputeFilteredSongs()
+            if next.sortOrder == .plays || next.sortOrder == .minutes {
+                Task { await reloadListeningStats() }
+            }
+        }
+        .onChange(of: library.downloads) { _, _ in
+            if filters.onlyDownloaded {
+                recomputeFilteredSongs()
+            }
+        }
+        .onChange(of: listeningStats) { _, _ in
             if filters.sortOrder == .plays || filters.sortOrder == .minutes {
-                reloadListeningStats()
+                recomputeFilteredSongs()
+            }
+        }
+        .onChange(of: collectionSortOrder) { _, _ in
+            recomputeCollections()
+        }
+        .onChange(of: library.listeningRevision) { _, _ in
+            if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+                Task { await reloadListeningStats() }
             }
         }
         .sheet(isPresented: $isFilterSheetPresented) {
@@ -249,7 +261,7 @@ struct LibraryView: View {
             .labelsHidden()
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
-        } else {
+        } else if dynamicTypeSize.isAccessibilitySize {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Spacing.xs) {
                     ForEach(SectionKind.allCases) { section in
@@ -257,7 +269,7 @@ struct LibraryView: View {
                         Button {
                             selectedSection = section
                         } label: {
-                            sectionChipLabel(title: section.title, isSelected: isSelected)
+                            sectionChipLabel(title: section.title, isSelected: isSelected, compact: false)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -267,11 +279,28 @@ struct LibraryView: View {
                 .padding(.vertical, Theme.Spacing.xs)
             }
             .background(colors.bg)
+        } else {
+            HStack(spacing: Theme.Spacing.xxs) {
+                ForEach(SectionKind.allCases) { section in
+                    let isSelected = selectedSection == section
+                    Button {
+                        selectedSection = section
+                    } label: {
+                        sectionChipLabel(title: section.title, isSelected: isSelected, compact: true)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.xs)
+            .background(colors.bg)
         }
     }
 
     @ViewBuilder
-    private func sectionChipLabel(title: String, isSelected: Bool) -> some View {
+    private func sectionChipLabel(title: String, isSelected: Bool, compact: Bool) -> some View {
         let isClay = colors.style == .clay
         let isMinimal = colors.style == .minimal
         let chipRadius: CGFloat = isMinimal ? 4 : colors.radii.control
@@ -284,7 +313,7 @@ struct LibraryView: View {
         }()
 
         let labelContent = HStack(spacing: Theme.Spacing.xxs) {
-            if isSelected && isClay {
+            if !compact && isSelected && isClay {
                 Image(systemName: "checkmark")
                     .font(.caption.weight(.bold))
                     .accessibilityHidden(true)
@@ -296,12 +325,14 @@ struct LibraryView: View {
             }
             Text(title)
                 .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
-                .fixedSize(horizontal: true, vertical: false)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: !compact, vertical: false)
         }
         .foregroundStyle(textColor)
-        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.horizontal, compact ? Theme.Spacing.xs : Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.xs)
-        .frame(minHeight: Theme.Size.minTouchTarget)
+        .frame(maxWidth: compact ? .infinity : nil, minHeight: Theme.Size.minTouchTarget)
 
         if isSelected && isClay {
             labelContent
@@ -345,7 +376,7 @@ struct LibraryView: View {
         return List {
             if !songs.isEmpty {
                 Section {
-                    songsPlaybackActions(for: songs)
+                    LibraryPlaybackActions(songs: songs, context: "Tu biblioteca")
                         .listRowInsets(EdgeInsets(
                             top: Theme.Spacing.xs,
                             leading: Theme.Spacing.md,
@@ -358,12 +389,12 @@ struct LibraryView: View {
             }
 
             Section {
-                favoritesShortcutRow
+                favoritesShortcutRow(showsChevron: false)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(colors.line)
 
-                mostPlayedShortcutRow
+                mostPlayedShortcutRow(showsChevron: false)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(colors.line)
@@ -402,16 +433,10 @@ struct LibraryView: View {
             } else {
                 Section {
                     ForEach(songs) { song in
-                        SongRowView(
-                            record: song,
-                            isCurrent: playback.current?.songId == song.id,
-                            isPlaying: playback.isPlaying
-                        ) {
-                            playSongs(songs, startingAt: song)
-                        }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(colors.line)
+                        LibrarySongRow(record: song, songs: songs, context: "Tu biblioteca")
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparatorTint(colors.line)
                     }
                 }
             }
@@ -420,37 +445,6 @@ struct LibraryView: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaPadding(.bottom, Theme.Spacing.lg)
-    }
-
-    private func songsPlaybackActions(for songs: [SongRecord]) -> some View {
-        let tracks = songs.compactMap(\.track)
-        return HStack(spacing: Theme.Spacing.sm) {
-            Button {
-                guard !tracks.isEmpty else { return }
-                playback.play(tracks, startAt: 0)
-            } label: {
-                Label("Reproducir", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(AccentPillButtonStyle())
-            .disabled(tracks.isEmpty)
-            .accessibilityLabel("Reproducir")
-
-            Button {
-                guard !tracks.isEmpty else { return }
-                playback.playShuffled(tracks)
-            } label: {
-                Label("Aleatorio", systemImage: "shuffle")
-                    .font(Theme.Typography.buttonLabel)
-                    .foregroundStyle(colors.accentText)
-                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .modifier(SecondaryActionPillBackground())
-            }
-            .buttonStyle(.plain)
-            .disabled(tracks.isEmpty)
-            .accessibilityLabel("Aleatorio")
-        }
     }
 
     private func collectionsSection(groups: [LocalCollectionGroup]) -> some View {
@@ -516,9 +510,9 @@ struct LibraryView: View {
     private var playlistsSection: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                favoritesShortcutRow
+                favoritesShortcutRow(showsChevron: true)
                 rowDivider
-                mostPlayedShortcutRow
+                mostPlayedShortcutRow(showsChevron: true)
                 rowDivider
 
                 if library.playlists.isEmpty {
@@ -596,7 +590,7 @@ struct LibraryView: View {
         }
     }
 
-    private var favoritesShortcutRow: some View {
+    private func favoritesShortcutRow(showsChevron: Bool) -> some View {
         NavigationLink {
             FavoritesView()
         } label: {
@@ -631,10 +625,12 @@ struct LibraryView: View {
                         .accessibilityHidden(true)
                 }
 
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(colors.textMuted)
-                    .accessibilityHidden(true)
+                if showsChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.textMuted)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
@@ -647,7 +643,7 @@ struct LibraryView: View {
         .accessibilityHint("Abre tus canciones favoritas")
     }
 
-    private var mostPlayedShortcutRow: some View {
+    private func mostPlayedShortcutRow(showsChevron: Bool) -> some View {
         NavigationLink {
             MostPlayedView()
         } label: {
@@ -675,10 +671,12 @@ struct LibraryView: View {
 
                 Spacer(minLength: Theme.Spacing.xs)
 
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(colors.textMuted)
-                    .accessibilityHidden(true)
+                if showsChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.textMuted)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.vertical, Theme.Spacing.xs)
@@ -767,14 +765,25 @@ struct LibraryView: View {
         return nil
     }
 
-    private func reloadListeningStats() {
-        listeningStats = library.listeningStatsBySong()
+    private func recomputeFilteredSongs() {
+        filteredSongs = LibraryQuery.filterAndSort(
+            songs: library.songs,
+            searchQuery: searchQuery,
+            filters: filters,
+            downloads: library.downloads,
+            listeningStats: listeningStats
+        )
     }
 
-    private func playSongs(_ songs: [SongRecord], startingAt song: SongRecord) {
-        let tracks = songs.compactMap(\.track)
-        guard let startIndex = tracks.firstIndex(where: { $0.songId == song.id }) else { return }
-        playback.play(tracks, startAt: startIndex)
+    private func recomputeCollections() {
+        albumGroups = LibraryQuery.albumGroups(from: library.songs, sort: collectionSortOrder)
+        artistGroups = LibraryQuery.artistGroups(from: library.songs, sort: collectionSortOrder)
+    }
+
+    private func reloadListeningStats() async {
+        let stats = await library.fetchListeningStatsBySong()
+        guard !Task.isCancelled else { return }
+        listeningStats = stats
     }
 
     private func createPlaylist() {
@@ -828,6 +837,105 @@ struct LibraryView: View {
         }
 
         return parts.joined(separator: " ")
+    }
+}
+
+/// Isolated song row that observes `PlaybackController` so parent list views do not recompute on position ticks.
+private struct LibrarySongRow: View {
+    let record: SongRecord
+    let songs: [SongRecord]
+    let context: String?
+    var onBeforePlay: (() -> Void)? = nil
+
+    @EnvironmentObject private var playback: PlaybackController
+
+    var body: some View {
+        SongRowView(
+            record: record,
+            isCurrent: playback.current?.songId == record.id,
+            isPlaying: playback.isPlaying
+        ) {
+            let tracks = songs.compactMap(\.track)
+            guard let startIndex = tracks.firstIndex(where: { $0.songId == record.id }) else { return }
+            onBeforePlay?()
+            playback.play(tracks, startAt: startIndex, context: context)
+        }
+    }
+}
+
+/// Isolated Play/Shuffle bar that observes `PlaybackController` without forcing parent list recomputation.
+private struct LibraryPlaybackActions: View {
+    let songs: [SongRecord]
+    let context: String?
+    var playHint: String? = nil
+    var onBeforePlay: (() -> Void)? = nil
+
+    @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        let tracks = songs.compactMap(\.track)
+        HStack(spacing: Theme.Spacing.sm) {
+            Button {
+                guard !tracks.isEmpty else { return }
+                onBeforePlay?()
+                playback.play(tracks, startAt: 0, context: context)
+            } label: {
+                Label("Reproducir", systemImage: "play.fill")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(AccentPillButtonStyle())
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel("Reproducir")
+            .accessibilityHint(playHint ?? "")
+
+            Button {
+                guard !tracks.isEmpty else { return }
+                onBeforePlay?()
+                playback.playShuffled(tracks, context: context)
+            } label: {
+                Label("Aleatorio", systemImage: "shuffle")
+                    .font(Theme.Typography.buttonLabel)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(colors.accentText)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .modifier(SecondaryActionPillBackground())
+            }
+            .buttonStyle(.plain)
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel("Aleatorio")
+        }
+    }
+}
+
+/// Zero-layout bridge that connects `LibraryRepository`'s keep-downloaded auto-enqueue hook to `DownloadManager`
+/// without making `LibraryView` observe `DownloadManager.progress`.
+private struct KeepDownloadedSyncBridge: View {
+    @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var downloads: DownloadManager
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                if library.keepDownloadedEnqueuer == nil {
+                    let manager = downloads
+                    library.keepDownloadedEnqueuer = { [weak manager] songIds in
+                        for songId in songIds {
+                            manager?.enqueue(songId: songId)
+                        }
+                    }
+                }
+                for songId in library.pendingKeepDownloadedSongIds() {
+                    downloads.enqueue(songId: songId)
+                }
+            }
     }
 }
 
@@ -903,7 +1011,6 @@ struct LocalCollectionView: View {
     let title: String
 
     @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var playback: PlaybackController
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -957,32 +1064,11 @@ struct LocalCollectionView: View {
                     }
                     .padding(.horizontal, Theme.Spacing.md)
 
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Button {
-                            playback.play(songs.compactMap(\.track), startAt: 0)
-                        } label: {
-                            Label("Reproducir", systemImage: "play.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(AccentPillButtonStyle())
-                        .disabled(songs.isEmpty)
-                        .accessibilityLabel("Reproducir")
-                        .accessibilityHint("Reproduce todas las canciones")
-
-                        Button {
-                            playback.playShuffled(songs.compactMap(\.track))
-                        } label: {
-                            Label("Aleatorio", systemImage: "shuffle")
-                                .font(Theme.Typography.buttonLabel)
-                                .foregroundStyle(colors.accentText)
-                                .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .modifier(SecondaryActionPillBackground())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(songs.isEmpty)
-                        .accessibilityLabel("Aleatorio")
-                    }
+                    LibraryPlaybackActions(
+                        songs: songs,
+                        context: title,
+                        playHint: "Reproduce todas las canciones"
+                    )
                     .padding(.horizontal, Theme.Spacing.md)
                 }
                 .frame(maxWidth: .infinity)
@@ -1005,19 +1091,10 @@ struct LocalCollectionView: View {
             } else {
                 Section {
                     ForEach(songs) { song in
-                        SongRowView(
-                            record: song,
-                            isCurrent: playback.current?.songId == song.id,
-                            isPlaying: playback.isPlaying
-                        ) {
-                            let tracks = songs.compactMap(\.track)
-                            if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
-                                playback.play(tracks, startAt: index)
-                            }
-                        }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(colors.line)
+                        LibrarySongRow(record: song, songs: songs, context: title)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparatorTint(colors.line)
                     }
                 }
             }
@@ -1038,7 +1115,6 @@ struct LocalCollectionView: View {
 /// Dedicated live view for the user's favorite songs.
 struct FavoritesView: View {
     @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var recents: RecentContextStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1068,34 +1144,12 @@ struct FavoritesView: View {
                             .foregroundStyle(colors.textMuted)
                     }
 
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Button {
-                            recents.record(.favorites)
-                            playback.play(library.favorites.compactMap(\.track), startAt: 0)
-                        } label: {
-                            Label("Reproducir", systemImage: "play.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(AccentPillButtonStyle())
-                        .disabled(library.favorites.isEmpty)
-                        .accessibilityLabel("Reproducir")
-                        .accessibilityHint("Reproduce tus canciones favoritas")
-
-                        Button {
-                            recents.record(.favorites)
-                            playback.playShuffled(library.favorites.compactMap(\.track))
-                        } label: {
-                            Label("Aleatorio", systemImage: "shuffle")
-                                .font(Theme.Typography.buttonLabel)
-                                .foregroundStyle(colors.accentText)
-                                .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .modifier(SecondaryActionPillBackground())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(library.favorites.isEmpty)
-                        .accessibilityLabel("Aleatorio")
-                    }
+                    LibraryPlaybackActions(
+                        songs: library.favorites,
+                        context: "Tus favoritas",
+                        playHint: "Reproduce tus canciones favoritas",
+                        onBeforePlay: { recents.record(.favorites) }
+                    )
                     .padding(.horizontal, Theme.Spacing.md)
                 }
                 .frame(maxWidth: .infinity)
@@ -1126,17 +1180,12 @@ struct FavoritesView: View {
             } else {
                 Section {
                     ForEach(library.favorites) { song in
-                        SongRowView(
+                        LibrarySongRow(
                             record: song,
-                            isCurrent: playback.current?.songId == song.id,
-                            isPlaying: playback.isPlaying
-                        ) {
-                            let tracks = library.favorites.compactMap(\.track)
-                            if let index = tracks.firstIndex(where: { $0.songId == song.id }) {
-                                recents.record(.favorites)
-                                playback.play(tracks, startAt: index)
-                            }
-                        }
+                            songs: library.favorites,
+                            context: "Tus favoritas",
+                            onBeforePlay: { recents.record(.favorites) }
+                        )
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                         .listRowSeparatorTint(colors.line)

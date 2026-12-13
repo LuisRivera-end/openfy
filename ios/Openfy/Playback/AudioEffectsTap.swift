@@ -7,6 +7,8 @@ import os
 final class AudioEffectsTap {
     private let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
     private var published = SIMD16<Float>.zero
+    private var firstBuffer = true
+    private var lastSnapshot: SIMD16<Float>
     private var target = SIMD16<Float>.zero
     private var rate = 0.0
     private var channels = 0
@@ -41,13 +43,20 @@ final class AudioEffectsTap {
     private var attack: Float = 0
     private let ceiling = Float(pow(10.0, Loudness.ceiling / 20))
 
-    init() {
+    init(initial: SIMD16<Float> = .zero) {
+        lastSnapshot = initial
+        published = initial
         lock.initialize(to: os_unfair_lock())
         bands.initialize(repeating: Band(), count: 10)
         lanes.initialize(repeating: Channel(), count: 8)
         reductions.initialize(repeating: 1, count: 4096)
         wetness.initialize(repeating: 1, count: 4096)
-        phases.initialize(repeating: .zero, count: 12)
+        for i in 0..<12 { phases.advanced(by: i).initialize(to: Self.peakKernel[i]) }
+        _ = Equalizer.frequencies
+    }
+
+    static let peakKernel: [SIMD4<Float>] = {
+        var phases = Array(repeating: SIMD4<Float>.zero, count: 12)
         // Same 4x Blackman-Harris interpolator as Android's Bs1770Meter.
         var sum = SIMD4<Float>.zero
         for i in 0..<48 {
@@ -59,8 +68,8 @@ final class AudioEffectsTap {
             sum[i % 4] += value
         }
         for i in 0..<12 { phases[i] /= sum }
-        _ = Equalizer.frequencies
-    }
+        return phases
+    }()
 
     deinit {
         lock.deinitialize(count: 1)
@@ -119,6 +128,7 @@ final class AudioEffectsTap {
     }
 
     private func reset() {
+        firstBuffer = true
         channels = 0
         clearHistory()
         for i in 0..<10 { bands[i] = Band() }
@@ -146,10 +156,12 @@ final class AudioEffectsTap {
     }
 
     private func receive() {
-        guard os_unfair_lock_trylock(lock) else { return }
-        let next = published
-        os_unfair_lock_unlock(lock)
-        guard next != target else { return }
+        if os_unfair_lock_trylock(lock) {
+            lastSnapshot = published
+            os_unfair_lock_unlock(lock)
+        }
+        let next = lastSnapshot
+        guard firstBuffer || next != target else { return }
         target = next
         // Protect the first transient immediately. Only fade the limiter out on bypass.
         if next[12] == 1 { level[2] = 1 }
@@ -159,7 +171,14 @@ final class AudioEffectsTap {
             bands[i].from = bands[i].current
             bands[i].to = Equalizer.coefficients(band: i, db: Double(next[i]), rate: rate)
         }
-        position = 0
+        if firstBuffer {
+            firstBuffer = false
+            level = end
+            for i in 0..<10 { bands[i].current = bands[i].to }
+            position = ramp
+        } else {
+            position = 0
+        }
     }
 
     private func advance() {

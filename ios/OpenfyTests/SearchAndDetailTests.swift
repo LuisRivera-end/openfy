@@ -252,4 +252,95 @@ final class SearchAndDetailTests: XCTestCase {
     func testProviderRuntimeAllowsSearchSuggestions() {
         XCTAssertTrue(ProviderRuntime.allowedMethods.contains("searchSuggestions"))
     }
+
+    // MARK: - M3: Top Result Play Failure Never Falls Back to Unrelated Songs
+
+    @MainActor
+    func testTopResultArtistAndAlbumFailureThrowsAndNeverFallsBack() async {
+        let suiteName = "openfy.tests.topresult.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let runtime = ProviderRuntime(sources: { throw URLError(.notConnectedToInternet) })
+        let model = SearchModel(
+            catalog: Catalog(runtime: runtime),
+            recentSearches: RecentSearchesStore(defaults: defaults, key: RecentSearchesStore.storageKey)
+        )
+
+        let artist = YouTubeArtist(id: "UCdaftpunk", name: "Daft Punk", artwork: nil)
+        do {
+            _ = try await model.loadTracksForTopResult(.artist(artist))
+            XCTFail("Expected artist top result playback to throw when catalog fails")
+        } catch {
+            XCTAssertTrue(isNetworkCatalogError(error))
+        }
+
+        let album = YouTubeAlbum(id: "MPREram", title: "Random Access Memories", artists: [], artwork: nil, year: 2013)
+        do {
+            _ = try await model.loadTracksForTopResult(.album(album))
+            XCTFail("Expected album top result playback to throw when catalog fails")
+        } catch {
+            XCTAssertTrue(isNetworkCatalogError(error))
+        }
+
+        let song = YouTubeSong(videoId: "v1", title: "Get Lucky", artists: ["Daft Punk"])
+        do {
+            let tracks = try await model.loadTracksForTopResult(.song(song))
+            XCTAssertEqual(tracks, [song])
+        } catch {
+            XCTFail("Expected song top result to resolve directly without throwing: \(error)")
+        }
+    }
+
+    // MARK: - B2: Offline Search Distinguishes Network Error From Empty Results
+
+    func testCatalogMessageDistinguishesNetworkErrors() {
+        let offline = URLError(.notConnectedToInternet)
+        XCTAssertTrue(isNetworkCatalogError(offline))
+        XCTAssertTrue(catalogMessage(offline).contains("Sin conexión"))
+
+        let providerOffline = ProviderError.provider(code: "NETWORK_ERROR", message: "Failed to fetch", statusCode: nil)
+        XCTAssertTrue(isNetworkCatalogError(providerOffline))
+        XCTAssertTrue(catalogMessage(providerOffline).contains("Sin conexión"))
+
+        let timeout = ProviderError.timeout(method: "search")
+        XCTAssertTrue(isNetworkCatalogError(timeout))
+        XCTAssertEqual(catalogMessage(timeout), "El catálogo tardó demasiado en responder. Reintenta.")
+
+        let generic = ProviderError.provider(code: "UPSTREAM", message: "Error del proveedor", statusCode: 500)
+        XCTAssertFalse(isNetworkCatalogError(generic))
+        XCTAssertEqual(catalogMessage(generic), "Error del proveedor")
+    }
+
+    @MainActor
+    func testOfflineSearchMarksAllSectionsFailedNotEmpty() async {
+        let suiteName = "openfy.tests.offline.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Could not create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let runtime = ProviderRuntime(sources: { throw URLError(.notConnectedToInternet) })
+        let model = SearchModel(
+            catalog: Catalog(runtime: runtime),
+            recentSearches: RecentSearchesStore(defaults: defaults, key: RecentSearchesStore.storageKey)
+        )
+
+        model.applyTerm("rosalia")
+
+        for _ in 0..<100 {
+            if model.allSectionsFailed { break }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertTrue(model.allSectionsFailed)
+        XCTAssertTrue(model.allSectionsOffline)
+        XCTAssertFalse(model.allSectionsEmpty)
+        XCTAssertFalse(model.isEmptyResult)
+        XCTAssertTrue(model.allSectionsErrorMessage?.contains("Sin conexión") == true)
+    }
 }

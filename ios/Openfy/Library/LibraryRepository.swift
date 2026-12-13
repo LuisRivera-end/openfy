@@ -11,6 +11,12 @@ private struct LibrarySnapshot: Equatable, Sendable {
     let downloads: [String: DownloadRecord]
 }
 
+private struct ListeningFingerprint: Equatable, Sendable {
+    let count: Int
+    let plays: Int
+    let listenedMs: Int64
+}
+
 /// Main-actor observable facade over the SQLite library, playlists, downloads metadata,
 /// listening history and local audio file imports.
 @MainActor
@@ -21,16 +27,22 @@ final class LibraryRepository: ObservableObject {
     @Published private(set) var playlists: [PlaylistRecord] = []
     @Published private(set) var downloads: [String: DownloadRecord] = [:]
     @Published private(set) var favoriteIds: Set<String> = []
+    /// Increments only when aggregate rows in the `listening` table actually change.
+    @Published private(set) var listeningRevision: Int = 0
 
     /// Emits whenever a local library outbox operation (favorites or shared playlists) is committed.
     let localChanges = PassthroughSubject<Void, Never>()
     /// Emits whenever a local listening session is saved, observed only while telemetry sync is enabled.
     let sessionChanges = PassthroughSubject<Void, Never>()
+    /// Optional hook wired to `DownloadManager` so playlists with `keepDownloaded` auto-enqueue new YouTube tracks.
+    var keepDownloadedEnqueuer: (([String]) -> Void)?
 
     private let database: LibraryDatabase
     private let filesRoot: URL
     private var observationCancellable: (any DatabaseCancellable)?
+    private var listeningObservationCancellable: (any DatabaseCancellable)?
     private var lastSnapshot: LibrarySnapshot?
+    private var lastListeningFingerprint: ListeningFingerprint?
     private var cachedListeningDeviceId: String?
 
     private static let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
@@ -50,6 +62,20 @@ final class LibraryRepository: ObservableObject {
             onChange: { [weak self] snapshot in
                 MainActor.assumeIsolated {
                     self?.apply(snapshot)
+                }
+            }
+        )
+
+        let listeningObservation = ValueObservation.tracking { db -> ListeningFingerprint in
+            try Self.fetchListeningFingerprint(db)
+        }
+        listeningObservationCancellable = listeningObservation.start(
+            in: database.writer,
+            scheduling: .immediate,
+            onError: { _ in },
+            onChange: { [weak self] fingerprint in
+                MainActor.assumeIsolated {
+                    self?.applyListeningFingerprint(fingerprint)
                 }
             }
         )
@@ -472,6 +498,30 @@ final class LibraryRepository: ObservableObject {
         reloadSnapshot()
     }
 
+    /// Returns YouTube song IDs belonging to playlists with `keepDownloaded == true` that are not yet
+    /// `offlineReady` and have no existing download record, matching Android's `Downloads.syncCollections()`.
+    func pendingKeepDownloadedSongIds(playlistId: String? = nil) -> [String] {
+        let targets: [PlaylistRecord]
+        if let playlistId {
+            targets = playlists.filter { $0.id == playlistId && $0.keepDownloaded }
+        } else {
+            targets = playlists.filter(\.keepDownloaded)
+        }
+        var seen: Set<String> = []
+        var pending: [String] = []
+        for playlist in targets {
+            for songId in playlist.entryIds where seen.insert(songId).inserted {
+                guard let song = songsById[songId],
+                      song.source == "youtube",
+                      !song.offlineReady,
+                      downloads[songId] == nil
+                else { continue }
+                pending.append(songId)
+            }
+        }
+        return pending
+    }
+
     // MARK: - Local file import
 
     func importFiles(_ urls: [URL]) async -> ImportSummary {
@@ -544,6 +594,7 @@ final class LibraryRepository: ObservableObject {
             )
             try next.save(db)
         }
+        reloadListeningFingerprint()
     }
 
     func upsertSession(_ session: ListeningSessionRecord) throws {
@@ -608,95 +659,188 @@ final class LibraryRepository: ObservableObject {
     /// ordered by total plays descending and broken by total listened milliseconds descending.
     func mostPlayed(since day: String?, limit: Int = 50) -> [MostPlayedSong] {
         guard limit > 0 else { return [] }
-        let items: [MostPlayedSong]? = try? database.writer.read { db in
-            let sql: String
-            let arguments: StatementArguments
-            if let day {
-                sql = """
-                SELECT s.*, l.totalPlays, l.totalListenedMs
-                FROM songs s
-                INNER JOIN (
-                    SELECT songId,
-                           SUM(plays) AS totalPlays,
-                           SUM(listenedMs) AS totalListenedMs,
-                           MAX(lastPlayedAt) AS latestPlayedAt
-                    FROM listening
-                    WHERE day >= ?
-                    GROUP BY songId
-                    HAVING SUM(plays) > 0 OR SUM(listenedMs) > 0
-                ) l ON l.songId = s.id
-                ORDER BY l.totalPlays DESC, l.totalListenedMs DESC, l.latestPlayedAt DESC, s.id ASC
-                LIMIT ?
-                """
-                arguments = [day, limit]
-            } else {
-                sql = """
-                SELECT s.*, l.totalPlays, l.totalListenedMs
-                FROM songs s
-                INNER JOIN (
-                    SELECT songId,
-                           SUM(plays) AS totalPlays,
-                           SUM(listenedMs) AS totalListenedMs,
-                           MAX(lastPlayedAt) AS latestPlayedAt
-                    FROM listening
-                    GROUP BY songId
-                    HAVING SUM(plays) > 0 OR SUM(listenedMs) > 0
-                ) l ON l.songId = s.id
-                ORDER BY l.totalPlays DESC, l.totalListenedMs DESC, l.latestPlayedAt DESC, s.id ASC
-                LIMIT ?
-                """
-                arguments = [limit]
-            }
-
-            let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
-            return try rows.map { row in
-                let song = try SongRecord(row: row)
-                let plays = (row["totalPlays"] as Int?) ?? 0
-                let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
-                return MostPlayedSong(song: song, plays: plays, listenedMs: listenedMs)
-            }
-        }
-        return items ?? []
+        return (try? database.writer.read { db in
+            try Self.readMostPlayed(db: db, since: day, limit: limit)
+        }) ?? []
     }
 
     /// Returns aggregate plays and listened milliseconds since `day` (inclusive `YYYY-MM-DD`, or all time when `nil`).
     func listeningTotals(since day: String?) -> ListeningTotals {
-        let totals: ListeningTotals? = try? database.writer.read { db in
-            let row: Row?
-            if let day {
-                row = try Row.fetchOne(
-                    db,
-                    sql: """
-                    SELECT COALESCE(SUM(plays), 0) AS totalPlays,
-                           COALESCE(SUM(listenedMs), 0) AS totalListenedMs
-                    FROM listening
-                    WHERE day >= ?
-                    """,
-                    arguments: [day]
-                )
-            } else {
-                row = try Row.fetchOne(
-                    db,
-                    sql: """
-                    SELECT COALESCE(SUM(plays), 0) AS totalPlays,
-                           COALESCE(SUM(listenedMs), 0) AS totalListenedMs
-                    FROM listening
-                    """
-                )
-            }
-            guard let row else { return .zero }
-            let plays = (row["totalPlays"] as Int?) ?? 0
-            let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
-            return ListeningTotals(plays: plays, listenedMs: listenedMs)
-        }
-        return totals ?? .zero
+        (try? database.writer.read { db in
+            try Self.readListeningTotals(db: db, since: day)
+        }) ?? .zero
     }
 
     /// Aggregates listening history by primary artist since `day` (inclusive `YYYY-MM-DD`, or all time when `nil`).
     func topArtists(since day: String?, limit: Int = 10) -> [MostPlayedArtist] {
         guard limit > 0 else { return [] }
-        let songs = mostPlayed(since: day, limit: 10_000)
-        guard !songs.isEmpty else { return [] }
+        return (try? database.writer.read { db in
+            try Self.readTopArtists(db: db, since: day, limit: limit)
+        }) ?? []
+    }
+
+    /// Loads totals, ranked songs, and top artists in one off-main-thread SQLite read transaction.
+    func mostPlayedSnapshot(
+        since day: String?,
+        songLimit: Int = 50,
+        artistLimit: Int = 10
+    ) async -> MostPlayedSnapshot {
+        let database = self.database
+        return await Task.detached(priority: .userInitiated) {
+            (try? database.writer.read { db in
+                let totals = try Self.readListeningTotals(db: db, since: day)
+                let songs = try Self.readMostPlayed(db: db, since: day, limit: songLimit)
+                let artists = try Self.readTopArtists(db: db, since: day, limit: artistLimit)
+                return MostPlayedSnapshot(totals: totals, songs: songs, artists: artists)
+            }) ?? .empty
+        }.value
+    }
+
+    /// Returns all-time plays and listened milliseconds keyed by `songId` for library sorting.
+    func listeningStatsBySong() -> [String: SongListeningStats] {
+        (try? database.writer.read { db in
+            try Self.readListeningStatsBySong(db: db)
+        }) ?? [:]
+    }
+
+    /// Loads all-time per-song listening stats off the main thread for library sorting.
+    func fetchListeningStatsBySong() async -> [String: SongListeningStats] {
+        let database = self.database
+        return await Task.detached(priority: .userInitiated) {
+            (try? database.writer.read { db in
+                try Self.readListeningStatsBySong(db: db)
+            }) ?? [:]
+        }.value
+    }
+
+    nonisolated private static func readMostPlayed(
+        db: Database,
+        since day: String?,
+        limit: Int
+    ) throws -> [MostPlayedSong] {
+        guard limit > 0 else { return [] }
+        let sql: String
+        let arguments: StatementArguments
+        if let day {
+            sql = """
+            SELECT s.*, l.totalPlays, l.totalListenedMs
+            FROM songs s
+            INNER JOIN (
+                SELECT songId,
+                       SUM(plays) AS totalPlays,
+                       SUM(listenedMs) AS totalListenedMs,
+                       MAX(lastPlayedAt) AS latestPlayedAt
+                FROM listening
+                WHERE day >= ?
+                GROUP BY songId
+                HAVING SUM(plays) > 0 OR SUM(listenedMs) > 0
+            ) l ON l.songId = s.id
+            ORDER BY l.totalPlays DESC, l.totalListenedMs DESC, l.latestPlayedAt DESC, s.id ASC
+            LIMIT ?
+            """
+            arguments = [day, limit]
+        } else {
+            sql = """
+            SELECT s.*, l.totalPlays, l.totalListenedMs
+            FROM songs s
+            INNER JOIN (
+                SELECT songId,
+                       SUM(plays) AS totalPlays,
+                       SUM(listenedMs) AS totalListenedMs,
+                       MAX(lastPlayedAt) AS latestPlayedAt
+                FROM listening
+                GROUP BY songId
+                HAVING SUM(plays) > 0 OR SUM(listenedMs) > 0
+            ) l ON l.songId = s.id
+            ORDER BY l.totalPlays DESC, l.totalListenedMs DESC, l.latestPlayedAt DESC, s.id ASC
+            LIMIT ?
+            """
+            arguments = [limit]
+        }
+
+        let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
+        return try rows.map { row in
+            let song = try SongRecord(row: row)
+            let plays = (row["totalPlays"] as Int?) ?? 0
+            let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
+            return MostPlayedSong(song: song, plays: plays, listenedMs: listenedMs)
+        }
+    }
+
+    nonisolated private static func readListeningTotals(
+        db: Database,
+        since day: String?
+    ) throws -> ListeningTotals {
+        let row: Row?
+        if let day {
+            row = try Row.fetchOne(
+                db,
+                sql: """
+                SELECT COALESCE(SUM(plays), 0) AS totalPlays,
+                       COALESCE(SUM(listenedMs), 0) AS totalListenedMs
+                FROM listening
+                WHERE day >= ?
+                """,
+                arguments: [day]
+            )
+        } else {
+            row = try Row.fetchOne(
+                db,
+                sql: """
+                SELECT COALESCE(SUM(plays), 0) AS totalPlays,
+                       COALESCE(SUM(listenedMs), 0) AS totalListenedMs
+                FROM listening
+                """
+            )
+        }
+        guard let row else { return .zero }
+        let plays = (row["totalPlays"] as Int?) ?? 0
+        let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
+        return ListeningTotals(plays: plays, listenedMs: listenedMs)
+    }
+
+    nonisolated private static func readTopArtists(
+        db: Database,
+        since day: String?,
+        limit: Int
+    ) throws -> [MostPlayedArtist] {
+        guard limit > 0 else { return [] }
+        let sql: String
+        let arguments: StatementArguments
+        if let day {
+            sql = """
+            SELECT s.artist, s.artistId, s.artwork, s.metadata, l.totalPlays, l.totalListenedMs
+            FROM songs s
+            INNER JOIN (
+                SELECT songId,
+                       SUM(plays) AS totalPlays,
+                       SUM(listenedMs) AS totalListenedMs
+                FROM listening
+                WHERE day >= ?
+                GROUP BY songId
+                HAVING SUM(plays) > 0 OR SUM(listenedMs) > 0
+            ) l ON l.songId = s.id
+            """
+            arguments = [day]
+        } else {
+            sql = """
+            SELECT s.artist, s.artistId, s.artwork, s.metadata, l.totalPlays, l.totalListenedMs
+            FROM songs s
+            INNER JOIN (
+                SELECT songId,
+                       SUM(plays) AS totalPlays,
+                       SUM(listenedMs) AS totalListenedMs
+                FROM listening
+                GROUP BY songId
+                HAVING SUM(plays) > 0 OR SUM(listenedMs) > 0
+            ) l ON l.songId = s.id
+            """
+            arguments = StatementArguments()
+        }
+
+        struct ArtistMetadata: Decodable {
+            let artists: [String]?
+        }
 
         struct Accumulator {
             var name: String
@@ -706,19 +850,36 @@ final class LibraryRepository: ObservableObject {
             var listenedMs: Int64
         }
 
+        let rows = try Row.fetchAll(db, sql: sql, arguments: arguments)
+        guard !rows.isEmpty else { return [] }
+
+        let decoder = JSONDecoder()
         var byKey: [String: Accumulator] = [:]
-        for item in songs {
-            let primary = item.song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let fallback = item.song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        for row in rows {
+            let rawArtist: String = row["artist"] ?? ""
+            let metadata: String = row["metadata"] ?? "{}"
+            var primary = ""
+            if metadata.contains("\"artists\""),
+               let data = metadata.data(using: .utf8),
+               let decoded = try? decoder.decode(ArtistMetadata.self, from: data),
+               let first = decoded.artists?.first {
+                primary = first.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let fallback = rawArtist.trimmingCharacters(in: .whitespacesAndNewlines)
             let displayName = primary.isEmpty ? fallback : primary
             guard !displayName.isEmpty else { continue }
+
+            let plays = (row["totalPlays"] as Int?) ?? 0
+            let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
+            let rawArtwork: String? = row["artwork"]
+            let rawArtistId: String? = row["artistId"]
+            let candidateArtwork = (rawArtwork?.isEmpty == false) ? rawArtwork : nil
+            let candidateArtistId = (rawArtistId?.isEmpty == false) ? rawArtistId : nil
             let key = displayName.lowercased()
-            let candidateArtwork = (item.song.artwork?.isEmpty == false) ? item.song.artwork : nil
-            let candidateArtistId = (item.song.artistId?.isEmpty == false) ? item.song.artistId : nil
 
             if var existing = byKey[key] {
-                existing.plays += item.plays
-                existing.listenedMs += item.listenedMs
+                existing.plays += plays
+                existing.listenedMs += listenedMs
                 if existing.artistId == nil { existing.artistId = candidateArtistId }
                 if existing.artwork == nil { existing.artwork = candidateArtwork }
                 byKey[key] = existing
@@ -727,8 +888,8 @@ final class LibraryRepository: ObservableObject {
                     name: displayName,
                     artistId: candidateArtistId,
                     artwork: candidateArtwork,
-                    plays: item.plays,
-                    listenedMs: item.listenedMs
+                    plays: plays,
+                    listenedMs: listenedMs
                 )
             }
         }
@@ -751,30 +912,28 @@ final class LibraryRepository: ObservableObject {
             }
     }
 
-    /// Returns all-time plays and listened milliseconds keyed by `songId` for library sorting.
-    func listeningStatsBySong() -> [String: SongListeningStats] {
-        let stats: [String: SongListeningStats]? = try? database.writer.read { db in
-            let rows = try Row.fetchAll(
-                db,
-                sql: """
-                SELECT songId,
-                       COALESCE(SUM(plays), 0) AS totalPlays,
-                       COALESCE(SUM(listenedMs), 0) AS totalListenedMs
-                FROM listening
-                GROUP BY songId
-                """
-            )
-            var result: [String: SongListeningStats] = [:]
-            result.reserveCapacity(rows.count)
-            for row in rows {
-                guard let songId: String = row["songId"] else { continue }
-                let plays = (row["totalPlays"] as Int?) ?? 0
-                let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
-                result[songId] = SongListeningStats(plays: plays, listenedMs: listenedMs)
-            }
-            return result
+    nonisolated private static func readListeningStatsBySong(
+        db: Database
+    ) throws -> [String: SongListeningStats] {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+            SELECT songId,
+                   COALESCE(SUM(plays), 0) AS totalPlays,
+                   COALESCE(SUM(listenedMs), 0) AS totalListenedMs
+            FROM listening
+            GROUP BY songId
+            """
+        )
+        var result: [String: SongListeningStats] = [:]
+        result.reserveCapacity(rows.count)
+        for row in rows {
+            guard let songId: String = row["songId"] else { continue }
+            let plays = (row["totalPlays"] as Int?) ?? 0
+            let listenedMs = (row["totalListenedMs"] as Int64?) ?? 0
+            result[songId] = SongListeningStats(plays: plays, listenedMs: listenedMs)
         }
-        return stats ?? [:]
+        return result
     }
 
     // MARK: - Sync outbox & remote changes
@@ -1161,6 +1320,7 @@ final class LibraryRepository: ObservableObject {
 
     private func apply(_ snapshot: LibrarySnapshot) {
         guard snapshot != lastSnapshot else { return }
+        let previousPlaylists = lastSnapshot?.playlists
         lastSnapshot = snapshot
         songs = snapshot.songs
         songsById = snapshot.songsById
@@ -1169,6 +1329,32 @@ final class LibraryRepository: ObservableObject {
         favoriteIds = Set(favs.map(\.id))
         playlists = snapshot.playlists
         downloads = snapshot.downloads
+
+        if let previousPlaylists,
+           previousPlaylists != snapshot.playlists,
+           let enqueuer = keepDownloadedEnqueuer {
+            let previousKeepEntries: [String: Set<String>] = Dictionary(
+                uniqueKeysWithValues: previousPlaylists
+                    .filter(\.keepDownloaded)
+                    .map { ($0.id, Set($0.entryIds)) }
+            )
+            var seen: Set<String> = []
+            var newlyPending: [String] = []
+            for playlist in snapshot.playlists where playlist.keepDownloaded {
+                guard let priorEntries = previousKeepEntries[playlist.id] else { continue }
+                for songId in playlist.entryIds where !priorEntries.contains(songId) && seen.insert(songId).inserted {
+                    guard let song = snapshot.songsById[songId],
+                          song.source == "youtube",
+                          !song.offlineReady,
+                          snapshot.downloads[songId] == nil
+                    else { continue }
+                    newlyPending.append(songId)
+                }
+            }
+            if !newlyPending.isEmpty {
+                enqueuer(newlyPending)
+            }
+        }
     }
 
     private func reloadSnapshot() {
@@ -1177,6 +1363,40 @@ final class LibraryRepository: ObservableObject {
         }) {
             apply(snapshot)
         }
+    }
+
+    private func applyListeningFingerprint(_ fingerprint: ListeningFingerprint) {
+        guard fingerprint != lastListeningFingerprint else { return }
+        let hadPrevious = lastListeningFingerprint != nil
+        lastListeningFingerprint = fingerprint
+        if hadPrevious {
+            listeningRevision += 1
+        }
+    }
+
+    private func reloadListeningFingerprint() {
+        if let fingerprint = try? database.writer.read({ db in
+            try Self.fetchListeningFingerprint(db)
+        }) {
+            applyListeningFingerprint(fingerprint)
+        }
+    }
+
+    nonisolated private static func fetchListeningFingerprint(_ db: Database) throws -> ListeningFingerprint {
+        let row = try Row.fetchOne(
+            db,
+            sql: """
+            SELECT COUNT(*) AS rowCount,
+                   COALESCE(SUM(plays), 0) AS totalPlays,
+                   COALESCE(SUM(listenedMs), 0) AS totalListenedMs
+            FROM listening
+            """
+        )
+        return ListeningFingerprint(
+            count: (row?["rowCount"] as Int?) ?? 0,
+            plays: (row?["totalPlays"] as Int?) ?? 0,
+            listenedMs: (row?["totalListenedMs"] as Int64?) ?? 0
+        )
     }
 
     nonisolated private static func fetchSnapshot(_ db: Database) throws -> LibrarySnapshot {

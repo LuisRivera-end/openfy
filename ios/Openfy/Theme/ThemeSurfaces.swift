@@ -375,4 +375,15 @@ extension View {
             )
         }
     }
+
+    /// Applies iOS 26's soft top scroll edge effect so scrolled section headers
+    /// do not collide visually with the compact navigation bar title.
+    @ViewBuilder
+    func openfyTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26.0, *) {
+            self.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
 }

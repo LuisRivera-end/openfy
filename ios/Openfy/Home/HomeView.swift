@@ -89,10 +89,11 @@ struct HomeView: View {
                     collectionsSection
                 }
             }
-            .padding(.top, Theme.Spacing.xs)
             .padding(.bottom, Theme.Spacing.xl)
         }
+        .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
         .contentMargins(.bottom, Theme.Spacing.lg, for: .scrollContent)
+        .openfyTopScrollEdgeEffect()
         .background(OpenfyScreenBackground())
         .navigationTitle("Inicio")
         .navigationBarTitleDisplayMode(.large)

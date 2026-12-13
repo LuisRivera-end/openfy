@@ -611,10 +611,11 @@ struct DetailView: View {
                         SongRowView(
                             song: song,
                             isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
-                            isPlaying: playback.status == .playing || playback.status == .loading
+                            isPlaying: playback.status == .playing || playback.status == .loading,
+                            swipeActions: .none
                         ) {
                             recordRecentContext()
-                            playback.play(model.songs.map(Track.init(song:)), startAt: index)
+                            playback.play(model.songs.map(Track.init(song:)), startAt: index, context: model.title)
                         }
 
                         if index < model.songs.count - 1 {
@@ -794,10 +795,11 @@ struct DetailView: View {
                         song: song,
                         isCurrent: playback.current?.songId == SongRecord.youtubeId(song.videoId),
                         isPlaying: playback.status == .playing || playback.status == .loading,
-                        leading: .number(number)
+                        leading: .number(number),
+                        swipeActions: .none
                     ) {
                         recordRecentContext()
-                        playback.play(model.songs.map(Track.init(song:)), startAt: index)
+                        playback.play(model.songs.map(Track.init(song:)), startAt: index, context: model.title)
                     }
 
                     if index < model.songs.count - 1 {
@@ -819,13 +821,13 @@ struct DetailView: View {
     private func playAll() {
         guard !model.songs.isEmpty else { return }
         recordRecentContext()
-        playback.play(model.songs.map(Track.init(song:)), startAt: 0)
+        playback.play(model.songs.map(Track.init(song:)), startAt: 0, context: model.title)
     }
 
     private func playShuffled() {
         guard model.songs.count > 1 else { return }
         recordRecentContext()
-        playback.playShuffled(model.songs.map(Track.init(song:)))
+        playback.playShuffled(model.songs.map(Track.init(song:)), context: model.title)
     }
 
     private func handleAlbumDownloadTap() {

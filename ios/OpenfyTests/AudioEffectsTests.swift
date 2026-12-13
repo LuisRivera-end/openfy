@@ -43,6 +43,74 @@ final class AudioEffectsTests: XCTestCase {
         XCTAssertNil(missing)
     }
 
+    func testDownloadedMeasurementSurvivesOfflineRead() async throws {
+        let database = try LibraryDatabase.inMemory()
+        try await database.writer.write { db in
+            try db.execute(sql: "INSERT INTO songs(id, title, truePeakDb) VALUES ('youtube:x', 'Test', -7)")
+        }
+        try await Loudness.youtube(4).save(songId: "youtube:x", database: database)
+        let stale = Loudness(loudnessLufs: -24, truePeakDb: nil)
+        let overwritten = try await stale.save(songId: "youtube:x", database: database, localPath: "")
+        XCTAssertFalse(overwritten)
+        let offline = try await Loudness.local(songId: "youtube:x", database: database)
+        XCTAssertEqual(offline?.loudnessLufs, -10)
+        XCTAssertNil(offline?.truePeakDb)
+        XCTAssertEqual(offline?.gain(), -6)
+    }
+
+    func testReplayGainContainers() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func box(_ type: String, _ body: [UInt8]) -> [UInt8] {
+            [0, 0, 0, UInt8(body.count + 8)] + Array(type.utf8) + body
+        }
+        func freeform(_ key: String, _ value: String) -> [UInt8] {
+            let name = box("name", [0, 0, 0, 0] + Array(key.utf8))
+            let data = box("data", Array(repeating: UInt8(0), count: 8) + Array(value.utf8))
+            return box("----", name + data)
+        }
+        let entries = [("replaygain_track_gain", "-6,0 dB"), ("REPLAYGAIN_TRACK_PEAK", "0.5")]
+        var frames: [UInt8] = []
+        var comments: [UInt8] = [0, 0, 0, 0, 2, 0, 0, 0]
+        var atoms: [UInt8] = []
+        for (key, value) in entries {
+            let body = Array("\u{3}\(key)\0\(value)".utf8)
+            frames += Array("TXXX".utf8) + [0, 0, 0, UInt8(body.count), 0, 0] + body
+            let entry = Array("\(key)=\(value)".utf8)
+            comments += [UInt8(entry.count), 0, 0, 0] + entry
+            atoms += freeform(key, value)
+        }
+        let id3 = Array("ID3".utf8) + [3, 0, 0, 0, 0, 0, UInt8(frames.count)] + frames
+        let flac = Array("fLaC".utf8) + [132, 0, 0, UInt8(comments.count)] + comments
+        let meta = box("meta", [0, 0, 0, 0] + box("ilst", atoms))
+        let mp4 = box("moov", box("udta", meta))
+        for bytes in [id3, flac, mp4] {
+            try Data(bytes).write(to: url)
+            let result = try XCTUnwrap(ReplayGain.read(url))
+            XCTAssertEqual(result.loudnessLufs, -12)
+            XCTAssertEqual(try XCTUnwrap(result.truePeakDb), -6.0206, accuracy: 0.001)
+            try Data(bytes.dropLast()).write(to: url)
+            XCTAssertNil(ReplayGain.read(url))
+        }
+    }
+
+    func testIntegratedLoudnessAndPeakAcrossBuffers() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2400))
+        buffer.frameLength = 2400
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        var meter = LoudnessMeter(rate: 48000, channels: 1)
+        for i in 0..<2400 { samples[i] = 0 }
+        for _ in 0..<10 { meter.add(buffer) }
+        XCTAssertNil(meter.result)
+        meter = LoudnessMeter(rate: 48000, channels: 1)
+        for i in 0..<2400 { samples[i] = Float(0.1 * sin(Double(i) * .pi / 24)) }
+        for _ in 0..<20 { meter.add(buffer) }
+        let result = try XCTUnwrap(meter.result)
+        XCTAssertEqual(try XCTUnwrap(result.loudnessLufs), -23.0, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(result.truePeakDb), -20, accuracy: 0.1)
+    }
+
     func testAllPresets() throws {
         let rows = try cases("presets")
         XCTAssertEqual(rows.count, 23)
@@ -147,8 +215,8 @@ final class AudioEffectsTests: XCTestCase {
             values[12] = 1
             tap.publish(values)
             tap.process(buffer.mutableAudioBufferList, frames: 4800)
-            XCTAssertEqual(samples[0][0], 0.2, accuracy: 0.001)
-            XCTAssertEqual(samples[0][1199 * stride], 0.15, accuracy: 0.001)
+            XCTAssertEqual(samples[0][0], 0.10024, accuracy: 0.001)
+            XCTAssertEqual(samples[0][1199 * stride], 0.10024, accuracy: 0.001)
             XCTAssertLessThanOrEqual(samples[0][4799 * stride], 0.89126)
             XCTAssertGreaterThan(samples[0][4799 * stride], 0.7)
             XCTAssertEqual(samples[1][4799 * stride], 0)
@@ -156,7 +224,17 @@ final class AudioEffectsTests: XCTestCase {
             tap.publish(.zero)
             for i in 0..<4800 { samples[0][i * stride] = 0.25 }
             tap.process(buffer.mutableAudioBufferList, frames: 4800)
+            XCTAssertEqual(samples[0][1199 * stride], 0.18765, accuracy: 0.001)
             XCTAssertEqual(samples[0][2399 * stride], 0.25, accuracy: 0.00001)
+
+            values[10] = -6
+            values[5] = 6
+            tap.publish(values)
+            tap.prepare(format.streamDescription.pointee)
+            samples[0][0] = 0.25
+            tap.process(buffer.mutableAudioBufferList, frames: 1)
+            let first = Equalizer.coefficients(band: 5, db: 6, rate: 48000)[0]
+            XCTAssertEqual(samples[0][0], 0.25 * powf(10, -12.0 / 20) * first, accuracy: 0.00001)
 
             var unsupported = format.streamDescription.pointee
             unsupported.mBitsPerChannel = 16

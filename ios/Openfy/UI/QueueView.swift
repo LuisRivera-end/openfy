@@ -52,6 +52,15 @@ struct QueueView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Opciones de la pista")
+                    if items.count > 1 {
+                        // Keep a non-button drag surface for List's long-press reorder gesture.
+                        Image(systemName: "line.3.horizontal")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(colors.text)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .accessibilityHidden(true)
+                    }
                 }
                 .moveDisabled(items.count < 2)
                 .listRowBackground(Color.clear)
@@ -65,9 +74,10 @@ struct QueueView: View {
                 playback.moveUpcoming(fromOffsets: offsets, toOffset: destination)
             }
         }
-        .environment(\.editMode, .constant(items.count > 1 ? .active : .inactive))
         .listStyle(.plain)
+        .contentMargins(.bottom, 12, for: .scrollContent)
         .scrollContentBackground(.hidden)
+        .clipped()
         .sheet(isPresented: $showTransitions) {
             NavigationStack {
                 TransitionsSettingsView()

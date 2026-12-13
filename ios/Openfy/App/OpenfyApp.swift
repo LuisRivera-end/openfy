@@ -45,6 +45,10 @@ final class AppServices {
         library = LibraryRepository(database: database, filesRoot: filesRoot)
         downloads = DownloadManager(catalog: catalog, library: library, filesRoot: filesRoot)
         downloads.reconcile()
+        let downloadManager = downloads
+        library.keepDownloadedEnqueuer = { [weak downloadManager] songIds in
+            for songId in songIds { downloadManager?.enqueue(songId: songId) }
+        }
 
         fixtures?.seed(library: library, database: database)
         mixSettings = MixSettings(defaults: fixtures?.defaults ?? .standard)

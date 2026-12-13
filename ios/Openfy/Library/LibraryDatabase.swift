@@ -158,6 +158,11 @@ final class LibraryDatabase: @unchecked Sendable {
                 t.add(column: "mixScanned", .integer).notNull().defaults(to: 0)
             }
         }
+        migrator.registerMigration("v5-listening-index") { db in
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_listening_day ON listening(day)"
+            )
+        }
         return migrator
     }
 }

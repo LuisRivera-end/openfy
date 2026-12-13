@@ -11,6 +11,7 @@ struct SearchView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var isPlayingTopResult = false
+    @State private var topResultPlayError: String?
 
     private var gridColumns: [GridItem] {
         if dynamicTypeSize.isAccessibilitySize {
@@ -43,6 +44,9 @@ struct SearchView: View {
         )
         .onSubmit(of: .search) {
             search.submit()
+        }
+        .onChange(of: search.topResult) { _, _ in
+            topResultPlayError = nil
         }
     }
 
@@ -255,31 +259,38 @@ struct SearchView: View {
 
     @ViewBuilder
     private var allResultsContent: some View {
-        topResultSection
-        songsPreviewSection
-        artistsPreviewSection
-        albumsPreviewSection
+        if search.allSectionsFailed, let message = search.allSectionsErrorMessage {
+            categoryErrorState(message: message, isOffline: search.allSectionsOffline)
+        } else {
+            topResultSection
+            songsPreviewSection
+            artistsPreviewSection
+            albumsPreviewSection
+        }
     }
 
+    @ViewBuilder
     private var topResultSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Resultado más relevante")
-                .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(colors.text)
-                .padding(.horizontal, Theme.Spacing.md)
-                .accessibilityAddTraits(.isHeader)
+        if search.topResult != nil || search.isAnySectionLoading || search.allSectionsEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("Resultado más relevante")
+                    .font(Theme.Typography.sectionTitle)
+                    .foregroundStyle(colors.text)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .accessibilityAddTraits(.isHeader)
 
-            if let top = search.topResult {
-                topResultCard(top)
-                    .padding(.horizontal, Theme.Spacing.md)
-            } else if search.isAnySectionLoading {
-                topResultPlaceholder
-                    .padding(.horizontal, Theme.Spacing.md)
-            } else if search.allSectionsEmpty {
-                Text("No hay coincidencias disponibles. Prueba con otra búsqueda.")
-                    .font(Theme.Typography.rowSubtitle)
-                    .foregroundStyle(colors.textMuted)
-                    .padding(.horizontal, Theme.Spacing.md)
+                if let top = search.topResult {
+                    topResultCard(top)
+                        .padding(.horizontal, Theme.Spacing.md)
+                } else if search.isAnySectionLoading {
+                    topResultPlaceholder
+                        .padding(.horizontal, Theme.Spacing.md)
+                } else if search.allSectionsEmpty {
+                    Text("No hay coincidencias disponibles. Prueba con otra búsqueda.")
+                        .font(Theme.Typography.rowSubtitle)
+                        .foregroundStyle(colors.textMuted)
+                        .padding(.horizontal, Theme.Spacing.md)
+                }
             }
         }
     }
@@ -300,29 +311,49 @@ struct SearchView: View {
 
     @ViewBuilder
     private func topResultCard(_ top: TopSearchResult) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            topResultNavigationArea(top)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.sm) {
+                topResultNavigationArea(top)
 
-            Button {
-                playTopResult(top)
-            } label: {
-                ZStack {
-                    if isPlayingTopResult {
-                        ProgressView()
-                            .tint(colors.onAccent)
-                    } else {
-                        Image(systemName: "play.fill")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(colors.onAccent)
+                Button {
+                    playTopResult(top)
+                } label: {
+                    ZStack {
+                        if isPlayingTopResult {
+                            ProgressView()
+                                .tint(colors.onAccent)
+                        } else {
+                            Image(systemName: "play.fill")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(colors.onAccent)
+                        }
                     }
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .background(Circle().fill(colors.accent))
+                    .clipShape(Circle())
                 }
-                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
-                .background(Circle().fill(colors.accent))
-                .clipShape(Circle())
+                .buttonStyle(.plain)
+                .disabled(isPlayingTopResult)
+                .accessibilityLabel("Reproducir \(top.title)")
             }
-            .buttonStyle(.plain)
-            .disabled(isPlayingTopResult)
-            .accessibilityLabel("Reproducir \(top.title)")
+
+            if let playError = topResultPlayError {
+                OpenfyDivider()
+                HStack(spacing: Theme.Spacing.sm) {
+                    Text(playError)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(colors.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button("Reintentar") {
+                        playTopResult(top)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(colors.accentText)
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                    .disabled(isPlayingTopResult)
+                }
+            }
         }
         .padding(Theme.Spacing.sm)
         .openfySurface(.surface, cornerRadius: 14)
@@ -406,38 +437,54 @@ struct SearchView: View {
 
     private func playTopResult(_ top: TopSearchResult) {
         search.recordCurrentSearchIfNeeded()
+        topResultPlayError = nil
         isPlayingTopResult = true
         Task {
             defer { isPlayingTopResult = false }
-            let tracks = await search.loadTracksForTopResult(top)
-            guard !tracks.isEmpty else { return }
-            switch top {
-            case let .song(song):
-                recents.record(RecentContext(
-                    kind: .song,
-                    id: SongRecord.youtubeId(song.videoId),
-                    title: song.title,
-                    subtitle: song.artists.joined(separator: ", "),
-                    artwork: song.artwork
-                ))
-            case let .artist(artist):
-                recents.record(RecentContext(
-                    kind: .artist,
-                    id: artist.id,
-                    title: artist.name,
-                    subtitle: "Artista",
-                    artwork: artist.artwork
-                ))
-            case let .album(album):
-                recents.record(RecentContext(
-                    kind: .album,
-                    id: album.id,
-                    title: album.title,
-                    subtitle: album.artistLine,
-                    artwork: album.artwork
-                ))
+            do {
+                let tracks = try await search.loadTracksForTopResult(top)
+                guard search.topResult == top else { return }
+                guard !tracks.isEmpty else {
+                    topResultPlayError = "No hay canciones disponibles para reproducir."
+                    return
+                }
+                let context: String?
+                switch top {
+                case let .song(song):
+                    context = nil
+                    recents.record(RecentContext(
+                        kind: .song,
+                        id: SongRecord.youtubeId(song.videoId),
+                        title: song.title,
+                        subtitle: song.artists.joined(separator: ", "),
+                        artwork: song.artwork
+                    ))
+                case let .artist(artist):
+                    context = artist.name
+                    recents.record(RecentContext(
+                        kind: .artist,
+                        id: artist.id,
+                        title: artist.name,
+                        subtitle: "Artista",
+                        artwork: artist.artwork
+                    ))
+                case let .album(album):
+                    context = album.title
+                    recents.record(RecentContext(
+                        kind: .album,
+                        id: album.id,
+                        title: album.title,
+                        subtitle: album.artistLine,
+                        artwork: album.artwork
+                    ))
+                }
+                playback.play(tracks.map(Track.init(song:)), startAt: 0, context: context)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard search.topResult == top else { return }
+                topResultPlayError = catalogMessage(error)
             }
-            playback.play(tracks.map(Track.init(song:)), startAt: 0)
         }
     }
 
@@ -454,7 +501,7 @@ struct SearchView: View {
             switch search.songsState {
             case .idle, .loading:
                 sectionLoadingRow("Buscando canciones…")
-            case let .failed(message):
+            case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.songs) }
             case .loaded:
                 if search.songs.isEmpty {
@@ -499,7 +546,7 @@ struct SearchView: View {
             switch search.artistsState {
             case .idle, .loading:
                 sectionLoadingRow("Buscando artistas…")
-            case let .failed(message):
+            case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.artists) }
             case .loaded:
                 if search.artists.isEmpty {
@@ -531,7 +578,7 @@ struct SearchView: View {
             switch search.albumsState {
             case .idle, .loading:
                 sectionLoadingRow("Buscando álbumes…")
-            case let .failed(message):
+            case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.albums) }
             case .loaded:
                 if search.albums.isEmpty {
@@ -559,7 +606,7 @@ struct SearchView: View {
         if search.songsState.isLoading && search.songs.isEmpty {
             sectionLoadingRow("Buscando canciones…")
         } else if let error = search.songsState.errorMessage, search.songs.isEmpty {
-            categoryErrorState(message: error)
+            categoryErrorState(message: error, isOffline: search.songsState.isOfflineError)
         } else if search.isEmptyResult {
             noResultsState
         } else {
@@ -599,7 +646,7 @@ struct SearchView: View {
         if search.artistsState.isLoading && search.artists.isEmpty {
             sectionLoadingRow("Buscando artistas…")
         } else if let error = search.artistsState.errorMessage, search.artists.isEmpty {
-            categoryErrorState(message: error)
+            categoryErrorState(message: error, isOffline: search.artistsState.isOfflineError)
         } else if search.isEmptyResult {
             noResultsState
         } else {
@@ -624,7 +671,7 @@ struct SearchView: View {
         if search.albumsState.isLoading && search.albums.isEmpty {
             sectionLoadingRow("Buscando álbumes…")
         } else if let error = search.albumsState.errorMessage, search.albums.isEmpty {
-            categoryErrorState(message: error)
+            categoryErrorState(message: error, isOffline: search.albumsState.isOfflineError)
         } else if search.isEmptyResult {
             noResultsState
         } else {
@@ -775,16 +822,23 @@ struct SearchView: View {
         .padding(.vertical, Theme.Spacing.xs)
     }
 
-    private func categoryErrorState(message: String) -> some View {
+    private func categoryErrorState(message: String, isOffline: Bool = false) -> some View {
         VStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: isOffline ? "wifi.slash" : "exclamationmark.triangle.fill")
                 .font(.largeTitle)
-                .foregroundStyle(colors.danger)
+                .foregroundStyle(isOffline ? colors.textMuted : colors.danger)
                 .accessibilityHidden(true)
+
+            if isOffline {
+                Text("Sin conexión")
+                    .font(Theme.Typography.sectionTitle)
+                    .foregroundStyle(colors.text)
+                    .multilineTextAlignment(.center)
+            }
 
             Text(message)
                 .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.text)
+                .foregroundStyle(isOffline ? colors.textMuted : colors.text)
                 .multilineTextAlignment(.center)
 
             Button("Reintentar") {

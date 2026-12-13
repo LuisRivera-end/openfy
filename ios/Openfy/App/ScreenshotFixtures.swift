@@ -34,27 +34,27 @@ final class ScreenshotFixtures {
     func seed(library: LibraryRepository, database: LibraryDatabase) {
         let catalog: [(String, String, String)] = [
             ("Blinding Lights", "The Weeknd", "4NRXx6U8ABQ"),
-            ("Tit? Me Pregunt?", "Bad Bunny", "Cr8K88UcO0s"),
+            ("Tit\u{00ED} Me Pregunt\u{00F3}", "Bad Bunny", "Cr8K88UcO0s"),
             ("Ojitos Lindos", "Bad Bunny", "Dwij-bHkwL0"),
             ("Classy 101", "Feid", "K9KfHkH3P2M"),
             ("Flowers", "Miley Cyrus", "G7KNmW9a75Y"),
             ("As It Was", "Harry Styles", "H5v3kku4y6Q"),
             ("Starboy", "The Weeknd", "34Na4j8AVgA"),
             ("La Bachata", "Manuel Turizo", "wlS6Ix7mA0w"),
-            ("Despech?", "ROSAL?A", "5g2hT4GmAGU"),
+            ("Despech\u{00E1}", "ROSAL\u{00CD}A", "5g2hT4GmAGU"),
             ("Vampire", "Olivia Rodrigo", "RlPNh_PBZb4"),
             ("Flower In A Hurricane [From GTAVI: Original Score]", "Tangerine Dream", "dQw4w9WgXcQ"),
             ("Save Your Tears", "The Weeknd", "XXYlFuWEuKI"),
             ("Levitating", "Dua Lipa", "TUVcZfQe-Kw"),
             ("Watermelon Sugar", "Harry Styles", "E07s5ZYygMg"),
-            ("Haw?i", "Maluma", "pK060iUFWXg"),
+            ("Haw\u{00E1}i", "Maluma", "pK060iUFWXg"),
             ("Provenza", "Karol G", "ca48oMV59LU"),
-            ("La Canci?n", "J Balvin", "uC6x8XU0X0U"),
+            ("La Canci\u{00F3}n", "J Balvin", "uC6x8XU0X0U"),
             ("Ella Baila Sola", "Eslabon Armado", "lZiaYpD9ZrI"),
             ("Luna", "Feid", "jRv_3Z0iU0Y"),
             ("Un x100to", "Grupo Frontera", "IHW9s5miC9M"),
             ("Todo de Ti", "Rauw Alejandro", "CFPLIaMpGrY"),
-            ("D?kiti", "Bad Bunny", "TmKh7lAwnBI"),
+            ("D\u{00E1}kiti", "Bad Bunny", "TmKh7lAwnBI"),
             ("La Curiosidad", "Jay Wheeler", "g8YkArD1fJM"),
             ("Bichota", "Karol G", "QaXhVryxVBk"),
             ("Tusa", "Karol G", "tbneQDc2H3I"),
@@ -87,7 +87,8 @@ final class ScreenshotFixtures {
                     try db.execute(sql: "INSERT INTO listening (id, songId, day, listenedMs, plays, lastPlayedAt) VALUES (?, ?, ?, ?, ?, ?)", arguments: ["fixture-\(day)", songId, formatter.string(from: date), 180000, 1 + day % 5, Int64(date.timeIntervalSince1970 * 1000)])
                 }
             }
-            sessionStore.save(PlaybackSession(queue: Array(tracks.prefix(11)), index: 0, position: 42))
+            let longTitle = ProcessInfo.processInfo.arguments.contains("-openfyScreenshotLongTitle")
+            sessionStore.save(PlaybackSession(queue: Array(tracks.prefix(11)), index: longTitle ? 10 : 0, position: 42))
         } catch {
             fatalError("Could not seed screenshot fixtures: \(error)")
         }
