@@ -378,7 +378,23 @@
     "captions": "Subtítulos",
     "exitFullscreen": "Salir de pantalla completa",
     "videoLoading": "Cargando vídeo…",
-    "showUpcoming": "Mostrar siguientes canciones"
+    "showUpcoming": "Mostrar siguientes canciones",
+    "mix": {
+      "labelAutomix": "AUTOMIX",
+      "labelCrossfade": "CROSSFADE",
+      "seconds": "{seconds} s",
+      "bpm": "{bpm} BPM",
+      "bpmChange": "{from} → {to} BPM",
+      "noteAutomix": "Mezcla automática",
+      "noteCrossfade": "Fundido cruzado",
+      "tempoSync": "Tempo sincronizado",
+      "key": "Tono {key}",
+      "keyChange": "Tono {from} → {to}",
+      "modeAutomix": "AutoMix",
+      "modeCrossfade": "Crossfade",
+      "a11y": "Mezclando con {mode}: {figure}, {note}",
+      "a11ySeconds": "{seconds} s de mezcla"
+    }
   },
   "lyrics": {
     "title": "Letras",
