@@ -57,7 +57,21 @@ struct LibraryView: View {
         !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filters.hasActiveFilters
     }
 
-    var body: some View {
+    private var importSummaryBinding: Binding<Bool> {
+        Binding(
+            get: { importSummaryMessage != nil },
+            set: { if !$0 { importSummaryMessage = nil } }
+        )
+    }
+
+    private var errorBinding: Binding<Bool> {
+        Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )
+    }
+
+    private var base: some View {
         VStack(spacing: 0) {
             sectionPicker
 
@@ -166,87 +180,89 @@ struct LibraryView: View {
                 prompt: "Buscar en tu biblioteca"
             )
         )
-        .onAppear {
-            recomputeFilteredSongs()
-            recomputeCollections()
-        }
-        .task {
-            if filters.sortOrder == .plays || filters.sortOrder == .minutes {
-                await reloadListeningStats()
+    }
+
+    private var withTriggers: some View {
+        base
+            .onAppear {
+                recomputeFilteredSongs()
+                recomputeCollections()
             }
-        }
-        .onChange(of: library.songs) { _, _ in
-            recomputeFilteredSongs()
-            recomputeCollections()
-        }
-        .onChange(of: searchQuery) { _, _ in
-            recomputeFilteredSongs()
-        }
-        .onChange(of: filters) { _, next in
-            recomputeFilteredSongs()
-            if next.sortOrder == .plays || next.sortOrder == .minutes {
-                Task { await reloadListeningStats() }
+            .task {
+                if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+                    await reloadListeningStats()
+                }
             }
-        }
-        .onChange(of: library.downloads) { _, _ in
-            if filters.onlyDownloaded {
+            .onChange(of: library.songs) { _, _ in
+                recomputeFilteredSongs()
+                recomputeCollections()
+            }
+            .onChange(of: searchQuery) { _, _ in
                 recomputeFilteredSongs()
             }
-        }
-        .onChange(of: listeningStats) { _, _ in
-            if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+            .onChange(of: filters) { _, next in
                 recomputeFilteredSongs()
+                if next.sortOrder == .plays || next.sortOrder == .minutes {
+                    Task { await reloadListeningStats() }
+                }
             }
-        }
-        .onChange(of: collectionSortOrder) { _, _ in
-            recomputeCollections()
-        }
-        .onChange(of: library.listeningRevision) { _, _ in
-            if filters.sortOrder == .plays || filters.sortOrder == .minutes {
-                Task { await reloadListeningStats() }
+            .onChange(of: library.downloads) { _, _ in
+                if filters.onlyDownloaded {
+                    recomputeFilteredSongs()
+                }
             }
-        }
-        .sheet(isPresented: $isFilterSheetPresented) {
-            LibraryFilterSheet(filters: $filters)
-        }
-        .fileImporter(
-            isPresented: $isImporterPresented,
-            allowedContentTypes: Self.importableAudioTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            handleFileImport(result)
-        }
-        .alert("Crear playlist", isPresented: $showNewPlaylistAlert) {
-            TextField("Nombre", text: $newPlaylistName)
-            Button("Guardar") {
-                createPlaylist()
+            .onChange(of: listeningStats) { _, _ in
+                if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+                    recomputeFilteredSongs()
+                }
             }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Escribe un nombre para tu nueva lista.")
-        }
-        .alert(
-            "Importación completada",
-            isPresented: Binding(
-                get: { importSummaryMessage != nil },
-                set: { if !$0 { importSummaryMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(importSummaryMessage ?? "")
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
+            .onChange(of: collectionSortOrder) { _, _ in
+                recomputeCollections()
+            }
+            .onChange(of: library.listeningRevision) { _, _ in
+                if filters.sortOrder == .plays || filters.sortOrder == .minutes {
+                    Task { await reloadListeningStats() }
+                }
+            }
+    }
+
+    var body: some View {
+        withTriggers
+            .sheet(isPresented: $isFilterSheetPresented) {
+                LibraryFilterSheet(filters: $filters)
+            }
+            .fileImporter(
+                isPresented: $isImporterPresented,
+                allowedContentTypes: Self.importableAudioTypes,
+                allowsMultipleSelection: true
+            ) { result in
+                handleFileImport(result)
+            }
+            .alert("Crear playlist", isPresented: $showNewPlaylistAlert) {
+                TextField("Nombre", text: $newPlaylistName)
+                Button("Guardar") {
+                    createPlaylist()
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Escribe un nombre para tu nueva lista.")
+            }
+            .alert(
+                "Importación completada",
+                isPresented: importSummaryBinding
+            ) {
+                Button("Aceptar", role: .cancel) {}
+            } message: {
+                Text(importSummaryMessage ?? "")
+            }
+            .alert(
+                "No se pudo completar",
+                isPresented: errorBinding
+            ) {
+                Button("Aceptar", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
     }
 
     @ViewBuilder
