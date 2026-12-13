@@ -95,7 +95,7 @@ enum MixScan {
             windowRms: io.windowRms,
             winSamples: io.winSamples
         )
-        let (bpm, beatOffsetMs) = detectTempoAndOffset(
+        let (bpm, beatOffsetMs, bpmConfidence) = detectTempoAndOffset(
             samples: mono22k,
             segStart: seg.segStart,
             segLen: seg.segLen,
@@ -103,7 +103,7 @@ enum MixScan {
             sampleRate: sampleRate,
             baseTimeOffsetMs: 0.0
         )
-        let camelot = detectCamelotKey(
+        let (camelot, keyConfidence) = detectCamelotKey(
             samples: mono22k,
             segStart: seg.segStart,
             segLen: seg.segLen,
@@ -114,6 +114,8 @@ enum MixScan {
             bpm: bpm,
             beatOffsetMs: beatOffsetMs,
             camelot: camelot,
+            bpmConfidence: bpmConfidence,
+            keyConfidence: keyConfidence,
             introEndMs: io.introEndMs,
             outroStartMs: io.outroStartMs,
             introPeakMs: io.introPeakMs,
@@ -335,7 +337,7 @@ enum MixScan {
             windowRms: primaryWindows,
             winSamples: winSamples
         )
-        let (bpm, beatOffsetMs) = detectTempoAndOffset(
+        let (bpm, beatOffsetMs, bpmConfidence) = detectTempoAndOffset(
             samples: primarySamples,
             segStart: seg.segStart,
             segLen: seg.segLen,
@@ -343,7 +345,7 @@ enum MixScan {
             sampleRate: sampleRate,
             baseTimeOffsetMs: primaryBaseOffsetMs
         )
-        let camelot = detectCamelotKey(
+        let (camelot, keyConfidence) = detectCamelotKey(
             samples: primarySamples,
             segStart: seg.segStart,
             segLen: seg.segLen,
@@ -354,6 +356,8 @@ enum MixScan {
             bpm: bpm,
             beatOffsetMs: beatOffsetMs,
             camelot: camelot,
+            bpmConfidence: bpmConfidence,
+            keyConfidence: keyConfidence,
             introEndMs: introEndMs,
             outroStartMs: outroStartMs,
             introPeakMs: introPeakMs,
@@ -623,19 +627,19 @@ enum MixScan {
         segRms: Double,
         sampleRate: Int,
         baseTimeOffsetMs: Double
-    ) -> (Double, Int) {
+    ) -> (Double, Int, Double) {
         let powShift = max(0, Int(mixJsRound(log2(max(1.0, Double(sampleRate) / Double(MixScan.sampleRate))))))
         let fftSize = 1024 << max(0, powShift)
         let hopSize = fftSize >> 2
-        guard segLen >= fftSize + hopSize * 4 else { return (120.0, 0) }
+        guard segLen >= fftSize + hopSize * 4 else { return (120.0, 0, 0) }
 
         let fps = Double(sampleRate) / Double(hopSize)
         let numFrames = (segLen - fftSize) / hopSize + 1
-        guard numFrames >= 16 else { return (120.0, 0) }
+        guard numFrames >= 16 else { return (120.0, 0, 0) }
 
         let log2n = vDSP_Length(Int(mixJsRound(log2(Double(fftSize)))))
         guard let fftSetup = vDSP_create_fftsetupD(log2n, FFTRadix(kFFTRadix2)) else {
-            return (120.0, 0)
+            return (120.0, 0, 0)
         }
         defer { vDSP_destroy_fftsetupD(fftSetup) }
 
@@ -726,6 +730,7 @@ enum MixScan {
         for t in 0..<numFrames {
             prefix[t + 1] = prefix[t] + rawFlux[t]
         }
+        var acf0Sum = 0.0
         var onset = [Double](repeating: 0.0, count: numFrames)
         for t in 0..<numFrames {
             let lo = max(0, t - halfWin)
@@ -733,13 +738,17 @@ enum MixScan {
             let mean = (prefix[hi + 1] - prefix[lo]) / Double(hi - lo + 1)
             let value = rawFlux[t] - mean
             onset[t] = value > 0.0 ? value : 0.0
+            acf0Sum += onset[t] * onset[t]
         }
 
         let lagMin = max(2, Int(floor((60.0 * fps) / maxBpm)))
         let lagMax = min((numFrames / 2) - 1, Int(ceil((60.0 * fps) / minBpm)))
-        guard lagMax > lagMin + 2 else { return (120.0, 0) }
+        guard lagMax > lagMin + 2 else { return (120.0, 0, 0) }
 
         var acf = [Double](repeating: 0.0, count: lagMax + 2)
+        let acf0 = acf0Sum / Double(numFrames)
+        var sumAcf = 0.0
+        var countAcf = 0
         var maxAcf = 0.0
         let acfLo = max(1, lagMin - 1)
         let acfHi = lagMax + 1
@@ -752,11 +761,13 @@ enum MixScan {
             }
             let value = sum / Double(count)
             acf[l] = value
-            if l >= lagMin && l <= lagMax && value > maxAcf {
-                maxAcf = value
+            if l >= lagMin && l <= lagMax {
+                if value > maxAcf { maxAcf = value }
+                sumAcf += value
+                countAcf += 1
             }
         }
-        guard maxAcf.isFinite, maxAcf > 1e-12 else { return (120.0, 0) }
+        guard maxAcf.isFinite, maxAcf > 1e-12 else { return (120.0, 0, 0) }
 
         var bestLag = lagMin
         var bestScore = -1.0
@@ -778,6 +789,11 @@ enum MixScan {
         } else if peakLag < lagMax && acf[peakLag + 1] > acf[peakLag] && acf[peakLag + 1] >= acf[peakLag - 1] {
             peakLag += 1
         }
+
+        let meanAcf = countAcf > 0 ? sumAcf / Double(countAcf) : 0
+        let periodicity = clampDouble((acf[peakLag] - meanAcf) / (acf0 + 1e-12), 0, 1)
+        let energyFactor = clampDouble(acf0 / 0.25, 0, 1)
+        let confidence = mixJsRound(clampDouble(periodicity * energyFactor, 0, 1) * 1000) / 1000
 
         var refinedLag = Double(peakLag)
         if peakLag > 1 && peakLag <= lagMax {
@@ -889,7 +905,8 @@ enum MixScan {
             beatOffsetMs = 0
         }
 
-        return (bpm.isFinite ? bpm : 120.0, beatOffsetMs)
+        guard bpm.isFinite else { return (120, 0, 0) }
+        return (bpm, beatOffsetMs, confidence.isFinite ? confidence : 0)
     }
 
     private static func pearsonCorrelation(chroma: [Double], tonic: Int, profile: [Double]) -> Double {
@@ -921,9 +938,9 @@ enum MixScan {
         segStart: Int,
         segLen: Int,
         sampleRate: Int
-    ) -> String {
+    ) -> (String, Double) {
         let chromaWin = min(segLen, max(1024, Int(mixJsRound(Double(sampleRate) * 0.25))))
-        guard chromaWin > 1 else { return "8B" }
+        guard chromaWin > 1 else { return ("8B", 0) }
         let maxFrames = 140
         let maxStartOffset = max(0, segLen - chromaWin)
         let frameCount = maxStartOffset == 0 ? 1 : min(maxFrames, maxStartOffset / max(1, chromaWin >> 1) + 1)
@@ -988,26 +1005,42 @@ enum MixScan {
 
         var totalNormSq = 0.0
         for c in 0..<12 { totalNormSq += totalChroma[c] * totalChroma[c] }
-        if totalNormSq <= 1e-12 { return "8B" }
+        if totalNormSq <= 1e-12 { return ("8B", 0) }
 
+        let mean = totalChroma.reduce(0, +) / 12
+        var variance = 0.0
+        for value in totalChroma { variance += (value - mean) * (value - mean) }
+        let cv = sqrt(variance / 12) / (mean + 1e-12)
+        var secondCorr = -Double.infinity
         var bestTonic = 0
         var bestMajor = true
         var bestCorr = -Double.infinity
         for tonic in 0..<12 {
             let majorCorr = pearsonCorrelation(chroma: totalChroma, tonic: tonic, profile: krumhanslMajor)
             if majorCorr > bestCorr {
+                secondCorr = bestCorr
                 bestCorr = majorCorr
                 bestTonic = tonic
                 bestMajor = true
+            } else if majorCorr > secondCorr {
+                secondCorr = majorCorr
             }
             let minorCorr = pearsonCorrelation(chroma: totalChroma, tonic: tonic, profile: krumhanslMinor)
             if minorCorr > bestCorr {
+                secondCorr = bestCorr
                 bestCorr = minorCorr
                 bestTonic = tonic
                 bestMajor = false
+            } else if minorCorr > secondCorr {
+                secondCorr = minorCorr
             }
         }
 
-        return bestMajor ? majorCamelot[bestTonic] : minorCamelot[bestTonic]
+        let contrast = clampDouble((cv - 0.05) / 0.35, 0, 1)
+        let margin = bestCorr.isFinite && secondCorr.isFinite
+            ? clampDouble((bestCorr - secondCorr) / 0.15, 0, 1) : 0
+        let raw = bestCorr.isFinite ? clampDouble(max(0, bestCorr) * contrast * (0.4 + 0.6 * margin), 0, 1) : 0
+        let confidence = mixJsRound(raw * 1000) / 1000
+        return (bestMajor ? majorCamelot[bestTonic] : minorCamelot[bestTonic], confidence.isFinite ? confidence : 0)
     }
 }

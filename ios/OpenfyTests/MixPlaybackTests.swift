@@ -215,15 +215,37 @@ final class MixPlaybackTests: XCTestCase {
             1.0,
             accuracy: 1e-4
         )
-        XCTAssertEqual(mid.incomingRate, 1.03, accuracy: 1e-4)
+        XCTAssertEqual(mid.incomingRate, 1.06, accuracy: 1e-4)
         XCTAssertFalse(mid.isComplete)
 
         let end = MixTransitionEvaluator.rampFrame(elapsedSec: 8.0, durationSec: 8.0, plan: plan)
         XCTAssertEqual(end.progress, 1.0, accuracy: 1e-6)
         XCTAssertEqual(end.outgoingVolume, 0.0, accuracy: 1e-5)
         XCTAssertEqual(end.incomingVolume, 1.0, accuracy: 1e-5)
-        XCTAssertEqual(end.incomingRate, 1.0, accuracy: 1e-5)
+        XCTAssertEqual(end.incomingRate, 1.06, accuracy: 1e-5)
         XCTAssertTrue(end.isComplete)
+        XCTAssertEqual(MixTransitionEvaluator.playbackRate(elapsedSec: 12, plan: plan), 1.03, accuracy: 1e-5)
+        XCTAssertEqual(MixTransitionEvaluator.playbackRate(elapsedSec: 16, plan: plan), 1)
+    }
+
+    func testLateStartUsesMediaOffsetAndCutsBelowQuarterSecond() {
+        let plan = TransitionPlan(kind: .beatmatch, durationSec: 6, outgoingStartSec: 180,
+                                  incomingStartSec: 2, initialPlaybackRate: 1.05, bassSwap: true)
+        let late = MixTransitionEvaluator.startTiming(plan: plan, position: 181)
+        XCTAssertEqual(late.offset, 3.05, accuracy: 1e-9)
+        XCTAssertEqual(late.duration, 5)
+        XCTAssertEqual(MixTransitionEvaluator.startTiming(plan: plan, position: 185.75).duration, 0.25)
+        XCTAssertEqual(MixTransitionEvaluator.startTiming(plan: plan, position: 185.8).duration, 0)
+    }
+
+    func testBassSwapEnvelope() {
+        for (t, outDb, inDb) in [(0.0, 0.0, -18.0), (0.15, 0, -18), (0.25, -3, -18),
+                                 (0.45, -9, -12), (0.55, -12, -9), (0.75, -18, -3),
+                                 (0.85, -18, 0), (1, -18, 0)] {
+            let gains = MixTransitionEvaluator.bassGains(progress: t)
+            XCTAssertEqual(gains.outgoing, Float(outDb), accuracy: 1e-5)
+            XCTAssertEqual(gains.incoming, Float(inDb), accuracy: 1e-5)
+        }
     }
 
     func testBeatmatchRateIsClampedWithinEightPercent() {
@@ -262,14 +284,29 @@ final class MixPlaybackTests: XCTestCase {
         XCTAssertEqual(MixTransitionEvaluator.evaluate(lastTrackWithStalePreload), .cancelPreload)
     }
 
-    func testSkipOrModeOffCancelsPriorPreloadCleanly() {
-        let modeOffWithPreload = makeSnapshot(
-            positionSec: 190.0,
-            mode: .off,
-            preloadedKey: "slot-0->slot-1@1"
-        )
-        XCTAssertEqual(MixTransitionEvaluator.evaluate(modeOffWithPreload), .cancelPreload)
+    func testGaplessPreloadsOffAndConsecutiveAlbumTracks() {
+        for mode in [TransitionMode.off, .automix] {
+            var snapshot = makeSnapshot(positionSec: 190, mode: mode)
+            snapshot.inOrder = true
+            snapshot.outgoing = TransitionTrackInput(albumId: "album", trackNumber: 1)
+            snapshot.incoming = TransitionTrackInput(albumId: "album", trackNumber: 2)
+            guard case let .preload(key, plan) = MixTransitionEvaluator.evaluate(snapshot) else {
+                return XCTFail("Expected gapless preload")
+            }
+            XCTAssertEqual(plan.kind, .none)
+            XCTAssertEqual(plan.preloadLeadSec, 10)
+            var ready = makeSnapshot(positionSec: 199.5, mode: mode, isStandbyReady: true,
+                                     preloadedKey: key, preloadedPlan: plan)
+            ready.inOrder = true
+            ready.outgoing = snapshot.outgoing
+            ready.incoming = snapshot.incoming
+            XCTAssertEqual(MixTransitionEvaluator.evaluate(ready), .beginTransition(plan: plan, effectiveDurationSec: 0))
+            XCTAssertEqual(MixTransitionEvaluator.startTiming(plan: plan, position: 199.5).delay, 0.5)
+        }
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(makeSnapshot(positionSec: 189, mode: .off)), .none)
+    }
 
+    func testSkipReplacesPriorPreloadCleanly() {
         // After skipping from slot-0 to slot-1, targetKey changes so stale preload is replaced.
         let afterSkip = makeSnapshot(
             currentIndex: 1,

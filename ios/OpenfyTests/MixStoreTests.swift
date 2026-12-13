@@ -41,6 +41,8 @@ final class MixStoreTests: XCTestCase {
             bpm: 124.5,
             beatOffsetMs: 320,
             camelot: "8A",
+            bpmConfidence: 0.962,
+            keyConfidence: 0.885,
             introEndMs: 2_500,
             outroStartMs: 198_000,
             introPeakMs: 14_000,
@@ -72,6 +74,20 @@ final class MixStoreTests: XCTestCase {
         let afterSongUpdate = try await freshStore.load(songId: originalSong.id)
         XCTAssertEqual(afterSongUpdate?.state, .scanned)
         XCTAssertEqual(afterSongUpdate?.analysis, expected)
+    }
+
+    func testOlderAnalyzerIsIgnoredBySingleAndBatchLoads() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let song = try await insertSampleSong(in: db)
+        try await db.writer.write { connection in
+            try connection.execute(sql: "UPDATE songs SET mixScanned = 1, bpm = 120, beatOffsetMs = 0, camelot = '8A'")
+        }
+        let store = MixStore(database: db)
+        let row = try await store.load(songId: song.id)
+        XCTAssertEqual(row?.state, .notScanned)
+        XCTAssertNil(row?.analysis)
+        let batch = await store.loadAnalyses(songIds: [song.id])
+        XCTAssertTrue(batch.isEmpty)
     }
 
     func testMarkFailedSetsMixScannedToTwoWithoutAlteringOtherColumns() async throws {

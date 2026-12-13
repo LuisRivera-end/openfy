@@ -122,7 +122,6 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var duration: Double = 0
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
     @Published private(set) var shuffleMode: ShuffleMode = .off
-    /// True while two decks are overlapping in a crossfade/AutoMix transition.
     @Published private(set) var queueContext: String?
     @Published private(set) var repeatMode: RepeatMode = .off
     @Published private(set) var sleepTimerEnd: Date?
@@ -130,6 +129,10 @@ final class PlaybackController: ObservableObject {
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
     @Published private(set) var isTransitionActive = false
+
+    var transitionLabel: String {
+        activeTransition?.plan.kind == .beatmatch ? "AutoMix" : "Fundido"
+    }
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var isPlaying: Bool { status == .playing || status == .loading }
@@ -192,14 +195,20 @@ final class PlaybackController: ObservableObject {
     private var failedPreloadKey: String?
     private var transitionTask: Task<Void, Never>?
     private var activeTransition: ActiveTransition?
+    private var preparationTask: Task<Void, Never>?
+    private var handoffTask: Task<Void, Never>?
+    private var recoveryTask: Task<Void, Never>?
+    private var scheduledStart: Double?
+    private var transitionMetadata: [String: TransitionTrackInput] = [:]
+
+    private static var hostSeconds: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 
     private struct ActiveTransition {
         let plan: TransitionPlan
         let effectiveDurationSec: Double
         let outgoingDeck: AVPlayer
         let incomingDeck: AVPlayer
-        var elapsedSec: Double
-        var lastTickUptime: TimeInterval
+        let hostStart: Double
     }
 
     // Listening telemetry state (inactive when `library` is nil).
@@ -307,6 +316,7 @@ final class PlaybackController: ObservableObject {
                 if mode == .off {
                     self.cancelTransitionAndPreload()
                     self.analysisScheduler.cancelStreamingAnalysis()
+                    self.monitorTransition()
                 } else {
                     self.scheduleUpcomingAnalysis()
                     self.monitorTransition()
@@ -512,11 +522,7 @@ final class PlaybackController: ObservableObject {
 
     func play() {
         guard current != nil else { return }
-        if activeTransition != nil {
-            audioSession.activate()
-            resumeTransitionPlayback()
-            return
-        }
+        if activeTransition != nil { return }
         if needsItem || activeDeck.currentItem == nil || status.isFailure {
             load(index: index, from: status.isFailure ? 0 : position, autoplay: true)
             return
@@ -528,20 +534,8 @@ final class PlaybackController: ObservableObject {
     func pause() {
         sampleListening(forceFlush: true)
         resumeAfterInterruption = false
-        if var transition = activeTransition {
-            let now = ProcessInfo.processInfo.systemUptime
-            if status == .playing {
-                transition.elapsedSec += max(0, now - transition.lastTickUptime)
-            }
-            transition.lastTickUptime = now
-            activeTransition = transition
-            transitionTask?.cancel()
-            transitionTask = nil
-            transition.outgoingDeck.pause()
-            transition.incomingDeck.pause()
-        } else {
-            activeDeck.pause()
-        }
+        cancelTransitionAndPreload()
+        activeDeck.pause()
         if current != nil, !status.isFailure { status = .paused }
         save(force: true)
         refreshNowPlaying()
@@ -728,7 +722,7 @@ final class PlaybackController: ObservableObject {
     private func makeItem(asset: AVURLAsset, track: Track, buffer: Double) -> AVPlayerItem {
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = buffer
-        item.audioTimePitchAlgorithm = .timeDomain
+        item.audioTimePitchAlgorithm = .spectral
         if let end = track.playbackEndSeconds {
             // Catalog lengths are whole seconds; the margin keeps the real tail audible.
             item.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds, preferredTimescale: 600)
@@ -789,7 +783,10 @@ final class PlaybackController: ObservableObject {
             object: item,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handleActiveItemEnded() }
+            MainActor.assumeIsolated {
+                guard let self, self.activeDeck.currentItem === item else { return }
+                self.handleActiveItemEnded()
+            }
         }
 
         activeDeck.replaceCurrentItem(with: item)
@@ -809,6 +806,20 @@ final class PlaybackController: ObservableObject {
     }
 
     private func handleActiveItemEnded() {
+        // End notifications can race the host deadline or arrive before a rounded catalog end.
+        if let plan = preloadedPlan, isStandbyReady, preloadedIndex == mixIndex,
+           !(sleepTimerEnd.map { $0 <= Date() } ?? false),
+           standbyDeck.currentItem?.status == .readyToPlay, !isFadingToSleep, !sleepAtTrackEnd {
+            let now = Self.hostSeconds
+            if scheduledStart == nil || (scheduledStart ?? now) > now {
+                standbyDeck.volume = 1
+                standbyDeck.setRate(Float(plan.initialPlaybackRate),
+                                    time: CMTime(seconds: plan.incomingStartSec, preferredTimescale: 1_000_000),
+                                    atHostTime: CMClockGetTime(CMClockGetHostTimeClock()))
+            }
+            beginTransition(plan: plan, effectiveDurationSec: 0, hostStart: min(scheduledStart ?? now, now))
+            return
+        }
         finished()
     }
 
@@ -859,6 +870,9 @@ final class PlaybackController: ObservableObject {
             if !nextTrack.videoId.isEmpty { videoIds[nextTrack.songId] = nextTrack.videoId }
         }
 
+        transitionMetadata = [:]
+        for id in idsToWarm { transitionMetadata[id] = transitionInput(id) }
+
         let store = mixStore
         Task { [weak self] in
             _ = await store.loadAnalyses(songIds: idsToWarm, videoIdsBySongId: videoIds)
@@ -890,8 +904,16 @@ final class PlaybackController: ObservableObject {
         analysisScheduler.scheduleUpcoming(localTargets: localTargets, streamTarget: streamTarget)
     }
 
+    private func transitionInput(_ songId: String) -> TransitionTrackInput {
+        guard let record = library?.song(id: songId) else { return .init() }
+        var input = (try? JSONDecoder().decode(TransitionTrackInput.self, from: Data(record.metadata.utf8)))
+            ?? TransitionTrackInput()
+        input.albumId = record.albumId ?? input.albumId
+        return input
+    }
+
     private func monitorTransition() {
-        guard !needsItem, activeTransition == nil, let currentTrack = current else { return }
+        guard !needsItem, activeTransition == nil, scheduledStart == nil, let currentTrack = current else { return }
 
         let target = mixTarget
         let nextTrack = target.map { queue[$0.index] }
@@ -899,7 +921,7 @@ final class PlaybackController: ObservableObject {
         let nextKey = target.map { queueEntryKeys[$0.index] }
 
         let standbyDuration = nextTrack.map {
-            playbackSeconds(for: $0, item: isStandbyReady ? standbyDeck.currentItem : nil)
+            playbackSeconds(for: $0, item: preloadedIndex == target?.index ? standbyDeck.currentItem : nil)
         }
 
         let snapshot = MixPlaybackSnapshot(
@@ -920,7 +942,10 @@ final class PlaybackController: ObservableObject {
             isStandbyReady: isStandbyReady,
             preloadedKey: preloadedKey,
             preloadedPlan: preloadedPlan,
-            failedPreloadKey: failedPreloadKey
+            failedPreloadKey: failedPreloadKey,
+            outgoing: transitionMetadata[currentTrack.songId] ?? .init(),
+            incoming: nextTrack.flatMap { transitionMetadata[$0.songId] } ?? .init(),
+            inOrder: shuffleMode == .off
         )
 
         switch MixTransitionEvaluator.evaluate(snapshot) {
@@ -933,8 +958,8 @@ final class PlaybackController: ObservableObject {
             prepareStandbyDeck(nextTrack: nextTrack, nextIndex: target.index, targetKey: targetKey, plan: plan)
         case let .reconfigurePreload(plan):
             reconfigureStandbyDeck(plan: plan)
-        case let .beginTransition(plan, effectiveDurationSec):
-            beginTransition(plan: plan, effectiveDurationSec: effectiveDurationSec)
+        case let .beginTransition(plan, _):
+            scheduleHandoff(plan)
         }
     }
 
@@ -959,13 +984,10 @@ final class PlaybackController: ObservableObject {
 
         let item = makeItem(asset: asset, track: nextTrack, buffer: 20)
 
-        let initialRate: Float = (plan.kind == .beatmatch && abs(plan.initialPlaybackRate - 1.0) > MixTransitionEvaluator.rateTolerance)
-            ? Float(plan.initialPlaybackRate)
-            : 1.0
-
         standbyDeck.pause()
-        standbyDeck.volume = 0.0
-        standbyDeck.defaultRate = initialRate
+        standbyDeck.automaticallyWaitsToMinimizeStalling = false
+        standbyDeck.volume = 0
+        configureStandbyEffects(plan, item: item)
 
         standbyItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let failed = item.status == .failed
@@ -976,33 +998,70 @@ final class PlaybackController: ObservableObject {
                     // Incoming failure must never interrupt the outgoing track.
                     self.handleStandbyFailure(for: targetKey)
                 } else if ready {
-                    self.isStandbyReady = true
-                    self.monitorTransition()
+                    if let plan = self.preloadedPlan { self.reconfigureStandbyDeck(plan: plan) }
                 }
             }
         }
 
         standbyDeck.replaceCurrentItem(with: item)
-        if plan.incomingStartSec > 0.01 {
-            standbyDeck.seek(
-                to: CMTime(seconds: plan.incomingStartSec, preferredTimescale: 600),
-                toleranceBefore: .zero,
-                toleranceAfter: .zero
-            )
-        }
+    }
+
+    private func configureStandbyEffects(_ plan: TransitionPlan, item: AVPlayerItem) {
+        AudioEffects.shared.setBass(plan.bassSwap ? 0 : nil, on: activeDeck.currentItem)
+        AudioEffects.shared.setBass(plan.bassSwap ? Float(MixConstants.bassSwapCutDb) : nil, on: item)
     }
 
     private func reconfigureStandbyDeck(plan: TransitionPlan) {
+        guard let item = standbyDeck.currentItem else { return }
+        preparationTask?.cancel()
+        standbyDeck.cancelPendingPrerolls()
+        isStandbyReady = false
         preloadedPlan = plan
-        let initialRate: Float = (plan.kind == .beatmatch && abs(plan.initialPlaybackRate - 1.0) > MixTransitionEvaluator.rateTolerance)
-            ? Float(plan.initialPlaybackRate)
-            : 1.0
-        standbyDeck.defaultRate = initialRate
-        standbyDeck.seek(
-            to: CMTime(seconds: max(0.0, plan.incomingStartSec), preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
-        )
+        configureStandbyEffects(plan, item: item)
+        guard item.status == .readyToPlay else { return }
+        let deck = standbyDeck
+        let rate = Float(plan.initialPlaybackRate)
+        deck.defaultRate = rate
+        preparationTask = Task { @MainActor [weak self] in
+            let cue = CMTime(seconds: plan.incomingStartSec, preferredTimescale: 1_000_000)
+            let sought = await deck.seek(to: cue, toleranceBefore: .zero, toleranceAfter: .zero)
+            guard !Task.isCancelled, sought, deck.currentItem === item, item.status == .readyToPlay else { return }
+            guard deck.status == .readyToPlay, deck.rate == 0 else { return }
+            let ready = await deck.preroll(atRate: rate)
+            guard !Task.isCancelled, let self, self.standbyDeck.currentItem === item else { return }
+            if !ready {
+                if let key = self.preloadedKey { self.handleStandbyFailure(for: key) }
+                return
+            }
+            self.isStandbyReady = true
+            self.monitorTransition()
+        }
+    }
+
+    private func scheduleHandoff(_ plan: TransitionPlan) {
+        guard activeDeck.timeControlStatus == .playing, standbyDeck.currentItem?.status == .readyToPlay else { return }
+        let p = activeDeck.currentTime().seconds
+        let now = Self.hostSeconds
+        guard p.isFinite, activeDeck.rate > 0 else { return }
+        let timing = MixTransitionEvaluator.startTiming(plan: plan, position: p)
+        let start = now + timing.delay / Double(activeDeck.rate)
+        if plan.kind == .none, timing.delay > 0, current?.playbackEndSeconds != nil {
+            // Do not let the catalog safety margin overlap the scheduled gapless start.
+            activeDeck.currentItem?.forwardPlaybackEndTime = CMTime(seconds: plan.outgoingStartSec, preferredTimescale: 600)
+        }
+        scheduledStart = start
+        if timing.duration == 0 { AudioEffects.shared.setBass(nil, on: standbyDeck.currentItem) }
+        standbyDeck.volume = timing.duration == 0 ? 1 : 0
+        standbyDeck.setRate(Float(plan.initialPlaybackRate),
+                            time: CMTime(seconds: timing.offset, preferredTimescale: 1_000_000),
+                            atHostTime: CMTime(seconds: start, preferredTimescale: 1_000_000_000))
+        // Audio is already scheduled. This task only promotes the deck and starts the UI ramp.
+        handoffTask = Task { @MainActor [weak self] in
+            let wait = max(0, start - Self.hostSeconds)
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled, let self, self.scheduledStart == start else { return }
+            self.beginTransition(plan: plan, effectiveDurationSec: timing.duration, hostStart: start)
+        }
     }
 
     private func handleStandbyFailure(for targetKey: String) {
@@ -1010,11 +1069,14 @@ final class PlaybackController: ObservableObject {
         cancelPreloadOnly()
     }
 
-    private func beginTransition(plan: TransitionPlan, effectiveDurationSec: Double) {
+    private func beginTransition(plan: TransitionPlan, effectiveDurationSec: Double, hostStart: Double) {
+        handoffTask?.cancel()
+        handoffTask = nil
+        scheduledStart = nil
         guard let nextIndex = preloadedIndex, nextIndex == mixIndex,
               preloadedEntryID == queueEntryKeys[nextIndex],
               let nextTrack = preloadedTrack,
-              standbyDeck.currentItem != nil
+              standbyDeck.currentItem?.status == .readyToPlay
         else {
             cancelPreloadOnly()
             return
@@ -1022,19 +1084,15 @@ final class PlaybackController: ObservableObject {
 
         let outgoingDeck = activeDeck
         let incomingDeck = standbyDeck
-        let initialFrame = MixTransitionEvaluator.rampFrame(
-            elapsedSec: 0,
-            durationSec: effectiveDurationSec,
-            plan: plan
-        )
-
-        // Finalize outgoing listening telemetry before switching active track (matching Android).
+        if effectiveDurationSec == 0 {
+            outgoingDeck.volume = 0
+            incomingDeck.volume = 1
+        }
+        let finalPosition = outgoingDeck.currentTime().seconds
+        if finalPosition.isFinite { position = current?.playbackPosition(finalPosition) ?? position }
         sampleListening(forceFlush: true)
-
-        outgoingDeck.volume = initialFrame.outgoingVolume
-        incomingDeck.volume = initialFrame.incomingVolume
-        incomingDeck.defaultRate = initialFrame.incomingRate
-        incomingDeck.play()
+        recoveryTask?.cancel()
+        incomingDeck.automaticallyWaitsToMinimizeStalling = true
 
         // Swap decks immediately at transition start so UI, Now Playing, and listening telemetry
         // advance to the incoming track while the outgoing deck fades out (matching Android).
@@ -1050,7 +1108,10 @@ final class PlaybackController: ObservableObject {
                 object: outgoingItem,
                 queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.completeTransition() }
+                MainActor.assumeIsolated {
+                    guard let self, self.fadingOutDeck?.currentItem === outgoingItem else { return }
+                    self.completeTransition()
+                }
             }
         }
 
@@ -1071,7 +1132,10 @@ final class PlaybackController: ObservableObject {
                 object: incomingItem,
                 queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.handleActiveItemEnded() }
+                MainActor.assumeIsolated {
+                    guard let self, self.activeDeck.currentItem === incomingItem else { return }
+                    self.handleActiveItemEnded()
+                }
             }
         }
 
@@ -1080,10 +1144,9 @@ final class PlaybackController: ObservableObject {
             effectiveDurationSec: effectiveDurationSec,
             outgoingDeck: outgoingDeck,
             incomingDeck: incomingDeck,
-            elapsedSec: 0,
-            lastTickUptime: ProcessInfo.processInfo.systemUptime
+            hostStart: hostStart
         )
-        isTransitionActive = true
+        isTransitionActive = effectiveDurationSec > 0
         preloadedKey = nil
         preloadedPlan = nil
         preloadedEntryID = nil
@@ -1093,15 +1156,22 @@ final class PlaybackController: ObservableObject {
         failedPreloadKey = nil
 
         index = nextIndex
+        status = incomingDeck.timeControlStatus == .playing ? .playing : .loading
         let incomingPos = incomingDeck.currentTime().seconds
         position = nextTrack.playbackPosition((incomingPos.isFinite && incomingPos >= 0) ? incomingPos : plan.incomingStartSec)
         duration = playbackSeconds(for: nextTrack, item: incomingDeck.currentItem)
 
         resetListening(for: nextTrack)
+        sampleListening(forceFlush: false)
         save(force: true)
         refreshNowPlaying()
         scheduleUpcomingAnalysis()
-        startTransitionRampLoop()
+        if effectiveDurationSec == 0 {
+            completeTransition()
+        } else if !stepTransitionRamp() {
+            startTransitionRampLoop()
+        }
+        startRecovery(plan: plan, hostStart: hostStart)
     }
 
     private func startTransitionRampLoop() {
@@ -1119,53 +1189,40 @@ final class PlaybackController: ObservableObject {
 
     /// Advances the active overlap ramp by one tick. Returns `true` when the loop should stop.
     private func stepTransitionRamp() -> Bool {
-        guard var transition = activeTransition else { return true }
-        guard status == .playing || status == .loading else { return true }
-
-        let now = ProcessInfo.processInfo.systemUptime
-        transition.elapsedSec += max(0, now - transition.lastTickUptime)
-        transition.lastTickUptime = now
-
+        guard let transition = activeTransition else { return true }
         let frame = MixTransitionEvaluator.rampFrame(
-            elapsedSec: transition.elapsedSec,
+            elapsedSec: Self.hostSeconds - transition.hostStart,
             durationSec: transition.effectiveDurationSec,
             plan: transition.plan
         )
-
         transition.outgoingDeck.volume = frame.outgoingVolume
         transition.incomingDeck.volume = frame.incomingVolume
-        transition.incomingDeck.defaultRate = frame.incomingRate
-        if transition.incomingDeck.timeControlStatus == .playing {
-            transition.incomingDeck.rate = frame.incomingRate
+        if transition.plan.bassSwap {
+            let gains = MixTransitionEvaluator.bassGains(progress: frame.progress)
+            AudioEffects.shared.setBass(gains.outgoing, on: transition.outgoingDeck.currentItem)
+            AudioEffects.shared.setBass(gains.incoming, on: transition.incomingDeck.currentItem)
         }
-
-        activeTransition = transition
-
-        if frame.isComplete {
-            completeTransition()
-            return true
-        }
-        return false
+        if frame.isComplete { completeTransition() }
+        return frame.isComplete
     }
 
-    private func resumeTransitionPlayback() {
-        guard var transition = activeTransition else { return }
-        transition.lastTickUptime = ProcessInfo.processInfo.systemUptime
-        activeTransition = transition
-
-        let frame = MixTransitionEvaluator.rampFrame(
-            elapsedSec: transition.elapsedSec,
-            durationSec: transition.effectiveDurationSec,
-            plan: transition.plan
-        )
-        transition.outgoingDeck.volume = frame.outgoingVolume
-        transition.incomingDeck.volume = frame.incomingVolume
-        transition.incomingDeck.defaultRate = frame.incomingRate
-        transition.outgoingDeck.play()
-        transition.incomingDeck.play()
-        status = .playing
-        startTransitionRampLoop()
-        refreshNowPlaying()
+    // The rate belongs to the promoted deck and outlives the outgoing item.
+    private func startRecovery(plan: TransitionPlan, hostStart: Double) {
+        guard plan.rateRecoverSec > 0, plan.initialPlaybackRate != plan.targetPlaybackRate else { return }
+        let deck = activeDeck
+        recoveryTask = Task { @MainActor [weak self] in
+            let wait = max(0, hostStart + plan.rateHoldSec - Self.hostSeconds)
+            try? await Task.sleep(for: .seconds(wait))
+            while !Task.isCancelled {
+                guard self?.activeDeck === deck else { return }
+                let elapsed = Self.hostSeconds - hostStart
+                let rate = MixTransitionEvaluator.playbackRate(elapsedSec: elapsed, plan: plan)
+                deck.defaultRate = rate
+                if deck.timeControlStatus == .playing { deck.rate = rate }
+                if elapsed >= plan.rateHoldSec + plan.rateRecoverSec { return }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 
     private func completeTransition() {
@@ -1180,10 +1237,7 @@ final class PlaybackController: ObservableObject {
         if let transition = activeTransition {
             clearDeck(transition.outgoingDeck)
             transition.incomingDeck.volume = 1.0
-            transition.incomingDeck.defaultRate = 1.0
-            if transition.incomingDeck.timeControlStatus == .playing {
-                transition.incomingDeck.rate = 1.0
-            }
+            AudioEffects.shared.setBass(nil, on: transition.incomingDeck.currentItem)
         } else if let fadingOutDeck {
             clearDeck(fadingOutDeck)
         }
@@ -1194,8 +1248,18 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelPreloadOnly() {
+        preparationTask?.cancel()
+        preparationTask = nil
+        handoffTask?.cancel()
+        handoffTask = nil
+        if scheduledStart != nil, preloadedPlan?.kind == TransitionKind.none, let end = current?.playbackEndSeconds {
+            activeDeck.currentItem?.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds,
+                                                                  preferredTimescale: 600)
+        }
+        scheduledStart = nil
         standbyItemObservation = nil
         if activeTransition == nil {
+            AudioEffects.shared.setBass(nil, on: activeDeck.currentItem)
             clearDeck(standbyDeck)
         }
         preloadedKey = nil
@@ -1207,34 +1271,16 @@ final class PlaybackController: ObservableObject {
     }
 
     private func cancelTransitionAndPreload() {
-        transitionTask?.cancel()
-        transitionTask = nil
-
-        if let fadingOutEndObserver {
-            NotificationCenter.default.removeObserver(fadingOutEndObserver)
-            self.fadingOutEndObserver = nil
-        }
-
-        if let transition = activeTransition {
-            clearDeck(transition.outgoingDeck)
-            transition.incomingDeck.volume = 1.0
-            transition.incomingDeck.defaultRate = 1.0
-            if transition.incomingDeck.timeControlStatus == .playing {
-                transition.incomingDeck.rate = 1.0
-            }
-            activeTransition = nil
-        }
-
-        if let fadingOutDeck {
-            clearDeck(fadingOutDeck)
-            self.fadingOutDeck = nil
-        }
-
-        isTransitionActive = false
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        if activeTransition != nil { completeTransition() }
+        activeDeck.defaultRate = 1
+        if activeDeck.timeControlStatus == .playing && activeDeck.rate != 1 { activeDeck.rate = 1 }
         cancelPreloadOnly()
     }
 
     private func clearDeck(_ deck: AVPlayer) {
+        deck.cancelPendingPrerolls()
         deck.pause()
         deck.replaceCurrentItem(with: nil)
         deck.volume = 1.0
@@ -1244,9 +1290,18 @@ final class PlaybackController: ObservableObject {
     // MARK: - Observers
 
     private func apply(_ control: AVPlayer.TimeControlStatus, from deck: AVPlayer) {
-        guard deck === activeDeck, current != nil, !status.isFailure, !needsItem else { return }
+        guard deck === activeDeck, deck.timeControlStatus == control, current != nil, !status.isFailure, !needsItem else { return }
+        if control == .waitingToPlayAtSpecifiedRate && scheduledStart != nil {
+            cancelPreloadOnly()
+        }
         switch control {
-        case .playing: status = .playing
+        case .playing:
+            let resumed = status != .playing
+            status = .playing
+            if resumed {
+                sampleListening(forceFlush: false)
+                monitorTransition()
+            }
         case .waitingToPlayAtSpecifiedRate: status = .loading
         case .paused: if status != .idle { status = .paused }
         @unknown default: break
@@ -1272,14 +1327,8 @@ final class PlaybackController: ObservableObject {
     private func handle(_ event: AudioSessionCoordinator.Event) {
         switch event {
         case .interruptionBegan:
-            sampleListening(forceFlush: true)
             let wasPlaying = isPlaying
-            if activeTransition != nil {
-                pause()
-            } else {
-                activeDeck.pause()
-                if current != nil, !status.isFailure { status = .paused }
-            }
+            pause()
             resumeAfterInterruption = wasPlaying
         case let .interruptionEnded(shouldResume):
             if shouldResume && resumeAfterInterruption { play() }

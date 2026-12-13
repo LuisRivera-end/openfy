@@ -155,9 +155,19 @@ struct PlayerView: View {
             .accessibilityLabel("Cerrar reproductor")
 
             VStack(spacing: 1) {
-                Text("Sonando ahora").font(.caption)
+                if playback.isTransitionActive, let incoming = playback.current {
+                    Text(playback.transitionLabel)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                        .accessibilityLabel(Text("Mezclando con \(incoming.title)"))
+                        .transition(reduceMotion ? .identity : .opacity)
+                } else {
+                    Text("Sonando ahora").font(.caption)
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
                 Text(context).font(.subheadline.weight(.semibold))
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: playback.isTransitionActive)
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)

@@ -56,6 +56,7 @@ final class AudioEffects {
         let track: Track
         var measurement: Loudness?
         var tap: AudioEffectsTap?
+        var bassDb: Float?
         var loading = false
         var removal: Task<Void, Never>?
 
@@ -103,6 +104,13 @@ final class AudioEffects {
         update(deck)
     }
 
+    // A zero gain keeps the outgoing tap prepared until the envelope starts.
+    func setBass(_ db: Float?, on item: AVPlayerItem?) {
+        guard let item, let deck = decks.first(where: { $0.item === item }), deck.bassDb != db else { return }
+        deck.bassDb = db
+        update(deck)
+    }
+
     private var active: Bool { settings.enabled || settings.normalizeVolume }
 
     private func parameters(_ deck: Deck) -> SIMD16<Float> {
@@ -113,6 +121,7 @@ final class AudioEffects {
         }
         if settings.normalizeVolume { values[11] = Float(deck.measurement?.gain() ?? 0) }
         values[12] = active ? 1 : 0
+        values[13] = deck.bassDb ?? 0
         return values
     }
 
@@ -120,14 +129,14 @@ final class AudioEffects {
         guard let item = deck.item else { return }
         if let tap = deck.tap {
             tap.publish(parameters(deck))
-            if active {
+            if active || deck.bassDb != nil {
                 deck.removal?.cancel()
                 deck.removal = nil
             } else if deck.removal == nil {
                 // Allow the last buffer to ramp to dry before dropping the mix.
                 deck.removal = Task { @MainActor [weak deck] in
                     try? await Task.sleep(nanoseconds: 80_000_000)
-                    guard !Task.isCancelled, let deck, !self.active else { return }
+                    guard !Task.isCancelled, let deck, !self.active, deck.bassDb == nil else { return }
                     deck.item?.audioMix = nil
                     deck.tap = nil
                     deck.removal = nil
@@ -135,7 +144,7 @@ final class AudioEffects {
             }
             return
         }
-        guard active, !deck.loading else { return }
+        guard active || deck.bassDb != nil, !deck.loading else { return }
         deck.loading = true
         let asset = item.asset
         Task { @MainActor [weak deck] in
@@ -145,9 +154,9 @@ final class AudioEffects {
                 let stored = try? await Loudness.local(songId: deck.track.songId, database: database)
                 if deck.measurement == nil { deck.measurement = stored }
             }
-            guard self.active, deck.item != nil,
+            guard self.active || deck.bassDb != nil, deck.item != nil,
                   let tracks = try? await asset.loadTracks(withMediaType: .audio),
-                  let audio = tracks.first, self.active, let item = deck.item,
+                  let audio = tracks.first, self.active || deck.bassDb != nil, let item = deck.item,
                   self.decks.contains(where: { $0 === deck }) else { return }
             let tap = AudioEffectsTap(initial: self.parameters(deck))
             guard let processor = tap.makeProcessor() else { return }

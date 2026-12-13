@@ -26,9 +26,15 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
     let outroFadeStartMs: Int?
     let mixAnalyzedAt: Int64?
     let mixScanned: Int
+    let mixAnalyzerVersion: Int?
+    let bpmConfidence: Double?
+    let keyConfidence: Double?
 
     func toStoredRecord() -> StoredMixRecord {
         let state = MixScanState(rawValue: mixScanned) ?? .notScanned
+        if state == .scanned && mixAnalyzerVersion != MixStore.analyzerVersion {
+            return StoredMixRecord(songId: id, state: .notScanned, analysis: nil)
+        }
         let analysis: MixAnalysisResult?
         if state == .scanned,
            let bpm,
@@ -41,6 +47,8 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
                 bpm: bpm,
                 beatOffsetMs: beatOffsetMs,
                 camelot: camelot,
+                bpmConfidence: bpmConfidence,
+                keyConfidence: keyConfidence,
                 introEndMs: introEndMs,
                 outroStartMs: outroStartMs,
                 introPeakMs: introPeakMs,
@@ -103,16 +111,38 @@ final class MixStore: @unchecked Sendable {
         }
     }
 
-    // MARK: - SQLite persistence (`v4-mix` columns only)
+    // MARK: - SQLite persistence
+
+    static let analyzerVersion = 3
+    private var schemaReady = false
+
+    // Serialize the check and ALTERs in the same GRDB write transaction across store instances.
+    private func prepareSchema(_ database: LibraryDatabase) async throws {
+        if lock.withLock({ schemaReady }) { return }
+        try await database.writer.write { db in
+            let names = Set(try db.columns(in: "songs").map(\.name))
+            if !names.contains("mixAnalyzerVersion") {
+                try db.execute(sql: "ALTER TABLE songs ADD COLUMN mixAnalyzerVersion INTEGER")
+            }
+            if !names.contains("bpmConfidence") {
+                try db.execute(sql: "ALTER TABLE songs ADD COLUMN bpmConfidence REAL")
+            }
+            if !names.contains("keyConfidence") {
+                try db.execute(sql: "ALTER TABLE songs ADD COLUMN keyConfidence REAL")
+            }
+        }
+        lock.withLock { schemaReady = true }
+    }
 
     /// Reads the `v4-mix` columns for a single song from `songs`.
     func load(songId: String) async throws -> StoredMixRecord? {
         guard let database, !songId.isEmpty else { return nil }
+        try await prepareSchema(database)
         let row: MixRow? = try await database.writer.read { db in
             try MixRow.fetchOne(
                 db,
                 sql: """
-                    SELECT id, bpm, beatOffsetMs, camelot, introEndMs, outroStartMs,
+                    SELECT id, bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence, mixAnalyzerVersion, introEndMs, outroStartMs,
                            introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned
                     FROM songs
                     WHERE id = ?
@@ -164,6 +194,7 @@ final class MixStore: @unchecked Sendable {
             return result
         }
 
+        do { try await prepareSchema(database) } catch { return result }
         let chunkSize = 500
         var start = 0
         while start < missing.count {
@@ -173,7 +204,7 @@ final class MixStore: @unchecked Sendable {
 
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
             let sql = """
-                SELECT id, bpm, beatOffsetMs, camelot, introEndMs, outroStartMs,
+                SELECT id, bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence, mixAnalyzerVersion, introEndMs, outroStartMs,
                        introPeakMs, outroFadeStartMs, mixAnalyzedAt, mixScanned
                 FROM songs
                 WHERE id IN (\(placeholders)) AND mixScanned = 1
@@ -198,12 +229,13 @@ final class MixStore: @unchecked Sendable {
         return result
     }
 
-    /// Saves `analysis` to the in-memory cache and updates only the `v4-mix` columns of `songs`
+    /// Saves `analysis` to the in-memory cache and updates only the mix columns of `songs`
     /// when a row with `songId` exists. Returns `true` if a database row was updated.
     @discardableResult
     func save(songId: String, videoId: String? = nil, analysis: MixAnalysisResult) async throws -> Bool {
         cacheInMemory(songId: songId, videoId: videoId, analysis: analysis)
         guard let database, !songId.isEmpty else { return false }
+        try await prepareSchema(database)
         let updatedRows: Int = try await database.writer.write { db in
             try db.execute(
                 sql: """
@@ -216,6 +248,7 @@ final class MixStore: @unchecked Sendable {
                         introPeakMs = ?,
                         outroFadeStartMs = ?,
                         mixAnalyzedAt = ?,
+                        bpmConfidence = ?, keyConfidence = ?, mixAnalyzerVersion = ?,
                         mixScanned = 1
                     WHERE id = ?
                     """,
@@ -228,6 +261,7 @@ final class MixStore: @unchecked Sendable {
                     analysis.introPeakMs,
                     analysis.outroFadeStartMs,
                     analysis.mixAnalyzedAt,
+                    analysis.bpmConfidence, analysis.keyConfidence, Self.analyzerVersion,
                     songId,
                 ]
             )

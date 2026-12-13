@@ -17,14 +17,14 @@ enum Equalizer {
     }
 
     // Normalized RBJ coefficients in b0, b1, b2, a1, a2 order. Both shelves use S = 1.
-    static func coefficients(filter: Filter, hz: Int, db: Double, rate: Double) -> SIMD8<Float> {
+    static func coefficients(filter: Filter, hz: Int, db: Double, rate: Double, shelfQ: Double = 1 / sqrt(2.0)) -> SIMD8<Float> {
         let w = 2 * Double.pi * min(Double(hz) / rate, 0.4995)
         let a = pow(10.0, db / 40)
         let c = cos(w)
         let b0, b1, b2, a0, a1, a2: Double
         if filter != .peak {
             let sign = filter == .low ? 1.0 : -1.0
-            let k = sqrt(2 * a) * sin(w)
+            let k = sqrt(a) * sin(w) / shelfQ
             let p = a + 1
             let m = a - 1
             b0 = a * (p - sign * m * c + k)

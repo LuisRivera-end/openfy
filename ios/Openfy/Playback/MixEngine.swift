@@ -43,6 +43,10 @@ struct MixPlaybackSnapshot: Equatable, Sendable {
     let preloadedPlan: TransitionPlan?
     let failedPreloadKey: String?
 
+    var outgoing: TransitionTrackInput = .init()
+    var incoming: TransitionTrackInput = .init()
+    var inOrder = false
+
     var targetKey: String? {
         guard let nextKey else { return nil }
         return "\(currentKey)->\(nextKey)@\(currentIndex + 1)"
@@ -71,14 +75,11 @@ struct MixRampFrame: Equatable, Sendable {
 /// so all timing, volume, rate, last-track, and failure rules are unit-testable without `AVPlayer`.
 enum MixTransitionEvaluator {
     static let preloadBufferMarginSec: Double = 2.0
-    static let minEffectiveDurationSec: Double = 0.5
-    static let rateTolerance: Double = 0.002
+    static let minEffectiveDurationSec = 0.25
+    static let schedulingLeadSec = 0.8
 
     static func evaluate(_ snapshot: MixPlaybackSnapshot) -> MixMonitorAction {
         let mode = MixAnalysis.sanitizeTransitionMode(snapshot.mode)
-        if mode == .off {
-            return snapshot.preloadedKey != nil ? .cancelPreload : .none
-        }
         if snapshot.isTransitionActive {
             return .none
         }
@@ -93,14 +94,14 @@ enum MixTransitionEvaluator {
         else {
             return snapshot.preloadedKey != nil ? .cancelPreload : .none
         }
-        guard snapshot.currentDurationSec.isFinite, snapshot.currentDurationSec > 1.0 else {
+        guard snapshot.currentDurationSec.isFinite, snapshot.currentDurationSec > 0 else {
             return .none
         }
         if snapshot.failedPreloadKey == targetKey {
             return .none
         }
 
-        let nextDurationSec = (snapshot.nextDurationSec.flatMap { $0.isFinite && $0 > 1.0 ? $0 : nil })
+        let nextDurationSec = (snapshot.nextDurationSec.flatMap { $0.isFinite && $0 > 0 ? $0 : nil })
             ?? snapshot.currentDurationSec
 
         let plan = MixAnalysis.computeTransitionPlan(
@@ -110,17 +111,16 @@ enum MixTransitionEvaluator {
             durationBSec: nextDurationSec,
             mode: mode,
             crossfadeSeconds: snapshot.crossfadeSeconds,
-            smartDuration: snapshot.smartDuration
+            smartDuration: snapshot.smartDuration,
+            outgoing: snapshot.outgoing,
+            incoming: snapshot.incoming,
+            inOrder: snapshot.inOrder
         )
-
-        if plan.kind == .none {
-            return snapshot.preloadedKey != nil ? .cancelPreload : .none
-        }
 
         let posSec = max(0.0, snapshot.positionSec.isFinite ? snapshot.positionSec : 0.0)
         let leadRemaining = plan.outgoingStartSec - posSec
-        if leadRemaining > plan.preloadLeadSec + preloadBufferMarginSec {
-            return .none
+        if leadRemaining > plan.preloadLeadSec + (plan.kind == .none ? 0 : preloadBufferMarginSec) {
+            return snapshot.preloadedKey != nil ? .cancelPreload : .none
         }
 
         let needsPrepare = snapshot.preloadedKey != targetKey
@@ -132,29 +132,41 @@ enum MixTransitionEvaluator {
             return .reconfigurePreload(plan: plan)
         }
 
-        if posSec >= plan.outgoingStartSec && snapshot.isStandbyReady {
-            let activePlan = snapshot.preloadedPlan ?? plan
-            let actualRemaining = max(0.0, snapshot.currentDurationSec - posSec)
-            let effectiveDur = min(activePlan.durationSec, actualRemaining)
-            if effectiveDur < minEffectiveDurationSec {
-                return .cancelPreload
-            }
-            return .beginTransition(plan: activePlan, effectiveDurationSec: effectiveDur)
+        if leadRemaining <= schedulingLeadSec && snapshot.isStandbyReady {
+            let timing = startTiming(plan: plan, position: posSec)
+            return .beginTransition(plan: plan, effectiveDurationSec: timing.duration)
         }
-
         return .none
     }
 
     static func needsReconfigure(prior: TransitionPlan, next: TransitionPlan) -> Bool {
-        abs(next.incomingStartSec - prior.incomingStartSec) > 0.05
-            || abs(next.durationSec - prior.durationSec) > 0.25
-            || next.bassSwap != prior.bassSwap
-            || next.outCurvePower != prior.outCurvePower
-            || next.inCurvePower != prior.inCurvePower
-            || abs(next.initialPlaybackRate - prior.initialPlaybackRate) > rateTolerance
+        prior != next
     }
 
-    /// Computes equal-power volumes and linear beatmatch rate ramp (back to 1.0x) at `elapsedSec`.
+    static func startTiming(plan: TransitionPlan, position: Double) -> (delay: Double, offset: Double, duration: Double) {
+        let delta = plan.outgoingStartSec - position
+        let late = max(0, -delta)
+        let remaining = plan.durationSec - late
+        return (max(0, delta), plan.incomingStartSec + late * plan.initialPlaybackRate,
+                remaining < minEffectiveDurationSec ? 0 : remaining)
+    }
+
+    static func bassGains(progress: Double) -> (outgoing: Float, incoming: Float) {
+        let cut = MixConstants.bassSwapCutDb
+        let outgoing = min(1, max(0, (progress - 0.15) / 0.60))
+        let incoming = min(1, max(0, (progress - 0.25) / 0.60))
+        return (Float(cut * outgoing), Float(cut * (1 - incoming)))
+    }
+
+    static func playbackRate(elapsedSec: Double, plan: TransitionPlan) -> Float {
+        guard plan.rateRecoverSec > 0 else { return Float(plan.targetPlaybackRate) }
+        let delta = MixConstants.beatmatchMaxDiff
+        let initial = min(1 + delta, max(1 - delta, plan.initialPlaybackRate))
+        let t = min(1, max(0, (elapsedSec - plan.rateHoldSec) / plan.rateRecoverSec))
+        return Float(initial + (plan.targetPlaybackRate - initial) * t)
+    }
+
+    /// Computes equal-power volumes and the independent beatmatch rate at `elapsedSec`.
     static func rampFrame(
         elapsedSec: Double,
         durationSec: Double,
@@ -170,26 +182,11 @@ enum MixTransitionEvaluator {
             inCurvePower: plan.inCurvePower
         )
 
-        let rate: Double
-        if plan.kind == .beatmatch && abs(plan.initialPlaybackRate - 1.0) > rateTolerance {
-            let clampedInitial = min(
-                1.0 + MixConstants.beatmatchMaxDiff,
-                max(1.0 - MixConstants.beatmatchMaxDiff, plan.initialPlaybackRate)
-            )
-            let interpolated = clampedInitial + (1.0 - clampedInitial) * progress
-            rate = min(
-                1.0 + MixConstants.beatmatchMaxDiff,
-                max(1.0 - MixConstants.beatmatchMaxDiff, interpolated)
-            )
-        } else {
-            rate = 1.0
-        }
-
         return MixRampFrame(
             progress: progress,
             outgoingVolume: Float(gains.outGain),
             incomingVolume: Float(gains.inGain),
-            incomingRate: Float(rate),
+            incomingRate: playbackRate(elapsedSec: safeElapsed, plan: plan),
             isComplete: progress >= 1.0
         )
     }

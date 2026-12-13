@@ -58,6 +58,47 @@ final class MixScanTests: XCTestCase {
         XCTAssertNil(MixScan.analyzePcmForMix([Float](repeating: 0.5, count: MixScan.sampleRate * 5), sampleRate: 0))
     }
 
+    func testConfidenceOnReferenceSignals() throws {
+        let rate = MixScan.sampleRate
+        var click = [Float](repeating: 0, count: 20 * rate)
+        var noise = click
+        var seed: UInt32 = 12345
+        for i in click.indices {
+            let t = Double(i) / Double(rate)
+            let phase = t.truncatingRemainder(dividingBy: 0.5)
+            click[i] = Float(0.5 * exp(-95 * phase) * sin(2 * Double.pi * 1200 * t))
+            seed = seed &* 1664525 &+ 1013904223
+            noise[i] = Float((Double(seed) / Double(UInt32.max) * 2 - 1) * 0.25)
+        }
+        let beat = try XCTUnwrap(MixScan.analyzePcmForMix(click))
+        XCTAssertEqual(try XCTUnwrap(beat.bpmConfidence), 0.962, accuracy: 0.05)
+        let random = try XCTUnwrap(MixScan.analyzePcmForMix(noise))
+        XCTAssertLessThan(try XCTUnwrap(random.bpmConfidence), 0.1)
+        XCTAssertLessThan(try XCTUnwrap(random.keyConfidence), 0.1)
+
+        let notes = [110.0, 130.81, 164.81, 220.0, 261.63, 329.63]
+        var chord = [Float](repeating: 0, count: 8 * rate)
+        for i in chord.indices {
+            let t = Double(i) / Double(rate)
+            var sum = 0.0
+            for f in notes { sum += sin(2 * Double.pi * f * t) }
+            chord[i] = Float(0.25 * sum / Double(notes.count))
+        }
+        let key = try XCTUnwrap(MixScan.analyzePcmForMix(chord))
+        XCTAssertEqual(key.camelot, "8A")
+        XCTAssertEqual(try XCTUnwrap(key.keyConfidence), 0.885, accuracy: 0.06)
+    }
+
+    func testConfidenceFallbacks() throws {
+        let dc = [Float](repeating: 0.25, count: MixScan.sampleRate * 4)
+        XCTAssertEqual(MixScan.analyzePcmForMix(dc)?.bpmConfidence, 0)
+        let low = (0..<300).map { Float(0.25 * sin(Double.pi * Double($0) / 5)) }
+        let result = try XCTUnwrap(MixScan.analyzePcmForMix(low, sampleRate: 100))
+        XCTAssertEqual(result.bpmConfidence, 0)
+        XCTAssertEqual(result.keyConfidence, 0)
+        XCTAssertEqual(result.camelot, "8B")
+    }
+
     func testDetects120And128BpmAndBeatOffsetAccurately() throws {
         let pcm120 = synthBeatTrack(bpm: 120.0, durationSec: 24.0, beatOffsetSec: 0.15)
         let a120 = try XCTUnwrap(MixScan.analyzePcmForMix(pcm120, sampleRate: MixScan.sampleRate, now: 1234))
