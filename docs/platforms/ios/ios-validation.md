@@ -1,14 +1,14 @@
 # Validación física en iPhone (app nativa iOS)
 
-> **Categoría:** Plataforma · iOS | **Tipo:** Protocolo y validación física | **Estado:** Primera prueba física 0.13.0 superada (2026-12-10, AltStore Classic); Source publicada, LiveContainer y funciones de 0.14.0 (fases 3–5) pendientes | **Código:** `ios/`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Tipo:** Protocolo y validación física | **Estado:** Primera prueba física 0.13.0 superada (2026-12-10, AltStore Classic); capturas del simulador de iOS 26 verificadas por la CI («Capturas iOS»); Source publicada, LiveContainer y funciones de 0.14.0–0.15.0 pendientes | **Código:** `ios/`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
-La app nativa de iOS cuenta con pruebas unitarias automatizadas en el simulador de macOS (`ios/OpenfyTests`) y pruebas de empaquetado/Source en Vitest, pero las pruebas del simulador no sustituyen la instalación real con SideStore/LiveContainer ni la validación en hardware de reproducción prolongada, descargas sin red, permisos de red local/cámara, vinculación LAN real o Mixup con pantalla bloqueada.
+La app nativa de iOS cuenta con pruebas unitarias automatizadas en el simulador de macOS (`ios/OpenfyTests`), verificación visual de capturas del simulador de iOS 26 en la CI (job **«Capturas iOS»** con `ios/OpenfyUITests`) y pruebas de empaquetado/Source en Vitest, pero el simulador no sustituye la instalación real con SideStore/LiveContainer ni la validación en hardware de reproducción prolongada, descargas sin red, permisos de red local/cámara, vinculación LAN real, Mixup con pantalla bloqueada o procesamiento de audio en dispositivo.
 
-La primera prueba en hardware real se hizo el 2026-12-10 con un `.ipa` de prueba (0.13.0, firma ad-hoc) instalado con **AltStore Classic** (My Apps › +), antes de publicar la release. Pendiente: la ruta por la Source publicada, SideStore, LiveContainer y todas las comprobaciones físicas de las fases 3–5 (**0.14.0**).
+La primera prueba en hardware real se hizo el 2026-12-10 con un `.ipa` de prueba (0.13.0, firma ad-hoc) instalado con **AltStore Classic** (My Apps › +), antes de publicar la release. Las capturas del simulador de iOS 26 están verificadas por la CI. Pendiente en iPhone físico: la ruta por la Source publicada, SideStore, LiveContainer, las comprobaciones de las fases 3–5 (**0.14.0**) y las comprobaciones del rediseño y audio de **0.15.0**.
 
 ## Preparación
 
-1. Confirmar que la release (`0.14.0`) está publicada y que `.github/workflows/ios.yml` terminó correctamente con `publish=true` y relanzó `pages.yml`.
+1. Confirmar que la release (`0.15.0`) está publicada y que `.github/workflows/ios.yml` terminó correctamente con `publish=true` y relanzó `pages.yml`.
 2. Anotar modelo de iPhone, versión exacta de iOS (17+), método de instalación (SideStore / AltStore Classic / LiveContainer), modelo de audífonos, fecha y tipo de conexión (Wi-Fi o datos móviles).
 3. Tener preparados **SideStore** (instalado con iloader + **LocalDevVPN**), un PC con Openfy en la misma red Wi-Fi para probar la vinculación LAN, un archivo de exportación de Spotify (ZIP o JSON) y archivos locales (`mp3`/`m4a`/`aac`/`flac`) en la app Archivos. Si se va a evaluar esa ruta, tener también **LiveContainer**.
 
@@ -78,6 +78,16 @@ El audio en segundo plano dentro de LiveContainer depende del `Info.plist` del p
 2. Verificar transiciones con canciones descargadas y con canciones en **streaming**; confirmar que en datos móviles el análisis de streaming no se ejecuta salvo que se active la opción correspondiente.
 3. Dejar sonar varias transiciones consecutivas de fundido y AutoMix con la app en **segundo plano** y con la **pantalla bloqueada** (con audífonos Bluetooth), comprobando que no hay cortes, silencios prolongados ni cierres inesperados.
 
+## 9. Rediseño iOS 26/27, reproductor y ecualizador (0.15.0)
+
+Las capturas del simulador de iOS 26 ya están verificadas por el job **«Capturas iOS»** de la CI. En un iPhone físico queda por comprobar:
+
+1. **Control de volumen:** deslizador de volumen en el reproductor completo y sincronización con los botones físicos del iPhone.
+2. **Final de cada canción y paso a la siguiente:** avance natural al terminar una pista (en cola normal, aleatoria y con repetición de cola o canción).
+3. **Ecualizador sobre `openfy-yt://` y durante AutoMix:** aplicar bandas y preajustes del ecualizador de 10 bandas (y «Ajustar volumen») mientras suena audio en streaming por `openfy-yt://` y durante una transición de AutoMix, confirmando que el audio no se corta ni distorsiona.
+4. **Cristal en iOS 27:** aspecto real del material Liquid Glass en Clásico y Glass sobre hardware con iOS 27 (barra de pestañas flotante, pestaña Buscar y accesorio de mini reproductor).
+5. **Arrastre en la cola con pulsación larga:** reordenar canciones en la cola mediante pulsación larga y arrastre, tanto en orden normal como en modo aleatorio.
+
 ## Resultado y evidencia
 
 | Comprobación | Resultado / fecha / observación |
@@ -101,5 +111,11 @@ El audio en segundo plano dentro de LiveContainer depende del `Info.plist` del p
 | Sincronización bidireccional de favoritas/listas, copia en conflicto con nombre del dispositivo y escuchas opcionales | Pendiente |
 | Importación desde Spotify (ZIP/JSON, reanudación y pestañas de revisión) | Pendiente |
 | Mixup (fundido y AutoMix en descargas y streaming, Wi-Fi/datos móviles y aleatorio inteligente) en segundo plano y con pantalla bloqueada | Pendiente |
+| Capturas del simulador de iOS 26 (`ios/OpenfyUITests`, job «Capturas iOS») | Verificado por la CI |
+| Control de volumen en el reproductor físico | Pendiente |
+| Final de cada canción y paso a la siguiente | Pendiente |
+| Ecualizador sobre `openfy-yt://` y durante AutoMix | Pendiente |
+| Cristal (Liquid Glass) en iOS 27 en hardware real | Pendiente |
+| Arrastre en la cola con pulsación larga (normal y aleatorio) | Pendiente |
 
 Si alguna comprobación falla, registrar pasos exactos, minuto aproximado, si corría en SideStore directo o en LiveContainer, versión de iOS y tipo de red antes de modificar código.

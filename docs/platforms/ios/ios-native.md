@@ -2,9 +2,9 @@
 
 > **Categoría:** Plataforma · iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
-Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, audífonos e interrupciones por llamada).
+Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
 
-Todavía no incluye vídeos musicales, resumen anual («Tu resumen») ni ecualizador o normalización de volumen.
+Todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
 
 ## Arquitectura
 
@@ -21,7 +21,7 @@ Todavía no incluye vídeos musicales, resumen anual («Tu resumen») ni ecualiz
 
 ### Biblioteca local, descargas, importación y telemetría
 
-- **Base de datos SQLite (GRDB):** `ios/Openfy/Library/LibraryDatabase.swift` usa el paquete SPM **GRDB** (`DatabasePool` en WAL dentro de `Application Support/Openfy/library.sqlite`, excluido de la copia de iCloud) con migraciones nombradas `v1-library`, `v2-lyrics`, `v3-sync` y `v4-mix` que replican el esquema de Android (`songs`, `playlists`, `downloads`, `listening`, `listening_sessions`, `sync_meta`, `lyrics`, `outbox` y columnas de análisis Mixup).
+- **Base de datos SQLite (GRDB):** `ios/Openfy/Library/LibraryDatabase.swift` usa el paquete SPM **GRDB** (`DatabasePool` en WAL dentro de `Application Support/Openfy/library.sqlite`, excluido de la copia de iCloud) con migraciones nombradas `v1-library`, `v2-lyrics`, `v3-sync`, `v4-mix` y `v5-listening-index` que replican el esquema de Android (`songs`, `playlists`, `downloads`, `listening`, `listening_sessions`, `sync_meta`, `lyrics`, `outbox` y columnas de análisis Mixup).
 - **Favoritas, listas e importación local:** `LibraryRepository.swift` y `CollectionRules.swift` gestionan favoritas y listas mixtas (YouTube `youtube:<videoId>` y archivos locales con UUID). La importación desde Archivos (`.fileImporter`) acepta `mp3`, `m4a`, `aac` y `flac`, deduplica por SHA-256, extrae metadatos y guarda carátulas en `Application Support/Openfy/artwork/`.
 - **Descargas sin conexión:** `ios/Openfy/Downloads/DownloadManager.swift` descarga el audio M4A tal cual en bloques de 4 MiB (hasta 2 descargas en paralelo, sin límite de espacio), verifica tamaño, SHA-256 y duración legible antes de marcar `ready`, y permite consultar el espacio usado o usar **Borrar todas las descargas** en Ajustes.
 - **Telemetría de escucha:** `ListeningClock.swift` aplica la regla del 90 % y zona `America/Mexico_City` (fijada por `listening-contract.json`) y registra sesiones en `listening` y `listening_sessions`.
@@ -44,6 +44,20 @@ Todavía no incluye vídeos musicales, resumen anual («Tu resumen») ni ecualiz
 - **Vinculación LAN:** `ios/Openfy/Sync/` implementa el protocolo de sincronización local (`lan-sync-contract.json`): escaneo QR (`QRScannerView.swift`), descubrimiento Bonjour `_openfy._tcp` con `NWBrowser` + código `XXXX-XXXX` (`LanDiscovery.swift`) y dirección manual IPv4. Verifica el pin SPKI TLS (`SpkiPin.swift`, `PinnedSession.swift`), guarda el token en el Llavero y usa la tabla `outbox` (`v3-sync`) para sincronizar favoritas y listas en ambos sentidos, con historial de escucha opcional (desactivado por defecto). Declara en `Info.plist` `NSLocalNetworkUsageDescription`, `NSBonjourServices: [_openfy._tcp]` y `NSCameraUsageDescription`. En caso de conflicto de lista, el servidor nombra la copia `«<lista> (conflicto <dispositivo>)»` con el nombre real del dispositivo.
 - **Importación desde Spotify:** `ios/Openfy/Spotify/` usa el paquete SPM **ZIPFoundation** para leer exportaciones ZIP o JSON de «Datos de la cuenta» (con los mismos límites de seguridad que Android: 50 MB por entrada, 200 MB totales y 1024 entradas), busca coincidencias con `spotifyMatch`, guarda puntos de control reanudables y organiza resultados en **Importadas**, **Por revisar** y **No encontradas**.
 
+## Diseño iOS 26/27 (Liquid Glass)
+
+- **Liquid Glass del sistema (iOS 26 o posterior, con alternativa desde iOS 17):** en los temas **Clásico** y **Glass**, la navegación usa la barra de pestañas flotante del sistema, **Buscar** como pestaña de búsqueda dedicada y el mini reproductor como accesorio de la barra, visible solo cuando hay una canción cargada.
+- **Clay y Minimal:** mantienen una barra sólida propia de borde a borde; cambiar de tema no reinicia la pila de navegación.
+- **Reproductor completo:**
+  - Cola editable que se puede arrastrar y reordenar siempre, también con el modo aleatorio activado.
+  - Repetición configurable (cola completa o canción actual).
+  - Selector de AirPlay y control de volumen integrado.
+  - Menú «…» con favoritas, reproducir a continuación, añadir a la cola, descargar, añadir a lista, compartir, temporizador de apagado y acceso directo al ecualizador.
+  - Temporizador de apagado, fondo tomado de la portada, etiqueta «Desde …» con el contexto de reproducción y corrección de la duración duplicada.
+- **Ecualizador de 10 bandas y «Ajustar volumen»:** ecualizador de 10 bandas (32 Hz–16 kHz, ±12 dB, 23 preajustes) y normalización de sonoridad a −16 LUFS (`Playback/AudioEffects*.swift`, `MTAudioProcessingTap`), con medición obtenida de YouTube, de etiquetas ReplayGain o de un escaneo BS.1770 en segundo plano.
+- **Biblioteca:** filtros y orden, gestos de deslizar en filas, opción «Mantener descargada» para descargar automáticamente las canciones nuevas de una lista, sección **Más escuchadas** (7 días, 30 días, Este año y Todo) y migración SQLite `v5-listening-index`.
+- **Buscar:** pestaña «Todo» con «Resultado más relevante», sugerencias mientras escribes (método `searchSuggestions` en `android/provider-js`), búsquedas recientes y aviso «Sin conexión» con «Reintentar».
+
 ## Archivos clave
 
 | Ruta | Responsabilidad |
@@ -55,7 +69,7 @@ Todavía no incluye vídeos musicales, resumen anual («Tu resumen») ni ecualiz
 | `ios/Openfy/Provider/ProviderHTTP.swift` | Reglas de hosts HTTPS, límite de 16 MiB y tiempos de espera |
 | `ios/Openfy/Provider/DecipherSandbox.swift` | Invocación de `__decipher` en QuickJS-ng con límite de 1 s |
 | `ios/third-party/quickjs-ng/` | Código fuente vendorizado de QuickJS-ng v0.18.0 (`LICENSE`, `VERSION`) |
-| `ios/Openfy/Library/LibraryDatabase.swift` | Base SQLite con GRDB (`Application Support/Openfy/library.sqlite`) y migraciones `v1-library`…`v4-mix` |
+| `ios/Openfy/Library/LibraryDatabase.swift` | Base SQLite con GRDB (`Application Support/Openfy/library.sqlite`) y migraciones `v1-library`…`v5-listening-index` |
 | `ios/Openfy/Downloads/DownloadManager.swift` | Cola de descargas M4A sin límite, verificación SHA-256 y borrado masivo |
 | `ios/Openfy/Lyrics/LyricsRepository.swift` | Resolución de letras (caché, incrustadas, LRCLIB directo y YouTube) |
 | `ios/Openfy/Theme/ThemeStore.swift` | Estado de tema, modo y color propio (`ThemesGenerated.swift`, `Palette.swift`, `ClayTint.swift`) |
@@ -70,13 +84,15 @@ Todavía no incluye vídeos musicales, resumen anual («Tu resumen») ni ecualiz
 | `ios/Openfy/Shared/ArtworkUrls.swift` | Normalización de portadas alineada con `tests/fixtures/artwork-contract.json` |
 | `ios/scripts/source-entry.mjs` | Genera `openfy-ios-source-entry.json` a partir del `.ipa` validado |
 | `site/scripts/build-altstore-source.mjs` | Construye `source.json` para GitHub Pages a partir de los lanzamientos |
-| `.github/workflows/ios.yml` | Compilación, pruebas XCTest en simulador y publicación del `.ipa` |
+| `ios/OpenfyUITests/` | Arnés de capturas UI en simulador (`-openfyScreenshots YES`, biblioteca en memoria) |
+| `.github/workflows/ios.yml` | Compilación, pruebas XCTest, job «Capturas iOS» (`macos-26`, Xcode 26.6) y publicación del `.ipa` |
 
 ## Compilación en CI y pruebas
 
 El proyecto Xcode (`ios/Openfy.xcodeproj`) se genera con **XcodeGen** desde `ios/project.yml` y no se versiona en el repositorio. Como Swift/iOS solo compila en macOS, toda la compilación y las pruebas nativas se ejecutan en GitHub Actions (`.github/workflows/ios.yml`):
 
 - **En cada `push` o PR hacia `dev`** que toque `ios/`, `android/provider-js/`, `scripts/build-ios-provider.mjs` o el propio workflow: genera el paquete JS, crea el `.xcodeproj` con XcodeGen, compila la app para el simulador de iOS y ejecuta `ios/OpenfyTests`.
+- **Job «Capturas iOS» (`macos-26`, Xcode 26.6):** ejecuta el arnés `ios/OpenfyUITests` lanzando la app con `-openfyScreenshots YES` y una biblioteca en memoria para generar y verificar capturas del simulador de iOS 26.
 - **Cobertura de `ios/OpenfyTests`:**
   - Contratos compartidos contra `tests/fixtures/*-contract.json`: `ArtworkContractTests.swift`, `ListeningContractTests.swift`, `LyricsContractTests.swift`, `PaletteContractTests.swift`, `ClayTintContractTests.swift`, `LanSyncContractTests.swift` y `MixContractTests.swift`.
   - Proveedor y reproducción: `ProviderHostTests.swift` (hosts HTTPS, límite de 16 MiB y timeout del sandbox QuickJS-ng `≤ 1,5 s`), `ProviderRuntimeTests.swift`, `ResourceLoaderTests.swift` y `TrackCodingTests.swift`.
@@ -147,9 +163,9 @@ La Source `https://luisrivera-end.github.io/openfy/source.json` es compatible co
 - **Firma gratuita de 7 días:** las cuentas gratuitas de Apple firman las apps por 7 días. SideStore permite renovar la firma desde el propio iPhone sin PC mientras LocalDevVPN esté activo.
 - **Una sola VPN activa en iOS:** iOS no permite mantener dos túneles VPN activos al mismo tiempo. Si usas **Tailscale** para otros servicios, tendrás que desactivarlo brevemente al activar **LocalDevVPN** para firmar o renovar con SideStore.
 - **Audio en segundo plano dentro de LiveContainer:** el soporte de audio con pantalla bloqueada dentro de LiveContainer depende de las claves declaradas en el `Info.plist` de LiveContainer. Si el audio se detiene al bloquear el iPhone dentro de LiveContainer, instala Openfy directamente con **SideStore**.
-- **Fuera de alcance en la versión 0.14.0:** todavía no incluye vídeos musicales, resumen anual («Tu resumen») ni ecualizador o normalización de volumen (las columnas `loudnessLufs`/`loudnessScanned` existen en el esquema SQLite por paridad con Android, pero no hay ecualizador ni ajuste de volumen en iOS).
+- **Fuera de alcance en la versión 0.15.0:** todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
 
 ## Fases futuras
 
-- Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedan integradas en la versión **0.14.0**.
-- **Pendiente para fases posteriores:** vídeos musicales, resumen anual («Tu resumen») y ecualizador / normalización de volumen.
+- Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedaron integradas en la versión **0.14.0**, y el rediseño iOS 26/27 (Liquid Glass), el ecualizador de 10 bandas con normalización de volumen y las mejoras de reproductor, Biblioteca y Buscar se integran en la versión **0.15.0**.
+- **Pendiente para fases posteriores:** vídeos musicales y resumen anual («Tu resumen»).

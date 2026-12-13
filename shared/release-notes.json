@@ -1,6 +1,21 @@
 {
   "releases": [
     {
+      "version": "0.15.0",
+      "date": "2026-12-13",
+      "summary": "La app de Openfy para iPhone estrena rediseño para iOS 27 con Liquid Glass, reproductor renovado, ecualizador de 10 bandas, ajuste de volumen y mejoras en Biblioteca y Buscar.",
+      "items": [
+        { "type": "new", "text": "Diseño Liquid Glass del sistema en los temas Clásico y Glass (iOS 26 o posterior): barra de pestañas flotante, Buscar como pestaña propia y mini reproductor integrado que aparece solo cuando suena una canción. Los temas Clay y Minimal conservan una barra sólida de borde a borde, y cambiar de tema ya no reinicia tu navegación." },
+        { "type": "new", "text": "Ecualizador de 10 bandas con 23 preajustes y opción «Ajustar volumen» para que todas tus canciones suenen a un nivel parecido sin subidas bruscas." },
+        { "type": "improved", "text": "Reproductor a pantalla completa renovado: fondo inspirado en la portada, etiqueta «Desde …» con el origen de lo que escuchas, control de volumen, selector de AirPlay y temporizador de apagado." },
+        { "type": "new", "text": "Cola de reproducción editable en todo momento: arrastra canciones para reordenarlas incluso con el modo aleatorio activado, y elige repetir toda la cola o solo la canción actual." },
+        { "type": "improved", "text": "Nuevo menú «…» en el reproductor con acceso rápido a favoritas, reproducir a continuación, añadir a la cola, descargar, añadir a una lista, compartir, temporizador y ecualizador." },
+        { "type": "improved", "text": "Biblioteca más cómoda: filtros y ordenación, gestos al deslizar cada fila, opción «Mantener descargada» para bajar automáticamente las canciones nuevas de una lista y sección «Más escuchadas» con periodos de 7 días, 30 días, Este año y Todo." },
+        { "type": "improved", "text": "Buscar ahora muestra la pestaña «Todo» con el resultado más relevante, sugerencias mientras escribes, búsquedas recientes y aviso «Sin conexión» con botón para reintentar." },
+        { "type": "fixed", "text": "Corregido un fallo en el reproductor del iPhone que mostraba la duración de la canción duplicada." }
+      ]
+    },
+    {
       "version": "0.14.0",
       "date": "2026-12-12",
       "summary": "La app de Openfy para iPhone estrena biblioteca local, descargas sin conexión, letras sincronizadas, temas Colorful, vinculación con tu PC, importación desde Spotify y Mixup.",
