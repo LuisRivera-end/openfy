@@ -245,8 +245,56 @@ struct PlayerView: View {
         }
     }
 
+    private var shuffleAccessibilityValue: String {
+        switch playback.shuffleMode {
+        case .off: return "Desactivado"
+        case .shuffle: return "Activado"
+        case .smart: return "Inteligente"
+        }
+    }
+
+    private var shuffleButton: some View {
+        let mode = playback.shuffleMode
+        let isActive = mode != .off
+        return Button {
+            playback.cycleShuffleMode()
+        } label: {
+            VStack(spacing: 3) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "shuffle")
+                        .font(.title3.weight(isActive ? .semibold : .regular))
+                        .foregroundStyle(isActive ? colors.accentText : colors.textMuted)
+
+                    if mode == .smart {
+                        Image(systemName: "sparkles")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(colors.accentText)
+                            .offset(x: 7, y: -6)
+                            .accessibilityHidden(true)
+                    }
+                }
+
+                Circle()
+                    .fill(isActive ? colors.accentText : .clear)
+                    .frame(width: 4, height: 4)
+                    .accessibilityHidden(true)
+            }
+            .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Aleatorio")
+        .accessibilityValue(shuffleAccessibilityValue)
+        .accessibilityHint("Cambia entre desactivado, activado e inteligente")
+        .sensoryFeedback(.selection, trigger: playback.shuffleMode)
+    }
+
     private var transportControls: some View {
-        HStack(spacing: Theme.Spacing.xl) {
+        HStack(spacing: Theme.Spacing.md) {
+            shuffleButton
+
+            Spacer(minLength: 0)
+
             Button {
                 playback.previous()
             } label: {
@@ -297,6 +345,12 @@ struct PlayerView: View {
             .buttonStyle(.plain)
             .disabled(!playback.hasNext)
             .accessibilityLabel("Siguiente")
+
+            Spacer(minLength: 0)
+
+            Color.clear
+                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                .accessibilityHidden(true)
         }
         .padding(.top, Theme.Spacing.xs)
     }

@@ -129,6 +129,35 @@ final class LibraryDatabase: @unchecked Sendable {
                 t.column("format", .integer).notNull().defaults(to: 2)
             }
         }
+        // Phase 5: pending LAN sync operations, same columns as Android's OutboxRow.
+        migrator.registerMigration("v3-sync") { db in
+            try db.create(table: "outbox") { t in
+                t.primaryKey("operationId", .text)
+                t.column("sequence", .integer).notNull().indexed()
+                t.column("kind", .text).notNull()
+                t.column("entityId", .text).notNull()
+                t.column("baseRevision", .integer).notNull().defaults(to: 0)
+                t.column("payload", .text).notNull()
+            }
+        }
+        // Phase 5: Mixup analysis per song, same columns and meaning as Android's Song entity.
+        // loudnessScanned / mixScanned: 0 = not scanned, 1 = measured, 2 = unsupported, failed or silent.
+        migrator.registerMigration("v4-mix") { db in
+            try db.alter(table: "songs") { t in
+                t.add(column: "loudnessLufs", .double)
+                t.add(column: "truePeakDb", .double)
+                t.add(column: "loudnessScanned", .integer).notNull().defaults(to: 0)
+                t.add(column: "bpm", .double)
+                t.add(column: "beatOffsetMs", .integer)
+                t.add(column: "camelot", .text)
+                t.add(column: "introEndMs", .integer)
+                t.add(column: "outroStartMs", .integer)
+                t.add(column: "introPeakMs", .integer)
+                t.add(column: "outroFadeStartMs", .integer)
+                t.add(column: "mixAnalyzedAt", .integer)
+                t.add(column: "mixScanned", .integer).notNull().defaults(to: 0)
+            }
+        }
         return migrator
     }
 }

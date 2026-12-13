@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Long-lived services shared by every screen.
 @MainActor
@@ -9,12 +10,19 @@ final class AppServices {
     let filesRoot: URL
     let library: LibraryRepository
     let downloads: DownloadManager
+    let mixSettings: MixSettings
+    let mixStore: MixStore
     let playback: PlaybackController
     let search: SearchModel
     let themeStore: ThemeStore
     let lyrics: LyricsModel
     let recents: RecentContextStore
     let home: HomeModel
+    let syncStore: SQLiteSyncStore
+    let syncClient: SyncClient
+    let lanDiscovery: LanDiscovery
+    let sync: SyncCoordinator
+    let spotifyImporter: SpotifyImporter
     let libraryWarning: String?
 
     init() {
@@ -34,10 +42,14 @@ final class AppServices {
         downloads = DownloadManager(catalog: catalog, library: library, filesRoot: filesRoot)
         downloads.reconcile()
 
+        mixSettings = MixSettings()
+        mixStore = MixStore(database: database)
         playback = PlaybackController(
             loader: YouTubeResourceLoader(catalog: catalog),
             library: library,
-            downloads: downloads
+            downloads: downloads,
+            mixSettings: mixSettings,
+            mixStore: mixStore
         )
         search = SearchModel(catalog: catalog)
         themeStore = ThemeStore()
@@ -55,6 +67,12 @@ final class AppServices {
         lyrics = LyricsModel(repository: lyricsRepository, playback: playback, library: library)
         recents = RecentContextStore(database: database)
         home = HomeModel(catalog: catalog, library: library, recents: recents)
+
+        syncStore = SQLiteSyncStore(database: database, library: library)
+        syncClient = SyncClient(store: syncStore, deviceName: UIDevice.current.name)
+        lanDiscovery = LanDiscovery()
+        sync = SyncCoordinator(store: syncStore, client: syncClient, discovery: lanDiscovery, library: library)
+        spotifyImporter = SpotifyImporter(catalog: catalog, library: library)
     }
 
     func makeDetail(_ target: DetailModel.Target) -> DetailModel {
@@ -80,17 +98,22 @@ struct OpenfyApp: App {
             ThemeHostView(themeStore: services.themeStore) {
                 RootView(makeDetail: services.makeDetail, libraryWarning: services.libraryWarning)
                     .environmentObject(services.playback)
+                    .environmentObject(services.mixSettings)
                     .environmentObject(services.search)
                     .environmentObject(services.library)
                     .environmentObject(services.downloads)
                     .environmentObject(services.lyrics)
                     .environmentObject(services.recents)
                     .environmentObject(services.home)
+                    .environmentObject(services.sync)
+                    .environmentObject(services.spotifyImporter)
             }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { services.playback.save(force: true) }
             if phase == .background { services.playback.flushListening() }
+            services.sync.handleScenePhase(phase)
+            services.spotifyImporter.handleScenePhase(phase)
         }
     }
 }

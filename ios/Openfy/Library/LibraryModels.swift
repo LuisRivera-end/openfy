@@ -265,6 +265,33 @@ struct ListeningSessionRecord: Codable, FetchableRecord, PersistableRecord, Hash
     }
 }
 
+struct OutboxRecord: Codable, FetchableRecord, PersistableRecord, Hashable, Sendable {
+    static let databaseTableName = "outbox"
+
+    var operationId: String
+    var sequence: Int64
+    var kind: String
+    var entityId: String
+    var baseRevision: Int64
+    var payload: String
+
+    init(
+        operationId: String,
+        sequence: Int64,
+        kind: String,
+        entityId: String,
+        baseRevision: Int64,
+        payload: String
+    ) {
+        self.operationId = operationId
+        self.sequence = sequence
+        self.kind = kind
+        self.entityId = entityId
+        self.baseRevision = baseRevision
+        self.payload = payload
+    }
+}
+
 struct ImportSummary: Equatable, Sendable {
     var imported: Int
     var duplicates: Int

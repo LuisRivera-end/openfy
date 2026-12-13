@@ -23,6 +23,10 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift
     from: 7.0.0
+  # Spotify data export reader (same limits as Android's SpotifyExport.kt).
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    from: 0.9.19
 targets:
   QuickJS:
     type: library.static
@@ -47,6 +51,7 @@ targets:
     dependencies:
       - target: QuickJS
       - package: GRDB
+      - package: ZIPFoundation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios
@@ -73,6 +78,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         # No UIUserInterfaceStyle: ThemeStore follows the system or forces light/dark per user choice.
+        NSLocalNetworkUsageDescription: Openfy busca tu PC con Openfy en la red local para sincronizar favoritos y listas.
+        NSBonjourServices: [_openfy._tcp]
+        NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC.
     scheme:
       testTargets: [OpenfyTests]
   OpenfyTests:

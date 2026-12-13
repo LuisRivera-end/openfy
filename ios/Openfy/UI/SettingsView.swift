@@ -2,9 +2,14 @@ import SwiftUI
 
 /// Settings screen showing offline storage usage, bulk clear action, and app version info.
 struct SettingsView: View {
+    /// Switches to the Search tab (used by the Spotify import's "Buscar manualmente").
+    var onOpenSearch: (() -> Void)? = nil
+
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var themeStore: ThemeStore
+    @EnvironmentObject private var sync: SyncCoordinator
+    @EnvironmentObject private var mixSettings: MixSettings
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -22,6 +27,10 @@ struct SettingsView: View {
 
     private var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file)
+    }
+
+    private var syncSummary: String {
+        sync.isLinked ? "\(sync.linkedPCName) · \(sync.statusSummary)" : sync.statusSummary
     }
 
     private var appVersion: String {
@@ -72,6 +81,90 @@ struct SettingsView: View {
                 .listRowBackground(colors.surface)
                 .listRowSeparatorTint(colors.line)
                 .accessibilityLabel("Tema y colores, \(themeStore.style.displayName), \(themeStore.mode.displayName)")
+            }
+
+            Section("Reproducción") {
+                NavigationLink {
+                    TransitionsSettingsView()
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "waveform.path")
+                            .font(.body)
+                            .foregroundStyle(colors.accent)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Transiciones")
+                                .font(Theme.Typography.rowTitle)
+                                .foregroundStyle(colors.text)
+
+                            Text(mixSettings.summaryText)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(colors.textMuted)
+                        }
+                    }
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
+                .accessibilityLabel("Transiciones, \(mixSettings.summaryText)")
+            }
+
+            Section("Sincronización") {
+                NavigationLink {
+                    SyncSettingsView()
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "desktopcomputer")
+                            .font(.body)
+                            .foregroundStyle(colors.accent)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Openfy en tu PC")
+                                .font(Theme.Typography.rowTitle)
+                                .foregroundStyle(colors.text)
+
+                            Text(syncSummary)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(colors.textMuted)
+                        }
+                    }
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
+                .accessibilityLabel("Openfy en tu PC, \(syncSummary)")
+            }
+
+            Section("Tu música") {
+                NavigationLink {
+                    SpotifyImportView(onOpenSearch: onOpenSearch)
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "arrow.down.doc")
+                            .font(.body)
+                            .foregroundStyle(colors.accent)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Importar desde Spotify")
+                                .font(Theme.Typography.rowTitle)
+                                .foregroundStyle(colors.text)
+
+                            Text("Trae tus canciones guardadas y playlists")
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(colors.textMuted)
+                        }
+                    }
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
+                .listRowBackground(colors.surface)
+                .listRowSeparatorTint(colors.line)
+                .accessibilityLabel("Importar desde Spotify, trae tus canciones guardadas y playlists")
             }
 
             Section("Almacenamiento") {

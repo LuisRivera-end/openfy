@@ -292,4 +292,56 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertNil(overflowDuration.durationMs)
         try repo.upsertSession(overflowDuration)
     }
+
+    @MainActor
+    func testClampedNameAndBulkCreatePlaylistIdempotencyAndSingleOutboxOp() throws {
+        let (repo, _) = try makeRepository()
+
+        // 51 musical note emojis = 102 UTF-16 code units -> must fail standard validation and clamp to 50 (100 UTF-16).
+        let fiftyOneNotes = String(repeating: "🎵", count: 51)
+        XCTAssertEqual(fiftyOneNotes.utf16.count, 102)
+        XCTAssertThrowsError(try repo.createPlaylist(name: fiftyOneNotes)) { error in
+            XCTAssertEqual(error as? LibraryError, .invalidName)
+        }
+        let clamped = LibraryRepository.clampedName(fiftyOneNotes)
+        XCTAssertEqual(clamped.utf16.count, 100)
+        XCTAssertEqual(clamped, String(repeating: "🎵", count: 50))
+
+        // Trailing space exposed after cutting must be trimmed.
+        let withTrailingSpace = String(repeating: "a", count: 99) + " b"
+        XCTAssertEqual(LibraryRepository.clampedName(withTrailingSpace), String(repeating: "a", count: 99))
+
+        let songA = try repo.saveRemote(sampleSong(videoId: "11111111111", title: "Uno"))
+        let songB = try repo.saveRemote(sampleSong(videoId: "22222222222", title: "Dos"))
+
+        let playlistId = UUID().uuidString.lowercased()
+        let created = try repo.createPlaylist(
+            id: playlistId,
+            name: fiftyOneNotes,
+            songIds: [songA.id, songB.id, songA.id]
+        )
+        XCTAssertEqual(created.id, playlistId)
+        XCTAssertEqual(created.name, String(repeating: "🎵", count: 50))
+        XCTAssertEqual(created.entryIds, [songA.id, songB.id])
+        XCTAssertEqual(repo.song(id: songA.id)?.saved, true)
+        XCTAssertEqual(repo.song(id: songB.id)?.saved, true)
+
+        let opsAfterCreate = try repo.pendingOperations()
+        XCTAssertEqual(opsAfterCreate.count, 1)
+        XCTAssertEqual(opsAfterCreate[0].kind, .playlist)
+        XCTAssertEqual(opsAfterCreate[0].entityId, playlistId)
+        if case .playlist(let payload) = opsAfterCreate[0].payload {
+            XCTAssertEqual(payload.trackIds, [songA.id, songB.id])
+            XCTAssertEqual(payload.songs.map(\.videoId), ["11111111111", "22222222222"])
+        } else {
+            XCTFail("Expected .playlist payload")
+        }
+
+        // Calling again with the same id is idempotent: returns untouched playlist without adding outbox ops.
+        let second = try repo.createPlaylist(id: playlistId, name: "Otro nombre", songIds: [songA.id])
+        XCTAssertEqual(second, created)
+        let opsAfterSecond = try repo.pendingOperations()
+        XCTAssertEqual(opsAfterSecond.count, 1)
+        XCTAssertEqual(opsAfterSecond[0].operationId, opsAfterCreate[0].operationId)
+    }
 }

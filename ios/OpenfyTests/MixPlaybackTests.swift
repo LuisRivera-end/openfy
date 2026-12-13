@@ -1,0 +1,316 @@
+import XCTest
+@testable import Openfy
+
+final class MixPlaybackTests: XCTestCase {
+    private func makeSnapshot(
+        currentIndex: Int = 0,
+        queueCount: Int = 3,
+        currentKey: String = "slot-0",
+        nextKey: String? = "slot-1",
+        positionSec: Double = 100.0,
+        currentDurationSec: Double = 200.0,
+        nextDurationSec: Double? = 200.0,
+        currentAnalysis: MixAnalysisResult? = nil,
+        nextAnalysis: MixAnalysisResult? = nil,
+        mode: TransitionMode = .crossfade,
+        crossfadeSeconds: Double = 6.0,
+        smartDuration: Bool = false,
+        isPlaying: Bool = true,
+        isTransitionActive: Bool = false,
+        isStandbyReady: Bool = false,
+        preloadedKey: String? = nil,
+        preloadedPlan: TransitionPlan? = nil,
+        failedPreloadKey: String? = nil
+    ) -> MixPlaybackSnapshot {
+        MixPlaybackSnapshot(
+            currentIndex: currentIndex,
+            queueCount: queueCount,
+            currentKey: currentKey,
+            nextKey: nextKey,
+            positionSec: positionSec,
+            currentDurationSec: currentDurationSec,
+            nextDurationSec: nextDurationSec,
+            currentAnalysis: currentAnalysis,
+            nextAnalysis: nextAnalysis,
+            mode: mode,
+            crossfadeSeconds: crossfadeSeconds,
+            smartDuration: smartDuration,
+            isPlaying: isPlaying,
+            isTransitionActive: isTransitionActive,
+            isStandbyReady: isStandbyReady,
+            preloadedKey: preloadedKey,
+            preloadedPlan: preloadedPlan,
+            failedPreloadKey: failedPreloadKey
+        )
+    }
+
+    // MARK: - Overlap scheduling & preload timing
+
+    func testPreloadWaitsUntilPreloadLeadWindowAndBeginsAtOutgoingStart() {
+        // 200 s track, manual 6 s crossfade -> outgoingStartSec = 194 s, preloadLeadSec = 15 s.
+        // Preload window begins at 194 - (15 + 2) = 177 s.
+        let tooEarly = makeSnapshot(positionSec: 170.0)
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(tooEarly), .none)
+
+        let inPreloadWindow = makeSnapshot(positionSec: 180.0)
+        let preloadAction = MixTransitionEvaluator.evaluate(inPreloadWindow)
+        guard case let .preload(targetKey, plan) = preloadAction else {
+            return XCTFail("Expected .preload, got \(preloadAction)")
+        }
+        XCTAssertEqual(targetKey, "slot-0->slot-1@1")
+        XCTAssertEqual(plan.outgoingStartSec, 194.0, accuracy: 0.001)
+        XCTAssertEqual(plan.durationSec, 6.0, accuracy: 0.001)
+
+        // Standby ready before outgoingStartSec -> waits.
+        let waitingForStart = makeSnapshot(
+            positionSec: 193.0,
+            isStandbyReady: true,
+            preloadedKey: targetKey,
+            preloadedPlan: plan
+        )
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(waitingForStart), .none)
+
+        // At outgoingStartSec with standby ready -> begins transition.
+        let readyToStart = makeSnapshot(
+            positionSec: 194.2,
+            isStandbyReady: true,
+            preloadedKey: targetKey,
+            preloadedPlan: plan
+        )
+        guard case let .beginTransition(activePlan, effectiveDur) = MixTransitionEvaluator.evaluate(readyToStart) else {
+            return XCTFail("Expected .beginTransition")
+        }
+        XCTAssertEqual(activePlan.kind, .crossfade)
+        XCTAssertEqual(effectiveDur, 5.8, accuracy: 0.01)
+    }
+
+    // MARK: - Equal-power gains & beatmatch rate ramp at 0 / 50 / 100 %
+
+    func testEqualPowerGainsAndBeatmatchRampAtZeroFiftyAndHundredPercent() {
+        let plan = TransitionPlan(
+            kind: .beatmatch,
+            durationSec: 8.0,
+            outgoingStartSec: 192.0,
+            incomingStartSec: 4.0,
+            initialPlaybackRate: 1.06,
+            bassSwap: true,
+            outCurvePower: 1.0,
+            inCurvePower: 1.0
+        )
+
+        let start = MixTransitionEvaluator.rampFrame(elapsedSec: 0.0, durationSec: 8.0, plan: plan)
+        XCTAssertEqual(start.progress, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(start.outgoingVolume, 1.0, accuracy: 1e-5)
+        XCTAssertEqual(start.incomingVolume, 0.0, accuracy: 1e-5)
+        XCTAssertEqual(start.incomingRate, 1.06, accuracy: 1e-4)
+        XCTAssertFalse(start.isComplete)
+
+        let mid = MixTransitionEvaluator.rampFrame(elapsedSec: 4.0, durationSec: 8.0, plan: plan)
+        XCTAssertEqual(mid.progress, 0.5, accuracy: 1e-6)
+        let expectedMidGain = Float(sqrt(0.5))
+        XCTAssertEqual(mid.outgoingVolume, expectedMidGain, accuracy: 1e-4)
+        XCTAssertEqual(mid.incomingVolume, expectedMidGain, accuracy: 1e-4)
+        XCTAssertEqual(
+            mid.outgoingVolume * mid.outgoingVolume + mid.incomingVolume * mid.incomingVolume,
+            1.0,
+            accuracy: 1e-4
+        )
+        XCTAssertEqual(mid.incomingRate, 1.03, accuracy: 1e-4)
+        XCTAssertFalse(mid.isComplete)
+
+        let end = MixTransitionEvaluator.rampFrame(elapsedSec: 8.0, durationSec: 8.0, plan: plan)
+        XCTAssertEqual(end.progress, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(end.outgoingVolume, 0.0, accuracy: 1e-5)
+        XCTAssertEqual(end.incomingVolume, 1.0, accuracy: 1e-5)
+        XCTAssertEqual(end.incomingRate, 1.0, accuracy: 1e-5)
+        XCTAssertTrue(end.isComplete)
+    }
+
+    func testBeatmatchRateIsClampedWithinEightPercent() {
+        let extremePlan = TransitionPlan(
+            kind: .beatmatch,
+            durationSec: 6.0,
+            outgoingStartSec: 194.0,
+            incomingStartSec: 0.0,
+            initialPlaybackRate: 1.25,
+            bassSwap: true
+        )
+        let start = MixTransitionEvaluator.rampFrame(elapsedSec: 0.0, durationSec: 6.0, plan: extremePlan)
+        XCTAssertEqual(start.incomingRate, Float(1.0 + MixConstants.beatmatchMaxDiff), accuracy: 1e-5)
+    }
+
+    // MARK: - Last track, cancellation on skip / mode off, incoming failure
+
+    func testLastTrackInQueueNeverPreloadsOrFades() {
+        let lastTrack = makeSnapshot(
+            currentIndex: 2,
+            queueCount: 3,
+            currentKey: "slot-2",
+            nextKey: nil,
+            positionSec: 195.0
+        )
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(lastTrack), .none)
+
+        let lastTrackWithStalePreload = makeSnapshot(
+            currentIndex: 2,
+            queueCount: 3,
+            currentKey: "slot-2",
+            nextKey: nil,
+            positionSec: 195.0,
+            preloadedKey: "slot-1->slot-2@2"
+        )
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(lastTrackWithStalePreload), .cancelPreload)
+    }
+
+    func testSkipOrModeOffCancelsPriorPreloadCleanly() {
+        let modeOffWithPreload = makeSnapshot(
+            positionSec: 190.0,
+            mode: .off,
+            preloadedKey: "slot-0->slot-1@1"
+        )
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(modeOffWithPreload), .cancelPreload)
+
+        // After skipping from slot-0 to slot-1, targetKey changes so stale preload is replaced.
+        let afterSkip = makeSnapshot(
+            currentIndex: 1,
+            queueCount: 3,
+            currentKey: "slot-1",
+            nextKey: "slot-2",
+            positionSec: 185.0,
+            preloadedKey: "slot-0->slot-1@1"
+        )
+        if case let .preload(targetKey, _) = MixTransitionEvaluator.evaluate(afterSkip) {
+            XCTAssertEqual(targetKey, "slot-1->slot-2@2")
+        } else {
+            XCTFail("Expected fresh preload for new next track after skip")
+        }
+    }
+
+    func testFailedPreloadKeyPreventsRetryWithoutCuttingOutgoing() {
+        let failed = makeSnapshot(
+            positionSec: 195.0,
+            failedPreloadKey: "slot-0->slot-1@1"
+        )
+        XCTAssertEqual(MixTransitionEvaluator.evaluate(failed), .none)
+    }
+
+    // MARK: - Wi-Fi / cellular / Low Data Mode & mode streaming analysis policy
+
+    func testStreamingAnalysisRespectsWiFiCellularConstrainedAndModeRules() {
+        // Wi-Fi (not expensive, not constrained) -> allowed when online and AutoMix active.
+        XCTAssertTrue(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: false,
+            isConstrained: false,
+            analyzeOnCellular: false,
+            transitionMode: .automix,
+            smartDuration: false
+        ))
+
+        // Crossfade with smart duration -> allowed on Wi-Fi.
+        XCTAssertTrue(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: false,
+            isConstrained: false,
+            analyzeOnCellular: false,
+            transitionMode: .crossfade,
+            smartDuration: true
+        ))
+
+        // Crossfade with manual duration -> blocked (analysis is unused).
+        XCTAssertFalse(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: false,
+            isConstrained: false,
+            analyzeOnCellular: true,
+            transitionMode: .crossfade,
+            smartDuration: false
+        ))
+
+        // Low Data Mode (constrained) -> blocked even on Wi-Fi and with cellular opt-in.
+        XCTAssertFalse(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: false,
+            isConstrained: true,
+            analyzeOnCellular: true,
+            transitionMode: .automix,
+            smartDuration: true
+        ))
+
+        // Cellular (expensive) + default opt-out -> blocked.
+        XCTAssertFalse(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: true,
+            isConstrained: false,
+            analyzeOnCellular: false,
+            transitionMode: .automix,
+            smartDuration: true
+        ))
+
+        // Cellular (expensive) + user opted in -> allowed when not constrained.
+        XCTAssertTrue(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: true,
+            isConstrained: false,
+            analyzeOnCellular: true,
+            transitionMode: .automix,
+            smartDuration: true
+        ))
+
+        // Offline -> blocked even with opt-in.
+        XCTAssertFalse(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: false,
+            isExpensive: false,
+            isConstrained: false,
+            analyzeOnCellular: true,
+            transitionMode: .automix,
+            smartDuration: true
+        ))
+
+        // Transitions off -> blocked even on Wi-Fi.
+        XCTAssertFalse(MixNetworkPolicy.shouldAnalyzeStream(
+            isOnline: true,
+            isExpensive: false,
+            isConstrained: false,
+            analyzeOnCellular: true,
+            transitionMode: .off,
+            smartDuration: true
+        ))
+    }
+
+    // MARK: - MixSettings persistence & sanitization
+
+    @MainActor
+    func testMixSettingsDefaultsSanitizationAndAccessibleFormatting() {
+        let suiteName = "openfy.tests.mixsettings.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = MixSettings(defaults: defaults)
+        XCTAssertEqual(settings.transitionMode, .off)
+        XCTAssertEqual(settings.crossfadeSeconds, 6.0)
+        XCTAssertTrue(settings.smartDuration)
+        XCTAssertEqual(settings.shuffleMode, .off)
+        XCTAssertFalse(settings.analyzeOnCellular)
+        XCTAssertEqual(settings.summaryText, "Desactivado")
+
+        settings.setTransitionMode(.automix)
+        settings.setCrossfadeSeconds(19.3) // clamped to 12.0
+        settings.setSmartDuration(false)
+        settings.setShuffleMode(.smart)
+        settings.setAnalyzeOnCellular(true)
+
+        let reloaded = MixSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.transitionMode, .automix)
+        XCTAssertEqual(reloaded.crossfadeSeconds, 12.0)
+        XCTAssertFalse(reloaded.smartDuration)
+        XCTAssertEqual(reloaded.shuffleMode, .smart)
+        XCTAssertTrue(reloaded.analyzeOnCellular)
+        XCTAssertEqual(reloaded.summaryText, "AutoMix · 12 s")
+
+        XCTAssertEqual(MixSettings.formatSecondsShort(6.0), "6 s")
+        XCTAssertEqual(MixSettings.formatSecondsShort(6.5), "6.5 s")
+        XCTAssertEqual(MixSettings.formatSecondsAccessible(6.0), "6 segundos")
+        XCTAssertEqual(MixSettings.formatSecondsAccessible(6.5), "6.5 segundos")
+    }
+}

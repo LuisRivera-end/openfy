@@ -48,6 +48,23 @@ struct Catalog: Sendable {
         )
     }
 
+    func spotifyMatch(
+        title: String,
+        artists: [String],
+        album: String? = nil,
+        durationMs: Int64? = nil,
+        isrc: String? = nil
+    ) async throws -> SpotifyMatchResponse {
+        var track: [String: Any] = [
+            "title": title,
+            "artists": artists,
+        ]
+        if let album { track["album"] = album }
+        if let durationMs { track["durationMs"] = durationMs }
+        if let isrc { track["isrc"] = isrc }
+        return try await runtime.call("spotifyMatch", params: ["track": track], as: SpotifyMatchResponse.self)
+    }
+
     private func params(_ values: [String: Any?]) -> [String: Any] {
         values.compactMapValues { $0 }
     }
@@ -57,4 +74,46 @@ struct Catalog: Sendable {
 struct RecommendationsResponse: Codable, Equatable, Sendable {
     let songs: [YouTubeSong]
     let albums: [YouTubeAlbum]
+}
+
+/// Classification returned by `openfy.spotifyMatch`.
+enum SpotifyMatchStatus: String, Codable, Equatable, Sendable {
+    case matched
+    case review
+    case missing
+}
+
+/// `openfy.spotifyMatch` result: confidence status, best match, and up to three review candidates.
+struct SpotifyMatchResponse: Codable, Equatable, Sendable {
+    let status: SpotifyMatchStatus
+    let song: YouTubeSong?
+    let candidates: [YouTubeSong]
+    let score: Double
+
+    private enum CodingKeys: String, CodingKey {
+        case status
+        case song
+        case candidates
+        case score
+    }
+
+    init(
+        status: SpotifyMatchStatus,
+        song: YouTubeSong? = nil,
+        candidates: [YouTubeSong] = [],
+        score: Double = 0
+    ) {
+        self.status = status
+        self.song = song
+        self.candidates = candidates
+        self.score = score
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decode(SpotifyMatchStatus.self, forKey: .status)
+        song = try container.decodeIfPresent(YouTubeSong.self, forKey: .song)
+        candidates = try container.decodeIfPresent([YouTubeSong].self, forKey: .candidates) ?? []
+        score = try container.decodeIfPresent(Double.self, forKey: .score) ?? 0
+    }
 }

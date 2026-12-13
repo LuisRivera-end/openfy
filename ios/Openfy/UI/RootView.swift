@@ -64,7 +64,7 @@ struct RootView: View {
             .tag(Tab.downloads)
 
             tabStack {
-                SettingsView()
+                SettingsView(onOpenSearch: { selectedTab = .search })
             }
             .tabItem {
                 Label("Ajustes", systemImage: "gearshape")

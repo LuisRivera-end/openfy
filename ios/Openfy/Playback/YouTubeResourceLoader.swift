@@ -195,14 +195,20 @@ final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
         lock.withLock { streams = streams.filter { keep.contains($0.key) } }
     }
 
-    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
-        guard let url = loadingRequest.request.url, url.scheme == Self.scheme, let videoId = url.host, !videoId.isEmpty else { return false }
-        let stream = lock.withLock { () -> YouTubeAudioStream in
+    /// Returns or creates the shared `YouTubeAudioStream` for `videoId` so in-memory analysis
+    /// reuses the same resolved URL without extra YouTube API calls or disk writes.
+    func stream(for videoId: String) -> YouTubeAudioStream {
+        lock.withLock {
             if let existing = streams[videoId] { return existing }
             let created = makeStream(videoId)
             streams[videoId] = created
             return created
         }
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
+        guard let url = loadingRequest.request.url, url.scheme == Self.scheme, let videoId = url.host, !videoId.isEmpty else { return false }
+        let stream = stream(for: videoId)
         let key = ObjectIdentifier(loadingRequest)
         // Registered under the lock so a task that finishes immediately still removes its own entry.
         lock.withLock {
