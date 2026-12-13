@@ -215,6 +215,93 @@ describe('analyzePcmForMix', () => {
     const diff = Math.min(Math.abs(analysis.beatOffsetMs - 175), periodMs - Math.abs(analysis.beatOffsetMs - 175))
     expect(diff).toBeLessThan(35)
   })
+
+  it('computes high bpmConfidence on stable clicks and high keyConfidence on sustained chords', () => {
+    const makeClick = (bpm: number, durationSec = 20) => {
+      const s = new Float32Array(Math.round(durationSec * MIX_SAMPLE_RATE))
+      const period = 60 / bpm
+      for (let i = 0; i < s.length; i++) {
+        const t = i / MIX_SAMPLE_RATE
+        const phase = t % period
+        s[i] = 0.5 * Math.exp(-95 * phase) * Math.sin(2 * Math.PI * 1200 * t)
+      }
+      return s
+    }
+
+    const click120 = analyzePcmForMix(makeClick(120), MIX_SAMPLE_RATE)!
+    expect(Math.abs(click120.bpm - 120)).toBeLessThanOrEqual(1.0)
+    expect(click120.bpmConfidence).toBeGreaterThanOrEqual(0.85)
+    expect(click120.bpmConfidence).toBeLessThanOrEqual(1)
+
+    const click128 = analyzePcmForMix(makeClick(128), MIX_SAMPLE_RATE)!
+    expect(Math.abs(click128.bpm - 128)).toBeLessThanOrEqual(1.5)
+    expect(click128.bpmConfidence).toBeGreaterThanOrEqual(0.7)
+    expect(click128.bpmConfidence).toBeLessThanOrEqual(1)
+
+    const makeChord = (freqs: number[], durationSec = 8) => {
+      const s = new Float32Array(Math.round(durationSec * MIX_SAMPLE_RATE))
+      for (let i = 0; i < s.length; i++) {
+        const t = i / MIX_SAMPLE_RATE
+        let sum = 0
+        for (let f = 0; f < freqs.length; f++) sum += Math.sin(2 * Math.PI * freqs[f]! * t)
+        s[i] = (0.25 * sum) / freqs.length
+      }
+      return s
+    }
+
+    const amChord = analyzePcmForMix(makeChord([110.0, 130.81, 164.81, 220.0, 261.63, 329.63]), MIX_SAMPLE_RATE)!
+    expect(amChord.camelot).toBe('8A')
+    expect(amChord.keyConfidence).toBeGreaterThanOrEqual(0.8)
+    expect(amChord.keyConfidence).toBeLessThanOrEqual(1)
+
+    const cmajChord = analyzePcmForMix(makeChord([130.81, 164.81, 196.0, 261.63, 329.63, 392.0]), MIX_SAMPLE_RATE)!
+    expect(cmajChord.camelot).toBe('8B')
+    expect(cmajChord.keyConfidence).toBeGreaterThanOrEqual(0.5)
+    expect(cmajChord.keyConfidence).toBeLessThanOrEqual(1)
+  })
+
+  it('computes low confidence for white noise and random sparse attacks', () => {
+    const noise = new Float32Array(MIX_SAMPLE_RATE * 20)
+    let seed = 12345
+    for (let i = 0; i < noise.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      noise[i] = ((seed / 0xffffffff) * 2 - 1) * 0.25
+    }
+    const noiseRes = analyzePcmForMix(noise, MIX_SAMPLE_RATE)!
+    expect(noiseRes.bpmConfidence).toBeLessThan(0.15)
+    expect(noiseRes.keyConfidence).toBeLessThan(0.15)
+
+    const randomAttacks = new Float32Array(MIX_SAMPLE_RATE * 20)
+    seed = 99991
+    for (let k = 0; k < 25; k++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      const start = Math.floor((seed / 0xffffffff) * 19.5 * MIX_SAMPLE_RATE)
+      for (let j = 0; j < MIX_SAMPLE_RATE * 0.1 && start + j < randomAttacks.length; j++) {
+        const ph = j / MIX_SAMPLE_RATE
+        randomAttacks[start + j]! += 0.5 * Math.exp(-80 * ph) * Math.sin(2 * Math.PI * 1000 * ph)
+      }
+    }
+    const attacksRes = analyzePcmForMix(randomAttacks, MIX_SAMPLE_RATE)!
+    expect(attacksRes.bpmConfidence).toBeLessThan(0.2)
+  })
+
+  it('emits 0 confidence on tempo and key fallback paths', () => {
+    // Pure DC signal: non-silent RMS, zero spectral flux in audio bands -> maxAcf <= 1e-12 fallback.
+    const dc = new Float32Array(MIX_SAMPLE_RATE * 4).fill(0.25)
+    const dcRes = analyzePcmForMix(dc, MIX_SAMPLE_RATE)!
+    expect(dcRes.bpm).toBe(120)
+    expect(dcRes.bpmConfidence).toBe(0)
+
+    // Low sample rate (100 Hz, 3 s): segLen < fftSize + hopSize*4 -> tempo fallback (120, 0),
+    // and all MIDI 36..83 notes exceed Nyquist -> zero chromagram -> key fallback ('8B', 0).
+    const lowRate = new Float32Array(300)
+    for (let i = 0; i < lowRate.length; i++) lowRate[i] = 0.25 * Math.sin((2 * Math.PI * 10 * i) / 100)
+    const lowRateRes = analyzePcmForMix(lowRate, 100)!
+    expect(lowRateRes.bpm).toBe(120)
+    expect(lowRateRes.bpmConfidence).toBe(0)
+    expect(lowRateRes.camelot).toBe('8B')
+    expect(lowRateRes.keyConfidence).toBe(0)
+  })
 })
 
 let root: string
@@ -264,6 +351,10 @@ describe('analyzeAudioFileForMix and persistence', () => {
     expect(row().mixScanned).toBe(1)
     expect(row().bpm).toBeGreaterThanOrEqual(65)
     expect(row().camelot).toMatch(/^(?:[1-9]|1[0-2])[AB]$/)
+    expect(row().bpmConfidence).toBeGreaterThanOrEqual(0)
+    expect(row().bpmConfidence).toBeLessThanOrEqual(1)
+    expect(row().keyConfidence).toBeGreaterThanOrEqual(0)
+    expect(row().keyConfidence).toBeLessThanOrEqual(1)
     expect(row().introPeakMs).toBeGreaterThanOrEqual(0)
     expect(row().outroFadeStartMs).toBeGreaterThanOrEqual(0)
     expect(row().mixAnalyzedAt).toBeGreaterThan(0)
@@ -273,6 +364,8 @@ describe('analyzeAudioFileForMix and persistence', () => {
       bpm: row().bpm,
       beatOffsetMs: row().beatOffsetMs,
       camelot: row().camelot,
+      bpmConfidence: row().bpmConfidence,
+      keyConfidence: row().keyConfidence,
       ...(row().introEndMs != null ? { introEndMs: row().introEndMs } : {}),
       ...(row().introPeakMs != null ? { introPeakMs: row().introPeakMs } : {}),
       ...(row().outroFadeStartMs != null ? { outroFadeStartMs: row().outroFadeStartMs } : {}),
@@ -291,6 +384,8 @@ describe('analyzeAudioFileForMix and persistence', () => {
       bpm: null,
       beatOffsetMs: null,
       camelot: null,
+      bpmConfidence: null,
+      keyConfidence: null,
       mixAnalyzedAt: null,
     })
     expect(readLibrary().tracks.find(t => t.id === shortId)!.mixAnalysis).toBeUndefined()
@@ -304,7 +399,7 @@ describe('analyzeAudioFileForMix and persistence', () => {
   })
 })
 
-describe('migration 8 and 9', () => {
+describe('migration 8, 9 and 11', () => {
   it('adds mix columns to a version 7 library idempotently and preserves rows', () => {
     const before = readLibrary().tracks.map(track => track.id).sort()
     const filename = join(dataPaths().root, 'openfy.sqlite')
@@ -314,6 +409,8 @@ describe('migration 8 and 9', () => {
       ALTER TABLE tracks DROP COLUMN bpm;
       ALTER TABLE tracks DROP COLUMN beat_offset_ms;
       ALTER TABLE tracks DROP COLUMN camelot;
+      ALTER TABLE tracks DROP COLUMN mix_bpm_confidence;
+      ALTER TABLE tracks DROP COLUMN mix_key_confidence;
       ALTER TABLE tracks DROP COLUMN intro_end_ms;
       ALTER TABLE tracks DROP COLUMN intro_peak_ms;
       ALTER TABLE tracks DROP COLUMN outro_fade_start_ms;
@@ -324,7 +421,7 @@ describe('migration 8 and 9', () => {
     `)
     previous.close()
 
-    expect(librarySchema()).toBe(10)
+    expect(librarySchema()).toBe(11)
     closeDatabase()
     const inspect = new Database(filename, { readonly: true })
     const columns = inspect.pragma('table_info(tracks)') as { name: string; dflt_value: string | null }[]
@@ -332,8 +429,8 @@ describe('migration 8 and 9', () => {
     expect(columns.find(column => column.name === 'mix_scanned')?.dflt_value).toBe('0')
     expect(columns.map(column => column.name)).toEqual(
       expect.arrayContaining([
-        'bpm', 'beat_offset_ms', 'camelot', 'intro_end_ms', 'intro_peak_ms',
-        'outro_fade_start_ms', 'outro_start_ms', 'mix_analyzed_at', 'mix_scanned',
+        'bpm', 'beat_offset_ms', 'camelot', 'mix_bpm_confidence', 'mix_key_confidence',
+        'intro_end_ms', 'intro_peak_ms', 'outro_fade_start_ms', 'outro_start_ms', 'mix_analyzed_at', 'mix_scanned',
       ]),
     )
     expect(readLibrary().tracks.map(track => track.id).sort()).toEqual(before)
@@ -344,20 +441,20 @@ describe('migration 8 and 9', () => {
     const half = new Database(filename)
     half.pragma('user_version = 7')
     half.close()
-    expect(librarySchema()).toBe(10)
+    expect(librarySchema()).toBe(11)
   })
 
-  it('migrates v8 -> v9 idempotently, adds contour columns, and resets scanned v8 tracks without contours', () => {
+  it('migrates v8 -> v11 idempotently, adds contour and confidence columns, and resets scanned v8 tracks', () => {
     const allIds = readLibrary().tracks.filter(track => track.original != null).map(track => track.id).sort()
     expect(allIds.length).toBeGreaterThanOrEqual(2)
     const scannedId = allIds[0]!
     const unmeasurableId = allIds[1]!
     const db = getDatabase()
     db.update(tracks).set({
-      bpm: 120, beatOffsetMs: 0, camelot: '8A', mixAnalyzedAt: 1000, mixScanned: 1,
+      bpm: 120, beatOffsetMs: 0, camelot: '8A', bpmConfidence: null, keyConfidence: null, mixAnalyzedAt: 1000, mixScanned: 1,
     }).where(eq(tracks.id, scannedId)).run()
     db.update(tracks).set({
-      bpm: null, beatOffsetMs: null, camelot: null, mixAnalyzedAt: null, mixScanned: 2,
+      bpm: null, beatOffsetMs: null, camelot: null, bpmConfidence: null, keyConfidence: null, mixAnalyzedAt: null, mixScanned: 2,
     }).where(eq(tracks.id, unmeasurableId)).run()
 
     const filename = join(dataPaths().root, 'openfy.sqlite')
@@ -366,18 +463,20 @@ describe('migration 8 and 9', () => {
     v8.exec(`
       ALTER TABLE tracks DROP COLUMN intro_peak_ms;
       ALTER TABLE tracks DROP COLUMN outro_fade_start_ms;
+      ALTER TABLE tracks DROP COLUMN mix_bpm_confidence;
+      ALTER TABLE tracks DROP COLUMN mix_key_confidence;
       PRAGMA user_version = 8;
     `)
     v8.close()
 
-    expect(librarySchema()).toBe(10)
+    expect(librarySchema()).toBe(11)
     const rows = getDatabase().select().from(tracks).all()
     const scannedAfter = rows.find(r => r.id === scannedId)!
     const unmeasurableAfter = rows.find(r => r.id === unmeasurableId)!
     expect(scannedAfter.mixScanned).toBe(0)
     expect(unmeasurableAfter.mixScanned).toBe(2)
 
-    // Minor #1: Existing v8 metrics stay exposed via readLibrary/readTracks while mixScanned=0 awaits contour re-scan.
+    // Existing v8 metrics stay exposed via readLibrary/readTracks without confidences while mixScanned=0 awaits re-scan.
     const libAfterMigration = readLibrary().tracks
     expect(libAfterMigration.find(t => t.id === scannedId)?.mixAnalysis).toEqual({
       bpm: 120,
@@ -393,16 +492,77 @@ describe('migration 8 and 9', () => {
     })
     expect(libAfterMigration.find(t => t.id === unmeasurableId)?.mixAnalysis).toBeUndefined()
 
-    // Re-running v9 migration on a row that already has outro_fade_start_ms keeps mixScanned=1.
+    // Re-running migration on a row that already has contours and confidences keeps mixScanned=1.
     getDatabase().update(tracks).set({
-      mixScanned: 1, introPeakMs: 500, outroFadeStartMs: 3500,
+      mixScanned: 1, introPeakMs: 500, outroFadeStartMs: 3500, bpmConfidence: 0.9, keyConfidence: 0.85,
     }).where(eq(tracks.id, scannedId)).run()
     closeDatabase()
     const halfV8 = new Database(filename)
     halfV8.pragma('user_version = 8')
     halfV8.close()
-    expect(librarySchema()).toBe(10)
+    expect(librarySchema()).toBe(11)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
+  })
+
+  it('migrates v10 -> v11 idempotently, adds confidence columns, and preserves legacy API output until re-scanned', () => {
+    const allIds = readLibrary().tracks.filter(track => track.original != null).map(track => track.id).sort()
+    expect(allIds.length).toBeGreaterThanOrEqual(2)
+    const scannedId = allIds[0]!
+    const unmeasurableId = allIds[1]!
+    const db = getDatabase()
+    db.update(tracks).set({
+      bpm: 124, beatOffsetMs: 50, camelot: '9A', introPeakMs: 400, outroFadeStartMs: 3200, mixAnalyzedAt: 2000, mixScanned: 1,
+    }).where(eq(tracks.id, scannedId)).run()
+    db.update(tracks).set({
+      bpm: null, beatOffsetMs: null, camelot: null, introPeakMs: null, outroFadeStartMs: null, mixAnalyzedAt: null, mixScanned: 2,
+    }).where(eq(tracks.id, unmeasurableId)).run()
+
+    const filename = join(dataPaths().root, 'openfy.sqlite')
+    closeDatabase()
+    const v10 = new Database(filename)
+    v10.exec(`
+      ALTER TABLE tracks DROP COLUMN mix_bpm_confidence;
+      ALTER TABLE tracks DROP COLUMN mix_key_confidence;
+      PRAGMA user_version = 10;
+    `)
+    v10.close()
+
+    expect(librarySchema()).toBe(11)
+    const scannedRow = getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!
+    const unmeasurableRow = getDatabase().select().from(tracks).where(eq(tracks.id, unmeasurableId)).get()!
+    expect(scannedRow.mixScanned).toBe(0)
+    expect(scannedRow.bpmConfidence).toBeNull()
+    expect(scannedRow.keyConfidence).toBeNull()
+    expect(unmeasurableRow.mixScanned).toBe(2)
+
+    // API keeps serving legacy analysis without bpmConfidence/keyConfidence (treated as reliable until re-scanned).
+    const legacyAnalysis = readLibrary().tracks.find(t => t.id === scannedId)?.mixAnalysis
+    expect(legacyAnalysis).toEqual({
+      bpm: 124,
+      beatOffsetMs: 50,
+      camelot: '9A',
+      introPeakMs: 400,
+      outroFadeStartMs: 3200,
+      analyzedAt: 2000,
+    })
+    expect('bpmConfidence' in legacyAnalysis!).toBe(false)
+    expect('keyConfidence' in legacyAnalysis!).toBe(false)
+    expect(readTracks([scannedId])[0]?.mixAnalysis).toEqual(legacyAnalysis)
+
+    // Once re-scanned with confidences, re-running v11 migration keeps mixScanned=1.
+    getDatabase().update(tracks).set({
+      mixScanned: 1, bpmConfidence: 0.92, keyConfidence: 0.81,
+    }).where(eq(tracks.id, scannedId)).run()
+    closeDatabase()
+    const halfV10 = new Database(filename)
+    halfV10.pragma('user_version = 10')
+    halfV10.close()
+    expect(librarySchema()).toBe(11)
+    expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
+    expect(readLibrary().tracks.find(t => t.id === scannedId)?.mixAnalysis).toMatchObject({
+      bpmConfidence: 0.92,
+      keyConfidence: 0.81,
+    })
   })
 })
 

@@ -11,11 +11,13 @@ export function trackLoudness(row: { loudnessLufs: number | null; truePeakDb: nu
   return row.loudnessScanned === 1 && row.loudnessLufs !== null ? { loudness: { integrated: row.loudnessLufs, truePeak: row.truePeakDb } } : {}
 }
 
-/** Exposes mix analysis when scanned (1) or queued for contour re-scan from v8 (0) with valid core metrics; unmeasurable/empty rows stay without `mixAnalysis`. */
+/** Exposes mix analysis when scanned (1) or queued for background re-scan (0) with valid core metrics; unmeasurable/empty rows stay without `mixAnalysis`. */
 export function trackMixAnalysis(row: {
   bpm: number | null
   beatOffsetMs: number | null
   camelot: string | null
+  bpmConfidence?: number | null
+  keyConfidence?: number | null
   introEndMs: number | null
   introPeakMs: number | null
   outroFadeStartMs: number | null
@@ -35,6 +37,8 @@ export function trackMixAnalysis(row: {
       bpm: row.bpm,
       beatOffsetMs: row.beatOffsetMs,
       camelot: row.camelot,
+      ...(row.bpmConfidence != null ? { bpmConfidence: row.bpmConfidence } : {}),
+      ...(row.keyConfidence != null ? { keyConfidence: row.keyConfidence } : {}),
       ...(row.introEndMs != null ? { introEndMs: row.introEndMs } : {}),
       ...(row.introPeakMs != null ? { introPeakMs: row.introPeakMs } : {}),
       ...(row.outroFadeStartMs != null ? { outroFadeStartMs: row.outroFadeStartMs } : {}),

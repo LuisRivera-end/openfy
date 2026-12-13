@@ -14,6 +14,14 @@ export const PRELOAD_LEAD_SECONDS = 15
 export const DEFAULT_SMART_DURATION = true
 export const MIN_SMART_DURATION_SECONDS = 1
 export const MAX_SMART_OUTRO_WINDOW_SECONDS = 25
+/** Below this, `bpm`/`beatOffsetMs` are ignored (neutral score, no beatmatch). */
+export const MIN_BPM_CONFIDENCE = 0.35
+/** Below this, `camelot` is ignored (neutral score). */
+export const MIN_KEY_CONFIDENCE = 0.35
+/** Wall-clock seconds to ramp the incoming deck back to its own tempo after a beatmatch overlap. */
+export const RATE_RECOVER_SECONDS = 8
+/** Lead time to preload the next track for a gapless ('none') join. */
+export const GAPLESS_PRELOAD_SECONDS = 10
 
 const PHRASE_BEAT_COUNTS = [2, 4, 8, 12, 16, 24, 32, 48, 64] as const
 
@@ -110,11 +118,26 @@ export function bpmCompatibilityScore(bpmA?: number | null, bpmB?: number | null
   return Math.max(0.05, 0.35 - (diff - 0.16) * 1.2)
 }
 
+function isBpmReliable(a?: TrackMixAnalysis | null): a is TrackMixAnalysis {
+  return !!a
+    && Number.isFinite(a.bpm)
+    && a.bpm > 0
+    && (a.bpmConfidence == null || (Number.isFinite(a.bpmConfidence) && a.bpmConfidence >= MIN_BPM_CONFIDENCE))
+}
+
+function isKeyReliable(a?: TrackMixAnalysis | null): a is TrackMixAnalysis {
+  return !!a
+    && parseCamelot(a.camelot) !== null
+    && (a.keyConfidence == null || (Number.isFinite(a.keyConfidence) && a.keyConfidence >= MIN_KEY_CONFIDENCE))
+}
+
 export function trackCompatibilityScore(a?: TrackMixAnalysis | null, b?: TrackMixAnalysis | null): number {
-  const hasBpm = !!a && !!b && Number.isFinite(a.bpm) && Number.isFinite(b.bpm) && a.bpm > 0 && b.bpm > 0
-  const hasCamelot = !!a && !!b && parseCamelot(a.camelot) !== null && parseCamelot(b.camelot) !== null
+  const hasBpm = isBpmReliable(a) && isBpmReliable(b)
+  const hasCamelot = isKeyReliable(a) && isKeyReliable(b)
   if (!hasBpm && !hasCamelot) return 0.5
-  return 0.55 * bpmCompatibilityScore(a?.bpm, b?.bpm) + 0.45 * camelotCompatibilityScore(a?.camelot, b?.camelot)
+  const bpmScore = hasBpm ? bpmCompatibilityScore(a.bpm, b.bpm) : 0.5
+  const camelotScore = hasCamelot ? camelotCompatibilityScore(a.camelot, b.camelot) : 0.5
+  return 0.55 * bpmScore + 0.45 * camelotScore
 }
 
 export function equalPowerGains(
@@ -136,6 +159,18 @@ export function equalPowerGains(
 export interface TransitionTrackInput {
   durationSec: number
   analysis?: TrackMixAnalysis | null
+  /** Album identity and position, used by the continuous-album rule (gapless instead of mixing). */
+  albumId?: string | null
+  disc?: number | null
+  trackNumber?: number | null
+}
+
+export interface TransitionPlanOptions {
+  mode: TransitionMode
+  crossfadeSeconds: number
+  smartDuration?: boolean
+  /** True when the queue advances in collection order (shuffle off). Enables the continuous-album rule. */
+  inOrder?: boolean
 }
 
 export interface TransitionPlan {
@@ -150,22 +185,65 @@ export interface TransitionPlan {
   compatibilityScore: number
   outCurvePower: number
   inCurvePower: number
+  /** Wall-clock seconds the incoming deck holds `initialPlaybackRate` (the whole overlap for beatmatch, else 0). */
+  rateHoldSec: number
+  /** Wall-clock seconds of the linear ramp to `targetPlaybackRate` after `rateHoldSec` (beatmatch only, else 0). */
+  rateRecoverSec: number
+}
+
+function discOf(track: TransitionTrackInput): number {
+  return typeof track.disc === 'number' && Number.isInteger(track.disc) && track.disc > 0 ? track.disc : 1
+}
+
+export function isAlbumContinuation(outgoing: TransitionTrackInput, incoming: TransitionTrackInput): boolean {
+  if (typeof outgoing.albumId !== 'string' || outgoing.albumId.length === 0 || outgoing.albumId !== incoming.albumId) {
+    return false
+  }
+  const outTrack = outgoing.trackNumber
+  const inTrack = incoming.trackNumber
+  if (typeof outTrack !== 'number' || !Number.isInteger(outTrack) || outTrack <= 0) return false
+  if (typeof inTrack !== 'number' || !Number.isInteger(inTrack) || inTrack <= 0) return false
+  const outDisc = discOf(outgoing)
+  const inDisc = discOf(incoming)
+  return (inDisc === outDisc && inTrack === outTrack + 1) || (inDisc === outDisc + 1 && inTrack === 1)
 }
 
 function nonePlan(outgoingDurationSec: number, compatibilityScore: number): TransitionPlan {
+  const safeOutDur = Math.max(0, outgoingDurationSec)
   return {
     kind: 'none',
     durationSec: 0,
-    outgoingStartSec: Math.max(0, outgoingDurationSec),
+    outgoingStartSec: safeOutDur,
     incomingStartSec: 0,
     bassSwap: false,
     initialPlaybackRate: 1,
     targetPlaybackRate: 1,
-    preloadLeadSec: 0,
+    preloadLeadSec: Math.min(GAPLESS_PRELOAD_SECONDS, safeOutDur),
     compatibilityScore,
     outCurvePower: 1,
     inCurvePower: 1,
+    rateHoldSec: 0,
+    rateRecoverSec: 0,
   }
+}
+
+export function snapOutgoingStartToBeat(
+  outgoingStartSec: number,
+  analysis?: TrackMixAnalysis | null,
+): number {
+  if (
+    !Number.isFinite(outgoingStartSec)
+    || !isBpmReliable(analysis)
+    || !Number.isFinite(analysis.beatOffsetMs)
+  ) {
+    return outgoingStartSec
+  }
+  const beatPeriod = 60 / analysis.bpm
+  const offsetSec = analysis.beatOffsetMs / 1000
+  const k = Math.floor((outgoingStartSec - offsetSec) / beatPeriod + 1e-9)
+  let snapped = offsetSec + k * beatPeriod
+  if (snapped < 0) snapped = offsetSec + (k + 1) * beatPeriod
+  return Number.isFinite(snapped) ? snapped : outgoingStartSec
 }
 
 function snapIncomingStartToBeat(
@@ -270,7 +348,8 @@ function computeSmartTransitionPlan(
     bassSwap = false
     durationSec = clamp(rawSmartDur, minDur, maxSafeDur)
   } else {
-    const match = outAnalysis && inAnalysis ? bpmMatch(outAnalysis.bpm, inAnalysis.bpm) : null
+    const hasBpm = isBpmReliable(outAnalysis) && isBpmReliable(inAnalysis)
+    const match = hasBpm ? bpmMatch(outAnalysis.bpm, inAnalysis.bpm) : null
     if (match && match.diffFraction <= BEATMATCH_MAX_DIFF && compatibilityScore >= 0.65) {
       kind = 'beatmatch'
       bassSwap = true
@@ -303,11 +382,13 @@ function computeSmartTransitionPlan(
   }
 
   const rawOutStart = Math.max(outDur * 0.55, Math.min(outDur - durationSec, outActiveEnd - durationSec))
-  const outgoingStartSec = clamp(rawOutStart, 0, Math.max(0, outDur - 0.5))
+  let outgoingStartSec = clamp(rawOutStart, 0, Math.max(0, outDur - 0.5))
   durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
 
   let incomingStartSec = inEntry
-  if (kind === 'beatmatch' && incomingStartSec > 0) {
+  if (kind === 'beatmatch') {
+    outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outAnalysis)
+    durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
     incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, inAnalysis)
   }
 
@@ -327,13 +408,15 @@ function computeSmartTransitionPlan(
     compatibilityScore,
     outCurvePower,
     inCurvePower,
+    rateHoldSec: kind === 'beatmatch' ? durationSec : 0,
+    rateRecoverSec: kind === 'beatmatch' ? RATE_RECOVER_SECONDS : 0,
   }
 }
 
 export function computeTransitionPlan(
   outgoing: TransitionTrackInput,
   incoming: TransitionTrackInput,
-  options: { mode: TransitionMode; crossfadeSeconds: number; smartDuration?: boolean },
+  options: TransitionPlanOptions,
 ): TransitionPlan {
   const mode = sanitizeTransitionMode(options.mode)
   const outDur = Number.isFinite(outgoing.durationSec) ? Math.max(0, outgoing.durationSec) : 0
@@ -341,6 +424,7 @@ export function computeTransitionPlan(
   const compatibilityScore = trackCompatibilityScore(outgoing.analysis, incoming.analysis)
 
   if (mode === 'off' || outDur <= 1 || inDur <= 1) return nonePlan(outDur, compatibilityScore)
+  if (options.inOrder === true && isAlbumContinuation(outgoing, incoming)) return nonePlan(outDur, compatibilityScore)
 
   if (options.smartDuration === true) {
     return computeSmartTransitionPlan(mode, outDur, inDur, outgoing, incoming, compatibilityScore)
@@ -364,12 +448,15 @@ export function computeTransitionPlan(
       compatibilityScore,
       outCurvePower: 1,
       inCurvePower: 1,
+      rateHoldSec: 0,
+      rateRecoverSec: 0,
     }
   }
 
-  const match = outgoing.analysis && incoming.analysis
-    ? bpmMatch(outgoing.analysis.bpm, incoming.analysis.bpm)
-    : null
+  const outAnalysis = outgoing.analysis
+  const inAnalysis = incoming.analysis
+  const hasBpm = isBpmReliable(outAnalysis) && isBpmReliable(inAnalysis)
+  const match = hasBpm ? bpmMatch(outAnalysis.bpm, inAnalysis.bpm) : null
 
   let kind: TransitionPlan['kind']
   let durationSec = maxDur
@@ -411,9 +498,12 @@ export function computeTransitionPlan(
   const introEndMs = incoming.analysis?.introEndMs
   if (typeof introEndMs === 'number' && Number.isFinite(introEndMs) && introEndMs > 0 && introEndMs <= maxIntroSec * 1000) {
     incomingStartSec = introEndMs / 1000
-    if (kind === 'beatmatch') {
-      incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, incoming.analysis)
-    }
+  }
+
+  if (kind === 'beatmatch') {
+    outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outgoing.analysis)
+    durationSec = Math.min(durationSec, Math.max(0, outDur - outgoingStartSec))
+    incomingStartSec = snapIncomingStartToBeat(incomingStartSec, inDur, incoming.analysis)
   }
 
   return {
@@ -428,5 +518,7 @@ export function computeTransitionPlan(
     compatibilityScore,
     outCurvePower: 1,
     inCurvePower: 1,
+    rateHoldSec: kind === 'beatmatch' ? durationSec : 0,
+    rateRecoverSec: kind === 'beatmatch' ? RATE_RECOVER_SECONDS : 0,
   }
 }
