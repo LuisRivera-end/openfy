@@ -1,0 +1,171 @@
+# Openfy en iOS nativo
+
+> **Categoría:** Plataforma · iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+
+Openfy para iOS es una aplicación nativa en Swift y SwiftUI para iPhone (`app.openfy.ios`, iOS 17 o posterior, solo familia iPhone, con soporte de Liquid Glass del sistema desde iOS 26). Funciona de manera independiente sin el PC: busca canciones, artistas y álbumes en YouTube Music con sugerencias y búsquedas recientes, mantiene biblioteca local con favoritas, listas, descargas sin conexión e importación de archivos, muestra letras sincronizadas, ofrece los cuatro temas Colorful y la pantalla de Inicio, se vincula con Openfy en Windows por la red local, importa desde Spotify, incluye ecualizador de 10 bandas con normalización de volumen («Ajustar volumen») y mezcla pistas con Mixup (fundido y AutoMix), manteniendo la reproducción con la pantalla bloqueada y controles del sistema (pantalla de bloqueo, Centro de control, AirPlay, audífonos e interrupciones por llamada).
+
+Todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
+
+## Arquitectura
+
+### Proveedor de YouTube Music y sandbox
+
+- **Paquete compartido con Android:** iOS reutiliza exactamente el mismo paquete JavaScript del proveedor que Android (`android/provider-js`, sin cambios). El script `scripts/build-ios-provider.mjs` lo empaqueta en `ios/build/provider/`, que se incrusta como recurso dentro del bundle de la app.
+- **Ejecución en `JavaScriptCore`:** `ios/Openfy/Provider/ProviderRuntime.swift` carga y ejecuta el paquete JS sobre `JavaScriptCore` con un adaptador HTTP nativo (`ProviderHTTP.swift`).
+- **Sandbox `__decipher` en QuickJS-ng:** la evaluación de funciones de descifrado de YouTube corre aislada en QuickJS-ng v0.18.0 vendorizado en `ios/third-party/quickjs-ng/` (licencia MIT, suma SHA-256 registrada en `ios/third-party/quickjs-ng/VERSION`), enlazado mediante la librería estática `QuickJS` (`ios/Native/OpenfyQuickJS.c` y `DecipherSandbox.swift`) con un límite de ejecución de **1 segundo**.
+- **Reglas de red y tiempos (idénticas a Android):**
+  - Solo conexiones HTTPS a hosts permitidos de YouTube.
+  - Límite de **16 MiB** por respuesta HTTP.
+  - Tiempo máximo de **60 segundos** por llamada al proveedor (**15 segundos** para `resolveMusicVideo` y para resolver el audio de una pista).
+  - Conjunto de métodos permitidos idéntico al del proveedor de Android.
+
+### Biblioteca local, descargas, importación y telemetría
+
+- **Base de datos SQLite (GRDB):** `ios/Openfy/Library/LibraryDatabase.swift` usa el paquete SPM **GRDB** (`DatabasePool` en WAL dentro de `Application Support/Openfy/library.sqlite`, excluido de la copia de iCloud) con migraciones nombradas `v1-library`, `v2-lyrics`, `v3-sync`, `v4-mix` y `v5-listening-index` que replican el esquema de Android (`songs`, `playlists`, `downloads`, `listening`, `listening_sessions`, `sync_meta`, `lyrics`, `outbox` y columnas de análisis Mixup).
+- **Favoritas, listas e importación local:** `LibraryRepository.swift` y `CollectionRules.swift` gestionan favoritas y listas mixtas (YouTube `youtube:<videoId>` y archivos locales con UUID). La importación desde Archivos (`.fileImporter`) acepta `mp3`, `m4a`, `aac` y `flac`, deduplica por SHA-256, extrae metadatos y guarda carátulas en `Application Support/Openfy/artwork/`.
+- **Descargas sin conexión:** `ios/Openfy/Downloads/DownloadManager.swift` descarga el audio M4A tal cual en bloques de 4 MiB (hasta 2 descargas en paralelo, sin límite de espacio), verifica tamaño, SHA-256 y duración legible antes de marcar `ready`, y permite consultar el espacio usado o usar **Borrar todas las descargas** en Ajustes.
+- **Telemetría de escucha:** `ListeningClock.swift` aplica la regla del 90 % y zona `America/Mexico_City` (fijada por `listening-contract.json`) y registra sesiones en `listening` y `listening_sessions`.
+
+### Audio, reproducción y Mixup
+
+- **Streaming sin disco y reproducción local:** las canciones locales y las descargas `ready` se reproducen como `AVURLAsset` de archivo; el resto usa `ios/Openfy/Playback/YouTubeResourceLoader.swift` (`AVAssetResourceLoaderDelegate` sobre `openfy-yt://<videoId>`), solicitando bloques de como máximo **1 MiB** (`≤ 1 MiB`) y como máximo **una sola renovación de URL** si el enlace firmado expira. El audio en streaming nunca se escribe ni se guarda en disco.
+- **Mixup (fundido, AutoMix y aleatorio inteligente):** `ios/Openfy/Mix/MixAnalysis.swift` (contrato `mix-contract.json`) y `ios/Openfy/Playback/MixEngine.swift` implementan doble deck con fundido y AutoMix configurable en **Ajustes › Transiciones**, además de aleatorio inteligente. En streaming, `ios/Openfy/Mix/StreamMixAnalyzer.swift` pide por rangos el segmento inicial y las ventanas de entrada/salida (~45 s) del MP4 fragmentado, decodifica los marcos AAC a PCM de 22 050 Hz **íntegramente en memoria** (con límite de 8 MiB comprimidos y nunca escribe audio a disco) y solo analiza con Wi-Fi salvo que el usuario permita datos móviles.
+- **Sesión de audio y controles:** `AudioSessionCoordinator.swift` y `NowPlaying.swift` configuran la sesión de audio en segundo plano (`UIBackgroundModes: [audio]`), los controles de pantalla de bloqueo/Centro de control, los comandos de audífonos y la pausa limpia ante llamadas o desconexión de salida de audio.
+- **Restauración al abrir:** si había una pista en curso, la app restaura la sesión pausada al volver a abrirse sin consultar a YouTube ni reanudar la música automáticamente.
+
+### Letras, temas e Inicio
+
+- **Letras sincronizadas:** `ios/Openfy/Lyrics/LyricsRepository.swift` resuelve en orden caché SQLite (`v2-lyrics`) → letras incrustadas (`ID3 USLT/SYLT`, `©lyr`, Vorbis) → LRCLIB directo (`LrclibClient.swift`, con su propia `URLSession` limitada a `lrclib.net`) → proveedor `lyrics` de YouTube. Soporta letras línea a línea y palabra a palabra (`lyrics-contract.json`) con toque en cualquier verso para saltar.
+- **Temas Colorful:** `scripts/generate-themes.mjs` genera `ios/Openfy/Theme/ThemesGenerated.swift` junto con las salidas web y Android. `ThemeStore.swift`, `Palette.swift` (`palette-contract.json`) y `ClayTint.swift` (`clay-tint-contract.json`) implementan los cuatro temas (**Clásico**, **Glass**, **Clay** y **Minimal**) en modo claro, oscuro o sistema, con colores predefinidos y color personalizado desde **Ajustes › Personalización**.
+- **Pantalla de Inicio:** `ios/Openfy/Home/` (`HomeModel.swift`, `HomeView.swift`, `Discovery.swift`, `RecentContexts.swift`) presenta acceso rápido, «Sugerencias para ti», lanzamientos del año, escuchado recientemente y favoritas/listas, con caché de descubrimiento de 1 hora.
+
+### Vinculación LAN con Windows e importación desde Spotify
+
+- **Vinculación LAN:** `ios/Openfy/Sync/` implementa el protocolo de sincronización local (`lan-sync-contract.json`): escaneo QR (`QRScannerView.swift`), descubrimiento Bonjour `_openfy._tcp` con `NWBrowser` + código `XXXX-XXXX` (`LanDiscovery.swift`) y dirección manual IPv4. Verifica el pin SPKI TLS (`SpkiPin.swift`, `PinnedSession.swift`), guarda el token en el Llavero y usa la tabla `outbox` (`v3-sync`) para sincronizar favoritas y listas en ambos sentidos, con historial de escucha opcional (desactivado por defecto). Declara en `Info.plist` `NSLocalNetworkUsageDescription`, `NSBonjourServices: [_openfy._tcp]` y `NSCameraUsageDescription`. En caso de conflicto de lista, el servidor nombra la copia `«<lista> (conflicto <dispositivo>)»` con el nombre real del dispositivo.
+- **Importación desde Spotify:** `ios/Openfy/Spotify/` usa el paquete SPM **ZIPFoundation** para leer exportaciones ZIP o JSON de «Datos de la cuenta» (con los mismos límites de seguridad que Android: 50 MB por entrada, 200 MB totales y 1024 entradas), busca coincidencias con `spotifyMatch`, guarda puntos de control reanudables y organiza resultados en **Importadas**, **Por revisar** y **No encontradas**.
+
+## Diseño iOS 26/27 (Liquid Glass)
+
+- **Liquid Glass del sistema (iOS 26 o posterior, con alternativa desde iOS 17):** en los temas **Clásico** y **Glass**, la navegación usa la barra de pestañas flotante del sistema, **Buscar** como pestaña de búsqueda dedicada y el mini reproductor como accesorio de la barra, visible solo cuando hay una canción cargada.
+- **Clay y Minimal:** mantienen una barra sólida propia de borde a borde; cambiar de tema no reinicia la pila de navegación.
+- **Reproductor completo:**
+  - Cola editable que se puede arrastrar y reordenar siempre, también con el modo aleatorio activado.
+  - Repetición configurable (cola completa o canción actual).
+  - Selector de AirPlay y control de volumen integrado.
+  - Menú «…» con favoritas, reproducir a continuación, añadir a la cola, descargar, añadir a lista, compartir, temporizador de apagado y acceso directo al ecualizador.
+  - Temporizador de apagado, fondo tomado de la portada, etiqueta «Desde …» con el contexto de reproducción y corrección de la duración duplicada.
+- **Ecualizador de 10 bandas y «Ajustar volumen»:** ecualizador de 10 bandas (32 Hz–16 kHz, ±12 dB, 23 preajustes) y normalización de sonoridad a −16 LUFS (`Playback/AudioEffects*.swift`, `MTAudioProcessingTap`), con medición obtenida de YouTube, de etiquetas ReplayGain o de un escaneo BS.1770 en segundo plano.
+- **Biblioteca:** filtros y orden, gestos de deslizar en filas, opción «Mantener descargada» para descargar automáticamente las canciones nuevas de una lista, sección **Más escuchadas** (7 días, 30 días, Este año y Todo) y migración SQLite `v5-listening-index`.
+- **Buscar:** pestaña «Todo» con «Resultado más relevante», sugerencias mientras escribes (método `searchSuggestions` en `android/provider-js`), búsquedas recientes y aviso «Sin conexión» con «Reintentar».
+
+## Archivos clave
+
+| Ruta | Responsabilidad |
+|---|---|
+| `ios/project.yml` | Especificación de XcodeGen (`QuickJS`, paquetes SPM `GRDB` y `ZIPFoundation`, `Openfy`, `OpenfyTests` e `Info.plist`) |
+| `scripts/build-ios-provider.mjs` | Empaquetado de `android/provider-js` hacia `ios/build/provider/` |
+| `scripts/generate-themes.mjs` | Generador compartido que también produce `ios/Openfy/Theme/ThemesGenerated.swift` |
+| `ios/Openfy/Provider/ProviderRuntime.swift` | Arranque de `JavaScriptCore`, puente nativo y llamadas al proveedor |
+| `ios/Openfy/Provider/ProviderHTTP.swift` | Reglas de hosts HTTPS, límite de 16 MiB y tiempos de espera |
+| `ios/Openfy/Provider/DecipherSandbox.swift` | Invocación de `__decipher` en QuickJS-ng con límite de 1 s |
+| `ios/third-party/quickjs-ng/` | Código fuente vendorizado de QuickJS-ng v0.18.0 (`LICENSE`, `VERSION`) |
+| `ios/Openfy/Library/LibraryDatabase.swift` | Base SQLite con GRDB (`Application Support/Openfy/library.sqlite`) y migraciones `v1-library`…`v5-listening-index` |
+| `ios/Openfy/Downloads/DownloadManager.swift` | Cola de descargas M4A sin límite, verificación SHA-256 y borrado masivo |
+| `ios/Openfy/Lyrics/LyricsRepository.swift` | Resolución de letras (caché, incrustadas, LRCLIB directo y YouTube) |
+| `ios/Openfy/Theme/ThemeStore.swift` | Estado de tema, modo y color propio (`ThemesGenerated.swift`, `Palette.swift`, `ClayTint.swift`) |
+| `ios/Openfy/Home/HomeModel.swift` | Secciones de Inicio, recomendaciones y contextos recientes |
+| `ios/Openfy/Sync/SyncCoordinator.swift` | Vinculación LAN (QR/Bonjour/IP), pin SPKI, Llavero y sincronización en vivo |
+| `ios/Openfy/Spotify/SpotifyImporter.swift` | Importación reanudable desde exportaciones ZIP/JSON de Spotify (`ZIPFoundation`) |
+| `ios/Openfy/Mix/StreamMixAnalyzer.swift` | Análisis en memoria de MP4/AAC fragmentado para AutoMix en streaming (sin disco) |
+| `ios/Openfy/Playback/YouTubeResourceLoader.swift` | `AVAssetResourceLoaderDelegate` (`openfy-yt://<videoId>`, bloques ≤ 1 MiB, 1 renovación) |
+| `ios/Openfy/Playback/PlaybackController.swift` | Cola de reproducción, estado, `MixEngine`, telemetría y restauración pausada |
+| `ios/Openfy/Playback/AudioSessionCoordinator.swift` | Categoría de audio en segundo plano, interrupciones y rutas |
+| `ios/Openfy/Playback/NowPlaying.swift` | Metadatos de pantalla de bloqueo y comandos remotos |
+| `ios/Openfy/Shared/ArtworkUrls.swift` | Normalización de portadas alineada con `tests/fixtures/artwork-contract.json` |
+| `ios/scripts/source-entry.mjs` | Genera `openfy-ios-source-entry.json` a partir del `.ipa` validado |
+| `site/scripts/build-altstore-source.mjs` | Construye `source.json` para GitHub Pages a partir de los lanzamientos |
+| `ios/OpenfyUITests/` | Arnés de capturas UI en simulador (`-openfyScreenshots YES`, biblioteca en memoria) |
+| `.github/workflows/ios.yml` | Compilación, pruebas XCTest, job «Capturas iOS» (`macos-26`, Xcode 26.6) y publicación del `.ipa` |
+
+## Compilación en CI y pruebas
+
+El proyecto Xcode (`ios/Openfy.xcodeproj`) se genera con **XcodeGen** desde `ios/project.yml` y no se versiona en el repositorio. Como Swift/iOS solo compila en macOS, toda la compilación y las pruebas nativas se ejecutan en GitHub Actions (`.github/workflows/ios.yml`):
+
+- **En cada `push` o PR hacia `dev`** que toque `ios/`, `android/provider-js/`, `scripts/build-ios-provider.mjs` o el propio workflow: genera el paquete JS, crea el `.xcodeproj` con XcodeGen, compila la app para el simulador de iOS y ejecuta `ios/OpenfyTests`.
+- **Job «Capturas iOS» (`macos-26`, Xcode 26.6):** ejecuta el arnés `ios/OpenfyUITests` lanzando la app con `-openfyScreenshots YES` y una biblioteca en memoria para generar y verificar capturas del simulador de iOS 26.
+- **Cobertura de `ios/OpenfyTests`:**
+  - Contratos compartidos contra `tests/fixtures/*-contract.json`: `ArtworkContractTests.swift`, `ListeningContractTests.swift`, `LyricsContractTests.swift`, `PaletteContractTests.swift`, `ClayTintContractTests.swift`, `LanSyncContractTests.swift` y `MixContractTests.swift`.
+  - Proveedor y reproducción: `ProviderHostTests.swift` (hosts HTTPS, límite de 16 MiB y timeout del sandbox QuickJS-ng `≤ 1,5 s`), `ProviderRuntimeTests.swift`, `ResourceLoaderTests.swift` y `TrackCodingTests.swift`.
+  - Biblioteca, descargas, letras, temas e Inicio: `LibraryRepositoryTests.swift`, `CollectionRulesTests.swift`, `DownloadManagerTests.swift`, `LyricsCacheTests.swift`, `LyricsRepositoryTests.swift`, `ThemeStoreTests.swift`, `DiscoveryTests.swift` y `HomeModelTests.swift`.
+  - Sincronización LAN, Spotify y Mixup: `SQLiteSyncStoreTests.swift`, `OutboxTests.swift`, `SyncClientTests.swift`, `SpotifyExportTests.swift`, `SpotifyImportStoreTests.swift`, `FragmentedAACTests.swift`, `MixScanTests.swift`, `MixStoreTests.swift` y `MixPlaybackTests.swift`.
+- **Pruebas locales en Windows (sin macOS):** las piezas de empaquetado y generación de la Source de AltStore se verifican con Vitest usando el Node privado:
+
+```powershell
+npx vitest run tests/unit/altstore-source.test.ts tests/unit/ios-provider-bundle.test.ts
+```
+
+## Publicación y Source de AltStore
+
+La distribución se realiza a través de una **Source de AltStore** publicada en GitHub Pages:
+
+```text
+https://luisrivera-end.github.io/openfy/source.json
+```
+
+`site/scripts/build-altstore-source.mjs` genera `source.json` dentro de `.github/workflows/pages.yml` (la Source permanece vacía hasta que exista la primera release con un `.ipa` publicado). Cada entrada declara `entitlements: []` y extrae la sección `privacy` directamente del `Info.plist` del `.ipa`.
+
+### Pasos de publicación de una versión
+
+1. Crear y publicar la release del proyecto (por ejemplo `v0.13.0`) siguiendo el flujo habitual de versiones.
+2. Lanzar el workflow de iOS en GitHub Actions para compilar, validar y adjuntar el `.ipa` a esa release:
+
+```bash
+gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true
+```
+
+Al ejecutarse con `workflow_dispatch`, `tag` y `publish=true`, el workflow:
+
+1. Genera el `.ipa` para `arm64` sin certificado ni cuenta de Apple, con firma ad-hoc (`codesign -s -`) y los entitlements vacíos de `ios/Openfy/Openfy.entitlements`: AltStore, SideStore y LiveContainer leen esa firma antes de volver a firmar con tu Apple ID (sin ella, AltServer falla con el error 2005).
+2. Valida el paquete: bundle id (`app.openfy.ios`), versiones (`MARKETING_VERSION` y `CURRENT_PROJECT_VERSION`), `UIBackgroundModes: audio`, arquitectura `arm64`, firma ad-hoc válida sin certificado, entitlements legibles y ausencia de perfil de aprovisionamiento.
+3. Crea `openfy-ios-source-entry.json` con `ios/scripts/source-entry.mjs`.
+4. Sube el `.ipa`, `openfy-ios-source-entry.json` y `SHA256SUMS.txt` a la release de GitHub indicada por `tag`.
+5. Relanza `pages.yml` para actualizar `source.json` en GitHub Pages.
+
+## Instalación paso a paso
+
+La Source `https://luisrivera-end.github.io/openfy/source.json` es compatible con **SideStore**, **AltStore Classic** y **LiveContainer**.
+
+### Opción recomendada: SideStore (iloader + LocalDevVPN)
+
+1. Instala **SideStore** en el iPhone usando **iloader** desde el PC y activa el perfil de desarrollador en **Ajustes → General → Gestión de VPN y dispositivos**.
+2. Instala y configura **LocalDevVPN** en el iPhone (necesaria para que SideStore firme y renueve apps en el propio teléfono sin volver a conectarlo al PC).
+3. Abre **SideStore**, ve a la pestaña **Sources**, pulsa **+** y añade la URL:
+   `https://luisrivera-end.github.io/openfy/source.json`
+4. Abre la Source de Openfy, selecciona **Openfy** y pulsa **Install** (con LocalDevVPN activo).
+5. Cuando haya una nueva versión, SideStore la mostrará en **My Apps** para actualizarla desde la misma Source.
+
+### Opción alternativa: AltStore Classic
+
+1. Con AltServer ejecutándose en el PC y el iPhone conectado, abre **AltStore** en el teléfono.
+2. En **Sources**, añade `https://luisrivera-end.github.io/openfy/source.json`.
+3. Instala **Openfy** desde la Source.
+
+### Opción alternativa: LiveContainer
+
+Útil si ya ocupaste las ranuras de aplicaciones permitidas por una cuenta gratuita de Apple:
+
+1. Instala **LiveContainer** mediante SideStore o AltStore.
+2. Dentro de LiveContainer, añade la Source `https://luisrivera-end.github.io/openfy/source.json` (o descarga el `.ipa` desde la release de GitHub e impórtalo).
+3. Instala y abre **Openfy** dentro de LiveContainer.
+
+## Limitaciones actuales
+
+- **Firma gratuita de 7 días:** las cuentas gratuitas de Apple firman las apps por 7 días. SideStore permite renovar la firma desde el propio iPhone sin PC mientras LocalDevVPN esté activo.
+- **Una sola VPN activa en iOS:** iOS no permite mantener dos túneles VPN activos al mismo tiempo. Si usas **Tailscale** para otros servicios, tendrás que desactivarlo brevemente al activar **LocalDevVPN** para firmar o renovar con SideStore.
+- **Audio en segundo plano dentro de LiveContainer:** el soporte de audio con pantalla bloqueada dentro de LiveContainer depende de las claves declaradas en el `Info.plist` de LiveContainer. Si el audio se detiene al bloquear el iPhone dentro de LiveContainer, instala Openfy directamente con **SideStore**.
+- **Fuera de alcance en la versión 0.15.0:** todavía no incluye vídeos musicales ni el resumen anual («Tu resumen»).
+
+## Fases futuras
+
+- Las fases 3 (biblioteca local, favoritas, listas, descargas e importación), 4 (letras sincronizadas, temas Colorful e Inicio) y 5 (vinculación LAN con Windows, Spotify y Mixup) quedaron integradas en la versión **0.14.0**, y el rediseño iOS 26/27 (Liquid Glass), el ecualizador de 10 bandas con normalización de volumen y las mejoras de reproductor, Biblioteca y Buscar se integran en la versión **0.15.0**.
+- **Pendiente para fases posteriores:** vídeos musicales y resumen anual («Tu resumen»).

@@ -68,6 +68,7 @@ Los vínculos antiguos por Tailscale no tienen `pin`. Android los borra al arran
 - Con `syncTelemetry: false` no se ingiere ni se devuelve telemetría.
 - Las sesiones del teléfono llegan como entradas `portable` (`{ source: 'portable', hash, title, artist, album, durationMs }`), sin ids locales. La clave de reproducción es `portable:<hash>`. Los lectores la resuelven por `tracks.hash` si la pista existe en el PC; si no, usan los metadatos, como con YouTube.
 - Desactivar `syncTelemetry` desde cualquier extremo **purga** de forma reversible: el PC borra las sesiones del teléfono y reconstruye `listening_days`; el teléfono borra las remotas y resta sus minutos de `ListeningRow`. Reactivar vuelve a enviar todo desde cero (cursores a 0).
+- Cuando una lista entra en conflicto al sincronizarse desde un dispositivo vinculado (Android o iOS), el servidor conserva una copia nombrada `«<lista> (conflicto <dispositivo>)»` usando el nombre real del dispositivo vinculado (en lugar de «Android» fijo).
 
 ## Esquema y migración
 

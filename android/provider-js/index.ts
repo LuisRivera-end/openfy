@@ -22,6 +22,24 @@ globalThis.openfy = {
   search: (p: any) => p.kind === 'artists' ? searchYouTubeArtists(p.query,p.cursor) : p.kind === 'albums'
     ? searchYouTubeAlbums(p.query,p.cursor) : p.kind === 'videos'
     ? searchYouTubeVideos(p.query,p.cursor) : searchYouTubeMusic(p.query,p.cursor),
+  searchSuggestions: async (p: any) => {
+    const query = typeof p?.query === 'string' ? p.query.trim() : ''
+    if (!query) return []
+    const sections = await (await youtubeSession()).music.getSearchSuggestions(query)
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const section of sections || []) {
+      for (const item of section?.contents || []) {
+        const text = (item as any)?.suggestion?.toString?.().trim() || ''
+        if (!text) continue
+        const key = text.toLocaleLowerCase('es')
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push(text)
+      }
+    }
+    return out
+  },
   searchVideos: (p: any) => searchYouTubeVideos(p.query, p.cursor),
   artistVideos: (p: any) => getYouTubeArtistVideos(p.id, p.cursor),
   resolveMusicVideo: (p: any) => resolveMusicVideo(p.song),

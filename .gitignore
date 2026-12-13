@@ -30,3 +30,9 @@ android/app/src/main/assets/provider/
 site/dist
 site/node_modules
 site/test-results
+
+# iOS: XcodeGen spec and Swift/C sources are kept; generated project, builds, icons and packages are not.
+ios/build/
+ios/*.xcodeproj
+*.ipa
+ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png

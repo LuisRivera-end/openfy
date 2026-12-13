@@ -1,0 +1,162 @@
+import AVFoundation
+import Combine
+import GRDB
+
+@MainActor
+final class AudioEffects {
+    static let shared = AudioEffects()
+    var database: LibraryDatabase? {
+        didSet { observeLocalFiles() }
+    }
+    private var observation: (any DatabaseCancellable)?
+    private var scan: Task<Void, Never>?
+
+    private func observeLocalFiles() {
+        observation?.cancel()
+        scan?.cancel()
+        guard let database else { return }
+        let pendingFile = ValueObservation.tracking { db in
+            try Loudness.PendingFile.fetchOne(db, sql: """
+                SELECT id, CASE WHEN source = 'local' THEN path ELSE '' END AS path
+                FROM songs WHERE loudnessLufs IS NULL AND loudnessScanned = 0 AND (
+                    (source = 'local' AND path IS NOT NULL AND path != '') OR
+                    (source = 'youtube' AND id IN (SELECT id FROM downloads WHERE state = 'ready'))
+                ) ORDER BY rowid LIMIT 1
+                """)
+        }
+        observation = pendingFile.removeDuplicates().start(
+            in: database.writer, scheduling: .immediate, onError: { _ in },
+            onChange: { [weak self] file in
+                MainActor.assumeIsolated {
+                    self?.scan?.cancel()
+                    guard let file else { return }
+                    self?.scan = Task.detached(priority: .background) {
+                        await file.scan(database: database)
+                    }
+                }
+            })
+    }
+
+    var rendering: Bool {
+        decks.contains { deck in
+            guard let timebase = deck.item?.timebase else { return false }
+            return CMTimebaseGetRate(timebase) != 0
+        }
+    }
+
+    func measured(_ value: Loudness, songId: String) {
+        for deck in decks where deck.track.songId == songId {
+            deck.measurement = value
+            update(deck)
+        }
+    }
+
+    private final class Deck {
+        weak var item: AVPlayerItem?
+        let track: Track
+        var measurement: Loudness?
+        var tap: AudioEffectsTap?
+        var loading = false
+        var removal: Task<Void, Never>?
+
+        init(_ item: AVPlayerItem, _ track: Track) {
+            self.item = item
+            self.track = track
+        }
+    }
+
+    private let settings = EqualizerSettings.shared
+    private var decks: [Deck] = []
+    private var changes: AnyCancellable?
+    private var pending = false
+    private var streams: [String: Loudness] = [:]
+
+    private init() {
+        // Published properties announce before mutation. Read the whole edit on the next turn.
+        changes = settings.objectWillChange.sink { [weak self] _ in
+            guard let self, !self.pending else { return }
+            self.pending = true
+            Task { @MainActor in
+                self.pending = false
+                self.decks.removeAll { $0.item == nil }
+                for deck in self.decks { self.update(deck) }
+            }
+        }
+    }
+
+    func cache(_ db: Double?, for videoId: String) {
+        guard let db, db.isFinite else { return }
+        if streams.count >= 128, let first = streams.keys.first { streams[first] = nil }
+        let measurement = Loudness.youtube(db)
+        streams[videoId] = measurement
+        for deck in decks where !deck.track.isLocal && deck.track.videoId == videoId {
+            deck.measurement = measurement
+            update(deck)
+        }
+    }
+
+    func attach(to item: AVPlayerItem, track: Track) {
+        decks.removeAll { $0.item == nil || $0.item === item }
+        let deck = Deck(item, track)
+        decks.append(deck)
+        if !track.isLocal { deck.measurement = streams[track.videoId] }
+        update(deck)
+    }
+
+    private var active: Bool { settings.enabled || settings.normalizeVolume }
+
+    private func parameters(_ deck: Deck) -> SIMD16<Float> {
+        var values = SIMD16<Float>.zero
+        if settings.enabled {
+            for i in 0..<10 { values[i] = Float(settings.gains[i]) }
+            values[10] = Float(settings.preamp)
+        }
+        if settings.normalizeVolume { values[11] = Float(deck.measurement?.gain() ?? 0) }
+        values[12] = active ? 1 : 0
+        return values
+    }
+
+    private func update(_ deck: Deck) {
+        guard let item = deck.item else { return }
+        if let tap = deck.tap {
+            tap.publish(parameters(deck))
+            if active {
+                deck.removal?.cancel()
+                deck.removal = nil
+            } else if deck.removal == nil {
+                // Allow the last buffer to ramp to dry before dropping the mix.
+                deck.removal = Task { @MainActor [weak deck] in
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    guard !Task.isCancelled, let deck, !self.active else { return }
+                    deck.item?.audioMix = nil
+                    deck.tap = nil
+                    deck.removal = nil
+                }
+            }
+            return
+        }
+        guard active, !deck.loading else { return }
+        deck.loading = true
+        let asset = item.asset
+        Task { @MainActor [weak deck] in
+            guard let deck else { return }
+            defer { deck.loading = false }
+            if deck.measurement == nil, let database = self.database {
+                let stored = try? await Loudness.local(songId: deck.track.songId, database: database)
+                if deck.measurement == nil { deck.measurement = stored }
+            }
+            guard self.active, deck.item != nil,
+                  let tracks = try? await asset.loadTracks(withMediaType: .audio),
+                  let audio = tracks.first, self.active, let item = deck.item,
+                  self.decks.contains(where: { $0 === deck }) else { return }
+            let tap = AudioEffectsTap(initial: self.parameters(deck))
+            guard let processor = tap.makeProcessor() else { return }
+            deck.tap = tap
+            let input = AVMutableAudioMixInputParameters(track: audio)
+            input.audioTapProcessor = processor
+            let mix = AVMutableAudioMix()
+            mix.inputParameters = [input]
+            item.audioMix = mix
+        }
+    }
+}

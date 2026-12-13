@@ -1,0 +1,4 @@
+module OpenfyQuickJS {
+    header "OpenfyQuickJS.h"
+    export *
+}
