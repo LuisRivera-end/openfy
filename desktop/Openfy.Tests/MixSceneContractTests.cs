@@ -68,7 +68,14 @@ public sealed class MixSceneContractTests
         double InfoLands,
         double LyricsLand,
         double VeilOpacity,
-        double BeamAlpha);
+        double BeamAlpha,
+        double PortraitPairGap,
+        double PortraitCaptionSpace,
+        double PortraitCaptionGap,
+        double PortraitBridgeGap,
+        double PortraitBridgeHeight,
+        double PortraitMaxHeightShare,
+        double PortraitFootRoom);
 
     private sealed record PhaseSecondsCase(double DurationSec, double Expected);
     private sealed record PresentsCase(double DurationSec, bool Expected);
@@ -101,7 +108,9 @@ public sealed class MixSceneContractTests
         List<GrowCase> Grow,
         List<PairCase> Pair,
         List<FrameCase> Frame,
-        List<StepClockCase> StepClock);
+        List<StepClockCase> StepClock,
+        List<PairCase> PortraitPair,
+        List<FrameCase> PortraitFrame);
 
     private static string FindRepoRoot()
     {
@@ -134,7 +143,14 @@ public sealed class MixSceneContractTests
             MixScene.InfoLands,
             MixScene.LyricsLand,
             MixScene.VeilOpacity,
-            MixScene.BeamAlpha);
+            MixScene.BeamAlpha,
+            MixScene.PortraitPairGap,
+            MixScene.PortraitCaptionSpace,
+            MixScene.PortraitCaptionGap,
+            MixScene.PortraitBridgeGap,
+            MixScene.PortraitBridgeHeight,
+            MixScene.PortraitMaxHeightShare,
+            MixScene.PortraitFootRoom);
 
         double[] durations = [-1, 0, 0.001, 1.49, 1.5, 2, 3.33, 6, 12];
         var phaseSeconds = durations
@@ -250,11 +266,73 @@ public sealed class MixSceneContractTests
             MakeStep("estimate above duration clamped", 5.95, 10.0, 6, 0.05),
         };
 
-        return new MixSceneContract(Tolerance, constants, phaseSeconds, presents, depth, dim, grow, pair, frame, stepClock);
+        var iphoneStage = new MixScene.Box(0, 96, 390, 580);
+        var androidPortraitStage = new MixScene.Box(0, 96, 412, 643);
+        var smallPhoneStage = new MixScene.Box(0, 96, 375, 403);
+        var tinyPortraitStage = new MixScene.Box(0, 40, 240, 260);
+
+        var portraitPair = new List<PairCase>
+        {
+            MakePortraitPair("iPhone 390x844", iphoneStage, 390),
+            MakePortraitPair("Android 412x915", androidPortraitStage, 412),
+            MakePortraitPair("small phone 375x667", smallPhoneStage, 375),
+            MakePortraitPair("tiny 240x260", tinyPortraitStage, 240),
+        };
+
+        var iphoneSlot = new MixScene.Box(24, 120, 342, 342);
+        var androidPortraitSlot = new MixScene.Box(24, 120, 364, 364);
+
+        var portraitFrame = new List<FrameCase>();
+        var portraitViewports = new (string Label, MixScene.Box Slot, MixScene.Box Stage, double ViewportWidth)[]
+        {
+            ("iPhone 390x844", iphoneSlot, iphoneStage, 390),
+            ("Android 412x915", androidPortraitSlot, androidPortraitStage, 412),
+        };
+
+        foreach (var (label, slot, stage, vw) in portraitViewports)
+        {
+            foreach (double d in new[] { 6.0, 2.5 })
+            {
+                double e = MixScene.PhaseSeconds(d);
+                var samples = new (string Phase, double Time)[]
+                {
+                    ("start", 0),
+                    ("enter 0.2e", 0.2 * e),
+                    ("enter 0.5e", 0.5 * e),
+                    ("enter 0.7e", 0.7 * e),
+                    ("enter 0.9e", 0.9 * e),
+                    ("mid-rest", d / 2),
+                    ("exit start", d - e),
+                    ("mid-exit", d - 0.85 * e),
+                    ("grow start", d - 0.7 * e),
+                    ("mid-grow", d - 0.35 * e),
+                    ("near end", d - 0.02),
+                    ("end", d),
+                };
+                foreach (var (phase, t) in samples)
+                {
+                    portraitFrame.Add(new FrameCase(
+                        $"{label} d={d}s {phase}",
+                        t,
+                        d,
+                        BoxDto.From(slot),
+                        BoxDto.From(stage),
+                        vw,
+                        StateDto.From(MixScene.PortraitFrame(t, d, slot, stage, vw))));
+                }
+            }
+        }
+
+        return new MixSceneContract(
+            Tolerance, constants, phaseSeconds, presents, depth, dim, grow, pair, frame, stepClock,
+            portraitPair, portraitFrame);
     }
 
     private static PairCase MakePair(string name, MixScene.Box stage, double viewportWidth) =>
         new(name, BoxDto.From(stage), viewportWidth, LayoutDto.From(MixScene.Pair(stage, viewportWidth)));
+
+    private static PairCase MakePortraitPair(string name, MixScene.Box stage, double viewportWidth) =>
+        new(name, BoxDto.From(stage), viewportWidth, LayoutDto.From(MixScene.PortraitPair(stage, viewportWidth)));
 
     private static StepClockCase MakeStep(string name, double? previous, double estimate, double durationSec, double dt) =>
         new(name, previous, estimate, durationSec, dt, MixScene.StepClock(previous, estimate, durationSec, dt));
@@ -312,6 +390,13 @@ public sealed class MixSceneContractTests
         AssertClose(contract.Constants.LyricsLand, MixScene.LyricsLand, tol, "constants.lyricsLand");
         AssertClose(contract.Constants.VeilOpacity, MixScene.VeilOpacity, tol, "constants.veilOpacity");
         AssertClose(contract.Constants.BeamAlpha, MixScene.BeamAlpha, tol, "constants.beamAlpha");
+        AssertClose(contract.Constants.PortraitPairGap, MixScene.PortraitPairGap, tol, "constants.portraitPairGap");
+        AssertClose(contract.Constants.PortraitCaptionSpace, MixScene.PortraitCaptionSpace, tol, "constants.portraitCaptionSpace");
+        AssertClose(contract.Constants.PortraitCaptionGap, MixScene.PortraitCaptionGap, tol, "constants.portraitCaptionGap");
+        AssertClose(contract.Constants.PortraitBridgeGap, MixScene.PortraitBridgeGap, tol, "constants.portraitBridgeGap");
+        AssertClose(contract.Constants.PortraitBridgeHeight, MixScene.PortraitBridgeHeight, tol, "constants.portraitBridgeHeight");
+        AssertClose(contract.Constants.PortraitMaxHeightShare, MixScene.PortraitMaxHeightShare, tol, "constants.portraitMaxHeightShare");
+        AssertClose(contract.Constants.PortraitFootRoom, MixScene.PortraitFootRoom, tol, "constants.portraitFootRoom");
 
         foreach (var c in contract.PhaseSeconds)
             AssertClose(c.Expected, MixScene.PhaseSeconds(c.DurationSec), tol, $"phaseSeconds({c.DurationSec})");
@@ -354,6 +439,28 @@ public sealed class MixSceneContractTests
         {
             var actual = MixScene.StepClock(c.Previous, c.Estimate, c.DurationSec, c.Dt);
             AssertClose(c.Expected, actual, tol, $"stepClock[{c.Name}]");
+        }
+
+        foreach (var c in contract.PortraitPair)
+        {
+            var actual = MixScene.PortraitPair(c.Stage.ToBox(), c.ViewportWidth);
+            AssertBoxClose(c.Expected.Left, actual.Left, tol, $"portraitPair[{c.Name}].left");
+            AssertBoxClose(c.Expected.Right, actual.Right, tol, $"portraitPair[{c.Name}].right");
+            AssertBoxClose(c.Expected.Bridge, actual.Bridge, tol, $"portraitPair[{c.Name}].bridge");
+        }
+
+        foreach (var c in contract.PortraitFrame)
+        {
+            var actual = MixScene.PortraitFrame(c.ElapsedSec, c.DurationSec, c.Slot.ToBox(), c.Stage.ToBox(), c.ViewportWidth);
+            AssertBoxClose(c.Expected.Outgoing, actual.Outgoing, tol, $"portraitFrame[{c.Name}].outgoing");
+            AssertClose(c.Expected.OutgoingOpacity, actual.OutgoingOpacity, tol, $"portraitFrame[{c.Name}].outgoingOpacity");
+            AssertBoxClose(c.Expected.Incoming, actual.Incoming, tol, $"portraitFrame[{c.Name}].incoming");
+            AssertClose(c.Expected.IncomingOpacity, actual.IncomingOpacity, tol, $"portraitFrame[{c.Name}].incomingOpacity");
+            AssertClose(c.Expected.Beams, actual.Beams, tol, $"portraitFrame[{c.Name}].beams");
+            AssertClose(c.Expected.Captions, actual.Captions, tol, $"portraitFrame[{c.Name}].captions");
+            AssertClose(c.Expected.Fader, actual.Fader, tol, $"portraitFrame[{c.Name}].fader");
+            AssertClose(c.Expected.OutgoingGain, actual.OutgoingGain, tol, $"portraitFrame[{c.Name}].outgoingGain");
+            AssertClose(c.Expected.IncomingGain, actual.IncomingGain, tol, $"portraitFrame[{c.Name}].incomingGain");
         }
     }
 }

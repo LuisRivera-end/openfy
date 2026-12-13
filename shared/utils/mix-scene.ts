@@ -35,6 +35,14 @@ export const MIX_SCENE = {
   lyricsLand: 0.997,
   veilOpacity: 0.30,
   beamAlpha: 0.12,
+  /** Portrait (phone) pair: covers side by side, the crossfader full width underneath. */
+  portraitPairGap: 18,
+  portraitCaptionSpace: 50,
+  portraitCaptionGap: 10,
+  portraitBridgeGap: 28,
+  portraitBridgeHeight: 128,
+  portraitMaxHeightShare: 0.44,
+  portraitFootRoom: 24,
 } as const
 
 export interface MixBox {
@@ -165,6 +173,43 @@ export function mixPair(stage: MixBox, viewportWidth: number): MixSceneLayout {
 }
 
 /**
+ * Portrait (phone) resting pair: two equal covers side by side centred on `viewportWidth` with
+ * the crossfader full width underneath them, as large as the margins and `stage` allow.
+ */
+export function mixPortraitPair(stage: MixBox, viewportWidth: number): MixSceneLayout {
+  const vw = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.x + stage.width
+  const available = Math.max(0, vw * (1 - 2 * MIX_SCENE.stageMargin))
+  const side = Math.max(
+    1,
+    Math.min(
+      (available - MIX_SCENE.portraitPairGap) / 2,
+      Math.min(
+        stage.height * MIX_SCENE.portraitMaxHeightShare,
+        stage.height
+          - MIX_SCENE.portraitCaptionSpace
+          - MIX_SCENE.portraitBridgeGap
+          - MIX_SCENE.portraitBridgeHeight
+          - MIX_SCENE.portraitFootRoom,
+      ),
+    ),
+  )
+  const pairW = 2 * side + MIX_SCENE.portraitPairGap
+  const totalH = side + MIX_SCENE.portraitCaptionSpace + MIX_SCENE.portraitBridgeGap + MIX_SCENE.portraitBridgeHeight
+  const x = (vw - pairW) / 2
+  const y = stage.y + (stage.height - totalH) / 2
+  return {
+    left: { x, y, width: side, height: side },
+    right: { x: x + side + MIX_SCENE.portraitPairGap, y, width: side, height: side },
+    bridge: {
+      x,
+      y: y + side + MIX_SCENE.portraitCaptionSpace + MIX_SCENE.portraitBridgeGap,
+      width: pairW,
+      height: MIX_SCENE.portraitBridgeHeight,
+    },
+  }
+}
+
+/**
  * The scene at `elapsedSec` into a mix of `durationSec`. `slot`, `stage` and the result share
  * the viewport's coordinates; the incoming cover enters past its right edge (`viewportWidth`).
  */
@@ -173,6 +218,30 @@ export function mixFrame(
   durationSec: number,
   slot: MixBox,
   stage: MixBox,
+  viewportWidth: number,
+): MixSceneState {
+  return frameIn(mixPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
+}
+
+/**
+ * The portrait (phone) scene at `elapsedSec` into a mix of `durationSec`, using `mixPortraitPair`
+ * for the resting covers.
+ */
+export function mixPortraitFrame(
+  elapsedSec: number,
+  durationSec: number,
+  slot: MixBox,
+  stage: MixBox,
+  viewportWidth: number,
+): MixSceneState {
+  return frameIn(mixPortraitPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
+}
+
+function frameIn(
+  pair: MixSceneLayout,
+  elapsedSec: number,
+  durationSec: number,
+  slot: MixBox,
   viewportWidth: number,
 ): MixSceneState {
   if (!Number.isFinite(durationSec) || durationSec <= 0) {
@@ -193,7 +262,7 @@ export function mixFrame(
   const t = Number.isFinite(elapsedSec) ? clamp(elapsedSec, 0, d) : 0
   const e = mixPhaseSeconds(d)
   const x = e
-  const { left, right } = mixPair(stage, viewportWidth)
+  const { left, right } = pair
 
   const angle = (t / d) * Math.PI / 2
   const outGain = Math.cos(angle)

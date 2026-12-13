@@ -59,6 +59,13 @@ class MixSceneContractTest {
         assertClose(constants.getValue("lyricsLand").jsonPrimitive.double, MixScene.lyricsLand, tol, "constants.lyricsLand")
         assertClose(constants.getValue("veilOpacity").jsonPrimitive.double, MixScene.veilOpacity, tol, "constants.veilOpacity")
         assertClose(constants.getValue("beamAlpha").jsonPrimitive.double, MixScene.beamAlpha, tol, "constants.beamAlpha")
+        assertClose(constants.getValue("portraitPairGap").jsonPrimitive.double, MixScene.portraitPairGap, tol, "constants.portraitPairGap")
+        assertClose(constants.getValue("portraitCaptionSpace").jsonPrimitive.double, MixScene.portraitCaptionSpace, tol, "constants.portraitCaptionSpace")
+        assertClose(constants.getValue("portraitCaptionGap").jsonPrimitive.double, MixScene.portraitCaptionGap, tol, "constants.portraitCaptionGap")
+        assertClose(constants.getValue("portraitBridgeGap").jsonPrimitive.double, MixScene.portraitBridgeGap, tol, "constants.portraitBridgeGap")
+        assertClose(constants.getValue("portraitBridgeHeight").jsonPrimitive.double, MixScene.portraitBridgeHeight, tol, "constants.portraitBridgeHeight")
+        assertClose(constants.getValue("portraitMaxHeightShare").jsonPrimitive.double, MixScene.portraitMaxHeightShare, tol, "constants.portraitMaxHeightShare")
+        assertClose(constants.getValue("portraitFootRoom").jsonPrimitive.double, MixScene.portraitFootRoom, tol, "constants.portraitFootRoom")
 
         for (element in fixture.getValue("phaseSeconds").jsonArray) {
             val c = element.jsonObject
@@ -139,6 +146,39 @@ class MixSceneContractTest {
             val dt = c.getValue("dt").jsonPrimitive.double
             val expected = c.getValue("expected").jsonPrimitive.double
             assertClose(expected, MixScene.stepClock(previous, estimate, durationSec, dt), tol, "stepClock[$name]")
+        }
+
+        for (element in fixture.getValue("portraitPair").jsonArray) {
+            val c = element.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val stage = parseBox(c.getValue("stage").jsonObject)
+            val viewportWidth = c.getValue("viewportWidth").jsonPrimitive.double
+            val expected = c.getValue("expected").jsonObject
+            val actual = MixScene.portraitPair(stage, viewportWidth)
+            assertBoxClose(parseBox(expected.getValue("left").jsonObject), actual.left, tol, "portraitPair[$name].left")
+            assertBoxClose(parseBox(expected.getValue("right").jsonObject), actual.right, tol, "portraitPair[$name].right")
+            assertBoxClose(parseBox(expected.getValue("bridge").jsonObject), actual.bridge, tol, "portraitPair[$name].bridge")
+        }
+
+        for (element in fixture.getValue("portraitFrame").jsonArray) {
+            val c = element.jsonObject
+            val name = c.getValue("name").jsonPrimitive.content
+            val elapsedSec = c.getValue("elapsedSec").jsonPrimitive.double
+            val durationSec = c.getValue("durationSec").jsonPrimitive.double
+            val slot = parseBox(c.getValue("slot").jsonObject)
+            val stage = parseBox(c.getValue("stage").jsonObject)
+            val viewportWidth = c.getValue("viewportWidth").jsonPrimitive.double
+            val expected = c.getValue("expected").jsonObject
+            val actual = MixScene.portraitFrame(elapsedSec, durationSec, slot, stage, viewportWidth)
+            assertBoxClose(parseBox(expected.getValue("outgoing").jsonObject), actual.outgoing, tol, "portraitFrame[$name].outgoing")
+            assertClose(expected.getValue("outgoingOpacity").jsonPrimitive.double, actual.outgoingOpacity, tol, "portraitFrame[$name].outgoingOpacity")
+            assertBoxClose(parseBox(expected.getValue("incoming").jsonObject), actual.incoming, tol, "portraitFrame[$name].incoming")
+            assertClose(expected.getValue("incomingOpacity").jsonPrimitive.double, actual.incomingOpacity, tol, "portraitFrame[$name].incomingOpacity")
+            assertClose(expected.getValue("beams").jsonPrimitive.double, actual.beams, tol, "portraitFrame[$name].beams")
+            assertClose(expected.getValue("captions").jsonPrimitive.double, actual.captions, tol, "portraitFrame[$name].captions")
+            assertClose(expected.getValue("fader").jsonPrimitive.double, actual.fader, tol, "portraitFrame[$name].fader")
+            assertClose(expected.getValue("outgoingGain").jsonPrimitive.double, actual.outgoingGain, tol, "portraitFrame[$name].outgoingGain")
+            assertClose(expected.getValue("incomingGain").jsonPrimitive.double, actual.incomingGain, tol, "portraitFrame[$name].incomingGain")
         }
     }
 

@@ -5,7 +5,9 @@ namespace Openfy.Core;
 /// left half of a centred pair and the incoming one arrives from the right edge; while both rest, each cover's size
 /// and brightness follow its equal-power gain (the fading song recedes, the arriving one comes forward) and a
 /// crossfader between them shows how far the mix has gone. Then the outgoing drifts out to the left and the incoming
-/// grows back to the slot. Paced by the real mix progress, not by a clock of its own.
+/// grows back to the slot. Paced by the real mix progress, not by a clock of its own. In portrait (phone) viewports,
+/// <see cref="PortraitPair"/> and <see cref="PortraitFrame"/> keep the two covers side by side and place the crossfader
+/// full width underneath them.
 /// Twins: shared/utils/mix-scene.ts and Android ui/MixScene.kt, pinned by tests/fixtures/mix-scene-contract.json
 /// (it is not part of <see cref="Immersive"/>).
 /// </summary>
@@ -35,6 +37,9 @@ public static class MixScene
     /// </summary>
     public const double InfoLands = 0.98, LyricsLand = 0.997;
     public const double VeilOpacity = 0.30, BeamAlpha = 0.12;
+    /// <summary>Portrait (phone) pair: covers side by side, the crossfader full width underneath.</summary>
+    public const double PortraitPairGap = 18, PortraitCaptionSpace = 50, PortraitCaptionGap = 10,
+        PortraitBridgeGap = 28, PortraitBridgeHeight = 128, PortraitMaxHeightShare = 0.44, PortraitFootRoom = 24;
 
     public readonly record struct Box(double X, double Y, double Width, double Height)
     {
@@ -102,16 +107,46 @@ public static class MixScene
     }
 
     /// <summary>
+    /// Portrait (phone) resting pair: two equal covers side by side centred on <paramref name="viewportWidth"/> with
+    /// the crossfader full width underneath them, as large as the margins and <paramref name="stage"/> allow.
+    /// </summary>
+    public static Layout PortraitPair(Box stage, double viewportWidth)
+    {
+        double vw = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.Right;
+        double available = Math.Max(0, vw * (1 - 2 * StageMargin));
+        double side = Math.Max(1, Math.Min((available - PortraitPairGap) / 2,
+            Math.Min(stage.Height * PortraitMaxHeightShare,
+                stage.Height - PortraitCaptionSpace - PortraitBridgeGap - PortraitBridgeHeight - PortraitFootRoom)));
+        double pairW = 2 * side + PortraitPairGap;
+        double totalH = side + PortraitCaptionSpace + PortraitBridgeGap + PortraitBridgeHeight;
+        double x = (vw - pairW) / 2, y = stage.Y + (stage.Height - totalH) / 2;
+        return new(
+            new Box(x, y, side, side),
+            new Box(x + side + PortraitPairGap, y, side, side),
+            new Box(x, y + side + PortraitCaptionSpace + PortraitBridgeGap, pairW, PortraitBridgeHeight));
+    }
+
+    /// <summary>
     /// The scene at <paramref name="elapsedSec"/> into a mix of <paramref name="durationSec"/>. <paramref name="slot"/>,
     /// <paramref name="stage"/> and the result share the viewport's coordinates; the incoming cover enters past its
     /// right edge (<paramref name="viewportWidth"/>).
     /// </summary>
-    public static State Frame(double elapsedSec, double durationSec, Box slot, Box stage, double viewportWidth)
+    public static State Frame(double elapsedSec, double durationSec, Box slot, Box stage, double viewportWidth) =>
+        FrameIn(Pair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth);
+
+    /// <summary>
+    /// The portrait (phone) scene at <paramref name="elapsedSec"/> into a mix of <paramref name="durationSec"/>,
+    /// using <see cref="PortraitPair"/> for the resting covers.
+    /// </summary>
+    public static State PortraitFrame(double elapsedSec, double durationSec, Box slot, Box stage, double viewportWidth) =>
+        FrameIn(PortraitPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth);
+
+    static State FrameIn(Layout pair, double elapsedSec, double durationSec, Box slot, double viewportWidth)
     {
         if (!double.IsFinite(durationSec) || durationSec <= 0) return new State(slot, 0, slot, 1, 0, 0, 1, 0, 1);
         double d = durationSec, t = double.IsFinite(elapsedSec) ? Math.Clamp(elapsedSec, 0, d) : 0;
         double e = PhaseSeconds(d), x = e;
-        var (left, right, _) = Pair(stage, viewportWidth);
+        var (left, right, _) = pair;
 
         double angle = t / d * Math.PI / 2, outGain = Math.Cos(angle), inGain = Math.Sin(angle);
         var restOut = left.Scaled(Depth(outGain));

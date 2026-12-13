@@ -7,6 +7,8 @@ import {
   mixGrow,
   mixPair,
   mixPhaseSeconds,
+  mixPortraitFrame,
+  mixPortraitPair,
   mixPresents,
   mixStepClock,
   scaledBox,
@@ -78,6 +80,29 @@ describe('mix scene contract', () => {
   it.each(contract.stepClock)('stepClock $name', ({ name, previous, estimate, durationSec, dt, expected }) => {
     expectClose(mixStepClock(previous, estimate, durationSec, dt), expected, `stepClock[${name}]`)
   })
+
+  it.each(contract.portraitPair)('portraitPair $name', ({ name, stage, viewportWidth, expected }) => {
+    const actual = mixPortraitPair(stage, viewportWidth)
+    expectBoxClose(actual.left, expected.left, `portraitPair[${name}].left`)
+    expectBoxClose(actual.right, expected.right, `portraitPair[${name}].right`)
+    expectBoxClose(actual.bridge, expected.bridge, `portraitPair[${name}].bridge`)
+  })
+
+  it.each(contract.portraitFrame)(
+    'portraitFrame $name',
+    ({ name, elapsedSec, durationSec, slot, stage, viewportWidth, expected }) => {
+      const actual = mixPortraitFrame(elapsedSec, durationSec, slot, stage, viewportWidth)
+      expectBoxClose(actual.outgoing, expected.outgoing, `portraitFrame[${name}].outgoing`)
+      expectClose(actual.outgoingOpacity, expected.outgoingOpacity, `portraitFrame[${name}].outgoingOpacity`)
+      expectBoxClose(actual.incoming, expected.incoming, `portraitFrame[${name}].incoming`)
+      expectClose(actual.incomingOpacity, expected.incomingOpacity, `portraitFrame[${name}].incomingOpacity`)
+      expectClose(actual.beams, expected.beams, `portraitFrame[${name}].beams`)
+      expectClose(actual.captions, expected.captions, `portraitFrame[${name}].captions`)
+      expectClose(actual.fader, expected.fader, `portraitFrame[${name}].fader`)
+      expectClose(actual.outgoingGain, expected.outgoingGain, `portraitFrame[${name}].outgoingGain`)
+      expectClose(actual.incomingGain, expected.incomingGain, `portraitFrame[${name}].incomingGain`)
+    },
+  )
 
   it('scales boxes about their centre and guards non-finite inputs', () => {
     expectBoxClose(scaledBox({ x: 100, y: 200, width: 400, height: 400 }, 0.5), { x: 200, y: 300, width: 200, height: 200 }, 'scaledBox')

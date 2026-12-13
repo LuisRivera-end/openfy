@@ -17,7 +17,14 @@
     "infoLands": 0.98,
     "lyricsLand": 0.997,
     "veilOpacity": 0.3,
-    "beamAlpha": 0.12
+    "beamAlpha": 0.12,
+    "portraitPairGap": 18,
+    "portraitCaptionSpace": 50,
+    "portraitCaptionGap": 10,
+    "portraitBridgeGap": 28,
+    "portraitBridgeHeight": 128,
+    "portraitMaxHeightShare": 0.44,
+    "portraitFootRoom": 24
   },
   "phaseSeconds": [
     {
@@ -3411,6 +3418,2002 @@
       "durationSec": 6,
       "dt": 0.05,
       "expected": 5.958
+    }
+  ],
+  "portraitPair": [
+    {
+      "name": "iPhone 390x844",
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "left": {
+          "x": 23.400000000000006,
+          "y": 201.7,
+          "width": 162.6,
+          "height": 162.6
+        },
+        "right": {
+          "x": 204,
+          "y": 201.7,
+          "width": 162.6,
+          "height": 162.6
+        },
+        "bridge": {
+          "x": 23.400000000000006,
+          "y": 442.29999999999995,
+          "width": 343.2,
+          "height": 128
+        }
+      }
+    },
+    {
+      "name": "Android 412x915",
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "left": {
+          "x": 24.72,
+          "y": 228.36,
+          "width": 172.28,
+          "height": 172.28
+        },
+        "right": {
+          "x": 215,
+          "y": 228.36,
+          "width": 172.28,
+          "height": 172.28
+        },
+        "bridge": {
+          "x": 24.72,
+          "y": 478.64,
+          "width": 362.56,
+          "height": 128
+        }
+      }
+    },
+    {
+      "name": "small phone 375x667",
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 375,
+        "height": 403
+      },
+      "viewportWidth": 375,
+      "expected": {
+        "left": {
+          "x": 22.5,
+          "y": 116.5,
+          "width": 156,
+          "height": 156
+        },
+        "right": {
+          "x": 196.5,
+          "y": 116.5,
+          "width": 156,
+          "height": 156
+        },
+        "bridge": {
+          "x": 22.5,
+          "y": 350.5,
+          "width": 330,
+          "height": 128
+        }
+      }
+    },
+    {
+      "name": "tiny 240x260",
+      "stage": {
+        "x": 0,
+        "y": 40,
+        "width": 240,
+        "height": 260
+      },
+      "viewportWidth": 240,
+      "expected": {
+        "left": {
+          "x": 81,
+          "y": 52,
+          "width": 30,
+          "height": 30
+        },
+        "right": {
+          "x": 129,
+          "y": 52,
+          "width": 30,
+          "height": 30
+        },
+        "bridge": {
+          "x": 81,
+          "y": 160,
+          "width": 78,
+          "height": 128
+        }
+      }
+    }
+  ],
+  "portraitFrame": [
+    {
+      "name": "iPhone 390x844 d=6s start",
+      "elapsedSec": 0,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 390,
+          "y": 211.456,
+          "width": 143.088,
+          "height": 143.088
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s enter 0.2e",
+      "elapsedSec": 0.2,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.62715660771923,
+          "y": 171.93444523745683,
+          "width": 227.96201331517378,
+          "height": 227.96201331517378
+        },
+        "outgoingOpacity": 0.9996080389487572,
+        "incoming": {
+          "x": 390,
+          "y": 210.94541041089383,
+          "width": 144.10917917821232,
+          "height": 144.10917917821232
+        },
+        "incomingOpacity": 0,
+        "beams": 0.10400000000000002,
+        "captions": 0,
+        "fader": 0.04,
+        "outgoingGain": 0.9986295347545738,
+        "incomingGain": 0.05233595624294383
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s enter 0.5e",
+      "elapsedSec": 0.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.495511420893394,
+          "y": 199.8759778931966,
+          "width": 166.6212220561724,
+          "height": 166.6212220561724
+        },
+        "outgoingOpacity": 0.996239979160647,
+        "incoming": {
+          "x": 265.0803386261231,
+          "y": 210.18258646870117,
+          "width": 145.63482706259762,
+          "height": 145.63482706259762
+        },
+        "incomingOpacity": 0.26297795059123835,
+        "beams": 0.5,
+        "captions": 0.16666666666666663,
+        "fader": 0.1,
+        "outgoingGain": 0.9914448613738104,
+        "incomingGain": 0.13052619222005157
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s enter 0.7e",
+      "elapsedSec": 0.7,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.563365121806065,
+          "y": 201.86336512180605,
+          "width": 162.2732697563879,
+          "height": 162.2732697563879
+        },
+        "outgoingOpacity": 0.9924647084037795,
+        "incoming": {
+          "x": 223.3715111596475,
+          "y": 209.6781102132986,
+          "width": 146.64377957340278,
+          "height": 146.64377957340278
+        },
+        "incomingOpacity": 0.5769250740517142,
+        "beams": 0.7839999999999999,
+        "captions": 0.4999999999999999,
+        "fader": 0.13999999999999999,
+        "outgoingGain": 0.9832549075639546,
+        "incomingGain": 0.18223552549214744
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s enter 0.9e",
+      "elapsedSec": 0.9,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.669559056600274,
+          "y": 201.96955905660025,
+          "width": 162.06088188679945,
+          "height": 162.06088188679945
+        },
+        "outgoingOpacity": 0.9875664641789544,
+        "incoming": {
+          "x": 211.90166908763163,
+          "y": 209.17850703022177,
+          "width": 147.6429859395564,
+          "height": 147.6429859395564
+        },
+        "incomingOpacity": 0.6550504137351574,
+        "beams": 0.972,
+        "captions": 0.8333333333333334,
+        "fader": 0.18,
+        "outgoingGain": 0.9723699203976766,
+        "incomingGain": 0.2334453638559054
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s mid-rest",
+      "elapsedSec": 3,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 26.257466242744044,
+          "y": 204.55746624274403,
+          "width": 156.88506751451192,
+          "height": 156.88506751451192
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 206.85746624274404,
+          "y": 204.55746624274403,
+          "width": 156.88506751451192,
+          "height": 156.88506751451192
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.6,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s exit start",
+      "elapsedSec": 5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 30.630961395979813,
+          "y": 208.9309613959798,
+          "width": 148.1380772080404,
+          "height": 148.1380772080404
+        },
+        "outgoingOpacity": 0.6664685702961344,
+        "incoming": {
+          "x": 204.33242763872386,
+          "y": 202.03242763872385,
+          "width": 161.9351447225523,
+          "height": 161.9351447225523
+        },
+        "incomingOpacity": 0.9846666218300807,
+        "beams": 1,
+        "captions": 0.9999999999999994,
+        "fader": 1,
+        "outgoingGain": 0.25881904510252074,
+        "incomingGain": 0.9659258262890683
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s mid-exit",
+      "elapsedSec": 5.15,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 30.55328039437215,
+          "y": 209.3608881374216,
+          "width": 147.2782237251568,
+          "height": 147.2782237251568
+        },
+        "outgoingOpacity": 0.5726455928346988,
+        "incoming": {
+          "x": 204.24056032111895,
+          "y": 201.94056032111894,
+          "width": 162.1188793577621,
+          "height": 162.1188793577621
+        },
+        "incomingOpacity": 0.9889040442288307,
+        "beams": 0.9392499999999997,
+        "captions": 0.4999999999999982,
+        "fader": 1,
+        "outgoingGain": 0.22069743502150108,
+        "incomingGain": 0.9753423205085127
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s grow start",
+      "elapsedSec": 5.3,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 27.79965996539954,
+          "y": 210.13984572915655,
+          "width": 145.7203085416869,
+          "height": 145.7203085416869
+        },
+        "outgoingOpacity": 0.3832572745949421,
+        "incoming": {
+          "x": 204.16336512180607,
+          "y": 201.86336512180605,
+          "width": 162.2732697563879,
+          "height": 162.2732697563879
+        },
+        "incomingOpacity": 0.9924647084037795,
+        "beams": 0.7840000000000003,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.18223552549214767,
+        "incomingGain": 0.9832549075639545
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s mid-grow",
+      "elapsedSec": 5.65,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -3.6947483313446057,
+          "y": 215.20305969730882,
+          "width": 135.59388060538237,
+          "height": 135.59388060538237
+        },
+        "outgoingOpacity": 0.008617721988316743,
+        "incoming": {
+          "x": 114.02046356329045,
+          "y": 160.87046356329063,
+          "width": 252.25907287341875,
+          "height": 252.25907287341875
+        },
+        "incomingOpacity": 0.999056108704299,
+        "beams": 0.2817499999999995,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.0915016186634023,
+        "incomingGain": 0.9958049275746618
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s near end",
+      "elapsedSec": 5.98,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -11.284032942285698,
+          "y": 217.1325245019118,
+          "width": 131.73495099617634,
+          "height": 131.73495099617634
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24.016793015391983,
+          "y": 120.00762216991093,
+          "width": 341.98326294880786,
+          "height": 341.98326294880786
+        },
+        "incomingOpacity": 0.9999999994245142,
+        "beams": 0.0011839999999999498,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.005235963831419537,
+        "incomingGain": 0.9999862922474267
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=6s end",
+      "elapsedSec": 6,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -11.201279999999997,
+          "y": 217.17952,
+          "width": 131.64096,
+          "height": 131.64096
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s start",
+      "elapsedSec": 0,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 390,
+          "y": 211.456,
+          "width": 143.088,
+          "height": 143.088
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s enter 0.2e",
+      "elapsedSec": 0.15000000000000002,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.646177402875956,
+          "y": 171.95346603261356,
+          "width": 227.9239717248603,
+          "height": 227.9239717248603
+        },
+        "outgoingOpacity": 0.9987306959987234,
+        "incoming": {
+          "x": 390,
+          "y": 210.53787929526456,
+          "width": 144.92424140947085,
+          "height": 144.92424140947085
+        },
+        "incomingOpacity": 0,
+        "beams": 0.10400000000000004,
+        "captions": 0,
+        "fader": 0.08571428571428573,
+        "outgoingGain": 0.99556196460308,
+        "incomingGain": 0.09410831331851434
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s enter 0.5e",
+      "elapsedSec": 0.375,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.677266133997353,
+          "y": 200.05773260630053,
+          "width": 166.2577126299645,
+          "height": 166.2577126299645
+        },
+        "outgoingOpacity": 0.9878564591835269,
+        "incoming": {
+          "x": 264.3737642064524,
+          "y": 209.17850703022177,
+          "width": 147.6429859395564,
+          "height": 147.6429859395564
+        },
+        "incomingOpacity": 0.2829857159261573,
+        "beams": 0.5,
+        "captions": 0.16666666666666657,
+        "fader": 0.21428571428571427,
+        "outgoingGain": 0.9723699203976766,
+        "incomingGain": 0.2334453638559054
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s enter 0.7e",
+      "elapsedSec": 0.5249999999999999,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 23.92599123927847,
+          "y": 202.22599123927844,
+          "width": 161.54801752144306,
+          "height": 161.54801752144306
+        },
+        "outgoingOpacity": 0.9757384114723954,
+        "incoming": {
+          "x": 222.0777265213031,
+          "y": 208.29586166805885,
+          "width": 149.4082766638823,
+          "height": 149.4082766638823
+        },
+        "incomingOpacity": 0.6351253556723049,
+        "beams": 0.7839999999999998,
+        "captions": 0.4999999999999998,
+        "fader": 0.29999999999999993,
+        "outgoingGain": 0.9460853588275453,
+        "incomingGain": 0.32391741819814934
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s enter 0.9e",
+      "elapsedSec": 0.675,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 24.264349633144597,
+          "y": 202.5643496331446,
+          "width": 160.8713007337108,
+          "height": 160.8713007337108
+        },
+        "outgoingOpacity": 0.9601314744859504,
+        "incoming": {
+          "x": 210.1685458797183,
+          "y": 207.44126591744853,
+          "width": 151.11746816510288,
+          "height": 151.11746816510288
+        },
+        "incomingOpacity": 0.735181461372299,
+        "beams": 0.972,
+        "captions": 0.8333333333333334,
+        "fader": 0.38571428571428573,
+        "outgoingGain": 0.9114032766354453,
+        "incomingGain": 0.4115143586051088
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s mid-rest",
+      "elapsedSec": 1.25,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 26.257466242744044,
+          "y": 204.55746624274403,
+          "width": 156.88506751451192,
+          "height": 156.88506751451192
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 206.85746624274404,
+          "y": 204.55746624274403,
+          "width": 156.88506751451192,
+          "height": 156.88506751451192
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.7142857142857143,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s exit start",
+      "elapsedSec": 1.75,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 28.72686868454099,
+          "y": 207.02686868454097,
+          "width": 151.94626263091803,
+          "height": 151.94626263091803
+        },
+        "outgoingOpacity": 0.7542957248827961,
+        "incoming": {
+          "x": 205.06334035001828,
+          "y": 202.76334035001827,
+          "width": 160.4733192999634,
+          "height": 160.4733192999634
+        },
+        "incomingOpacity": 0.9509529358847655,
+        "beams": 1,
+        "captions": 1,
+        "fader": 1,
+        "outgoingGain": 0.4539904997395468,
+        "incomingGain": 0.8910065241883678
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s mid-exit",
+      "elapsedSec": 1.8625,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 28.892197922581545,
+          "y": 207.71117742056512,
+          "width": 150.57764515886976,
+          "height": 150.57764515886976
+        },
+        "outgoingOpacity": 0.6398073075806621,
+        "incoming": {
+          "x": 204.77223149574414,
+          "y": 202.47223149574413,
+          "width": 161.05553700851172,
+          "height": 161.05553700851172
+        },
+        "incomingOpacity": 0.9643804660634618,
+        "beams": 0.9392499999999999,
+        "captions": 0.5000000000000002,
+        "fader": 1,
+        "outgoingGain": 0.38992768778818826,
+        "incomingGain": 0.9208454801410263
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s grow start",
+      "elapsedSec": 1.975,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 26.34995124334546,
+          "y": 208.7663017228606,
+          "width": 148.46739655427885,
+          "height": 148.46739655427885
+        },
+        "outgoingOpacity": 0.4219203217007192,
+        "incoming": {
+          "x": 204.52599123927845,
+          "y": 202.22599123927844,
+          "width": 161.54801752144306,
+          "height": 161.54801752144306
+        },
+        "incomingOpacity": 0.9757384114723954,
+        "beams": 0.7839999999999998,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.3239174181981494,
+        "incomingGain": 0.9460853588275453
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s mid-grow",
+      "elapsedSec": 2.2375,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -4.75587589002518,
+          "y": 214.53936332034502,
+          "width": 136.92127335930988,
+          "height": 136.92127335930988
+        },
+        "outgoingOpacity": 0.009094520130553797,
+        "incoming": {
+          "x": 114.06619808349329,
+          "y": 160.91619808349316,
+          "width": 252.16760383301363,
+          "height": 252.16760383301363
+        },
+        "incomingOpacity": 0.9969465828647115,
+        "beams": 0.28175000000000033,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.16418684656886318,
+        "incomingGain": 0.9864292571764954
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s near end",
+      "elapsedSec": 2.48,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -11.399882741865227,
+          "y": 217.06673325770615,
+          "width": 131.86653348458768,
+          "height": 131.86653348458768
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24.039805806884743,
+          "y": 120.01806750648521,
+          "width": 341.960326708226,
+          "height": 341.960326708226
+        },
+        "incomingOpacity": 0.9999999921427857,
+        "beams": 0.0020954074074074113,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.012566039883352776,
+        "incomingGain": 0.9999210442038161
+      }
+    },
+    {
+      "name": "iPhone 390x844 d=2.5s end",
+      "elapsedSec": 2.5,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -11.201279999999997,
+          "y": 217.17952,
+          "width": 131.64096,
+          "height": 131.64096
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s start",
+      "elapsedSec": 0,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24,
+          "y": 120,
+          "width": 364,
+          "height": 364
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 412,
+          "y": 238.69680000000002,
+          "width": 151.6064,
+          "height": 151.6064
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s enter 0.2e",
+      "elapsedSec": 0.2,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24.46661293610048,
+          "y": 188.8792076882871,
+          "width": 242.13079745141417,
+          "height": 242.13079745141417
+        },
+        "outgoingOpacity": 0.9996080389487572,
+        "incoming": {
+          "x": 412,
+          "y": 238.15581368750796,
+          "width": 152.6883726249841,
+          "height": 152.6883726249841
+        },
+        "incomingOpacity": 0,
+        "beams": 0.10400000000000002,
+        "captions": 0,
+        "fader": 0.04,
+        "outgoingGain": 0.9986295347545738,
+        "incomingGain": 0.05233595624294383
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s enter 0.5e",
+      "elapsedSec": 0.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24.78957718244505,
+          "y": 225.919023246585,
+          "width": 176.57886312782125,
+          "height": 176.57886312782125
+        },
+        "outgoingOpacity": 0.996239979160647,
+        "incoming": {
+          "x": 279.6949614914421,
+          "y": 237.3475768562598,
+          "width": 154.30484628748044,
+          "height": 154.30484628748044
+        },
+        "incomingOpacity": 0.26297795059123835,
+        "beams": 0.5,
+        "captions": 0.16666666666666663,
+        "fader": 0.1,
+        "outgoingGain": 0.9914448613738104,
+        "incomingGain": 0.13052619222005157
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s enter 0.7e",
+      "elapsedSec": 0.7,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24.893090671492914,
+          "y": 228.53309067149291,
+          "width": 171.93381865701417,
+          "height": 171.93381865701417
+        },
+        "outgoingOpacity": 0.9924647084037795,
+        "incoming": {
+          "x": 235.52007147960686,
+          "y": 236.81306782009278,
+          "width": 155.37386435981446,
+          "height": 155.37386435981446
+        },
+        "incomingOpacity": 0.5769250740517142,
+        "beams": 0.7839999999999999,
+        "captions": 0.4999999999999999,
+        "fader": 0.13999999999999999,
+        "outgoingGain": 0.9832549075639546,
+        "incomingGain": 0.18223552549214744
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s enter 0.9e",
+      "elapsedSec": 0.9,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 25.005606606833297,
+          "y": 228.64560660683333,
+          "width": 171.7087867863334,
+          "height": 171.7087867863334
+        },
+        "outgoingOpacity": 0.9875664641789544,
+        "incoming": {
+          "x": 223.37190277009336,
+          "y": 236.2837219628943,
+          "width": 156.43255607421145,
+          "height": 156.43255607421145
+        },
+        "incomingOpacity": 0.6550504137351574,
+        "beams": 0.972,
+        "captions": 0.8333333333333334,
+        "fader": 0.18,
+        "outgoingGain": 0.9723699203976766,
+        "incomingGain": 0.2334453638559054
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s mid-rest",
+      "elapsedSec": 3,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 27.74757862423089,
+          "y": 231.3875786242309,
+          "width": 166.2248427515382,
+          "height": 166.2248427515382
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 218.0275786242309,
+          "y": 231.3875786242309,
+          "width": 166.2248427515382,
+          "height": 166.2248427515382
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.6,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s exit start",
+      "elapsedSec": 5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 32.38143929458426,
+          "y": 236.02143929458427,
+          "width": 156.95712141083146,
+          "height": 156.95712141083146
+        },
+        "outgoingOpacity": 0.6664685702961344,
+        "incoming": {
+          "x": 215.35221791881514,
+          "y": 228.71221791881516,
+          "width": 171.5755641623697,
+          "height": 171.5755641623697
+        },
+        "incomingOpacity": 0.9846666218300807,
+        "beams": 1,
+        "captions": 0.9999999999999994,
+        "fader": 1,
+        "outgoingGain": 0.25881904510252074,
+        "incomingGain": 0.9659258262890683
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s mid-exit",
+      "elapsedSec": 5.15,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 32.29913374134337,
+          "y": 236.47696069074414,
+          "width": 156.04607861851176,
+          "height": 156.04607861851176
+        },
+        "outgoingOpacity": 0.5726455928346988,
+        "incoming": {
+          "x": 215.2548815013676,
+          "y": 228.61488150136762,
+          "width": 171.7702369972648,
+          "height": 171.7702369972648
+        },
+        "incomingOpacity": 0.9889040442288307,
+        "beams": 0.9392499999999997,
+        "captions": 0.4999999999999982,
+        "fader": 1,
+        "outgoingGain": 0.22069743502150108,
+        "incomingGain": 0.9753423205085127
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s grow start",
+      "elapsedSec": 5.3,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 29.38158314169146,
+          "y": 237.30229164956393,
+          "width": 154.3954167008722,
+          "height": 154.3954167008722
+        },
+        "outgoingOpacity": 0.3832572745949421,
+        "incoming": {
+          "x": 215.1730906714929,
+          "y": 228.53309067149291,
+          "width": 171.93381865701417,
+          "height": 171.93381865701417
+        },
+        "incomingOpacity": 0.9924647084037795,
+        "beams": 0.7840000000000003,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.18223552549214767,
+        "incomingGain": 0.9832549075639545
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s mid-grow",
+      "elapsedSec": 5.65,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": -3.987769019213097,
+          "y": 242.66693188593092,
+          "width": 143.66613622813824,
+          "height": 143.66613622813824
+        },
+        "outgoingOpacity": 0.008617721988316743,
+        "incoming": {
+          "x": 119.52168181232274,
+          "y": 174.20168181232293,
+          "width": 268.09663637535414,
+          "height": 268.09663637535414
+        },
+        "incomingOpacity": 0.999056108704299,
+        "beams": 0.2817499999999995,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.0915016186634023,
+        "incomingGain": 0.9958049275746618
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s near end",
+      "elapsedSec": 5.98,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": -12.028863439710832,
+          "y": 244.711262737942,
+          "width": 139.577474524116,
+          "height": 139.577474524116
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24.0178192552018,
+          "y": 120.0101094009744,
+          "width": 363.9821135595672,
+          "height": 363.9821135595672
+        },
+        "incomingOpacity": 0.9999999994245142,
+        "beams": 0.0011839999999999498,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.005235963831419537,
+        "incomingGain": 0.9999862922474267
+      }
+    },
+    {
+      "name": "Android 412x915 d=6s end",
+      "elapsedSec": 6,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": -11.941184000000007,
+          "y": 244.76105600000002,
+          "width": 139.477888,
+          "height": 139.477888
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24,
+          "y": 120,
+          "width": 364,
+          "height": 364
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s start",
+      "elapsedSec": 0,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24,
+          "y": 120,
+          "width": 364,
+          "height": 364
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 412,
+          "y": 238.69680000000002,
+          "width": 151.6064,
+          "height": 151.6064
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s enter 0.2e",
+      "elapsedSec": 0.15000000000000002,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24.486766088558053,
+          "y": 188.89936084074466,
+          "width": 242.090491146499,
+          "height": 242.090491146499
+        },
+        "outgoingOpacity": 0.9987306959987234,
+        "incoming": {
+          "x": 412,
+          "y": 237.7240211868892,
+          "width": 153.55195762622165,
+          "height": 153.55195762622165
+        },
+        "incomingOpacity": 0,
+        "beams": 0.10400000000000004,
+        "captions": 0,
+        "fader": 0.08571428571428573,
+        "outgoingGain": 0.99556196460308,
+        "incomingGain": 0.09410831331851434
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s enter 0.5e",
+      "elapsedSec": 0.375,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 24.98215222533281,
+          "y": 226.1115982894728,
+          "width": 176.19371304204574,
+          "height": 176.19371304204574
+        },
+        "outgoingOpacity": 0.9878564591835269,
+        "incoming": {
+          "x": 278.9463228627775,
+          "y": 236.2837219628943,
+          "width": 156.43255607421145,
+          "height": 156.43255607421145
+        },
+        "incomingOpacity": 0.2829857159261573,
+        "beams": 0.5,
+        "captions": 0.16666666666666657,
+        "fader": 0.21428571428571427,
+        "outgoingGain": 0.9723699203976766,
+        "incomingGain": 0.2334453638559054
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s enter 0.7e",
+      "elapsedSec": 0.5249999999999999,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 25.277304862871425,
+          "y": 228.91730486287145,
+          "width": 171.16539027425716,
+          "height": 171.16539027425716
+        },
+        "outgoingOpacity": 0.9757384114723954,
+        "incoming": {
+          "x": 234.14926448394894,
+          "y": 235.34853043156937,
+          "width": 158.30293913686126,
+          "height": 158.30293913686126
+        },
+        "incomingOpacity": 0.6351253556723049,
+        "beams": 0.7839999999999998,
+        "captions": 0.4999999999999998,
+        "fader": 0.29999999999999993,
+        "outgoingGain": 0.9460853588275453,
+        "incomingGain": 0.32391741819814934
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s enter 0.9e",
+      "elapsedSec": 0.675,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 25.635806610074724,
+          "y": 229.27580661007474,
+          "width": 170.44838677985055,
+          "height": 170.44838677985055
+        },
+        "outgoingOpacity": 0.9601314744859504,
+        "incoming": {
+          "x": 221.5356022395933,
+          "y": 234.44305837797071,
+          "width": 160.1138832440586,
+          "height": 160.1138832440586
+        },
+        "incomingOpacity": 0.735181461372299,
+        "beams": 0.972,
+        "captions": 0.8333333333333334,
+        "fader": 0.38571428571428573,
+        "outgoingGain": 0.9114032766354453,
+        "incomingGain": 0.4115143586051088
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s mid-rest",
+      "elapsedSec": 1.25,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 27.74757862423089,
+          "y": 231.3875786242309,
+          "width": 166.2248427515382,
+          "height": 166.2248427515382
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 218.0275786242309,
+          "y": 231.3875786242309,
+          "width": 166.2248427515382,
+          "height": 166.2248427515382
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.7142857142857143,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s exit start",
+      "elapsedSec": 1.75,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 30.363991002292256,
+          "y": 234.00399100229228,
+          "width": 160.9920179954155,
+          "height": 160.9920179954155
+        },
+        "outgoingOpacity": 0.7542957248827961,
+        "incoming": {
+          "x": 216.1266437607697,
+          "y": 229.4866437607697,
+          "width": 170.02671247846064,
+          "height": 170.02671247846064
+        },
+        "incomingOpacity": 0.9509529358847655,
+        "beams": 1,
+        "captions": 1,
+        "fader": 1,
+        "outgoingGain": 0.4539904997395468,
+        "incomingGain": 0.8910065241883678
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s mid-exit",
+      "elapsedSec": 1.8625,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 30.539162718956625,
+          "y": 234.72903841337614,
+          "width": 159.5419231732477,
+          "height": 159.5419231732477
+        },
+        "outgoingOpacity": 0.6398073075806621,
+        "incoming": {
+          "x": 215.81820444087825,
+          "y": 229.17820444087826,
+          "width": 170.64359111824353,
+          "height": 170.64359111824353
+        },
+        "incomingOpacity": 0.9643804660634618,
+        "beams": 0.9392499999999999,
+        "captions": 0.5000000000000002,
+        "fader": 1,
+        "outgoingGain": 0.38992768778818826,
+        "incomingGain": 0.9208454801410263
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s grow start",
+      "elapsedSec": 1.975,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": 27.845569496946826,
+          "y": 235.84697700377873,
+          "width": 157.30604599244253,
+          "height": 157.30604599244253
+        },
+        "outgoingOpacity": 0.4219203217007192,
+        "incoming": {
+          "x": 215.55730486287143,
+          "y": 228.91730486287145,
+          "width": 171.16539027425716,
+          "height": 171.16539027425716
+        },
+        "incomingOpacity": 0.9757384114723954,
+        "beams": 0.7839999999999998,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.3239174181981494,
+        "incomingGain": 0.9460853588275453
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s mid-grow",
+      "elapsedSec": 2.2375,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": -5.112068255433826,
+          "y": 241.96372394113806,
+          "width": 145.07255211772392,
+          "height": 145.07255211772392
+        },
+        "outgoingOpacity": 0.009094520130553797,
+        "incoming": {
+          "x": 119.57013902720925,
+          "y": 174.25013902720914,
+          "width": 267.99972194558177,
+          "height": 267.99972194558177
+        },
+        "incomingOpacity": 0.9969465828647115,
+        "beams": 0.28175000000000033,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.16418684656886318,
+        "incomingGain": 0.9864292571764954
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s near end",
+      "elapsedSec": 2.48,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": -12.151610078527312,
+          "y": 244.64155477021907,
+          "width": 139.71689045956188,
+          "height": 139.71689045956188
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24.04223838370325,
+          "y": 120.02396317368273,
+          "width": 363.95760221326515,
+          "height": 363.95760221326515
+        },
+        "incomingOpacity": 0.9999999921427857,
+        "beams": 0.0020954074074074113,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 0.012566039883352776,
+        "incomingGain": 0.9999210442038161
+      }
+    },
+    {
+      "name": "Android 412x915 d=2.5s end",
+      "elapsedSec": 2.5,
+      "durationSec": 2.5,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 364,
+        "height": 364
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "outgoing": {
+          "x": -11.941184000000007,
+          "y": 244.76105600000002,
+          "width": 139.477888,
+          "height": 139.477888
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24,
+          "y": 120,
+          "width": 364,
+          "height": 364
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
     }
   ]
 }

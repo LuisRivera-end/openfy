@@ -43,6 +43,14 @@ object MixScene {
     const val lyricsLand: Double = 0.997
     const val veilOpacity: Double = 0.30
     const val beamAlpha: Double = 0.12
+    /** Portrait (phone) pair: covers side by side, the crossfader full width underneath. */
+    const val portraitPairGap: Double = 18.0
+    const val portraitCaptionSpace: Double = 50.0
+    const val portraitCaptionGap: Double = 10.0
+    const val portraitBridgeGap: Double = 28.0
+    const val portraitBridgeHeight: Double = 128.0
+    const val portraitMaxHeightShare: Double = 0.44
+    const val portraitFootRoom: Double = 24.0
 
     data class Box(val x: Double, val y: Double, val width: Double, val height: Double) {
         val right: Double get() = x + width
@@ -133,10 +141,48 @@ object MixScene {
     }
 
     /**
+     * Portrait (phone) resting pair: two equal covers side by side centred on [viewportWidth] with
+     * the crossfader full width underneath them, as large as the margins and [stage] allow.
+     */
+    fun portraitPair(stage: Box, viewportWidth: Double): Layout {
+        val vw = if (viewportWidth.isFinite() && viewportWidth > 0.0) viewportWidth else stage.right
+        val available = max(0.0, vw * (1.0 - 2.0 * stageMargin))
+        val side = max(
+            1.0,
+            min(
+                (available - portraitPairGap) / 2.0,
+                min(
+                    stage.height * portraitMaxHeightShare,
+                    stage.height - portraitCaptionSpace - portraitBridgeGap - portraitBridgeHeight - portraitFootRoom
+                )
+            )
+        )
+        val pairW = 2.0 * side + portraitPairGap
+        val totalH = side + portraitCaptionSpace + portraitBridgeGap + portraitBridgeHeight
+        val x = (vw - pairW) / 2.0
+        val y = stage.y + (stage.height - totalH) / 2.0
+        return Layout(
+            left = Box(x, y, side, side),
+            right = Box(x + side + portraitPairGap, y, side, side),
+            bridge = Box(x, y + side + portraitCaptionSpace + portraitBridgeGap, pairW, portraitBridgeHeight)
+        )
+    }
+
+    /**
      * The scene at [elapsedSec] into a mix of [durationSec]. [slot], [stage] and the result share
      * the viewport's coordinates; the incoming cover enters past its right edge ([viewportWidth]).
      */
-    fun frame(elapsedSec: Double, durationSec: Double, slot: Box, stage: Box, viewportWidth: Double): State {
+    fun frame(elapsedSec: Double, durationSec: Double, slot: Box, stage: Box, viewportWidth: Double): State =
+        frameIn(pair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
+
+    /**
+     * The portrait (phone) scene at [elapsedSec] into a mix of [durationSec], using [portraitPair]
+     * for the resting covers.
+     */
+    fun portraitFrame(elapsedSec: Double, durationSec: Double, slot: Box, stage: Box, viewportWidth: Double): State =
+        frameIn(portraitPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
+
+    private fun frameIn(pair: Layout, elapsedSec: Double, durationSec: Double, slot: Box, viewportWidth: Double): State {
         if (!durationSec.isFinite() || durationSec <= 0.0) {
             return State(slot, 0.0, slot, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0)
         }
@@ -144,7 +190,7 @@ object MixScene {
         val t = if (elapsedSec.isFinite()) elapsedSec.coerceIn(0.0, d) else 0.0
         val e = phaseSeconds(d)
         val x = e
-        val (left, right, _) = pair(stage, viewportWidth)
+        val (left, right, _) = pair
 
         val angle = t / d * PI / 2.0
         val outGain = cos(angle)
