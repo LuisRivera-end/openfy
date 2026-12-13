@@ -29,7 +29,11 @@ final class AppServices {
         runtime = ProviderRuntime()
         catalog = Catalog(runtime: runtime)
 
-        if let diskDatabase = try? LibraryDatabase.onDisk() {
+        let fixtures = ScreenshotFixtures.active ? ScreenshotFixtures() : nil
+        if fixtures != nil {
+            database = try! LibraryDatabase.inMemory()
+            libraryWarning = nil
+        } else if let diskDatabase = try? LibraryDatabase.onDisk() {
             database = diskDatabase
             libraryWarning = nil
         } else {
@@ -37,23 +41,25 @@ final class AppServices {
             libraryWarning = "No se pudo abrir la biblioteca; los cambios no se guardarán."
         }
 
-        filesRoot = (try? LibraryDatabase.filesRoot()) ?? FileManager.default.temporaryDirectory
+        filesRoot = fixtures?.filesRoot ?? ((try? LibraryDatabase.filesRoot()) ?? FileManager.default.temporaryDirectory)
         library = LibraryRepository(database: database, filesRoot: filesRoot)
         downloads = DownloadManager(catalog: catalog, library: library, filesRoot: filesRoot)
         downloads.reconcile()
 
-        mixSettings = MixSettings()
+        fixtures?.seed(library: library, database: database)
+        mixSettings = MixSettings(defaults: fixtures?.defaults ?? .standard)
         mixStore = MixStore(database: database)
         AudioEffects.shared.database = database
         playback = PlaybackController(
             loader: YouTubeResourceLoader(catalog: catalog),
             library: library,
             downloads: downloads,
+            store: fixtures?.sessionStore ?? PlaybackSessionStore(),
             mixSettings: mixSettings,
             mixStore: mixStore
         )
-        search = SearchModel(catalog: catalog)
-        themeStore = ThemeStore()
+        search = SearchModel(catalog: catalog, recentSearches: fixtures.map { RecentSearchesStore(defaults: $0.defaults) })
+        themeStore = ThemeStore(defaults: fixtures?.defaults ?? .standard)
 
         let providerRuntime = runtime
         let lyricsRepository = LyricsRepository(
@@ -67,7 +73,7 @@ final class AppServices {
         )
         lyrics = LyricsModel(repository: lyricsRepository, playback: playback, library: library)
         recents = RecentContextStore(database: database)
-        home = HomeModel(catalog: catalog, library: library, recents: recents)
+        home = HomeModel(catalog: catalog, library: library, recents: recents, defaults: fixtures?.defaults ?? .standard)
 
         syncStore = SQLiteSyncStore(database: database, library: library)
         syncClient = SyncClient(store: syncStore, deviceName: UIDevice.current.name)
@@ -113,7 +119,7 @@ struct OpenfyApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { services.playback.save(force: true) }
             if phase == .background { services.playback.flushListening() }
-            services.sync.handleScenePhase(phase)
+            if !ScreenshotFixtures.active { services.sync.handleScenePhase(phase) }
             services.spotifyImporter.handleScenePhase(phase)
         }
     }

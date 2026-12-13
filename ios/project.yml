@@ -100,3 +100,24 @@ targets:
         SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Native/include"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Openfy.app/Openfy"
         BUNDLE_LOADER: "$(TEST_HOST)"
+
+  OpenfyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [OpenfyUITests]
+    dependencies:
+      - target: Openfy
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios.uitests
+        TEST_TARGET_NAME: Openfy
+
+schemes:
+  OpenfyScreenshots:
+    build:
+      targets:
+        Openfy: all
+        OpenfyUITests: [test]
+    test:
+      targets: [OpenfyUITests]
