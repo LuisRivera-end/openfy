@@ -4,6 +4,11 @@ using Openfy.Core;
 
 namespace Openfy.Windows.Audio;
 
+internal interface IDeckFrameBuffer
+{
+    long SkipFrames(long frames);
+}
+
 /// <summary>
 /// Per-deck audio channel feeding <see cref="DeckMixerProvider"/>. Wraps a 32-bit IEEE float
 /// <see cref="IWaveProvider"/> (mono, stereo, or multichannel at any sample rate >= 8 kHz),
@@ -289,6 +294,42 @@ public sealed class DeckChannel
         Volatile.Write(ref consumedFramesBits, BitConverter.DoubleToInt64Bits(Math.Min(phaseFrames, endFrame)));
     }
 
+    // Probe the real decoder boundary before rendering a block that may straddle EOF.
+    internal int FramesBeforeEof(int count, int mixRate, double maxRate)
+    {
+        if (Volatile.Read(ref eofMarked) == 0) return count;
+        double step = SourceSampleRate * maxRate / mixRate;
+        EnsureSourceFrames((long)Math.Floor(phaseFrames + count * step) + 3);
+        if (Volatile.Read(ref sourceDry) == 0) return count;
+        if (phaseFrames >= bufferedEndFrame - 1e-6) return 0;
+        return Math.Clamp((int)Math.Floor((bufferedEndFrame - phaseFrames) / step), 1, count);
+    }
+
+    // The decoder has already sought to the entry cue. Discard only the late
+    // prefix, retaining interpolation history and never waiting for a producer.
+    internal bool TryAdvanceTo(double seconds)
+    {
+        double target = seconds * SourceSampleRate;
+        // On the production SPSC buffer a large skip is a single cursor update.
+        // Keep one predecessor for Hermite interpolation at a fractional cue.
+        long discard = (long)Math.Floor(target) - 1 - bufferedEndFrame;
+        if (discard > 0 && source is IDeckFrameBuffer buffer)
+        {
+            long skipped = buffer.SkipFrames(discard);
+            bufferedEndFrame += skipped;
+            phaseFrames = windowStartFrame = bufferedEndFrame;
+            if (skipped < discard && Volatile.Read(ref eofMarked) == 0) return false;
+        }
+        while (phaseFrames < target)
+        {
+            EnsureSourceFrames((long)Math.Floor(target) + 3);
+            if (bufferedEndFrame <= phaseFrames) return Volatile.Read(ref eofMarked) != 0;
+            phaseFrames = Math.Min(target, bufferedEndFrame);
+        }
+        EnsureSourceFrames((long)Math.Floor(phaseFrames) + 3);
+        return phaseFrames < bufferedEndFrame || Volatile.Read(ref eofMarked) != 0;
+    }
+
     private void EnsureSourceFrames(long requiredEndFrame)
     {
         long keepFrom = Math.Max(0, (long)Math.Floor(phaseFrames) - 1);
@@ -392,6 +433,11 @@ public sealed class DeckMixerProvider : IWaveProvider
     private readonly object controlLock = new();
     private long controlOpSeq;
     private long activeTransitionSeq;
+    private ScheduledTransition? scheduled;
+    private DeckChannel? startedDeck;
+
+    private sealed record ScheduledTransition(DeckChannel Incoming, TransitionPlan Plan, double Offset,
+        long Seq, DeckChannel Outgoing, double SkippedSeconds);
 
     // Lock-free MPSC command queue: control allocates nodes under controlLock, Read consumes lock-free.
     private CommandNode cmdHead;
@@ -421,7 +467,9 @@ public sealed class DeckMixerProvider : IWaveProvider
     private double cancelFromInGain;
     private double cancelFromOutBassDb;
     private double cancelFromInBassDb;
-    private double cancelFromInRate = 1.0;
+    private long rateElapsedFrames;
+    private long rateHoldFrames;
+    private long rateRecoverFrames;
 
     // Render -> UI: the crossfade being heard, so Big Picture can pace its two-cover mix with the audio.
     // Generation 0 means none; written with Volatile, never locked or allocated.
@@ -470,8 +518,33 @@ public sealed class DeckMixerProvider : IWaveProvider
         lock (controlLock)
         {
             long seq = ++controlOpSeq;
+            Interlocked.Exchange(ref scheduled, null);
+            Volatile.Write(ref startedDeck, null);
             Volatile.Write(ref activeTransitionSeq, 0);
             Enqueue(new Command(CommandKind.SetActive, deck, null, seq));
+        }
+    }
+
+    // Arm only after prebuffering. The render thread claims the scheduled
+    // deck atomically, so cancellation and the first rendered frame have one winner.
+    internal void ScheduleTransition(DeckChannel outgoing, DeckChannel incoming, TransitionPlan plan,
+        double outgoingOffset, double skippedSeconds = 0)
+    {
+        lock (controlLock)
+        {
+            Volatile.Write(ref scheduled, new ScheduledTransition(incoming, plan, outgoingOffset,
+                ++controlOpSeq, outgoing, skippedSeconds));
+        }
+    }
+
+    internal bool HasStarted(DeckChannel deck) => ReferenceEquals(Volatile.Read(ref startedDeck), deck);
+
+    internal void CancelScheduledTransition(DeckChannel restore)
+    {
+        lock (controlLock)
+        {
+            if (Interlocked.Exchange(ref scheduled, null) == null)
+                SetActiveDeck(restore); // Render won the race before the monitor promoted the deck.
         }
     }
 
@@ -494,7 +567,6 @@ public sealed class DeckMixerProvider : IWaveProvider
     {
         lock (controlLock)
         {
-            if (Volatile.Read(ref activeTransitionSeq) == 0) return;
             long seq = ++controlOpSeq;
             Enqueue(new Command(CommandKind.CancelTransition, null, null, seq));
         }
@@ -505,7 +577,6 @@ public sealed class DeckMixerProvider : IWaveProvider
     {
         lock (controlLock)
         {
-            if (Volatile.Read(ref activeTransitionSeq) == 0) return;
             long seq = ++controlOpSeq;
             Volatile.Write(ref activeTransitionSeq, 0);
             Enqueue(new Command(CommandKind.AbortTransition, null, null, seq));
@@ -546,11 +617,67 @@ public sealed class DeckMixerProvider : IWaveProvider
         while (frameOffset < totalFrames)
         {
             int n = Math.Min(SubBlockFrames, totalFrames - frameOffset);
+            if (Volatile.Read(ref scheduled) is { } pending && ReferenceEquals(renderActive, pending.Outgoing)
+                && renderMode is RenderMode.None or RenderMode.ActiveFadeIn)
+                n = ScheduleBlock(pending, pending.Outgoing, n);
+
+            if (renderMode == RenderMode.Crossfading)
+                n = (int)Math.Min(n, transitionTotalFrames - transitionElapsedFrames);
+            long boundary = rateElapsedFrames < rateHoldFrames ? rateHoldFrames : rateHoldFrames + rateRecoverFrames;
+            if (rateElapsedFrames < boundary) n = (int)Math.Min(n, boundary - rateElapsedFrames);
             RenderBlock(n, outFloats.Slice(frameOffset * 2, n * 2));
             frameOffset += n;
         }
 
         return totalFrames * 8;
+    }
+
+    private int ScheduleBlock(ScheduledTransition pending, DeckChannel current, int count)
+    {
+        var plan = pending.Plan;
+        double maxRate = Math.Max(RateAt(rateElapsedFrames), RateAt(rateElapsedFrames + count));
+        int available = current.FramesBeforeEof(count, SampleRate, maxRate);
+        bool gapless = plan.Kind == "none";
+        double delta = current.ConsumedSourceSeconds + pending.Offset - plan.OutgoingStartSec;
+        if (available > 0)
+        {
+            if (gapless) return available;
+            // Use the actual source clock, including a seek or a previous tempo recovery.
+            double remaining = -delta * SampleRate;
+            if (remaining > 1e-5)
+                return Math.Clamp((int)Math.Floor(remaining / maxRate), 1, available);
+        }
+
+        double late = gapless ? 0 : Math.Max(0, delta);
+        if (!pending.Incoming.TryAdvanceTo(Math.Max(0, late * plan.InitialPlaybackRate - pending.SkippedSeconds)))
+            return Math.Max(1, available);
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref scheduled, null, pending), pending)) return count;
+
+        Volatile.Write(ref activeTransitionSeq, pending.Seq);
+        Volatile.Write(ref startedDeck, pending.Incoming);
+        StartTransition(pending.Incoming, plan, pending.Seq, late, available == 0 || plan.DurationSec - late < 0.25);
+        return count;
+    }
+
+    private double RateAt(long frame)
+    {
+        if (frame < rateHoldFrames) return renderInitialRate;
+        long recovery = frame - rateHoldFrames;
+        if (recovery >= rateRecoverFrames) return renderTargetRate;
+        return renderInitialRate + (renderTargetRate - renderInitialRate) * ((double)recovery / rateRecoverFrames);
+    }
+
+    private void RenderIncoming(DeckChannel active, int count)
+    {
+        double endRate = rateElapsedFrames < rateHoldFrames ? renderInitialRate : RateAt(rateElapsedFrames + count);
+        active.RenderSubBlock(count, SampleRate, RateAt(rateElapsedFrames), endRate, activeL, activeR);
+        rateElapsedFrames += count;
+    }
+
+    private void ResetRate()
+    {
+        rateHoldFrames = rateRecoverFrames = rateElapsedFrames = 0;
+        renderInitialRate = renderTargetRate = 1;
     }
 
     private void RenderBlock(int n, Span<float> outStereo)
@@ -570,7 +697,7 @@ public sealed class DeckMixerProvider : IWaveProvider
                 if (active != null)
                 {
                     active.ConfigureBassFilter(0.0, SampleRate);
-                    active.RenderSubBlock(n, SampleRate, renderTargetRate, renderTargetRate, activeL, activeR);
+                    RenderIncoming(active, n);
                     WriteSingle(n, activeL, activeR, outStereo);
                 }
                 else
@@ -583,7 +710,7 @@ public sealed class DeckMixerProvider : IWaveProvider
                 if (active != null)
                 {
                     active.ConfigureBassFilter(0.0, SampleRate);
-                    active.RenderSubBlock(n, SampleRate, renderTargetRate, renderTargetRate, activeL, activeR);
+                    RenderIncoming(active, n);
                     for (int i = 0; i < n; i++)
                     {
                         double gain = antiClickElapsed < antiClickFrames
@@ -627,12 +754,6 @@ public sealed class DeckMixerProvider : IWaveProvider
         double startProgress = transitionTotalFrames > 0
             ? Math.Clamp((double)transitionElapsedFrames / transitionTotalFrames, 0.0, 1.0)
             : 1.0;
-        double endProgress = transitionTotalFrames > 0
-            ? Math.Clamp((double)(transitionElapsedFrames + n) / transitionTotalFrames, 0.0, 1.0)
-            : 1.0;
-
-        double startInRate = renderInitialRate + (renderTargetRate - renderInitialRate) * startProgress;
-        double endInRate = renderInitialRate + (renderTargetRate - renderInitialRate) * endProgress;
 
         if (renderBassSwap)
         {
@@ -654,7 +775,7 @@ public sealed class DeckMixerProvider : IWaveProvider
         }
 
         if (active != null)
-            active.RenderSubBlock(n, SampleRate, startInRate, endInRate, activeL, activeR);
+            RenderIncoming(active, n);
         else
         {
             activeL.AsSpan(0, n).Clear();
@@ -688,10 +809,6 @@ public sealed class DeckMixerProvider : IWaveProvider
     {
         int totalFrames = Math.Max(1, cancelTotalFrames);
         double startU = Math.Clamp((double)antiClickElapsed / totalFrames, 0.0, 1.0);
-        double endU = Math.Clamp((double)(antiClickElapsed + n) / totalFrames, 0.0, 1.0);
-
-        double startInRate = cancelFromInRate + (renderTargetRate - cancelFromInRate) * startU;
-        double endInRate = cancelFromInRate + (renderTargetRate - cancelFromInRate) * endU;
 
         outgoing?.ConfigureBassFilter(cancelFromOutBassDb, SampleRate);
         active?.ConfigureBassFilter(cancelFromInBassDb * (1.0 - startU), SampleRate);
@@ -705,7 +822,7 @@ public sealed class DeckMixerProvider : IWaveProvider
         }
 
         if (active != null)
-            active.RenderSubBlock(n, SampleRate, startInRate, endInRate, activeL, activeR);
+            RenderIncoming(active, n);
         else
         {
             activeL.AsSpan(0, n).Clear();
@@ -737,7 +854,6 @@ public sealed class DeckMixerProvider : IWaveProvider
         cancelFromInGain = double.IsFinite(gains.InGain) ? gains.InGain : 1.0;
         cancelFromOutBassDb = !dropOutgoing && renderBassSwap ? ComputeOutgoingBassDb(p) : 0.0;
         cancelFromInBassDb = renderBassSwap ? ComputeIncomingBassDb(p) : 0.0;
-        cancelFromInRate = renderInitialRate + (renderTargetRate - renderInitialRate) * p;
         renderOutCurvePower = 1.0;
         renderInCurvePower = 1.0;
         antiClickElapsed = 0;
@@ -793,14 +909,16 @@ public sealed class DeckMixerProvider : IWaveProvider
             case CommandKind.SetActive:
             {
                 UnpublishTransition();
+                // An armed cue may have won its claim concurrently with SetActiveDeck.
+                long activeSeq = Volatile.Read(ref activeTransitionSeq);
+                if (activeSeq < cmd.Seq) Interlocked.CompareExchange(ref activeTransitionSeq, 0, activeSeq);
                 bool hadLiveAudio = cmd.Deck != null && (renderActive != null || renderOutgoing != null);
                 renderOutgoing = null;
                 renderActive = cmd.Deck;
                 renderBassSwap = false;
                 renderOutCurvePower = 1.0;
                 renderInCurvePower = 1.0;
-                renderInitialRate = 1.0;
-                renderTargetRate = 1.0;
+                ResetRate();
                 renderTransitionSeq = 0;
                 renderTransitionGeneration = 0;
                 renderActive?.ResetBassFilter();
@@ -817,54 +935,17 @@ public sealed class DeckMixerProvider : IWaveProvider
             }
 
             case CommandKind.BeginTransition:
-            {
-                if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
-                    PushCompleted(renderTransitionGeneration);
-
-                UnpublishTransition();
-                var incoming = cmd.Deck!;
-                var plan = cmd.Plan!;
-                renderOutgoing = renderActive;
-                renderActive = incoming;
-                renderActive.ResetBassFilter();
-                renderTransitionSeq = cmd.Seq;
-                renderTransitionGeneration = incoming.Generation;
-                renderTargetRate = double.IsFinite(plan.TargetPlaybackRate) && plan.TargetPlaybackRate > 0
-                    ? Math.Clamp(plan.TargetPlaybackRate, 0.25, 4.0)
-                    : 1.0;
-                renderInitialRate = double.IsFinite(plan.InitialPlaybackRate) && plan.InitialPlaybackRate > 0
-                    ? Math.Clamp(plan.InitialPlaybackRate, 0.25, 4.0)
-                    : 1.0;
-                renderBassSwap = plan.BassSwap;
-                renderOutCurvePower = double.IsFinite(plan.OutCurvePower) && plan.OutCurvePower > 0 ? plan.OutCurvePower : 1.0;
-                renderInCurvePower = double.IsFinite(plan.InCurvePower) && plan.InCurvePower > 0 ? plan.InCurvePower : 1.0;
-
-                if (renderOutgoing == null || plan.DurationSec <= 0)
-                {
-                    renderOutgoing = null;
-                    renderMode = RenderMode.None;
-                    renderBassSwap = false;
-                    renderOutCurvePower = 1.0;
-                    renderInCurvePower = 1.0;
-                    Interlocked.CompareExchange(ref activeTransitionSeq, 0, renderTransitionSeq);
-                    PushCompleted(renderTransitionGeneration);
-                    break;
-                }
-
-                transitionElapsedFrames = 0;
-                transitionTotalFrames = Math.Max(1, DeckChannel.JsRound(plan.DurationSec * SampleRate));
-                renderMode = RenderMode.Crossfading;
-                PublishProgress(0.0);
-                Volatile.Write(ref publishedTransitionGeneration, renderTransitionGeneration);
+                StartTransition(cmd.Deck!, cmd.Plan!, cmd.Seq, 0, false);
                 break;
-            }
 
             case CommandKind.CancelTransition:
+                ResetRate();
                 if (renderMode == RenderMode.Crossfading) BeginCancelRamp(antiClickFrames, dropOutgoing: false);
                 break;
 
             case CommandKind.AbortTransition:
             {
+                ResetRate();
                 UnpublishTransition();
                 if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
                 {
@@ -879,6 +960,41 @@ public sealed class DeckMixerProvider : IWaveProvider
                 break;
             }
         }
+    }
+
+    private void StartTransition(DeckChannel incoming, TransitionPlan plan, long seq, double late, bool cut)
+    {
+        if (renderMode is RenderMode.Crossfading or RenderMode.Cancelling)
+            PushCompleted(renderTransitionGeneration);
+
+        UnpublishTransition();
+        renderOutgoing = renderActive;
+        renderActive = incoming;
+        incoming.ResetBassFilter();
+        renderTransitionSeq = seq;
+        renderTransitionGeneration = incoming.Generation;
+        renderTargetRate = double.IsFinite(plan.TargetPlaybackRate) && plan.TargetPlaybackRate > 0
+            ? Math.Clamp(plan.TargetPlaybackRate, 0.25, 4.0) : 1.0;
+        renderInitialRate = double.IsFinite(plan.InitialPlaybackRate) && plan.InitialPlaybackRate > 0
+            ? Math.Clamp(plan.InitialPlaybackRate, 0.25, 4.0) : 1.0;
+        rateElapsedFrames = 0;
+        rateHoldFrames = DeckChannel.JsRound(Math.Max(0, plan.RateHoldSec - late) * SampleRate);
+        rateRecoverFrames = DeckChannel.JsRound(plan.RateRecoverSec * SampleRate);
+        renderBassSwap = plan.BassSwap;
+        renderOutCurvePower = double.IsFinite(plan.OutCurvePower) && plan.OutCurvePower > 0 ? plan.OutCurvePower : 1.0;
+        renderInCurvePower = double.IsFinite(plan.InCurvePower) && plan.InCurvePower > 0 ? plan.InCurvePower : 1.0;
+
+        if (renderOutgoing == null || plan.Kind == "none" || cut || plan.DurationSec <= 0)
+        {
+            CompleteRenderTransition();
+            return;
+        }
+
+        transitionElapsedFrames = 0;
+        transitionTotalFrames = Math.Max(1, DeckChannel.JsRound((plan.DurationSec - late) * SampleRate));
+        renderMode = RenderMode.Crossfading;
+        PublishProgress(0.0);
+        Volatile.Write(ref publishedTransitionGeneration, renderTransitionGeneration);
     }
 
     private static double ComputeOutgoingBassDb(double progress)

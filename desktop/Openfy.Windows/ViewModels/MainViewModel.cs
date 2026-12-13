@@ -175,6 +175,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public string RepeatMode => repeat;
     internal TrackMixAnalysis? TrackAnalysisFor(SongRow? row)
         => row?.Entry.Source == "local" ? FindTrack(row.Entry.TrackId)?.MixAnalysis : null;
+    private TransitionTrackInput TransitionInputFor(SongRow row, double duration)
+    {
+        var track = row.Entry.Source == "local" ? FindTrack(row.Entry.TrackId) : null;
+        return new(duration, track?.MixAnalysis, track?.AlbumId ?? row.Entry.Song?.AlbumId, track?.Disc, track?.TrackNumber);
+    }
     public SongRow? NextAutomatic {
         get {
             if (Immersive.NextIndex(Queue.Count, index, repeat) is not int next) return null;
@@ -973,12 +978,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         if (disposed || !initialized || !Playing) return;
         // Clean cuts while video mode is on (saved settings untouched): two clips' intros and outros do not mix well.
-        if (!MixesTransitions)
+        if (RepeatMode == "one" || (VideoMode && Current?.Entry.Source == "youtube"))
         {
             if (preparedNextGeneration != 0) InvalidatePreparedNext();
             return;
         }
-        if (Current is not { } current || engineKey != current.Key || Duration <= 2.0) return;
+        if (Current is not { } current || engineKey != current.Key || Duration <= 0) return;
         if (Engine.IsTransitionActive) return;
 
         if (Immersive.NextIndex(Queue.Count, index, repeat) is not int nextIdx)
@@ -998,18 +1003,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
 
         var plan = MixAnalysis.ComputeTransitionPlan(
-            new TransitionTrackInput(Duration, TrackAnalysisFor(current)),
-            new TransitionTrackInput(nextRow.Duration, TrackAnalysisFor(nextRow)),
-            new TransitionOptions(AudioEffects.TransitionMode, AudioEffects.CrossfadeSeconds, AudioEffects.SmartDuration));
-
-        if (plan.Kind == "none")
-        {
-            if (preparedNextGeneration != 0) InvalidatePreparedNext();
-            return;
-        }
-
-        double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
-        if (Position < preloadAt || Duration - Position < 0.2) return;
+            TransitionInputFor(current, Duration),
+            TransitionInputFor(nextRow, nextRow.Duration),
+            new TransitionOptions(AudioEffects.TransitionMode, AudioEffects.CrossfadeSeconds,
+                AudioEffects.SmartDuration, InOrder: !ShuffleEnabled));
 
         if (preparingNext || preparedNextGeneration != 0)
         {
@@ -1021,6 +1018,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 return;
             InvalidatePreparedNext();
         }
+
+        double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
+        if (Position < preloadAt) return;
 
         if (failedPreload is { } failed
             && failed.Key == nextRow.Key
