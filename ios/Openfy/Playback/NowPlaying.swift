@@ -49,7 +49,7 @@ final class NowPlaying {
         info[MPMediaItemPropertyTitle] = track.title
         info[MPMediaItemPropertyArtist] = track.artistLine
         info[MPMediaItemPropertyAlbumTitle] = track.album
-        info[MPMediaItemPropertyPlaybackDuration] = duration > 0 ? duration : (track.duration ?? 0)
+        info[MPMediaItemPropertyPlaybackDuration] = duration
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
         info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0

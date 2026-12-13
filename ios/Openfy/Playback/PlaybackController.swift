@@ -2,8 +2,36 @@ import AVFoundation
 import Combine
 import Foundation
 
+extension Track {
+    private var catalogSeconds: Double? {
+        guard let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
+    }
+
+    /// YouTube's fragmented MP4 can report an inflated item duration, even after readiness.
+    /// Limit both decks on the media timeline so the normal end notification drives the queue.
+    var playbackEndSeconds: Double? { isLocal ? nil : catalogSeconds }
+
+    static let playbackEndMarginSeconds: Double = 1.5
+
+    func playbackPosition(_ seconds: Double) -> Double {
+        min(max(0, seconds), playbackEndSeconds ?? .infinity)
+    }
+
+    func playbackSeconds(itemSeconds: @autoclosure () -> Double?) -> Double {
+        if let playbackEndSeconds { return playbackEndSeconds }
+        if let seconds = itemSeconds(), seconds.isFinite, seconds > 0 { return seconds }
+        return catalogSeconds ?? 0
+    }
+}
+
 /// Persisted paused session: restored at launch without asking YouTube (as on Android).
 struct PlaybackSession: Codable, Equatable {
+    static func nextIndex(after index: Int, count: Int) -> Int? {
+        guard index >= 0, index < count - 1 else { return nil }
+        return index + 1
+    }
+
     var queue: [Track]
     var index: Int
     var position: Double
@@ -71,7 +99,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var status: Status = .idle
     /// Seconds into the current track.
     @Published private(set) var position: Double = 0
-    /// Seconds; falls back to the catalog duration until AVPlayer knows it.
+    /// Shared timeline in seconds for progress, Now Playing, transitions and listening.
     @Published private(set) var duration: Double = 0
     /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
     @Published private(set) var shuffleMode: ShuffleMode = .off
@@ -80,7 +108,8 @@ final class PlaybackController: ObservableObject {
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var isPlaying: Bool { status == .playing || status == .loading }
-    var hasNext: Bool { index + 1 < queue.count }
+    private var nextIndex: Int? { PlaybackSession.nextIndex(after: index, count: queue.count) }
+    var hasNext: Bool { nextIndex != nil }
     var hasPrevious: Bool { index > 0 }
 
     // Dual-deck AVPlayer instances (swapped when a transition begins, matching Android).
@@ -174,8 +203,9 @@ final class PlaybackController: ObservableObject {
         if let session = store.load() {
             queue = session.queue
             index = session.index
-            position = session.position
-            duration = session.queue[session.index].duration ?? 0
+            let track = session.queue[session.index]
+            position = track.playbackPosition(session.position)
+            duration = track.playbackSeconds(itemSeconds: nil)
             status = .paused
             needsItem = true
             if let savedKeys = session.queueEntryKeys, savedKeys.count == session.queue.count {
@@ -351,9 +381,8 @@ final class PlaybackController: ObservableObject {
     }
 
     func next() {
-        guard hasNext else { return }
-        cancelTransitionAndPreload()
-        load(index: index + 1, from: 0, autoplay: true)
+        guard let nextIndex else { return }
+        load(index: nextIndex, from: 0, autoplay: true)
     }
 
     /// Restarts the song after 3 s, otherwise goes to the previous one.
@@ -528,6 +557,28 @@ final class PlaybackController: ObservableObject {
         return asset
     }
 
+    private func makeItem(asset: AVURLAsset, track: Track, buffer: Double) -> AVPlayerItem {
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = buffer
+        item.audioTimePitchAlgorithm = .timeDomain
+        if let end = track.playbackEndSeconds {
+            // Catalog lengths are whole seconds; the margin keeps the real tail audible.
+            item.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds, preferredTimescale: 600)
+        }
+        return item
+    }
+
+    private func playbackSeconds(for track: Track, item: AVPlayerItem?) -> Double {
+        track.playbackSeconds(itemSeconds: item?.duration.seconds)
+    }
+
+    private func updateDuration(for track: Track, item: AVPlayerItem) {
+        let seconds = playbackSeconds(for: track, item: item)
+        guard seconds > 0, seconds != duration else { return }
+        duration = seconds
+        refreshNowPlaying()
+    }
+
     private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
         guard queue.indices.contains(newIndex) else { return }
         cancelTransitionAndPreload()
@@ -536,8 +587,8 @@ final class PlaybackController: ObservableObject {
         needsItem = false
         failedPreloadKey = nil
         let track = queue[newIndex]
-        position = start
-        duration = track.duration ?? 0
+        position = track.playbackPosition(start)
+        duration = track.playbackSeconds(itemSeconds: nil)
         resetListening(for: track)
 
         guard let asset = makeAsset(for: track) else {
@@ -550,20 +601,17 @@ final class PlaybackController: ObservableObject {
             return
         }
 
-        let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 30
-        item.audioTimePitchAlgorithm = .timeDomain
+        let item = makeItem(asset: asset, track: track, buffer: 30)
         activeDeck.volume = 1.0
         activeDeck.defaultRate = 1.0
 
         activeItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let failed = item.status == .failed
             let ready = item.status == .readyToPlay
-            let seconds = item.duration.seconds
             Task { @MainActor in
                 guard let self, self.activeDeck.currentItem === item else { return }
                 if failed { self.fail(track) }
-                if ready, seconds.isFinite, seconds > 0 { self.duration = seconds }
+                if ready { self.updateDuration(for: track, item: item) }
             }
         }
         if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
@@ -576,8 +624,8 @@ final class PlaybackController: ObservableObject {
         }
 
         activeDeck.replaceCurrentItem(with: item)
-        if start > 0 {
-            activeDeck.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        if position > 0 {
+            activeDeck.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         }
         if autoplay {
             audioSession.activate()
@@ -598,8 +646,8 @@ final class PlaybackController: ObservableObject {
     private func finished() {
         cancelTransitionAndPreload()
         sampleListening(forceFlush: true)
-        if hasNext {
-            load(index: index + 1, from: 0, autoplay: true)
+        if let nextIndex {
+            load(index: nextIndex, from: 0, autoplay: true)
         } else {
             activeDeck.pause()
             activeDeck.seek(to: .zero)
@@ -680,13 +728,9 @@ final class PlaybackController: ObservableObject {
             return queueEntryKeys.indices.contains(nextIdx) ? queueEntryKeys[nextIdx] : track.songId
         }
 
-        let standbyDuration: Double? = {
-            guard isStandbyReady,
-                  let sec = standbyDeck.currentItem?.duration.seconds,
-                  sec.isFinite, sec > 0
-            else { return nil }
-            return sec
-        }()
+        let standbyDuration = nextTrack.map {
+            playbackSeconds(for: $0, item: isStandbyReady ? standbyDeck.currentItem : nil)
+        }
 
         let snapshot = MixPlaybackSnapshot(
             currentIndex: index,
@@ -695,7 +739,7 @@ final class PlaybackController: ObservableObject {
             nextKey: nextKey,
             positionSec: position,
             currentDurationSec: duration,
-            nextDurationSec: standbyDuration ?? nextTrack?.duration,
+            nextDurationSec: standbyDuration,
             currentAnalysis: mixStore.cachedAnalysis(songId: currentTrack.songId, videoId: currentTrack.videoId),
             nextAnalysis: nextTrack.flatMap { mixStore.cachedAnalysis(songId: $0.songId, videoId: $0.videoId) },
             mode: mixSettings.transitionMode,
@@ -742,9 +786,7 @@ final class PlaybackController: ObservableObject {
         preloadedTrack = nextTrack
         isStandbyReady = false
 
-        let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 20
-        item.audioTimePitchAlgorithm = .timeDomain
+        let item = makeItem(asset: asset, track: nextTrack, buffer: 20)
 
         let initialRate: Float = (plan.kind == .beatmatch && abs(plan.initialPlaybackRate - 1.0) > MixTransitionEvaluator.rateTolerance)
             ? Float(plan.initialPlaybackRate)
@@ -846,11 +888,10 @@ final class PlaybackController: ObservableObject {
             activeItemObservation = incomingItem.observe(\.status, options: [.new]) { [weak self] item, _ in
                 let failed = item.status == .failed
                 let ready = item.status == .readyToPlay
-                let seconds = item.duration.seconds
                 Task { @MainActor in
                     guard let self, self.activeDeck.currentItem === item else { return }
                     if failed { self.fail(nextTrack) }
-                    if ready, seconds.isFinite, seconds > 0 { self.duration = seconds }
+                    if ready { self.updateDuration(for: nextTrack, item: item) }
                 }
             }
             activeEndObserver = NotificationCenter.default.addObserver(
@@ -880,12 +921,8 @@ final class PlaybackController: ObservableObject {
 
         index = nextIndex
         let incomingPos = incomingDeck.currentTime().seconds
-        position = (incomingPos.isFinite && incomingPos >= 0) ? incomingPos : plan.incomingStartSec
-        if let itemDur = incomingDeck.currentItem?.duration.seconds, itemDur.isFinite, itemDur > 0 {
-            duration = itemDur
-        } else {
-            duration = nextTrack.duration ?? 0
-        }
+        position = nextTrack.playbackPosition((incomingPos.isFinite && incomingPos >= 0) ? incomingPos : plan.incomingStartSec)
+        duration = playbackSeconds(for: nextTrack, item: incomingDeck.currentItem)
 
         resetListening(for: nextTrack)
         save(force: true)
@@ -1044,12 +1081,10 @@ final class PlaybackController: ObservableObject {
     }
 
     private func tick(_ time: CMTime, from deck: AVPlayer) {
-        guard deck === activeDeck, !needsItem, activeDeck.currentItem != nil else { return }
+        guard deck === activeDeck, !needsItem, let item = deck.currentItem, let track = current else { return }
         let seconds = time.seconds
-        if seconds.isFinite { position = seconds }
-        if let itemDuration = activeDeck.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
-            duration = itemDuration
-        }
+        if seconds.isFinite { position = track.playbackPosition(seconds) }
+        updateDuration(for: track, item: item)
         if library != nil {
             let monotonicMs = Self.monotonicMs()
             if monotonicMs - lastSampleMonotonicMs >= 950 {

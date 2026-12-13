@@ -2,6 +2,73 @@ import XCTest
 @testable import Openfy
 
 final class MixPlaybackTests: XCTestCase {
+    private func track(_ seconds: Double?, source: String = "youtube") -> Track {
+        Track(videoId: "video", title: "Song", artists: [], album: nil, artwork: nil,
+              duration: seconds, source: source)
+    }
+
+    func testYouTubeTimelineSurvivesReadinessAndLateItemUpdates() {
+        let samples: [(Double, Double)] = [
+            (191, 381), (253, 505), (237, 472), (240, 479), (192, 382), (225, 448)
+        ]
+        for (catalog, inflated) in samples {
+            let song = track(catalog)
+            XCTAssertEqual(song.playbackSeconds(itemSeconds: nil), catalog)
+            XCTAssertEqual(song.playbackSeconds(itemSeconds: inflated), catalog)
+            XCTAssertEqual(song.playbackSeconds(itemSeconds: .nan), catalog)
+            XCTAssertEqual(song.playbackEndSeconds, catalog)
+            XCTAssertEqual(song.playbackPosition(8), 8)
+            XCTAssertEqual(song.playbackPosition(inflated), catalog)
+        }
+    }
+
+    func testEndAdvancesOnceOrStopsAtLastTrack() {
+        XCTAssertEqual(PlaybackSession.nextIndex(after: 0, count: 2), 1)
+        XCTAssertNil(PlaybackSession.nextIndex(after: 1, count: 2))
+    }
+
+    func testMissingCatalogAndLocalFilesUseValidItemWithoutAnArtificialEnd() {
+        let missing: [Double?] = [nil, 0, -1, .nan, .infinity]
+        for value in missing {
+            let song = track(value)
+            XCTAssertNil(song.playbackEndSeconds)
+            XCTAssertEqual(song.playbackSeconds(itemSeconds: 191.25), 191.25)
+            XCTAssertEqual(song.playbackSeconds(itemSeconds: value), 0)
+        }
+        let local = track(191, source: "local")
+        XCTAssertNil(local.playbackEndSeconds)
+        XCTAssertEqual(local.playbackSeconds(itemSeconds: .nan), 191)
+        XCTAssertEqual(local.playbackSeconds(itemSeconds: 192.5), 192.5)
+    }
+
+    func testCrossfadeUsesCatalogTimeOnBothDecks() {
+        let outgoing = track(191).playbackSeconds(itemSeconds: 381)
+        let incoming = track(253).playbackSeconds(itemSeconds: 505)
+        let preload = makeSnapshot(positionSec: 180, currentDurationSec: outgoing, nextDurationSec: incoming)
+        guard case let .preload(key, plan) = MixTransitionEvaluator.evaluate(preload) else {
+            return XCTFail("Expected preload before the catalog end")
+        }
+        XCTAssertEqual(plan.outgoingStartSec, 185, accuracy: 0.001)
+        let ready = makeSnapshot(positionSec: 185, currentDurationSec: outgoing, nextDurationSec: incoming,
+                                 isStandbyReady: true, preloadedKey: key, preloadedPlan: plan)
+        guard case let .beginTransition(_, overlap) = MixTransitionEvaluator.evaluate(ready) else {
+            return XCTFail("Expected transition six seconds before the catalog end")
+        }
+        XCTAssertEqual(overlap, 6, accuracy: 0.001)
+    }
+
+    func testListeningQualifiesAtNinetyPercentOfCatalogTime() {
+        let seconds = track(191).playbackSeconds(itemSeconds: 381)
+        var clock = ListeningClock()
+        let times: [Int64] = [0, 171_899, 171_900, 191_000]
+        for ms in times {
+            let counted = clock.sample(positionMs: ms, durationMs: Int64(seconds * 1000),
+                                       monotonicMs: ms, at: Date(timeIntervalSince1970: Double(ms) / 1000),
+                                       playing: true)
+            XCTAssertEqual(counted, ms == 171_900)
+        }
+    }
+
     private func makeSnapshot(
         currentIndex: Int = 0,
         queueCount: Int = 3,
