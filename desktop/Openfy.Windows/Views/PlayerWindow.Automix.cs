@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Openfy.Core;
 using Openfy.Windows.Graphics;
 using Openfy.Windows.ViewModels;
@@ -23,7 +24,16 @@ public sealed partial class PlayerWindow
 {
     // The mixer publishes its generation on its next render pass; until then the scene waits at t = 0.
     private const int MixStartGraceMilliseconds = 750;
-    private const int MixHandoffMilliseconds = 200;
+    private const int MixMotionMilliseconds = 140;
+    private const int MixReturnMilliseconds = 240;
+    private const int MixHandoffMilliseconds = 1500, MixCopyFadeMilliseconds = 180;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? mixHandoffTimer;
+    private bool mixMotionFading;
+    private int mixGeneration;
+    private Action? mixHandoff, mixHandoffEnd;
+    private ExceptionRoutedEventHandler? mixBaseFailed;
+    private bool mixLyricsQueued, mixLyricsPrepared, mixLyricsRevealed;
+    private LyricsResult? mixPreparedLyrics;
     // The picture's title changes to the incoming song only once its fade-out has had this long on screen, counted
     // from the scene's first rendered frame: a busy UI thread may hold the fade until then.
     private const int MixInfoSwapMilliseconds = 220;
@@ -42,7 +52,7 @@ public sealed partial class PlayerWindow
     private long mixStarted;
     private (string QueueId, string? Artwork, string Path, string[] Palette)? mixCover;
     private (string QueueId, string? Artwork)? mixCoverFailed;
-    private string? mixCoverLoading;
+    private (string QueueId, string? Artwork)? mixCoverLoading;
     private int mixCoverGeneration;
     // Picture title swapped to the incoming song; title/mini progress and lyrics already back while the cover lands.
     private bool mixInfoSwapped, mixInfoLanded, mixLyricsLanded;
@@ -56,9 +66,7 @@ public sealed partial class PlayerWindow
     private double mixPairSide, mixBridgeWidth, mixBass;
     // The mixer reports progress once per audio block (about 20 times a second with the 100 ms WASAPI buffer):
     // the scene runs on its own frame clock and only leans on those reports, so it moves at the monitor's rate.
-    // A lag of up to MixClockCatchUp seconds (the UI thread was busy when the mix began) is recovered at up to three
-    // times real speed instead of jumping; a larger one, or a clock ahead of the audio, resyncs at once.
-    private const double MixClockPull = 0.15, MixClockMaxLead = 0.1, MixClockResync = 0.25, MixClockCatchUp = 1.0;
+    private const double MixClockMaxLead = 0.1;
     private double mixClock, mixReported, mixReportedAt, mixLastFrame;
     private bool mixClocked;
     // Frame pacing of the scene (QA): intervals between rendered frames, in seconds.
@@ -84,7 +92,7 @@ public sealed partial class PlayerWindow
         model.MixStarting += OnMixStarting; model.AudioEffectsChanged += PictureEffectsChanged;
         Ui.OnRelease(root, () => {
             CancelMix(immediate: true);
-            // A handoff fade may still be running after the scene ended: never release a cover mid-transition.
+            // Release both reusable layers even if the scene ended before the window closed.
             foreach (var cover in new[] { mixOut, mixIn }) if (cover != null) { cover.OpacityTransition = null; cover.Visibility = Visibility.Collapsed; }
             model.MixStarting -= OnMixStarting; model.AudioEffectsChanged -= PictureEffectsChanged;
             mixBeams?.Dispose(); mixBeams = null;
@@ -101,7 +109,7 @@ public sealed partial class PlayerWindow
     private static (StackPanel Caption, TextBlock Title, TextBlock Artist) MixCaption()
     {
         var title = PlayerControls.SingleLine("", 19, true, Fixed);
-        var artist = PlayerControls.SingleLine("", 14, palette: Fixed); artist.Foreground = Ui.Brush("#FFFFFF91");
+        var artist = PlayerControls.SingleLine("", 14, palette: Fixed); artist.Foreground = Ui.Brush("#FFFFFFB8");
         var caption = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         caption.Children.Add(title); caption.Children.Add(artist);
         return (caption, title, artist);
@@ -154,16 +162,16 @@ public sealed partial class PlayerWindow
     /// <summary>Loads the next cover silently during the last seconds, so the mix never starts on an empty slot.</summary>
     private void PrefetchMixCover(SongRow next)
     {
-        if (mixInImage == null || mixScene != null || next.Artwork == null) return;
+        if (mixInImage == null || mixScene != null || mixHandoff != null || mixHandoffTimer != null || next.Artwork == null) return;
         string queueId = next.Entry.QueueId;
-        if (mixCover is { } cached && cached.QueueId == queueId && cached.Artwork == next.Artwork || mixCoverLoading == queueId) return;
+        if (mixCover is { } cached && cached.QueueId == queueId && cached.Artwork == next.Artwork || mixCoverLoading == (queueId, next.Artwork)) return;
         if (mixCoverFailed is { } failed && failed.QueueId == queueId && failed.Artwork == next.Artwork) return;
         _ = LoadMixCoverAsync(next, ++mixCoverGeneration);
     }
 
     private async Task LoadMixCoverAsync(SongRow row, int own)
     {
-        mixCoverLoading = row.Entry.QueueId;
+        mixCoverLoading = (row.Entry.QueueId, row.Artwork);
         try {
             var result = await model.Artwork.GetAsync(row.Artwork!, 1024);
             if (released || own != mixCoverGeneration || mixInImage == null) return;
@@ -177,23 +185,44 @@ public sealed partial class PlayerWindow
 
     private void OnMixStarting(MixStart mix)
     {
+        try { StartMixScene(mix); }
+        catch (Exception error) { AbortMixVisuals("start", error); }
+    }
+
+    private void AbortMixVisuals(string phase, Exception error)
+    {
+        SessionLog.Write("mix.scene", phase, error.GetType().Name, status: error.HResult);
+        try { CancelMix(immediate: true, restore: true); }
+        catch (Exception cleanup) {
+            SessionLog.Write("mix.scene", "cancel", cleanup.GetType().Name, status: cleanup.HResult);
+        }
+    }
+
+    private void StartMixScene(MixStart mix)
+    {
         if (!Full || pictureRoot == null || released || !Visible || VideoStageOn || ScenesOn || !PictureMotion
             || !MixScene.Presents(mix.DurationSec) || mixOut == null || mixIn == null || mixOutImage == null || mixInImage == null) return;
-        if (mixScene != null) CancelMix(immediate: true);
+        if (mixScene != null || mixHandoff != null || mixHandoffTimer != null) CancelMix(immediate: true);
+        mixGeneration++;
         if (previewSong != null || promoting) CancelPreview(immediate: true);
         CancelSceneFade();
         UpdatePresentation();
         mixPlace = mixPlaceFrom = mixPlaceTo = MixPlaceNow();
         mixScene = mix; mixSeen = false; mixStarted = Stopwatch.GetTimestamp(); mixPlaceMoveStarted = 0;
         mixInfoSwapped = mixInfoLanded = mixLyricsLanded = false; mixFirstFrameAt = 0;
-        mixClock = 0; mixClocked = false; mixBass = 0; mixFrameCount = 0; mixPairSide = mixBridgeWidth = -1;
+        mixLyricsQueued = mixLyricsPrepared = mixLyricsRevealed = false; mixPreparedLyrics = null;
+        mixClock = mixReported = 0; mixClocked = false; mixBass = 0; mixFrameCount = 0; mixPairSide = mixBridgeWidth = -1;
         mixRenderedAt = Stopwatch.GetTimestamp(); mixPumped = false;
 
         mixOutImage.Source = artwork.Source;
         string queueId = mix.Incoming.Entry.QueueId;
+        if (mixCoverLoading != null && mixCoverLoading != (queueId, mix.Incoming.Artwork)) {
+            mixCoverGeneration++;
+            mixCoverLoading = null;
+        }
         if (mixCover is not { } cached || cached.QueueId != queueId || cached.Artwork != mix.Incoming.Artwork) {
-            mixInImage.Source = null;
-            if (mix.Incoming.Artwork != null && mixCoverLoading != queueId) _ = LoadMixCoverAsync(mix.Incoming, ++mixCoverGeneration);
+            mixCover = null; mixInImage.Source = null;
+            if (mix.Incoming.Artwork != null && mixCoverLoading == null) _ = LoadMixCoverAsync(mix.Incoming, ++mixCoverGeneration);
         }
         // The outgoing caption is what the picture showed until now; the incoming one is the song about to take over.
         mixOutTitle!.Text = title.Text; mixOutArtist!.Text = artist.Text;
@@ -201,18 +230,32 @@ public sealed partial class PlayerWindow
         DescribeMix(mix);
         foreach (var cover in new[] { mixOut, mixIn }) { cover.OpacityTransition = null; cover.Opacity = 1; cover.Visibility = Visibility.Visible; }
         foreach (var element in new FrameworkElement[] { mixOutCaption!, mixInCaption!, mixBridge! }) { element.Opacity = 0; element.Visibility = Visibility.Visible; }
+        mixMotionFading = motionShown || motionHiding;
+        mixBeams?.Show();
         PlaceMix(Frame(0, mix.DurationSec));
 
         ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
-        artworkFrame.Opacity = 0;
+        if (mixMotionFading) {
+            // Keep both layers aligned at the slot until the static cover masks the video.
+            artworkFrame.Opacity = 1;
+            mixOut.Opacity = 0;
+        } else HideMixBase();
         // The lyrics clear their column before the incoming cover arrives (ArriveShare of the enter phase).
         if (lyricsHost != null) AnimateFade(lyricsHost, false, true, 200);
         // Each cover carries its own title now: the picture's title, artist and mini progress step aside until the
         // incoming cover lands; the title changes to that song in MixFrame, once this fade has really run.
         if (info != null) AnimateFade(info, false, true, 160);
         ShowMiniProgress(false);
-        mixBeams?.Show();
         CompositionTarget.Rendering += MixFrame;
+    }
+
+    private void HideMixBase()
+    {
+        artworkFrame.Opacity = 0;
+        // A pending lookup also needs invalidating, even before the first video frame.
+        if (motionKey != null || motionUrl != null || mixMotionFading) HideMotion(immediate: true);
+        if (mixMotionFading && mixOut != null) mixOut.Opacity = 1;
+        mixMotionFading = false;
     }
 
     /// <summary>Label, figure and caption of the crossfader, from the plan the engine is about to render.</summary>
@@ -257,23 +300,61 @@ public sealed partial class PlayerWindow
             title.Text = mix.Incoming.Title; artist.Text = mix.Incoming.Artist;
         }
         if (mixCountdown && mixFigure != null) {
-            string left = MixSeconds(mix.DurationSec - mixClock);
+            string left = MixSeconds(mix.DurationSec - mixReported);
             if (mixFigure.Text != left) mixFigure.Text = left;
         }
         double grow = MixScene.Grow(mixClock, mix.DurationSec);
-        if (grow <= 0 || model.Current?.Entry.QueueId != mix.Incoming.Entry.QueueId || model.Error.Length > 0) return;
+        if (model.Current?.Entry.QueueId != mix.Incoming.Entry.QueueId || model.Error.Length > 0) return;
+        double phase = MixScene.PhaseSeconds(mix.DurationSec);
+        if (!mixLyricsQueued && mixClock >= phase && mixClock < mix.DurationSec - phase &&
+            (!mixLyricsPrepared || !ReferenceEquals(mixPreparedLyrics, model.Lyrics))) {
+            QueueMixLyrics(mix, phase);
+        }
         if (!mixInfoLanded && grow >= MixScene.InfoLands) {
             mixInfoLanded = mixInfoSwapped = true;
             title.Text = model.Title; artist.Text = model.Artist;
             if (info != null) AnimateFade(info, true, true, 280, explicitStart: true);
+            UpdateMiniProgress();
             ShowMiniProgress(true, 280);
         }
-        if (!mixLyricsLanded && grow >= MixScene.LyricsLand) {
-            // From here BuildLyrics and the word sweep run again (see HoldingLyrics).
+        if (!mixLyricsRevealed && mixLyricsPrepared && ReferenceEquals(mixPreparedLyrics, model.Lyrics)
+            && grow >= MixScene.LyricsLand) {
             mixLyricsLanded = true;
-            BuildLyrics();
-            if (lyricsHost != null) AnimateFade(lyricsHost, true, true, 320, explicitStart: true);
+            if (model.Lyrics is { Status: "synced" } && LyricsOn) {
+                lyricsNeedSnap = true;
+                PositionChanged(null, new(nameof(model.Position)));
+                if (lyricsNeedSnap) FollowFullscreenLyrics(snap: true);
+            }
+            mixLyricsRevealed = true;
+            if (lyricsHost != null) {
+                lyricsHost.Opacity = 1;
+                AnimateFade(lyricsHost, true, true, 320, explicitStart: true);
+            }
         }
+    }
+
+    private void QueueMixLyrics(MixStart mix, double phase)
+    {
+        // Build the lyric tree outside Rendering, only while the pair is still resting.
+        int own = mixGeneration;
+        mixLyricsQueued = DispatcherQueue.TryEnqueue(() => {
+            if (own != mixGeneration || !ReferenceEquals(mixScene, mix)) return;
+            mixLyricsQueued = false;
+            try {
+                if (released || mixClock >= mix.DurationSec - phase || model.SelectionGeneration != mix.Generation ||
+                    model.Current?.Entry.QueueId != mix.Incoming.Entry.QueueId || model.Error.Length > 0) return;
+                if (lyricsHost != null) {
+                    ElementCompositionPreview.GetElementVisual(lyricsHost).StopAnimation("Opacity");
+                    lyricsHost.Opacity = 0;
+                }
+                // Open HoldingLyrics only for this build.
+                mixLyricsLanded = true;
+                try { BuildLyrics(); }
+                finally { mixLyricsLanded = false; }
+                mixPreparedLyrics = model.Lyrics;
+                mixLyricsPrepared = true;
+            } catch (Exception error) { AbortMixVisuals("lyrics", error); }
+        });
     }
 
     /// <summary>The compact mini progress belongs to the song under the slot: it steps aside while the pair is out.</summary>
@@ -292,6 +373,18 @@ public sealed partial class PlayerWindow
         MixScene.Frame(elapsed, duration, mixPlace.Slot, mixPlace.Stage, pictureRoot?.ActualWidth ?? 0);
 
     private void MixFrame(object? sender, object args)
+    {
+        try {
+            if (mixHandoff is { } handoff) {
+                if (args is RenderingEventArgs) mixRenderedAt = Stopwatch.GetTimestamp();
+                handoff();
+            } else RenderMixFrame(args);
+        } catch (Exception error) {
+            AbortMixVisuals(mixHandoff == null ? "frame" : "handoff", error);
+        }
+    }
+
+    private void RenderMixFrame(object args)
     {
         if (mixScene is not { } mix || pictureRoot == null) { CompositionTarget.Rendering -= MixFrame; return; }
         if (released || !Full || !Visible || VideoStageOn) { CancelMix(immediate: true); return; }
@@ -316,42 +409,42 @@ public sealed partial class PlayerWindow
         }
         if (args is RenderingEventArgs) mixRenderedAt = now;
         if (mixFirstFrameAt == 0) mixFirstFrameAt = now;
+        if (mixMotionFading) {
+            double fade = Stopwatch.GetElapsedTime(mixFirstFrameAt, now).TotalMilliseconds / MixMotionMilliseconds;
+            if (fade < 1) {
+                if (mixOut != null) mixOut.Opacity = fade;
+                return;
+            }
+            HideMixBase();
+        }
         double frameTime = args is RenderingEventArgs rendering ? rendering.RenderingTime.TotalSeconds : now / (double)Stopwatch.Frequency;
         // A switch between the compositor clock and the QA pump has no meaningful interval.
         if (mixClocked && mixFrameCount < mixFrameIntervals.Length && frameTime - mixLastFrame is > 0 and < 1) mixFrameIntervals[mixFrameCount++] = frameTime - mixLastFrame;
         // Bass envelope, with the ambient shader's attack and release, for the louder cover's pulse.
-        double dt = mixClocked ? Math.Clamp(frameTime - mixLastFrame, 0.001, 0.1) : 0.016;
+        double dt = mixClocked ? Math.Clamp(frameTime - mixLastFrame, 0.001, 0.05) : 0.016;
         double bass = model.Engine.Playing ? model.Engine.Analyzer.At(model.Engine.Position).Bass : 0;
         mixBass += (bass - mixBass) * (1 - Math.Exp(-dt / (bass > mixBass ? 0.06 : 0.26)));
         PlaceMix(Frame(AdvanceMixClock(live, progress, mix.DurationSec, frameTime), mix.DurationSec));
         StepMixInfo(mix, now);
         // The mix ended: finish once the frame clock has caught up, so the incoming cover lands on the slot smoothly.
-        if (live && progress >= 1 && mixClock >= mix.DurationSec) FinishMix(abrupt: false);
+        if (live && progress >= 1 && mixClock >= mix.DurationSec && mixPlaceMoveStarted == 0) FinishMix(abrupt: false);
     }
 
     /// <summary>
     /// Seconds into the mix for this frame. Between two mixer reports the clock extrapolates by frame time (never more
-    /// than <see cref="MixClockMaxLead"/> past the last report, so a stall holds it), and eases toward that estimate.
+    /// than <see cref="MixClockMaxLead"/> past the last report). StepClock allows another 50 ms of visual lead.
     /// </summary>
     private double AdvanceMixClock(bool live, double progress, double duration, double frameTime)
     {
-        double dt = mixClocked ? Math.Clamp(frameTime - mixLastFrame, 0, 0.1) : 0;
+        double dt = mixClocked ? frameTime - mixLastFrame : 0;
         mixLastFrame = frameTime;
         if (!live) return mixClock = 0;
         double reported = Math.Clamp(progress, 0, 1) * duration;
         if (!mixClocked || reported != mixReported) { mixReported = reported; mixReportedAt = frameTime; }
-        double estimate = mixReported + Math.Min(frameTime - mixReportedAt, MixClockMaxLead);
-        // The first frame starts the scene from its beginning even if the mixer is already a little ahead.
-        if (!mixClocked) { mixClocked = true; mixClock = estimate > MixClockCatchUp ? estimate : 0; }
-        // Reported end: catch up at three times real speed (at most ~0.1 s for the largest lag) instead of jumping.
-        else if (reported >= duration) mixClock += Math.Max(3 * dt, 0.001);
-        else {
-            mixClock += dt;
-            double error = estimate - mixClock;
-            if (error > MixClockResync && error <= MixClockCatchUp) mixClock += Math.Min(error, 2 * dt);
-            else mixClock = Math.Abs(error) > MixClockResync ? estimate : mixClock + error * MixClockPull;
-        }
-        return mixClock = Math.Clamp(mixClock, 0, duration);
+        double estimate = mixReported + Math.Clamp(frameTime - mixReportedAt, 0, MixClockMaxLead);
+        mixClock = MixScene.StepClock(mixClocked ? mixClock : null, estimate, duration, dt);
+        mixClocked = true;
+        return mixClock;
     }
 
     /// <summary>
@@ -361,6 +454,7 @@ public sealed partial class PlayerWindow
     /// </summary>
     private void PlaceMix(MixScene.State state)
     {
+        mixBeams?.SetIntensity(state.Beams);
         double baseWidth = Math.Max(1, mixPlace.Slot.Width), baseHeight = Math.Max(1, mixPlace.Slot.Height);
         // The louder deck's cover pulses a little with the bass; the pulse fades out with the beams, so it lands exactly.
         double pulse = MixScene.PulseScale * Math.Clamp(mixBass, 0, 1) * state.Beams;
@@ -391,7 +485,7 @@ public sealed partial class PlayerWindow
         {
             if (caption == null) return;
             caption.Translation = new System.Numerics.Vector3((float)cover.X, (float)(rest.Bottom + MixScene.CaptionGap), 0);
-            caption.Opacity = state.Captions * (0.5 + 0.5 * gain);
+            caption.Opacity = state.Captions * (0.65 + 0.35 * gain);
         }
         Caption(mixOutCaption, layout.Left, state.Outgoing, state.OutgoingGain);
         Caption(mixInCaption, layout.Right, state.Incoming, state.IncomingGain);
@@ -416,7 +510,8 @@ public sealed partial class PlayerWindow
     /// </summary>
     internal bool PumpMixIfStalled()
     {
-        if (mixScene == null || (Stopwatch.GetTimestamp() - mixRenderedAt) * 1000 < 100 * Stopwatch.Frequency) return mixPumped;
+        if ((Stopwatch.GetTimestamp() - mixRenderedAt) * 1000 < 100 * Stopwatch.Frequency) return mixPumped;
+        if (mixScene == null && mixHandoff == null) return mixPumped;
         mixPumped = true;
         MixFrame(this, EventArgs.Empty);
         return true;
@@ -439,41 +534,33 @@ public sealed partial class PlayerWindow
     private void FinishMix(bool abrupt)
     {
         if (mixScene is not { } mix) return;
-        CompositionTarget.Rendering -= MixFrame;
+        if (mixMotionFading) HideMixBase();
+        bool landed = !abrupt && model.Current?.Entry.QueueId == mix.Incoming.Entry.QueueId && model.Error.Length == 0;
+        // Keep the same rendering subscription until the decoded base has been presented.
+        if (landed) BeginMixHandoff(mix, mixGeneration);
+        else CompositionTarget.Rendering -= MixFrame;
         mixScene = null;
-        mixBeams?.Hide();
+        bool motion = PictureMotion;
+        mixBeams?.Finish(abrupt && motion ? MixReturnMilliseconds : 0);
         HideMixExtras();
         ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
-        bool landed = !abrupt && model.Current?.Entry.QueueId == mix.Incoming.Entry.QueueId && model.Error.Length == 0;
         if (mixOut != null) mixOut.Visibility = Visibility.Collapsed;
         // The swap may still be waiting for its fade: the picture shows the song that is current now.
         if (!released) { title.Text = model.Title; artist.Text = model.Artist; }
-        ShowMiniProgress(true, PictureMotion ? 240 : 0);
+        if (!mixInfoLanded || !landed) ShowMiniProgress(true, motion ? MixReturnMilliseconds : 0);
+        if (lyricsHost != null && !mixLyricsRevealed) lyricsHost.Opacity = 1;
         if (landed) {
-            // The incoming cover rests exactly on the slot: the real artwork takes over under it.
+            // MixFrame has already placed Frame(d, d). Never expose the previous bitmap during decode.
+            artwork.Source = null;
             SyncPicture();
-            // Reuse the incoming cover already decoded: a fresh decode of model.Cover could show the old bitmap for a frame.
-            if (mixInImage?.Source != null && mixCover?.QueueId == mix.Incoming.Entry.QueueId)
-            {
-                artwork.Source = mixInImage.Source;
-                // SyncPicture's Ui.Cover may have parked the artwork visual at opacity 0 waiting for ImageOpened
-                // of its own still-decoding bitmap; this already-decoded reuse may never raise that event again,
-                // which would leave the placeholder showing for the whole song. Restore opacity explicitly.
+            if (DecodedMixCover(mix) is { } bitmap) {
+                artwork.Source = bitmap;
                 MotionUi.SetOpacity(artwork, 1f, durationMs: 0, requireRich: false);
             }
             artworkFrame.Opacity = 1;
-            if (mixIn != null) {
-                // The frame clock trails the last report by a few milliseconds: land exactly on the slot first.
-                mixBass = 0;
-                PlaceMix(Frame(mix.DurationSec, mix.DurationSec));
-                var cover = mixIn;
-                cover.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(MixHandoffMilliseconds) };
-                cover.Opacity = 0;
-                _ = CollapseMixInAsync(cover);
-            }
             // Usually both came back while the cover was growing (StepMixInfo); a frame-starved landing does it here.
             if (info != null && !mixInfoLanded) AnimateFade(info, true, true, 240, explicitStart: true);
-            if (!mixLyricsLanded) {
+            if (!mixLyricsRevealed || !ReferenceEquals(mixPreparedLyrics, model.Lyrics)) {
                 BuildLyrics();
                 if (lyricsHost != null) AnimateFade(lyricsHost, true, true, explicitStart: true);
             }
@@ -482,40 +569,132 @@ public sealed partial class PlayerWindow
             if (mixIn != null) mixIn.Visibility = Visibility.Collapsed;
             CancelSceneFade(); SyncPicture();
             artworkFrame.Opacity = 1;
-            AnimateFade(artworkFrame, true, PictureMotion, 240, explicitStart: true);
-            if (info != null) AnimateFade(info, true, PictureMotion, 240, explicitStart: !mixInfoLanded);
+            AnimateFade(artworkFrame, true, motion, MixReturnMilliseconds, explicitStart: true);
+            if (info != null) AnimateFade(info, true, motion, MixReturnMilliseconds, explicitStart: !mixInfoLanded);
             BuildLyrics();
-            if (lyricsHost != null) AnimateFade(lyricsHost, true, PictureMotion, 240, explicitStart: !mixLyricsLanded);
+            if (lyricsHost != null) AnimateFade(lyricsHost, true, motion, MixReturnMilliseconds, explicitStart: !mixLyricsRevealed);
         }
         QueuePresentation();
         UpdatePicture();
     }
 
-    private async Task CollapseMixInAsync(Border cover)
+    private BitmapSource? DecodedMixCover(MixStart mix) =>
+        mixCover is { } cached && cached.QueueId == mix.Incoming.Entry.QueueId && cached.Artwork == mix.Incoming.Artwork &&
+        mixInImage?.Source is BitmapSource { PixelWidth: > 0 } bitmap ? bitmap : null;
+
+    private void BeginMixHandoff(MixStart mix, int own)
     {
-        await Task.Delay(MixHandoffMilliseconds + 40);
-        if (released || mixScene != null) return;
-        cover.Visibility = Visibility.Collapsed; cover.OpacityTransition = null; cover.Opacity = 1;
+        // Keep the opaque copy through a complete render of the decoded base (or its no-art placeholder).
+        ImageSource? presented = null;
+        bool ready = false;
+        mixBaseFailed = (_, _) => {
+            try {
+                if (own == mixGeneration && model.SelectionGeneration == mix.Generation &&
+                    artwork.Source is BitmapSource { PixelWidth: 0 }) artwork.Source = null;
+            } catch (Exception error) { AbortMixVisuals("image-failed", error); }
+        };
+        mixHandoff = () => {
+            if (own != mixGeneration) return;
+            if (released || model.SelectionGeneration != mix.Generation || model.Current?.Entry.QueueId != mix.Incoming.Entry.QueueId) {
+                EndMixHandoff();
+                return;
+            }
+            var target = MixPlaceNow();
+            if (target != mixPlace) {
+                mixPlace = target;
+                PlaceMix(Frame(mix.DurationSec, mix.DurationSec));
+            }
+            if (artwork.Source == null && DecodedMixCover(mix) is { } decoded) artwork.Source = decoded;
+            if (artwork.Source is BitmapSource { PixelWidth: > 0 } || (artwork.Source == null && !model.ArtworkPending)) {
+                if (ready && ReferenceEquals(presented, artwork.Source)) { EndMixHandoff(); return; }
+                MotionUi.SetOpacity(artwork, 1f, durationMs: 0, requireRich: false);
+                presented = artwork.Source;
+                ready = true;
+            } else ready = false;
+        };
+        artwork.ImageFailed += mixBaseFailed;
+        // A missing ImageFailed or a suspended compositor must not keep the copy alive indefinitely.
+        ScheduleMixHandoffEnd(MixHandoffMilliseconds, () => {
+            bool sameSong = !released && model.SelectionGeneration == mix.Generation &&
+                model.Current?.Entry.QueueId == mix.Incoming.Entry.QueueId;
+            EndMixHandoff(fade: sameSong && !(ready && ReferenceEquals(presented, artwork.Source)));
+        });
+    }
+
+    private void ScheduleMixHandoffEnd(int milliseconds, Action finish)
+    {
+        int own = mixGeneration;
+        var timer = mixHandoffTimer = DispatcherQueue.CreateTimer();
+        timer.IsRepeating = false;
+        timer.Interval = TimeSpan.FromMilliseconds(milliseconds);
+        mixHandoffEnd = () => { if (own == mixGeneration) finish(); };
+        timer.Tick += OnMixHandoffTimeout;
+        timer.Start();
+    }
+
+    private void OnMixHandoffTimeout(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        if (sender != mixHandoffTimer) return;
+        try { mixHandoffEnd?.Invoke(); }
+        catch (Exception error) { AbortMixVisuals("handoff-timeout", error); }
+    }
+
+    private void EndMixHandoff(bool fade = false)
+    {
+        if (mixHandoff == null && mixHandoffTimer == null) return;
+        if (mixHandoffTimer != null) {
+            mixHandoffTimer.Stop();
+            mixHandoffTimer.Tick -= OnMixHandoffTimeout;
+            mixHandoffTimer = null;
+        }
+        mixHandoffEnd = null;
+        mixHandoff = null;
+        CompositionTarget.Rendering -= MixFrame;
+        if (mixBaseFailed != null) artwork.ImageFailed -= mixBaseFailed;
+        mixBaseFailed = null;
+        if (mixIn == null) return;
+        if (fade && PictureMotion) {
+            mixIn.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(MixCopyFadeMilliseconds) };
+            mixIn.Opacity = 0;
+            ScheduleMixHandoffEnd(MixCopyFadeMilliseconds, () => EndMixHandoff());
+        } else {
+            mixIn.Visibility = Visibility.Collapsed;
+            mixIn.OpacityTransition = null;
+        }
     }
 
     /// <summary>Drops the scene without animation (window hidden or closing, video stage, a new mix).</summary>
-    private void CancelMix(bool immediate)
+    private void CancelMix(bool immediate, bool restore = false)
     {
-        if (mixScene == null) return;
-        CompositionTarget.Rendering -= MixFrame;
-        mixScene = null;
-        mixBeams?.Hide(immediate);
-        HideMixExtras();
-        ShowMiniProgress(true, 0);
-        foreach (var cover in new[] { mixOut, mixIn }) if (cover != null) { cover.OpacityTransition = null; cover.Visibility = Visibility.Collapsed; cover.Opacity = 1; }
+        mixGeneration++;
+        bool reset = restore || mixScene != null;
+        try {
+            EndMixHandoff();
+            mixBeams?.Hide();
+            if (!reset) return;
+            CompositionTarget.Rendering -= MixFrame;
+            mixScene = null;
+            if (mixMotionFading) HideMixBase();
+            mixCoverGeneration++;
+            mixCoverLoading = null;
+            HideMixExtras();
+            ShowMiniProgress(true, 0);
+            foreach (var cover in new[] { mixOut, mixIn }) if (cover != null) { cover.OpacityTransition = null; cover.Visibility = Visibility.Collapsed; cover.Opacity = 1; }
+        } finally {
+            if (reset) RestoreMixBase();
+        }
+        if (!released) { title.Text = model.Title; artist.Text = model.Artist; }
+        // Lyrics that arrived during the mix were held back; hidden windows mark them stale for the next show.
+        if (!released) BuildLyrics();
+    }
+
+    private void RestoreMixBase()
+    {
         foreach (var element in new FrameworkElement?[] { artworkFrame, info, lyricsHost }) {
             if (element == null) continue;
             var visual = ElementCompositionPreview.GetElementVisual(element);
             visual.StopAnimation("Opacity"); visual.StopAnimation("Translation.Y");
             element.Opacity = 1; element.Translation = System.Numerics.Vector3.Zero;
         }
-        if (!released) { title.Text = model.Title; artist.Text = model.Artist; }
-        // Lyrics that arrived during the mix were held back; hidden windows mark them stale for the next show.
-        if (!released) BuildLyrics();
     }
 }

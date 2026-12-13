@@ -110,6 +110,16 @@ Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.
 - **QA interno:** `MainWindow.CollectionCheck.cs` y `MainWindow.VisualCheck.cs` actualizados al ciclo completo de 3 estados.
 - **Big Picture (solo Windows):** `MainViewModel.MixesTransitions` reúne la regla de mezcla que antes estaba en línea en `MaybePrepareNextAsync` (transiciones activas, sin «repetir una» y sin cortes del modo vídeo para YouTube). `OnTransitionStarted` lanza `MixStarting` (generación, duración y canción entrante) antes de promover la canción, y `AudioEngine.TryGetTransitionProgress` expone el progreso que publica `DeckMixerProvider` desde el hilo de render. Con eso Big Picture sustituye la tarjeta «A continuación» por la mezcla de portadas (ver `docs/general/big-picture.md`).
 
+### Escena «Cruce» de Big Picture en Windows
+
+Con efectos y animaciones activos, las mezclas de al menos 1,5 s muestran las dos portadas. Si hay Motion Art, la copia fija saliente aparece sobre el vídeo durante 140 ms en la misma posición. Después se detiene el vídeo y se descarta su último fotograma. El mini-progreso conserva los tiempos de la canción saliente hasta que vuelve la información de la entrante.
+
+`MixScene.StepClock` parte de cero aunque el primer informe del mezclador llegue adelantado. Cada paso toma como máximo 50 ms de tiempo real. Entre informes se extrapolan hasta 100 ms y el reloj visual puede adelantarse otros 50 ms a esa estimación para absorber retrasos breves. El reloj recupera retrasos hasta 1,6× en la entrada, 3× en el reposo y 1,35× en la salida. El tirador llega al extremo cuando empiezan a desaparecer los títulos de la pareja. La cuenta atrás usa el tiempo del mezclador y las ganancias conservan su curva original.
+
+Las opacidades de entrada y salida de las portadas y la intensidad de los haces usan *smoothstep*. Los haces se apagan al aterrizar y solo reinician el giro con el contenedor totalmente transparente, antes de que empiece la siguiente entrada. Si se interrumpe la mezcla, el velo y los haces se atenúan durante los mismos 240 ms que tarda en volver la portada. Sin animaciones o efectos, el cambio es inmediato. En reposo, los títulos mantienen una opacidad mínima de 0,65 y el artista usa blanco con alfa B8.
+
+Las letras se preparan ocultas durante el reposo. El título y el mini-progreso vuelven al 98 % del recorrido suavizado y las letras al 99,7 %. Antes de mostrarlas, la vista sincroniza la línea actual sin animar el desplazamiento. Si la letra cambia durante el viaje, se reconstruye al terminar. La copia entrante permanece sobre la base hasta completar un fotograma con la imagen decodificada o el marcador de canción sin portada. La copia sigue el hueco si cambia el tamaño o el modo compacto. La espera se limita a 1,5 s. Si la base sigue sin estar lista, se conserva el marcador y la copia se desvanece en 180 ms con las animaciones activas. Al cancelar o iniciar otra mezcla se invalida la entrega pendiente.
+
 ---
 
 ## 4. Pruebas automatizadas y verificación

@@ -24,8 +24,9 @@ public sealed class MixBeams : IDisposable
     private static readonly (bool FromBottomLeft, float Angle, double PeriodSeconds, float Thickness)[] Layout =
         [(true, -38f, 7.0, 0.22f), (true, -62f, 9.5, 0.16f), (false, 142f, 8.2, 0.2f), (false, 118f, 11.0, 0.14f)];
     private const float Swing = 18f;
-    private CompositionScopedBatch? hideBatch;
     private bool shown, disposed;
+    private CompositionScopedBatch? fadeBatch;
+    private global::Windows.Foundation.TypedEventHandler<object, CompositionBatchCompletedEventArgs>? fadeCompleted;
 
     public MixBeams()
     {
@@ -60,11 +61,16 @@ public sealed class MixBeams : IDisposable
 
     public void Show()
     {
-        if (disposed || shown) return;
+        if (disposed) return;
+        if (fadeBatch != null) {
+            CancelFade();
+            container.Opacity = 0;
+        }
+        if (shown) return;
         shown = true;
-        CancelHide();
         Resize(host.ActualWidth, host.ActualHeight);
-        container.IsVisible = true;
+        // Restart only while fully transparent, before the scene's first intensity sample.
+        container.Opacity = 0;
         for (int i = 0; i < beams.Length; i++) {
             var swing = compositor.CreateScalarKeyFrameAnimation();
             swing.InsertKeyFrame(0f, Layout[i].Angle - Swing);
@@ -76,19 +82,56 @@ public sealed class MixBeams : IDisposable
             swing.IterationBehavior = AnimationIterationBehavior.Forever;
             beams[i].StartAnimation(nameof(Visual.RotationAngleInDegrees), swing);
         }
-        Fade(1f);
+        container.IsVisible = true;
     }
 
-    public void Hide(bool immediate = false)
+    public void SetIntensity(double value)
+    {
+        if (shown && !disposed) container.Opacity = (float)Math.Clamp(value, 0, 1);
+    }
+
+    public void Finish(int durationMs)
     {
         if (disposed || !shown) return;
+        if (durationMs <= 0 || container.Opacity <= 0) { Park(); return; }
+        var fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1f, 0f, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
+        fade.Duration = TimeSpan.FromMilliseconds(durationMs);
+        var batch = fadeBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        fadeCompleted = (_, _) => {
+            if (disposed || fadeBatch != batch) return;
+            CancelFade();
+            Park();
+        };
+        batch.Completed += fadeCompleted;
+        try { container.StartAnimation(nameof(Visual.Opacity), fade); }
+        finally { batch.End(); }
+    }
+
+    private void CancelFade()
+    {
+        if (fadeBatch == null) return;
+        var batch = fadeBatch;
+        fadeBatch = null;
+        if (fadeCompleted != null) batch.Completed -= fadeCompleted;
+        fadeCompleted = null;
+        batch.Dispose();
+        container.StopAnimation(nameof(Visual.Opacity));
+    }
+
+    public void Hide()
+    {
+        if (disposed || !shown) return;
+        CancelFade();
+        Park();
+    }
+
+    private void Park()
+    {
         shown = false;
-        CancelHide();
-        if (immediate) { container.StopAnimation(nameof(Visual.Opacity)); container.Opacity = 0; Park(); return; }
-        var batch = hideBatch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-        Fade(0f);
-        batch.End();
-        batch.Completed += (_, _) => { if (ReferenceEquals(hideBatch, batch)) { hideBatch = null; batch.Dispose(); if (!shown && !disposed) Park(); } };
+        container.Opacity = 0;
+        container.IsVisible = false;
+        foreach (var beam in beams) beam.StopAnimation(nameof(Visual.RotationAngleInDegrees));
     }
 
     public void Resize(double width, double height)
@@ -104,31 +147,11 @@ public sealed class MixBeams : IDisposable
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs args) => Resize(args.NewSize.Width, args.NewSize.Height);
 
-    private void Fade(float to)
-    {
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.InsertKeyFrame(1f, to, compositor.CreateCubicBezierEasingFunction(new(0f, 0f), new(0.2f, 1f)));
-        fade.Duration = TimeSpan.FromMilliseconds(MixScene.BeamsFadeMilliseconds);
-        container.StartAnimation(nameof(Visual.Opacity), fade);
-    }
-
-    private void Park()
-    {
-        foreach (var beam in beams) beam.StopAnimation(nameof(Visual.RotationAngleInDegrees));
-        container.IsVisible = false;
-    }
-
-    private void CancelHide()
-    {
-        if (hideBatch == null) return;
-        var batch = hideBatch; hideBatch = null; batch.Dispose();
-    }
-
     public void Dispose()
     {
         if (disposed) return;
+        CancelFade();
         disposed = true;
-        CancelHide();
         host.SizeChanged -= OnSizeChanged;
         ElementCompositionPreview.SetElementChildVisual(host, null);
         foreach (var beam in beams) { beam.StopAnimation(nameof(Visual.RotationAngleInDegrees)); beam.Dispose(); }

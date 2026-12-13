@@ -27,14 +27,13 @@ public static class MixScene
     public const double DepthScale = 0.12, DepthDim = 0.45;
     /// <summary>Largest bass pulse of the louder cover (the view scales by 1 + PulseScale × bass × gain).</summary>
     public const double PulseScale = 0.02;
-    public const int BeamsFadeMilliseconds = 600;
     /// <summary>The incoming cover starts to arrive after a quarter of the enter phase, once the lyrics have left.</summary>
     public const double ArriveShare = 0.25;
     /// <summary>
     /// How far the incoming cover has grown back (see <see cref="Grow"/>) when the picture's title and mini progress
     /// return under the slot, and when the lyrics return beside it (the cover has cleared their column by then).
     /// </summary>
-    public const double InfoLands = 0.55, LyricsLand = 0.8;
+    public const double InfoLands = 0.98, LyricsLand = 0.997;
     public const double VeilOpacity = 0.30, BeamAlpha = 0.12;
 
     public readonly record struct Box(double X, double Y, double Width, double Height)
@@ -47,7 +46,7 @@ public static class MixScene
 
     /// <summary>
     /// One frame. <c>OutgoingGain</c>/<c>IncomingGain</c> are the equal-power levels (cos/sin of the mix position),
-    /// <c>Fader</c> the linear position of the mix (0..1), <c>Beams</c> the light beams and veil, <c>Captions</c> the
+    /// <c>Fader</c> the cap position (0..1 before captions fade), <c>Beams</c> the light beams and veil, <c>Captions</c> the
     /// captions and crossfader (they leave before the incoming cover grows back).
     /// </summary>
     public readonly record struct State(
@@ -63,6 +62,27 @@ public static class MixScene
 
     /// <summary>True when a mix of <paramref name="durationSec"/> is long enough for the two-cover scene.</summary>
     public static bool Presents(double durationSec) => double.IsFinite(durationSec) && durationSec >= MinPresentSeconds;
+
+    /// <summary>Advance from the last presented frame. A null clock always presents the start first.</summary>
+    public static double StepClock(double? previous, double estimate, double duration, double dt)
+    {
+        if (previous is not double t || !Presents(duration) || !double.IsFinite(t)) return 0;
+        t = Math.Clamp(t, 0, duration);
+        if (!double.IsFinite(dt) || dt <= 0 || !double.IsFinite(estimate)) return t;
+        dt = Math.Min(dt, 0.05);
+        double phase = PhaseSeconds(duration), exit = duration - phase;
+        double target = Math.Clamp(estimate, 0, duration);
+        // Filter late reports without freezing a frame. A stalled estimate still stops us within 50 ms.
+        double ceiling = Math.Clamp(target + 0.05, t, duration);
+        // Recover larger delays only while the pair rests. Never spend that extra step in the exit.
+        double speed = t < phase ? 1.6 : t < exit ? 3 : 1.35;
+        double step = Math.Clamp(dt + 0.15 * (target - t - dt), 0, speed * dt);
+        if (t < exit && t + step > exit) step = Math.Min(step, 1.35 * dt);
+        // Sample the flat end of the cubic even on short mixes with a slow final frame.
+        double settle = duration - 0.06 * 0.7 * phase;
+        double next = Math.Min(ceiling, t + step);
+        return t < settle && next >= duration ? settle : next;
+    }
 
     /// <summary>
     /// The resting pair: two equal covers centred on a viewport of <paramref name="viewportWidth"/> with the
@@ -93,7 +113,7 @@ public static class MixScene
         double e = PhaseSeconds(d), x = e;
         var (left, right, _) = Pair(stage, viewportWidth);
 
-        double fader = t / d, outGain = Math.Cos(fader * Math.PI / 2), inGain = Math.Sin(fader * Math.PI / 2);
+        double angle = t / d * Math.PI / 2, outGain = Math.Cos(angle), inGain = Math.Sin(angle);
         var restOut = left.Scaled(Depth(outGain));
         var restIn = right.Scaled(Depth(inGain));
         double outDim = Dim(outGain), inDim = Dim(inGain);
@@ -111,10 +131,10 @@ public static class MixScene
         else
         {
             // A short drift to the left while it fades: a full trip off-screen reads as a cut.
-            double u = EaseInCubic(Unit(t, exitStart, outEnd));
+            double drift = Unit(t, exitStart, outEnd), u = EaseInCubic(drift);
             var shrunk = restOut.Scaled(1 - 0.08 * u);
             outgoing = shrunk with { X = shrunk.X - 0.35 * restOut.Width * u };
-            outgoingOpacity = outDim * (1 - u);
+            outgoingOpacity = outDim * (1 - SmoothStep(drift));
         }
 
         Box incoming;
@@ -124,28 +144,28 @@ public static class MixScene
         {
             var offRight = restIn with { X = Math.Max(viewportWidth, restIn.Right) };
             incoming = Lerp(offRight, restIn, EaseOutCubic(Unit(t, ArriveShare * e, e)));
-            incomingOpacity = inDim * Unit(t, ArriveShare * e, 0.8 * e);
+            incomingOpacity = inDim * SmoothStep(Unit(t, ArriveShare * e, 0.8 * e));
         }
         else
         {
-            double u = EaseInOutCubic(Unit(t, growStart, d));
+            double u = Grow(t, d);
             incoming = Lerp(restIn, slot, u);
             incomingOpacity = Mix(inDim, 1, u);
         }
 
         double beams = e > 0 ? Math.Clamp(Math.Min(t / e, (d - t) / x), 0, 1) : 0;
         double captions = e > 0 ? Math.Clamp(Math.Min((t - 0.4 * e) / (0.6 * e), (growStart - t) / (0.3 * x)), 0, 1) : 0;
-        return new State(outgoing, outgoingOpacity, incoming, incomingOpacity, beams, captions, fader, outGain, inGain);
+        return new State(outgoing, outgoingOpacity, incoming, incomingOpacity, SmoothStep(beams), captions, Unit(t, 0, exitStart), outGain, inGain);
     }
 
     /// <summary>
-    /// Progress (0..1, linear) of the incoming cover's way back to the slot at <paramref name="elapsedSec"/>: 0 while
+    /// Progress (0..1, eased) of the incoming cover's way back to the slot at <paramref name="elapsedSec"/>: 0 while
     /// the pair rests, 1 when it lands.
     /// </summary>
     public static double Grow(double elapsedSec, double durationSec)
     {
         if (!double.IsFinite(durationSec) || durationSec <= 0 || !double.IsFinite(elapsedSec)) return 0;
-        return Unit(elapsedSec, durationSec - 0.7 * PhaseSeconds(durationSec), durationSec);
+        return EaseInOutCubic(Unit(elapsedSec, durationSec - 0.7 * PhaseSeconds(durationSec), durationSec));
     }
 
     /// <summary>Relative size of a resting cover whose deck plays at <paramref name="gain"/>.</summary>
@@ -156,6 +176,7 @@ public static class MixScene
     static double Unit(double t, double from, double to) => to <= from ? (t >= to ? 1 : 0) : Math.Clamp((t - from) / (to - from), 0, 1);
     static double Mix(double a, double b, double u) => a + (b - a) * u;
     static Box Lerp(Box a, Box b, double u) => new(Mix(a.X, b.X, u), Mix(a.Y, b.Y, u), Mix(a.Width, b.Width, u), Mix(a.Height, b.Height, u));
+    static double SmoothStep(double u) => u * u * (3 - 2 * u);
     static double EaseOutCubic(double u) => 1 - Math.Pow(1 - u, 3);
     static double EaseInCubic(double u) => u * u * u;
     static double EaseInOutCubic(double u) => u < 0.5 ? 4 * u * u * u : 1 - Math.Pow(-2 * u + 2, 3) / 2;

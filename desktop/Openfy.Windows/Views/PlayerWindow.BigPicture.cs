@@ -354,13 +354,19 @@ public sealed partial class PlayerWindow
         if (clearSurface) surface?.ClearPreview();
         if (nextCard != null) { nextCard.Visibility = Visibility.Collapsed; nextCard.Opacity = 1; }
     }
-    private void UpdatePicture()
+    private void UpdateMiniProgress()
     {
-        if (pictureRoot == null || released || VideoStageOn) return;
         if (miniBar != null) miniBar.Value = model.Duration > 0 && double.IsFinite(model.Duration) ? Math.Clamp(model.Position / model.Duration * 100, 0, 100) : 0;
         if (miniFill != null && miniProgress != null) miniFill.Width = miniProgress.ActualWidth * (miniBar?.Value ?? 0) / 100;
         if (miniPosition != null) miniPosition.Text = model.PositionText;
         if (miniDuration != null) miniDuration.Text = model.DurationText;
+    }
+
+    private void UpdatePicture()
+    {
+        if (pictureRoot == null || released || VideoStageOn) return;
+        if (mixScene != null && !mixInfoLanded) return;
+        UpdateMiniProgress();
         // The mix scene places the covers each frame and restores the picture when the audio mix ends.
         if (mixScene != null) return;
         if (nextCard != null) nextCard.Background = surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;

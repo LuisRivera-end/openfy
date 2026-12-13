@@ -85,7 +85,7 @@ public sealed class MixSceneTests
         Assert.Equal(right.Y + right.Height / 2, middle.Incoming.Y + middle.Incoming.Height / 2, 9);
         Assert.Equal(1, middle.Beams);
         Assert.Equal(1, middle.Captions);
-        Assert.Equal(0.5, middle.Fader, 9);
+        Assert.Equal(0.6, middle.Fader, 9);
         // Late: the incoming cover leads.
         var late = At(4.5, 6);
         Assert.True(late.Incoming.Width > late.Outgoing.Width);
@@ -119,11 +119,124 @@ public sealed class MixSceneTests
         Assert.Equal(0, MixScene.Grow(1, 0));
         // The picture's info and lyrics return during the grow, after the captions have left.
         Assert.True(MixScene.InfoLands is > 0 and < 1 && MixScene.LyricsLand > MixScene.InfoLands && MixScene.LyricsLand < 1);
-        double infoAt = growStart + MixScene.InfoLands * 0.7 * e;
-        Assert.Equal(0, At(infoAt, d).Captions, 9);
-        // By the time the lyrics return the cover is close to the slot.
-        var lyrics = At(growStart + MixScene.LyricsLand * 0.7 * e, d);
-        Assert.True(lyrics.Incoming.X - Slot.X < 0.1 * (MixScene.Pair(Stage, Viewport).Right.X - Slot.X));
+        Assert.Equal(0.0625, MixScene.Grow(growStart + 0.175 * e, d), 9);
+    }
+
+    [Theory]
+    [InlineData(1.5)]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void InfoWaitsUntilTheEasedCoverIsNearTheSlot(double d)
+    {
+        double phase = MixScene.PhaseSeconds(d);
+        var slot = Slot with { X = MixScene.Pair(Stage, Viewport).Right.X - 600 };
+        bool info = false, lyrics = false;
+        for (int i = 0; i <= 1000; i++) {
+            double t = d - phase * (1 - i / 1000.0);
+            double grow = MixScene.Grow(t, d);
+            if (grow < MixScene.InfoLands) continue;
+            var state = MixScene.Frame(t, d, slot, Stage, Viewport);
+            Assert.InRange(Math.Abs(state.Incoming.X - slot.X), 0, 24);
+            Assert.Equal(0, state.Captions, 9);
+            if (grow >= MixScene.LyricsLand) { Assert.True(info); lyrics = true; }
+            info = true;
+        }
+        Assert.True(lyrics);
+    }
+
+    [Theory]
+    [InlineData(1.5, 0.05)]
+    [InlineData(6, 0.016)]
+    [InlineData(12, 0.033)]
+    public void AdvancedFirstReportStartsAtZeroAndCatchesUpWithoutSnapping(double d, double dt)
+    {
+        double t = MixScene.StepClock(null, d, d, dt);
+        Assert.Equal(0, t);
+        double phase = MixScene.PhaseSeconds(d);
+        for (int i = 0; i < 2000 && t < d; i++) {
+            double next = MixScene.StepClock(t, d, d, dt);
+            double limit = t < phase ? 1.6 : next > d - phase ? 1.35 : 3;
+            Assert.InRange(next - t, 0, dt * limit + 1e-9);
+            if (next == d) Assert.InRange(Math.Abs(At(t, d).Incoming.X - Slot.X), 0, 2);
+            t = next;
+        }
+        Assert.Equal(d, t);
+        Assert.Equal(Slot.X, At(t, d).Incoming.X, 9);
+    }
+
+    [Fact]
+    public void JitteryMixerReportsKeepRestAndLandingStepsWithinTwentyFivePercent()
+    {
+        const double d = 12, dt = 1.0 / 60, block = 0.05;
+        double phase = MixScene.PhaseSeconds(d);
+        double reported = 0.2, received = 0;
+        double t = MixScene.StepClock(null, reported, d, dt);
+        Assert.Equal(0, t);
+        int report = 1, rest = 0, landing = 0;
+        double lastStep = dt;
+        for (int frame = 1; frame <= 12 * 60 && t < d; frame++) {
+            double now = frame * dt;
+            double arrival = report * block + (report % 2 == 0 ? -0.01 : 0.01);
+            if (now >= arrival) {
+                reported = Math.Min(d, 0.2 + report++ * block);
+                received = now;
+            }
+            double estimate = reported + Math.Clamp(now - received, 0, 0.1);
+            double next = MixScene.StepClock(t, estimate, d, dt);
+            double step = next - t;
+            // The last partial step is clipped to the exact duration.
+            if (t >= phase && next < d) {
+                Assert.InRange(step, 0.75 * dt, 1.25 * dt);
+                Assert.InRange(Math.Abs(step - lastStep), 0, 0.25 * dt);
+                if (t < d - phase) rest++;
+                else landing++;
+            }
+            lastStep = step;
+            t = next;
+        }
+        Assert.True(rest > 500 && landing > 50);
+        Assert.Equal(d, t);
+    }
+
+    [Fact]
+    public void StalledEstimateAllowsOnlyFiftyMillisecondsOfLead()
+    {
+        double t = 2;
+        for (int i = 0; i < 60; i++) t = MixScene.StepClock(t, 2, 6, 1.0 / 60);
+        Assert.Equal(2.05, t, 9);
+    }
+
+    [Fact]
+    public void SlowFramesAreCappedAndOldReportsCannotRewindTheClock()
+    {
+        Assert.Equal(0.05 * 1.6, MixScene.StepClock(0, 4, 6, 2), 9);
+        Assert.Equal(5.2 + 0.05 * 1.35, MixScene.StepClock(5.2, 6, 6, 2), 9);
+        Assert.Equal(2, MixScene.StepClock(2, 1, 6, 0.016));
+        Assert.Equal(2, MixScene.StepClock(2, 5, 6, -1));
+    }
+
+    [Fact]
+    public void FaderReachesTheEndAsCaptionsStartFadingWithoutChangingGains()
+    {
+        const double d = 6;
+        double exit = d - MixScene.PhaseSeconds(d);
+        Assert.True(At(exit - 0.01, d).Fader < 1);
+        Assert.Equal(1, At(exit, d).Fader);
+        Assert.Equal(1, At(exit, d).Captions, 9);
+        Assert.True(At(exit + 0.01, d).Captions < 1);
+        Assert.Equal(Math.Sin(exit / d * Math.PI / 2), At(exit, d).IncomingGain, 9);
+    }
+
+    [Fact]
+    public void CoverAndBeamOpacityFollowSmoothStep()
+    {
+        const double quarter = 0.15625;
+        Assert.Equal(quarter, At(0.25, 6).Beams, 9);
+        Assert.Equal(quarter, At(5.75, 6).Beams, 9);
+        var entering = At(0.25 + 0.55 / 4, 6);
+        Assert.Equal(quarter * MixScene.Dim(entering.IncomingGain), entering.IncomingOpacity, 9);
+        var leaving = At(5 + 0.7 / 4, 6);
+        Assert.Equal((1 - quarter) * MixScene.Dim(leaving.OutgoingGain), leaving.OutgoingOpacity, 9);
     }
 
     [Fact]
