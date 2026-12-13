@@ -25,6 +25,8 @@ data class Song(
     val bpm: Double? = null,
     val beatOffsetMs: Int? = null,
     val camelot: String? = null,
+    val bpmConfidence: Double? = null,
+    val keyConfidence: Double? = null,
     val introEndMs: Int? = null,
     val outroStartMs: Int? = null,
     val introPeakMs: Int? = null,
@@ -32,6 +34,8 @@ data class Song(
     val mixAnalyzedAt: Long? = null,
     /** 0 = not scanned, 1 = measured, 2 = unsupported or silent. */
     @ColumnInfo(defaultValue="0") val mixScanned: Int = 0,
+    val trackNumber: Int? = null,
+    val disc: Int? = null,
 )
 
 fun Song.toMixAnalysis(): TrackMixAnalysis? {
@@ -48,6 +52,8 @@ fun Song.toMixAnalysis(): TrackMixAnalysis? {
         introPeakMs = introPeakMs,
         outroFadeStartMs = outroFadeStartMs,
         analyzedAt = mixAnalyzedAt ?: 0L,
+        bpmConfidence = bpmConfidence,
+        keyConfidence = keyConfidence,
     )
 }
 
@@ -57,6 +63,8 @@ data class SongMixAnalysis(
     val bpm: Double?,
     val beatOffsetMs: Int?,
     val camelot: String?,
+    val bpmConfidence: Double?,
+    val keyConfidence: Double?,
     val introEndMs: Int?,
     val outroStartMs: Int?,
     val introPeakMs: Int?,
@@ -77,6 +85,8 @@ data class SongMixAnalysis(
             introPeakMs = introPeakMs,
             outroFadeStartMs = outroFadeStartMs,
             analyzedAt = mixAnalyzedAt ?: 0L,
+            bpmConfidence = bpmConfidence,
+            keyConfidence = keyConfidence,
         )
     }
 }
@@ -140,9 +150,9 @@ interface LibraryDao {
     @Query("UPDATE songs SET loudnessLufs=:lufs, loudnessScanned=1 WHERE id=:id") suspend fun setStreamLoudness(id: String, lufs: Double)
     @Query("SELECT id, path FROM songs WHERE source='local' AND loudnessScanned=0 AND path IS NOT NULL") suspend fun unscanned(): List<ScanTarget>
     @Query("SELECT id, path FROM songs WHERE source='local' AND mixScanned=0 AND path IS NOT NULL") suspend fun unscannedMix(): List<ScanTarget>
-    @Query("UPDATE songs SET bpm=:bpm, beatOffsetMs=:beatOffsetMs, camelot=:camelot, introEndMs=:introEndMs, outroStartMs=:outroStartMs, introPeakMs=:introPeakMs, outroFadeStartMs=:outroFadeStartMs, mixAnalyzedAt=:analyzedAt, mixScanned=:state WHERE id=:id")
-    suspend fun setMixAnalysis(id: String, bpm: Double?, beatOffsetMs: Int?, camelot: String?, introEndMs: Int?, outroStartMs: Int?, introPeakMs: Int?, outroFadeStartMs: Int?, analyzedAt: Long?, state: Int)
-    @Query("SELECT id, bpm, beatOffsetMs, camelot, introEndMs, outroStartMs, introPeakMs, outroFadeStartMs, mixAnalyzedAt FROM songs WHERE id IN (:ids) AND mixScanned=1")
+    @Query("UPDATE songs SET bpm=:bpm, beatOffsetMs=:beatOffsetMs, camelot=:camelot, bpmConfidence=:bpmConfidence, keyConfidence=:keyConfidence, introEndMs=:introEndMs, outroStartMs=:outroStartMs, introPeakMs=:introPeakMs, outroFadeStartMs=:outroFadeStartMs, mixAnalyzedAt=:analyzedAt, mixScanned=:state WHERE id=:id")
+    suspend fun setMixAnalysis(id: String, bpm: Double?, beatOffsetMs: Int?, camelot: String?, bpmConfidence: Double?, keyConfidence: Double?, introEndMs: Int?, outroStartMs: Int?, introPeakMs: Int?, outroFadeStartMs: Int?, analyzedAt: Long?, state: Int)
+    @Query("SELECT id, bpm, beatOffsetMs, camelot, bpmConfidence, keyConfidence, introEndMs, outroStartMs, introPeakMs, outroFadeStartMs, mixAnalyzedAt FROM songs WHERE id IN (:ids) AND (mixScanned=1 OR (mixScanned=0 AND bpm IS NOT NULL))")
     suspend fun mixAnalysisOf(ids: List<String>): List<SongMixAnalysis>
     @Query("UPDATE songs SET favorite=:favorite WHERE id=:id") suspend fun favorite(id: String, favorite: Boolean)
     @Query("UPDATE songs SET saved=1 WHERE id=:id") suspend fun save(id: String)
@@ -184,7 +194,7 @@ interface LibraryDao {
     @Upsert suspend fun putMeta(row: SyncMeta)
 }
 
-@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,ListeningSessionRow::class,OutboxRow::class,SyncMeta::class], version=6, exportSchema=true)
+@Database(entities=[Song::class,PlaylistRow::class,DownloadRow::class,LyricsRow::class,ListeningRow::class,ListeningSessionRow::class,OutboxRow::class,SyncMeta::class], version=7, exportSchema=true)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun library(): LibraryDao
     companion object {
@@ -249,6 +259,16 @@ abstract class LibraryDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_remote` ON `listening_sessions` (`remote`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_trackKey` ON `listening_sessions` (`trackKey`)")
+            }
+        }
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN bpmConfidence REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN keyConfidence REAL")
+                db.execSQL("ALTER TABLE songs ADD COLUMN trackNumber INTEGER")
+                db.execSQL("ALTER TABLE songs ADD COLUMN disc INTEGER")
+                // Re-queue local tracks scanned by the previous analyzer so confidence scores are computed.
+                db.execSQL("UPDATE songs SET mixScanned = 0 WHERE source = 'local' AND mixScanned = 1")
             }
         }
     }

@@ -38,10 +38,15 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 const val MIX_SAMPLE_RATE = 22050
+const val MIX_ANALYZER_VERSION = 3
 private const val MIN_BPM = 65.0
 private const val MAX_BPM = 185.0
 private const val TEMPO_PRIOR_CENTER_BPM = 120.0
 private const val TEMPO_PRIOR_SIGMA_OCTAVES = 0.75
+private const val BPM_CONFIDENCE_ENERGY_REF = 0.25
+private const val KEY_CONFIDENCE_CV_FLOOR = 0.05
+private const val KEY_CONFIDENCE_CV_SPAN = 0.35
+private const val KEY_CONFIDENCE_MARGIN_SCALE = 0.15
 private const val HARD_MAX_PCM_SAMPLES = 64 * 1024 * 1024 // ~48 min @ 22050 Hz mono
 
 private val KRUMHANSL_MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
@@ -296,21 +301,23 @@ private fun selectCentralSegment(
     return CentralSegment(segStart, segLen, max(segRms, 1e-12))
 }
 
+private data class TempoResult(val bpm: Double, val beatOffsetMs: Int, val bpmConfidence: Double)
+
 private fun detectTempoAndOffset(
     samples: FloatArray,
     segStart: Int,
     segLen: Int,
     segRms: Double,
     sampleRate: Int,
-): Pair<Double, Int> {
+): TempoResult {
     val pow = max(0, jsRound(log2(max(1.0, sampleRate.toDouble() / MIX_SAMPLE_RATE))).toInt())
     val fftSize = 1024 shl max(0, pow) // 1024 @ 22050 Hz, 2048 @ 44100/48000 Hz
     val hopSize = fftSize shr 2 // 256 @ 22050 Hz
-    if (segLen < fftSize + hopSize * 4) return 120.0 to 0
+    if (segLen < fftSize + hopSize * 4) return TempoResult(120.0, 0, 0.0)
 
     val fps = sampleRate.toDouble() / hopSize
     val numFrames = (segLen - fftSize) / hopSize + 1
-    if (numFrames < 16) return 120.0 to 0
+    if (numFrames < 16) return TempoResult(120.0, 0, 0.0)
 
     val hann = DoubleArray(fftSize) { i -> 0.5 * (1.0 - cos((2.0 * PI * i) / (fftSize - 1))) }
     val halfFft = fftSize shr 1
@@ -382,20 +389,26 @@ private fun detectTempoAndOffset(
     val prefix = DoubleArray(numFrames + 1)
     for (t in 0 until numFrames) prefix[t + 1] = prefix[t] + rawFlux[t]
     val onset = DoubleArray(numFrames)
+    var acf0Sum = 0.0
     for (t in 0 until numFrames) {
         val lo = max(0, t - halfWin)
         val hi = min(numFrames - 1, t + halfWin)
         val mean = (prefix[hi + 1] - prefix[lo]) / (hi - lo + 1)
         val value = rawFlux[t] - mean
-        onset[t] = if (value > 0.0) value else 0.0
+        val pos = if (value > 0.0) value else 0.0
+        onset[t] = pos
+        acf0Sum += pos * pos
     }
+    val acf0 = acf0Sum / numFrames
 
     val lagMin = max(2, floor((60.0 * fps) / MAX_BPM).toInt())
     val lagMax = min((numFrames / 2) - 1, ceil((60.0 * fps) / MIN_BPM).toInt())
-    if (lagMax <= lagMin + 2) return 120.0 to 0
+    if (lagMax <= lagMin + 2) return TempoResult(120.0, 0, 0.0)
 
     val acf = DoubleArray(lagMax + 2)
     var maxAcf = 0.0
+    var sumAcf = 0.0
+    var countAcf = 0
     for (l in max(1, lagMin - 1)..(lagMax + 1)) {
         val count = numFrames - l
         if (count <= 0) continue
@@ -403,9 +416,14 @@ private fun detectTempoAndOffset(
         for (t in l until numFrames) sum += onset[t] * onset[t - l]
         val value = sum / count
         acf[l] = value
-        if (l in lagMin..lagMax && value > maxAcf) maxAcf = value
+        if (l in lagMin..lagMax) {
+            if (value > maxAcf) maxAcf = value
+            sumAcf += value
+            countAcf++
+        }
     }
-    if (!maxAcf.isFinite() || maxAcf <= 1e-12) return 120.0 to 0
+    if (!maxAcf.isFinite() || maxAcf <= 1e-12) return TempoResult(120.0, 0, 0.0)
+    val meanAcf = if (countAcf > 0) sumAcf / countAcf else 0.0
 
     var bestLag = lagMin
     var bestScore = -1.0
@@ -427,6 +445,12 @@ private fun detectTempoAndOffset(
     } else if (peakLag < lagMax && acf[peakLag + 1] > acf[peakLag] && acf[peakLag + 1] >= acf[peakLag - 1]) {
         peakLag += 1
     }
+
+    val peakAcf = acf[peakLag]
+    val periodicity = ((peakAcf - meanAcf) / (acf0 + 1e-12)).coerceIn(0.0, 1.0)
+    val energyFactor = (acf0 / BPM_CONFIDENCE_ENERGY_REF).coerceIn(0.0, 1.0)
+    val rawBpmConfidence = (periodicity * energyFactor).coerceIn(0.0, 1.0)
+    val bpmConfidence = jsRound(rawBpmConfidence * 1000.0) / 1000.0
 
     var refinedLag = peakLag.toDouble()
     if (peakLag > 1 && peakLag <= lagMax) {
@@ -526,7 +550,12 @@ private fun detectTempoAndOffset(
     var beatOffsetMs = jsRound((((segStartMs + localOffsetMs) % beatPeriodMs) + beatPeriodMs) % beatPeriodMs).toInt()
     if (beatOffsetMs >= beatPeriodMs) beatOffsetMs = 0
 
-    return (if (bpm.isFinite()) bpm else 120.0) to beatOffsetMs
+    val validBpm = bpm.isFinite()
+    return TempoResult(
+        bpm = if (validBpm) bpm else 120.0,
+        beatOffsetMs = beatOffsetMs,
+        bpmConfidence = if (validBpm && bpmConfidence.isFinite()) bpmConfidence else 0.0,
+    )
 }
 
 private fun pearsonCorrelation(chroma: DoubleArray, tonic: Int, profile: DoubleArray): Double {
@@ -553,7 +582,9 @@ private fun pearsonCorrelation(chroma: DoubleArray, tonic: Int, profile: DoubleA
     return if (den > 1e-12) num / den else 0.0
 }
 
-private fun detectCamelotKey(samples: FloatArray, segStart: Int, segLen: Int, sampleRate: Int): String {
+private data class KeyResult(val camelot: String, val keyConfidence: Double)
+
+private fun detectCamelotKey(samples: FloatArray, segStart: Int, segLen: Int, sampleRate: Int): KeyResult {
     val chromaWin = min(segLen, max(1024, jsRound(sampleRate * 0.25).toInt()))
     val maxFrames = 140
     val maxStartOffset = max(0, segLen - chromaWin)
@@ -613,27 +644,56 @@ private fun detectCamelotKey(samples: FloatArray, segStart: Int, segLen: Int, sa
 
     var totalNormSq = 0.0
     for (c in 0 until 12) totalNormSq += totalChroma[c] * totalChroma[c]
-    if (totalNormSq <= 1e-12) return "8B"
+    if (totalNormSq <= 1e-12) return KeyResult("8B", 0.0)
+
+    var meanChroma = 0.0
+    for (c in 0 until 12) meanChroma += totalChroma[c]
+    meanChroma /= 12.0
+    var varChroma = 0.0
+    for (c in 0 until 12) {
+        val d = totalChroma[c] - meanChroma
+        varChroma += d * d
+    }
+    val chromaCv = sqrt(varChroma / 12.0) / (meanChroma + 1e-12)
 
     var bestTonic = 0
     var bestMajor = true
     var bestCorr = Double.NEGATIVE_INFINITY
+    var secondCorr = Double.NEGATIVE_INFINITY
     for (tonic in 0 until 12) {
         val majorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MAJOR)
         if (majorCorr > bestCorr) {
+            secondCorr = bestCorr
             bestCorr = majorCorr
             bestTonic = tonic
             bestMajor = true
+        } else if (majorCorr > secondCorr) {
+            secondCorr = majorCorr
         }
         val minorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MINOR)
         if (minorCorr > bestCorr) {
+            secondCorr = bestCorr
             bestCorr = minorCorr
             bestTonic = tonic
             bestMajor = false
+        } else if (minorCorr > secondCorr) {
+            secondCorr = minorCorr
         }
     }
 
-    return if (bestMajor) MAJOR_CAMELOT[bestTonic] else MINOR_CAMELOT[bestTonic]
+    val tonalContrast = ((chromaCv - KEY_CONFIDENCE_CV_FLOOR) / KEY_CONFIDENCE_CV_SPAN).coerceIn(0.0, 1.0)
+    val margin = if (bestCorr.isFinite() && secondCorr.isFinite()) {
+        ((bestCorr - secondCorr) / KEY_CONFIDENCE_MARGIN_SCALE).coerceIn(0.0, 1.0)
+    } else 0.0
+    val rawKeyConfidence = if (bestCorr.isFinite()) {
+        (max(0.0, bestCorr) * tonalContrast * (0.4 + 0.6 * margin)).coerceIn(0.0, 1.0)
+    } else 0.0
+    val keyConfidence = jsRound(rawKeyConfidence * 1000.0) / 1000.0
+
+    return KeyResult(
+        camelot = if (bestMajor) MAJOR_CAMELOT[bestTonic] else MINOR_CAMELOT[bestTonic],
+        keyConfidence = if (keyConfidence.isFinite()) keyConfidence else 0.0,
+    )
 }
 
 /**
@@ -661,18 +721,20 @@ fun analyzePcmForMix(
 
     val io = analyzeIntroOutro(mono22k, sampleCount, sampleRate)
     val seg = selectCentralSegment(mono22k, sampleCount, sampleRate, io.windowRms, io.winSamples)
-    val (bpm, beatOffsetMs) = detectTempoAndOffset(mono22k, seg.segStart, seg.segLen, seg.segRms, sampleRate)
-    val camelot = detectCamelotKey(mono22k, seg.segStart, seg.segLen, sampleRate)
+    val tempo = detectTempoAndOffset(mono22k, seg.segStart, seg.segLen, seg.segRms, sampleRate)
+    val key = detectCamelotKey(mono22k, seg.segStart, seg.segLen, sampleRate)
 
     return TrackMixAnalysis(
-        bpm = bpm,
-        beatOffsetMs = beatOffsetMs,
-        camelot = camelot,
+        bpm = tempo.bpm,
+        beatOffsetMs = tempo.beatOffsetMs,
+        camelot = key.camelot,
         introEndMs = io.introEndMs,
         outroStartMs = io.outroStartMs,
         introPeakMs = io.introPeakMs,
         outroFadeStartMs = io.outroFadeStartMs,
         analyzedAt = now,
+        bpmConfidence = tempo.bpmConfidence,
+        keyConfidence = key.keyConfidence,
     )
 }
 
@@ -898,7 +960,7 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val target = dao.unscannedMix().firstOrNull { (attempts[it.id] ?: 0) < MAX_ATTEMPTS }
                 ?: return if (transientFailure && runAttemptCount < 5) Result.retry() else Result.success()
             if (!File(target.path).exists()) {
-                dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, 2)
+                dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, null, null, 2)
                 continue
             }
             if (app.nowPlaying.value.playing) {
@@ -924,6 +986,8 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         bpm = a.bpm,
                         beatOffsetMs = a.beatOffsetMs,
                         camelot = a.camelot,
+                        bpmConfidence = a.bpmConfidence,
+                        keyConfidence = a.keyConfidence,
                         introEndMs = a.introEndMs,
                         outroStartMs = a.outroStartMs,
                         introPeakMs = a.introPeakMs,
@@ -934,7 +998,7 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     app.notifyMixAnalyzed(target.id, a)
                 }
                 MixScanResult.Unsupported ->
-                    dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, 2)
+                    dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, null, null, 2)
                 MixScanResult.Failed -> {
                     attempts[target.id] = (attempts[target.id] ?: 0) + 1
                     transientFailure = true

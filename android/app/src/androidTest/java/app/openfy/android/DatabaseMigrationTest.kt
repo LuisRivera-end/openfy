@@ -157,4 +157,47 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate6To7AddsConfidenceTrackDiscAndRequeuesLocalMixScan() {
+        val dbName = "migration-6-to-7-test"
+        helper.createDatabase(dbName, 6).apply {
+            execSQL(
+                """
+                INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, bpm, beatOffsetMs, camelot, mixAnalyzedAt, mixScanned)
+                VALUES ('local:legacyMix', 'Pista local', 'Artista', 'Album', 200000, 'local', '{}', 0, 3000, 1, 1, 124.0, 50, '8A', 3000, 1)
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO songs (id, title, artist, album, duration, source, metadata, favorite, addedAt, offlineReady, saved, bpm, beatOffsetMs, camelot, mixAnalyzedAt, mixScanned)
+                VALUES ('youtube:remoteMix01', 'Pista remota', 'Artista', 'Album', 200000, 'youtube', '{}', 0, 3000, 0, 1, 128.0, 10, '9A', 3000, 1)
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 7, true, LibraryDatabase.MIGRATION_6_7)
+        migrated.query(
+            "SELECT bpmConfidence, keyConfidence, trackNumber, disc, mixScanned FROM songs WHERE id = 'local:legacyMix'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+            assertTrue(cursor.isNull(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+            assertEquals(0, cursor.getInt(4))
+        }
+        migrated.query(
+            "SELECT bpmConfidence, keyConfidence, trackNumber, disc, mixScanned FROM songs WHERE id = 'youtube:remoteMix01'"
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+            assertTrue(cursor.isNull(1))
+            assertTrue(cursor.isNull(2))
+            assertTrue(cursor.isNull(3))
+            assertEquals(1, cursor.getInt(4))
+        }
+        migrated.close()
+    }
 }

@@ -767,6 +767,8 @@ class PlaybackService : MediaSessionService() {
                         bpm = analysis.bpm,
                         beatOffsetMs = analysis.beatOffsetMs,
                         camelot = analysis.camelot,
+                        bpmConfidence = analysis.bpmConfidence,
+                        keyConfidence = analysis.keyConfidence,
                         introEndMs = analysis.introEndMs,
                         outroStartMs = analysis.outroStartMs,
                         introPeakMs = analysis.introPeakMs,
@@ -904,8 +906,8 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             restore?.join()
             while (isActive) {
-                delay(200)
-                monitorTransition()
+                val nextDelayMs = monitorTransition()
+                delay(nextDelayMs)
             }
         }
     }
@@ -1640,8 +1642,8 @@ class PlaybackService : MediaSessionService() {
 
     // ---- Double-Deck AutoMix / Crossfade Coordinator ----
 
-    private fun monitorTransition() {
-        if (restore?.isActive == true || suppressActiveCallbacks) return
+    private fun monitorTransition(): Long {
+        if (restore?.isActive == true || suppressActiveCallbacks) return 200L
         val settings = app.effectsSettings.state.value
         val videoTransitionsOff = VideoModeStore.videoMode.value &&
             activeDeck.mediaItemCount > 0 &&
@@ -1650,19 +1652,19 @@ class PlaybackService : MediaSessionService() {
             if ((settings.transitionMode == TransitionMode.Off || videoTransitionsOff) && preloadedTarget != null) {
                 cancelPreloadOnly()
             }
-            return
+            return 200L
         }
-        if (!activeDeck.isPlaying || activeDeck.playbackState != Player.STATE_READY) return
+        if (!activeDeck.isPlaying || activeDeck.playbackState != Player.STATE_READY) return 200L
         if (activeDeck.repeatMode == Player.REPEAT_MODE_ONE) {
             if (preloadedTarget != null) cancelPreloadOnly()
-            return
+            return 200L
         }
 
         val count = activeDeck.mediaItemCount
         val curIndex = activeDeck.currentMediaItemIndex
         if (count <= 0 || curIndex !in 0 until count) {
             if (preloadedTarget != null) cancelPreloadOnly()
-            return
+            return 200L
         }
 
         val startsNewRound: Boolean
@@ -1682,7 +1684,7 @@ class PlaybackService : MediaSessionService() {
             }
             else -> {
                 if (preloadedTarget != null) cancelPreloadOnly()
-                return
+                return 200L
             }
         }
 
@@ -1701,14 +1703,17 @@ class PlaybackService : MediaSessionService() {
             activeDeck.getMediaItemAt(nextIndex)
         }
 
+        val curSong = songCache[curItem.mediaId]
+        val nextSong = songCache[nextItem.mediaId]
+
         val curDurMs = activeDeck.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-            ?: songCache[curItem.mediaId]?.duration
+            ?: curSong?.duration
             ?: 0L
-        if (curDurMs <= 1000L) return
+        if (curDurMs <= 1000L) return 200L
         val curDurSec = curDurMs / 1000.0
 
         val curTargetKey = "${queueIdOf(curItem)}->${queueIdOf(nextItem)}@$nextIndex:$startsNewRound"
-        if (failedPreloadKey == curTargetKey) return
+        if (failedPreloadKey == curTargetKey) return 200L
 
         val readyStandbyDurMs = if (
             preloadedTarget?.key == curTargetKey &&
@@ -1719,38 +1724,50 @@ class PlaybackService : MediaSessionService() {
             standbyDeck.duration
         } else null
 
-        val cachedNextDurMs = songCache[nextItem.mediaId]?.duration ?: 0L
+        val cachedNextDurMs = nextSong?.duration ?: 0L
         val nextDurMs = readyStandbyDurMs ?: cachedNextDurMs
-        if (nextItem.mediaId !in fetchedSongIds) {
+        if (curItem.mediaId !in fetchedSongIds || nextItem.mediaId !in fetchedSongIds) {
             warmSongsAsync(listOf(curItem.mediaId, nextItem.mediaId))
         }
         val nextDurSec = when {
             nextDurMs > 0L -> nextDurMs / 1000.0
             nextItem.mediaId in fetchedSongIds -> curDurSec // fallback until standbyDeck resolves real duration
-            else -> return
+            else -> return 200L
         }
 
         val curAnalysis = analysisCache[curItem.mediaId]
         val nextAnalysis = analysisCache[nextItem.mediaId]
 
         val plan = computeTransitionPlan(
-            trackA = curAnalysis,
-            trackB = nextAnalysis,
-            durationASec = curDurSec,
-            durationBSec = nextDurSec,
+            outgoing = TransitionTrackInput(
+                durationSec = curDurSec,
+                analysis = curAnalysis,
+                albumId = curSong?.albumId,
+                disc = curSong?.disc,
+                trackNumber = curSong?.trackNumber,
+            ),
+            incoming = TransitionTrackInput(
+                durationSec = nextDurSec,
+                analysis = nextAnalysis,
+                albumId = nextSong?.albumId,
+                disc = nextSong?.disc,
+                trackNumber = nextSong?.trackNumber,
+            ),
             mode = settings.transitionMode,
             crossfadeSeconds = settings.crossfadeSeconds,
             smartDuration = settings.smartDuration,
+            inOrder = app.shuffleMode.value == ShuffleMode.Off,
         )
 
+        // M3: 'none' plan (e.g. continuous album) lets ExoPlayer advance its single timeline gaplessly.
         if (plan.kind == TransitionKind.None) {
             if (preloadedTarget != null) cancelPreloadOnly()
-            return
+            return 200L
         }
 
         val curPosSec = activeDeck.currentPosition.coerceAtLeast(0L) / 1000.0
         val leadRemaining = plan.outgoingStartSec - curPosSec
-        if (leadRemaining > plan.preloadLeadSec + 2.0) return
+        if (leadRemaining > plan.preloadLeadSec + 2.0) return 200L
 
         val target = PreloadTarget(
             mediaId = nextItem.mediaId,
@@ -1771,27 +1788,38 @@ class PlaybackService : MediaSessionService() {
                 plan.bassSwap != priorPlan.bassSwap ||
                 plan.outCurvePower != priorPlan.outCurvePower ||
                 plan.inCurvePower != priorPlan.inCurvePower ||
-                abs(plan.incomingInitialRate - priorPlan.incomingInitialRate) > 0.002
+                abs(plan.incomingInitialRate - priorPlan.incomingInitialRate) > 0.002 ||
+                abs(plan.rateHoldSec - priorPlan.rateHoldSec) > 0.25 ||
+                abs(plan.rateRecoverSec - priorPlan.rateRecoverSec) > 0.25
             )
 
         if (needsPrepare) {
             prepareStandbyDeck(nextItem, target, plan)
-            return
+            return 200L
         } else if (needsReconfigure) {
             reconfigureStandbyDeck(plan)
-            return
+            return 200L
         }
 
-        if (curPosSec >= plan.outgoingStartSec && standbyDeck.playbackState == Player.STATE_READY) {
-            val activePlan = preloadedPlan ?: plan
-            val actualRemainingSec = (curDurSec - curPosSec).coerceAtLeast(0.0)
-            val effectiveDurSec = minOf(activePlan.durationSec, actualRemainingSec)
-            if (effectiveDurSec < 0.5) {
-                cancelPreloadOnly()
-                return
+        val activePlan = preloadedPlan ?: plan
+        if (standbyDeck.playbackState == Player.STATE_READY) {
+            val triggerPosSec = activeDeck.currentPosition.coerceAtLeast(0L) / 1000.0
+            val toTriggerSec = activePlan.outgoingStartSec - triggerPosSec
+            if (toTriggerSec <= 0.0) {
+                val lagSec = maxOf(0.0, triggerPosSec - activePlan.outgoingStartSec)
+                val actualRemainingSec = (curDurSec - triggerPosSec).coerceAtLeast(0.0)
+                val effectiveDurSec = minOf((activePlan.durationSec - lagSec).coerceAtLeast(0.0), actualRemainingSec)
+                if (effectiveDurSec < 0.25) {
+                    cancelPreloadOnly()
+                    return 200L
+                }
+                beginTransition(curIndex, currentPreload, activePlan, effectiveDurSec, lagSec)
+                return 200L
             }
-            beginTransition(curIndex, currentPreload, activePlan, effectiveDurSec)
+            if (toTriggerSec <= 0.3) return 16L
+            if (toTriggerSec <= 1.5) return 50L
         }
+        return 200L
     }
 
     private fun prepareStandbyDeck(nextItem: MediaItem, target: PreloadTarget, plan: TransitionPlan) {
@@ -1853,6 +1881,7 @@ class PlaybackService : MediaSessionService() {
         target: PreloadTarget,
         plan: TransitionPlan,
         effectiveDurationSec: Double,
+        lagSec: Double,
     ) {
         val outgoingDeck = activeDeck
         val outgoingEffects = activeEffects
@@ -1872,7 +1901,7 @@ class PlaybackService : MediaSessionService() {
         val outgoingSamplePosMs = maxOf(outgoingDeck.currentPosition, (plan.outgoingStartSec * 1000.0).toLong())
         recordListening(outgoingSamplePosMs, lastDuration, forceFlush = true)
 
-        // Arm outgoing deck DSP + safety limiter on both decks.
+        // Arm outgoing deck DSP + safety limiter on both decks; shorten incoming ramp by lag L (M2).
         outgoingEffects.setMixTransition(
             MixTransitionSpec(
                 role = MixTransitionRole.Outgoing,
@@ -1883,7 +1912,7 @@ class PlaybackService : MediaSessionService() {
             )
         )
         outgoingEffects.setForceLimiter(true)
-        if (abs(effectiveDurationSec - plan.durationSec) > 0.3) {
+        if (abs(effectiveDurationSec - plan.durationSec) > 0.02) {
             incomingEffects.setMixTransition(
                 MixTransitionSpec(
                     role = MixTransitionRole.Incoming,
@@ -1896,7 +1925,8 @@ class PlaybackService : MediaSessionService() {
         }
         incomingEffects.setForceLimiter(true)
 
-        val incomingStartMs = (plan.incomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
+        val compensatedIncomingStartSec = plan.incomingStartSec + lagSec * plan.incomingInitialRate
+        val incomingStartMs = (compensatedIncomingStartSec * 1000.0).toLong().coerceAtLeast(0L)
 
         suppressActiveCallbacks = true
         try {
@@ -1932,6 +1962,9 @@ class PlaybackService : MediaSessionService() {
             incomingDeck.repeatMode = outgoingDeck.repeatMode
             incomingDeck.shuffleModeEnabled = false
             incomingDeck.volume = if (ducked) 0.2f else 1f
+            if (lagSec > 0.005) {
+                incomingDeck.seekTo(incomingStartMs)
+            }
             incomingDeck.playWhenReady = true
             incomingDeck.play()
 
@@ -1983,27 +2016,44 @@ class PlaybackService : MediaSessionService() {
         publish()
         scope.launch { persist() }
 
-        val durationMs = (effectiveDurationSec * 1000.0).toLong().coerceAtLeast(500L)
+        val durationMs = (effectiveDurationSec * 1000.0).toLong().coerceAtLeast(250L)
         transitionEndElapsedMs = SystemClock.elapsedRealtime() + durationMs
 
-        // Varispeed pitch/tempo ramp back to 1.0x for Beatmatch transitions.
+        // M1: hold initialPlaybackRate for rateHoldSec (adjusted for lag), then linearly ramp to targetPlaybackRate in rateRecoverSec.
         speedRampJob?.cancel()
-        if (plan.kind == TransitionKind.Beatmatch && abs(plan.incomingInitialRate - 1.0) > 0.002) {
-            val startRate = plan.incomingInitialRate
-            val startElapsed = SystemClock.elapsedRealtime()
+        speedRampJob = null
+        val startRate = plan.incomingInitialRate
+        val targetRate = plan.targetPlaybackRate
+        if (plan.kind == TransitionKind.Beatmatch && abs(startRate - targetRate) > 0.002) {
+            val holdSec = minOf((plan.rateHoldSec - lagSec).coerceAtLeast(0.0), effectiveDurationSec)
+            val holdMs = (holdSec * 1000.0).toLong()
+            val recoverMs = (plan.rateRecoverSec.coerceAtLeast(0.0) * 1000.0).toLong()
             speedRampJob = scope.launch {
-                while (isActive) {
-                    val elapsed = SystemClock.elapsedRealtime() - startElapsed
-                    val t = (elapsed.toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0)
-                    val rate = startRate + (1.0 - startRate) * t
-                    if (activeDeck === incomingDeck) {
-                        incomingDeck.playbackParameters = PlaybackParameters(rate.toFloat(), 1.0f)
+                if (activeDeck === incomingDeck) {
+                    incomingDeck.playbackParameters = PlaybackParameters(startRate.toFloat(), 1.0f)
+                }
+                if (holdMs > 0L) {
+                    delay(holdMs)
+                }
+                if (recoverMs > 0L) {
+                    val rampStart = SystemClock.elapsedRealtime()
+                    while (isActive) {
+                        val elapsed = SystemClock.elapsedRealtime() - rampStart
+                        val t = (elapsed.toDouble() / recoverMs.toDouble()).coerceIn(0.0, 1.0)
+                        val rate = startRate + (targetRate - startRate) * t
+                        if (activeDeck === incomingDeck) {
+                            incomingDeck.playbackParameters = PlaybackParameters(rate.toFloat(), 1.0f)
+                        }
+                        if (t >= 1.0) break
+                        delay(40)
                     }
-                    if (t >= 1.0) break
-                    delay(40)
                 }
                 if (activeDeck === incomingDeck) {
-                    incomingDeck.playbackParameters = PlaybackParameters.DEFAULT
+                    incomingDeck.playbackParameters = if (abs(targetRate - 1.0) <= 0.002) {
+                        PlaybackParameters.DEFAULT
+                    } else {
+                        PlaybackParameters(targetRate.toFloat(), 1.0f)
+                    }
                 }
             }
         }
@@ -2018,10 +2068,9 @@ class PlaybackService : MediaSessionService() {
     private fun completeTransition() {
         if (!isTransitionActive) return
         transitionCompletionJob = null
-        speedRampJob?.cancel()
-        speedRampJob = null
 
-        activeDeck.playbackParameters = PlaybackParameters.DEFAULT
+        // M1: do not cancel speedRampJob or reset activeDeck.playbackParameters here;
+        // the post-overlap recovery ramp continues after the outgoing deck is retired.
         activeEffects.clearMixTransition(10.0)
         activeEffects.setForceLimiter(false)
 
@@ -2062,30 +2111,8 @@ class PlaybackService : MediaSessionService() {
         activeEffects.clearMixTransition(minOf(180.0, maxOf(10.0, remainingMs.toDouble())))
         activeEffects.setForceLimiter(false)
 
-        speedRampJob?.cancel()
-        speedRampJob = null
-        val currentSpeed = activeDeck.playbackParameters.speed
-        if (abs(currentSpeed - 1.0f) > 0.002f && remainingMs > 30L) {
-            val rampDurationMs = minOf(remainingMs, 500L)
-            val startRate = currentSpeed.toDouble()
-            val startElapsed = SystemClock.elapsedRealtime()
-            val targetDeck = activeDeck
-            speedRampJob = scope.launch {
-                while (isActive) {
-                    val elapsed = SystemClock.elapsedRealtime() - startElapsed
-                    val t = (elapsed.toDouble() / rampDurationMs.toDouble()).coerceIn(0.0, 1.0)
-                    val rate = startRate + (1.0 - startRate) * t
-                    if (activeDeck === targetDeck) {
-                        targetDeck.playbackParameters = PlaybackParameters(rate.toFloat(), 1.0f)
-                    }
-                    if (t >= 1.0) break
-                    delay(40)
-                }
-                if (activeDeck === targetDeck) {
-                    targetDeck.playbackParameters = PlaybackParameters.DEFAULT
-                }
-            }
-        } else {
+        // M1: keep any active post-overlap recovery ramp running even after the outgoing deck ends early.
+        if (speedRampJob?.isActive != true) {
             activeDeck.playbackParameters = PlaybackParameters.DEFAULT
         }
     }
