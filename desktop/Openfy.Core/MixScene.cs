@@ -6,8 +6,8 @@ namespace Openfy.Core;
 /// and brightness follow its equal-power gain (the fading song recedes, the arriving one comes forward) and a
 /// crossfader between them shows how far the mix has gone. Then the outgoing drifts out to the left and the incoming
 /// grows back to the slot. Paced by the real mix progress, not by a clock of its own.
-/// Windows-only for now; port it with a shared fixture when Web/Android adopt it (it is not part of
-/// <see cref="Immersive"/>, whose values must match BIG_PICTURE in TypeScript).
+/// Twins: shared/utils/mix-scene.ts and Android ui/MixScene.kt, pinned by tests/fixtures/mix-scene-contract.json
+/// (it is not part of <see cref="Immersive"/>).
 /// </summary>
 public static class MixScene
 {
