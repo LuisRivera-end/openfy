@@ -748,6 +748,7 @@ class PlaybackService : MediaSessionService() {
         ).also { it.start() }
 
         app.playbackCommands = playbackBridge
+        updateMixesTransitions()
 
         scope.launch {
             app.effectsSettings.state.collect { settings ->
@@ -756,6 +757,7 @@ class PlaybackService : MediaSessionService() {
                 if (settings.transitionMode == TransitionMode.Off) {
                     cancelTransitionAndPreload()
                 }
+                updateMixesTransitions()
             }
         }
 
@@ -1024,6 +1026,7 @@ class PlaybackService : MediaSessionService() {
             if (repeatMode == Player.REPEAT_MODE_ONE) {
                 cancelTransitionAndPreload()
             }
+            updateMixesTransitions()
             scope.launch { persist() }
         }
 
@@ -1286,6 +1289,7 @@ class PlaybackService : MediaSessionService() {
     private fun setVideoModeForNewQueue(enabled: Boolean, items: List<MediaItem>) {
         if (items.isEmpty()) {
             VideoModeStore.setVideoMode(enabled)
+            updateMixesTransitions()
             return
         }
         // Replacing the queue immediately handles recording selection and video sync in playQueueInternal,
@@ -1297,6 +1301,7 @@ class PlaybackService : MediaSessionService() {
         } finally {
             suppressVideoModeHandler = false
         }
+        updateMixesTransitions()
         if (!enabled) {
             VideoModeStore.refreshLoadedVideo(null)
             musicVideoController?.syncNow()
@@ -1627,6 +1632,7 @@ class PlaybackService : MediaSessionService() {
             cancelTransitionAndPreload()
         }
         exo.repeatMode = repeatMode
+        updateMixesTransitions()
         syncNextQueueItemForVideoMode()
     }
 
@@ -1640,12 +1646,56 @@ class PlaybackService : MediaSessionService() {
 
     // ---- Double-Deck AutoMix / Crossfade Coordinator ----
 
+    private fun isVideoTransitionsOff(): Boolean =
+        VideoModeStore.videoMode.value &&
+            ::activeDeck.isInitialized &&
+            activeDeck.mediaItemCount > 0 &&
+            activeDeck.currentMediaItem?.mediaId?.startsWith("youtube:") == true
+
+    private fun canMixTransitions(): Boolean {
+        val settings = app.effectsSettings.state.value
+        if (settings.transitionMode == TransitionMode.Off) return false
+        if (isVideoTransitionsOff()) return false
+        if (::activeDeck.isInitialized && activeDeck.repeatMode == Player.REPEAT_MODE_ONE) return false
+        return true
+    }
+
+    private fun updateMixesTransitions() {
+        MixSceneStore.setMixesTransitions(canMixTransitions())
+    }
+
+    private fun mixSceneTrackFor(item: MediaItem): MixSceneTrack {
+        val song = songCache[item.mediaId]
+        val analysis = analysisCache[item.mediaId]
+        val meta = item.mediaMetadata
+        val title = song?.title?.takeIf { it.isNotBlank() }
+            ?: meta.title?.toString()?.takeIf { it.isNotBlank() }
+            ?: ""
+        val artist = song?.artist?.takeIf { it.isNotBlank() }
+            ?: meta.artist?.toString()?.takeIf { it.isNotBlank() }
+            ?: ""
+        val artwork = song?.artwork?.takeIf { it.isNotBlank() }
+            ?: meta.artworkUri?.let { uri ->
+                if (uri.scheme == "file") uri.path else uri.toString()
+            }
+        val bpm = analysis?.bpm?.takeIf { it.isFinite() && it > 0.0 }
+            ?: song?.bpm?.takeIf { it.isFinite() && it > 0.0 }
+        val camelot = analysis?.camelot?.takeIf { it.isNotBlank() }
+            ?: song?.camelot?.takeIf { it.isNotBlank() }
+        return MixSceneTrack(
+            mediaId = item.mediaId,
+            title = title,
+            artist = artist,
+            artwork = artwork,
+            bpm = bpm,
+            camelot = camelot,
+        )
+    }
+
     private fun monitorTransition() {
         if (restore?.isActive == true || suppressActiveCallbacks) return
         val settings = app.effectsSettings.state.value
-        val videoTransitionsOff = VideoModeStore.videoMode.value &&
-            activeDeck.mediaItemCount > 0 &&
-            activeDeck.currentMediaItem?.mediaId?.startsWith("youtube:") == true
+        val videoTransitionsOff = isVideoTransitionsOff()
         if (settings.transitionMode == TransitionMode.Off || videoTransitionsOff || isTransitionActive) {
             if ((settings.transitionMode == TransitionMode.Off || videoTransitionsOff) && preloadedTarget != null) {
                 cancelPreloadOnly()
@@ -1867,6 +1917,7 @@ class PlaybackService : MediaSessionService() {
             return
         }
         val outgoingQueue = List(outgoingCount) { outgoingDeck.getMediaItemAt(it) }
+        val outgoingItem = outgoingQueue.getOrElse(outgoingIndex) { outgoingQueue.first() }
 
         // Sample outgoing listening before swapping activeDeck.
         val outgoingSamplePosMs = maxOf(outgoingDeck.currentPosition, (plan.outgoingStartSec * 1000.0).toLong())
@@ -1980,11 +2031,19 @@ class PlaybackService : MediaSessionService() {
             suppressActiveCallbacks = false
         }
 
-        publish()
-        scope.launch { persist() }
-
         val durationMs = (effectiveDurationSec * 1000.0).toLong().coerceAtLeast(500L)
         transitionEndElapsedMs = SystemClock.elapsedRealtime() + durationMs
+        MixSceneStore.start(
+            startElapsedMs = transitionEndElapsedMs - durationMs,
+            durationMs = durationMs,
+            mode = app.effectsSettings.state.value.transitionMode,
+            planKind = plan.kind,
+            outgoing = mixSceneTrackFor(outgoingItem),
+            incoming = mixSceneTrackFor(targetItem),
+        )
+
+        publish()
+        scope.launch { persist() }
 
         // Varispeed pitch/tempo ramp back to 1.0x for Beatmatch transitions.
         speedRampJob?.cancel()
@@ -2038,6 +2097,7 @@ class PlaybackService : MediaSessionService() {
         fadingOutDeck = null
         fadingOutEffects = null
         isTransitionActive = false
+        MixSceneStore.clear()
     }
 
     private fun onOutgoingEndedEarly() {
@@ -2058,6 +2118,7 @@ class PlaybackService : MediaSessionService() {
         fadingOutDeck = null
         fadingOutEffects = null
         isTransitionActive = false
+        MixSceneStore.clear()
 
         activeEffects.clearMixTransition(minOf(180.0, maxOf(10.0, remainingMs.toDouble())))
         activeEffects.setForceLimiter(false)
@@ -2105,6 +2166,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun cancelTransitionAndPreload() {
+        val wasTransitionActive = isTransitionActive
         speedRampJob?.cancel()
         speedRampJob = null
         transitionCompletionJob?.cancel()
@@ -2129,6 +2191,9 @@ class PlaybackService : MediaSessionService() {
         fadingOutDeck = null
         fadingOutEffects = null
         isTransitionActive = false
+        if (wasTransitionActive) {
+            MixSceneStore.clear()
+        }
 
         cancelPreloadOnly()
     }
@@ -2376,6 +2441,7 @@ class PlaybackService : MediaSessionService() {
             cachedNextRound = null
             cancelTransitionAndPreload()
         }
+        updateMixesTransitions()
         if (!::activeDeck.isInitialized || activeDeck.mediaItemCount == 0) {
             currentAudibleVideoIdSnapshot = null
             VideoModeStore.refreshLoadedVideo(null)
@@ -2597,6 +2663,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun publish() {
         app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying)
+        updateMixesTransitions()
     }
 
     private fun beginListeningTrack(item: MediaItem?, initialDurationMs: Long = 0L) {
@@ -2842,6 +2909,8 @@ class PlaybackService : MediaSessionService() {
             noisyReceiverRegistered = false
         }
         cancelTransitionAndPreload()
+        MixSceneStore.clear()
+        MixSceneStore.setMixesTransitions(false)
         abandonAudioFocus()
         if (::deckBEffects.isInitialized) {
             app.effects.removeLoudnessPeer(deckBEffects)
