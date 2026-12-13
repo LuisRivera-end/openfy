@@ -235,7 +235,7 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
     }
     if (switching.value) return
     const next = player.nextAutomatic
-    if (remaining.value === null || !next?.track || next.entry.queueId === identity() || player.repeat === 'one' || player.error) {
+    if (remaining.value === null || !next?.track || next.entry.queueId === identity() || player.repeat === 'one' || player.error || player.mixesTransitions) {
       if (card.value) dismissCard()
       return
     }
@@ -257,7 +257,7 @@ export function useBigPicture(root: Ref<HTMLDialogElement | undefined>, blocked:
       }
     }
   }
-  watch(() => [enabled.value, identity(), player.current, player.nextAutomatic, remaining.value, player.playing, player.buffering, player.error], () => {
+  watch(() => [enabled.value, identity(), player.current, player.nextAutomatic, remaining.value, player.playing, player.buffering, player.error, player.mixesTransitions], () => {
     if (identity() === shownId && !switching.value) show()
     void updatePreview()
   }, { flush: 'sync' })

@@ -91,8 +91,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -119,6 +121,7 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -133,6 +136,7 @@ import androidx.media3.common.Player
 import app.openfy.android.data.Song
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.activeLyricsWord
+import app.openfy.android.playback.MixSceneStore
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.VideoModeStore
 import kotlinx.coroutines.CancellationException
@@ -191,6 +195,7 @@ internal fun FullPlayer(
     var skipDirection by remember { mutableIntStateOf(0) }
 
     val videoMode by VideoModeStore.videoMode.collectAsStateWithLifecycle()
+    val mixScene by MixSceneStore.scene.collectAsStateWithLifecycle()
     val loadedVideo by VideoModeStore.loadedVideo.collectAsStateWithLifecycle()
     val resolvingVideos by VideoModeStore.resolving.collectAsStateWithLifecycle()
     val failedVideoIds by VideoModeStore.failedVideoIds.collectAsStateWithLifecycle()
@@ -418,118 +423,162 @@ internal fun FullPlayer(
                         onSelectVideoMode = vm::setVideoMode,
                     )
                 }
-            } else Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(sharedBoundsMod)
-                    .graphicsLayer {
-                        val dragY = swipeOffset.value
-                        val dragP = (dragY / 280.dp.toPx()).coerceIn(0f, 1f)
-                        val p = backProgress
-                        val backY = if (!reduced && p > 0f) p * 64.dp.toPx() else 0f
-                        translationY = dragY + backY
-                        val activeP = maxOf(dragP, if (reduced) 0f else p)
-                        if (activeP > 0.001f) {
-                            val scaleTarget = if (dragP >= p) 1f - dragP * 0.12f else 1f - p * 0.08f
-                            scaleX = scaleTarget
-                            scaleY = scaleTarget
-                            val corner = activeP * 28.dp.toPx()
-                            if (corner > 0.5f) {
-                                shape = RoundedCornerShape(corner)
-                                clip = true
-                            }
-                            if (!reduced && p > 0f) alpha = 1f - p * 0.18f
-                        }
-                    }
-                    .background(AmbientVeil)
-            ) {
-                AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
-                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                    PlayerHeader(contextTitle, dismiss, actions, swipeOffset = swipeOffset)
-                    Spacer(Modifier.height(8.dp))
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        val wide = maxWidth > maxHeight * 1.2f
-                        val actionRow: @Composable () -> Unit = {
-                            PlayerActionRow(
-                                mode = mode,
-                                onSelectMode = { mode = it },
-                                showVideoSwitch = showVideoSwitch,
-                                onSwitchToVideo = { vm.setVideoMode(true) },
-                                openPicture = picture.enter.takeIf { picture.available },
-                            )
-                        }
-                        val content: @Composable (String, Modifier) -> Unit = { activeMode, modifier ->
-                            when (activeMode) {
-                                ModeCover -> PlayerArtwork(
-                                    song = song,
-                                    playing = state.playing,
-                                    motion = effects && motion,
-                                    dismiss = dismiss,
-                                    modifier = modifier,
-                                    alignment = Alignment.Center,
-                                    reduced = reduced,
-                                    swipeOffset = swipeOffset,
-                                    onNext = { skipDirection = 1; vm.next() },
-                                    onPrevious = { skipDirection = -1; vm.previous() },
-                                    skipDirection = skipDirection,
-                                    sharedTransition = sharedTransition
-                                )
-                                ModeLyrics -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
-                                ModeQueue -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
-                            }
-                        }
-                        if (wide) {
-                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                                AnimatedContent(
-                                    targetState = mode,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    transitionSpec = {
-                                        if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
-                                        else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-                                    },
-                                    label = "playerWideMode"
-                                ) { activeMode ->
-                                    content(activeMode, Modifier.fillMaxSize())
+            } else {
+                var isWide by remember { mutableStateOf(false) }
+                val mixController = rememberMixCrossSceneController(
+                    scene = mixScene,
+                    currentSongId = song.id,
+                    portrait = !isWide,
+                    effects = effects,
+                    reduced = reduced,
+                    blocked = videoMode || picture.active || mode != ModeCover
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .then(sharedBoundsMod)
+                        .graphicsLayer {
+                            val dragY = swipeOffset.value
+                            val dragP = (dragY / 280.dp.toPx()).coerceIn(0f, 1f)
+                            val p = backProgress
+                            val backY = if (!reduced && p > 0f) p * 64.dp.toPx() else 0f
+                            translationY = dragY + backY
+                            val activeP = maxOf(dragP, if (reduced) 0f else p)
+                            if (activeP > 0.001f) {
+                                val scaleTarget = if (dragP >= p) 1f - dragP * 0.12f else 1f - p * 0.08f
+                                scaleX = scaleTarget
+                                scaleY = scaleTarget
+                                val corner = activeP * 28.dp.toPx()
+                                if (corner > 0.5f) {
+                                    shape = RoundedCornerShape(corner)
+                                    clip = true
                                 }
-                                Column(Modifier.weight(1f)) {
-                                    PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
-                                    PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                                if (!reduced && p > 0f) alpha = 1f - p * 0.18f
+                            }
+                        }
+                        .background(AmbientVeil)
+                ) {
+                    AmbientBackground(
+                        song.artwork,
+                        state.playing,
+                        Modifier.matchParentSize().onGloballyPositioned { mixController.updateRoot(it) },
+                        enabled = effects
+                    )
+                    MixCrossSceneBackdrop(mixController, Modifier.matchParentSize())
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
+                        PlayerHeader(contextTitle, dismiss, actions, swipeOffset = swipeOffset)
+                        Spacer(Modifier.height(8.dp))
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            val wide = maxWidth > maxHeight * 1.2f
+                            SideEffect { isWide = wide }
+                            val actionRow: @Composable () -> Unit = {
+                                PlayerActionRow(
+                                    mode = mode,
+                                    onSelectMode = { mode = it },
+                                    showVideoSwitch = showVideoSwitch,
+                                    onSwitchToVideo = { vm.setVideoMode(true) },
+                                    openPicture = picture.enter.takeIf { picture.available },
+                                )
+                            }
+                            val content: @Composable (String, Modifier) -> Unit = { activeMode, modifier ->
+                                when (activeMode) {
+                                    ModeCover -> PlayerArtwork(
+                                        song = song,
+                                        playing = state.playing,
+                                        motion = effects && motion,
+                                        dismiss = dismiss,
+                                        modifier = modifier
+                                            .graphicsLayer { alpha = mixController.coverAlpha }
+                                            .hiddenForMix(mixController.coverHidden),
+                                        alignment = Alignment.Center,
+                                        reduced = reduced,
+                                        onArtworkCoordinates = { mixController.updateSlot(it) },
+                                        swipeOffset = swipeOffset,
+                                        onNext = { skipDirection = 1; vm.next() },
+                                        onPrevious = { skipDirection = -1; vm.previous() },
+                                        skipDirection = skipDirection,
+                                        sharedTransition = sharedTransition
+                                    )
+                                    ModeLyrics -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
+                                    ModeQueue -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
+                                }
+                            }
+                            if (wide) {
+                                Row(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .onGloballyPositioned { mixController.updateStage(it) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                                ) {
+                                    AnimatedContent(
+                                        targetState = mode,
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        transitionSpec = {
+                                            if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
+                                            else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                        },
+                                        label = "playerWideMode"
+                                    ) { activeMode ->
+                                        content(activeMode, Modifier.fillMaxSize())
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .graphicsLayer { alpha = mixController.infoAlpha }
+                                                .hiddenForMix(mixController.infoHidden)
+                                        ) {
+                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
+                                        }
+                                        PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() }, freezeProgress = mixController.freezeProgress)
+                                        actionRow()
+                                    }
+                                }
+                            } else {
+                                Column(Modifier.fillMaxSize()) {
+                                    AnimatedContent(
+                                        targetState = mode,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { mixController.updateStage(it) },
+                                        transitionSpec = {
+                                            if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
+                                            else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                        },
+                                        label = "playerPortraitMode"
+                                    ) { activeMode ->
+                                        if (activeMode == ModeCover) {
+                                            // The cover is centred in the free space; the title stays anchored above the progress bar.
+                                            Column(Modifier.fillMaxSize()) {
+                                                content(activeMode, Modifier.weight(1f).fillMaxWidth())
+                                                Spacer(Modifier.height(20.dp))
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .graphicsLayer { alpha = mixController.infoAlpha }
+                                                        .hiddenForMix(mixController.infoHidden)
+                                                ) {
+                                                    PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
+                                                }
+                                                Spacer(Modifier.height(8.dp))
+                                            }
+                                        } else {
+                                            Column(Modifier.fillMaxSize()) {
+                                                content(activeMode, Modifier.weight(1f).fillMaxWidth())
+                                                Spacer(Modifier.height(10.dp))
+                                                PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
+                                            }
+                                        }
+                                    }
+                                    PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() }, freezeProgress = mixController.freezeProgress)
                                     actionRow()
                                 }
                             }
-                        } else {
-                            Column(Modifier.fillMaxSize()) {
-                                AnimatedContent(
-                                    targetState = mode,
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    transitionSpec = {
-                                        if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
-                                        else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-                                    },
-                                    label = "playerPortraitMode"
-                                ) { activeMode ->
-                                    if (activeMode == ModeCover) {
-                                        // The cover is centred in the free space; the title stays anchored above the progress bar.
-                                        Column(Modifier.fillMaxSize()) {
-                                            content(activeMode, Modifier.weight(1f).fillMaxWidth())
-                                            Spacer(Modifier.height(20.dp))
-                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-                                    } else {
-                                        Column(Modifier.fillMaxSize()) {
-                                            content(activeMode, Modifier.weight(1f).fillMaxWidth())
-                                            Spacer(Modifier.height(10.dp))
-                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
-                                        }
-                                    }
-                                }
-                                PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
-                                actionRow()
-                            }
                         }
                     }
+                    MixCrossScene(mixController, Modifier.matchParentSize())
                 }
             }
         }
@@ -708,6 +757,7 @@ internal fun PlayerArtwork(
     alignment: Alignment,
     reduced: Boolean,
     onArtworkPositioned: ((Rect) -> Unit)? = null,
+    onArtworkCoordinates: ((LayoutCoordinates) -> Unit)? = null,
     swipeOffset: Animatable<Float, AnimationVector1D>? = null,
     onNext: (() -> Unit)? = null,
     onPrevious: (() -> Unit)? = null,
@@ -818,7 +868,14 @@ internal fun PlayerArtwork(
         val side = minOf(maxWidth, maxHeight)
         val artwork = Modifier.size(side)
             .then(gestureMod)
-            .then(if (onArtworkPositioned != null) Modifier.onGloballyPositioned { onArtworkPositioned(it.boundsInRoot()) } else Modifier)
+            .then(
+                if (onArtworkPositioned != null || onArtworkCoordinates != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        onArtworkPositioned?.invoke(coords.boundsInRoot())
+                        onArtworkCoordinates?.invoke(coords)
+                    }
+                } else Modifier
+            )
             .then(sharedCoverMod)
             .graphicsLayer {
                 scaleX = scale
@@ -1074,7 +1131,8 @@ internal fun PlayerTransport(
     state: PlayerState,
     compact: Boolean = false,
     onPreviousClick: () -> Unit = vm::previous,
-    onNextClick: () -> Unit = vm::next
+    onNextClick: () -> Unit = vm::next,
+    freezeProgress: Boolean = false,
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val strings = LocalStrings.current
@@ -1090,7 +1148,7 @@ internal fun PlayerTransport(
     val isPlayingOrBuffering = state.playing || state.buffering
     val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
     Column(Modifier.fillMaxWidth()) {
-        PlayerProgress(vm, song.id, state.duration, state.playing, compact)
+        PlayerProgress(vm, song.id, state.duration, state.playing, compact, frozen = freezeProgress)
         Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             TransportMode(
@@ -1238,11 +1296,22 @@ internal fun PlayerProgress(
     compact: Boolean,
     showTimestamps: Boolean = true,
     onUserActivity: (() -> Unit)? = null,
+    frozen: Boolean = false,
 ) {
     val position by vm.position.collectAsStateWithLifecycle()
-    val end = duration.coerceAtLeast(1L).toFloat()
+    var frozenPosition by remember { mutableLongStateOf(0L) }
+    var frozenDuration by remember { mutableLongStateOf(duration) }
+    LaunchedEffect(frozen) {
+        if (frozen) {
+            frozenPosition = position
+            frozenDuration = duration
+        }
+    }
+    val effectiveDuration = if (frozen) frozenDuration else duration
+    val effectivePosition = if (frozen) frozenPosition else position
+    val end = effectiveDuration.coerceAtLeast(1L).toFloat()
     var provisional by remember(songId) { mutableStateOf<Float?>(null) }
-    val shown = (provisional ?: position.toFloat()).coerceIn(0f, end)
+    val shown = (provisional ?: effectivePosition.toFloat()).coerceIn(0f, end)
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
     var focused by remember { mutableStateOf(false) }
@@ -1355,7 +1424,7 @@ internal fun PlayerProgress(
         if (showTimestamps) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-                Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+                Text(playerTime(effectiveDuration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
             }
         }
     }

@@ -338,3 +338,77 @@ export function mixDepth(gain: number): number {
 export function mixDim(gain: number): number {
   return 1 - MIX_SCENE.depthDim * (1 - clamp(gain, 0, 1))
 }
+
+export interface MixTrackMeta {
+  bpm?: number | null
+  camelot?: string | null
+}
+
+export interface MixDescribeInput {
+  mode: 'automix' | 'crossfade'
+  durationSec: number
+  planKind?: string | null
+  outgoing?: MixTrackMeta | null
+  incoming?: MixTrackMeta | null
+}
+
+export type MixDescribeFigure =
+  | { kind: 'seconds' }
+  | { kind: 'bpm'; from: number; to: number }
+
+export type MixDescribeNote =
+  | { kind: 'crossfade' }
+  | { kind: 'automix' }
+  | { kind: 'tempoSync' }
+  | { kind: 'key'; key: string }
+  | { kind: 'keyChange'; from: string; to: string }
+
+export interface MixDescription {
+  label: 'automix' | 'crossfade'
+  figure: MixDescribeFigure
+  note: MixDescribeNote
+  countdown: boolean
+}
+
+/** Format mix seconds clamped at 0 with one decimal and a dot ("8.6"). */
+export function mixSeconds(seconds: number): string {
+  const clamped = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+  return clamped.toFixed(1)
+}
+
+/** Describe the crossfader label, figure, note and countdown flag for a mix. */
+export function mixDescribe(input: MixDescribeInput): MixDescription {
+  const automix = input.mode === 'automix'
+  const label: 'automix' | 'crossfade' = automix ? 'automix' : 'crossfade'
+  let figure: MixDescribeFigure = { kind: 'seconds' }
+  let note: MixDescribeNote = automix ? { kind: 'automix' } : { kind: 'crossfade' }
+
+  if (automix) {
+    const outCamelot = input.outgoing?.camelot || ''
+    const inCamelot = input.incoming?.camelot || ''
+    const keyNote: MixDescribeNote | null = outCamelot && inCamelot
+      ? outCamelot === inCamelot
+        ? { kind: 'key', key: inCamelot }
+        : { kind: 'keyChange', from: outCamelot, to: inCamelot }
+      : null
+
+    const outBpm = input.outgoing?.bpm
+    const inBpm = input.incoming?.bpm
+    if (
+      typeof outBpm === 'number' && Number.isFinite(outBpm) && outBpm > 0
+      && typeof inBpm === 'number' && Number.isFinite(inBpm) && inBpm > 0
+    ) {
+      figure = { kind: 'bpm', from: Math.round(outBpm), to: Math.round(inBpm) }
+      note = keyNote ?? (input.planKind === 'beatmatch' ? { kind: 'tempoSync' } : note)
+    } else if (keyNote) {
+      note = keyNote
+    }
+  }
+
+  return {
+    label,
+    figure,
+    note,
+    countdown: figure.kind === 'seconds',
+  }
+}

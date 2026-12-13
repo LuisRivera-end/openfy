@@ -1,11 +1,21 @@
 package app.openfy.android.ui
 
+import app.openfy.android.playback.TransitionKind
+import app.openfy.android.playback.TransitionMode
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/** Track analysis inputs for [MixScene.describe]. */
+data class MixDescribeTrack(
+    val bpm: Double? = null,
+    val camelot: String? = null
+)
 
 /**
  * Big Picture "Cruce" scene geometry while AutoMix/Crossfade mixes two songs.
@@ -262,6 +272,85 @@ object MixScene {
 
     /** Opacity of a resting cover whose deck plays at [gain]. */
     fun dim(gain: Double): Double = 1.0 - depthDim * (1.0 - gain.coerceIn(0.0, 1.0))
+
+    /** Crossfader figure descriptor (pinned by tests/fixtures/mix-describe-contract.json). */
+    data class MixFigure(
+        val kind: String,
+        val from: Int? = null,
+        val to: Int? = null
+    )
+
+    /** Crossfader note descriptor (pinned by tests/fixtures/mix-describe-contract.json). */
+    data class MixNote(
+        val kind: String,
+        val key: String? = null,
+        val from: String? = null,
+        val to: String? = null
+    )
+
+    /** Crossfader text contract for a mix transition. */
+    data class MixDescription(
+        val label: String,
+        val figure: MixFigure,
+        val note: MixNote,
+        val countdown: Boolean
+    )
+
+    /** Seconds of mix clamped at 0 and formatted with one decimal and a dot (Locale.ROOT). */
+    fun seconds(sec: Double): String {
+        val clamped = if (sec.isFinite()) max(0.0, sec) else 0.0
+        return String.format(Locale.ROOT, "%.1f", clamped)
+    }
+
+    /** Label, figure, note, and countdown flag of the crossfader for a mix transition. */
+    fun describe(
+        mode: TransitionMode,
+        durationSec: Double,
+        planKind: TransitionKind,
+        outgoing: MixDescribeTrack?,
+        incoming: MixDescribeTrack?
+    ): MixDescription {
+        val automix = mode == TransitionMode.Automix
+        val label = if (automix) "automix" else "crossfade"
+        var figure = MixFigure(kind = "seconds")
+        var note = MixNote(kind = if (automix) "automix" else "crossfade")
+        var countdown = true
+
+        if (automix) {
+            val fromKey = outgoing?.camelot?.takeIf { it.isNotEmpty() }
+            val toKey = incoming?.camelot?.takeIf { it.isNotEmpty() }
+            val keyNote = if (fromKey != null && toKey != null) {
+                if (fromKey == toKey) {
+                    MixNote(kind = "key", key = toKey)
+                } else {
+                    MixNote(kind = "keyChange", from = fromKey, to = toKey)
+                }
+            } else {
+                null
+            }
+
+            val fromBpm = outgoing?.bpm?.takeIf { it.isFinite() && it > 0.0 }
+            val toBpm = incoming?.bpm?.takeIf { it.isFinite() && it > 0.0 }
+            if (fromBpm != null && toBpm != null) {
+                figure = MixFigure(kind = "bpm", from = fromBpm.roundToInt(), to = toBpm.roundToInt())
+                countdown = false
+                note = keyNote ?: if (planKind == TransitionKind.Beatmatch) {
+                    MixNote(kind = "tempoSync")
+                } else {
+                    MixNote(kind = "automix")
+                }
+            } else if (keyNote != null) {
+                note = keyNote
+            }
+        }
+
+        return MixDescription(
+            label = label,
+            figure = figure,
+            note = note,
+            countdown = countdown
+        )
+    }
 
     private fun unit(t: Double, from: Double, to: Double): Double =
         if (to <= from) (if (t >= to) 1.0 else 0.0) else ((t - from) / (to - from)).coerceIn(0.0, 1.0)
