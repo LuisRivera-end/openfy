@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
@@ -641,7 +642,7 @@ import kotlin.math.abs
             val compactArtistPlay: (() -> Unit)? = if (isArtistPage && tracks.isNotEmpty()) {
                 { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
             } else null
-            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep, pageTintedClay) { settings=true }
+            OpenfyTopBar(title, back, back != null && showCompactTitle, artistToolbar, animatedChromeBg, animatedChromeSurface, isTintedPage, compactArtistPlay, artistColors?.deep, pageTintedClay) { settings=true }
         },bottomBar=bottom@{
             if (theme.material && !isTintedPage) {
                 Column(Modifier.fillMaxWidth()) {
@@ -930,7 +931,7 @@ import kotlin.math.abs
                                 fullTracks = activeFullTracks,
                                 filtersActive = filters.hasActiveFilters,
                                 onClearFilters = ::clearFilters,
-                                onHeroTitleMeasured = { heroTitleBottomBelowBar = it - heroTopPaddingPx },
+                                onHeroTitleMeasured = { if (isCurrentActiveDetail) heroTitleBottomBelowBar = it - heroTopPaddingPx },
                                 heroTopPadding = heroTopPadding,
                                 updateNotice = updateNotice,
                                 albumYear = if (isCurrentActiveDetail) resolvedAlbumYear else activeDetail.year,
@@ -1143,11 +1144,26 @@ import kotlin.math.abs
     }
 }
 
+internal fun detailTopBarTargetFill(
+    isArtistPage: Boolean,
+    isAlbumPage: Boolean,
+    hasBack: Boolean,
+    showCompactTitle: Boolean,
+    artistTint: Color?,
+    chromeBg: Color
+): Color = when {
+    isArtistPage -> if (showCompactTitle) artistTint!! else artistTint!!.copy(alpha = 0f)
+    isAlbumPage -> chromeBg
+    hasBack && showCompactTitle -> chromeBg
+    else -> chromeBg.copy(alpha = 0f)
+}
+
 @Composable private fun OpenfyTopBar(
     title: String,
     back: (() -> Unit)?,
     showCompactTitle: Boolean,
     artistTint: Color?,
+    chromeBg: State<Color>,
     surfaceColor: State<Color>,
     isTintedPage: Boolean,
     compactPlay: (() -> Unit)? = null,
@@ -1166,28 +1182,50 @@ import kotlin.math.abs
     val translucent = isGlassTranslucent()
     val reducedMotion = LocalReducedMotion.current
     val isArtistPage = artistTint != null
-    // Artist pages: clear over the header art, then the section colour once the page title has scrolled away.
+    val isAlbumPage = isTintedPage && !isArtistPage
+    // Artist pages stay clear over header art until scrolled; album pages use the flat album tint so
+    // scrolling controls and cover art never bleed behind the navigation bar or status bar.
     val barFillState = animateColorAsState(
-        if (isArtistPage && showCompactTitle) artistTint!! else (artistTint ?: Color.Transparent).copy(alpha = 0f),
-        if (reducedMotion) snap() else tween(180), label = "artistBar"
+        detailTopBarTargetFill(
+            isArtistPage = isArtistPage,
+            isAlbumPage = isAlbumPage,
+            hasBack = back != null,
+            showCompactTitle = showCompactTitle,
+            artistTint = artistTint,
+            chromeBg = chromeBg.value
+        ),
+        if (reducedMotion || isAlbumPage) snap() else tween(180), label = "detailTopBarFill"
     )
     val detailBar = when {
         minimalBar -> Modifier.background(colors.bg).openfyHairline(colors.line, HairlineEdge.Bottom)
-        isMinimal && isTintedPage && isArtistPage && showCompactTitle ->
+        isMinimal && isTintedPage && showCompactTitle ->
             Modifier.drawBehind { drawRect(barFillState.value) }.openfyHairline(MinimalTintedLine, HairlineEdge.Bottom)
-        isMinimal && isTintedPage && !isArtistPage && showCompactTitle ->
-            Modifier.openfyHairline(MinimalTintedLine, HairlineEdge.Bottom)
         materialBar -> Modifier.background(colors.bg)
         back == null -> Modifier
         else -> Modifier.drawBehind { drawRect(barFillState.value) }
     }
+    // Consume unconsumed taps on opaque detail bars so hidden header controls or tracks behind the bar cannot be activated.
+    val blocksTouchBehind = back != null && (isAlbumPage || showCompactTitle || minimalBar || materialBar)
+    val touchShield = if (blocksTouchBehind) {
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            }
+        }
+    } else Modifier
     val height = if (isMinimal) Modifier.heightIn(min = 56.dp) else if (back == null) Modifier else Modifier.height(56.dp)
     val glassBg = if (isArtistPage) Color(0xFF0E0F13).copy(alpha = 0.52f) else Color.White.copy(alpha = 0.12f)
     val glassModifier = Modifier
         .size(44.dp)
         .background(glassBg, CircleShape)
         .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-    val backModifier = if (isArtistPage) glassModifier else Modifier
+    val backModifier = when {
+        isArtistPage -> glassModifier
+        isAlbumPage -> Modifier.drawBehind { drawCircle(surfaceColor.value) }
+        else -> Modifier
+    }
     val avatarModifier = when {
         isArtistPage -> glassModifier
         isTintedPage -> Modifier.drawBehind { drawCircle(surfaceColor.value) }
@@ -1200,7 +1238,7 @@ import kotlin.math.abs
         else -> TintedPageText
     }
     Row(
-        Modifier.fillMaxWidth().then(detailBar).statusBarsPadding().then(height)
+        Modifier.fillMaxWidth().then(detailBar).then(touchShield).statusBarsPadding().then(height)
             .padding(start = if (back == null) Gutter else 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1225,9 +1263,9 @@ import kotlin.math.abs
             } else if (isClay && isTintedPage) {
                 TopBarClayAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), tinted = true, tintedPalette = tintedClay, onClick = back)
             } else if (lilacBar) {
-                TopBarGlassAction(Icons.Default.ArrowBack, strings.t("common.back"), colors, translucent, back)
+                TopBarGlassAction(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), colors, translucent, back)
             } else {
-                ActionIcon(Icons.Default.ArrowBack, strings.t("common.back"), tint = detailInk, modifier = backModifier, action = back)
+                ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), tint = detailInk, modifier = backModifier, action = back)
             }
             Box(Modifier.weight(1f).padding(start = if (lilacBar || isClay || isMinimal) 4.dp else 8.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.animation.AnimatedVisibility(
