@@ -1,7 +1,7 @@
-// Generates the web theme layer and the Android theme constants from shared/themes/*.json.
+// Generates the web theme layer, Android theme constants and iOS theme constants from shared/themes/*.json.
 // `node scripts/generate-themes.mjs` writes them; `--check` fails when they are out of date.
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { Hct, MaterialDynamicColors, SchemeTonalSpot } from '@material/material-color-utilities'
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
@@ -151,11 +151,91 @@ function kotlin() {
   out.push(')')
   return out.join('\n') + '\n'
 }
+
+// iOS (Swift): raw tokens, clay radii/blocks and palette presets from the same JSON sources.
+function swift() {
+  const q = v => JSON.stringify(v)
+  const dictEntries = entries => entries.map(([k, v]) => `${q(k)}: ${q(v)}`).join(', ')
+  const clayTheme = themes.find(t => t.clay && Object.keys(t.clay).length > 0)
+  const clayRadius = clayTheme?.clay?.dark?.radius ?? { shell: 28, card: 22, art: 14, control: 999 }
+
+  const out = [
+    `// ${header}`,
+    'import Foundation',
+    '',
+    'enum ThemesGenerated {',
+    '    struct PalettePreset: Equatable, Hashable, Identifiable, Sendable {',
+    '        let id: String',
+    '        let seed: String',
+    '        let nameEs: String',
+    '        let nameEn: String',
+    '    }',
+    '',
+    '    struct ClayRadius: Equatable, Hashable, Sendable {',
+    '        let shell: Double',
+    '        let card: Double',
+    '        let art: Double',
+    '        let control: Double',
+    '    }',
+    '',
+    `    static let clayRadius = ClayRadius(shell: ${clayRadius.shell}, card: ${clayRadius.card}, art: ${clayRadius.art}, control: ${clayRadius.control})`,
+    '',
+    '    /// All base tokens by "<style>/<mode>" (classic, glass, clay, minimal x dark, light).',
+    '    static let themeTokens: [String: [String: String]] = [',
+  ]
+  for (const theme of themes) {
+    for (const mode of theme.modes) {
+      const values = tokens(theme, mode, 'ios')
+      out.push(`        ${q(`${theme.id}/${mode}`)}: [${dictEntries(Object.entries(values))}],`)
+    }
+  }
+  out.push('    ]')
+  out.push('')
+  out.push('    /// Reference Lila tokens for recolourable styles (glass, clay, minimal).')
+  out.push('    static let paletteReferenceTokens: [String: [String: String]] = [')
+  for (const theme of themes) {
+    if (!theme.seed) continue
+    for (const mode of theme.modes) {
+      out.push(`        ${q(`${theme.id}/${mode}`)}: [${dictEntries(Object.entries(theme.tokens[mode]))}],`)
+    }
+  }
+  out.push('    ]')
+  out.push('')
+  out.push('    /// Reference Lila clay blocks for recolouring.')
+  out.push('    static let paletteReferenceClay: [String: [String: String]] = [')
+  for (const theme of themes) {
+    if (!theme.seed || !theme.clay) continue
+    for (const mode of theme.modes) {
+      const c = theme.clay[mode]
+      const pairs = [
+        ['well', c.well], ['boundary', c.boundary], ['dropContact', c.dropContact], ['dropAmbient', c.dropAmbient],
+        ['highlight', c.highlight], ['shade', c.shade], ['pressed', c.pressed],
+        ['pebble.fill', c.pebble.fill], ['pebble.gloss', c.pebble.gloss], ['pebble.bounce', c.pebble.bounce],
+      ]
+      out.push(`        ${q(`${theme.id}/${mode}`)}: [${dictEntries(pairs)}],`)
+    }
+  }
+  out.push('    ]')
+  out.push('')
+  out.push(`    static let defaultPalettePreset: String = ${q(presets.default)}`)
+  out.push('    static let palettePresets: [PalettePreset] = [')
+  out.push(presets.presets.map(p => `        PalettePreset(id: ${q(p.id)}, seed: ${q(p.seed)}, nameEs: ${q(p.name.es)}, nameEn: ${q(p.name.en)})`).join(',\n'))
+  out.push('    ]')
+  out.push('}')
+  return out.join('\n') + '\n'
+}
+
 const outputs = [
   ['app/assets/themes.css', css()],
   ['android/app/src/main/java/app/openfy/android/ui/ThemesGenerated.kt', kotlin()],
+  ['ios/Openfy/Theme/ThemesGenerated.swift', swift()],
 ]
 if (process.argv.includes('--check')) {
   const stale = outputs.filter(([file, text]) => { try { return readFileSync(join(root, file), 'utf8').replace(/\r\n/g, '\n') !== text } catch { return true } })
   if (stale.length) { console.error(`Out of date: ${stale.map(([f]) => f).join(', ')}. Run npm run themes.`); process.exit(1) }
-} else for (const [file, text] of outputs) { writeFileSync(join(root, file), text); console.log('wrote', file) }
+} else for (const [file, text] of outputs) {
+  const fullPath = join(root, file)
+  mkdirSync(dirname(fullPath), { recursive: true })
+  writeFileSync(fullPath, text)
+  console.log('wrote', file)
+}

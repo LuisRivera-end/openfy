@@ -60,6 +60,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             let created = Task { [self] () throws -> ResolvedAudio in
                 let resolved = try await resolve(renew: false)
                 guard let bytes = resolved.bytes, bytes > 0 else { throw AudioStreamError.missingLength }
+                await AudioEffects.shared.cache(resolved.loudnessDb, for: videoId)
                 return resolved
             }
             opening = created
@@ -122,6 +123,7 @@ final class YouTubeAudioStream: @unchecked Sendable {
             throw AudioStreamError.formatChanged
         }
         lock.withLock { audio = replacement }
+        await AudioEffects.shared.cache(replacement.loudnessDb, for: videoId)
     }
 
     private func resolve(renew: Bool) async throws -> ResolvedAudio {
@@ -195,14 +197,20 @@ final class YouTubeResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
         lock.withLock { streams = streams.filter { keep.contains($0.key) } }
     }
 
-    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
-        guard let url = loadingRequest.request.url, url.scheme == Self.scheme, let videoId = url.host, !videoId.isEmpty else { return false }
-        let stream = lock.withLock { () -> YouTubeAudioStream in
+    /// Returns or creates the shared `YouTubeAudioStream` for `videoId` so in-memory analysis
+    /// reuses the same resolved URL without extra YouTube API calls or disk writes.
+    func stream(for videoId: String) -> YouTubeAudioStream {
+        lock.withLock {
             if let existing = streams[videoId] { return existing }
             let created = makeStream(videoId)
             streams[videoId] = created
             return created
         }
+    }
+
+    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
+        guard let url = loadingRequest.request.url, url.scheme == Self.scheme, let videoId = url.host, !videoId.isEmpty else { return false }
+        let stream = stream(for: videoId)
         let key = ObjectIdentifier(loadingRequest)
         // Registered under the lock so a task that finishes immediately still removes its own entry.
         lock.withLock {

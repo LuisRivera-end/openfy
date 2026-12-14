@@ -405,7 +405,7 @@ function applyOperation(deviceId: string, op: SyncOperation): SyncAcknowledgemen
     if (prior.fingerprint !== fingerprint) throw new SyncError('Una operación repetida contiene datos diferentes.', 409)
     return JSON.parse(prior.acknowledgement)
   }
-  const device = db.prepare('SELECT last_sequence FROM sync_devices WHERE id=?').get(deviceId) as { last_sequence: number }
+  const device = db.prepare('SELECT last_sequence,name FROM sync_devices WHERE id=?').get(deviceId) as { last_sequence: number; name: string | null }
   if (op.sequence <= device.last_sequence) throw new SyncError('La secuencia de sincronización no es válida.', 409)
   let revision = 0, conflictId: string | undefined
   if (op.kind === 'favorite') {
@@ -435,7 +435,12 @@ function applyOperation(deviceId: string, op: SyncOperation): SyncAcknowledgemen
       const normalized = { name: payload.name, trackIds: portable(payload.trackIds), songs: payload.songs }
       if (entity && op.baseRevision !== entity.revision && (entity.deleted || entity.payload !== JSON.stringify(normalized))) {
         conflictId = id = randomUUID()
-        normalized.name = `${payload.name.slice(0, 75)} (conflicto Android)`
+        // Name the copy after the paired device (Android or iPhone) so the owner knows where it came from,
+        // keeping the total UTF-16 length within the 100-character playlist name limit.
+        const deviceLabel = device.name?.trim().slice(0, 40) || 'Android'
+        const suffix = ` (conflicto ${deviceLabel})`
+        const base = payload.name.slice(0, Math.max(0, 100 - suffix.length)).trimEnd()
+        normalized.name = base ? `${base}${suffix}` : suffix.trimStart()
       }
       normalized.songs.forEach(saveSong)
       for (const key of normalized.trackIds) if (!db.prepare('SELECT 1 FROM youtube_songs WHERE video_id=?').get(key.slice(8))) throw new SyncError('Faltan los metadatos de una canción de la playlist.')

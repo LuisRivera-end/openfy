@@ -1,0 +1,444 @@
+import Foundation
+
+/// Aggregated listening metrics for a single song.
+struct SongListeningStats: Equatable, Hashable, Sendable {
+    let plays: Int
+    let listenedMs: Int64
+}
+
+/// Ranked song returned by listening history queries.
+struct MostPlayedSong: Identifiable, Equatable, Hashable, Sendable {
+    let song: SongRecord
+    let plays: Int
+    let listenedMs: Int64
+
+    var id: String { song.id }
+
+    var minutes: Int {
+        Int(max(Int64(0), listenedMs) / 60_000)
+    }
+}
+
+/// Aggregate listening totals for a selected period.
+struct ListeningTotals: Equatable, Hashable, Sendable {
+    let plays: Int
+    let listenedMs: Int64
+
+    static let zero = ListeningTotals(plays: 0, listenedMs: 0)
+
+    var minutes: Int {
+        Int(max(Int64(0), listenedMs) / 60_000)
+    }
+}
+
+/// Ranked artist aggregated from listening history.
+struct MostPlayedArtist: Identifiable, Equatable, Hashable, Sendable {
+    let name: String
+    let artistId: String?
+    let artwork: String?
+    let plays: Int
+    let listenedMs: Int64
+
+    var id: String {
+        if let artistId, !artistId.isEmpty {
+            return artistId
+        }
+        return name.lowercased()
+    }
+}
+
+/// Combined listening history payload loaded off the main thread for "Más escuchadas".
+struct MostPlayedSnapshot: Equatable, Hashable, Sendable {
+    let totals: ListeningTotals
+    let songs: [MostPlayedSong]
+    let artists: [MostPlayedArtist]
+
+    static let empty = MostPlayedSnapshot(totals: .zero, songs: [], artists: [])
+}
+
+/// Time windows for "Más escuchadas", matching Android's `listening` cutoffs.
+enum ListeningPeriod: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case sevenDays
+    case thirtyDays
+    case thisYear
+    case all
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sevenDays: return "7 días"
+        case .thirtyDays: return "30 días"
+        case .thisYear: return "Este año"
+        case .all: return "Todo"
+        }
+    }
+
+    /// Inclusive `YYYY-MM-DD` cutoff day for SQL `day >= ?`, or `nil` for `.all`.
+    /// Cutoffs match Android: today - 6 days, today - 29 days, Jan 1 of current year, or none.
+    func cutoffDay(
+        relativeTo date: Date = Date(),
+        timeZone: TimeZone = ListeningClock.timeZone
+    ) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let startOfToday = calendar.startOfDay(for: date)
+
+        switch self {
+        case .sevenDays:
+            guard let target = calendar.date(byAdding: .day, value: -6, to: startOfToday) else {
+                return Self.formatDay(startOfToday, calendar: calendar)
+            }
+            return Self.formatDay(target, calendar: calendar)
+        case .thirtyDays:
+            guard let target = calendar.date(byAdding: .day, value: -29, to: startOfToday) else {
+                return Self.formatDay(startOfToday, calendar: calendar)
+            }
+            return Self.formatDay(target, calendar: calendar)
+        case .thisYear:
+            let year = calendar.component(.year, from: startOfToday)
+            return String(format: "%04d-01-01", year)
+        case .all:
+            return nil
+        }
+    }
+
+    private static func formatDay(_ date: Date, calendar: Calendar) -> String {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(
+            format: "%04d-%02d-%02d",
+            components.year ?? 0,
+            components.month ?? 0,
+            components.day ?? 0
+        )
+    }
+}
+
+/// Source filter for songs in Library.
+enum LibrarySourceFilter: String, CaseIterable, Codable, Identifiable, Equatable, Hashable, Sendable {
+    case all
+    case local
+    case youtube
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "Todo"
+        case .local: return "Local"
+        case .youtube: return "YouTube"
+        }
+    }
+}
+
+/// Sort criteria for songs in Library, matching Android's FilterDialog.
+enum LibrarySortOrder: String, CaseIterable, Codable, Identifiable, Equatable, Hashable, Sendable {
+    case original
+    case title
+    case artist
+    case album
+    case duration
+    case plays
+    case minutes
+    case date
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .original: return "Original"
+        case .title: return "Título"
+        case .artist: return "Artista"
+        case .album: return "Álbum"
+        case .duration: return "Duración"
+        case .plays: return "Reproducciones"
+        case .minutes: return "Minutos"
+        case .date: return "Fecha"
+        }
+    }
+}
+
+/// Sort options for local Albums and Artists sections.
+enum CollectionSortOrder: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case alphabetical
+    case dateAdded
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .alphabetical: return "A–Z"
+        case .dateAdded: return "Fecha de añadido"
+        }
+    }
+}
+
+/// Persisted filter and sort configuration for the Library songs list.
+struct LibraryFilters: Codable, Equatable, Hashable, Sendable {
+    static let userDefaultsKey = "openfy.library.filters.v1"
+
+    var artist: String = ""
+    var album: String = ""
+    var genre: String = ""
+    var source: LibrarySourceFilter = .all
+    var onlyDownloaded: Bool = false
+    var onlyFavorites: Bool = false
+    var sortOrder: LibrarySortOrder = .original
+    var descending: Bool = false
+
+    static let `default` = LibraryFilters()
+
+    /// True when at least one narrowing filter is active. Sort order alone does not count.
+    var hasActiveFilters: Bool {
+        !artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !genre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || source != .all
+            || onlyDownloaded
+            || onlyFavorites
+    }
+
+    static func load(from defaults: UserDefaults = .standard) -> LibraryFilters {
+        guard let data = defaults.data(forKey: userDefaultsKey),
+              let decoded = try? JSONDecoder().decode(LibraryFilters.self, from: data)
+        else {
+            return .default
+        }
+        return decoded
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: Self.userDefaultsKey)
+    }
+}
+
+/// Pure filtering, sorting, and grouping logic for Library views.
+enum LibraryQuery {
+    private struct GenreMetadata: Decodable {
+        let genres: [String]?
+        let genre: String?
+    }
+
+    /// Extracts genre strings from a song's JSON metadata blob.
+    static func genres(for song: SongRecord) -> [String] {
+        guard let data = song.metadata.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(GenreMetadata.self, from: data)
+        else {
+            return []
+        }
+        var result: [String] = []
+        if let list = decoded.genres {
+            for item in list {
+                let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    result.append(trimmed)
+                }
+            }
+        }
+        if let single = decoded.genre?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !single.isEmpty,
+           !result.contains(where: { $0.caseInsensitiveCompare(single) == .orderedSame }) {
+            result.append(single)
+        }
+        return result
+    }
+
+    /// Filters and sorts `songs` according to search text, `LibraryFilters`, download states, and listening stats.
+    static func filterAndSort(
+        songs: [SongRecord],
+        searchQuery: String = "",
+        filters: LibraryFilters = .default,
+        downloads: [String: DownloadRecord] = [:],
+        listeningStats: [String: SongListeningStats] = [:]
+    ) -> [SongRecord] {
+        let trimmedSearch = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedArtist = filters.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAlbum = filters.album.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedGenre = filters.genre.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let filtered = songs.filter { song in
+            if !trimmedSearch.isEmpty {
+                let matchesTitle = song.title.localizedCaseInsensitiveContains(trimmedSearch)
+                let matchesArtist = song.artist.localizedCaseInsensitiveContains(trimmedSearch)
+                    || song.artists.contains(where: { $0.localizedCaseInsensitiveContains(trimmedSearch) })
+                let matchesAlbum = song.album?.localizedCaseInsensitiveContains(trimmedSearch) ?? false
+                if !(matchesTitle || matchesArtist || matchesAlbum) {
+                    return false
+                }
+            }
+
+            if !trimmedArtist.isEmpty {
+                let matchesArtist = song.artist.localizedCaseInsensitiveContains(trimmedArtist)
+                    || song.artists.contains(where: { $0.localizedCaseInsensitiveContains(trimmedArtist) })
+                if !matchesArtist { return false }
+            }
+
+            if !trimmedAlbum.isEmpty {
+                guard let album = song.album, album.localizedCaseInsensitiveContains(trimmedAlbum) else {
+                    return false
+                }
+            }
+
+            if !trimmedGenre.isEmpty {
+                let songGenres = genres(for: song)
+                guard songGenres.contains(where: { $0.localizedCaseInsensitiveContains(trimmedGenre) }) else {
+                    return false
+                }
+            }
+
+            switch filters.source {
+            case .all:
+                break
+            case .local:
+                if !song.isLocal { return false }
+            case .youtube:
+                if song.isLocal { return false }
+            }
+
+            if filters.onlyDownloaded {
+                let isReady = song.isLocal
+                    || song.offlineReady
+                    || downloads[song.id]?.downloadState == .ready
+                if !isReady { return false }
+            }
+
+            if filters.onlyFavorites && !song.favorite {
+                return false
+            }
+
+            return true
+        }
+
+        if filters.sortOrder == .original {
+            return filters.descending ? Array(filtered.reversed()) : filtered
+        }
+
+        return filtered.sorted { lhs, rhs in
+            let order = compare(lhs, rhs, by: filters.sortOrder, listeningStats: listeningStats)
+            if order == .orderedSame {
+                return lhs.id < rhs.id
+            }
+            return filters.descending ? (order == .orderedDescending) : (order == .orderedAscending)
+        }
+    }
+
+    private static func compare(
+        _ lhs: SongRecord,
+        _ rhs: SongRecord,
+        by sortOrder: LibrarySortOrder,
+        listeningStats: [String: SongListeningStats]
+    ) -> ComparisonResult {
+        switch sortOrder {
+        case .original:
+            return .orderedSame
+        case .title:
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        case .artist:
+            let primary = lhs.artist.localizedCaseInsensitiveCompare(rhs.artist)
+            if primary != .orderedSame { return primary }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        case .album:
+            let primary = (lhs.album ?? "").localizedCaseInsensitiveCompare(rhs.album ?? "")
+            if primary != .orderedSame { return primary }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        case .duration:
+            if lhs.duration != rhs.duration {
+                return lhs.duration < rhs.duration ? .orderedAscending : .orderedDescending
+            }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        case .plays:
+            let lPlays = listeningStats[lhs.id]?.plays ?? 0
+            let rPlays = listeningStats[rhs.id]?.plays ?? 0
+            if lPlays != rPlays {
+                return lPlays < rPlays ? .orderedAscending : .orderedDescending
+            }
+            let lMs = listeningStats[lhs.id]?.listenedMs ?? 0
+            let rMs = listeningStats[rhs.id]?.listenedMs ?? 0
+            if lMs != rMs {
+                return lMs < rMs ? .orderedAscending : .orderedDescending
+            }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        case .minutes:
+            let lMs = listeningStats[lhs.id]?.listenedMs ?? 0
+            let rMs = listeningStats[rhs.id]?.listenedMs ?? 0
+            if lMs != rMs {
+                return lMs < rMs ? .orderedAscending : .orderedDescending
+            }
+            let lPlays = listeningStats[lhs.id]?.plays ?? 0
+            let rPlays = listeningStats[rhs.id]?.plays ?? 0
+            if lPlays != rPlays {
+                return lPlays < rPlays ? .orderedAscending : .orderedDescending
+            }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        case .date:
+            if lhs.addedAt != rhs.addedAt {
+                return lhs.addedAt < rhs.addedAt ? .orderedAscending : .orderedDescending
+            }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        }
+    }
+
+    /// Groups songs by album name and sorts either alphabetically or by most recently added.
+    static func albumGroups(
+        from songs: [SongRecord],
+        sort: CollectionSortOrder = .alphabetical
+    ) -> [LocalCollectionGroup] {
+        let grouped = Dictionary(grouping: songs) { song -> String in
+            let name = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? "Sin álbum" : name
+        }
+        let items = grouped.map { key, groupSongs in
+            LocalCollectionGroup(
+                kind: .album,
+                name: key,
+                artwork: groupSongs.compactMap(\.artwork).first(where: { !$0.isEmpty }),
+                count: groupSongs.count,
+                latestAddedAt: groupSongs.map(\.addedAt).max() ?? 0
+            )
+        }
+        return sortGroups(items, by: sort)
+    }
+
+    /// Groups songs by primary artist name and sorts either alphabetically or by most recently added.
+    static func artistGroups(
+        from songs: [SongRecord],
+        sort: CollectionSortOrder = .alphabetical
+    ) -> [LocalCollectionGroup] {
+        let grouped = Dictionary(grouping: songs) { song -> String in
+            let primary = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let fallback = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = primary.isEmpty ? fallback : primary
+            return name.isEmpty ? "Artista desconocido" : name
+        }
+        let items = grouped.map { key, groupSongs in
+            LocalCollectionGroup(
+                kind: .artist,
+                name: key,
+                artwork: groupSongs.compactMap(\.artwork).first(where: { !$0.isEmpty }),
+                count: groupSongs.count,
+                latestAddedAt: groupSongs.map(\.addedAt).max() ?? 0
+            )
+        }
+        return sortGroups(items, by: sort)
+    }
+
+    private static func sortGroups(
+        _ groups: [LocalCollectionGroup],
+        by sort: CollectionSortOrder
+    ) -> [LocalCollectionGroup] {
+        switch sort {
+        case .alphabetical:
+            return groups.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        case .dateAdded:
+            return groups.sorted { lhs, rhs in
+                if lhs.latestAddedAt != rhs.latestAddedAt {
+                    return lhs.latestAddedAt > rhs.latestAddedAt
+                }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+        }
+    }
+}

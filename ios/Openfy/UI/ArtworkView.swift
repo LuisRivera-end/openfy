@@ -1,6 +1,36 @@
 import SwiftUI
+import UIKit
 
-/// Remote square or circular artwork with surface placeholder and one-time ytimg fallback.
+/// Thread-safe in-memory image cache preventing thumbnail flicker across tab switches and scrolling.
+final class ArtworkImageCache: @unchecked Sendable {
+    static let shared = ArtworkImageCache()
+
+    private let cache: NSCache<NSString, UIImage> = {
+        let storage = NSCache<NSString, UIImage>()
+        storage.countLimit = 240
+        storage.totalCostLimit = 64 * 1024 * 1024
+        return storage
+    }()
+
+    private init() {}
+
+    func image(forKey key: String) -> UIImage? {
+        cache.object(forKey: key as NSString)
+    }
+
+    func insert(_ image: UIImage, forKey key: String) {
+        let cost: Int
+        if let cgImage = image.cgImage {
+            cost = cgImage.bytesPerRow * cgImage.height
+        } else {
+            cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+        }
+        cache.setObject(image, forKey: key as NSString, cost: max(cost, 1))
+    }
+}
+
+/// Remote or local square/circular artwork with in-memory NSCache, smooth fade-in,
+/// distinct loading vs. missing-artwork placeholders, and one-time ytimg fallback.
 struct ArtworkView: View {
     enum Resolution: Equatable {
         /// Request a rendition sized for `points * displayScale` pixels.
@@ -9,19 +39,32 @@ struct ArtworkView: View {
         case large
     }
 
+    private enum LoadState: Equatable {
+        case loading
+        case loaded
+        case missing
+    }
+
+    private static let filesRoot: URL? = try? LibraryDatabase.filesRoot()
+
     let source: String?
     let resolution: Resolution
-    let cornerRadius: CGFloat
+    let cornerRadius: CGFloat?
     let isCircular: Bool
 
+    @Environment(\.openfyColors) private var colors
     @Environment(\.displayScale) private var displayScale
-    @State private var attemptedPrimary: String?
-    @State private var fallbackURLString: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var loadedImage: UIImage?
+    @State private var loadedKey: String?
+    @State private var loadState: LoadState = .loading
+    @State private var imageOpacity: Double = 1
 
     init(
         source: String?,
         resolution: Resolution,
-        cornerRadius: CGFloat = Theme.Radius.sm,
+        cornerRadius: CGFloat? = nil,
         isCircular: Bool = false
     ) {
         self.source = source
@@ -30,8 +73,21 @@ struct ArtworkView: View {
         self.isCircular = isCircular
     }
 
+    private var effectiveCornerRadius: CGFloat {
+        cornerRadius ?? colors.radii.art
+    }
+
+    private var borderWidth: CGFloat {
+        colors.style == .minimal ? 1.0 / max(displayScale, 1.0) : 0.5
+    }
+
+    private var isRemoteSource: Bool {
+        guard let source, !source.isEmpty else { return false }
+        return source.hasPrefix("https://") || source.hasPrefix("http://")
+    }
+
     private var primaryURLString: String? {
-        guard let source, !source.isEmpty else { return nil }
+        guard isRemoteSource, let source else { return nil }
         switch resolution {
         case let .sized(points):
             let pixels = max(1, Int((points * displayScale).rounded()))
@@ -41,11 +97,37 @@ struct ArtworkView: View {
         }
     }
 
-    private var activeURLString: String? {
-        if let primary = primaryURLString, attemptedPrimary == primary, let fallback = fallbackURLString {
-            return fallback
+    private var localFileURL: URL? {
+        guard let source, !source.isEmpty, !isRemoteSource else { return nil }
+        if source.hasPrefix("file://"), let url = URL(string: source) {
+            return url
         }
-        return primaryURLString
+        if source.hasPrefix("/") {
+            return URL(fileURLWithPath: source)
+        }
+        return Self.filesRoot?.appendingPathComponent(source)
+    }
+
+    private var cacheKey: String? {
+        if let primary = primaryURLString {
+            return primary
+        }
+        if let fileURL = localFileURL {
+            return "file:\(fileURL.path)"
+        }
+        return nil
+    }
+
+    /// Synchronously resolves cached artwork to avoid flashing a placeholder on tab switches.
+    private var displayedImage: UIImage? {
+        guard let key = cacheKey else { return nil }
+        if let cached = ArtworkImageCache.shared.image(forKey: key) {
+            return cached
+        }
+        if loadedKey == key, let loadedImage {
+            return loadedImage
+        }
+        return nil
     }
 
     var body: some View {
@@ -62,60 +144,49 @@ struct ArtworkView: View {
                     .clipShape(Circle())
                     .overlay(
                         Circle()
-                            .strokeBorder(Theme.Colors.border, lineWidth: 0.5)
+                            .strokeBorder(colors.line, lineWidth: borderWidth)
                     )
             } else {
                 content
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: effectiveCornerRadius, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(Theme.Colors.border, lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: effectiveCornerRadius, style: .continuous)
+                            .strokeBorder(colors.line, lineWidth: borderWidth)
                     )
             }
         }
         .accessibilityHidden(true)
+        .task(id: cacheKey) {
+            await loadArtwork()
+        }
     }
 
     @ViewBuilder
     private var artworkContent: some View {
-        if let urlString = activeURLString, let url = URL(string: urlString) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .empty:
-                    placeholder
-                case let .success(image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                case .failure:
-                    if let primary = primaryURLString,
-                       attemptedPrimary != primary,
-                       let next = ArtworkUrls.fallback(primary),
-                       next != primary {
-                        placeholder
-                            .task(id: primary) {
-                                attemptedPrimary = primary
-                                fallbackURLString = next
-                            }
-                    } else {
-                        placeholder
-                    }
-                @unknown default:
-                    placeholder
-                }
-            }
-            .id(urlString)
+        if let image = displayedImage {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .opacity(imageOpacity)
+        } else if cacheKey == nil || loadState == .missing {
+            missingPlaceholder
         } else {
-            placeholder
+            loadingPlaceholder
         }
     }
 
-    private var placeholder: some View {
+    /// Quiet surface shown while an image is actively fetching (never flashes a musical note).
+    private var loadingPlaceholder: some View {
+        colors.artworkFallback
+    }
+
+    /// Explicit placeholder shown only when no artwork URL exists or loading fails.
+    private var missingPlaceholder: some View {
         ZStack {
-            Theme.Colors.surface
+            colors.artworkFallback
             Image(systemName: "music.note")
                 .font(placeholderIconFont)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(colors.secondaryForeground)
         }
     }
 
@@ -125,6 +196,95 @@ struct ArtworkView: View {
             return .body
         case .large:
             return .largeTitle
+        }
+    }
+
+    @MainActor
+    private func loadArtwork() async {
+        guard let key = cacheKey else {
+            loadedImage = nil
+            loadedKey = nil
+            loadState = .missing
+            imageOpacity = 1
+            return
+        }
+
+        if let cached = ArtworkImageCache.shared.image(forKey: key) {
+            loadedImage = cached
+            loadedKey = key
+            loadState = .loaded
+            imageOpacity = 1
+            return
+        }
+
+        if loadedKey != key {
+            loadedImage = nil
+            loadedKey = nil
+        }
+        loadState = .loading
+
+        let fetched: UIImage?
+        if let primary = primaryURLString {
+            fetched = await fetchRemoteImage(primary: primary)
+        } else if let fileURL = localFileURL {
+            fetched = await Task.detached(priority: .utility) {
+                guard let data = try? Data(contentsOf: fileURL) else { return nil }
+                return UIImage(data: data)
+            }.value
+        } else {
+            fetched = nil
+        }
+
+        guard !Task.isCancelled else { return }
+
+        if let fetched {
+            ArtworkImageCache.shared.insert(fetched, forKey: key)
+            if reduceMotion {
+                loadedImage = fetched
+                loadedKey = key
+                loadState = .loaded
+                imageOpacity = 1
+            } else {
+                imageOpacity = 0
+                loadedImage = fetched
+                loadedKey = key
+                loadState = .loaded
+                withAnimation(.easeOut(duration: 0.18)) {
+                    imageOpacity = 1
+                }
+            }
+        } else {
+            loadedImage = nil
+            loadedKey = nil
+            loadState = .missing
+            imageOpacity = 1
+        }
+    }
+
+    private func fetchRemoteImage(primary: String) async -> UIImage? {
+        if let image = await downloadImage(urlString: primary) {
+            return image
+        }
+        guard !Task.isCancelled,
+              let fallback = ArtworkUrls.fallback(primary),
+              fallback != primary else {
+            return nil
+        }
+        return await downloadImage(urlString: fallback)
+    }
+
+    private func downloadImage(urlString: String) async -> UIImage? {
+        guard let url = URL(string: urlString) else { return nil }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                return nil
+            }
+            return await Task.detached(priority: .utility) {
+                UIImage(data: data)
+            }.value
+        } catch {
+            return nil
         }
     }
 }

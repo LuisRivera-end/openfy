@@ -161,7 +161,39 @@ describe('Android private synchronization', () => {
     const result = exchangeSync(deviceId, token, 0, [operation('playlist', id, { name: 'Editada offline', trackIds: ['youtube:abcdefghijk'], songs: [a] }, 0)])
     expect(result.acknowledgements[0]?.conflictId).toBeTruthy()
     expect(libraryConnection().prepare('SELECT name FROM playlists WHERE id=?').get(id)).toEqual({ name: 'Compartida' })
-    expect(libraryConnection().prepare('SELECT name FROM playlists WHERE id=?').get(result.acknowledgements[0]!.conflictId!)).toEqual({ name: 'Editada offline (conflicto Android)' })
+    expect(libraryConnection().prepare('SELECT name FROM playlists WHERE id=?').get(result.acknowledgements[0]!.conflictId!)).toEqual({ name: 'Editada offline (conflicto Android de prueba)' })
+  })
+
+  it('clamps conflict copy name to 100 UTF-16 characters with long playlist and device names', () => {
+    const longDeviceId = randomUUID()
+    const longDeviceName = 'iPhone 16 Pro Max de Alejandro con un nombre muy largo para probar recorte'
+    const longPairing = createPairing()
+    const longToken = pairDevice(longPairing.code, longDeviceId, longDeviceName).token
+    const longPlaylistName = `${'A'.repeat(46)}   ${'B'.repeat(51)}`
+    expect(longPlaylistName).toHaveLength(100)
+
+    const result = exchangeSync(longDeviceId, longToken, 0, [
+      {
+        operationId: randomUUID(),
+        sequence: 1,
+        kind: 'playlist',
+        entityId: id,
+        baseRevision: 0,
+        payload: { name: longPlaylistName, trackIds: ['youtube:abcdefghijk'], songs: [a] },
+      },
+    ])
+    const conflictId = result.acknowledgements[0]?.conflictId
+    expect(conflictId).toBeTruthy()
+    const row = libraryConnection().prepare('SELECT name FROM playlists WHERE id=?').get(conflictId) as { name: string }
+    const expectedLabel = longDeviceName.trim().slice(0, 40)
+    const expectedSuffix = ` (conflicto ${expectedLabel})`
+    expect(row.name.length).toBeLessThanOrEqual(100)
+    expect(row.name.endsWith(expectedSuffix)).toBe(true)
+    expect(row.name).toBe(`${'A'.repeat(46)}${expectedSuffix}`)
+    expect(row.name).not.toContain('  (conflicto')
+    // Follow-up exchange must succeed with the stored conflict playlist name.
+    const followUp = exchangeSync(longDeviceId, longToken, 0, [])
+    expect(followUp.changes.some(change => change.entityId === conflictId)).toBe(true)
   })
 
   it('deletes the shared projection while preserving local music in an excluded playlist', () => {

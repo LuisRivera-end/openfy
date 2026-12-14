@@ -49,7 +49,7 @@ concurrency:
 jobs:
   test:
     name: Pruebas en el simulador
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,11 +88,15 @@ jobs:
             process.exit(1);')
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Pruebas
+        # A hung test fails on its own (per-test allowance) and the step stops before the job does,
+        # so the summary and the result bundle below still run.
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           xcodebuild test -project ios/Openfy.xcodeproj -scheme Openfy \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -derivedDataPath ios/build/dd -resultBundlePath ios/build/TestResults.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
             CODE_SIGNING_ALLOWED=NO -quiet
       - name: Resumen de las pruebas
         if: always() && hashFiles('ios/build/TestResults.xcresult/Info.plist') != ''
@@ -105,11 +109,88 @@ jobs:
           path: ios/build/TestResults.xcresult
           if-no-files-found: ignore
 
+  capturas:
+    name: Capturas iOS
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && inputs.publish && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Paquete del proveedor
+        run: node scripts/build-ios-provider.mjs ios/build/provider
+      - name: Generar el proyecto
+        run: |
+          brew install xcodegen
+          cp public/icons/icon-1024.png ios/Openfy/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          cd ios && xcodegen generate
+      - name: Elegir iPhone con iOS 26
+        id: simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const runtimes = Object.entries(data.devices).filter(([id]) => /iOS-26-/.test(id))
+              .sort((a, b) => b[0].localeCompare(a[0], undefined, {numeric:true}));
+            for (const [, devices] of runtimes) {
+              const phones = devices.filter(d => d.isAvailable && /^iPhone/.test(d.name));
+              phones.sort((a,b) => (b.name === "iPhone 17 Pro") - (a.name === "iPhone 17 Pro") || b.name.localeCompare(a.name, undefined, {numeric:true}));
+              if (phones.length) { console.log(phones[0].udid); process.exit(0); }
+            }
+            process.exit(1);')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Capturar pantallas
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath ios/build/dd-capturas -resultBundlePath ios/build/Capturas.xcresult \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 1200 \
+            CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Extraer capturas
+        if: always() && hashFiles('ios/build/Capturas.xcresult/Info.plist') != ''
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool export attachments --path ios/build/Capturas.xcresult --output-path ios/build/adjuntos
+          mkdir -p ios/build/capturas
+          node -e '
+            const fs = require("fs"), path = require("path");
+            const input = "ios/build/adjuntos", output = "ios/build/capturas";
+            const manifest = JSON.parse(fs.readFileSync(path.join(input, "manifest.json"), "utf8"));
+            for (const test of manifest) for (const a of test.attachments || []) {
+              if (!a.exportedFileName?.toLowerCase().endsWith(".png")) continue;
+              const match = /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(a.suggestedHumanReadableName || "");
+              if (!match) continue;
+              let name = match[1] + ".png", n = 2;
+              while (fs.existsSync(path.join(output, name))) name = match[1] + "-" + n++ + ".png";
+              fs.copyFileSync(path.join(input, a.exportedFileName), path.join(output, name));
+            }'
+      - name: Guardar capturas
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capturas-ios
+          path: |
+            ios/build/capturas
+            ios/build/adjuntos/manifest.json
+          if-no-files-found: warn
+
   package:
     name: Paquete .ipa sin firmar
     if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
     needs: test
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Comprobar la etiqueta

@@ -19,6 +19,14 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    from: 7.0.0
+  # Spotify data export reader (same limits as Android's SpotifyExport.kt).
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    from: 0.9.19
 targets:
   QuickJS:
     type: library.static
@@ -42,6 +50,8 @@ targets:
         buildPhase: resources
     dependencies:
       - target: QuickJS
+      - package: GRDB
+      - package: ZIPFoundation
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios
@@ -67,7 +77,10 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIUserInterfaceStyle: Dark
+        # No UIUserInterfaceStyle: ThemeStore follows the system or forces light/dark per user choice.
+        NSLocalNetworkUsageDescription: Openfy busca tu PC con Openfy en la red local para sincronizar favoritos y listas.
+        NSBonjourServices: [_openfy._tcp]
+        NSCameraUsageDescription: Openfy usa la cámara para leer el código QR de vinculación de tu PC.
     scheme:
       testTargets: [OpenfyTests]
   OpenfyTests:
@@ -87,3 +100,24 @@ targets:
         SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Native/include"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Openfy.app/Openfy"
         BUNDLE_LOADER: "$(TEST_HOST)"
+
+  OpenfyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [OpenfyUITests]
+    dependencies:
+      - target: Openfy
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.openfy.ios.uitests
+        TEST_TARGET_NAME: Openfy
+
+schemes:
+  OpenfyScreenshots:
+    build:
+      targets:
+        Openfy: all
+        OpenfyUITests: [test]
+    test:
+      targets: [OpenfyUITests]

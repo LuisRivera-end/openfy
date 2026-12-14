@@ -2,11 +2,77 @@ import AVFoundation
 import Combine
 import Foundation
 
+extension Track {
+    private var catalogSeconds: Double? {
+        guard let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
+    }
+
+    /// YouTube's fragmented MP4 can report an inflated item duration, even after readiness.
+    /// Limit both decks on the media timeline so the normal end notification drives the queue.
+    var playbackEndSeconds: Double? { isLocal ? nil : catalogSeconds }
+
+    static let playbackEndMarginSeconds: Double = 1.5
+
+    func playbackPosition(_ seconds: Double) -> Double {
+        min(max(0, seconds), playbackEndSeconds ?? .infinity)
+    }
+
+    func playbackSeconds(itemSeconds: @autoclosure () -> Double?) -> Double {
+        if let playbackEndSeconds { return playbackEndSeconds }
+        if let seconds = itemSeconds(), seconds.isFinite, seconds > 0 { return seconds }
+        return catalogSeconds ?? 0
+    }
+}
+
 /// Persisted paused session: restored at launch without asking YouTube (as on Android).
 struct PlaybackSession: Codable, Equatable {
+    // The evaluator sees a linear timeline. Append one virtual slot when wrapping,
+    // but always address the real entry for analysis, preloading and playback.
+    static func mixTarget(after index: Int, count: Int, repeatMode: RepeatMode,
+                          sleeping: Bool) -> (index: Int, timelineCount: Int)? {
+        guard count > 1, repeatMode != .one,
+              let target = nextIndex(after: index, count: count, repeatMode: repeatMode,
+                                     sleepAtTrackEnd: sleeping) else { return nil }
+        return (target, target == 0 ? count + 1 : count)
+    }
+
+    static func nextIndex(after index: Int, count: Int, repeatMode: RepeatMode = .off,
+                          sleepAtTrackEnd: Bool = false) -> Int? {
+        guard !sleepAtTrackEnd, index >= 0, index < count else { return nil }
+        if repeatMode == .one { return index }
+        if index + 1 < count { return index + 1 }
+        return repeatMode == .all ? 0 : nil
+    }
+
     var queue: [Track]
     var index: Int
     var position: Double
+    var queueContext: String?
+    var repeatMode: RepeatMode?
+    var shuffleMode: ShuffleMode?
+    var queueEntryKeys: [String]?
+    var originalOrder: [String]?
+
+    init(
+        queue: [Track],
+        index: Int,
+        position: Double,
+        shuffleMode: ShuffleMode? = nil,
+        queueEntryKeys: [String]? = nil,
+        originalOrder: [String]? = nil,
+        repeatMode: RepeatMode? = nil,
+        queueContext: String? = nil
+    ) {
+        self.queue = queue
+        self.index = index
+        self.position = position
+        self.shuffleMode = shuffleMode
+        self.queueEntryKeys = queueEntryKeys
+        self.originalOrder = originalOrder
+        self.repeatMode = repeatMode
+        self.queueContext = queueContext
+    }
 }
 
 struct PlaybackSessionStore {
@@ -35,8 +101,8 @@ struct PlaybackSessionStore {
     }
 }
 
-/// The app's single player: an in-memory queue over AVPlayer, lock screen controls and the
-/// audio session rules (resume only when iOS allows it, pause when the output disappears).
+/// Dual-deck playback controller over two `AVPlayer` instances with crossfade, AutoMix beatmatch,
+/// 3-state Smart Shuffle, lock screen controls, listening telemetry, and audio session rules.
 @MainActor
 final class PlaybackController: ObservableObject {
     enum Status: Equatable {
@@ -52,40 +118,150 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var status: Status = .idle
     /// Seconds into the current track.
     @Published private(set) var position: Double = 0
-    /// Seconds; falls back to the catalog duration until AVPlayer knows it.
+    /// Shared timeline in seconds for progress, Now Playing, transitions and listening.
     @Published private(set) var duration: Double = 0
+    /// 3-state shuffle mode (`off` -> `shuffle` -> `smart`).
+    @Published private(set) var shuffleMode: ShuffleMode = .off
+    /// True while two decks are overlapping in a crossfade/AutoMix transition.
+    @Published private(set) var queueContext: String?
+    @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var sleepTimerEnd: Date?
+    @Published private(set) var sleepAtTrackEnd = false
+    private var sleepTask: Task<Void, Never>?
+    private var isFadingToSleep = false
+    @Published private(set) var isTransitionActive = false
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var isPlaying: Bool { status == .playing || status == .loading }
-    var hasNext: Bool { index + 1 < queue.count }
+    // Explicit skips bypass repeat-one. Only natural completion loops the current song.
+    private var nextIndex: Int? {
+        PlaybackSession.nextIndex(after: index, count: queue.count, repeatMode: repeatMode == .all ? .all : .off)
+    }
+    private var mixTarget: (index: Int, timelineCount: Int)? {
+        PlaybackSession.mixTarget(after: index, count: queue.count, repeatMode: repeatMode,
+                                  sleeping: sleepAtTrackEnd || isFadingToSleep)
+    }
+    private var mixIndex: Int? { mixTarget?.index }
+    var hasNext: Bool { nextIndex != nil }
     var hasPrevious: Bool { index > 0 }
 
-    private let player = AVPlayer()
+    // Dual-deck AVPlayer instances (swapped when a transition begins, matching Android).
+    private let deckA = AVPlayer()
+    private let deckB = AVPlayer()
+    private var activeDeck: AVPlayer
+    private var standbyDeck: AVPlayer
+    private var fadingOutDeck: AVPlayer?
+
     private let loader: YouTubeResourceLoader
+    private let library: LibraryRepository?
+    private let downloads: DownloadManager?
+    private let store: PlaybackSessionStore
+    let mixSettings: MixSettings
+    let mixStore: MixStore
+    private let analysisScheduler: MixAnalysisScheduler
     private let audioSession = AudioSessionCoordinator()
     private let nowPlaying = NowPlaying()
-    private let store: PlaybackSessionStore
-    private var itemObservation: NSKeyValueObservation?
-    private var controlObservation: NSKeyValueObservation?
-    private var endObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var timeObserver: Any?
+
+    private var activeItemObservation: NSKeyValueObservation?
+    private var standbyItemObservation: NSKeyValueObservation?
+    private var controlObservationA: NSKeyValueObservation?
+    private var controlObservationB: NSKeyValueObservation?
+    private var activeEndObserver: NSObjectProtocol?
+    private var fadingOutEndObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var timeObserverA: Any?
+    nonisolated(unsafe) private var timeObserverB: Any?
+    private var cancellables: Set<AnyCancellable> = []
+
     private var resumeAfterInterruption = false
     private var lastSaved = Date.distantPast
     /// True while the restored session waits for the first play to create its player item.
     private var needsItem = false
 
-    init(loader: YouTubeResourceLoader, store: PlaybackSessionStore = PlaybackSessionStore()) {
+    // Queue order tracking for 3-state Shuffle / Smart Shuffle.
+    private var queueEntryKeys: [String] = []
+    private var originalOrder: [String] = []
+    private var shuffleTask: Task<Void, Never>?
+
+    // Preload & active overlap state.
+    private var preloadedKey: String?
+    private var preloadedPlan: TransitionPlan?
+    private var preloadedEntryID: String?
+    private var preloadedIndex: Int?
+    private var preloadedTrack: Track?
+    private var isStandbyReady = false
+    private var failedPreloadKey: String?
+    private var transitionTask: Task<Void, Never>?
+    private var activeTransition: ActiveTransition?
+
+    private struct ActiveTransition {
+        let plan: TransitionPlan
+        let effectiveDurationSec: Double
+        let outgoingDeck: AVPlayer
+        let incomingDeck: AVPlayer
+        var elapsedSec: Double
+        var lastTickUptime: TimeInterval
+    }
+
+    // Listening telemetry state (inactive when `library` is nil).
+    private var listeningClock = ListeningClock()
+    private var activeSession: ActiveListeningSession?
+    private var pendingListening: [String: Int64] = [:]
+    private var pendingCounted = false
+    private var lastSampleMonotonicMs: Int64 = 0
+    private var lastFlushMonotonicMs: Int64 = 0
+
+    init(
+        loader: YouTubeResourceLoader,
+        library: LibraryRepository? = nil,
+        downloads: DownloadManager? = nil,
+        store: PlaybackSessionStore = PlaybackSessionStore(),
+        mixSettings: MixSettings? = nil,
+        mixStore: MixStore = MixStore()
+    ) {
         self.loader = loader
+        self.library = library
+        self.downloads = downloads
         self.store = store
-        player.automaticallyWaitsToMinimizeStalling = true
+        // Built here, not as a default argument: defaults are evaluated outside the main actor.
+        let mixSettings = mixSettings ?? MixSettings()
+        self.mixSettings = mixSettings
+        self.mixStore = mixStore
+        self.activeDeck = deckA
+        self.standbyDeck = deckB
+        self.analysisScheduler = MixAnalysisScheduler(store: mixStore, loader: loader)
+        self.shuffleMode = mixSettings.shuffleMode
+
+        deckA.automaticallyWaitsToMinimizeStalling = true
+        deckB.automaticallyWaitsToMinimizeStalling = true
+
         if let session = store.load() {
+            queueContext = session.queueContext
+            repeatMode = session.repeatMode ?? .off
             queue = session.queue
             index = session.index
-            position = session.position
-            duration = session.queue[session.index].duration ?? 0
+            let track = session.queue[session.index]
+            position = track.playbackPosition(session.position)
+            duration = track.playbackSeconds(itemSeconds: nil)
             status = .paused
             needsItem = true
+            if let savedKeys = session.queueEntryKeys, savedKeys.count == session.queue.count,
+               Set(savedKeys).count == savedKeys.count {
+                queueEntryKeys = savedKeys
+            } else {
+                queueEntryKeys = Self.makeEntryKeys(count: session.queue.count)
+            }
+            if let savedOriginal = session.originalOrder, savedOriginal.count == queueEntryKeys.count,
+               Set(savedOriginal) == Set(queueEntryKeys) {
+                originalOrder = savedOriginal
+            } else {
+                originalOrder = queueEntryKeys
+            }
+            if let savedShuffle = session.shuffleMode {
+                shuffleMode = savedShuffle
+                mixSettings.setShuffleMode(savedShuffle)
+            }
         }
+
         audioSession.onEvent = { [weak self] event in self?.handle(event) }
         nowPlaying.configure(.init(
             play: { [weak self] in MainActor.assumeIsolated { self?.play() } },
@@ -95,43 +271,277 @@ final class PlaybackController: ObservableObject {
             previous: { [weak self] in MainActor.assumeIsolated { self?.previous() } },
             seek: { [weak self] seconds in MainActor.assumeIsolated { self?.seek(to: seconds) } }
         ))
-        controlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+
+        controlObservationA = deckA.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let control = player.timeControlStatus
-            Task { @MainActor in self?.apply(control) }
+            Task { @MainActor in self?.apply(control, from: player) }
         }
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.tick(time) }
+        controlObservationB = deckB.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let control = player.timeControlStatus
+            Task { @MainActor in self?.apply(control, from: player) }
         }
+
+        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+        timeObserverA = deckA.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.tick(time, from: self.deckA)
+            }
+        }
+        timeObserverB = deckB.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.tick(time, from: self.deckB)
+            }
+        }
+
+        analysisScheduler.onAnalysisReady = { [weak self] _, _ in
+            self?.monitorTransition()
+        }
+
+        mixSettings.$transitionMode
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] mode in
+                guard let self else { return }
+                if mode == .off {
+                    self.cancelTransitionAndPreload()
+                    self.analysisScheduler.cancelStreamingAnalysis()
+                } else {
+                    self.scheduleUpcomingAnalysis()
+                    self.monitorTransition()
+                }
+            }
+            .store(in: &cancellables)
+
+        mixSettings.$smartDuration
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.scheduleUpcomingAnalysis()
+                self.monitorTransition()
+            }
+            .store(in: &cancellables)
+
+        mixSettings.$analyzeOnCellular
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.scheduleUpcomingAnalysis()
+            }
+            .store(in: &cancellables)
+
         refreshNowPlaying()
     }
 
     deinit {
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        sleepTask?.cancel()
+        if let timeObserverA { deckA.removeTimeObserver(timeObserverA) }
+        if let timeObserverB { deckB.removeTimeObserver(timeObserverB) }
     }
 
     // MARK: - Commands
 
     /// Replaces the queue and starts `tracks[startAt]`.
     func play(_ tracks: [Track], startAt: Int = 0) {
+        play(tracks, startAt: startAt, context: nil)
+    }
+
+    func play(_ tracks: [Track], startAt: Int = 0, context: String?) {
         guard tracks.indices.contains(startAt) else { return }
+        queueContext = context
+        replaceQueue(tracks, startAt: startAt, shuffleFirst: false)
+    }
+
+    func playShuffled(_ tracks: [Track]) {
+        playShuffled(tracks, context: nil)
+    }
+
+    func playShuffled(_ tracks: [Track], context: String?) {
+        guard !tracks.isEmpty else { return }
+        queueContext = context
+        shuffleMode = .shuffle
+        mixSettings.setShuffleMode(.shuffle)
+        replaceQueue(tracks, startAt: 0, shuffleFirst: true)
+    }
+
+    func cycleRepeatMode() {
+        repeatMode = repeatMode.next
+        refreshQueue()
+    }
+
+    var upcoming: [QueueItem] {
+        zip(queueEntryKeys.dropFirst(index + 1), queue.dropFirst(index + 1))
+            .map { QueueItem(id: $0.0, track: $0.1) }
+    }
+
+    func addToQueue(_ tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        editQueue { $0.insert(tracks, playNext: false) }
+    }
+
+    func playNext(_ tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        editQueue { $0.insert(tracks, playNext: true) }
+    }
+
+    func moveUpcoming(fromOffsets: IndexSet, toOffset: Int) {
+        editQueue { $0.moveUpcoming(fromOffsets: fromOffsets, toOffset: toOffset) }
+    }
+
+    func removeUpcoming(id: String) {
+        editQueue { $0.removeUpcoming(id: id) }
+    }
+
+    func jump(toEntry id: String) {
+        guard let target = queueEntryKeys.firstIndex(of: id) else { return }
+        shuffleTask?.cancel()
+        load(index: target, from: 0, autoplay: true)
+    }
+
+    private func editQueue(_ edit: (inout QueueState) -> Void) {
+        var state = QueueState(queue: queue, keys: queueEntryKeys, originalOrder: originalOrder,
+                               index: index, shuffleMode: shuffleMode)
+        edit(&state)
+        let keys = state.entries.map(\.id)
+        guard keys != queueEntryKeys else { return }
+        shuffleTask?.cancel()
+        let wasEmpty = queue.isEmpty
+        queueEntryKeys = keys
+        originalOrder = state.originalOrder
+        queue = state.entries.map(\.track)
+        if wasEmpty, let track = current {
+            needsItem = true
+            status = .paused
+            position = 0
+            duration = track.playbackSeconds(itemSeconds: nil)
+        }
+        refreshQueue()
+    }
+
+    private func refreshQueue() {
+        if let target = preloadedIndex,
+           !queueEntryKeys.indices.contains(target) || target != mixIndex || preloadedEntryID != queueEntryKeys[target] {
+            cancelPreloadOnly()
+        }
+        failedPreloadKey = nil
+        save(force: true)
+        refreshNowPlaying()
+        scheduleUpcomingAnalysis()
+        monitorTransition()
+    }
+
+    func setSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        guard minutes > 0 else { return }
+        let end = SleepTimer.end(minutes: minutes)
+        sleepTimerEnd = end
+        sleepTask = SleepTimer.schedule(until: end) { [weak self] in self?.fadeToSleep() }
+    }
+
+    func setSleepAtTrackEnd() {
+        clearTimer()
+        sleepAtTrackEnd = true
+        cancelPreloadOnly()
+        scheduleUpcomingAnalysis()
+    }
+
+    func cancelSleepTimer() {
+        clearTimer()
+        scheduleUpcomingAnalysis()
+        monitorTransition()
+    }
+
+    private func clearTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        if isFadingToSleep { activeDeck.volume = 1 }
+        isFadingToSleep = false
+        sleepTimerEnd = nil
+        sleepAtTrackEnd = false
+    }
+
+    private func fadeToSleep() {
+        cancelTransitionAndPreload()
+        isFadingToSleep = true
+        sleepTask = Task { [weak self] in
+            for step in 1...20 {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.activeDeck.volume = 1 - Float(step) / 20
+            }
+            self?.pause()
+            self?.cancelSleepTimer()
+        }
+    }
+
+    private func replaceQueue(_ tracks: [Track], startAt: Int, shuffleFirst: Bool) {
+        guard tracks.indices.contains(startAt) else { return }
+        shuffleTask?.cancel()
+        cancelTransitionAndPreload()
+        flushListening()
+
+        let keys = Self.makeEntryKeys(count: tracks.count)
+        originalOrder = keys
+        queueEntryKeys = keys
         queue = tracks
-        loader.retain(only: Set(tracks.map(\.videoId)))
+
+        if shuffleMode != .off && tracks.count > 1 {
+            let paired = zip(keys, tracks).map { QueueEntry(key: $0.0, track: $0.1) }
+            let reordered = SmartQueue.orderPending(
+                entries: paired,
+                index: shuffleFirst ? -1 : startAt,
+                originalOrder: originalOrder,
+                mode: shuffleMode,
+                entryKeyOf: \.key,
+                analysisFor: { [mixStore] entry in
+                    mixStore.cachedAnalysis(songId: entry.track.songId, videoId: entry.track.videoId)
+                }
+            )
+            queue = reordered.map(\.track)
+            queueEntryKeys = reordered.map(\.key)
+            if shuffleMode == .smart {
+                refineSmartOrderAsync(expectedKeys: queueEntryKeys, anchorIndex: startAt)
+            }
+        }
+
+        loader.retain(only: Set(queue.map(\.videoId).filter { !$0.isEmpty }))
         load(index: startAt, from: 0, autoplay: true)
     }
 
     func play() {
         guard current != nil else { return }
-        if needsItem || player.currentItem == nil || status.isFailure {
+        if activeTransition != nil {
+            audioSession.activate()
+            resumeTransitionPlayback()
+            return
+        }
+        if needsItem || activeDeck.currentItem == nil || status.isFailure {
             load(index: index, from: status.isFailure ? 0 : position, autoplay: true)
             return
         }
         audioSession.activate()
-        player.play()
+        activeDeck.play()
     }
 
     func pause() {
+        sampleListening(forceFlush: true)
         resumeAfterInterruption = false
-        player.pause()
+        if var transition = activeTransition {
+            let now = ProcessInfo.processInfo.systemUptime
+            if status == .playing {
+                transition.elapsedSec += max(0, now - transition.lastTickUptime)
+            }
+            transition.lastTickUptime = now
+            activeTransition = transition
+            transitionTask?.cancel()
+            transitionTask = nil
+            transition.outgoingDeck.pause()
+            transition.incomingDeck.pause()
+        } else {
+            activeDeck.pause()
+        }
         if current != nil, !status.isFailure { status = .paused }
         save(force: true)
         refreshNowPlaying()
@@ -142,12 +552,13 @@ final class PlaybackController: ObservableObject {
     }
 
     func next() {
-        guard hasNext else { return }
-        load(index: index + 1, from: 0, autoplay: true)
+        guard let nextIndex else { return }
+        load(index: nextIndex, from: 0, autoplay: true)
     }
 
     /// Restarts the song after 3 s, otherwise goes to the previous one.
     func previous() {
+        cancelTransitionAndPreload()
         if position > 3 || !hasPrevious {
             seek(to: 0)
         } else {
@@ -156,80 +567,684 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        cancelTransitionAndPreload()
+        if status == .playing {
+            sampleListening(forceFlush: false)
+        }
+        listeningClock.rebase()
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         position = target
-        if needsItem || player.currentItem == nil {
+        if needsItem || activeDeck.currentItem == nil {
             save(force: true)
             refreshNowPlaying()
             return
         }
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        activeDeck.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         refreshNowPlaying()
     }
 
-    // MARK: - Items
+    // MARK: - 3-state Shuffle & Smart Shuffle
+
+    /// Cycles shuffle mode: `off` -> `shuffle` -> `smart` -> `off`, matching Android.
+    func cycleShuffleMode() {
+        setShuffleMode(MixAnalysis.nextShuffleMode(shuffleMode))
+    }
+
+    /// Applies an explicit `ShuffleMode`, reordering pending tracks strictly after `index`.
+    func setShuffleMode(_ mode: ShuffleMode) {
+        shuffleTask?.cancel()
+        cancelTransitionAndPreload()
+        shuffleMode = mode
+        mixSettings.setShuffleMode(mode)
+
+        guard queue.count > 1, index >= 0, index < queue.count - 1 else {
+            save(force: true)
+            return
+        }
+
+        if queueEntryKeys.count != queue.count {
+            queueEntryKeys = Self.makeEntryKeys(count: queue.count)
+            originalOrder = queueEntryKeys
+        }
+
+        let paired = zip(queueEntryKeys, queue).map { QueueEntry(key: $0.0, track: $0.1) }
+
+        if mode != .smart {
+            let reordered = SmartQueue.orderPending(
+                entries: paired,
+                index: index,
+                originalOrder: originalOrder,
+                mode: mode,
+                entryKeyOf: \.key
+            )
+            queue = reordered.map(\.track)
+            queueEntryKeys = reordered.map(\.key)
+            refreshQueue()
+            return
+        }
+
+        let snapshotKeys = queueEntryKeys
+        let snapshotIndex = index
+        let snapshotPaired = paired
+        let snapshotOriginal = originalOrder
+        let store = mixStore
+
+        shuffleTask = Task { [weak self] in
+            let songIds = snapshotPaired.map(\.track.songId)
+            var videoIds: [String: String] = [:]
+            for entry in snapshotPaired where !entry.track.videoId.isEmpty {
+                videoIds[entry.track.songId] = entry.track.videoId
+            }
+            let analyses = await store.loadAnalyses(songIds: songIds, videoIdsBySongId: videoIds)
+            guard !Task.isCancelled, let self else { return }
+            guard self.shuffleMode == .smart,
+                  self.index == snapshotIndex,
+                  self.queueEntryKeys == snapshotKeys
+            else { return }
+
+            let reordered = SmartQueue.orderPending(
+                entries: snapshotPaired,
+                index: snapshotIndex,
+                originalOrder: snapshotOriginal,
+                mode: .smart,
+                entryKeyOf: \.key,
+                analysisFor: { analyses[$0.track.songId] }
+            )
+            self.queue = reordered.map(\.track)
+            self.queueEntryKeys = reordered.map(\.key)
+            self.refreshQueue()
+        }
+    }
+
+    private func refineSmartOrderAsync(expectedKeys: [String], anchorIndex: Int) {
+        let snapshotTracks = queue
+        let snapshotOriginal = originalOrder
+        let store = mixStore
+
+        shuffleTask = Task { [weak self] in
+            let songIds = snapshotTracks.map(\.songId)
+            var videoIds: [String: String] = [:]
+            for track in snapshotTracks where !track.videoId.isEmpty {
+                videoIds[track.songId] = track.videoId
+            }
+            let analyses = await store.loadAnalyses(songIds: songIds, videoIdsBySongId: videoIds)
+            guard !Task.isCancelled, let self, !analyses.isEmpty else { return }
+            guard self.shuffleMode == .smart,
+                  self.index == anchorIndex,
+                  self.queueEntryKeys == expectedKeys
+            else { return }
+
+            let paired = zip(self.queueEntryKeys, self.queue).map { QueueEntry(key: $0.0, track: $0.1) }
+            let reordered = SmartQueue.orderPending(
+                entries: paired,
+                index: anchorIndex,
+                originalOrder: snapshotOriginal,
+                mode: .smart,
+                entryKeyOf: \.key,
+                analysisFor: { analyses[$0.track.songId] }
+            )
+            self.queue = reordered.map(\.track)
+            self.queueEntryKeys = reordered.map(\.key)
+            self.refreshQueue()
+        }
+    }
+
+    private struct QueueEntry {
+        let key: String
+        let track: Track
+    }
+
+    private static func makeEntryKeys(count: Int) -> [String] {
+        (0..<count).map { _ in UUID().uuidString.lowercased() }
+    }
+
+    // MARK: - Items & Asset Resolution
+
+    private func localAudioURL(for track: Track) -> URL? {
+        if track.isLocal {
+            let localURL = library?.song(id: track.songId).flatMap { library?.localFileURL(for: $0) }
+            if let localURL, FileManager.default.fileExists(atPath: localURL.path) {
+                return localURL
+            }
+            return nil
+        }
+        return downloads?.fileURL(forSongId: track.songId)
+    }
+
+    private func makeAsset(for track: Track) -> AVURLAsset? {
+        if track.isLocal {
+            guard let localURL = localAudioURL(for: track) else { return nil }
+            return AVURLAsset(url: URL(fileURLWithPath: localURL.path))
+        }
+        if let downloadedURL = downloads?.fileURL(forSongId: track.songId) {
+            return AVURLAsset(url: downloadedURL)
+        }
+        guard !track.videoId.isEmpty else { return nil }
+        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        return asset
+    }
+
+    private func makeItem(asset: AVURLAsset, track: Track, buffer: Double) -> AVPlayerItem {
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = buffer
+        item.audioTimePitchAlgorithm = .timeDomain
+        if let end = track.playbackEndSeconds {
+            // Catalog lengths are whole seconds; the margin keeps the real tail audible.
+            item.forwardPlaybackEndTime = CMTime(seconds: end + Track.playbackEndMarginSeconds, preferredTimescale: 600)
+        }
+        AudioEffects.shared.attach(to: item, track: track)
+        return item
+    }
+
+    private func playbackSeconds(for track: Track, item: AVPlayerItem?) -> Double {
+        track.playbackSeconds(itemSeconds: item?.duration.seconds)
+    }
+
+    private func updateDuration(for track: Track, item: AVPlayerItem) {
+        let seconds = playbackSeconds(for: track, item: item)
+        guard seconds > 0, seconds != duration else { return }
+        duration = seconds
+        refreshNowPlaying()
+    }
 
     private func load(index newIndex: Int, from start: Double, autoplay: Bool) {
         guard queue.indices.contains(newIndex) else { return }
+        cancelTransitionAndPreload()
+        sampleListening(forceFlush: true)
         index = newIndex
         needsItem = false
+        failedPreloadKey = nil
         let track = queue[newIndex]
-        position = start
-        duration = track.duration ?? 0
-        let asset = AVURLAsset(url: YouTubeResourceLoader.url(for: track.videoId))
-        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-        let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 30
-        itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        position = track.playbackPosition(start)
+        duration = track.playbackSeconds(itemSeconds: nil)
+        resetListening(for: track)
+
+        guard let asset = makeAsset(for: track) else {
+            activeDeck.replaceCurrentItem(with: nil)
+            let message = track.isLocal
+                ? "No se encontró el archivo de «\(track.title)»."
+                : "No se pudo reproducir «\(track.title)». Reintenta."
+            fail(track, message: message)
+            save(force: true)
+            return
+        }
+
+        let item = makeItem(asset: asset, track: track, buffer: 30)
+        activeDeck.volume = 1.0
+        activeDeck.defaultRate = 1.0
+
+        activeItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let failed = item.status == .failed
             let ready = item.status == .readyToPlay
-            let seconds = item.duration.seconds
             Task { @MainActor in
-                guard let self, self.player.currentItem === item else { return }
+                guard let self, self.activeDeck.currentItem === item else { return }
                 if failed { self.fail(track) }
-                if ready, seconds.isFinite, seconds > 0 { self.duration = seconds }
+                if ready { self.updateDuration(for: track, item: item) }
             }
         }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.finished() }
+        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
+        activeEndObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleActiveItemEnded() }
         }
-        player.replaceCurrentItem(with: item)
-        if start > 0 { player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+
+        activeDeck.replaceCurrentItem(with: item)
+        if position > 0 {
+            activeDeck.seek(to: CMTime(seconds: position, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         if autoplay {
             audioSession.activate()
             status = .loading
-            player.play()
+            activeDeck.play()
         } else {
             status = .paused
         }
         save(force: true)
         refreshNowPlaying()
+        scheduleUpcomingAnalysis()
+    }
+
+    private func handleActiveItemEnded() {
+        finished()
     }
 
     private func finished() {
-        if hasNext {
-            load(index: index + 1, from: 0, autoplay: true)
+        cancelTransitionAndPreload()
+        sampleListening(forceFlush: true)
+        let stop = sleepAtTrackEnd || isFadingToSleep || (sleepTimerEnd.map { $0 <= Date() } ?? false)
+        if stop { clearTimer() }
+        if let nextIndex = PlaybackSession.nextIndex(after: index, count: queue.count,
+                                                     repeatMode: repeatMode, sleepAtTrackEnd: stop) {
+            load(index: nextIndex, from: 0, autoplay: true)
         } else {
-            player.pause()
-            player.seek(to: .zero)
+            activeDeck.pause()
+            activeDeck.seek(to: .zero)
             position = 0
             status = .paused
+            if let track = current {
+                resetListening(for: track)
+            }
             save(force: true)
             refreshNowPlaying()
         }
     }
 
-    private func fail(_ track: Track) {
-        player.pause()
-        status = .failed("No se pudo reproducir «\(track.title)». Reintenta.")
+    private func fail(_ track: Track, message: String? = nil) {
+        cancelTransitionAndPreload()
+        activeDeck.pause()
+        status = .failed(message ?? "No se pudo reproducir «\(track.title)». Reintenta.")
         refreshNowPlaying()
+    }
+
+    // MARK: - Dual-deck Preload, Crossfade & AutoMix
+
+    private func scheduleUpcomingAnalysis() {
+        guard let currentTrack = current else {
+            analysisScheduler.cancelAll()
+            return
+        }
+
+        // Warm DB analyses for current and next track into memory cache.
+        var idsToWarm = [currentTrack.songId]
+        var videoIds: [String: String] = [:]
+        if !currentTrack.videoId.isEmpty { videoIds[currentTrack.songId] = currentTrack.videoId }
+
+        let nextTrack: Track? = mixIndex.map { queue[$0] }
+        if let nextTrack {
+            idsToWarm.append(nextTrack.songId)
+            if !nextTrack.videoId.isEmpty { videoIds[nextTrack.songId] = nextTrack.videoId }
+        }
+
+        let store = mixStore
+        Task { [weak self] in
+            _ = await store.loadAnalyses(songIds: idsToWarm, videoIdsBySongId: videoIds)
+            self?.monitorTransition()
+        }
+
+        // Local/downloaded files are analyzed in background for AutoMix & Smart Shuffle;
+        // streaming tracks are analyzed one at a time for the next track only.
+        var localTargets: [(songId: String, fileURL: URL)] = []
+        if let localURL = localAudioURL(for: currentTrack) {
+            localTargets.append((songId: currentTrack.songId, fileURL: localURL))
+        }
+
+        var streamTarget: MixAnalysisScheduler.StreamTarget?
+        if let nextTrack {
+            if let nextLocalURL = localAudioURL(for: nextTrack) {
+                localTargets.append((songId: nextTrack.songId, fileURL: nextLocalURL))
+            } else if !nextTrack.videoId.isEmpty {
+                streamTarget = MixAnalysisScheduler.StreamTarget(
+                    songId: nextTrack.songId,
+                    videoId: nextTrack.videoId,
+                    transitionMode: mixSettings.transitionMode,
+                    smartDuration: mixSettings.smartDuration,
+                    analyzeOnCellular: mixSettings.analyzeOnCellular
+                )
+            }
+        }
+
+        analysisScheduler.scheduleUpcoming(localTargets: localTargets, streamTarget: streamTarget)
+    }
+
+    private func monitorTransition() {
+        guard !needsItem, activeTransition == nil, let currentTrack = current else { return }
+
+        let target = mixTarget
+        let nextTrack = target.map { queue[$0.index] }
+        let currentKey = queueEntryKeys.indices.contains(index) ? queueEntryKeys[index] : currentTrack.songId
+        let nextKey = target.map { queueEntryKeys[$0.index] }
+
+        let standbyDuration = nextTrack.map {
+            playbackSeconds(for: $0, item: isStandbyReady ? standbyDeck.currentItem : nil)
+        }
+
+        let snapshot = MixPlaybackSnapshot(
+            currentIndex: index,
+            queueCount: target?.timelineCount ?? queue.count,
+            currentKey: currentKey,
+            nextKey: nextKey,
+            positionSec: position,
+            currentDurationSec: duration,
+            nextDurationSec: standbyDuration,
+            currentAnalysis: mixStore.cachedAnalysis(songId: currentTrack.songId, videoId: currentTrack.videoId),
+            nextAnalysis: nextTrack.flatMap { mixStore.cachedAnalysis(songId: $0.songId, videoId: $0.videoId) },
+            mode: mixSettings.transitionMode,
+            crossfadeSeconds: mixSettings.crossfadeSeconds,
+            smartDuration: mixSettings.smartDuration,
+            isPlaying: status == .playing,
+            isTransitionActive: activeTransition != nil,
+            isStandbyReady: isStandbyReady,
+            preloadedKey: preloadedKey,
+            preloadedPlan: preloadedPlan,
+            failedPreloadKey: failedPreloadKey
+        )
+
+        switch MixTransitionEvaluator.evaluate(snapshot) {
+        case .none:
+            break
+        case .cancelPreload:
+            cancelPreloadOnly()
+        case let .preload(targetKey, plan):
+            guard let target, let nextTrack else { return }
+            prepareStandbyDeck(nextTrack: nextTrack, nextIndex: target.index, targetKey: targetKey, plan: plan)
+        case let .reconfigurePreload(plan):
+            reconfigureStandbyDeck(plan: plan)
+        case let .beginTransition(plan, effectiveDurationSec):
+            beginTransition(plan: plan, effectiveDurationSec: effectiveDurationSec)
+        }
+    }
+
+    private func prepareStandbyDeck(
+        nextTrack: Track,
+        nextIndex: Int,
+        targetKey: String,
+        plan: TransitionPlan
+    ) {
+        cancelPreloadOnly()
+        guard let asset = makeAsset(for: nextTrack) else {
+            failedPreloadKey = targetKey
+            return
+        }
+
+        preloadedKey = targetKey
+        preloadedPlan = plan
+        preloadedEntryID = queueEntryKeys[nextIndex]
+        preloadedIndex = nextIndex
+        preloadedTrack = nextTrack
+        isStandbyReady = false
+
+        let item = makeItem(asset: asset, track: nextTrack, buffer: 20)
+
+        let initialRate: Float = (plan.kind == .beatmatch && abs(plan.initialPlaybackRate - 1.0) > MixTransitionEvaluator.rateTolerance)
+            ? Float(plan.initialPlaybackRate)
+            : 1.0
+
+        standbyDeck.pause()
+        standbyDeck.volume = 0.0
+        standbyDeck.defaultRate = initialRate
+
+        standbyItemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            let failed = item.status == .failed
+            let ready = item.status == .readyToPlay
+            Task { @MainActor in
+                guard let self, self.standbyDeck.currentItem === item else { return }
+                if failed {
+                    // Incoming failure must never interrupt the outgoing track.
+                    self.handleStandbyFailure(for: targetKey)
+                } else if ready {
+                    self.isStandbyReady = true
+                    self.monitorTransition()
+                }
+            }
+        }
+
+        standbyDeck.replaceCurrentItem(with: item)
+        if plan.incomingStartSec > 0.01 {
+            standbyDeck.seek(
+                to: CMTime(seconds: plan.incomingStartSec, preferredTimescale: 600),
+                toleranceBefore: .zero,
+                toleranceAfter: .zero
+            )
+        }
+    }
+
+    private func reconfigureStandbyDeck(plan: TransitionPlan) {
+        preloadedPlan = plan
+        let initialRate: Float = (plan.kind == .beatmatch && abs(plan.initialPlaybackRate - 1.0) > MixTransitionEvaluator.rateTolerance)
+            ? Float(plan.initialPlaybackRate)
+            : 1.0
+        standbyDeck.defaultRate = initialRate
+        standbyDeck.seek(
+            to: CMTime(seconds: max(0.0, plan.incomingStartSec), preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        )
+    }
+
+    private func handleStandbyFailure(for targetKey: String) {
+        failedPreloadKey = targetKey
+        cancelPreloadOnly()
+    }
+
+    private func beginTransition(plan: TransitionPlan, effectiveDurationSec: Double) {
+        guard let nextIndex = preloadedIndex, nextIndex == mixIndex,
+              preloadedEntryID == queueEntryKeys[nextIndex],
+              let nextTrack = preloadedTrack,
+              standbyDeck.currentItem != nil
+        else {
+            cancelPreloadOnly()
+            return
+        }
+
+        let outgoingDeck = activeDeck
+        let incomingDeck = standbyDeck
+        let initialFrame = MixTransitionEvaluator.rampFrame(
+            elapsedSec: 0,
+            durationSec: effectiveDurationSec,
+            plan: plan
+        )
+
+        // Finalize outgoing listening telemetry before switching active track (matching Android).
+        sampleListening(forceFlush: true)
+
+        outgoingDeck.volume = initialFrame.outgoingVolume
+        incomingDeck.volume = initialFrame.incomingVolume
+        incomingDeck.defaultRate = initialFrame.incomingRate
+        incomingDeck.play()
+
+        // Swap decks immediately at transition start so UI, Now Playing, and listening telemetry
+        // advance to the incoming track while the outgoing deck fades out (matching Android).
+        activeDeck = incomingDeck
+        standbyDeck = outgoingDeck
+        fadingOutDeck = outgoingDeck
+
+        // Move observers: outgoing item ends -> completeTransition; incoming item ends -> finished.
+        if let fadingOutEndObserver { NotificationCenter.default.removeObserver(fadingOutEndObserver) }
+        if let outgoingItem = outgoingDeck.currentItem {
+            fadingOutEndObserver = NotificationCenter.default.addObserver(
+                forName: AVPlayerItem.didPlayToEndTimeNotification,
+                object: outgoingItem,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.completeTransition() }
+            }
+        }
+
+        standbyItemObservation = nil
+        if let activeEndObserver { NotificationCenter.default.removeObserver(activeEndObserver) }
+        if let incomingItem = incomingDeck.currentItem {
+            activeItemObservation = incomingItem.observe(\.status, options: [.new]) { [weak self] item, _ in
+                let failed = item.status == .failed
+                let ready = item.status == .readyToPlay
+                Task { @MainActor in
+                    guard let self, self.activeDeck.currentItem === item else { return }
+                    if failed { self.fail(nextTrack) }
+                    if ready { self.updateDuration(for: nextTrack, item: item) }
+                }
+            }
+            activeEndObserver = NotificationCenter.default.addObserver(
+                forName: AVPlayerItem.didPlayToEndTimeNotification,
+                object: incomingItem,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleActiveItemEnded() }
+            }
+        }
+
+        activeTransition = ActiveTransition(
+            plan: plan,
+            effectiveDurationSec: effectiveDurationSec,
+            outgoingDeck: outgoingDeck,
+            incomingDeck: incomingDeck,
+            elapsedSec: 0,
+            lastTickUptime: ProcessInfo.processInfo.systemUptime
+        )
+        isTransitionActive = true
+        preloadedKey = nil
+        preloadedPlan = nil
+        preloadedEntryID = nil
+        preloadedIndex = nil
+        preloadedTrack = nil
+        isStandbyReady = false
+        failedPreloadKey = nil
+
+        index = nextIndex
+        let incomingPos = incomingDeck.currentTime().seconds
+        position = nextTrack.playbackPosition((incomingPos.isFinite && incomingPos >= 0) ? incomingPos : plan.incomingStartSec)
+        duration = playbackSeconds(for: nextTrack, item: incomingDeck.currentItem)
+
+        resetListening(for: nextTrack)
+        save(force: true)
+        refreshNowPlaying()
+        scheduleUpcomingAnalysis()
+        startTransitionRampLoop()
+    }
+
+    private func startTransitionRampLoop() {
+        transitionTask?.cancel()
+        transitionTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 50_000_000) // ~50 ms ramp step
+                guard !Task.isCancelled, let self else { return }
+                if self.stepTransitionRamp() {
+                    return
+                }
+            }
+        }
+    }
+
+    /// Advances the active overlap ramp by one tick. Returns `true` when the loop should stop.
+    private func stepTransitionRamp() -> Bool {
+        guard var transition = activeTransition else { return true }
+        guard status == .playing || status == .loading else { return true }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        transition.elapsedSec += max(0, now - transition.lastTickUptime)
+        transition.lastTickUptime = now
+
+        let frame = MixTransitionEvaluator.rampFrame(
+            elapsedSec: transition.elapsedSec,
+            durationSec: transition.effectiveDurationSec,
+            plan: transition.plan
+        )
+
+        transition.outgoingDeck.volume = frame.outgoingVolume
+        transition.incomingDeck.volume = frame.incomingVolume
+        transition.incomingDeck.defaultRate = frame.incomingRate
+        if transition.incomingDeck.timeControlStatus == .playing {
+            transition.incomingDeck.rate = frame.incomingRate
+        }
+
+        activeTransition = transition
+
+        if frame.isComplete {
+            completeTransition()
+            return true
+        }
+        return false
+    }
+
+    private func resumeTransitionPlayback() {
+        guard var transition = activeTransition else { return }
+        transition.lastTickUptime = ProcessInfo.processInfo.systemUptime
+        activeTransition = transition
+
+        let frame = MixTransitionEvaluator.rampFrame(
+            elapsedSec: transition.elapsedSec,
+            durationSec: transition.effectiveDurationSec,
+            plan: transition.plan
+        )
+        transition.outgoingDeck.volume = frame.outgoingVolume
+        transition.incomingDeck.volume = frame.incomingVolume
+        transition.incomingDeck.defaultRate = frame.incomingRate
+        transition.outgoingDeck.play()
+        transition.incomingDeck.play()
+        status = .playing
+        startTransitionRampLoop()
+        refreshNowPlaying()
+    }
+
+    private func completeTransition() {
+        transitionTask?.cancel()
+        transitionTask = nil
+
+        if let fadingOutEndObserver {
+            NotificationCenter.default.removeObserver(fadingOutEndObserver)
+            self.fadingOutEndObserver = nil
+        }
+
+        if let transition = activeTransition {
+            clearDeck(transition.outgoingDeck)
+            transition.incomingDeck.volume = 1.0
+            transition.incomingDeck.defaultRate = 1.0
+            if transition.incomingDeck.timeControlStatus == .playing {
+                transition.incomingDeck.rate = 1.0
+            }
+        } else if let fadingOutDeck {
+            clearDeck(fadingOutDeck)
+        }
+
+        fadingOutDeck = nil
+        activeTransition = nil
+        isTransitionActive = false
+    }
+
+    private func cancelPreloadOnly() {
+        standbyItemObservation = nil
+        if activeTransition == nil {
+            clearDeck(standbyDeck)
+        }
+        preloadedKey = nil
+        preloadedPlan = nil
+        preloadedEntryID = nil
+        preloadedIndex = nil
+        preloadedTrack = nil
+        isStandbyReady = false
+    }
+
+    private func cancelTransitionAndPreload() {
+        transitionTask?.cancel()
+        transitionTask = nil
+
+        if let fadingOutEndObserver {
+            NotificationCenter.default.removeObserver(fadingOutEndObserver)
+            self.fadingOutEndObserver = nil
+        }
+
+        if let transition = activeTransition {
+            clearDeck(transition.outgoingDeck)
+            transition.incomingDeck.volume = 1.0
+            transition.incomingDeck.defaultRate = 1.0
+            if transition.incomingDeck.timeControlStatus == .playing {
+                transition.incomingDeck.rate = 1.0
+            }
+            activeTransition = nil
+        }
+
+        if let fadingOutDeck {
+            clearDeck(fadingOutDeck)
+            self.fadingOutDeck = nil
+        }
+
+        isTransitionActive = false
+        cancelPreloadOnly()
+    }
+
+    private func clearDeck(_ deck: AVPlayer) {
+        deck.pause()
+        deck.replaceCurrentItem(with: nil)
+        deck.volume = 1.0
+        deck.defaultRate = 1.0
     }
 
     // MARK: - Observers
 
-    private func apply(_ control: AVPlayer.TimeControlStatus) {
-        guard current != nil, !status.isFailure, !needsItem else { return }
+    private func apply(_ control: AVPlayer.TimeControlStatus, from deck: AVPlayer) {
+        guard deck === activeDeck, current != nil, !status.isFailure, !needsItem else { return }
         switch control {
         case .playing: status = .playing
         case .waitingToPlayAtSpecifiedRate: status = .loading
@@ -239,20 +1254,33 @@ final class PlaybackController: ObservableObject {
         refreshNowPlaying()
     }
 
-    private func tick(_ time: CMTime) {
-        guard !needsItem, player.currentItem != nil else { return }
+    private func tick(_ time: CMTime, from deck: AVPlayer) {
+        guard deck === activeDeck, !needsItem, let item = deck.currentItem, let track = current else { return }
         let seconds = time.seconds
-        if seconds.isFinite { position = seconds }
-        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 { duration = itemDuration }
+        if seconds.isFinite { position = track.playbackPosition(seconds) }
+        updateDuration(for: track, item: item)
+        if library != nil {
+            let monotonicMs = Self.monotonicMs()
+            if monotonicMs - lastSampleMonotonicMs >= 950 {
+                sampleListening(forceFlush: false)
+            }
+        }
+        monitorTransition()
         save(force: false)
     }
 
     private func handle(_ event: AudioSessionCoordinator.Event) {
         switch event {
         case .interruptionBegan:
-            resumeAfterInterruption = isPlaying
-            player.pause()
-            if current != nil, !status.isFailure { status = .paused }
+            sampleListening(forceFlush: true)
+            let wasPlaying = isPlaying
+            if activeTransition != nil {
+                pause()
+            } else {
+                activeDeck.pause()
+                if current != nil, !status.isFailure { status = .paused }
+            }
+            resumeAfterInterruption = wasPlaying
         case let .interruptionEnded(shouldResume):
             if shouldResume && resumeAfterInterruption { play() }
             resumeAfterInterruption = false
@@ -262,6 +1290,224 @@ final class PlaybackController: ObservableObject {
         refreshNowPlaying()
     }
 
+    /// Forces pending listening deltas and the active session to the library (e.g. on backgrounding).
+    func flushListening() {
+        if current != nil {
+            sampleListening(forceFlush: true)
+        } else {
+            flushListening(at: Date(), monotonicMs: Self.monotonicMs())
+        }
+    }
+
+    // MARK: - Listening telemetry
+
+    private struct ActiveListeningSession {
+        let id: String
+        let songId: String
+        let trackKey: String?
+        let entryJson: String?
+        var startedAt: Int64 = 0
+        var updatedAt: Int64 = 0
+        var durationMs: Int64?
+        var listenedMs: Int64 = 0
+        var days: [String: Int64] = [:]
+        var qualifiedAt: Int64?
+        var sequence: Int64 = 0
+        var dirty = false
+    }
+
+    private func resetListening(for track: Track) {
+        listeningClock = ListeningClock()
+        listeningClock.reset()
+        pendingListening.removeAll()
+        pendingCounted = false
+        lastSampleMonotonicMs = 0
+        lastFlushMonotonicMs = Self.monotonicMs()
+        guard let library else {
+            activeSession = nil
+            return
+        }
+        activeSession = makeSession(for: track, library: library)
+    }
+
+    private func makeSession(for track: Track, library: LibraryRepository) -> ActiveListeningSession {
+        let song = library.song(id: track.songId)
+        let initialDurationMs = Self.validDurationMs(from: track.duration)
+            ?? song.flatMap { Self.validDurationMs($0.duration) }
+        let entry = ListeningEntryCodec.trackEntry(for: track, song: song, durationOverrideMs: initialDurationMs)
+        return ActiveListeningSession(
+            id: UUID().uuidString.lowercased(),
+            songId: track.songId,
+            trackKey: entry?.trackKey,
+            entryJson: entry?.entryJson,
+            durationMs: initialDurationMs
+        )
+    }
+
+    private func sampleListening(forceFlush: Bool) {
+        guard let library, let track = current else { return }
+        if activeSession?.songId != track.songId {
+            if activeSession != nil {
+                flushListening(at: Date(), monotonicMs: Self.monotonicMs())
+            }
+            activeSession = makeSession(for: track, library: library)
+            listeningClock = ListeningClock()
+            pendingListening.removeAll()
+            pendingCounted = false
+        }
+
+        let now = Date()
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let monotonicMs = Self.monotonicMs()
+        lastSampleMonotonicMs = monotonicMs
+
+        let posMs = max(0, Int64((position * 1000).rounded()))
+        let durMs = max(0, Int64((duration * 1000).rounded()))
+        let previousDays = listeningClock.days
+        let counted = listeningClock.sample(
+            positionMs: posMs,
+            durationMs: durMs,
+            monotonicMs: monotonicMs,
+            at: now,
+            playing: status == .playing
+        )
+
+        var sampleMs: Int64 = 0
+        for (day, total) in listeningClock.days {
+            let delta = total - (previousDays[day] ?? 0)
+            if delta > 0 {
+                pendingListening[day, default: 0] += delta
+                activeSession?.days[day, default: 0] += delta
+                sampleMs += delta
+            }
+        }
+
+        if sampleMs > 0, var session = activeSession {
+            if session.startedAt == 0 {
+                session.startedAt = min(nowMs, nowMs - sampleMs)
+            }
+            session.listenedMs = session.days.values.reduce(0, +)
+            session.updatedAt = max(session.updatedAt, session.startedAt, nowMs, session.startedAt + session.listenedMs - 1_000)
+            session.dirty = true
+            activeSession = session
+        }
+
+        if let validDurMs = Self.validDurationMs(durMs), var session = activeSession {
+            session.durationMs = validDurMs
+            activeSession = session
+        }
+
+        if counted {
+            pendingCounted = true
+            if var session = activeSession, session.qualifiedAt == nil {
+                if session.startedAt == 0 { session.startedAt = nowMs }
+                session.updatedAt = max(session.updatedAt, session.startedAt, nowMs)
+                session.qualifiedAt = max(session.startedAt, min(nowMs, session.updatedAt))
+                session.dirty = true
+                activeSession = session
+            }
+        }
+
+        let hasPending = !pendingListening.isEmpty || pendingCounted || (activeSession?.dirty == true)
+        if hasPending && (forceFlush || counted || monotonicMs - lastFlushMonotonicMs >= 15_000) {
+            flushListening(at: now, monotonicMs: monotonicMs)
+        }
+    }
+
+    private func flushListening(at now: Date, monotonicMs: Int64) {
+        guard let library, let session = activeSession else { return }
+        let sortedDays = pendingListening.keys.sorted()
+        let lastDay = sortedDays.last
+        if !sortedDays.isEmpty {
+            for day in sortedDays {
+                let deltaMs = pendingListening[day] ?? 0
+                let isCounted = pendingCounted && day == lastDay
+                try? library.recordListening(
+                    songId: session.songId,
+                    day: day,
+                    deltaMs: deltaMs,
+                    counted: isCounted,
+                    at: now
+                )
+            }
+        } else if pendingCounted {
+            let fallbackDay = session.days.keys.sorted().last ?? Self.dayString(for: now)
+            try? library.recordListening(
+                songId: session.songId,
+                day: fallbackDay,
+                deltaMs: 0,
+                counted: true,
+                at: now
+            )
+        }
+        pendingListening.removeAll()
+        pendingCounted = false
+
+        if var mutable = activeSession,
+           mutable.dirty,
+           mutable.listenedMs > 0,
+           mutable.startedAt > 0,
+           let trackKey = mutable.trackKey,
+           let entryJson = mutable.entryJson {
+            mutable.sequence += 1
+            mutable.dirty = false
+            activeSession = mutable
+
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let daysJson: String
+            if let data = try? encoder.encode(mutable.days), let text = String(data: data, encoding: .utf8) {
+                daysJson = text
+            } else {
+                daysJson = "{}"
+            }
+
+            let record = ListeningSessionRecord(
+                id: mutable.id,
+                deviceId: library.listeningDeviceId(),
+                sequence: mutable.sequence,
+                trackKey: trackKey,
+                entryJson: entryJson,
+                startedAt: mutable.startedAt,
+                updatedAt: max(mutable.startedAt, mutable.updatedAt),
+                durationMs: mutable.durationMs.flatMap(Self.validDurationMs),
+                listenedMs: mutable.listenedMs,
+                daysJson: daysJson,
+                qualifiedAt: mutable.qualifiedAt,
+                contextJson: nil,
+                synthetic: false,
+                remote: false,
+                syncedSequence: 0
+            )
+            try? library.upsertSession(record)
+        }
+
+        lastFlushMonotonicMs = monotonicMs
+    }
+
+    private static func monotonicMs() -> Int64 {
+        Int64(ProcessInfo.processInfo.systemUptime * 1000)
+    }
+
+    private static func validDurationMs(_ value: Int64) -> Int64? {
+        (1...86_400_000).contains(value) ? value : nil
+    }
+
+    private static func validDurationMs(from seconds: Double?) -> Int64? {
+        guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+        let ms = Int64((seconds * 1000.0).rounded())
+        return validDurationMs(ms)
+    }
+
+    private static func dayString(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "America/Mexico_City") ?? .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
     // MARK: - Persistence and lock screen
 
     /// Saves at most every 10 s while playing, immediately on structural changes.
@@ -269,7 +1515,20 @@ final class PlaybackController: ObservableObject {
         let now = Date()
         guard force || now.timeIntervalSince(lastSaved) >= 10 else { return }
         lastSaved = now
-        store.save(queue.isEmpty ? nil : PlaybackSession(queue: queue, index: index, position: position))
+        store.save(
+            queue.isEmpty
+                ? nil
+                : PlaybackSession(
+                    queue: queue,
+                    index: index,
+                    position: position,
+                    shuffleMode: shuffleMode,
+                    queueEntryKeys: queueEntryKeys,
+                    originalOrder: originalOrder,
+                    repeatMode: repeatMode,
+                    queueContext: queueContext
+                )
+        )
     }
 
     private func refreshNowPlaying() {
@@ -282,5 +1541,271 @@ private extension PlaybackController.Status {
     var isFailure: Bool {
         if case .failed = self { return true }
         return false
+    }
+}
+
+/// Encodes listening session `entryJson` payloads matching Android's `TelemetryCodec.trackEntryForSong`
+/// and `tests/fixtures/listening-contract.json` (never emitting local file paths).
+enum ListeningEntryCodec {
+    private static let validVideoTypes: Set<String> = ["ATV", "OMV", "UGC"]
+
+    static func isValidYouTubeVideoId(_ id: String) -> Bool {
+        guard id.count == 11 else { return false }
+        return id.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "A" && scalar <= "Z")
+                || (scalar >= "a" && scalar <= "z")
+                || (scalar >= "0" && scalar <= "9")
+                || scalar == "_"
+                || scalar == "-"
+        }
+    }
+
+    static func isValidYouTubeArtwork(_ url: String?) -> Bool {
+        guard let raw = url?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              raw.count <= 4000,
+              let parsed = URL(string: raw),
+              parsed.scheme?.lowercased() == "https",
+              let host = parsed.host?.lowercased(),
+              !host.isEmpty
+        else { return false }
+        return host == "ytimg.com" || host.hasSuffix(".ytimg.com")
+            || host == "googleusercontent.com" || host.hasSuffix(".googleusercontent.com")
+            || host == "ggpht.com" || host.hasSuffix(".ggpht.com")
+    }
+
+    static func trackEntry(
+        for track: Track,
+        song: SongRecord? = nil,
+        durationOverrideMs: Int64? = nil
+    ) -> (trackKey: String, entryJson: String)? {
+        let isYouTube = !track.isLocal && (
+            song?.source == "youtube"
+                || track.source == "youtube"
+                || track.songId.hasPrefix("youtube:")
+        )
+        if isYouTube {
+            let videoId: String
+            if let song, song.id.hasPrefix("youtube:") {
+                videoId = String(song.id.dropFirst("youtube:".count))
+            } else if track.songId.hasPrefix("youtube:") {
+                videoId = String(track.songId.dropFirst("youtube:".count))
+            } else {
+                videoId = track.videoId
+            }
+            guard isValidYouTubeVideoId(videoId),
+                  let object = youtubeSongEntry(videoId: videoId, track: track, song: song),
+                  let json = serialize(object)
+            else { return nil }
+            return ("youtube:\(videoId)", json)
+        }
+
+        guard let rawHash = song?.hash?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !rawHash.isEmpty
+        else { return nil }
+
+        let validDuration: Int64? = {
+            if let override = durationOverrideMs, (1...86_400_000).contains(override) {
+                return override
+            }
+            if let songDuration = song?.duration, (1...86_400_000).contains(songDuration) {
+                return songDuration
+            }
+            if let trackDuration = track.duration, trackDuration.isFinite, trackDuration > 0 {
+                let ms = Int64((trackDuration * 1000.0).rounded())
+                if (1...86_400_000).contains(ms) { return ms }
+            }
+            return nil
+        }()
+
+        let title = song?.title ?? track.title
+        let artist = song?.artist ?? track.artistLine
+        let album = song?.album ?? track.album
+        let object = portableEntry(
+            hash: rawHash,
+            title: title,
+            artist: artist,
+            album: album,
+            durationMs: validDuration
+        )
+        guard let json = serialize(object) else { return nil }
+        return ("portable:\(rawHash)", json)
+    }
+
+    static func portableEntry(
+        hash: String,
+        title: String,
+        artist: String,
+        album: String?,
+        durationMs: Int64?
+    ) -> [String: Any] {
+        let cleanHash = hash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = String((trimmedTitle.isEmpty ? "Sin título" : trimmedTitle).prefix(1000))
+        let cleanArtist = String(artist.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+        let trimmedAlbum = album?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAlbum = trimmedAlbum.flatMap { $0.isEmpty ? nil : String($0.prefix(1000)) }
+        let cleanDuration = durationMs.flatMap { (1...86_400_000).contains($0) ? $0 : nil }
+        return [
+            "source": "portable",
+            "hash": cleanHash,
+            "title": cleanTitle,
+            "artist": cleanArtist,
+            "album": cleanAlbum ?? NSNull(),
+            "durationMs": cleanDuration ?? NSNull(),
+        ]
+    }
+
+    private static func youtubeSongEntry(
+        videoId: String,
+        track: Track,
+        song: SongRecord?
+    ) -> [String: Any]? {
+        let meta = parseJsonObject(song?.metadata)
+
+        let metaTitle = (meta?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackTitle = (song?.title ?? track.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTitle: String
+        if let metaTitle, !metaTitle.isEmpty {
+            resolvedTitle = String(metaTitle.prefix(1000))
+        } else if !fallbackTitle.isEmpty {
+            resolvedTitle = String(fallbackTitle.prefix(1000))
+        } else {
+            resolvedTitle = videoId
+        }
+
+        let metaArtists: [String] = (meta?["artists"] as? [Any])?.compactMap { elem in
+            guard let text = (elem as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty
+            else { return nil }
+            return String(text.prefix(1000))
+        }.prefix(50).map { $0 } ?? []
+
+        let artists: [String]
+        if !metaArtists.isEmpty {
+            artists = metaArtists
+        } else {
+            let trackArtists = track.artists.compactMap { elem -> String? in
+                let trimmed = elem.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : String(trimmed.prefix(1000))
+            }.prefix(50).map { $0 }
+            if !trackArtists.isEmpty {
+                artists = trackArtists
+            } else if let songArtist = song?.artist.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !songArtist.isEmpty {
+                artists = [String(songArtist.prefix(1000))]
+            } else {
+                artists = []
+            }
+        }
+
+        let albumRaw: String?
+        if let metaAlbum = meta?["album"] as? String {
+            albumRaw = metaAlbum
+        } else if let candidate = song?.album ?? track.album,
+                  !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            albumRaw = candidate
+        } else {
+            albumRaw = nil
+        }
+        let album = albumRaw.map { String($0.prefix(1000)) }
+
+        let rawArtwork = (meta?["artwork"] as? String) ?? song?.artwork ?? track.artwork
+        let artwork: String? = rawArtwork.flatMap {
+            isValidYouTubeArtwork($0) ? $0.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        }
+
+        let metaDuration = numberValue(meta?["duration"]).flatMap { value -> Double? in
+            value.isFinite && (0.0...86_400.0).contains(value) ? value : nil
+        }
+        let duration: Double?
+        if let metaDuration {
+            duration = metaDuration
+        } else if let songDuration = song?.duration, songDuration > 0 {
+            duration = min(Double(songDuration) / 1000.0, 86_400.0)
+        } else if let trackDuration = track.duration,
+                  trackDuration.isFinite,
+                  (0.0...86_400.0).contains(trackDuration) {
+            duration = trackDuration
+        } else {
+            duration = nil
+        }
+
+        var songObj: [String: Any] = [
+            "videoId": videoId,
+            "title": resolvedTitle,
+            "artists": artists,
+            "album": album ?? NSNull(),
+            "artwork": artwork ?? NSNull(),
+            "duration": duration ?? NSNull(),
+        ]
+
+        if let rawGenres = meta?["genres"] as? [Any] {
+            let genres = rawGenres.compactMap { elem -> String? in
+                guard let text = (elem as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !text.isEmpty
+                else { return nil }
+                return String(text.prefix(200))
+            }.prefix(30).map { $0 }
+            if !genres.isEmpty {
+                songObj["genres"] = genres
+            }
+        }
+
+        if let rawArtistRefs = meta?["artistRefs"] as? [Any] {
+            let artistRefs: [[String: Any]] = rawArtistRefs.compactMap { elem in
+                guard let dict = elem as? [String: Any],
+                      let name = (dict["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !name.isEmpty
+                else { return nil }
+                let id = (dict["id"] as? String).map { String($0.prefix(300)) }
+                return [
+                    "id": id ?? NSNull(),
+                    "name": String(name.prefix(1000)),
+                ]
+            }.prefix(50).map { $0 }
+            if !artistRefs.isEmpty {
+                songObj["artistRefs"] = artistRefs
+            }
+        }
+
+        let hasAlbumId = (meta?.keys.contains("albumId") == true) || song?.albumId != nil
+        if hasAlbumId {
+            let albumId = ((meta?["albumId"] as? String) ?? song?.albumId).map { String($0.prefix(300)) }
+            songObj["albumId"] = albumId ?? NSNull()
+        }
+
+        if let videoType = meta?["videoType"] as? String, validVideoTypes.contains(videoType) {
+            songObj["videoType"] = videoType
+        }
+
+        return [
+            "source": "youtube",
+            "song": songObj,
+        ]
+    }
+
+    private static func parseJsonObject(_ raw: String?) -> [String: Any]? {
+        guard let raw,
+              let data = raw.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return object
+    }
+
+    private static func numberValue(_ raw: Any?) -> Double? {
+        if let number = raw as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
+            return number.doubleValue
+        }
+        return nil
+    }
+
+    private static func serialize(_ object: [String: Any]) -> String? {
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8)
+        else { return nil }
+        return text
     }
 }

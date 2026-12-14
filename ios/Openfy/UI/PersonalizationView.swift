@@ -1,0 +1,1074 @@
+import SwiftUI
+import UIKit
+
+/// Live theme customization screen for selecting visual style, color palette, and appearance mode.
+struct PersonalizationView: View {
+    @EnvironmentObject private var themeStore: ThemeStore
+    @Environment(\.openfyColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    @State private var previewCache = PersonalizationPreviewCache()
+
+    private var hairline: CGFloat {
+        1.0 / max(displayScale, 1.0)
+    }
+
+    private var styleGridColumns: [GridItem] {
+        if dynamicTypeSize.isAccessibilitySize {
+            return [GridItem(.flexible(), spacing: Theme.Spacing.sm)]
+        }
+        return [
+            GridItem(.flexible(), spacing: Theme.Spacing.sm),
+            GridItem(.flexible(), spacing: Theme.Spacing.sm)
+        ]
+    }
+
+    private var swatchGridColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: Theme.Size.minTouchTarget, maximum: 52), spacing: 6)]
+    }
+
+    private var activeSelection: ColorSelection {
+        themeStore.selection(for: themeStore.style)
+    }
+
+    private var isCustomSelected: Bool {
+        if case .custom = activeSelection {
+            return themeStore.style.supportsColor
+        }
+        return false
+    }
+
+    private var customColorBinding: Binding<Color> {
+        Binding(
+            get: {
+                Color(openfyHex: activeSelection.seed, fallback: colors.accent)
+            },
+            set: { newColor in
+                guard themeStore.style.supportsColor,
+                      let hex = Self.hexString(from: newColor) else {
+                    return
+                }
+                themeStore.select(custom: hex, for: themeStore.style, debouncePersist: true)
+            }
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                Text("Elige el tema visual y el modo de color de Openfy.")
+                    .font(Theme.Typography.rowSubtitle)
+                    .foregroundStyle(colors.secondaryForeground)
+
+                chromePreviewSection
+
+                styleSection
+
+                colorSection
+
+                modeSection
+
+                Text("Colorful nació de una idea de Mía Rodriz")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(colors.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, Theme.Spacing.xs)
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.top, Theme.Spacing.xs)
+            .padding(.bottom, Theme.Spacing.xl)
+        }
+        .contentMargins(.bottom, Theme.Spacing.xl, for: .scrollContent)
+        .background(OpenfyScreenBackground())
+        .navigationTitle("Personalización")
+        .navigationBarTitleDisplayMode(.large)
+        .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
+        .onDisappear {
+            themeStore.flushPendingPersistence()
+        }
+    }
+
+    // MARK: - Live Chrome Preview
+
+    private var chromePreviewSection: some View {
+        ThemeChromePreview(
+            colors: colors,
+            reduceTransparency: reduceTransparency
+        )
+    }
+
+    // MARK: - Style cards
+
+    private var styleSection: some View {
+        LazyVGrid(columns: styleGridColumns, spacing: Theme.Spacing.sm) {
+            ForEach(ThemeStyle.allCases) { style in
+                let isSelected = themeStore.style == style
+                let selection = themeStore.selection(for: style)
+                let preview = previewCache.resolve(
+                    style: style,
+                    mode: themeStore.mode,
+                    colorScheme: colorScheme,
+                    selection: selection
+                )
+                let colorTag: (Color, String)? = style.supportsColor
+                    ? (preview.accent, colorChoiceLabel(selection, includeHex: false))
+                    : nil
+
+                ThemeStyleCard(
+                    style: style,
+                    preview: preview,
+                    colorTag: colorTag,
+                    isSelected: isSelected
+                ) {
+                    if reduceMotion {
+                        themeStore.select(style: style)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            themeStore.select(style: style)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Color section
+
+    private var colorSection: some View {
+        let supportsColor = themeStore.style.supportsColor
+        let previewStyle: ThemeStyle = supportsColor ? themeStore.style : .glass
+        let headerDetail = supportsColor
+            ? "\(themeStore.style.displayName): \(colorChoiceLabel(activeSelection, includeHex: true))"
+            : "Clásico"
+        let containerRadius: CGFloat = colors.style == .minimal ? 8 : colors.radii.card
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
+                Text("Color")
+                    .font(Theme.Typography.sectionTitle)
+                    .foregroundStyle(colors.text)
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: Theme.Spacing.xs)
+
+                Text(headerDetail)
+                    .font(Theme.Typography.caption.weight(.medium))
+                    .foregroundStyle(colors.textMuted)
+                    .multilineTextAlignment(.trailing)
+            }
+
+            if !supportsColor {
+                Text("Clásico usa su paleta fija de zinc y verde. Elige Glass, Clay o Minimal para cambiar el color.")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(colors.textMuted)
+            }
+
+            LazyVGrid(columns: swatchGridColumns, spacing: 6) {
+                ForEach(ThemesGenerated.palettePresets) { preset in
+                    let resolvedPreset = previewCache.resolve(
+                        style: previewStyle,
+                        mode: themeStore.mode,
+                        colorScheme: colorScheme,
+                        selection: .preset(preset.id)
+                    )
+                    let isSelected: Bool = {
+                        guard supportsColor else { return false }
+                        if case .preset(let activeId) = activeSelection {
+                            return activeId == preset.id
+                        }
+                        return false
+                    }()
+
+                    PresetSwatchButton(
+                        accent: resolvedPreset.accent,
+                        onAccent: resolvedPreset.onAccent,
+                        label: preset.nameEs,
+                        isSelected: isSelected,
+                        isEnabled: supportsColor
+                    ) {
+                        themeStore.select(preset: preset.id, for: themeStore.style)
+                    }
+                }
+            }
+            .opacity(supportsColor ? 1 : 0.45)
+            .disabled(!supportsColor)
+
+            if supportsColor {
+                OpenfyDivider()
+
+                ColorPicker(selection: customColorBinding, supportsOpacity: false) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        CustomSwatchRing(
+                            isSelected: isCustomSelected,
+                            activeAccent: colors.accent,
+                            activeOnAccent: colors.onAccent,
+                            surfaceColor: colors.surface,
+                            textColor: colors.text
+                        )
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Personalizado")
+                                .font(Theme.Typography.rowTitle)
+                                .foregroundStyle(colors.text)
+
+                            Text(isCustomSelected ? activeSelection.seed : "Elige cualquier color")
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(colors.textMuted)
+                        }
+                    }
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
+                .accessibilityLabel(
+                    isCustomSelected
+                        ? "Personalizado, \(activeSelection.seed), seleccionado"
+                        : "Personalizado"
+                )
+
+                if isCustomSelected && colors.adjusted {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(colors.accent)
+                            .accessibilityHidden(true)
+
+                        Text("Ajustamos el tono para que todo se lea bien")
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(colors.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(Theme.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(
+                            cornerRadius: colors.style == .minimal ? 4 : colors.radii.row,
+                            style: .continuous
+                        )
+                        .fill(colors.raised)
+                    )
+                    .overlay(
+                        RoundedRectangle(
+                            cornerRadius: colors.style == .minimal ? 4 : colors.radii.row,
+                            style: .continuous
+                        )
+                        .strokeBorder(colors.line, lineWidth: colors.style == .minimal ? hairline : 1)
+                    )
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .padding(Theme.Spacing.md)
+        .openfySurface(.surface, cornerRadius: containerRadius)
+    }
+
+    // MARK: - Mode section
+
+    private var modeSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Modo")
+                .font(Theme.Typography.sectionTitle)
+                .foregroundStyle(colors.text)
+                .accessibilityAddTraits(.isHeader)
+
+            Text("Elige entre claro, oscuro o seguir la configuración del sistema.")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(colors.textMuted)
+                .padding(.bottom, Theme.Spacing.xxs)
+
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: Theme.Spacing.xs) {
+                    ForEach(ThemeMode.allCases) { mode in
+                        modeSegmentButton(mode, fullWidth: true)
+                    }
+                }
+            } else {
+                modeSegmentedBar
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var modeSegmentedBar: some View {
+        let isClay = colors.style == .clay
+        let isMinimal = colors.style == .minimal
+        let containerRadius: CGFloat = isMinimal ? 4 : colors.radii.control
+
+        let row = HStack(spacing: 4) {
+            ForEach(ThemeMode.allCases) { mode in
+                modeSegmentButton(mode, fullWidth: false)
+            }
+        }
+        .padding(4)
+
+        if isClay {
+            row.openfySurface(.well, cornerRadius: containerRadius)
+        } else if isMinimal {
+            row
+                .background(RoundedRectangle(cornerRadius: containerRadius, style: .continuous).fill(colors.surface))
+                .overlay(
+                    RoundedRectangle(cornerRadius: containerRadius, style: .continuous)
+                        .strokeBorder(colors.glassBorder, lineWidth: hairline)
+                )
+        } else {
+            row.openfySurface(.surface, cornerRadius: containerRadius)
+        }
+    }
+
+    @ViewBuilder
+    private func modeSegmentButton(_ mode: ThemeMode, fullWidth: Bool) -> some View {
+        let isSelected = themeStore.mode == mode
+        let isClay = colors.style == .clay
+        let isMinimal = colors.style == .minimal
+        let segmentRadius: CGFloat = isMinimal ? 4 : colors.radii.control
+
+        let labelColor: Color = {
+            if !isSelected { return colors.textMuted }
+            if isClay { return colors.accentText }
+            if isMinimal { return colors.text }
+            return colors.onAccent
+        }()
+
+        Button {
+            if reduceMotion {
+                themeStore.select(mode: mode)
+            } else {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    themeStore.select(mode: mode)
+                }
+            }
+        } label: {
+            HStack(spacing: Theme.Spacing.xxs) {
+                if isSelected && (isClay || fullWidth) {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .accessibilityHidden(true)
+                } else if isSelected && isMinimal {
+                    Rectangle()
+                        .fill(colors.text)
+                        .frame(width: 5, height: 5)
+                        .accessibilityHidden(true)
+                }
+
+                Text(mode.displayName)
+                    .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(labelColor)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
+            .padding(.horizontal, Theme.Spacing.xs)
+            .background {
+                if isSelected {
+                    if isClay {
+                        RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                            .fill(colors.raised)
+                    } else if isMinimal {
+                        RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                            .fill(colors.surface)
+                    } else {
+                        RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                            .fill(colors.accent)
+                    }
+                } else if fullWidth {
+                    RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                        .fill(colors.surface)
+                }
+            }
+            .overlay {
+                if isSelected && isMinimal {
+                    RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                        .strokeBorder(colors.text, lineWidth: 1.5)
+                } else if isSelected && isClay, let clay = colors.clay {
+                    RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [clay.highlight, .clear, clay.shade],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.25
+                        )
+                } else if fullWidth {
+                    RoundedRectangle(cornerRadius: segmentRadius, style: .continuous)
+                        .strokeBorder(colors.line, lineWidth: isMinimal ? hairline : 1)
+                }
+            }
+            .shadow(
+                color: isSelected && isClay ? (colors.clay?.dropContact ?? .clear) : .clear,
+                radius: 2,
+                x: 0,
+                y: 1.5
+            )
+            .contentShape(RoundedRectangle(cornerRadius: segmentRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isSelected ? "Modo \(mode.displayName), seleccionado" : "Modo \(mode.displayName)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    // MARK: - Helpers
+
+    private func colorChoiceLabel(_ selection: ColorSelection, includeHex: Bool) -> String {
+        switch selection {
+        case .preset(let id):
+            return ThemesGenerated.palettePresets.first(where: { $0.id == id })?.nameEs ?? "Lila"
+        case .custom(let hex):
+            return includeHex ? "Personalizado (\(hex))" : "Personalizado"
+        }
+    }
+
+    private static func hexString(from color: Color) -> String? {
+        let uiColor = UIColor(color)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+
+        if let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+           let converted = uiColor.cgColor.converted(to: srgb, intent: .defaultIntent, options: nil),
+           let components = converted.components,
+           components.count >= 3 {
+            r = components[0]
+            g = components[1]
+            b = components[2]
+        } else if !uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return nil
+        }
+
+        let ri = min(255, max(0, Int((r * 255.0).rounded())))
+        let gi = min(255, max(0, Int((g * 255.0).rounded())))
+        let bi = min(255, max(0, Int((b * 255.0).rounded())))
+        return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
+}
+
+// MARK: - Live Chrome Preview (Floating Tab Bar + Mini Player)
+
+private struct ThemeChromePreview: View {
+    let colors: OpenfyColors
+    let reduceTransparency: Bool
+
+    private var containerShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: colors.style == .minimal ? 8 : 16, style: .continuous)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Vista previa")
+                .font(Theme.Typography.caption.weight(.semibold))
+                .foregroundStyle(colors.secondaryForeground)
+
+            VStack(spacing: Theme.Spacing.xs) {
+                miniPlayerMock
+                tabBarMock
+            }
+            .padding(Theme.Spacing.sm)
+            .background {
+                ZStack {
+                    containerShape.fill(colors.bg)
+                    if colors.style == .glass && !reduceTransparency {
+                        containerShape.fill(
+                            RadialGradient(
+                                colors: [colors.atmosphereGlow, .clear],
+                                center: UnitPoint(x: 0.25, y: 0.1),
+                                startRadius: 8,
+                                endRadius: 180
+                            )
+                        )
+                    }
+                }
+            }
+            .clipShape(containerShape)
+            .overlay(
+                containerShape.strokeBorder(colors.line, lineWidth: 1)
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Vista previa de la barra y el mini reproductor en \(colors.style.displayName)")
+    }
+
+    @ViewBuilder
+    private var miniPlayerMock: some View {
+        let isMinimal = colors.style == .minimal
+        let inner = VStack(spacing: 0) {
+            HStack(spacing: Theme.Spacing.xs) {
+                RoundedRectangle(cornerRadius: isMinimal ? 4 : 6, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [colors.accent, colors.focus],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 30, height: 30)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sonando ahora")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+                    Text("Openfy · \(colors.style.displayName)")
+                        .font(.caption2)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "play.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(colors.text)
+                Image(systemName: "forward.fill")
+                    .font(.caption2)
+                    .foregroundStyle(colors.text)
+            }
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, 6)
+
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(colors.clay?.well ?? colors.line)
+                    Capsule().fill(colors.accent).frame(width: proxy.size.width * 0.42)
+                }
+            }
+            .frame(height: 2)
+            .padding(.horizontal, colors.usesSystemGlass ? Theme.Spacing.md : 0)
+            .padding(.bottom, colors.usesSystemGlass ? 2 : 0)
+        }
+
+        if colors.usesSystemGlass {
+            inner.openfyGlass(Capsule(), interactive: false)
+        } else {
+            inner.openfySurface(.raised, cornerRadius: isMinimal ? 6 : colors.radii.player)
+        }
+    }
+
+    @ViewBuilder
+    private var tabBarMock: some View {
+        if colors.usesSystemGlass {
+            OpenfyGlassGroup(spacing: Theme.Spacing.xs) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: 0) {
+                        previewTabItem(icon: "house.fill", title: "Inicio", active: true)
+                        previewTabItem(icon: "books.vertical", title: "Biblioteca", active: false)
+                        previewTabItem(icon: "arrow.down.circle", title: "Descargas", active: false)
+                        previewTabItem(icon: "gearshape", title: "Ajustes", active: false)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                    .openfyGlass(Capsule(), interactive: false)
+
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                        .frame(width: 42, height: 42)
+                        .openfyGlass(Circle(), interactive: false)
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                previewTabItem(icon: "house.fill", title: "Inicio", active: true)
+                previewTabItem(icon: "magnifyingglass", title: "Buscar", active: false)
+                previewTabItem(icon: "books.vertical", title: "Biblioteca", active: false)
+                previewTabItem(icon: "arrow.down.circle", title: "Descargas", active: false)
+                previewTabItem(icon: "gearshape", title: "Ajustes", active: false)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 6)
+            .openfySurface(.raised, cornerRadius: colors.style == .minimal ? 6 : colors.radii.card)
+        }
+    }
+
+    private func previewTabItem(icon: String, title: String, active: Bool) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon)
+                .font(.caption.weight(active ? .semibold : .regular))
+            Text(title)
+                .font(.system(size: 9, weight: active ? .semibold : .regular))
+                .lineLimit(1)
+        }
+        .foregroundStyle(active ? colors.accentText : colors.tabInactiveForeground)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Style Card
+
+private struct ThemeStyleCard: View {
+    let style: ThemeStyle
+    let preview: OpenfyColors
+    let colorTag: (Color, String)?
+    let isSelected: Bool
+    let action: () -> Void
+
+    @Environment(\.openfyColors) private var activeColors
+    @Environment(\.displayScale) private var displayScale
+
+    private var hairline: CGFloat {
+        1.0 / max(displayScale, 1.0)
+    }
+
+    var body: some View {
+        let isClayActive = activeColors.style == .clay
+        let isMinimalActive = activeColors.style == .minimal
+        let cardRadius: CGFloat = isMinimalActive ? 8 : activeColors.radii.card
+
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                ThemeMiniPreview(
+                    preview: preview,
+                    isSelected: isSelected,
+                    showSelectedBadge: !isClayActive
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Theme.Spacing.xxs) {
+                        Text(style.displayName)
+                            .font(Theme.Typography.rowTitle.weight(.semibold))
+                            .foregroundStyle(isClayActive && isSelected ? activeColors.accentText : activeColors.text)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 0)
+
+                        if isClayActive && isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(activeColors.accent)
+                                .accessibilityHidden(true)
+                        }
+                    }
+
+                    Text(style.description)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(activeColors.textMuted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    if let colorTag {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(colorTag.0)
+                                .frame(width: 9, height: 9)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(
+                                            activeColors.isDark
+                                                ? Color.white.opacity(0.28)
+                                                : Color.black.opacity(0.18),
+                                            lineWidth: 0.75
+                                        )
+                                )
+                            Text(colorTag.1)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(activeColors.textMuted)
+                                .lineLimit(1)
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(
+                StyleCardSurfaceModifier(
+                    isSelected: isSelected,
+                    cardRadius: cardRadius,
+                    hairline: hairline
+                )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isSelected ? "Tema \(style.displayName), seleccionado" : "Tema \(style.displayName)")
+        .accessibilityValue(style.description)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private struct StyleCardSurfaceModifier: ViewModifier {
+    let isSelected: Bool
+    let cardRadius: CGFloat
+    let hairline: CGFloat
+
+    @Environment(\.openfyColors) private var activeColors
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+        switch activeColors.style {
+        case .clay:
+            content
+                .openfySurface(isSelected ? .well : .surface, cornerRadius: cardRadius)
+        case .minimal:
+            content
+                .background(shape.fill(activeColors.surface))
+                .clipShape(shape)
+                .overlay(
+                    shape.strokeBorder(
+                        isSelected ? activeColors.text : activeColors.glassBorder,
+                        lineWidth: isSelected ? 1.5 : hairline
+                    )
+                )
+        case .classic, .glass:
+            content
+                .openfySurface(.surface, cornerRadius: cardRadius)
+                .overlay(
+                    shape.strokeBorder(
+                        isSelected ? activeColors.accent : .clear,
+                        lineWidth: 2
+                    )
+                )
+        }
+    }
+}
+
+// MARK: - Mini Preview Thumbnail
+
+private struct ThemeMiniPreview: View {
+    let preview: OpenfyColors
+    let isSelected: Bool
+    let showSelectedBadge: Bool
+
+    @Environment(\.openfyColors) private var activeColors
+    @Environment(\.displayScale) private var displayScale
+
+    private var hairline: CGFloat {
+        1.0 / max(displayScale, 1.0)
+    }
+
+    var body: some View {
+        if preview.style == .minimal {
+            minimalThumbnail
+        } else {
+            standardThumbnail
+        }
+    }
+
+    private var minimalThumbnail: some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        let rowWidths: [CGFloat] = [0.72, 0.56, 0.44]
+
+        return ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                ForEach(0..<3, id: \.self) { index in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(preview.line)
+                            .frame(height: hairline)
+                    }
+                    GeometryReader { proxy in
+                        HStack(spacing: 6) {
+                            if index == 0 {
+                                Rectangle()
+                                    .fill(preview.text)
+                                    .frame(width: 2, height: proxy.size.height * 0.56)
+                            }
+                            Rectangle()
+                                .fill(index == 0 ? preview.text : preview.textMuted)
+                                .frame(width: proxy.size.width * rowWidths[index], height: 2)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxHeight: .infinity)
+                        .padding(.horizontal, 8)
+                    }
+                }
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        preview.glassBorder
+                        preview.accent
+                            .frame(width: proxy.size.width * 0.42)
+                    }
+                }
+                .frame(height: 2)
+            }
+            .frame(height: 74)
+            .background(shape.fill(preview.surface))
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(preview.line, lineWidth: hairline)
+            )
+
+            if isSelected && showSelectedBadge {
+                selectedBadge
+                    .padding(4)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var standardThumbnail: some View {
+        let isGlass = preview.style == .glass
+        let isClay = preview.style == .clay
+        let shape = RoundedRectangle(cornerRadius: isClay ? preview.radii.art : 10, style: .continuous)
+        let tileShape = RoundedRectangle(cornerRadius: isClay ? 7 : 5, style: .continuous)
+        let outerBorder: Color = {
+            if isClay, let clay = preview.clay {
+                return preview.isDark ? clay.highlight : clay.boundary.opacity(0.55)
+            }
+            return preview.line
+        }()
+        let pillFill = isGlass ? preview.glass : preview.surface
+        let pillBorder: Color = {
+            if isGlass { return preview.glassBorder }
+            if isClay, let clay = preview.clay { return clay.boundary }
+            return preview.line
+        }()
+
+        return ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Group {
+                        if isGlass {
+                            tileShape
+                                .fill(
+                                    LinearGradient(
+                                        colors: [preview.accent, preview.focus],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        } else if isClay, let clay = preview.clay {
+                            tileShape
+                                .fill(preview.surface)
+                                .overlay(tileShape.strokeBorder(clay.highlight, lineWidth: 1))
+                                .shadow(color: clay.dropContact, radius: 2, x: 0, y: 1.5)
+                        } else {
+                            tileShape
+                                .fill(preview.raised)
+                                .overlay(tileShape.strokeBorder(preview.line, lineWidth: 0.75))
+                        }
+                    }
+                    .frame(width: 20, height: 20)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Capsule()
+                            .fill(preview.text.opacity(0.74))
+                            .frame(maxWidth: 68, maxHeight: 4)
+                        Capsule()
+                            .fill(preview.textMuted.opacity(0.65))
+                            .frame(maxWidth: 46, maxHeight: 3)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 6) {
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(isClay ? (preview.clay?.well ?? preview.line) : preview.textMuted.opacity(0.32))
+                            Capsule()
+                                .fill(preview.accent)
+                                .frame(width: proxy.size.width * 0.45)
+                        }
+                    }
+                    .frame(height: 3)
+
+                    Circle()
+                        .fill(preview.accent)
+                        .frame(width: 10, height: 10)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(Capsule().fill(pillFill))
+                .overlay(Capsule().strokeBorder(pillBorder, lineWidth: 1))
+                .shadow(
+                    color: isClay ? (preview.clay?.dropContact ?? .clear) : .clear,
+                    radius: 2,
+                    x: 0,
+                    y: 1.5
+                )
+            }
+            .padding(8)
+            .frame(height: 74)
+            .background {
+                ZStack {
+                    shape.fill(preview.bg)
+                    if isGlass {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    preview.accent.opacity(0.28),
+                                    preview.bg.opacity(0.25),
+                                    preview.raised.opacity(0.85)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    }
+                }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(outerBorder, lineWidth: 1))
+
+            if isSelected && showSelectedBadge {
+                selectedBadge
+                    .padding(6)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var selectedBadge: some View {
+        let isActiveMinimal = activeColors.style == .minimal
+        let badgeBg = isActiveMinimal ? activeColors.text : activeColors.accent
+        let badgeInk = isActiveMinimal ? activeColors.surface : activeColors.onAccent
+
+        Image(systemName: "checkmark")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(badgeInk)
+            .frame(width: 20, height: 20)
+            .background {
+                if isActiveMinimal {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(badgeBg)
+                } else {
+                    Circle().fill(badgeBg)
+                }
+            }
+    }
+}
+
+// MARK: - Color Swatches
+
+private struct PresetSwatchButton: View {
+    let accent: Color
+    let onAccent: Color
+    let label: String
+    let isSelected: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+
+    @Environment(\.openfyColors) private var colors
+
+    var body: some View {
+        let subtleEdge = colors.isDark ? Color.white.opacity(0.22) : Color.black.opacity(0.16)
+
+        Button(action: action) {
+            ZStack {
+                if isSelected {
+                    Circle()
+                        .strokeBorder(colors.text, lineWidth: 2)
+                        .frame(width: 38, height: 38)
+
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 30, height: 30)
+                        .overlay(Circle().strokeBorder(subtleEdge, lineWidth: 1))
+
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(onAccent)
+                        .accessibilityHidden(true)
+                } else {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 32, height: 32)
+                        .overlay(Circle().strokeBorder(subtleEdge, lineWidth: 1))
+                }
+            }
+            .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityLabel(isSelected ? "\(label), seleccionado" : label)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private struct CustomSwatchRing: View {
+    let isSelected: Bool
+    let activeAccent: Color
+    let activeOnAccent: Color
+    let surfaceColor: Color
+    let textColor: Color
+
+    private static let sweepColors: [Color] = [
+        Color(openfyHex: "#E68A8C"),
+        Color(openfyHex: "#E6BE78"),
+        Color(openfyHex: "#A2C98A"),
+        Color(openfyHex: "#7CC6C4"),
+        Color(openfyHex: "#8DB4E6"),
+        Color(openfyHex: "#9EA3EE"),
+        Color(openfyHex: "#B5A6D6"),
+        Color(openfyHex: "#E6A6C8"),
+        Color(openfyHex: "#E68A8C")
+    ]
+
+    var body: some View {
+        ZStack {
+            if isSelected {
+                Circle()
+                    .strokeBorder(textColor, lineWidth: 2)
+                    .frame(width: 36, height: 36)
+            }
+
+            Circle()
+                .strokeBorder(
+                    AngularGradient(gradient: Gradient(colors: Self.sweepColors), center: .center),
+                    lineWidth: 3
+                )
+                .frame(width: isSelected ? 28 : 30, height: isSelected ? 28 : 30)
+
+            Circle()
+                .fill(isSelected ? activeAccent : surfaceColor)
+                .frame(width: 20, height: 20)
+
+            Image(systemName: isSelected ? "checkmark" : "plus")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(isSelected ? activeOnAccent : textColor)
+        }
+        .frame(width: 36, height: 36)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Preview Palette Cache
+
+@MainActor
+private final class PersonalizationPreviewCache {
+    private struct Key: Hashable {
+        let style: ThemeStyle
+        let isDark: Bool
+        let seed: String
+    }
+
+    private var entries: [Key: OpenfyColors] = [:]
+    private static let maxEntries = 128
+
+    func resolve(
+        style: ThemeStyle,
+        mode: ThemeMode,
+        colorScheme: ColorScheme,
+        selection: ColorSelection
+    ) -> OpenfyColors {
+        let isDark = mode.isDark(for: colorScheme)
+        let effectiveSeed = style.supportsColor ? selection.seed : Palette.lilacSeed
+        let key = Key(style: style, isDark: isDark, seed: effectiveSeed)
+        if let cached = entries[key] {
+            return cached
+        }
+        if entries.count >= Self.maxEntries {
+            entries.removeAll(keepingCapacity: true)
+        }
+        let resolved = OpenfyColors.resolve(
+            style: style,
+            mode: mode,
+            colorScheme: colorScheme,
+            selection: selection
+        )
+        entries[key] = resolved
+        return resolved
+    }
+}
