@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Controls;
+using Openfy.Windows.Services;
 using Openfy.Core;
 using Openfy.Windows.ViewModels;
 
@@ -8,7 +10,7 @@ namespace Openfy.Windows.Views;
 public sealed partial class PlayerWindow
 {
     // Isolated opt-in QA, driven by --visual-players --big-picture-automix.
-    internal async Task<object> VerifyBigPictureAutomixAsync(string directory)
+    internal async Task<object> VerifyBigPictureAutomixAsync(string directory, MixScene.Arrangement arrangement)
     {
         void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
         void Trace(string step) => File.AppendAllText(Path.Combine(directory, "automix-trace.txt"), $"{DateTime.Now:HH:mm:ss.fff} {step}{Environment.NewLine}");
@@ -24,6 +26,9 @@ public sealed partial class PlayerWindow
         }
         var songs = model.Library.Tracks.Take(2).Select(track => model.Describe(new("local", track.Id))).ToArray();
         Require(Full && songs.Length == 2, "Se necesitan dos canciones para comprobar la mezcla de portadas.");
+        string previousLayout = model.Settings.MixLayout;
+        string layoutKey = MixScene.ArrangementKey(arrangement);
+        model.Settings.MixLayout = layoutKey;
         model.Settings.Effects = true;
         bool smartDuration = model.Settings.AudioEffects.SmartDuration;
         MixStart? lastStart = null;
@@ -103,10 +108,21 @@ public sealed partial class PlayerWindow
                 await Until(() => mixClock > e + 0.1, "La mezcla no llegó a la fase de reposo.", 6000);
                 Require(mixClock < start.DurationSec - e, "La fase de reposo terminó antes de comprobarla.");
                 await Hold(60);
+                MixScene.Layout ExpectedLayout() => MixScene.Arrange(arrangement, portrait: false,
+                    new(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height), pictureRoot!.ActualWidth);
                 void CheckPair(string state) {
                     Require(mixOut!.Visibility == Visibility.Visible && mixIn!.Visibility == Visibility.Visible, "Faltan las dos portadas de la mezcla.");
-                    var stageBox = new MixScene.Box(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height);
-                    var (left, right, bridge) = MixScene.Pair(stageBox, pictureRoot!.ActualWidth);
+                    var expected = ExpectedLayout();
+                    var (left, right, bridge) = expected;
+                    Require(mixArrangement == arrangement, $"Diseño de mezcla incorrecto ({state}).");
+                    Require(Math.Abs(mixOut!.Translation.Y + mixOut.Height * mixOut.Scale.Y / 2 - left.Y - left.Height / 2) < 2 &&
+                        Math.Abs(mixIn!.Translation.Y + mixIn.Height * mixIn.Scale.Y / 2 - right.Y - right.Height / 2) < 2,
+                        $"Altura incorrecta de las portadas ({state}).");
+                    Require((mixOutRole!.Visibility == Visibility.Visible) == expected.ShowRoles &&
+                        (mixInRole!.Visibility == Visibility.Visible) == expected.ShowRoles, $"Roles incorrectos ({state}).");
+                    var frame = Frame(mixClock, start.DurationSec);
+                    Require((Canvas.GetZIndex(mixIn) > Canvas.GetZIndex(mixOut)) ==
+                        MixScene.IncomingInFront(arrangement, frame.OutgoingGain, frame.IncomingGain), $"Orden de portadas incorrecto ({state}).");
                     // Covers keep the slot size and move through Translation/Scale, never through layout.
                     double outWidth = mixOut!.Width * mixOut.Scale.X, inWidth = mixIn!.Width * mixIn.Scale.X;
                     double outCentre = mixOut.Translation.X + outWidth / 2, inCentre = mixIn.Translation.X + inWidth / 2;
@@ -115,16 +131,18 @@ public sealed partial class PlayerWindow
                     double low = left.Width * (1 - MixScene.DepthScale) - 1, high = left.Width * (1 + MixScene.PulseScale) + 1;
                     Require(outWidth >= low && outWidth <= high && inWidth >= low && inWidth <= high, $"Tamaño de portada fuera de rango ({state}): {outWidth:0}/{inWidth:0} de {left.Width:0}.");
                     Require(mixInCaption!.Visibility == Visibility.Visible && mixInTitle!.Text == incomingTitle && mixOutTitle!.Text.Length > 0, $"Faltan los títulos de cada portada ({state}).");
-                    Require(mixBridge!.Visibility == Visibility.Visible && mixBridge.Opacity > .9 && mixLabel!.Text == (mode == "automix" ? "AUTOMIX" : "CROSSFADE"), $"Falta el crossfader ({state}).");
-                    Require(mixBridge.Translation.X >= bridge.X && mixBridge.Translation.X + mixBridge.Width <= bridge.Right, $"El crossfader no cabe entre las portadas ({state}).");
+                    Require(mixBridge!.Visibility == Visibility.Visible && mixBridge.Opacity > .9 && mixLabel!.Text == I18n.T(mode == "automix" ? "player.mix.labelAutomix" : "player.mix.labelCrossfade"), $"Falta el crossfader ({state}).");
+                    Require(Math.Abs(mixBridge.Translation.X + mixBridge.Width / 2 - bridge.X - bridge.Width / 2) < 1 &&
+                        mixBridge.Width <= bridge.Width && Math.Abs(mixBridge.Translation.Y - bridge.Y) < 1 &&
+                        Math.Abs(mixBridge.Height - bridge.Height) < 1, $"El crossfader queda fuera de su espacio ({state}).");
                 }
                 CheckPair("controles");
                 Require(mixBeams?.Shown == true, "Los haces de luz no están encendidos durante la mezcla.");
                 Require(mixInImage?.Source != null, "La portada entrante no estaba lista.");
                 // Entry pacing: every frame so far, before any capture blocks the UI thread.
                 var entry = MixFramePacing();
-                if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-pair.png"));
-                double sideFull = MixScene.Pair(new(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height), pictureRoot!.ActualWidth).Left.Width;
+                if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-" + layoutKey + ".png"));
+                double sideFull = ExpectedLayout().Left.Width;
                 object? compact = null;
                 // 4b. Compact (idle) mode mid-mix: the stage grows to the bottom edge and the pair glides to it.
                 if (Elapsed() < start.DurationSec - e - 0.8) {
@@ -132,11 +150,16 @@ public sealed partial class PlayerWindow
                     await Hold(Immersive.CompactMilliseconds + 120);
                     if (Elapsed() < start.DurationSec - e) {
                         CheckPair("compacto");
-                        double sideCompact = MixScene.Pair(new(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height), pictureRoot!.ActualWidth).Left.Width;
+                        double sideCompact = ExpectedLayout().Left.Width;
                         Require(sideCompact >= sideFull - 0.5, $"El par compacto ({sideCompact:0} px) es menor que con controles ({sideFull:0} px).");
                         if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-compact.png"));
                         compact = new { sideFull = Math.Round(sideFull), sideCompact = Math.Round(sideCompact), slot = Math.Round(presentationArtBounds.Width) };
                     }
+                }
+                if (arrangement == MixScene.Arrangement.Diagonal && mode == "crossfade") {
+                    await Until(() => mixClock > start.DurationSec / 2, "La mezcla no llegó al relevo de portadas.");
+                    Require(Canvas.GetZIndex(mixIn!) > Canvas.GetZIndex(mixOut!), "La portada entrante no pasó al frente.");
+                    if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-diagonal-in.png"));
                 }
                 Trace("step 5");
                 // 5. End: the incoming cover owns the slot again, audio continues, no mix cover is left behind.
@@ -209,9 +232,10 @@ public sealed partial class PlayerWindow
             } finally { CompositionTarget.Rendering -= SampleScene; }
             Require(!sceneSeen && !promoting && flyingCover?.Visibility == Visibility.Collapsed, "Con efectos desactivados se animó la mezcla.");
             model.Engine.Pause(); model.Tick();
-            return new { noCardWhileMixing = true, liveModeSwitch = true, automix, crossfade, pauseCancels = new { milliseconds = pauseMs }, reducedMotion = true };
+            return new { layout = layoutKey, noCardWhileMixing = true, liveModeSwitch = true, automix, crossfade, pauseCancels = new { milliseconds = pauseMs }, reducedMotion = true };
         } finally {
             model.MixStarting -= recordStart;
+            model.Settings.MixLayout = previousLayout;
             model.Settings.Effects = true;
             model.SetTransitionMode("off");
             model.SetSmartDuration(smartDuration);
