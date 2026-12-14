@@ -13,6 +13,32 @@ final class AudioEffectsTests: XCTestCase {
         return rows
     }
 
+    @MainActor
+    func testAutomixKeepsSameAudioMixAfterBassReset() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4410))
+            buffer.frameLength = buffer.frameCapacity
+            buffer.floatChannelData?[0].update(repeating: 0, count: Int(buffer.frameLength))
+            try file.write(from: buffer)
+        }
+        let item = AVPlayerItem(url: url)
+        let track = Track(videoId: "test", title: "Song", artists: [], album: nil, artwork: nil,
+                          duration: 0.1, source: "local")
+        let effects = AudioEffects.shared
+        effects.attach(to: item, track: track, automix: true)
+        await effects.preparation(for: item)?.value
+        let mix = try XCTUnwrap(item.audioMix)
+        effects.setBass(-12, on: item)
+        XCTAssertTrue(item.audioMix === mix)
+        effects.setBass(nil, on: item)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(item.audioMix === mix)
+    }
+
     func testNormalizationContract() throws {
         for row in try cases("normalization") {
             let fields = row["input"] as? [String: Any]

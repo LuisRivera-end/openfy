@@ -850,10 +850,11 @@ enum MixScan {
 
         let rawBpm = clampDouble((60.0 * fps) / refinedLag, minBpm, maxBpm)
         let bpm = mixJsRound(rawBpm * 10.0) / 10.0
-        let beatPeriodMs = 60_000.0 / bpm
+        let phaseBpm = rawBpm.isFinite && rawBpm > 0 ? rawBpm : 120
+        let beatPeriodMs = 60_000.0 / (bpm.isFinite && bpm > 0 ? bpm : 120)
 
         // Beat-comb phase alignment across up to 24 s of the onset envelope.
-        let exactPeriodFrames = (60.0 * fps) / rawBpm
+        let exactPeriodFrames = (60.0 * fps) / phaseBpm
         let numBins = max(16, Int(mixJsRound(exactPeriodFrames * 4.0)))
         var phaseHist = [Double](repeating: 0.0, count: numBins)
         let limitFrames = min(numFrames, Int(mixJsRound(24.0 * fps)))
@@ -905,7 +906,11 @@ enum MixScan {
             beatOffsetMs = 0
         }
 
-        guard bpm.isFinite else { return (120, 0, 0) }
+        return tempoResult(bpm: bpm, beatOffsetMs: beatOffsetMs, confidence: confidence)
+    }
+
+    static func tempoResult(bpm: Double, beatOffsetMs: Int, confidence: Double) -> (Double, Int, Double) {
+        guard bpm.isFinite else { return (120, beatOffsetMs, 0) }
         return (bpm, beatOffsetMs, confidence.isFinite ? confidence : 0)
     }
 

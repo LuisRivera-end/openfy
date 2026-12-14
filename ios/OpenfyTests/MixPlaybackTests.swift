@@ -238,6 +238,30 @@ final class MixPlaybackTests: XCTestCase {
         XCTAssertEqual(MixTransitionEvaluator.startTiming(plan: plan, position: 185.8).duration, 0)
     }
 
+    func testLateBeatmatchShortensHoldWithoutShorteningRecovery() {
+        let plan = TransitionPlan(kind: .beatmatch, durationSec: 6, outgoingStartSec: 180,
+                                  incomingStartSec: 2, initialPlaybackRate: 1.06, bassSwap: true)
+        XCTAssertEqual(MixTransitionEvaluator.startTiming(plan: plan, position: 179.5).hold, 6)
+        let hold = MixTransitionEvaluator.startTiming(plan: plan, position: 181).hold
+        XCTAssertEqual(hold, 5)
+        XCTAssertEqual(MixTransitionEvaluator.playbackRate(elapsedSec: 5, plan: plan, hold: hold), 1.06, accuracy: 1e-5)
+        XCTAssertEqual(MixTransitionEvaluator.playbackRate(elapsedSec: 9, plan: plan, hold: hold), 1.03, accuracy: 1e-5)
+        XCTAssertEqual(MixTransitionEvaluator.playbackRate(elapsedSec: 13, plan: plan, hold: hold), 1)
+        let cut = MixTransitionEvaluator.startTiming(plan: plan, position: 185.875)
+        XCTAssertEqual(cut.duration, 0)
+        XCTAssertEqual(cut.hold, 0.125)
+        XCTAssertEqual(MixTransitionEvaluator.startTiming(plan: plan, position: 187).hold, 0)
+    }
+
+    func testSleepDeadlineBlocksScheduledAndImmediateStarts() {
+        XCTAssertTrue(MixTransitionEvaluator.shouldStopForSleep(remaining: -1, startDelay: 0))
+        XCTAssertTrue(MixTransitionEvaluator.shouldStopForSleep(remaining: 0.03, startDelay: 0))
+        XCTAssertTrue(MixTransitionEvaluator.shouldStopForSleep(remaining: 0.4, startDelay: 0.7))
+        XCTAssertTrue(MixTransitionEvaluator.shouldStopForSleep(remaining: 0.71, startDelay: 0.7))
+        XCTAssertFalse(MixTransitionEvaluator.shouldStopForSleep(remaining: 1, startDelay: 0.7))
+        XCTAssertFalse(MixTransitionEvaluator.shouldStopForSleep(remaining: nil, startDelay: 0.7))
+    }
+
     func testBassSwapEnvelope() {
         for (t, outDb, inDb) in [(0.0, 0.0, -18.0), (0.15, 0, -18), (0.25, -3, -18),
                                  (0.45, -9, -12), (0.55, -12, -9), (0.75, -18, -3),

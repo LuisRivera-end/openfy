@@ -78,6 +78,12 @@ enum MixTransitionEvaluator {
     static let minEffectiveDurationSec = 0.25
     static let schedulingLeadSec = 0.8
 
+    // Allow one ramp tick for the timer callback and the audio render queue.
+    static func shouldStopForSleep(remaining: Double?, startDelay: Double) -> Bool {
+        guard let remaining else { return false }
+        return remaining <= max(0, startDelay) + 0.05
+    }
+
     static func evaluate(_ snapshot: MixPlaybackSnapshot) -> MixMonitorAction {
         let mode = MixAnalysis.sanitizeTransitionMode(snapshot.mode)
         if snapshot.isTransitionActive {
@@ -143,12 +149,12 @@ enum MixTransitionEvaluator {
         prior != next
     }
 
-    static func startTiming(plan: TransitionPlan, position: Double) -> (delay: Double, offset: Double, duration: Double) {
+    static func startTiming(plan: TransitionPlan, position: Double) -> (delay: Double, offset: Double, duration: Double, hold: Double) {
         let delta = plan.outgoingStartSec - position
         let late = max(0, -delta)
         let remaining = plan.durationSec - late
         return (max(0, delta), plan.incomingStartSec + late * plan.initialPlaybackRate,
-                remaining < minEffectiveDurationSec ? 0 : remaining)
+                remaining < minEffectiveDurationSec ? 0 : remaining, max(0, plan.rateHoldSec - late))
     }
 
     static func bassGains(progress: Double) -> (outgoing: Float, incoming: Float) {
@@ -158,11 +164,11 @@ enum MixTransitionEvaluator {
         return (Float(cut * outgoing), Float(cut * (1 - incoming)))
     }
 
-    static func playbackRate(elapsedSec: Double, plan: TransitionPlan) -> Float {
+    static func playbackRate(elapsedSec: Double, plan: TransitionPlan, hold: Double? = nil) -> Float {
         guard plan.rateRecoverSec > 0 else { return Float(plan.targetPlaybackRate) }
         let delta = MixConstants.beatmatchMaxDiff
         let initial = min(1 + delta, max(1 - delta, plan.initialPlaybackRate))
-        let t = min(1, max(0, (elapsedSec - plan.rateHoldSec) / plan.rateRecoverSec))
+        let t = min(1, max(0, (elapsedSec - (hold ?? plan.rateHoldSec)) / plan.rateRecoverSec))
         return Float(initial + (plan.targetPlaybackRate - initial) * t)
     }
 

@@ -58,6 +58,15 @@ final class MixScanTests: XCTestCase {
         XCTAssertNil(MixScan.analyzePcmForMix([Float](repeating: 0.5, count: MixScan.sampleRate * 5), sampleRate: 0))
     }
 
+    func testInvalidTempoKeepsComputedOffset() {
+        for invalid in [Double.nan, .infinity, -.infinity] {
+            let (bpm, offset, confidence) = MixScan.tempoResult(bpm: invalid, beatOffsetMs: 173, confidence: 0.9)
+            XCTAssertEqual(bpm, 120)
+            XCTAssertEqual(offset, 173)
+            XCTAssertEqual(confidence, 0)
+        }
+    }
+
     func testConfidenceOnReferenceSignals() throws {
         let rate = MixScan.sampleRate
         var click = [Float](repeating: 0, count: 20 * rate)

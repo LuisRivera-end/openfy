@@ -13,6 +13,7 @@ struct StoredMixRecord: Equatable, Sendable {
     let songId: String
     let state: MixScanState
     let analysis: MixAnalysisResult?
+    let needsReanalysis: Bool
 }
 
 private struct MixRow: Codable, FetchableRecord, Sendable {
@@ -32,9 +33,7 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
 
     func toStoredRecord() -> StoredMixRecord {
         let state = MixScanState(rawValue: mixScanned) ?? .notScanned
-        if state == .scanned && mixAnalyzerVersion != MixStore.analyzerVersion {
-            return StoredMixRecord(songId: id, state: .notScanned, analysis: nil)
-        }
+        let stale = state == .scanned && mixAnalyzerVersion != MixStore.analyzerVersion
         let analysis: MixAnalysisResult?
         if state == .scanned,
            let bpm,
@@ -47,8 +46,8 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
                 bpm: bpm,
                 beatOffsetMs: beatOffsetMs,
                 camelot: camelot,
-                bpmConfidence: bpmConfidence,
-                keyConfidence: keyConfidence,
+                bpmConfidence: stale ? nil : bpmConfidence,
+                keyConfidence: stale ? nil : keyConfidence,
                 introEndMs: introEndMs,
                 outroStartMs: outroStartMs,
                 introPeakMs: introPeakMs,
@@ -58,7 +57,7 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
         } else {
             analysis = nil
         }
-        return StoredMixRecord(songId: id, state: state, analysis: analysis)
+        return StoredMixRecord(songId: id, state: state, analysis: analysis, needsReanalysis: stale)
     }
 }
 
@@ -68,8 +67,12 @@ private struct MixRow: Codable, FetchableRecord, Sendable {
 final class MixStore: @unchecked Sendable {
     private let database: LibraryDatabase?
     private let lock = NSLock()
-    private var analysisBySongId: [String: MixAnalysisResult] = [:]
-    private var analysisByVideoId: [String: MixAnalysisResult] = [:]
+    private struct CachedAnalysis {
+        let value: MixAnalysisResult
+        let needsReanalysis: Bool
+    }
+    private var analysisBySongId: [String: CachedAnalysis] = [:]
+    private var analysisByVideoId: [String: CachedAnalysis] = [:]
     private var failedKeys: Set<String> = []
 
     init(database: LibraryDatabase? = nil) {
@@ -79,14 +82,16 @@ final class MixStore: @unchecked Sendable {
     // MARK: - Synchronous in-memory cache
 
     func cachedAnalysis(songId: String, videoId: String? = nil) -> MixAnalysisResult? {
+        cachedEntry(songId: songId, videoId: videoId)?.value
+    }
+
+    func needsAnalysis(songId: String, videoId: String? = nil) -> Bool {
+        cachedEntry(songId: songId, videoId: videoId)?.needsReanalysis ?? true
+    }
+
+    private func cachedEntry(songId: String, videoId: String?) -> CachedAnalysis? {
         lock.withLock {
-            if !songId.isEmpty, let bySong = analysisBySongId[songId] {
-                return bySong
-            }
-            if let videoId, !videoId.isEmpty, let byVideo = analysisByVideoId[videoId] {
-                return byVideo
-            }
-            return nil
+            analysisBySongId[songId] ?? videoId.flatMap { analysisByVideoId[$0] }
         }
     }
 
@@ -98,15 +103,17 @@ final class MixStore: @unchecked Sendable {
         }
     }
 
-    func cacheInMemory(songId: String, videoId: String? = nil, analysis: MixAnalysisResult) {
+    func cacheInMemory(songId: String, videoId: String? = nil, analysis: MixAnalysisResult,
+                       needsReanalysis: Bool = false) {
+        let entry = CachedAnalysis(value: analysis, needsReanalysis: needsReanalysis)
         lock.withLock {
             if !songId.isEmpty {
-                analysisBySongId[songId] = analysis
-                failedKeys.remove(songId)
+                analysisBySongId[songId] = entry
+                if !needsReanalysis { failedKeys.remove(songId) }
             }
             if let videoId, !videoId.isEmpty {
-                analysisByVideoId[videoId] = analysis
-                failedKeys.remove("yt:\(videoId)")
+                analysisByVideoId[videoId] = entry
+                if !needsReanalysis { failedKeys.remove("yt:\(videoId)") }
             }
         }
     }
@@ -114,30 +121,10 @@ final class MixStore: @unchecked Sendable {
     // MARK: - SQLite persistence
 
     static let analyzerVersion = 3
-    private var schemaReady = false
-
-    // Serialize the check and ALTERs in the same GRDB write transaction across store instances.
-    private func prepareSchema(_ database: LibraryDatabase) async throws {
-        if lock.withLock({ schemaReady }) { return }
-        try await database.writer.write { db in
-            let names = Set(try db.columns(in: "songs").map(\.name))
-            if !names.contains("mixAnalyzerVersion") {
-                try db.execute(sql: "ALTER TABLE songs ADD COLUMN mixAnalyzerVersion INTEGER")
-            }
-            if !names.contains("bpmConfidence") {
-                try db.execute(sql: "ALTER TABLE songs ADD COLUMN bpmConfidence REAL")
-            }
-            if !names.contains("keyConfidence") {
-                try db.execute(sql: "ALTER TABLE songs ADD COLUMN keyConfidence REAL")
-            }
-        }
-        lock.withLock { schemaReady = true }
-    }
 
     /// Reads the `v4-mix` columns for a single song from `songs`.
     func load(songId: String) async throws -> StoredMixRecord? {
         guard let database, !songId.isEmpty else { return nil }
-        try await prepareSchema(database)
         let row: MixRow? = try await database.writer.read { db in
             try MixRow.fetchOne(
                 db,
@@ -152,7 +139,8 @@ final class MixStore: @unchecked Sendable {
         }
         guard let record = row?.toStoredRecord() else { return nil }
         if let analysis = record.analysis {
-            cacheInMemory(songId: songId, videoId: Self.extractVideoId(from: songId), analysis: analysis)
+            cacheInMemory(songId: songId, videoId: Self.extractVideoId(from: songId), analysis: analysis,
+                          needsReanalysis: record.needsReanalysis)
         } else if record.state == .failed {
             lock.withLock {
                 failedKeys.insert(songId)
@@ -170,7 +158,8 @@ final class MixStore: @unchecked Sendable {
             return nil
         }
         if let analysis = record.analysis {
-            cacheInMemory(songId: songId, videoId: videoId, analysis: analysis)
+            cacheInMemory(songId: songId, videoId: videoId, analysis: analysis,
+                          needsReanalysis: record.needsReanalysis)
             return analysis
         }
         return nil
@@ -194,7 +183,6 @@ final class MixStore: @unchecked Sendable {
             return result
         }
 
-        do { try await prepareSchema(database) } catch { return result }
         let chunkSize = 500
         var start = 0
         while start < missing.count {
@@ -220,7 +208,7 @@ final class MixStore: @unchecked Sendable {
                     cacheInMemory(
                         songId: record.songId,
                         videoId: videoIdsBySongId[record.songId] ?? Self.extractVideoId(from: record.songId),
-                        analysis: analysis
+                        analysis: analysis, needsReanalysis: record.needsReanalysis
                     )
                 }
             }
@@ -233,9 +221,8 @@ final class MixStore: @unchecked Sendable {
     /// when a row with `songId` exists. Returns `true` if a database row was updated.
     @discardableResult
     func save(songId: String, videoId: String? = nil, analysis: MixAnalysisResult) async throws -> Bool {
-        cacheInMemory(songId: songId, videoId: videoId, analysis: analysis)
+        cacheInMemory(songId: songId, videoId: videoId ?? Self.extractVideoId(from: songId), analysis: analysis)
         guard let database, !songId.isEmpty else { return false }
-        try await prepareSchema(database)
         let updatedRows: Int = try await database.writer.write { db in
             try db.execute(
                 sql: """
@@ -270,7 +257,7 @@ final class MixStore: @unchecked Sendable {
         return updatedRows > 0
     }
 
-    /// Marks a song as failed/unsupported/silent (`mixScanned = 2`) without overwriting other columns.
+    /// Keep a legacy scan usable if its refresh failed. Suppress retries for this session.
     /// Returns `true` if a database row was updated.
     @discardableResult
     func markFailed(songId: String, videoId: String? = nil) async throws -> Bool {
@@ -281,8 +268,8 @@ final class MixStore: @unchecked Sendable {
         guard let database, !songId.isEmpty else { return false }
         let updatedRows: Int = try await database.writer.write { db in
             try db.execute(
-                sql: "UPDATE songs SET mixScanned = 2 WHERE id = ?",
-                arguments: [songId]
+                sql: "UPDATE songs SET mixScanned = 2 WHERE id = ? AND NOT (mixScanned = 1 AND mixAnalyzerVersion IS NOT ?)",
+                arguments: [songId, Self.analyzerVersion]
             )
             return db.changesCount
         }
