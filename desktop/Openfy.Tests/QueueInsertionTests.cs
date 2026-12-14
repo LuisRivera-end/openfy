@@ -39,4 +39,20 @@ public sealed class QueueInsertionTests
         Assert.Equal("end", JsonSerializer.Deserialize<DesktopSettings>("{\"QueuePosition\":\"bogus\"}")!.QueuePosition);
         Assert.Equal("end", JsonSerializer.Deserialize<DesktopSettings>("{\"QueuePosition\":3}")!.QueuePosition);
     }
+
+    [Fact]
+    public void NextBlocksStayOrderedEvenWhenFirstBlockReachedTheEnd()
+    {
+        var queue = new List<(string Id, bool Manual)> { ("current", false) };
+        void Add(string position, params string[] ids)
+        {
+            var (start, manual) = QueueInsertion.Block(position, 0, queue.Count, i => queue[i].Manual);
+            queue.InsertRange(start, ids.Select(id => (id, manual)));
+        }
+        Add("next", "a", "b");
+        Add("end", "tail1", "tail2");
+        Add("next", "c", "d");
+        Add("next", "e");
+        Assert.Equal(["current", "a", "b", "c", "d", "e", "tail1", "tail2"], queue.Select(item => item.Id));
+    }
 }
