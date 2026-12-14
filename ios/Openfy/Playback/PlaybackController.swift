@@ -2,6 +2,13 @@ import AVFoundation
 import Combine
 import Foundation
 
+struct MixSceneSnapshot {
+    let hostStart: Double
+    let outgoing, incoming: Track
+    let input: MixScene.DescribeInput
+    var duration: Double { input.durationSec }
+}
+
 extension Track {
     private var catalogSeconds: Double? {
         guard let duration, duration.isFinite, duration > 0 else { return nil }
@@ -128,6 +135,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var sleepAtTrackEnd = false
     private var sleepTask: Task<Void, Never>?
     private var isFadingToSleep = false
+    @Published private(set) var mixScene: MixSceneSnapshot?
     @Published private(set) var isTransitionActive = false
 
     var transitionLabel: String {
@@ -1197,6 +1205,17 @@ final class PlaybackController: ObservableObject {
             incomingDeck: incomingDeck,
             hostStart: hostStart
         )
+        if effectiveDurationSec > 0, let outgoing = current {
+            func analysis(_ track: Track) -> MixScene.Analysis? {
+                mixStore.cachedAnalysis(songId: track.songId, videoId: track.videoId).map {
+                    MixScene.Analysis(bpm: $0.bpm, camelot: $0.camelot)
+                }
+            }
+            let input = MixScene.DescribeInput(mode: mixSettings.transitionMode.wire, durationSec: effectiveDurationSec,
+                                               planKind: plan.kind.wire, outgoing: analysis(outgoing),
+                                               incoming: analysis(nextTrack))
+            mixScene = MixSceneSnapshot(hostStart: hostStart, outgoing: outgoing, incoming: nextTrack, input: input)
+        }
         isTransitionActive = effectiveDurationSec > 0
         preloadedKey = nil
         preloadedPlan = nil
@@ -1296,6 +1315,7 @@ final class PlaybackController: ObservableObject {
 
         fadingOutDeck = nil
         activeTransition = nil
+        mixScene = nil
         isTransitionActive = false
     }
 

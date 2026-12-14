@@ -3,6 +3,7 @@ import UIKit
 
 /// Live theme customization screen for selecting visual style, color palette, and appearance mode.
 struct PersonalizationView: View {
+    @EnvironmentObject private var mixSettings: MixSettings
     @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
@@ -71,6 +72,25 @@ struct PersonalizationView: View {
                 colorSection
 
                 modeSection
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("settings.playbackAndAppearance.mixLayout")
+                        .font(Theme.Typography.sectionTitle)
+                        .foregroundStyle(colors.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("settings.playbackAndAppearance.mixLayoutDesc")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(colors.secondaryForeground)
+                    Picker("settings.playbackAndAppearance.mixLayout", selection: Binding(
+                        get: { mixSettings.layout }, set: { mixSettings.setLayout($0) }
+                    )) {
+                        Text("settings.playbackAndAppearance.mixLayoutPair").tag(MixScene.Arrangement.pair)
+                        Text("settings.playbackAndAppearance.mixLayoutDiagonal").tag(MixScene.Arrangement.diagonal)
+                        Text("settings.playbackAndAppearance.mixLayoutStacked").tag(MixScene.Arrangement.stacked)
+                    }
+                    .pickerStyle(.menu)
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+                }
 
                 Text("Colorful nació de una idea de Mía Rodriz")
                     .font(Theme.Typography.caption)

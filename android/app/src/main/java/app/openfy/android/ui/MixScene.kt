@@ -19,7 +19,7 @@ data class MixDescribeTrack(
 
 /**
  * Big Picture "Cruce" scene geometry while AutoMix/Crossfade mixes two songs.
- * Twins: desktop/Openfy.Core/MixScene.cs and shared/utils/mix-scene.ts,
+ * Twins: desktop/Openfy.Core/MixScene.cs, shared/utils/mix-scene.ts and ios/Openfy/Mix/MixScene.swift,
  * pinned by tests/fixtures/mix-scene-contract.json.
  */
 object MixScene {

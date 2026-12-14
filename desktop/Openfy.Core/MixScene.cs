@@ -11,7 +11,7 @@ namespace Openfy.Core;
 /// <see cref="Arrangement"/>s: <c>Diagonal</c> (outgoing top left, incoming bottom right overlapping it, captions in the
 /// free corners, crossfader underneath) and <c>Stacked</c> (outgoing on top, crossfader in the middle, incoming below),
 /// each in portrait and landscape; <see cref="Layout"/> also carries where each caption goes.
-/// Twins: shared/utils/mix-scene.ts and Android ui/MixScene.kt, pinned by tests/fixtures/mix-scene-contract.json
+/// Twins: shared/utils/mix-scene.ts, Android ui/MixScene.kt and iOS ios/Openfy/Mix/MixScene.swift, pinned by tests/fixtures/mix-scene-contract.json
 /// (it is not part of <see cref="Immersive"/>).
 /// </summary>
 public static class MixScene

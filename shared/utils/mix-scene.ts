@@ -1,6 +1,6 @@
 /**
  * Big Picture "Cruce" scene geometry while AutoMix/Crossfade mixes two songs.
- * Twins: desktop/Openfy.Core/MixScene.cs and android/app/src/main/java/app/openfy/android/ui/MixScene.kt,
+ * Twins: desktop/Openfy.Core/MixScene.cs, android/app/src/main/java/app/openfy/android/ui/MixScene.kt and ios/Openfy/Mix/MixScene.swift,
  * pinned by tests/fixtures/mix-scene-contract.json.
  */
 

@@ -1,5 +1,9 @@
 # Capturas del simulador
 
+Con `-openfyScreenshots YES`, añade `-openfyMixScene diagonal:0.3` para abrir el reproductor con un fundido de seis segundos detenido al 30 %. Se aceptan `pair`, `diagonal` y `stacked` con un progreso entre 0 y 1. La prueba `testCruce` adjunta las capturas 20 a 24 en vertical con Glass oscuro.
+
+Solo el reproductor ampliado admite ambos giros horizontales. `testPlayerRotation` gira el simulador en cada modo de Cruce y comprueba que, al cerrar el reproductor con el dispositivo aún de lado, la ventana vuelve a vertical. Las capturas de `testCruce` siguen siendo verticales.
+
 En un Mac con Xcode 26, runtime iOS 26, XcodeGen, Node y las dependencias instaladas:
 
 ```sh
