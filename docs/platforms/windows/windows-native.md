@@ -18,6 +18,13 @@ Minirreproductor, widget y fullscreen comparten una sesión. El mini permanece e
 
 Las tres ventanas adicionales se crean una vez y se reutilizan durante la sesión. Cerrarlas las oculta y detiene su renderizado; **Salir** destruye sus superficies y ventanas. Así, las aperturas repetidas mantienen un número acotado de recursos de composición.
 
+### Funciones de reproducción y menús
+
+- **Temporizador de apagado:** disponible en ⋯ de la cápsula del reproductor y en un botón del pie del reproductor expandido. Admite 5, 15, 30, 45 o 60 min y «Al terminar la canción» (`Openfy.Core/SleepTimer.cs`), muestra el tiempo restante y al llegar a cero baja el volumen en 3 s antes de pausar (cancela AutoMix y Crossfade); «Al terminar la canción» deja la siguiente canción en pausa en `0:00`.
+- **Menús de canción y álbum:** el menú de canción incluye «Reproducir a continuación» (convive con el ajuste «Añadir a la cola» al final o a continuación) y, solo en pistas de YouTube Music, «Copiar enlace» (`ShareLink`), que copia la URL `music.youtube.com` al portapapeles. El menú ⋯ de álbum ofrece Reproducir, Aleatorio, Reproducir a continuación (`QueueInsertion.Block`), Añadir a la cola, Mantener descargado y Acerca de este álbum.
+- **Sugerencias al buscar:** Buscar llama a `GET /api/music/suggestions?q=` tras una espera de 300 ms, aplica la regla compartida `Openfy.Core/SearchSuggestions.cs` (hasta 4 sugerencias sin la coincidencia exacta, fijada por `tests/fixtures/search-suggestions-contract.json`) y las muestra superpuestas sin mover los resultados.
+- **Avisos temporales (`ShowNotice`):** el shell expone un aviso temporal reutilizable (`ShowNotice`) para confirmar acciones rápidas en pantalla, como «Copiar enlace».
+
 ## Datos y compatibilidad
 
 | Ruta | Contenido |
