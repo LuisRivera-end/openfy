@@ -63,6 +63,37 @@ public static class MixScene
     /// <summary>True when a mix of <paramref name="durationSec"/> is long enough for the two-cover scene.</summary>
     public static bool Presents(double durationSec) => double.IsFinite(durationSec) && durationSec >= MinPresentSeconds;
 
+    /// <summary>Frame pacing summary for a mix scene (used by diagnostics and QA).</summary>
+    public readonly record struct Pacing(int Frames, double ActualFps, double MedianMs, double P95Ms, double MaxMs, int Drops);
+
+    /// <summary>Time constant (seconds) for pulling the visual clock toward WASAPI progress reports, independent of frame rate.</summary>
+    public const double ClockPullTauSeconds = 0.16;
+
+    /// <summary>
+    /// Summarises inter-frame intervals (in seconds) against <paramref name="targetFps"/> (native monitor refresh rate
+    /// or 24 FPS in power-saving mode). A frame counts as dropped when its interval exceeds 1.5× the target frame time.
+    /// </summary>
+    public static Pacing SummarizePacing(ReadOnlySpan<double> intervals, double targetFps)
+    {
+        if (intervals.Length == 0) return new(0, 0, 0, 0, 0, 0);
+        double[] sorted = new double[intervals.Length];
+        double total = 0;
+        double dropThreshold = double.IsFinite(targetFps) && targetFps > 0 ? 1.5 / targetFps : 0.025;
+        int drops = 0;
+        for (int i = 0; i < intervals.Length; i++) {
+            double v = intervals[i];
+            sorted[i] = v;
+            total += v;
+            if (v > dropThreshold) drops++;
+        }
+        Array.Sort(sorted);
+        double fps = total > 0 ? intervals.Length / total : 0;
+        double medianMs = sorted[sorted.Length / 2] * 1000;
+        double p95Ms = sorted[(int)Math.Min(sorted.Length - 1, Math.Ceiling(sorted.Length * 0.95) - 1)] * 1000;
+        double maxMs = sorted[^1] * 1000;
+        return new(intervals.Length, fps, medianMs, p95Ms, maxMs, drops);
+    }
+
     /// <summary>Advance from the last presented frame. A null clock always presents the start first.</summary>
     public static double StepClock(double? previous, double estimate, double duration, double dt)
     {
@@ -76,7 +107,9 @@ public static class MixScene
         double ceiling = Math.Clamp(target + 0.05, t, duration);
         // Recover larger delays only while the pair rests. Never spend that extra step in the exit.
         double speed = t < phase ? 1.6 : t < exit ? 3 : 1.35;
-        double step = Math.Clamp(dt + 0.15 * (target - t - dt), 0, speed * dt);
+        // Frame-rate-independent pull so 24 FPS power-saving and 60..360+ Hz displays react identically in real time.
+        double pull = 1 - Math.Exp(-dt / ClockPullTauSeconds);
+        double step = Math.Clamp(dt + pull * (target - t - dt), 0, speed * dt);
         if (t < exit && t + step > exit) step = Math.Min(step, 1.35 * dt);
         // Sample the flat end of the cubic even on short mixes with a slow final frame.
         double settle = duration - 0.06 * 0.7 * phase;

@@ -281,4 +281,69 @@ public sealed class MixSceneTests
         Assert.True(MixScene.Presents(1.5));
         Assert.False(MixScene.Presents(1.49));
     }
+
+    [Theory]
+    [InlineData(24)]
+    [InlineData(60)]
+    [InlineData(100)]
+    [InlineData(144)]
+    [InlineData(240)]
+    [InlineData(360)]
+    public void JitteryMixerReportsStaySmoothAcrossRefreshRatesAndPowerSaving(double hz)
+    {
+        const double d = 10, block = 0.05;
+        double dt = 1.0 / hz, phase = MixScene.PhaseSeconds(d);
+        double reported = 0.15, received = 0;
+        double t = MixScene.StepClock(null, reported, d, dt);
+        Assert.Equal(0, t);
+        int report = 1, rest = 0, landing = 0;
+        double lastStep = dt;
+        int totalFrames = (int)Math.Ceiling(d * hz) + 10;
+        for (int frame = 1; frame <= totalFrames && t < d; frame++)
+        {
+            double now = frame * dt;
+            double arrival = report * block + (report % 2 == 0 ? -0.01 : 0.01);
+            if (now >= arrival)
+            {
+                reported = Math.Min(d, 0.15 + report++ * block);
+                received = now;
+            }
+            double estimate = reported + Math.Clamp(now - received, 0, 0.1);
+            double next = MixScene.StepClock(t, estimate, d, dt);
+            double step = next - t;
+            if (t >= phase && next < d)
+            {
+                Assert.InRange(step, 0.75 * dt, 1.25 * dt);
+                Assert.InRange(Math.Abs(step - lastStep), 0, 0.25 * dt);
+                if (t < d - phase) rest++;
+                else landing++;
+            }
+            lastStep = step;
+            t = next;
+        }
+        Assert.True(rest > hz * 5 && landing > hz * 0.5);
+        Assert.Equal(d, t);
+    }
+
+    [Fact]
+    public void SummarizePacingCountsDropsAgainstEffectiveTargetFps()
+    {
+        Assert.Equal(new MixScene.Pacing(0, 0, 0, 0, 0, 0), MixScene.SummarizePacing([], 240));
+
+        // 24 FPS power-saving mode: ~41.67 ms frames must not count as drops.
+        double[] powerSaving = [0.041, 0.042, 0.0415, 0.042, 0.0418, 0.070];
+        var saved = MixScene.SummarizePacing(powerSaving, 24);
+        Assert.Equal(6, saved.Frames);
+        Assert.InRange(saved.ActualFps, 20, 23);
+        Assert.Equal(1, saved.Drops); // Only 70 ms exceeds 1.5 / 24 = 62.5 ms.
+        Assert.Equal(70, saved.MaxMs, 6);
+
+        // High-refresh display (240 Hz): 4.17 ms frames are smooth; 10 ms counts as a drop (> 6.25 ms).
+        double[] highRefresh = [0.0041, 0.0042, 0.0042, 0.0041, 0.010];
+        var fast = MixScene.SummarizePacing(highRefresh, 240);
+        Assert.Equal(5, fast.Frames);
+        Assert.Equal(1, fast.Drops);
+        Assert.Equal(4.2, fast.MedianMs, 6);
+        Assert.Equal(10, fast.MaxMs, 6);
+    }
 }
