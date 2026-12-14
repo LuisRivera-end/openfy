@@ -3219,9 +3219,8 @@ h1, h2 { text-wrap: balance; }
   width: 44%;
   height: 150%;
   top: -25%;
-  filter: blur(34px);
   transform-origin: center;
-  background: linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.9) 50%, transparent 100%);
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.28) 45%, transparent 100%);
   will-change: transform;
 }
 .mix-cross-beam-1 { left: 2%; transform: rotate(-16deg); animation: mix-beam-drift-1 14s ease-in-out infinite alternate; }
@@ -3446,6 +3445,9 @@ h1, h2 { text-wrap: balance; }
 .immersive.is-mix-scene .immersive-content > :is(header, .immersive-seek, .immersive-transport, .immersive-footer) {
   position: relative;
   z-index: 4;
+}
+.immersive.is-mix-scene .immersive-content > .immersive-transport {
+  z-index: 5;
 }
 .immersive.is-mix-scene .immersive-content > .immersive-queue-trigger {
   z-index: 4;

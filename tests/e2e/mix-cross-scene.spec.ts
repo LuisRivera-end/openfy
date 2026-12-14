@@ -86,7 +86,10 @@ test('Crossfade shows, lands and retains the new song', async ({ page }, info) =
     await expect(dialog.getByRole('button', { name: 'Pausar en reproductor ampliado' })).toBeVisible()
   }
   await page.screenshot({ path: `${output}/${desktop ? 'web-crossfade-pair' : 'web-portrait-pair'}.png` })
-  await countdown(page, 1.0)
+  await page.waitForFunction(() => {
+    const bridge = document.querySelector('.mix-cross-bridge')
+    return !bridge || Number(getComputedStyle(bridge).opacity) === 0
+  }, undefined, { timeout: 10000, polling: 'raf' })
   await page.screenshot({ path: `${output}/${desktop ? 'web-crossfade-landing' : 'web-portrait-landing'}.png` })
   await expect(page.locator('.mix-cross-scene')).toHaveCount(0, { timeout: 10000 })
   await expect(dialog).toContainText(titles[1]!)
