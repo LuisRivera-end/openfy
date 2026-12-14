@@ -50,7 +50,7 @@ La web dispone de un fallback CSS. Windows conserva una paleta de respaldo si fa
 
 Los tiempos están en `BIG_PICTURE` (`shared/utils/immersive.ts`) y `Immersive` (`desktop/Openfy.Core/Immersive.cs`). Mantenerlos iguales.
 
-## Mezcla de portadas «Cruce» (AutoMix y Crossfade, solo Windows)
+## Mezcla de portadas «Cruce» (AutoMix y Crossfade)
 
 Mientras dura una mezcla real del motor (`TransitionPlan.Kind` distinto de `none`), Big Picture muestra las dos canciones como un cruce de platos:
 
@@ -63,11 +63,35 @@ Mientras dura una mezcla real del motor (`TransitionPlan.Kind` distinto de `none
 
 Entrada y salida duran el 30 % de la mezcla, con un máximo de 1 s cada una. Un cambio de dividido a portada centrada (o al revés) se aplica al terminar, con el deslizamiento habitual de 600 ms.
 
-**Sincronía con el audio.** La escena sigue el progreso que publica el hilo de render WASAPI (`DeckMixerProvider.TryGetTransitionProgress`, sin locks ni asignaciones), así que dura lo mismo que la mezcla. Ese progreso solo cambia una vez por bloque de audio (unas 20 veces por segundo con el búfer de 100 ms), así que la escena avanza con su propio reloj de fotogramas (`RenderingTime`) y se ajusta suavemente a cada aviso, sin adelantarse más de 100 ms. La escena siempre empieza desde su primer fotograma: si el hilo de interfaz estuvo ocupado al empezar la mezcla (el cambio de canción se aplica en ese mismo momento) y el audio ya va hasta 1 s por delante, lo recupera a un máximo de tres veces la velocidad real en lugar de saltar. Las portadas, los títulos y el cursor se mueven con `Translation`, `Scale` y `Opacity` de composición, sin layout: los títulos y el crossfader solo cambian de ancho cuando cambia el tamaño del par. Pausar, saltar, cancelar o un final anticipado de la pista saliente retiran ese progreso y la escena termina al momento, con un fundido de 240 ms hacia la canción actual. Si el reposo o un cambio de tamaño mueven el hueco o el escenario, el par los sigue en 320 ms.
+**Sincronía, ritmo y aterrizaje.** En todas las plataformas el avance visual usa `StepClock` (`MixScene.StepClock` / `mixStepClock`): parte de cero, recupera retrasos con suavidad sin adelantarse al audio y nunca reinicia una mezcla ya empezada (recuerda la `generation` activa y no arranca si el progreso ya superó la fase de entrada).
+
+- **Windows:** sigue el progreso del hilo de render WASAPI (`DeckMixerProvider.TryGetTransitionProgress`, sin locks ni asignaciones), conducido por `RenderingTime`.
+- **Web/PWA:** `app/lib/audio-graph.ts` expone `mixElapsedSec()` sobre el reloj de `AudioContext`, y el store `app/stores/player.ts` publica `mixScene`, `mixSceneElapsedSec()` y `mixesTransitions`.
+- **Android:** `playback/MixSceneStore` expone un `StateFlow` que `PlaybackService` alimenta con la misma base `SystemClock.elapsedRealtime()` que usa el job de finalización de la transición, junto con `mixesTransitions`.
+
+Durante la mezcla la tarjeta «A continuación» permanece oculta mientras `mixesTransitions` está activo. El progreso mostrado queda congelado hasta que vuelve la información de la canción entrante (`InfoLands`, 0,98 del crecimiento) y la letra regresa poco después (`LyricsLand`, 0,997). El aterrizaje normal se completa sin fundido; una interrupción (pausa, salto o desactivar efectos) desvanece la escena en 240 ms, o de forma instantánea si no hay movimiento activo.
 
 **Excepciones.** Las mezclas de menos de 1,5 s, el estilo Escenas, el escenario de vídeo, el movimiento reducido y los efectos desactivados no muestran la escena; usan el fundido de escena de 160 + 240 ms (o el cambio directo sin efectos). La tarjeta «A continuación» tampoco aparece en esos casos, porque sigue habiendo mezcla.
 
-La geometría está en `desktop/Openfy.Core/MixScene.cs` (solo Windows por ahora; no forma parte de `Immersive`, que debe coincidir con `BIG_PICTURE`) y la fijan las pruebas `MixSceneTests`. La vista está en `PlayerWindow.Automix.cs` y los haces, hechos solo con Composition, en `Graphics/MixBeams.cs`. La comprobación aislada `--big-picture-automix` cubre la ausencia de tarjeta, el cambio de modo en directo, la escena con Crossfade de 6 s con controles y en compacto (par centrado, tamaño dentro del rango de profundidad, títulos por portada, crossfader entre las portadas; capturas `windows-crossfade-pair.png`, `windows-crossfade-compact.png` y `windows-crossfade-done.png`), el ritmo de fotogramas antes de la mezcla, durante la entrada y con capturas, la pausa a mitad de mezcla y los efectos desactivados. Una ventana tapada por otra a pantalla completa no recibe fotogramas del compositor: la comprobación mueve entonces la escena con su propio bucle y marca `occludedPacing`, porque ese ritmo no es el del monitor. Con los audios sintéticos de prueba, AutoMix planifica mezclas de 1,2 s, por lo que ahí se comprueba la excepción de mezcla corta. Las capturas no incluyen los haces: son visuales de Composition que la captura no compone.
+**Contrato compartido.** La geometría y los tiempos viven en `desktop/Openfy.Core/MixScene.cs` con gemelos exactos en `shared/utils/mix-scene.ts` y `android/app/src/main/java/app/openfy/android/ui/MixScene.kt`, fijados por `tests/fixtures/mix-scene-contract.json` (no forma parte de `Immersive`, que coincide con `BIG_PICTURE`). El fixture se regenera exclusivamente con xUnit `MixSceneContractTests` y `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` —nunca a mano— y lo verifican Vitest (`tests/unit/mix-scene.test.ts`), xUnit y Android (`MixSceneContractTest`). La regla de texto del crossfader queda fijada por `tests/fixtures/mix-describe-contract.json` (`mixDescribe` en TypeScript, `MixScene.describe` en Kotlin y `DescribeMix` en Windows), con las claves de idioma `player.mix.*` en `shared/locales`.
+
+### Variante vertical y notas por plataforma
+
+En pantallas verticales de teléfono, `PortraitPair` y `PortraitFrame` (elegida como opción B) colocan las dos portadas lado a lado y el crossfader a todo el ancho debajo de ellas. Sus constantes en el contrato son `PortraitPairGap`, `PortraitCaptionSpace`, `PortraitBridgeGap`, `PortraitBridgeHeight`, `PortraitMaxHeightShare` y `PortraitFootRoom` (junto con `PortraitCaptionGap`). Según el escenario, resultan portadas de:
+
+- iPhone `390×844`: ~163 px (`162,6 px`);
+- Android `412×915`: ~172 px (`172,28 px`);
+- `375×667`: 156 px.
+
+**Dónde aparece:**
+
+- **Windows:** Big Picture (marco horizontal).
+- **Web/PWA:** Big Picture en escritorio y en teléfono horizontal (marco horizontal), y el reproductor ampliado en vertical de la PWA en teléfono (marco vertical `PortraitPair`/`PortraitFrame`).
+- **Android:** `MobileBigPicture` en horizontal (marco horizontal) y `FullPlayer` en vertical (marco vertical; en tabletas y pantallas anchas usa el marco horizontal).
+
+**Accesibilidad:** una región viva persistente (`aria-live="polite"` en Web, `LiveRegionMode.Polite` en Android) anuncia «Mezclando con {modo}: …» una sola vez al comenzar; las portadas de la escena quedan ocultas para las tecnologías de asistencia; y los elementos ocultos del reproductor subyacente reciben `inert` en Web y pierden clics, foco y semántica (`hiddenForMix` con `clearAndSetSemantics`) en Android.
+
+En Windows la vista está en `PlayerWindow.Automix.cs` y los haces, hechos solo con Composition, en `Graphics/MixBeams.cs`. La comprobación aislada `--big-picture-automix` cubre la ausencia de tarjeta, el cambio de modo en directo, la escena con Crossfade de 6 s con controles y en compacto (capturas `windows-crossfade-pair.png`, `windows-crossfade-compact.png` y `windows-crossfade-done.png`), el ritmo de fotogramas, la pausa a mitad de mezcla y los efectos desactivados. Una ventana tapada por otra a pantalla completa no recibe fotogramas del compositor: la comprobación mueve entonces la escena con su propio bucle y marca `occludedPacing`. Con los audios sintéticos de prueba, AutoMix planifica mezclas de 1,2 s, por lo que ahí se comprueba la excepción de mezcla corta. Las capturas no incluyen los haces: son visuales de Composition que la captura no compone.
 
 ## Portada animada
 
@@ -76,6 +100,14 @@ Cuando el álbum tiene motion art, su vídeo en bucle sustituye a la portada en 
 ## Verificación
 
 Las pruebas `big-picture.spec.ts` cubren la portada centrada sin letra sincronizada, reposo, teclado/arrastre, anuncio, búsqueda, repetición, cambio durante expansión, fullscreen, PWA y movimiento reducido. Las regresiones de `immersive.spec.ts` y `mobile.spec.ts` comprueban los diseños existentes.
+
+Para la escena «Cruce» entre plataformas:
+
+```powershell
+npx vitest run tests/unit/mix-scene.test.ts tests/unit/mix-describe.test.ts
+npx playwright test tests/e2e/mix-cross-scene.spec.ts
+.\gradlew testDebugUnitTest --tests "*MixScene*" --tests "*MixDescribe*"
+```
 
 La comprobación nativa se ejecuta con datos y estado aislados:
 

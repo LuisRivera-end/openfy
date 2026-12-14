@@ -1,10 +1,10 @@
 # Mixup / AutoMix y Aleatorio Inteligente
 
-> **Categoría:** Sistema general / Windows Desktop | **Tipo:** Arquitectura, contratos y verificación | **Estado:** Vigente (etapa Windows + `shared/` + `server/`) | **Código:** `shared/utils/mix-analysis.ts`, `shared/utils/queue.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Core/MixAnalysis.cs`, `desktop/Openfy.Windows/Audio/DeckMixerProvider.cs`, `desktop/Openfy.Windows/Audio/AudioEngine.cs`
+> **Categoría:** Sistema general / Multiplataforma | **Tipo:** Arquitectura, contratos y verificación | **Estado:** Vigente (Windows, Web/PWA y Android) | **Código:** `shared/utils/mix-analysis.ts`, `shared/utils/mix-scene.ts`, `shared/utils/queue.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Core/MixAnalysis.cs`, `desktop/Openfy.Core/MixScene.cs`, `app/lib/audio-graph.ts`, `app/stores/player.ts`, `android/.../playback/MixSceneStore.kt`, `android/.../ui/MixScene.kt`
 
 Motor de transiciones musicales estilo DJ (**Crossfade** y **AutoMix** con *equal-power*, *bass swap* y *beat-matching*) y ciclo de reproducción aleatoria de **3 estados** (`Desactivado → Aleatorio → Aleatorio inteligente`).
 
-Esta primera etapa implementa la capa compartida (`shared/`), el análisis de audio y migración SQLite v8 en el servidor (`server/`), el gemelo .NET (`desktop/Openfy.Core/`) y el motor nativo de doble deck en **Windows Desktop** (`desktop/Openfy.Windows/`). El puerto del doble deck hacia Web/PWA (`app/`) y Android (`android/`) queda para una segunda etapa sobre los mismos contratos.
+Esta implementación cubre la capa compartida (`shared/`), el análisis de audio y migración SQLite v8 en el servidor (`server/`), el gemelo .NET (`desktop/Openfy.Core/`), el motor nativo de doble deck en **Windows Desktop** (`desktop/Openfy.Windows/`) y el puerto completo del doble deck y de la escena «Cruce» hacia **Web/PWA** (`app/`) y **Android** (`android/`) sobre los mismos contratos.
 
 ---
 
@@ -108,9 +108,15 @@ Fijada por [tests/fixtures/mix-contract.json](../../tests/fixtures/mix-contract.
 - **`MainViewModel.cs` / `.AudioEffects.cs` / `.Discord.cs`:** `Shuffle()` cicla `"off" → "shuffle" → "smart" → "off"` manteniendo intacto `originalQueue`; `MaybePrepareNextAsync()` precarga el Deck B y `OnTransitionStarted` actualiza índice, telemetría determinista de escucha, letras y Discord Rich Presence.
 - **UI:** nuevo glifo `"shuffleSmart"` en `Ui.Icons.cs` / `Ui.cs`, tooltips/accesibilidad de 3 estados en `MainWindow.Player.cs` y `PlayerWindow.cs`, tarjeta de **Transiciones** (`Desactivado`, `Crossfade`, `AutoMix` + slider `2–12 s`) en `MainWindow.Equalizer.cs` y resumen en `MainWindow.Settings.cs`.
 - **QA interno:** `MainWindow.CollectionCheck.cs` y `MainWindow.VisualCheck.cs` actualizados al ciclo completo de 3 estados.
-- **Big Picture (solo Windows):** `MainViewModel.MixesTransitions` reúne la regla de mezcla que antes estaba en línea en `MaybePrepareNextAsync` (transiciones activas, sin «repetir una» y sin cortes del modo vídeo para YouTube). `OnTransitionStarted` lanza `MixStarting` (generación, duración y canción entrante) antes de promover la canción, y `AudioEngine.TryGetTransitionProgress` expone el progreso que publica `DeckMixerProvider` desde el hilo de render. Con eso Big Picture sustituye la tarjeta «A continuación» por la mezcla de portadas (ver `docs/general/big-picture.md`).
+- **Big Picture y reproductor ampliado:** `MainViewModel.MixesTransitions` reúne la regla de mezcla en Windows (transiciones activas, sin «repetir una» y sin cortes del modo vídeo para YouTube). `OnTransitionStarted` lanza `MixStarting` (generación, duración y canción entrante) antes de promover la canción, y `AudioEngine.TryGetTransitionProgress` expone el progreso que publica `DeckMixerProvider` desde el hilo de render. Con eso Big Picture sustituye la tarjeta «A continuación» por la mezcla de portadas (ver `docs/general/big-picture.md`).
 
-### Escena «Cruce» de Big Picture en Windows
+### Escena «Cruce» multiplataforma y señales por plataforma
+
+La escena «Cruce» ya está portada a **Windows**, **Web/PWA** y **Android** sobre el contrato compartido `MixScene` (`desktop/Openfy.Core/MixScene.cs`, `shared/utils/mix-scene.ts` y `android/app/src/main/java/app/openfy/android/ui/MixScene.kt`), fijado por `tests/fixtures/mix-scene-contract.json` (generado por xUnit `MixSceneContractTests` con `OPENFY_WRITE_MIX_SCENE_FIXTURE=1`, nunca a mano) y `tests/fixtures/mix-describe-contract.json` (`mixDescribe` / `MixScene.describe` / `DescribeMix`, con claves `player.mix.*` en `shared/locales`). En las tres plataformas el avance usa `StepClock` y oculta la tarjeta «A continuación» mientras `mixesTransitions` está activo.
+
+- **Windows:** `AudioEngine.TryGetTransitionProgress` lee el progreso del hilo de render WASAPI (`DeckMixerProvider`), con `MainViewModel.MixesTransitions` y `MixStarting`.
+- **Web/PWA:** `app/lib/audio-graph.ts` expone `mixElapsedSec()` sobre el tiempo de `AudioContext`, y el store `app/stores/player.ts` publica `mixScene`, `mixSceneElapsedSec()` y `mixesTransitions` para `app/components/MixCrossScene.vue` (en Big Picture horizontal y en el reproductor ampliado vertical de la PWA).
+- **Android:** `playback/MixSceneStore` expone un `StateFlow` (`scene` y `mixesTransitions`) actualizado por `PlaybackService` con la misma base `SystemClock.elapsedRealtime()` que el job de finalización de la transición, consumido por `ui/MixCrossScene.kt` en `MobileBigPicture` (horizontal) y `FullPlayer` (vertical, o horizontal en tabletas y pantallas anchas).
 
 Con efectos y animaciones activos, las mezclas de al menos 1,5 s muestran las dos portadas. Si hay Motion Art, la copia fija saliente aparece sobre el vídeo durante 140 ms en la misma posición. Después se detiene el vídeo y se descarta su último fotograma. El mini-progreso conserva los tiempos de la canción saliente hasta que vuelve la información de la entrante.
 
