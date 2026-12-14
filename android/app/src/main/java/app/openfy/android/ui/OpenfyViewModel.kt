@@ -18,6 +18,7 @@ import androidx.media3.common.*
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
+import app.openfy.android.themePreferences
 import app.openfy.android.OpenfyApplication
 import app.openfy.android.WallpaperFps
 import app.openfy.android.data.*
@@ -891,7 +892,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         require(minutes in SleepTimer.options)
         SleepTimerStore.set(SleepTimerState.At(System.currentTimeMillis() + minutes * 60_000L, minutes))
         run {
-            val strings = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+            val strings = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
             notice.value = strings.t("player.sleepTimerSet", "minutes" to minutes)
         }
     }
@@ -899,7 +900,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun setSleepTimerEndOfTrack() {
         SleepTimerStore.set(SleepTimerState.EndOfTrack)
         run {
-            notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+            notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
                 .t("player.sleepTimerSetEndOfTrack")
         }
     }
@@ -907,7 +908,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun cancelSleepTimer() {
         SleepTimerStore.set(SleepTimerState.Off)
         run {
-            notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+            notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
                 .t("player.sleepTimerOff")
         }
     }
@@ -942,7 +943,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             }
             c.addMediaItems(at, items)
         }
-        val strings = LocaleManager.strings(app, prefs[LanguagePref])
+        val strings = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
         notice.value = if (songs.size == 1) {
             strings.t(if (next) "player.addedNext" else "player.addedToQueue")
         } else {
@@ -957,7 +958,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             if (song.id !in ids) return@run
             val entries = CollectionRules.encode(ids.filterNot { it == song.id })
             app.repository.savePlaylist(current.copy(entries = entries))
-            notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+            notice.value = LocaleManager.strings(app, app.themePreferences.data.first()[LanguagePref])
                 .t("player.removedFromPlaylist")
         }
     }
