@@ -425,13 +425,15 @@ internal fun FullPlayer(
                 }
             } else {
                 var isWide by remember { mutableStateOf(false) }
+                val mixLayout by vm.mixLayout.collectAsStateWithLifecycle()
                 val mixController = rememberMixCrossSceneController(
                     scene = mixScene,
                     currentSongId = song.id,
                     portrait = !isWide,
                     effects = effects,
                     reduced = reduced,
-                    blocked = videoMode || picture.active || mode != ModeCover
+                    blocked = videoMode || picture.active || mode != ModeCover,
+                    arrangement = mixLayout
                 )
                 Box(
                     Modifier

@@ -290,6 +290,11 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         .map { WallpaperFps.fromPref(it[WallpaperFpsPref]) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WallpaperFps.NORMAL)
+    /** "Cruce" mix scene layout (Ajustes → Reproducción y apariencia); device-local. */
+    val mixLayout: StateFlow<MixScene.Arrangement> = app.preferences.data
+        .map { MixScene.parseArrangement(it[MixLayoutPref]) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MixScene.Arrangement.Pair)
     /** Whether the user picked their own still idle image for the lock screen fallback. */
     val wallpaperFallbackLockSet: StateFlow<Boolean> = app.preferences.data
         .map { it[WallpaperFallbackLockPref] ?: (it[WallpaperFallbackPref] ?: false) }
@@ -839,6 +844,11 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun setWallpaperFps(wallpaperFps: WallpaperFps) {
         viewModelScope.launch {
             runCatching { app.preferences.edit { it[WallpaperFpsPref] = wallpaperFps.prefValue } }
+        }
+    }
+    fun setMixLayout(arrangement: MixScene.Arrangement) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[MixLayoutPref] = arrangement.key } }
         }
     }
     fun setWallpaperFallbackLockSet(on: Boolean) {

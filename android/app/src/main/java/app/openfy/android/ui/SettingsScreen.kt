@@ -101,6 +101,7 @@ internal val WallpaperFallbackLockPref = booleanPreferencesKey("wallpaperFallbac
 internal val WallpaperFallbackHomePref = booleanPreferencesKey("wallpaperFallbackHome")
 internal val BigPictureStylePref = stringPreferencesKey("bigPictureStyle")
 internal val QueuePositionPref = stringPreferencesKey("queuePosition")
+internal val MixLayoutPref = stringPreferencesKey("mix_layout")
 
 internal enum class SettingsPage {
     Hub,
@@ -903,6 +904,7 @@ private fun PlaybackSettingsPage(
     val devicePrefs by vm.app.preferences.data.collectAsStateWithLifecycle(initialValue = emptyPreferences())
     val currentBigPictureStyle = bigPictureStyle(devicePrefs[BigPictureStylePref])
     val currentQueuePosition = QueuePosition.from(devicePrefs[QueuePositionPref])
+    val currentMixLayout by vm.mixLayout.collectAsStateWithLifecycle()
 
     SettingsLazyPage(title = strings.t("settings.playbackAndAppearance.title"), onBack = onBack) {
         item(key = "playback:card") {
@@ -926,6 +928,10 @@ private fun PlaybackSettingsPage(
                 BigPictureStyleSetting(
                     selected = currentBigPictureStyle,
                     onSelect = { chosen -> vm.run { vm.app.preferences.edit { it[BigPictureStylePref] = chosen.value } } },
+                )
+                MixLayoutSetting(
+                    selected = currentMixLayout,
+                    onSelect = vm::setMixLayout,
                 )
                 SettingSwitch(
                     strings.t("settings.playbackAndAppearance.uiMotion"),
@@ -1783,6 +1789,24 @@ private fun StorageSettingsPage(
         selected = selected,
         settingTag = "big-picture-style-setting",
         choiceTag = { "big-picture-style-${it.value}" },
+        onSelect = onSelect,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun MixLayoutSetting(selected: MixScene.Arrangement, onSelect: (MixScene.Arrangement) -> Unit) {
+    val strings = LocalStrings.current
+    ChoiceSetting(
+        title = strings.t("settings.playbackAndAppearance.mixLayout"),
+        description = strings.t("settings.playbackAndAppearance.mixLayoutDesc"),
+        choices = listOf(
+            MixScene.Arrangement.Pair to strings.t("settings.playbackAndAppearance.mixLayoutPair"),
+            MixScene.Arrangement.Diagonal to strings.t("settings.playbackAndAppearance.mixLayoutDiagonal"),
+            MixScene.Arrangement.Stacked to strings.t("settings.playbackAndAppearance.mixLayoutStacked")
+        ),
+        selected = selected,
+        settingTag = "mix-layout-setting",
+        choiceTag = { "mix-layout-${it.key}" },
         onSelect = onSelect,
     )
 }
