@@ -3269,11 +3269,28 @@ h1, h2 { text-wrap: balance; }
   position: absolute;
   left: 0;
   top: 0;
-  text-align: left;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
   overflow: hidden;
   opacity: 0;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
   will-change: transform, opacity;
+}
+.mix-cross-caption-role {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.74);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mix-cross-scene.is-portrait .mix-cross-caption-role {
+  font-size: 12px;
 }
 .mix-cross-caption-title {
   font-size: 19px;
@@ -3283,6 +3300,14 @@ h1, h2 { text-wrap: balance; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.mix-cross-scene.is-diagonal .mix-cross-caption-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .mix-cross-caption-artist {
   font-size: 14px;
@@ -3297,15 +3322,23 @@ h1, h2 { text-wrap: balance; }
 .mix-cross-scene.is-portrait .mix-cross-caption-title {
   font-size: 14px;
 }
+.mix-cross-scene.is-portrait.is-diagonal .mix-cross-caption-title {
+  font-size: 15px;
+}
 .mix-cross-scene.is-portrait .mix-cross-caption-artist {
   font-size: 12px;
   margin-top: 2px;
+}
+.mix-cross-scene.is-portrait.is-diagonal .mix-cross-caption-artist {
+  font-size: 12.5px;
+  margin-top: 3px;
 }
 
 .mix-cross-bridge {
   position: absolute;
   left: 0;
   top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3325,6 +3358,15 @@ h1, h2 { text-wrap: balance; }
 .mix-cross-scene.is-portrait .mix-cross-bridge-visual {
   gap: 9px;
 }
+.mix-cross-scene.is-diagonal .mix-cross-bridge-visual {
+  gap: 7px;
+}
+.mix-cross-scene.is-stacked .mix-cross-bridge-visual {
+  gap: 4px;
+}
+.mix-cross-scene.is-portrait.is-stacked .mix-cross-bridge-visual {
+  gap: 6px;
+}
 .mix-cross-label {
   font-size: 13px;
   font-weight: 700;
@@ -3333,9 +3375,12 @@ h1, h2 { text-wrap: balance; }
   line-height: 1.1;
   white-space: nowrap;
 }
-.mix-cross-scene.is-portrait .mix-cross-label {
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-label {
   font-size: 12px;
   letter-spacing: 0.16em;
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-label {
+  font-size: 11px;
 }
 .mix-cross-rail-wrap {
   position: relative;
@@ -3347,6 +3392,12 @@ h1, h2 { text-wrap: balance; }
 .mix-cross-scene.is-portrait .mix-cross-rail-wrap {
   height: 24px;
 }
+.mix-cross-scene:is(.is-diagonal, .is-stacked) .mix-cross-rail-wrap {
+  height: 22px;
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-rail-wrap {
+  height: 18px;
+}
 .mix-cross-rail {
   position: relative;
   width: 100%;
@@ -3354,7 +3405,7 @@ h1, h2 { text-wrap: balance; }
   border-radius: 3px;
   opacity: 0.9;
 }
-.mix-cross-scene.is-portrait .mix-cross-rail {
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-rail {
   height: 4px;
   border-radius: 999px;
 }
@@ -3369,10 +3420,14 @@ h1, h2 { text-wrap: balance; }
   background: rgba(255, 255, 255, 0.52);
   border-radius: 1px;
 }
-.mix-cross-scene.is-portrait .mix-cross-rail::before,
-.mix-cross-scene.is-portrait .mix-cross-rail::after {
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-rail::before,
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-rail::after {
   height: 14px;
   background: rgba(255, 255, 255, 0.72);
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-rail::before,
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-rail::after {
+  height: 12px;
 }
 .mix-cross-rail::before { left: 0; }
 .mix-cross-rail::after { right: 0; }
@@ -3401,13 +3456,19 @@ h1, h2 { text-wrap: balance; }
   background: rgba(0, 0, 0, 0.32);
   transform: translate(-50%, -50%);
 }
-.mix-cross-scene.is-portrait .mix-cross-cap {
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-cap {
   width: 10px;
-  height: 24px;
+  height: 22px;
   border-radius: 5px;
   border: 0;
 }
-.mix-cross-scene.is-portrait .mix-cross-cap::after {
+.mix-cross-scene.is-portrait:not(.is-diagonal):not(.is-stacked) .mix-cross-cap {
+  height: 24px;
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-cap {
+  height: 18px;
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-cap::after {
   display: none;
 }
 
@@ -3423,8 +3484,14 @@ h1, h2 { text-wrap: balance; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mix-cross-scene.is-portrait .mix-cross-figure.is-long {
+.mix-cross-scene.is-portrait.is-diagonal .mix-cross-figure {
+  font-size: 30px;
+}
+.mix-cross-scene.is-portrait.is-stacked .mix-cross-figure {
   font-size: 28px;
+}
+.mix-cross-scene.is-portrait .mix-cross-figure.is-long {
+  font-size: 26px;
   letter-spacing: -0.03em;
 }
 .mix-cross-note {
@@ -3437,7 +3504,7 @@ h1, h2 { text-wrap: balance; }
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.mix-cross-scene.is-portrait .mix-cross-note {
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-note {
   font-size: 12px;
 }
 

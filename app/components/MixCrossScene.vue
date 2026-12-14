@@ -3,17 +3,19 @@ import type { MixSceneSignal } from '../stores/player'
 import { BIG_PICTURE } from '../../shared/utils/immersive'
 import {
   MIX_SCENE,
+  mixArrange,
   mixDescribe,
-  mixFrame,
+  mixFrameFor,
   mixGrow,
-  mixPair,
+  mixIncomingInFront,
+  mixParseArrangement,
   mixPhaseSeconds,
-  mixPortraitFrame,
-  mixPortraitPair,
   mixPresents,
   mixSeconds,
   mixStepClock,
+  type MixArrangement,
   type MixBox,
+  type MixCaptionAlign,
   type MixDescription,
   type MixSceneLayout,
 } from '../../shared/utils/mix-scene'
@@ -49,6 +51,9 @@ const appearance = useAppearanceStore()
 const systemReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 
 const activeScene = shallowRef<MixSceneSignal | null>(null)
+const activeArrangement = ref<MixArrangement>('pair')
+const incomingInFront = ref(false)
+const showRoles = ref(false)
 const fadingOut = ref(false)
 const a11yText = ref('')
 const labelText = ref('')
@@ -100,6 +105,7 @@ let glideTo: MeasuredGeometry | null = null
 let glideStartedAt = 0
 let lastStaticPairWidth = -1
 let lastStaticBridgeWidth = -1
+let lastStaticBridgeHeight = -1
 
 const canRunEnvironment = computed(() => {
   if (!props.bigPicture && !props.portrait) return false
@@ -216,7 +222,7 @@ function measureGeometry(): MeasuredGeometry | null {
   const stageHeight = Math.max(120, stageBottom - stageTop)
   const stage: MixBox = { x: 0, y: stageTop, width: viewportWidth, height: stageHeight }
   const isPortrait = props.portrait && !props.bigPicture
-  const pair = isPortrait ? mixPortraitPair(stage, viewportWidth) : mixPair(stage, viewportWidth)
+  const pair = mixArrange(activeArrangement.value, isPortrait, stage, viewportWidth)
 
   return {
     slot,
@@ -228,9 +234,19 @@ function measureGeometry(): MeasuredGeometry | null {
   }
 }
 
+function applyCaptionBox(el: HTMLElement | undefined, box: MixBox, align: MixCaptionAlign) {
+  if (!el) return
+  el.style.width = `${Math.max(1, box.width)}px`
+  el.style.height = `${Math.max(1, box.height)}px`
+  el.style.transform = `translate3d(${box.x}px, ${box.y}px, 0)`
+  el.style.textAlign = align === 'start' ? 'left' : align === 'end' ? 'right' : 'center'
+}
+
 function applyStaticLayout() {
   if (!geo) return
   const { slot, pair, portrait } = geo
+  const arrangement = activeArrangement.value
+  showRoles.value = pair.showRoles
 
   const baseW = Math.max(1, slot.width)
   const baseH = Math.max(1, slot.height)
@@ -240,12 +256,11 @@ function applyStaticLayout() {
     el.style.height = `${baseH}px`
   }
 
-  const captionWidth = `${Math.max(1, pair.left.width)}px`
-  if (outCaptionRef.value) outCaptionRef.value.style.width = captionWidth
-  if (inCaptionRef.value) inCaptionRef.value.style.width = captionWidth
+  applyCaptionBox(outCaptionRef.value, pair.leftCaption, pair.leftCaptionAlign)
+  applyCaptionBox(inCaptionRef.value, pair.rightCaption, pair.rightCaptionAlign)
 
   if (bridgeRef.value) {
-    const inset = portrait ? 0 : 12
+    const inset = !portrait && arrangement === 'pair' ? 12 : 0
     const bridgeW = Math.max(40, pair.bridge.width - inset * 2)
     bridgeRef.value.style.width = `${bridgeW}px`
     bridgeRef.value.style.height = `${pair.bridge.height}px`
@@ -255,26 +270,29 @@ function applyStaticLayout() {
       if (portrait) {
         figureRef.value.style.fontSize = ''
       } else {
+        const maxByHeight = arrangement === 'pair'
+          ? 44
+          : Math.min(32, Math.max(18, Math.round(pair.bridge.height * 0.27)))
         const chars = Math.max(4, initialFigureText.value.length)
-        const fitted = Math.round(Math.min(44, Math.max(20, bridgeW / (0.6 * chars))))
+        const fitted = Math.round(Math.min(maxByHeight, Math.max(18, bridgeW / (0.6 * chars))))
         figureRef.value.style.fontSize = `${fitted}px`
       }
     }
 
-    const capW = capRef.value?.offsetWidth || (portrait ? 10 : 16)
+    const capW = capRef.value?.offsetWidth || (portrait || arrangement !== 'pair' ? 10 : 16)
     const railW = railRef.value?.clientWidth || bridgeW
     geo.railTravel = Math.max(0, railW - capW)
   }
   lastStaticPairWidth = pair.left.width
   lastStaticBridgeWidth = pair.bridge.width
+  lastStaticBridgeHeight = pair.bridge.height
 }
 
 function renderFrame(t: number, d: number) {
   if (!geo || !activeScene.value) return
-  const { slot, stage, viewportWidth, pair, portrait, railTravel } = geo
-  const state = portrait
-    ? mixPortraitFrame(t, d, slot, stage, viewportWidth)
-    : mixFrame(t, d, slot, stage, viewportWidth)
+  const { slot, stage, viewportWidth, portrait, railTravel } = geo
+  const arrangement = activeArrangement.value
+  const state = mixFrameFor(arrangement, portrait, t, d, slot, stage, viewportWidth)
 
   if (veilRef.value) {
     veilRef.value.style.opacity = String(MIX_SCENE.veilOpacity * state.beams)
@@ -286,27 +304,28 @@ function renderFrame(t: number, d: number) {
   const baseW = Math.max(1, slot.width)
   const baseH = Math.max(1, slot.height)
 
+  const front = mixIncomingInFront(arrangement, state.outgoingGain, state.incomingGain)
+  if (front !== incomingInFront.value) incomingInFront.value = front
+
   if (outCoverRef.value) {
     const sx = state.outgoing.width / baseW
     const sy = state.outgoing.height / baseH
     outCoverRef.value.style.transform = `translate3d(${state.outgoing.x}px, ${state.outgoing.y}px, 0) scale(${sx}, ${sy})`
     outCoverRef.value.style.opacity = String(state.outgoingOpacity)
+    outCoverRef.value.style.zIndex = arrangement === 'diagonal' ? (front ? '1' : '2') : ''
   }
   if (inCoverRef.value) {
     const sx = state.incoming.width / baseW
     const sy = state.incoming.height / baseH
     inCoverRef.value.style.transform = `translate3d(${state.incoming.x}px, ${state.incoming.y}px, 0) scale(${sx}, ${sy})`
     inCoverRef.value.style.opacity = String(state.incomingOpacity)
+    inCoverRef.value.style.zIndex = arrangement === 'diagonal' ? (front ? '2' : '1') : ''
   }
 
-  const captionGap = portrait ? MIX_SCENE.portraitCaptionGap : MIX_SCENE.captionGap
-  const captionY = pair.left.y + pair.left.height + captionGap
   if (outCaptionRef.value) {
-    outCaptionRef.value.style.transform = `translate3d(${state.outgoing.x}px, ${captionY}px, 0)`
     outCaptionRef.value.style.opacity = String(state.captions * (0.65 + 0.35 * state.outgoingGain))
   }
   if (inCaptionRef.value) {
-    inCaptionRef.value.style.transform = `translate3d(${state.incoming.x}px, ${captionY}px, 0)`
     inCaptionRef.value.style.opacity = String(state.captions * (0.65 + 0.35 * state.incomingGain))
   }
 
@@ -370,7 +389,7 @@ function stepGeometryGlide(nowMs: number) {
   const stage = lerpBoxLocal(glideFrom.stage, glideTo.stage, u)
   const viewportWidth = glideFrom.viewportWidth + (glideTo.viewportWidth - glideFrom.viewportWidth) * u
   const portrait = glideTo.portrait
-  const pair = portrait ? mixPortraitPair(stage, viewportWidth) : mixPair(stage, viewportWidth)
+  const pair = mixArrange(activeArrangement.value, portrait, stage, viewportWidth)
   geo = {
     slot,
     stage,
@@ -379,7 +398,11 @@ function stepGeometryGlide(nowMs: number) {
     portrait,
     railTravel: geo?.railTravel ?? 0,
   }
-  if (pair.left.width !== lastStaticPairWidth || pair.bridge.width !== lastStaticBridgeWidth) {
+  if (
+    pair.left.width !== lastStaticPairWidth
+    || pair.bridge.width !== lastStaticBridgeWidth
+    || pair.bridge.height !== lastStaticBridgeHeight
+  ) {
     applyStaticLayout()
   }
   if (raw >= 1) {
@@ -437,6 +460,8 @@ function finishLanded() {
   transitionMeasureTimer = undefined
   if (activeGeneration >= 0) settledGenerations.add(activeGeneration)
   activeScene.value = null
+  incomingInFront.value = false
+  showRoles.value = false
   fadingOut.value = false
   geo = null
   glideFrom = null
@@ -498,6 +523,8 @@ function abortScene(immediate = false) {
 
   if (immediate || !appearance.effects || props.videoStage || systemReducedMotion.value) {
     activeScene.value = null
+    incomingInFront.value = false
+    showRoles.value = false
     fadingOut.value = false
     geo = null
     glideFrom = null
@@ -525,6 +552,8 @@ function abortScene(immediate = false) {
   fadeTimer = setTimeout(() => {
     fadeTimer = undefined
     activeScene.value = null
+    incomingInFront.value = false
+    showRoles.value = false
     fadingOut.value = false
     geo = null
     glideFrom = null
@@ -593,6 +622,9 @@ function startScene(signal: MixSceneSignal) {
   transitionMeasureTimer = undefined
 
   fadingOut.value = false
+  activeArrangement.value = mixParseArrangement(appearance.mixLayout)
+  incomingInFront.value = false
+  showRoles.value = activeArrangement.value === 'diagonal'
   infoLanded = false
   lyricsLanded = false
   landingToFinish = false
@@ -604,6 +636,7 @@ function startScene(signal: MixSceneSignal) {
   glideStartedAt = 0
   lastStaticPairWidth = -1
   lastStaticBridgeWidth = -1
+  lastStaticBridgeHeight = -1
   a11yText.value = ''
 
   if (signal.incoming.artwork) {
@@ -752,7 +785,14 @@ onBeforeUnmount(() => {
   <div
     v-if="activeScene"
     class="mix-cross-scene"
-    :class="{ 'is-fading-out': fadingOut, 'is-portrait': portrait && !bigPicture }"
+    :class="{
+      'is-fading-out': fadingOut,
+      'is-portrait': portrait && !bigPicture,
+      'is-diagonal': activeArrangement === 'diagonal',
+      'is-stacked': activeArrangement === 'stacked',
+    }"
+    :data-mix-layout="activeArrangement"
+    :data-incoming-front="incomingInFront ? 'true' : 'false'"
   >
     <div ref="veilRef" class="mix-cross-veil" aria-hidden="true" />
     <div ref="beamsRef" class="mix-cross-beams" aria-hidden="true">
@@ -779,11 +819,13 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div ref="outCaptionRef" class="mix-cross-caption" aria-hidden="true">
+    <div ref="outCaptionRef" class="mix-cross-caption mix-cross-caption-out" aria-hidden="true">
+      <div v-if="showRoles" class="mix-cross-caption-role">{{ t('player.mix.roleOut') }}</div>
       <div class="mix-cross-caption-title">{{ activeScene.outgoing.title }}</div>
       <div class="mix-cross-caption-artist">{{ activeScene.outgoing.artist }}</div>
     </div>
-    <div ref="inCaptionRef" class="mix-cross-caption" aria-hidden="true">
+    <div ref="inCaptionRef" class="mix-cross-caption mix-cross-caption-in" aria-hidden="true">
+      <div v-if="showRoles" class="mix-cross-caption-role">{{ t('player.mix.roleIn') }}</div>
       <div class="mix-cross-caption-title">{{ activeScene.incoming.title }}</div>
       <div class="mix-cross-caption-artist">{{ activeScene.incoming.artist }}</div>
     </div>

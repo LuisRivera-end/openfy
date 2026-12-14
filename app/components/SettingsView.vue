@@ -463,6 +463,17 @@ function moveTab(event: KeyboardEvent) {
       </div>
       <div class="setting-row">
         <div>
+          <h3>{{ t('settings.playbackAndAppearance.mixLayout') }}</h3>
+          <p>{{ t('settings.playbackAndAppearance.mixLayoutDesc') }}</p>
+        </div>
+        <select v-model="appearance.mixLayout" class="period-select setting-select" data-testid="mix-layout" :aria-label="t('settings.playbackAndAppearance.mixLayout')">
+          <option value="pair">{{ t('settings.playbackAndAppearance.mixLayoutPair') }}</option>
+          <option value="diagonal">{{ t('settings.playbackAndAppearance.mixLayoutDiagonal') }}</option>
+          <option value="stacked">{{ t('settings.playbackAndAppearance.mixLayoutStacked') }}</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div>
           <h3>{{ t('settings.playbackAndAppearance.uiMotion') }}</h3>
           <p>{{ t('settings.playbackAndAppearance.uiMotionDesc') }}</p>
         </div>
