@@ -119,7 +119,7 @@ import java.util.Collections
     }
 }
 
-@Composable private fun SheetAction(icon: ImageVector,label: String,action: ()->Unit) {
+@Composable internal fun SheetAction(icon: ImageVector,label: String,action: ()->Unit) {
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal

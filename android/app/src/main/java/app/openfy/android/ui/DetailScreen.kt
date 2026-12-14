@@ -29,8 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,6 +67,7 @@ import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
 import app.openfy.android.provider.YouTubeVideoItem
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlin.math.roundToInt
 
@@ -1932,13 +1936,22 @@ private fun AlbumHeader(
 
             Spacer(Modifier.height(20.dp))
 
+            val sheetArtist = displayArtists
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(", ") { it.name }
+                ?: artist
+
             AlbumActions(
                 vm = vm,
+                title = title,
+                artist = sheetArtist,
+                artwork = artwork,
                 tracks = tracks,
                 fullTracks = fullTracks,
                 songMap = songMap,
                 requestNotifications = requestNotifications,
-                albumTint = albumTint
+                albumTint = albumTint,
+                onOpenAbout = if (!description.isNullOrBlank()) ({ dialogOpen = true }) else null
             )
 
             Spacer(Modifier.height(16.dp))
@@ -2047,12 +2060,17 @@ private fun AlbumDescriptionBlock(
 @Composable
 private fun AlbumActions(
     vm: OpenfyViewModel,
+    title: String,
+    artist: String?,
+    artwork: String?,
     tracks: List<Song>,
     fullTracks: List<Song>,
     songMap: Map<String, Song>,
     requestNotifications: () -> Unit,
-    albumTint: AlbumTintColors
+    albumTint: AlbumTintColors,
+    onOpenAbout: (() -> Unit)?
 ) {
+    val strings = LocalStrings.current
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
     val colors = OpenfyTheme.colors
@@ -2060,12 +2078,18 @@ private fun AlbumActions(
     fun isDownloadable(song: Song) = song.source == "youtube" && !(songMap[song.id]?.offlineReady ?: song.offlineReady)
     val downloadable = remember(tracks, songMap) { tracks.distinctBy { it.id }.filter(::isDownloadable) }
     var pendingDownload by remember { mutableStateOf<List<Song>?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val hasMenuActions = tracks.isNotEmpty() || onOpenAbout != null
     fun downloadSongs(songs: List<Song>) {
         val remaining = songs.filter(::isDownloadable)
         if (remaining.isNotEmpty()) {
             requestNotifications()
             remaining.forEach { vm.download(it) }
         }
+    }
+    fun requestDownload() {
+        if (downloadable.size > 10) pendingDownload = downloadable
+        else downloadSongs(downloadable)
     }
 
     if (isMinimal) {
@@ -2100,12 +2124,18 @@ private fun AlbumActions(
                     tinted = true,
                     outlined = true,
                     boxSize = 44.dp,
-                    onClick = {
-                        if (downloadable.size > 10) pendingDownload = downloadable
-                        else downloadSongs(downloadable)
-                    }
+                    onClick = ::requestDownload
                 )
             }
+            MinimalIconButton(
+                icon = Icons.Rounded.MoreHoriz,
+                label = strings.t("collection.albumOptions"),
+                enabled = hasMenuActions,
+                tinted = true,
+                outlined = true,
+                boxSize = 44.dp,
+                onClick = { menuOpen = true }
+            )
         }
         pendingDownload?.let { songs ->
             AlertDialog(
@@ -2122,132 +2152,300 @@ private fun AlbumActions(
                 dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancelar", color = TintedPageText) } }
             )
         }
-        return
-    }
-
-    val clayEff = if (isClay) clayEffectivePalette(colors, clay, OpenfyTheme.isDark, tinted = true, tintedPalette = LocalClayTintedPalette.current, darkFallbackColors = OpenfyTheme.darkColors, darkFallbackClay = OpenfyTheme.darkClay) else null
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        if (isClay) {
-            val eff = clayEff!!
-            val playEnabled = tracks.isNotEmpty()
-            val playInk = if (playEnabled) eff.colors.onAccent else eff.colors.textMuted
-            // Page-level primary "Reproducir": accent-filled molded circle (NO gloss, NO bounce glow).
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clayPressFeedback(eff.clay, CircleShape, enabled = playEnabled, scaleTarget = 0.97f)
-                    .clay(
-                        tier = ClayTier.Molded,
-                        shape = CircleShape,
-                        colors = eff.colors,
-                        clay = eff.clay,
-                        moldedVariant = ClayMoldedVariant.Accent,
-                        tinted = true,
-                        tintedPalette = eff,
-                        enabled = playEnabled,
-                        focusable = true
+    } else {
+        val clayEff = if (isClay) clayEffectivePalette(colors, clay, OpenfyTheme.isDark, tinted = true, tintedPalette = LocalClayTintedPalette.current, darkFallbackColors = OpenfyTheme.darkColors, darkFallbackClay = OpenfyTheme.darkClay) else null
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (isClay) {
+                val eff = clayEff!!
+                val playEnabled = tracks.isNotEmpty()
+                val playInk = if (playEnabled) eff.colors.onAccent else eff.colors.textMuted
+                // Page-level primary "Reproducir": accent-filled molded circle (NO gloss, NO bounce glow).
+                Box(
+                    Modifier
+                        .size(56.dp)
+                        .clayPressFeedback(eff.clay, CircleShape, enabled = playEnabled, scaleTarget = 0.97f)
+                        .clay(
+                            tier = ClayTier.Molded,
+                            shape = CircleShape,
+                            colors = eff.colors,
+                            clay = eff.clay,
+                            moldedVariant = ClayMoldedVariant.Accent,
+                            tinted = true,
+                            tintedPalette = eff,
+                            enabled = playEnabled,
+                            focusable = true
+                        )
+                        .clickable(enabled = playEnabled, role = Role.Button) { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
+                        .semantics { contentDescription = "Reproducir" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = playInk,
+                        modifier = Modifier.size(32.dp)
                     )
-                    .clickable(enabled = playEnabled, role = Role.Button) { tracks.firstOrNull()?.let { vm.play(it, tracks) } }
-                    .semantics { contentDescription = "Reproducir" },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = playInk,
-                    modifier = Modifier.size(32.dp)
-                )
+                }
+            } else {
+                val playBg = if (tracks.isEmpty()) TintedPageRaised else TintedPageAccent
+                val playInk = Color.Black
+                IconButton(
+                    onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks) } },
+                    enabled = tracks.isNotEmpty(),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
+                        .background(playBg, CircleShape)
+                        .semantics { contentDescription = "Reproducir" }
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = playInk,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
-        } else {
-            val playBg = if (tracks.isEmpty()) TintedPageRaised else TintedPageAccent
-            val playInk = Color.Black
-            IconButton(
-                onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks) } },
-                enabled = tracks.isNotEmpty(),
-                modifier = Modifier
-                    .size(56.dp)
-                    .motionPressScale(MotionPressTier.PrimaryFab, enabled = tracks.isNotEmpty(), squircleInMaterial = true)
-                    .background(playBg, CircleShape)
-                    .semantics { contentDescription = "Reproducir" }
-            ) {
-                Icon(
-                    Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = playInk,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-        }
 
-        if (isClay) {
-            ClaySecondaryButton(
-                onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
-                enabled = tracks.isNotEmpty(),
-                tinted = true,
-                tintedPalette = clayEff!!
-            ) {
-                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Aleatorio")
+            if (isClay) {
+                ClaySecondaryButton(
+                    onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
+                    enabled = tracks.isNotEmpty(),
+                    tinted = true,
+                    tintedPalette = clayEff!!
+                ) {
+                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Aleatorio")
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
+                    enabled = tracks.isNotEmpty(),
+                    modifier = Modifier.height(48.dp).motionPressScale(MotionPressTier.Row, enabled = tracks.isNotEmpty()),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = albumTint.surfaceColor,
+                        contentColor = TintedPageText
+                    )
+                ) {
+                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Aleatorio")
+                }
             }
-        } else {
-            FilledTonalButton(
-                onClick = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
-                enabled = tracks.isNotEmpty(),
-                modifier = Modifier.height(48.dp).motionPressScale(MotionPressTier.Row, enabled = tracks.isNotEmpty()),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = albumTint.surfaceColor,
-                    contentColor = TintedPageText
-                )
-            ) {
-                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Aleatorio")
-            }
-        }
 
-        if (downloadable.isNotEmpty()) {
+            if (downloadable.isNotEmpty()) {
+                if (isClay) {
+                    ClayIconPillButton(
+                        icon = Icons.Default.Download,
+                        label = "Descargar",
+                        tinted = true,
+                        tintedPalette = clayEff!!,
+                        pillSize = 44.dp,
+                        onClick = ::requestDownload
+                    )
+                } else {
+                    IconButton(
+                        onClick = ::requestDownload,
+                        modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
+                    ) {
+                        Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
+                    }
+                }
+            }
+
             if (isClay) {
                 ClayIconPillButton(
-                    icon = Icons.Default.Download,
-                    label = "Descargar",
+                    icon = Icons.Rounded.MoreHoriz,
+                    label = strings.t("collection.albumOptions"),
+                    enabled = hasMenuActions,
                     tinted = true,
                     tintedPalette = clayEff!!,
                     pillSize = 44.dp,
-                    onClick = {
-                        if (downloadable.size > 10) pendingDownload = downloadable
-                        else downloadSongs(downloadable)
-                    }
+                    onClick = { menuOpen = true }
                 )
             } else {
                 IconButton(
-                    onClick = {
-                        if (downloadable.size > 10) pendingDownload = downloadable
-                        else downloadSongs(downloadable)
-                    },
+                    onClick = { menuOpen = true },
+                    enabled = hasMenuActions,
                     modifier = Modifier.size(48.dp).background(albumTint.surfaceColor, CircleShape)
                 ) {
-                    Icon(Icons.Default.Download, "Descargar", tint = TintedPageText)
+                    Icon(Icons.Rounded.MoreHoriz, strings.t("collection.albumOptions"), tint = TintedPageText)
                 }
             }
         }
+
+        pendingDownload?.let { songs ->
+            AlertDialog(
+                onDismissRequest = { pendingDownload = null },
+                shape = if (isClay) clayDialogShape(clayEff!!.clay) else AlertDialogDefaults.shape,
+                containerColor = if (isClay) clayEff!!.colors.surface else AlertDialogDefaults.containerColor,
+                titleContentColor = if (isClay) clayEff!!.colors.text else AlertDialogDefaults.titleContentColor,
+                title = { Text("Descargar ${songCount(songs.size)}") },
+                confirmButton = {
+                    TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text("Descargar") }
+                },
+                dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancelar") } }
+            )
+        }
     }
 
-    pendingDownload?.let { songs ->
-        AlertDialog(
-            onDismissRequest = { pendingDownload = null },
-            shape = if (isClay) clayDialogShape(clayEff!!.clay) else AlertDialogDefaults.shape,
-            containerColor = if (isClay) clayEff!!.colors.surface else AlertDialogDefaults.containerColor,
-            titleContentColor = if (isClay) clayEff!!.colors.text else AlertDialogDefaults.titleContentColor,
-            title = { Text("Descargar ${songCount(songs.size)}") },
-            confirmButton = {
-                TextButton(onClick = { pendingDownload = null; downloadSongs(songs) }) { Text("Descargar") }
-            },
-            dismissButton = { TextButton(onClick = { pendingDownload = null }) { Text("Cancelar") } }
+    if (menuOpen) {
+        AlbumActionsSheet(
+            title = title,
+            artist = artist,
+            artwork = artwork,
+            tracks = tracks,
+            hasDownloadable = downloadable.isNotEmpty(),
+            dismiss = { menuOpen = false },
+            onPlay = { tracks.firstOrNull()?.let { vm.play(it, tracks) } },
+            onShuffle = { tracks.firstOrNull()?.let { vm.play(it, tracks, true) } },
+            onPlayNext = { vm.playNext(tracks) },
+            onAddToQueue = { vm.queue(tracks) },
+            onDownload = ::requestDownload,
+            onOpenAbout = onOpenAbout
         )
+    }
+}
+
+@Composable
+private fun AlbumActionsSheet(
+    title: String,
+    artist: String?,
+    artwork: String?,
+    tracks: List<Song>,
+    hasDownloadable: Boolean,
+    dismiss: () -> Unit,
+    onPlay: () -> Unit,
+    onShuffle: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onDownload: () -> Unit,
+    onOpenAbout: (() -> Unit)?
+) {
+    val strings = LocalStrings.current
+    val colors = OpenfyTheme.colors
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val isMinimal = OpenfyTheme.isMinimal
+    val sheetBg = when {
+        isMinimal -> colors.surface
+        isClay -> colors.surface
+        OpenfyTheme.isGlass -> colors.glassSolid
+        else -> colors.surface
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissSheet(after: () -> Unit = {}) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            dismiss()
+            after()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = sheetState,
+        shape = when {
+            isMinimal -> MinimalSheetShape
+            isClay -> claySheetShape()
+            else -> BottomSheetDefaults.ExpandedShape
+        },
+        tonalElevation = if (isMinimal) 0.dp else BottomSheetDefaults.Elevation,
+        scrimColor = if (isMinimal) minimalScrimColor(colors) else BottomSheetDefaults.ScrimColor,
+        containerColor = sheetBg,
+        contentColor = colors.text,
+        dragHandle = when {
+            isMinimal -> null
+            isClay -> ({ BottomSheetDefaults.DragHandle(color = clayBorderColor(OpenfyTheme.clay)) })
+            else -> ({ BottomSheetDefaults.DragHandle() })
+        }
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)
+        ) {
+            if (isMinimal) {
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
+                }
+            }
+            val coverShape = when {
+                isMinimal -> RoundedCornerShape(MinimalPanelRadius)
+                isClay -> RoundedCornerShape(10.dp)
+                else -> RoundedCornerShape(8.dp)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Cover(
+                    source = artwork,
+                    modifier = Modifier.size(48.dp).clip(coverShape),
+                    size = 48.dp,
+                    background = colors.surface
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.text,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!artist.isNullOrBlank()) {
+                        Text(
+                            text = artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            if (isMinimal) MinimalHairlineDivider(colors.line)
+            if (tracks.isNotEmpty()) {
+                SheetAction(Icons.Default.PlayArrow, strings.t("collection.play")) {
+                    onPlay()
+                    dismissSheet()
+                }
+                if (tracks.size > 1) {
+                    SheetAction(Icons.Default.Shuffle, strings.t("collection.shuffle")) {
+                        onShuffle()
+                        dismissSheet()
+                    }
+                }
+                SheetAction(Icons.AutoMirrored.Rounded.PlaylistPlay, strings.t("collection.playNext")) {
+                    onPlayNext()
+                    dismissSheet()
+                }
+                SheetAction(Icons.AutoMirrored.Filled.QueueMusic, strings.t("collection.addToQueue")) {
+                    onAddToQueue()
+                    dismissSheet()
+                }
+                if (hasDownloadable) {
+                    SheetAction(Icons.Default.Download, strings.t("collection.download")) {
+                        dismissSheet(onDownload)
+                    }
+                }
+            }
+            onOpenAbout?.let { openAbout ->
+                SheetAction(Icons.Outlined.Info, strings.t("collection.aboutAlbum")) {
+                    dismissSheet(openAbout)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
