@@ -1,9 +1,11 @@
 package app.openfy.android
 
+import app.openfy.android.ui.SwipeChipVisibleProgress
 import app.openfy.android.ui.SwipeDirection
 import app.openfy.android.ui.SwipeThresholdTracker
 import app.openfy.android.ui.swipeChipAvailableWidthPx
 import app.openfy.android.ui.swipeChipShowsLabel
+import app.openfy.android.ui.swipeChipVisible
 import app.openfy.android.ui.swipeCrossedDirection
 import app.openfy.android.ui.swipeDirectionForOffset
 import app.openfy.android.ui.swipeProgress
@@ -89,6 +91,16 @@ class SwipeActionRowTest {
             swipeChipAvailableWidthPx(rowWidthPx = 0f, contentTextEndPx = 120f, minTrailingSlotPx = 48f),
             0.001f,
         )
+    }
+
+    @Test
+    fun chipVisibilityWaitsUntilMinimumProgress() {
+        assertFalse(swipeChipVisible(0f))
+        assertFalse(swipeChipVisible(0.05f))
+        assertFalse(swipeChipVisible(SwipeChipVisibleProgress - 0.001f))
+        assertTrue(swipeChipVisible(SwipeChipVisibleProgress))
+        assertTrue(swipeChipVisible(0.5f))
+        assertTrue(swipeChipVisible(1f))
     }
 
     @Test

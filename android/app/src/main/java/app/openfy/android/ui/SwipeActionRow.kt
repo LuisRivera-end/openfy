@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -99,6 +100,8 @@ internal const val SwipeMutedFillAlpha = 0.12f
 internal const val SwipeArmedFillAlpha = 0.22f
 internal const val SwipeChipMutedTintAlpha = 0.18f
 internal const val SwipeChipBorderAlpha = 0.35f
+internal const val SwipeChipVisibleProgress = 0.12f
+internal const val SwipeChipEntranceInitialScale = 0.88f
 internal const val SwipeChipArmedScale = 1.04f
 internal const val SwipeFadeOutMs = 160
 internal const val SwipeReducedFadeOutMs = 80
@@ -149,6 +152,13 @@ internal fun swipeCrossedDirection(
     if (abs(visualOffsetPx) < thresholdPx) return SwipeDirection.None
     return swipeDirectionForOffset(visualOffsetPx, isRtl)
 }
+
+/**
+ * Returns `true` once horizontal swipe progress is large enough to display the opaque trailing
+ * action chip without flickering on tiny drags.
+ */
+internal fun swipeChipVisible(progress: Float): Boolean =
+    progress >= SwipeChipVisibleProgress
 
 /**
  * Computes the maximum width available at the trailing end of the row for the action chip
@@ -243,6 +253,7 @@ internal fun SwipeActionRow(
     val maxThresholdPx = with(density) { SwipeMaxThresholdDp.toPx() }
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     var dragPx by remember { mutableFloatStateOf(0f) }
+    var swiping by remember { mutableStateOf(false) }
     var latchedVisual by remember { mutableStateOf<LatchedSwipeVisual?>(null) }
     val overlayAlphaAnim = remember { Animatable(0f) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
@@ -263,6 +274,11 @@ internal fun SwipeActionRow(
     val progress = swipeProgress(dragPx, thresholdPx)
     val thresholdReached = swipeCrossedDirection(dragPx, thresholdPx, isRtl) != SwipeDirection.None
     val overlayAlpha = overlayAlphaAnim.value
+    val showOverlay = progress > 0f && overlayAlpha > 0.001f && activeDirection != SwipeDirection.None
+    val showChip = showOverlay && swipeChipVisible(progress)
+    val contentMotionConfig = remember(motionConfig, swiping) {
+        if (swiping) motionConfig.copy(userEnabled = false) else motionConfig
+    }
 
     val actionShape = if (isMinimal) RectangleShape else RoundedCornerShape(Radii.row)
     val chipShape = if (isMinimal) RectangleShape else CircleShape
@@ -282,7 +298,8 @@ internal fun SwipeActionRow(
     val sweepMutedFill = solidFill.copy(alpha = SwipeMutedFillAlpha)
     val sweepArmedFill = solidFill.copy(alpha = SwipeArmedFillAlpha)
 
-    val chipSurfaceBase = if (isTinted) colors.scrim else colors.surface
+    val opaqueBackground = colors.bg.copy(alpha = 1f)
+    val chipSurfaceBase = (if (isTinted) colors.scrim else colors.surface).compositeOver(opaqueBackground)
     val chipMutedFill = solidFill.copy(alpha = SwipeChipMutedTintAlpha).compositeOver(chipSurfaceBase)
     val chipMutedContent = if (isTinted) TintedPageText else colors.text
 
@@ -300,6 +317,18 @@ internal fun SwipeActionRow(
         targetValue = if (thresholdReached) solidContent else chipMutedContent,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 120),
         label = "swipeChipContent",
+    )
+    val chipEntranceScale by animateFloatAsState(
+        targetValue = if (showChip || reducedMotion) 1f else SwipeChipEntranceInitialScale,
+        animationSpec = if (reducedMotion || !showChip) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = 0.75f,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
+        label = "swipeChipEntranceScale",
     )
     val chipArmedScale by animateFloatAsState(
         targetValue = if (thresholdReached && !reducedMotion) SwipeChipArmedScale else 1f,
@@ -354,44 +383,51 @@ internal fun SwipeActionRow(
 
                 if (!dragging) return@awaitEachGesture
 
-                settleJob?.cancel()
-                latchedVisual = null
+                var rawDrag = 0f
+                var completed = false
                 val width = rowWidthPx
                 val dragThreshold = swipeThresholdPx(width, maxThresholdPx)
                 val maxRaw = dragThreshold * SwipeMaxDragThresholdMultiplier
-                val tracker = SwipeThresholdTracker()
-                var rawDrag = (totalDx - sign(totalDx) * touchSlop).coerceIn(-maxRaw, maxRaw)
-                var completed = false
 
-                scope.launch { overlayAlphaAnim.snapTo(1f) }
+                try {
+                    swiping = true
+                    settleJob?.cancel()
+                    latchedVisual = null
+                    val tracker = SwipeThresholdTracker()
+                    rawDrag = (totalDx - sign(totalDx) * touchSlop).coerceIn(-maxRaw, maxRaw)
 
-                fun applyDrag(raw: Float) {
-                    dragPx = raw
-                    val crossed = swipeCrossedDirection(raw, dragThreshold, isRtl)
-                    if (tracker.update(crossed)) {
-                        MotionHaptics.threshold(view, currentMotion)
+                    scope.launch { overlayAlphaAnim.snapTo(1f) }
+
+                    fun applyDrag(raw: Float) {
+                        dragPx = raw
+                        val crossed = swipeCrossedDirection(raw, dragThreshold, isRtl)
+                        if (tracker.update(crossed)) {
+                            MotionHaptics.threshold(view, currentMotion)
+                        }
                     }
-                }
 
-                applyDrag(rawDrag)
+                    applyDrag(rawDrag)
 
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null) {
-                        break
-                    }
-                    if (!change.pressed) {
-                        completed = true
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            break
+                        }
+                        if (!change.pressed) {
+                            completed = true
+                            change.consume()
+                            break
+                        }
+                        val dx = change.positionChange().x
                         change.consume()
-                        break
+                        if (dx != 0f) {
+                            rawDrag = (rawDrag + dx).coerceIn(-maxRaw, maxRaw)
+                            applyDrag(rawDrag)
+                        }
                     }
-                    val dx = change.positionChange().x
-                    change.consume()
-                    if (dx != 0f) {
-                        rawDrag = (rawDrag + dx).coerceIn(-maxRaw, maxRaw)
-                        applyDrag(rawDrag)
-                    }
+                } finally {
+                    swiping = false
                 }
 
                 val releaseDirection = swipeDirectionForOffset(rawDrag, isRtl)
@@ -460,8 +496,6 @@ internal fun SwipeActionRow(
         Modifier
     }
 
-    val showOverlay = progress > 0f && overlayAlpha > 0.001f && activeDirection != SwipeDirection.None
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -496,11 +530,13 @@ internal fun SwipeActionRow(
 
         // 2. Stationary row content: never translates, scales, or resizes.
         Box(modifier = Modifier.fillMaxWidth()) {
-            content()
+            CompositionLocalProvider(LocalMotionUiConfig provides contentMotionConfig) {
+                content()
+            }
         }
 
         // 3. Trailing action chip anchored at the end, never overlapping title or subtitle.
-        if (showOverlay) {
+        if (showChip) {
             val actionIcon = latchedVisual?.icon ?: resolveIcon(activeDirection, song, swipe)
             val actionLabel = latchedVisual?.label
                 ?: if (activeDirection == SwipeDirection.Queue) queueLabel else secondaryLabel
@@ -543,11 +579,10 @@ internal fun SwipeActionRow(
                 availableChipWidthPx = availableChipWidthPx,
             )
 
-            val chipAlpha = (progress * 1.4f).coerceIn(0f, 1f) * overlayAlpha
             val chipScale = if (reducedMotion) {
                 1f
             } else {
-                (0.88f + 0.12f * progress) * chipArmedScale
+                chipEntranceScale * chipArmedScale
             }
             val chipBorderColor = when {
                 thresholdReached && isMinimal -> solidFill
@@ -561,7 +596,7 @@ internal fun SwipeActionRow(
                     .padding(end = 6.dp)
                     .clearAndSetSemantics {}
                     .graphicsLayer {
-                        alpha = chipAlpha
+                        alpha = overlayAlpha
                         scaleX = chipScale
                         scaleY = chipScale
                     }
