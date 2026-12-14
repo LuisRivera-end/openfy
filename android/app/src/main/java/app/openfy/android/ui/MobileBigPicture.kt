@@ -473,8 +473,7 @@ internal fun MobileBigPicture(
                             PictureProgress(
                                 vm = vm,
                                 duration = state.duration,
-                                modifier = Modifier.graphicsLayer { alpha = mixController.infoAlpha },
-                                frozen = mixController.freezeProgress
+                                modifier = Modifier.graphicsLayer { alpha = mixController.infoAlpha }
                             )
                         }
                     }
@@ -507,7 +506,7 @@ internal fun MobileBigPicture(
                     exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 }
                 ) {
                     Box(Modifier.widthIn(max = 500.dp)) {
-                        PlayerTransport(vm, song, state, compact = true, freezeProgress = mixController.freezeProgress)
+                        PlayerTransport(vm, song, state, compact = true)
                     }
                 }
             }
@@ -672,26 +671,13 @@ private fun ScenesCompactSongBlock(
 private fun PictureProgress(
     vm: OpenfyViewModel,
     duration: Long,
-    modifier: Modifier = Modifier,
-    frozen: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val positionState = vm.position.collectAsStateWithLifecycle()
-    var frozenPosition by remember { mutableLongStateOf(0L) }
-    var frozenDuration by remember { mutableLongStateOf(duration) }
-    LaunchedEffect(frozen) {
-        if (frozen) {
-            frozenPosition = positionState.value
-            frozenDuration = duration
-        }
-    }
-    val shownDuration = if (frozen) frozenDuration else duration
-    val shownPositionState = remember(frozen) {
-        derivedStateOf { if (frozen) frozenPosition else positionState.value }
-    }
     Column(modifier.fillMaxWidth().padding(top = 4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(2.dp)) {
             drawRect(Color.White.copy(alpha = .22f))
-            val fraction = if (shownDuration > 0) (shownPositionState.value.toFloat() / shownDuration).coerceIn(0f, 1f) else 0f
+            val fraction = if (duration > 0) (positionState.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
             val fillWidth = size.width * fraction
             val from = if (layoutDirection == LayoutDirection.Rtl) size.width - fillWidth else 0f
             if (fillWidth > 0f) {
@@ -699,8 +685,8 @@ private fun PictureProgress(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            PictureProgressTime(shownPositionState)
-            Text(playerTime(shownDuration), color = PlayerSecondaryText, fontSize = 11.sp)
+            PictureProgressTime(positionState)
+            Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp)
         }
     }
 }

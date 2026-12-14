@@ -23,7 +23,6 @@ export interface MixCrossVisibility {
   hideCover: boolean
   hideInfo: boolean
   hideLyrics: boolean
-  freezeProgress: boolean
   landed: boolean
 }
 
@@ -342,7 +341,6 @@ function renderFrame(t: number, d: number) {
       hideCover: true,
       hideInfo: !infoLanded,
       hideLyrics: !lyricsLanded,
-      freezeProgress: !infoLanded,
       landed: false,
     })
   }
@@ -452,7 +450,6 @@ function finishLanded() {
     hideCover: false,
     hideInfo: false,
     hideLyrics: false,
-    freezeProgress: false,
     landed: true,
   })
   landedTimer = setTimeout(() => {
@@ -462,7 +459,6 @@ function finishLanded() {
       hideCover: false,
       hideInfo: false,
       hideLyrics: false,
-      freezeProgress: false,
       landed: false,
     })
   }, 60)
@@ -495,7 +491,6 @@ function abortScene(immediate = false) {
       hideCover: false,
       hideInfo: false,
       hideLyrics: false,
-      freezeProgress: false,
       landed: false,
     })
     return
@@ -513,7 +508,6 @@ function abortScene(immediate = false) {
       hideCover: false,
       hideInfo: false,
       hideLyrics: false,
-      freezeProgress: false,
       landed: false,
     })
     return
@@ -526,7 +520,6 @@ function abortScene(immediate = false) {
     hideCover: false,
     hideInfo: false,
     hideLyrics: false,
-    freezeProgress: false,
     landed: false,
   })
   fadeTimer = setTimeout(() => {
@@ -542,7 +535,6 @@ function abortScene(immediate = false) {
       hideCover: false,
       hideInfo: false,
       hideLyrics: false,
-      freezeProgress: false,
       landed: false,
     })
   }, 240)
@@ -647,7 +639,6 @@ function startScene(signal: MixSceneSignal) {
     hideCover: true,
     hideInfo: true,
     hideLyrics: true,
-    freezeProgress: true,
     landed: false,
   })
 
@@ -752,7 +743,6 @@ onBeforeUnmount(() => {
     hideCover: false,
     hideInfo: false,
     hideLyrics: false,
-    freezeProgress: false,
     landed: false,
   })
 })

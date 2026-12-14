@@ -531,7 +531,7 @@ internal fun FullPlayer(
                                         ) {
                                             PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                         }
-                                        PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() }, freezeProgress = mixController.freezeProgress)
+                                        PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
                                         actionRow()
                                     }
                                 }
@@ -572,7 +572,7 @@ internal fun FullPlayer(
                                             }
                                         }
                                     }
-                                    PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() }, freezeProgress = mixController.freezeProgress)
+                                    PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
                                     actionRow()
                                 }
                             }
@@ -1138,7 +1138,6 @@ internal fun PlayerTransport(
     compact: Boolean = false,
     onPreviousClick: () -> Unit = vm::previous,
     onNextClick: () -> Unit = vm::next,
-    freezeProgress: Boolean = false,
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val strings = LocalStrings.current
@@ -1154,7 +1153,7 @@ internal fun PlayerTransport(
     val isPlayingOrBuffering = state.playing || state.buffering
     val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
     Column(Modifier.fillMaxWidth()) {
-        PlayerProgress(vm, song.id, state.duration, state.playing, compact, frozen = freezeProgress)
+        PlayerProgress(vm, song.id, state.duration, state.playing, compact)
         Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             TransportMode(
@@ -1302,22 +1301,11 @@ internal fun PlayerProgress(
     compact: Boolean,
     showTimestamps: Boolean = true,
     onUserActivity: (() -> Unit)? = null,
-    frozen: Boolean = false,
 ) {
     val position by vm.position.collectAsStateWithLifecycle()
-    var frozenPosition by remember { mutableLongStateOf(0L) }
-    var frozenDuration by remember { mutableLongStateOf(duration) }
-    LaunchedEffect(frozen) {
-        if (frozen) {
-            frozenPosition = position
-            frozenDuration = duration
-        }
-    }
-    val effectiveDuration = if (frozen) frozenDuration else duration
-    val effectivePosition = if (frozen) frozenPosition else position
-    val end = effectiveDuration.coerceAtLeast(1L).toFloat()
+    val end = duration.coerceAtLeast(1L).toFloat()
     var provisional by remember(songId) { mutableStateOf<Float?>(null) }
-    val shown = (provisional ?: effectivePosition.toFloat()).coerceIn(0f, end)
+    val shown = (provisional ?: position.toFloat()).coerceIn(0f, end)
     val interaction = remember { MutableInteractionSource() }
     val dragged by interaction.collectIsDraggedAsState()
     var focused by remember { mutableStateOf(false) }
@@ -1430,7 +1418,7 @@ internal fun PlayerProgress(
         if (showTimestamps) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-                Text(playerTime(effectiveDuration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+                Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
             }
         }
     }

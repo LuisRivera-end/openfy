@@ -108,8 +108,6 @@ internal class MixCrossSceneController {
         internal set
     var lyricsAlpha by mutableFloatStateOf(1f)
         internal set
-    var freezeProgress by mutableStateOf(false)
-        internal set
     var coverHidden by mutableStateOf(false)
         internal set
     var infoHidden by mutableStateOf(false)
@@ -239,7 +237,6 @@ internal class MixCrossSceneController {
         val grow = MixScene.grow(t, durationSec)
         if (!infoLanded && grow >= MixScene.infoLands) {
             infoLanded = true
-            freezeProgress = false
             infoHidden = false
         }
         if (infoLanded && infoAlpha < 1f) {
@@ -268,7 +265,6 @@ internal class MixCrossSceneController {
         coverAlpha = 1f
         infoAlpha = 1f
         lyricsAlpha = 1f
-        freezeProgress = false
         coverHidden = false
         infoHidden = false
         lyricsHidden = false
@@ -382,7 +378,6 @@ internal fun rememberMixCrossSceneController(
                 if (!abortedMidTail) return@LaunchedEffect
             }
 
-            controller.freezeProgress = false
             controller.coverHidden = false
             controller.infoHidden = false
             controller.lyricsHidden = false
@@ -443,7 +438,6 @@ internal fun rememberMixCrossSceneController(
         controller.coverAlpha = 0f
         controller.infoAlpha = 0f
         controller.lyricsAlpha = 0f
-        controller.freezeProgress = true
         controller.coverHidden = true
         controller.infoHidden = true
         controller.lyricsHidden = true

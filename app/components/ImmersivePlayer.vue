@@ -100,7 +100,6 @@ const mixVis = ref<MixCrossVisibility>({
   hideCover: false,
   hideInfo: false,
   hideLyrics: false,
-  freezeProgress: false,
   landed: false,
 })
 // A held expansion keeps the outgoing scene, so its layout waits until the new song is on screen.
@@ -139,18 +138,9 @@ function onModeKey(event: KeyboardEvent) {
 const lyricsAnchorOffset = useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), computed(() => morphing.value || mixVis.value.active), layout, layoutSlides, columnBounds)
 const progress = computed(() => Number.isFinite(player.duration) && player.duration > 0 ? Math.max(0, Math.min(100, player.position / player.duration * 100)) : 0)
 const portraitPhone = computed(() => phone.value && !bigPicture.value && viewport.value.height >= viewport.value.width)
-const frozenPlayback = ref<{ progress: number; position: number; duration: number } | null>(null)
 function onMixVisibility(state: MixCrossVisibility) {
-  if (state.freezeProgress && !mixVis.value.freezeProgress) {
-    frozenPlayback.value = { progress: progress.value, position: player.position, duration: player.duration }
-  } else if (!state.freezeProgress) {
-    frozenPlayback.value = null
-  }
   mixVis.value = state
 }
-const displayProgress = computed(() => frozenPlayback.value ? frozenPlayback.value.progress : progress.value)
-const displayPosition = computed(() => frozenPlayback.value ? frozenPlayback.value.position : player.position)
-const displayDuration = computed(() => frozenPlayback.value ? frozenPlayback.value.duration : player.duration)
 
 function favoriteCurrent() {
   if (!current.value.favorite && appearance.effectiveMotionUi) {
@@ -332,7 +322,7 @@ onBeforeUnmount(() => {
       </AlbumCover>
       </div>
       <div ref="infoSlotRef" class="immersive-info-slot" :inert="mixVis.hideInfo" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
-        <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(displayProgress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(displayPosition), total: formatTime(displayDuration) })" class="mini-track"><span :style="{ transform: `scaleX(${displayProgress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(displayPosition) }}</span><span>{{ formatTime(displayDuration) }}</span></div></div>
+        <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" class="mini-track"><span :style="{ transform: `scaleX(${progress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       </div></div>
       <Transition name="lyrics-pane" :css="lyricsPaneMotion()" :duration="{ enter: BIG_PICTURE.layoutMs, leave: 250 }">
         <div v-if="layout !== 'cover'" class="immersive-lyrics-slot">
@@ -343,7 +333,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </Transition>
-      <div class="immersive-seek" :class="{ 'is-seeking': isSeeking && appearance.effectiveMotionUi }" :inert="idle" :style="{ '--progress': `${displayProgress}%` }"><input type="range" :aria-label="t('player.expandedSeek')" :aria-valuetext="formatTime(displayPosition)" min="0" :max="Number.isFinite(displayDuration) ? displayDuration : 0" :value="displayPosition" step="0.1" @pointerdown="onSeekPointerDown" @pointermove="turnedSeek" @pointerup="onSeekPointerEnd" @pointercancel="onSeekPointerEnd" @lostpointercapture="onSeekPointerEnd" @input="player.seek(Number(($event.target as HTMLInputElement).value))"><div><span>{{ formatTime(displayPosition) }}</span><span>{{ formatTime(displayDuration) }}</span></div></div>
+      <div class="immersive-seek" :class="{ 'is-seeking': isSeeking && appearance.effectiveMotionUi }" :inert="idle" :style="{ '--progress': `${progress}%` }"><input type="range" :aria-label="t('player.expandedSeek')" :aria-valuetext="formatTime(player.position)" min="0" :max="Number.isFinite(player.duration) ? player.duration : 0" :value="player.position" step="0.1" @pointerdown="onSeekPointerDown" @pointermove="turnedSeek" @pointerup="onSeekPointerEnd" @pointercancel="onSeekPointerEnd" @lostpointercapture="onSeekPointerEnd" @input="player.seek(Number(($event.target as HTMLInputElement).value))"><div><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       <div class="immersive-transport transport" :inert="idle">
         <button class="icon-button toggle" :class="{ active: player.shuffle, smart: player.shuffleMode === 'smart' }" :data-shuffle-mode="player.shuffleMode" :title="shuffleLabel" :aria-label="shuffleLabel" :aria-pressed="player.shuffle" @click="player.toggleShuffle"><OIcon :name="shuffleIcon" :size="22" /></button>
         <button class="icon-button" :aria-label="t('player.expandedPrevious')" @click="player.advance(-1)"><OIcon name="previous" :size="30" /></button>
