@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   MIX_SCENE,
+  mixArrange,
+  mixArrangementKey,
   mixDepth,
   mixDim,
   mixFrame,
+  mixFrameFor,
   mixGrow,
+  mixIncomingInFront,
   mixPair,
+  mixParseArrangement,
   mixPhaseSeconds,
   mixPortraitFrame,
   mixPortraitPair,
@@ -13,6 +18,7 @@ import {
   mixStepClock,
   scaledBox,
   type MixBox,
+  type MixSceneState,
 } from '../../shared/utils/mix-scene'
 import contract from '../fixtures/mix-scene-contract.json'
 
@@ -29,13 +35,56 @@ function expectBoxClose(actual: MixBox, expected: MixBox, label: string) {
   expectClose(actual.height, expected.height, `${label}.height`)
 }
 
+function expectFrameClose(actual: MixSceneState, expected: MixSceneState, label: string) {
+  expectBoxClose(actual.outgoing, expected.outgoing, `${label}.outgoing`)
+  expectClose(actual.outgoingOpacity, expected.outgoingOpacity, `${label}.outgoingOpacity`)
+  expectBoxClose(actual.incoming, expected.incoming, `${label}.incoming`)
+  expectClose(actual.incomingOpacity, expected.incomingOpacity, `${label}.incomingOpacity`)
+  expectClose(actual.beams, expected.beams, `${label}.beams`)
+  expectClose(actual.captions, expected.captions, `${label}.captions`)
+  expectClose(actual.fader, expected.fader, `${label}.fader`)
+  expectClose(actual.outgoingGain, expected.outgoingGain, `${label}.outgoingGain`)
+  expectClose(actual.incomingGain, expected.incomingGain, `${label}.incomingGain`)
+}
+
 describe('mix scene contract', () => {
   it('matches all pinned constants', () => {
-    for (const [key, expected] of Object.entries(contract.constants)) {
+    for (const [key, expected] of Object.entries({ ...contract.constants, ...contract.arrangementConstants })) {
       const actual = MIX_SCENE[key as keyof typeof MIX_SCENE]
       expectClose(actual, expected, `constants.${key}`)
     }
   })
+
+  it.each(contract.parseArrangement)('parseArrangement($key)', ({ key, expected }) => {
+    const arrangement = mixParseArrangement(key)
+    expect(arrangement).toBe(expected)
+    expect(mixArrangementKey(arrangement)).toBe(expected)
+  })
+
+  it.each(contract.arrange)('arrange $name', ({ name, arrangement, portrait, stage, viewportWidth, expected }) => {
+    const actual = mixArrange(mixParseArrangement(arrangement), portrait, stage, viewportWidth)
+    for (const key of ['left', 'right', 'bridge', 'leftCaption', 'rightCaption'] as const) {
+      expectBoxClose(actual[key], expected[key], `arrange[${name}].${key}`)
+    }
+    expect(actual.leftCaptionAlign).toBe(expected.leftCaptionAlign)
+    expect(actual.rightCaptionAlign).toBe(expected.rightCaptionAlign)
+    expect(actual.showRoles).toBe(expected.showRoles)
+  })
+
+  it.each(contract.frameFor)(
+    'frameFor $name',
+    ({ name, arrangement, portrait, elapsedSec, durationSec, slot, stage, viewportWidth, expected }) => {
+      const actual = mixFrameFor(mixParseArrangement(arrangement), portrait, elapsedSec, durationSec, slot, stage, viewportWidth)
+      expectFrameClose(actual, expected, `frameFor[${name}]`)
+    },
+  )
+
+  it.each(contract.incomingInFront)(
+    'incomingInFront($arrangement, $outgoingGain, $incomingGain)',
+    ({ arrangement, outgoingGain, incomingGain, expected }) => {
+      expect(mixIncomingInFront(mixParseArrangement(arrangement), outgoingGain, incomingGain)).toBe(expected)
+    },
+  )
 
   it.each(contract.phaseSeconds)('phaseSeconds($durationSec)', ({ durationSec, expected }) => {
     expectClose(mixPhaseSeconds(durationSec), expected, `phaseSeconds(${durationSec})`)
@@ -66,15 +115,7 @@ describe('mix scene contract', () => {
 
   it.each(contract.frame)('frame $name', ({ name, elapsedSec, durationSec, slot, stage, viewportWidth, expected }) => {
     const actual = mixFrame(elapsedSec, durationSec, slot, stage, viewportWidth)
-    expectBoxClose(actual.outgoing, expected.outgoing, `frame[${name}].outgoing`)
-    expectClose(actual.outgoingOpacity, expected.outgoingOpacity, `frame[${name}].outgoingOpacity`)
-    expectBoxClose(actual.incoming, expected.incoming, `frame[${name}].incoming`)
-    expectClose(actual.incomingOpacity, expected.incomingOpacity, `frame[${name}].incomingOpacity`)
-    expectClose(actual.beams, expected.beams, `frame[${name}].beams`)
-    expectClose(actual.captions, expected.captions, `frame[${name}].captions`)
-    expectClose(actual.fader, expected.fader, `frame[${name}].fader`)
-    expectClose(actual.outgoingGain, expected.outgoingGain, `frame[${name}].outgoingGain`)
-    expectClose(actual.incomingGain, expected.incomingGain, `frame[${name}].incomingGain`)
+    expectFrameClose(actual, expected, `frame[${name}]`)
   })
 
   it.each(contract.stepClock)('stepClock $name', ({ name, previous, estimate, durationSec, dt, expected }) => {
@@ -92,15 +133,7 @@ describe('mix scene contract', () => {
     'portraitFrame $name',
     ({ name, elapsedSec, durationSec, slot, stage, viewportWidth, expected }) => {
       const actual = mixPortraitFrame(elapsedSec, durationSec, slot, stage, viewportWidth)
-      expectBoxClose(actual.outgoing, expected.outgoing, `portraitFrame[${name}].outgoing`)
-      expectClose(actual.outgoingOpacity, expected.outgoingOpacity, `portraitFrame[${name}].outgoingOpacity`)
-      expectBoxClose(actual.incoming, expected.incoming, `portraitFrame[${name}].incoming`)
-      expectClose(actual.incomingOpacity, expected.incomingOpacity, `portraitFrame[${name}].incomingOpacity`)
-      expectClose(actual.beams, expected.beams, `portraitFrame[${name}].beams`)
-      expectClose(actual.captions, expected.captions, `portraitFrame[${name}].captions`)
-      expectClose(actual.fader, expected.fader, `portraitFrame[${name}].fader`)
-      expectClose(actual.outgoingGain, expected.outgoingGain, `portraitFrame[${name}].outgoingGain`)
-      expectClose(actual.incomingGain, expected.incomingGain, `portraitFrame[${name}].incomingGain`)
+      expectFrameClose(actual, expected, `portraitFrame[${name}]`)
     },
   )
 
