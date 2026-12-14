@@ -19,6 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,8 +40,65 @@ import kotlinx.serialization.json.*
 import java.util.Collections
 
 @Composable internal fun SongActionsSheet(vm: OpenfyViewModel,song: Song,playlist: PlaylistRow?,dismiss: ()->Unit,
-    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit,onOpenEqualizer: (()->Unit)? = null) {
+    onDownload: (Song)->Unit,onRemoveDownload: (Song)->Unit,onOpenRemote: (String,String,String)->Unit,onPlaylistPicker: (Song)->Unit,onOpenEqualizer: (()->Unit)? = null,
+    onSleepTimer: (() -> Unit)? = null) {
     val strings = LocalStrings.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    fun dismissSheet(after: () -> Unit = {}) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            dismiss()
+            after()
+        }
+    }
+    PlayerActionSheet(song.title, sheetState, dismiss) {
+        val context = LocalContext.current
+        SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")) { vm.favorite(song); dismissSheet() }
+        SheetAction(Icons.Default.QueueMusic, strings.t("player.addToQueue")) { vm.queue(song); dismissSheet() }
+        SheetAction(Icons.AutoMirrored.Rounded.PlaylistPlay, strings.t("player.playNext")) {
+            vm.playNext(listOf(song))
+            dismissSheet()
+        }
+        if (ShareLink.youTubeMusicUrl(song) != null) {
+            SheetAction(Icons.Rounded.Share, strings.t("player.share")) {
+                dismissSheet { ShareLink.share(context, song, strings) }
+            }
+        }
+        if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
+            if(song.offlineReady) dismissSheet { onRemoveDownload(song) }
+            else { onDownload(song); dismissSheet() }
+        }
+        song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { dismissSheet { onOpenRemote("album",id,song.album) } } }
+        song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { dismissSheet { onOpenRemote("artist",id,song.artist) } } }
+        SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { dismissSheet { onPlaylistPicker(song) } }
+        onOpenEqualizer?.let { open -> SheetAction(Icons.Default.GraphicEq,strings.t("settings.equalizer.open")) { dismissSheet { open() } } }
+        onSleepTimer?.let { open ->
+            val timer by vm.sleepTimer.collectAsState()
+            SheetAction(Icons.Rounded.Bedtime, strings.t("player.sleepTimer"), supporting = sleepTimerLabel(timer)) {
+                dismissSheet { open() }
+            }
+        }
+        playlist?.let { row ->
+            val ids=CollectionRules.entries(row.entries)
+            val index=ids.indexOf(song.id)
+            if(index>=0) {
+                SheetAction(Icons.Default.RemoveCircleOutline, strings.t("player.removeFromPlaylist")) {
+                    vm.removeFromPlaylist(row, song)
+                    dismissSheet()
+                }
+                if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
+                if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
+            }
+        }
+    }
+}
+
+@Composable internal fun PlayerActionSheet(
+    title: String,
+    sheetState: SheetState,
+    dismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
@@ -47,14 +107,6 @@ import java.util.Collections
         isClay -> colors.surface
         OpenfyTheme.isGlass -> colors.glassSolid
         else -> colors.surface
-    }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    fun dismissSheet(after: () -> Unit = {}) {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
-            dismiss()
-            after()
-        }
     }
     ModalBottomSheet(
         onDismissRequest=dismiss,
@@ -74,52 +126,26 @@ import java.util.Collections
             else -> ({ BottomSheetDefaults.DragHandle() })
         }
     ) {
-        val context = LocalContext.current
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)) {
             if (isMinimal) {
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
                 }
             }
-            Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
+            Text(title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
             if (isMinimal) MinimalHairlineDivider(colors.line)
-            SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")) { vm.favorite(song); dismissSheet() }
-            SheetAction(Icons.Default.QueueMusic, strings.t("player.addToQueue")) { vm.queue(song); dismissSheet() }
-            SheetAction(Icons.AutoMirrored.Rounded.PlaylistPlay, strings.t("player.playNext")) {
-                vm.playNext(listOf(song))
-                dismissSheet()
-            }
-            if (ShareLink.youTubeMusicUrl(song) != null) {
-                SheetAction(Icons.Rounded.Share, strings.t("player.share")) {
-                    dismissSheet { ShareLink.share(context, song, strings) }
-                }
-            }
-            if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
-                if(song.offlineReady) dismissSheet { onRemoveDownload(song) }
-                else { onDownload(song); dismissSheet() }
-            }
-            song.albumId?.let { id -> SheetAction(Icons.Default.Album,"Ir al álbum") { dismissSheet { onOpenRemote("album",id,song.album) } } }
-            song.artistId?.let { id -> SheetAction(Icons.Default.Person,"Ir al artista") { dismissSheet { onOpenRemote("artist",id,song.artist) } } }
-            SheetAction(Icons.Default.PlaylistAdd,"Añadir a playlist") { dismissSheet { onPlaylistPicker(song) } }
-            onOpenEqualizer?.let { open -> SheetAction(Icons.Default.GraphicEq,strings.t("settings.equalizer.open")) { dismissSheet { open() } } }
-            playlist?.let { row ->
-                val ids=CollectionRules.entries(row.entries)
-                val index=ids.indexOf(song.id)
-                if(index>=0) {
-                    SheetAction(Icons.Default.RemoveCircleOutline, strings.t("player.removeFromPlaylist")) {
-                        vm.removeFromPlaylist(row, song)
-                        dismissSheet()
-                    }
-                    if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
-                    if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
-                }
-            }
+            content()
             Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-@Composable internal fun SheetAction(icon: ImageVector,label: String,action: ()->Unit) {
+@Composable internal fun SheetAction(icon: ImageVector, label: String, supporting: String? = null,
+    checked: Boolean = false, action: () -> Unit) {
+    val supportingContent: (@Composable () -> Unit)? = supporting?.let { { Text(it, style = MaterialTheme.typography.bodySmall, color = OpenfyTheme.colors.textMuted) } }
+    val check: (@Composable () -> Unit)? = if (checked) ({ Icon(Icons.Default.Check, null, tint = OpenfyTheme.colors.text) }) else null
+    val row = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        .then(if (checked) Modifier.semantics { selected = true } else Modifier)
     val colors = OpenfyTheme.colors
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val isMinimal = OpenfyTheme.isMinimal
@@ -127,8 +153,9 @@ import java.util.Collections
         Column(Modifier.fillMaxWidth()) {
             ListItem(
                 headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },
+                supportingContent=supportingContent, trailingContent=check,
                 leadingContent={ Icon(icon,null,tint=colors.text) },
-                modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)
+                modifier=row
                     .minimalFocusRing(RectangleShape, inward = true)
                     .clickable(
                         interactionSource = null,
@@ -145,10 +172,11 @@ import java.util.Collections
     val rowBg = if (OpenfyTheme.isGlass || isClay) Color.Transparent else colors.surface
     ListItem(
         headlineContent={ Text(label,style=MaterialTheme.typography.bodyMedium) },
+        supportingContent=supportingContent, trailingContent=check,
         leadingContent={ Icon(icon,null) },
-        modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)
+        modifier=row
             .then(if (isClay) Modifier.openfyFocusRing(RoundedCornerShape(14.dp), offset = (-2).dp) else Modifier)
-            .clickable(onClick=action),
+            .clickable(role = Role.Button, onClick = action),
         colors=ListItemDefaults.colors(containerColor=rowBg)
     )
 }

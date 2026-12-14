@@ -30,6 +30,9 @@ import app.openfy.android.playback.PlaybackService
 import app.openfy.android.playback.QueuePosition
 import app.openfy.android.playback.queueInsertIndex
 import app.openfy.android.playback.ShuffleMode
+import app.openfy.android.playback.SleepTimer
+import app.openfy.android.playback.SleepTimerState
+import app.openfy.android.playback.SleepTimerStore
 import app.openfy.android.playback.TransitionMode
 import app.openfy.android.playback.VideoModeStore
 import app.openfy.android.provider.YouTubeVideoItem
@@ -882,6 +885,33 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun repeat() { controller?.let { it.repeatMode = nextRepeatMode(it.repeatMode) } }
+    val sleepTimer: StateFlow<SleepTimerState> = SleepTimerStore.state
+
+    fun setSleepTimer(minutes: Int) {
+        require(minutes in SleepTimer.options)
+        SleepTimerStore.set(SleepTimerState.At(System.currentTimeMillis() + minutes * 60_000L, minutes))
+        run {
+            val strings = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+            notice.value = strings.t("player.sleepTimerSet", "minutes" to minutes)
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        SleepTimerStore.set(SleepTimerState.EndOfTrack)
+        run {
+            notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+                .t("player.sleepTimerSetEndOfTrack")
+        }
+    }
+
+    fun cancelSleepTimer() {
+        SleepTimerStore.set(SleepTimerState.Off)
+        run {
+            notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+                .t("player.sleepTimerOff")
+        }
+    }
+
     fun queue(song: Song) = enqueue(listOf(song), next = false)
 
     fun queue(songs: List<Song>) {
