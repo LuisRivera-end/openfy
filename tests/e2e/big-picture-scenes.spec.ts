@@ -17,8 +17,12 @@ test.beforeAll(async ({ request }) => {
     const artwork = join(directory, `cover-${i}.jpg`)
     await sharp({ create: { width: 600, height: 600, channels: 3, background: i ? '#944e69' : '#3b7481' } }).jpeg().toFile(artwork)
     const filename = `${name}.m4a`, path = join(directory, filename)
-    // One line per second ("Verso N"): sections change every 8 lines (BIG_PICTURE_SCENES.sectionLines).
-    const lyrics = Array.from({ length: 30 }, (_, line) => `[00:${String(line).padStart(2, '0')}.00]Verso ${line + 1}`).join('\n')
+    // One line per second ("Verso N", with semantic icon words on lines 12-13): sections change every 8 lines (BIG_PICTURE_SCENES.sectionLines).
+    const lyrics = Array.from({ length: 30 }, (_, line) => {
+      if (line === 12) return '[00:12.00]missing my stars and corazón'
+      if (line === 13) return '[00:13.00]my fuego fuego'
+      return `[00:${String(line).padStart(2, '0')}.00]Verso ${line + 1}`
+    }).join('\n')
     generateAudio(path, { duration: 30, format: 'aac', artwork, frequency: 320 + i * 80, lyrics })
     const response = await request.post(`/api/imports?filename=${encodeURIComponent(filename)}`, { data: await readFile(path), headers: { 'Content-Type': 'application/octet-stream' } })
     expect(response.status()).toBe(202)
@@ -176,11 +180,45 @@ test.describe('Big Picture «Escenas»', () => {
     await seek(page, 9.5)
     await expect(scenes).toHaveAttribute('data-section', '1')
     expect(await scenes.getAttribute('data-scene')).not.toBe(first)
+
+    // Line 12 ("missing my stars and corazón", 12..13 s): "missing" has no icon, "stars" gets star, "corazón" gets heart.
+    await seek(page, 12.05)
+    await expect(current).toHaveAttribute('data-line', '12')
+    await expect(current).toContainText('missing')
+    await expect(current).not.toHaveAttribute('data-style', 'icon')
+    await expect(current.locator('.scenes-icon')).toHaveCount(0)
+
+    await seek(page, 12.45)
+    await expect(current).toHaveAttribute('data-line', '12')
+    await expect(current).toContainText('stars')
+    await expect(current).toHaveAttribute('data-style', 'icon')
+    await expect(current.locator('.scenes-icon')).toHaveAttribute('data-icon', 'star')
     await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-1538.png' })
+
+    await seek(page, 12.82)
+    await expect(current).toHaveAttribute('data-line', '12')
+    await expect(current).toContainText('corazón')
+    await expect(current).toHaveAttribute('data-style', 'icon')
+    await expect(current.locator('.scenes-icon')).toHaveAttribute('data-icon', 'heart')
+
+    // Line 13 ("my fuego fuego"): first "fuego" gets fire icon, second consecutive "fuego" degrades to accent.
+    await seek(page, 13.45)
+    await expect(current).toHaveAttribute('data-line', '13')
+    await expect(current).toContainText('fuego')
+    await expect(current).toHaveAttribute('data-style', 'icon')
+    await expect(current.locator('.scenes-icon')).toHaveAttribute('data-icon', 'fire')
+    await page.screenshot({ path: 'output/big-picture-scenes/web-scenes-fire.png' })
+
+    await seek(page, 13.85)
+    await expect(current).toHaveAttribute('data-line', '13')
+    await expect(current).toContainText('fuego')
+    await expect(current).toHaveAttribute('data-style', 'accent')
+    await expect(current.locator('.scenes-icon')).toHaveCount(0)
   })
 
   test('switches between styles from the header', async ({ page }) => {
     const dialog = await open(page, 'scenes')
+    await wake(page)
     const toggle = dialog.getByRole('button', { name: 'Cambiar estilo de Big Picture' })
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await toggle.click()

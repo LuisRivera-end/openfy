@@ -85,5 +85,12 @@ public sealed class BrandingTests
         var legacy = JsonSerializer.Deserialize<DesktopSettings>("""{"effects":false}""", Contracts.Json)!;
         Assert.Equal("auto", legacy.Logo);
         Assert.Equal("openfy", legacy.Font);
+
+        Assert.Equal("#471408", BrandingCatalog.ResolvePageTintLogoSeed("auto", isCustom: false, "#471408"));
+        Assert.Equal("#471408", BrandingCatalog.ResolvePageTintLogoSeed("lilac", isCustom: false, "471408"));
+        Assert.Null(BrandingCatalog.ResolvePageTintLogoSeed("classic", isCustom: false, "#471408"));
+        Assert.Null(BrandingCatalog.ResolvePageTintLogoSeed("custom", isCustom: true, "#471408"));
+        Assert.Equal("#471408", BrandingCatalog.ResolvePageTintLogoSeed("custom", isCustom: false, "#471408"));
+        Assert.Null(BrandingCatalog.ResolvePageTintLogoSeed("auto", isCustom: false, null));
     }
 }

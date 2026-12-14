@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { youtubeSongSchema } from '../../../utils/saved-music'
+import { youtubeSongSchema } from '../../../utils/youtube-schemas'
 import { queueAudioDownloads } from '../../../utils/audio-downloads'
 import { musicResponse } from '../../../utils/music-api'
 

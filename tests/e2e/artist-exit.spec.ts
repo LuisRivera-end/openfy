@@ -302,7 +302,7 @@ test.describe('Artist page exit and navigation resilience (web client reproducti
     await expect(playerBar).toContainText(song.title)
     const pauseButton = playerBar.getByRole('button', { name: 'Pausar', exact: true })
     await expect(pauseButton).toBeVisible()
-    await expect.poll(() => page.locator('audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(0.25)
+    await expect.poll(() => page.getByTestId('audio-engine').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.25)
     const [listening] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/telemetry/listening'
         && response.request().method() === 'POST', { timeout: 10000 }),

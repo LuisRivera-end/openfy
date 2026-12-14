@@ -1,4 +1,4 @@
-﻿param([string]$Serial='emulator-5554',[string]$SdkRoot=$env:ANDROID_HOME,[switch]$RealProvider,[string]$SyncHost='',[switch]$GitHubUpdate)
+﻿param([string]$Serial='emulator-5554',[string]$SdkRoot=$env:ANDROID_HOME,[switch]$RealProvider,[string]$SyncHost='',[string]$SyncSecret='',[switch]$GitHubUpdate)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 if(-not $SdkRoot) { $SdkRoot='D:\SDK' }
@@ -16,6 +16,7 @@ $arguments=@('-s',$Serial,'shell','am','instrument','--user','0','-w')
 & $adb -s $Serial shell am force-stop --user 0 com.android.cli.interact.instrumentation
 if($RealProvider) { $arguments+=@('-e','realProvider','true') }
 if($SyncHost) { $arguments+=@('-e','syncHost',$SyncHost) }
+if($SyncSecret) { $arguments+=@('-e','syncSecret',$SyncSecret) }
 if($GitHubUpdate) { $arguments+=@('-e','githubUpdate','true') }
 $arguments+='app.openfy.android.debug.test/androidx.test.runner.AndroidJUnitRunner'
 $result=& $adb @arguments 2>&1

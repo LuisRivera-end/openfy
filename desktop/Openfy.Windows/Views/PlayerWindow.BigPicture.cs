@@ -131,12 +131,13 @@ public sealed partial class PlayerWindow
         });
         lastInteraction = Environment.TickCount64;
         InitializeScenes(root);
+        InitializeVideo(root);
     }
     private void PictureChanged(object? sender, PropertyChangedEventArgs args) { if (Full && pictureRoot != null && Visible) UpdatePicture(); }
     private void PictureQueueChanged() { if (Full && pictureRoot != null && Visible) UpdatePicture(); }
     private void ResetBigPicture()
     {
-        if (pictureTimer == null) return;
+        if (pictureTimer == null || VideoStageOn) return;
         pointerHeld = false; mouseHeld = false; keyboardInput = false; pointerAway = false; lastPointer = null; PictureActivity(); pictureTimer.Start(); UpdatePicture(); RefreshMotion();
     }
     private void StopBigPicture()
@@ -207,7 +208,7 @@ public sealed partial class PlayerWindow
 
     private void SetPictureIdle(bool idle)
     {
-        if (miniProgress == null || pictureIdle == idle) return;
+        if (miniProgress == null || pictureIdle == idle || VideoStageOn && idle) return;
         pictureIdle = idle;
         int own = ++idleGeneration;
         CancelIdleBatch();
@@ -261,7 +262,7 @@ public sealed partial class PlayerWindow
     }
     private void PictureTick(DispatcherQueueTimer sender, object args)
     {
-        if (!Visible) { StopBigPicture(); return; }
+        if (!Visible || VideoStageOn) { StopBigPicture(); return; }
         // A release outside this window may not be routed back to the pressed control.
         if (pointerHeld && mouseHeld && !WindowsIntegration.PointerButtonsDown) { pointerHeld = false; mouseHeld = false; }
         if (!pointerHeld && !DockKeyboardFocus() && Environment.TickCount64 - lastInteraction >= Immersive.IdleMilliseconds) SetPictureIdle(true);
@@ -350,7 +351,7 @@ public sealed partial class PlayerWindow
     }
     private void UpdatePicture()
     {
-        if (pictureRoot == null || released) return;
+        if (pictureRoot == null || released || VideoStageOn) return;
         if (miniBar != null) miniBar.Value = model.Duration > 0 && double.IsFinite(model.Duration) ? Math.Clamp(model.Position / model.Duration * 100, 0, 100) : 0;
         if (miniFill != null && miniProgress != null) miniFill.Width = miniProgress.ActualWidth * (miniBar?.Value ?? 0) / 100;
         if (miniPosition != null) miniPosition.Text = model.PositionText;

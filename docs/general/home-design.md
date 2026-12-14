@@ -31,6 +31,7 @@ El resto del inicio muestra lanzamientos del año, «Escuchado recientemente» y
 - La colección comprende archivos locales y canciones guardadas de YouTube. Los álbumes recomendados se seleccionan por su año de publicación y afinidad; la fecha de guardado no se interpreta como fecha de lanzamiento.
 - Seleccionar una canción reproduce esa fila desde la selección. El menú conserva favoritos, cola y playlists. Las tarjetas de colecciones abren sus vistas existentes.
 - Los clientes muestran caché antes de actualizar. Un fallo al actualizar sugerencias conserva las portadas disponibles. Las actualizaciones de Windows conservan foco y desplazamiento; una renovación del tiempo escuchado no reconstruye filas idénticas.
+- Tu resumen: la única entrada de «Tu resumen» en Inicio es una tarjeta del tamaño de una sugerencia, la primera de «Sugerencias para ti». Solo aparece mientras exista un resumen reciente sin ver (el mes cerrado en los últimos 35 días o el año, de diciembre a enero). No hay banner. Ver [system/recap.md](../system/recap.md).
 
 ## Revisión
 
@@ -42,7 +43,7 @@ La revisión nativa usa `--visual-check <directorio> --visual-home-only` con dat
 
 Desde el 17 de noviembre de 2026, el inicio nativo de Android sigue esta jerarquía y añade arriba un acceso rápido al estilo de Spotify. Es exclusivo de Android: Windows y web no lo tienen.
 
-- **Saludo:** «Buenos días», «Buenas tardes» o «Buenas noches» según la hora de America/Mexico_City, como título de la barra superior.
+- **Título:** «Inicio» («Home» en inglés) como título de la barra superior, igual que en Web/PWA.
 - **Acceso rápido:** dos columnas con hasta ocho mosaicos de 56 dp, sin duplicados. Muestra «Tus favoritas» (corazón verde sobre `#1C3528`), después los contextos recientes (playlist, álbum o artista) y por último las playlists. Se oculta si queda con menos de dos mosaicos.
 - **Sugerencias para ti:** tarjetas de 260 × 325 dp con la portada completa y una franja de 65 dp. La franja usa el color dominante mezclado al 32 % sobre `#09090B`, oscurecido hasta lograr contraste AA, con el título en `#F4F4F5` y el artista en `#D4D4D8`. Un botón actualiza la selección. Sin caché se muestra «Buscando sugerencias…»; con caché se conservan las tarjetas mientras se actualizan.
 - Le siguen «Lanzamientos de [año]», «Escuchado recientemente» y «Tus favoritas y playlists», con portadas de 156 dp. Los artistas son circulares.

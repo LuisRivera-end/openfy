@@ -9,6 +9,7 @@ type SettingsSubpage =
   | 'equalizer'
   | 'transitions'
   | 'shortcuts'
+  | 'android'
   | 'windows-app'
   | 'diagnostics'
 
@@ -22,6 +23,7 @@ const VALID_SUBPAGES = new Set<string>([
   'equalizer',
   'transitions',
   'shortcuts',
+  'android',
   'windows-app',
   'diagnostics',
 ])
@@ -41,10 +43,16 @@ const updates = useUpdatesStore()
 const releaseNotes = useReleaseNotesStore()
 const appearance = useAppearanceStore()
 const effects = useAudioEffectsStore()
+function onQueuePosition(event: Event) { player.setQueuePosition((event.target as HTMLSelectElement).value === 'next' ? 'next' : 'end') }
 const importOpen = useState('importOpen', () => false)
 
 /** A precise pointer stands for a keyboard; phones and tablets do not get the shortcut list. */
 const finePointer = useMediaQuery('(hover: hover) and (pointer: fine)')
+
+/** Local network pairing and device management are only exposed on loopback origins. */
+const isLoopback = computed(() =>
+  import.meta.client && ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(window.location.hostname.toLowerCase()),
+)
 
 const currentSubpage = computed<SettingsSubpage>(() => {
   const value = props.subpage || ''
@@ -52,14 +60,14 @@ const currentSubpage = computed<SettingsSubpage>(() => {
 })
 
 watch(
-  [() => props.subpage || '', () => route.hash, finePointer],
-  ([rawSubpage, hash, hasFinePointer]) => {
+  [() => props.subpage || '', () => route.hash, finePointer, isLoopback],
+  ([rawSubpage, hash, hasFinePointer, loopback]) => {
     if (!import.meta.client) return
     if (rawSubpage === '' && hash === '#ecualizador') {
       void navigateTo('/settings/equalizer', { replace: true })
       return
     }
-    if (!VALID_SUBPAGES.has(rawSubpage) || (rawSubpage === 'shortcuts' && !hasFinePointer)) {
+    if (!VALID_SUBPAGES.has(rawSubpage) || (rawSubpage === 'shortcuts' && !hasFinePointer) || (rawSubpage === 'android' && !loopback)) {
       void navigateTo('/settings', { replace: true })
     }
   },
@@ -186,6 +194,13 @@ const hubItems = computed<HubItem[]>(() => {
       subtitle: t('settings.hub.shortcutsDesc'),
     })
   }
+  if (isLoopback.value) {
+    items.push({
+      to: '/settings/android',
+      title: t('lanSync.title'),
+      subtitle: t('lanSync.sectionDesc'),
+    })
+  }
   items.push(
     {
       to: '/settings/windows-app',
@@ -209,6 +224,7 @@ const subpageTitle = computed(() => ({
   equalizer: t('settings.equalizer.title'),
   transitions: t('settings.hub.transitionsTitle'),
   shortcuts: t('shortcuts.title'),
+  android: t('lanSync.title'),
   'windows-app': t('settings.windowsApp.title'),
   diagnostics: t('settings.diagnostics.title'),
 })[currentSubpage.value])
@@ -348,6 +364,8 @@ function moveTab(event: KeyboardEvent) {
           </select>
         </div>
       </section>
+
+      <p class="personalization-credit">{{ t('settings.personalization.credit') }}</p>
     </template>
 
     <template v-else-if="currentSubpage === 'library'">
@@ -399,6 +417,16 @@ function moveTab(event: KeyboardEvent) {
 
     <section v-else-if="currentSubpage === 'playback'" class="settings-panel">
       <h2>{{ t('settings.playbackAndAppearance.title') }}</h2>
+      <div class="setting-row">
+        <div>
+          <h3>{{ t('settings.playbackAndAppearance.queuePosition') }}</h3>
+          <p>{{ t('settings.playbackAndAppearance.queuePositionDesc') }}</p>
+        </div>
+        <select :value="player.queuePosition" class="period-select setting-select" data-testid="queue-position" :aria-label="t('settings.playbackAndAppearance.queuePosition')" @change="onQueuePosition">
+          <option value="end">{{ t('settings.playbackAndAppearance.queuePositionEnd') }}</option>
+          <option value="next">{{ t('settings.playbackAndAppearance.queuePositionNext') }}</option>
+        </select>
+      </div>
       <div class="setting-row">
         <div>
           <h3>{{ t('settings.playbackAndAppearance.ambientMotion') }}</h3>
@@ -455,6 +483,8 @@ function moveTab(event: KeyboardEvent) {
     <TransitionsSettings v-else-if="currentSubpage === 'transitions'" />
 
     <ShortcutGuide v-else-if="currentSubpage === 'shortcuts' && finePointer" />
+
+    <AndroidSyncSettings v-else-if="currentSubpage === 'android' && isLoopback" />
 
     <section v-else-if="currentSubpage === 'windows-app'" class="settings-panel">
       <h2>{{ t('settings.windowsApp.title') }}</h2>

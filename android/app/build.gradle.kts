@@ -1,6 +1,8 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
@@ -9,14 +11,15 @@ abstract class AndroidAssetsTask : Exec() {
     @get:OutputDirectory abstract val assetsDir: DirectoryProperty
 }
 
-abstract class SyncReleaseNotesTask : DefaultTask() {
+abstract class SyncSharedAssetTask : DefaultTask() {
     @get:InputFile abstract val sourceFile: RegularFileProperty
+    @get:Input abstract val fileName: Property<String>
     @get:OutputDirectory abstract val assetsDir: DirectoryProperty
 
     @TaskAction
     fun sync() {
         val outDir = assetsDir.get().asFile.apply { mkdirs() }
-        sourceFile.get().asFile.copyTo(outDir.resolve("release-notes.json"), overwrite = true)
+        sourceFile.get().asFile.copyTo(outDir.resolve(fileName.get()), overwrite = true)
     }
 }
 
@@ -64,6 +67,7 @@ android {
     sourceSets["main"].assets.directories.clear()
     sourceSets["test"].resources.directories.add("../../tests/fixtures")
     sourceSets["test"].resources.directories.add("../../shared/locales")
+    sourceSets["test"].resources.directories.add("../../shared")
     sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 }
 
@@ -72,7 +76,9 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui); implementation(libs.compose.material3); implementation(libs.compose.icons)
-    implementation(libs.activity); implementation(libs.lifecycle); implementation(libs.viewmodel)
+    implementation(libs.activity); implementation(libs.lifecycle); implementation(libs.lifecycle.process); implementation(libs.viewmodel)
+    implementation(libs.camera.core); implementation(libs.camera.camera2); implementation(libs.camera.lifecycle); implementation(libs.camera.view)
+    implementation(libs.zxing.core)
     implementation(libs.room.runtime); implementation(libs.room.ktx); ksp(libs.room.compiler)
     implementation(libs.datastore); implementation(libs.work); implementation(libs.documentfile)
     implementation(libs.media3.player); implementation(libs.media3.session); implementation(libs.media3.okhttp)
@@ -109,11 +115,17 @@ val buildBranding by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/generate-branding-assets.mjs", layout.buildDirectory.dir("generated/branding-assets/branding").get().asFile.absolutePath)
     inputs.files(file("../../shared/branding/logos.json"), file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
 }
-val syncReleaseNotes by tasks.registering(SyncReleaseNotesTask::class) {
+val syncReleaseNotes by tasks.registering(SyncSharedAssetTask::class) {
     sourceFile.set(file("../../shared/release-notes.json"))
+    fileName.set("release-notes.json")
     assetsDir.set(layout.buildDirectory.dir("generated/release-notes-assets"))
 }
-tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes) }
+val syncLyricIcons by tasks.registering(SyncSharedAssetTask::class) {
+    sourceFile.set(file("../../shared/lyric-icons.json"))
+    fileName.set("lyric-icons.json")
+    assetsDir.set(layout.buildDirectory.dir("generated/lyric-icons-assets"))
+}
+tasks.named("preBuild") { dependsOn(buildProvider, buildLocales, buildBranding, syncReleaseNotes, syncLyricIcons) }
 val testFixtures by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/test-assets"))
     workingDir(rootProject.projectDir.parentFile)
@@ -125,5 +137,6 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(buildLocales) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(buildBranding) { it.assetsDir }
     variant.sources.assets?.addGeneratedSourceDirectory(syncReleaseNotes) { it.assetsDir }
+    variant.sources.assets?.addGeneratedSourceDirectory(syncLyricIcons) { it.assetsDir }
     variant.androidTest?.sources?.assets?.addGeneratedSourceDirectory(testFixtures) { it.assetsDir }
 }

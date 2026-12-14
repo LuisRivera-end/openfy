@@ -1,10 +1,12 @@
 package app.openfy.android
 
 import android.app.Application
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -18,9 +20,11 @@ import app.openfy.android.playback.PlaybackCommandBridge
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TrackMixAnalysis
 import app.openfy.android.playback.YouTubeDataSource
+import app.openfy.android.playback.YouTubeVideoDataSource
 import app.openfy.android.downloads.Downloads
 import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.sync.SyncClient
+import app.openfy.android.sync.TelemetrySync
 import app.openfy.android.ui.MotionRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +50,7 @@ class OpenfyApplication : Application() {
                 LibraryDatabase.MIGRATION_2_3,
                 LibraryDatabase.MIGRATION_3_4,
                 LibraryDatabase.MIGRATION_4_5,
+                LibraryDatabase.MIGRATION_5_6,
             )
             .build()
     }
@@ -92,13 +97,18 @@ class OpenfyApplication : Application() {
     val upstreamFactory by lazy { DefaultDataSource.Factory(this,YouTubeDataSource.Factory(audioProvider,http,cache,::onYouTubeLoudness)) }
     // Playback may read explicit downloads, but streaming must never create persistent downloads.
     val audioFactory by lazy { CacheDataSource.Factory().setCache(cache).setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(upstreamFactory) }
+    // Direct uncached streaming for `openfy://youtube-video/<id>/<q>`: video bytes are never written to disk.
+    val videoFactory: DataSource.Factory by lazy { YouTubeVideoDataSource.Factory(audioProvider, http) }
     val downloads by lazy { Downloads(this) }
     val lyrics by lazy { LyricsRepository(this) }
     val sync by lazy { SyncClient(this) }
+    val telemetry by lazy { TelemetrySync(this) }
     val updates by lazy { app.openfy.android.updates.GitHubUpdates(this) }
     override fun onCreate() {
         super.onCreate()
         repository.onChanged = { sync.schedule() }
+        sync.startMonitoring(ProcessLifecycleOwner.get().lifecycle)
+        scope.launch { runCatching { telemetry.ensureBackfill() } }
         scope.launch { downloads.reconcile(); sync.schedule() }
         scope.launch { downloads.upgradeArtwork() }
         // Parsing the ~2 MB provider bundle dominated the first tap-to-play; do it before the user asks.

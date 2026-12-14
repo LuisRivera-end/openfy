@@ -20,6 +20,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.RecentContext
 import app.openfy.android.data.Song
+import app.openfy.android.recap.RecapPeriod
+import app.openfy.android.recap.collectCoverUrls
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,12 +59,31 @@ internal fun LazyListScope.homeItems(
     item(key = "home:suggestions", contentType = "home-suggestions") {
         val loading by vm.recommendationsLoading.collectAsStateWithLifecycle()
         val failed by vm.recommendationsFailed.collectAsStateWithLifecycle()
-        if (suggestions.isNotEmpty() || loading || failed) {
-            HomeSuggestions(suggestions, currentId, loading, failed, quick.isNotEmpty(),
-                refresh = { vm.discover(force = true) }, play = { vm.play(it, suggestions) }, onSongActions = onSongActions)
+        val homeRecapPeriod by vm.homeRecapPeriod.collectAsStateWithLifecycle()
+        val homeRecapSummary by vm.homeRecapSummary.collectAsStateWithLifecycle()
+        val recapSeenIds by vm.recapSeenIds.collectAsStateWithLifecycle()
+        val homeRecapCovers = androidx.compose.runtime.remember(homeRecapSummary) {
+            collectCoverUrls(homeRecapSummary, 512, 4)
+        }
+        val homeRecapSeen = homeRecapPeriod?.id?.let { it in recapSeenIds } ?: false
+        if (suggestions.isNotEmpty() || loading || failed || homeRecapPeriod != null) {
+            HomeSuggestions(
+                songs = suggestions,
+                currentId = currentId,
+                loading = loading,
+                failed = failed,
+                followsQuickAccess = quick.isNotEmpty(),
+                homeRecapPeriod = homeRecapPeriod,
+                homeRecapCovers = homeRecapCovers,
+                homeRecapSeen = homeRecapSeen,
+                onOpenRecap = { homeRecapPeriod?.let { vm.openRecap(it.id) } },
+                refresh = { vm.discover(force = true) },
+                play = { vm.play(it, suggestions) },
+                onSongActions = onSongActions,
+            )
         }
         if (library.ready && songMap.isEmpty() && recents.isEmpty() && suggestions.isEmpty() &&
-            currentReleases.isEmpty() && collections.isEmpty() && !loading
+            currentReleases.isEmpty() && collections.isEmpty() && !loading && homeRecapPeriod == null
         ) {
             HomeEmpty(search = { vm.selectTab(1) }, importFiles = importFiles)
         }
@@ -137,6 +158,10 @@ private fun HomeSuggestions(
     loading: Boolean,
     failed: Boolean,
     followsQuickAccess: Boolean,
+    homeRecapPeriod: RecapPeriod?,
+    homeRecapCovers: List<String>,
+    homeRecapSeen: Boolean,
+    onOpenRecap: () -> Unit,
     refresh: () -> Unit,
     play: (Song) -> Unit,
     onSongActions: (Song) -> Unit,
@@ -166,9 +191,19 @@ private fun HomeSuggestions(
                 else -> ActionIcon(Icons.Default.Refresh, "Actualizar sugerencias", action = refresh)
             }
         }
-        if (songs.isNotEmpty()) {
+        if (songs.isNotEmpty() || homeRecapPeriod != null) {
             Spacer(Modifier.height(4.dp))
             HomeRail {
+                if (homeRecapPeriod != null) {
+                    item(key = "home:recap:${homeRecapPeriod.id}", contentType = "recap") {
+                        RecapHomeCard(
+                            period = homeRecapPeriod,
+                            covers = homeRecapCovers,
+                            seen = homeRecapSeen,
+                            onClick = onOpenRecap,
+                        )
+                    }
+                }
                 items(songs, key = { it.id }, contentType = { "recommendation" }) { song ->
                     HomeSuggestionCard(song, song.id == currentId, play = { play(song) }, more = { onSongActions(song) })
                 }

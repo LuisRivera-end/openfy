@@ -8,6 +8,7 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import app.openfy.android.provider.YouTubeRuntime
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -42,8 +43,9 @@ class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: 
         try { openPart() } catch(error: IOException) { renew(); openPart() }
         return end-position
     }
+    // Bounded well below the provider's 60 s default so a bad connection fails fast instead of stalling playback.
     private fun resolve(renew: Boolean): JsonObject = try { runBlocking {
-        provider.call("resolve",buildJsonObject { put("id",id); put("renew",renew) })
+        withTimeout(RESOLVE_TIMEOUT_MS) { provider.call("resolve",buildJsonObject { put("id",id); put("renew",renew) }) }
     } } catch(error: Exception) { throw IOException("No se pudo resolver el audio de YouTube",error) }
     private fun renew() {
         if(renewed) throw IOException("No se pudo renovar el audio")
@@ -88,3 +90,5 @@ class YouTubeDataSource(private val provider: YouTubeRuntime, private val http: 
         override fun createDataSource(): DataSource = YouTubeDataSource(provider,http,cache,onLoudness)
     }
 }
+
+private const val RESOLVE_TIMEOUT_MS = 15_000L

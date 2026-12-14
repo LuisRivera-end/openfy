@@ -1,0 +1,251 @@
+import SwiftUI
+
+/// Full-screen player sheet with large artwork, scrubber, transport controls, and error state.
+struct PlayerView: View {
+    @EnvironmentObject private var playback: PlaybackController
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var isScrubbing = false
+    @State private var scrubPosition: Double = 0
+
+    private var errorMessage: String? {
+        if case let .failed(message) = playback.status {
+            return message
+        }
+        return nil
+    }
+
+    private var safeDuration: Double {
+        max(playback.duration, 0)
+    }
+
+    private var displayedPosition: Double {
+        let raw = isScrubbing ? scrubPosition : playback.position
+        return min(max(raw, 0), max(safeDuration, raw))
+    }
+
+    private var remainingTimeText: String {
+        guard safeDuration > 0 else { return "0:00" }
+        let remaining = max(safeDuration - displayedPosition, 0)
+        return "-\(Theme.TimeFormat.mmss(remaining))"
+    }
+
+    private var sliderBinding: Binding<Double> {
+        Binding(
+            get: {
+                let upper = max(safeDuration, 1)
+                let current = isScrubbing ? scrubPosition : playback.position
+                return min(max(current, 0), upper)
+            },
+            set: { newValue in
+                scrubPosition = newValue
+            }
+        )
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView(showsIndicators: false) {
+                if let track = playback.current {
+                    VStack(spacing: Theme.Spacing.lg) {
+                        topBar(album: track.album)
+
+                        Spacer(minLength: Theme.Spacing.xs)
+
+                        ArtworkView(
+                            source: track.artwork,
+                            resolution: .large,
+                            cornerRadius: Theme.Radius.xl
+                        )
+                        .frame(maxWidth: 320)
+                        .padding(.horizontal, Theme.Spacing.sm)
+
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                            Text(track.title)
+                                .font(Theme.Typography.playerTitle)
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                                .multilineTextAlignment(.leading)
+
+                            if !track.artistLine.isEmpty {
+                                Text(track.artistLine)
+                                    .font(Theme.Typography.playerArtist)
+                                    .foregroundStyle(Theme.Colors.textSecondary)
+                                    .multilineTextAlignment(.leading)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let errorMessage {
+                            errorBanner(message: errorMessage)
+                        }
+
+                        scrubberSection
+
+                        transportControls
+
+                        Spacer(minLength: Theme.Spacing.md)
+                    }
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.sm)
+                    .padding(.bottom, Theme.Spacing.lg)
+                    .frame(minHeight: proxy.size.height)
+                }
+            }
+        }
+        .background(Theme.Colors.background.ignoresSafeArea())
+        .onChange(of: playback.current?.videoId) { _, _ in
+            isScrubbing = false
+        }
+    }
+
+    private func topBar(album: String?) -> some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cerrar")
+
+            Spacer()
+
+            Text(album.flatMap { $0.isEmpty ? nil : $0 } ?? "Reproduciendo")
+                .font(Theme.Typography.caption.weight(.semibold))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Color.clear
+                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func errorBanner(message: String) -> some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(Theme.Typography.caption)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Theme.Colors.error)
+        .padding(Theme.Spacing.sm)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .fill(Theme.Colors.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .strokeBorder(Theme.Colors.error.opacity(0.45), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private var scrubberSection: some View {
+        VStack(spacing: Theme.Spacing.xxs) {
+            Slider(value: sliderBinding, in: 0...max(safeDuration, 1)) { editing in
+                if editing {
+                    scrubPosition = playback.position
+                    isScrubbing = true
+                } else {
+                    isScrubbing = false
+                    playback.seek(to: scrubPosition)
+                }
+            }
+            .disabled(safeDuration <= 0)
+            .tint(Theme.Colors.accent)
+            .accessibilityLabel("Posición de reproducción")
+            .accessibilityValue(
+                "\(Theme.TimeFormat.mmss(displayedPosition)) de \(Theme.TimeFormat.mmss(safeDuration))"
+            )
+
+            HStack {
+                Text(Theme.TimeFormat.mmss(displayedPosition))
+                Spacer()
+                Text(remainingTimeText)
+            }
+            .font(Theme.Typography.duration)
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var transportControls: some View {
+        HStack(spacing: Theme.Spacing.xl) {
+            Button {
+                playback.previous()
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.title2)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .frame(width: 52, height: 52)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Anterior")
+
+            Button {
+                playback.togglePlayPause()
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(Theme.Colors.accent)
+                        .frame(width: 68, height: 68)
+
+                    if playback.status == .loading {
+                        ProgressView()
+                            .tint(Theme.Colors.onAccent)
+                    } else {
+                        Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(Theme.Colors.onAccent)
+                            .offset(x: playback.status == .playing ? 0 : 2)
+                    }
+                }
+                .contentShape(Circle())
+            }
+            .buttonStyle(PlayPauseCircleButtonStyle(reduceMotion: reduceMotion))
+            .accessibilityLabel(playback.isPlaying ? "Pausar" : "Reproducir")
+            .accessibilityValue(playback.status == .loading ? "Cargando" : "")
+
+            Button {
+                playback.next()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.title2)
+                    .foregroundStyle(
+                        playback.hasNext
+                            ? Theme.Colors.textPrimary
+                            : Theme.Colors.textSecondary.opacity(0.35)
+                    )
+                    .frame(width: 52, height: 52)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!playback.hasNext)
+            .accessibilityLabel("Siguiente")
+        }
+        .padding(.top, Theme.Spacing.xs)
+    }
+}
+
+private struct PlayPauseCircleButtonStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}

@@ -35,12 +35,12 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
     // Change theme + mode and verify Personalización summary updates in Hub.
     await persRow.click()
     await expect(page).toHaveURL(/\/settings\/personalization$/)
-    await page.getByRole('button', { name: /^Lila Glass/ }).click()
+    await page.getByRole('button', { name: /^Glass\b/ }).click()
     await page.getByRole('radiogroup', { name: 'Modo' }).getByRole('radio', { name: 'Claro' }).click()
 
     await page.goBack()
     await expect(page).toHaveURL(/\/settings$/)
-    await expect(persRow.locator('.settings-category-summary')).toHaveText('Lila Glass · Claro')
+    await expect(persRow.locator('.settings-category-summary')).toHaveText('Glass · Claro')
 
     await page.goForward()
     await expect(page).toHaveURL(/\/settings\/personalization$/)

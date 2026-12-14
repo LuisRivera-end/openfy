@@ -14,6 +14,7 @@ const names = computed<Record<string, string>>(() => ({
   '/downloads': t('nav.downloads'),
   '/favorites': t('nav.favorites'),
   '/most-played': t('nav.mostPlayed'),
+  '/recap': t('recap.title'),
 }))
 const previous = ref<string | null>(null)
 const scrolled = ref(false)

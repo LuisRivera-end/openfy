@@ -15,6 +15,8 @@ import app.openfy.android.ui.LanguagePref
 import app.openfy.android.ui.LocaleEsMx
 import app.openfy.android.ui.Motion
 import app.openfy.android.ui.OpenfyViewModel
+import app.openfy.android.ui.SearchBucket
+import app.openfy.android.ui.SearchBucketStatus
 import app.openfy.android.ui.SearchState
 import app.openfy.android.ui.artistTheme
 import kotlinx.coroutines.flow.first
@@ -97,7 +99,16 @@ class ArtistPageQaTest {
 
             compose.runOnIdle {
                 model.selectTab(1)
-                model.search.value = SearchState(query = title, kind = "artists", cards = listOf(card(artistId, title, portrait.file)))
+                model.search.value = SearchState(
+                    query = title,
+                    kind = "all",
+                    songBucket = SearchBucket(status = SearchBucketStatus.Success),
+                    artistBucket = SearchBucket(
+                        items = listOf(card(artistId, title, portrait.file)),
+                        status = SearchBucketStatus.Success,
+                    ),
+                    albumBucket = SearchBucket(status = SearchBucketStatus.Success),
+                )
             }
             compose.onNodeWithText("Resultado más relevante").assertIsDisplayed()
             compose.onNodeWithContentDescription("Reproducir $title").assertIsDisplayed()

@@ -77,7 +77,7 @@ export function useMiniPlayerGesture(options: {
     const down = event as PointerEvent
     if (pointerId !== null || !down.isPrimary || down.button !== 0) return
     if (!phone.value || !options.enabled.value) return
-    if ((down.target as Element | null)?.closest('.transport button')) return
+    if ((down.target as Element | null)?.closest('.transport button, .now-playing-favorite')) return
 
     clearTimers()
     pointerId = down.pointerId

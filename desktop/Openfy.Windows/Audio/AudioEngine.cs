@@ -96,6 +96,19 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Seconds between a sample counted by <see cref="Position"/> and the moment it leaves the
+    /// speakers: Position counts samples handed to the 100 ms shared-mode WASAPI buffer. The
+    /// requested buffer is used until a measured device figure replaces it (music videos need
+    /// the audible time to stay within 80 ms of the picture).
+    /// </summary>
+    public double OutputLatency => output != null && !outputFaulted ? OutputBufferMs / 1000.0 : 0;
+
+    /// <summary>The audible position: <see cref="Position"/> minus the output latency while playing, never negative.</summary>
+    public double AudiblePosition => Playing ? Math.Max(0, Position - OutputLatency) : Position;
+
+    private const int OutputBufferMs = 100;
+
     public bool IsTransitionActive => mixer?.IsTransitionActive ?? false;
 
     public event Action? Ended;
@@ -457,7 +470,7 @@ public sealed class AudioEngine(BackendClient api) : IAsyncDisposable
         var player = await new WasapiPlayerBuilder()
             .WithSharedMode()
             .WithDefaultDeviceStreamRouting()
-            .WithLatency(100)
+            .WithLatency(OutputBufferMs)
             .WithMmcssThreadPriority("Audio")
             .BuildAsync();
 

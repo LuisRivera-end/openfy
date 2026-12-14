@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { LyricsLine } from '../../shared/types/lyrics'
-import { BIG_PICTURE_SCENES, kineticStack, kineticWords, sceneAt, sceneSections, type KineticWord, type SceneSection } from '../../shared/utils/kinetic'
+import lyricIconsJson from '../../shared/lyric-icons.json'
+import { BIG_PICTURE_SCENES, kineticStack, kineticWords, sceneAt, sceneSections, type KineticWord, type LyricIcon, type SceneSection } from '../../shared/utils/kinetic'
 import { loadArtwork } from '../composables/useArtwork'
 import { PHONE_AMBIENT } from '../lib/ambient-gl'
 import { audioBands } from '../lib/audio-graph'
 import { createScenesRenderer, type ScenesRenderer } from '../lib/scenes-gl'
 import { fallbackScenesTint, resolveScenesPalette, sampleScenesTint, SCENES_BOX_INK, type SceneRgb } from '../lib/scenes-palette'
+
+const lyricIcons = lyricIconsJson as Record<LyricIcon, { tilt: number; paths: string[] }>
 
 const props = defineProps<{
   trackId: string
@@ -145,7 +148,7 @@ function lyricScrim(): [number, number, number] {
   if (!animating.value) return [scrimLayout.center, scrimLayout.right, .32]
   scrimRight = Math.max(scrimLayout.wordRight, scrimRight - .018)
   const style = current.value?.style
-  const ceiling = style === 'accent' || style === 'star' ? .32 : .36
+  const ceiling = style === 'accent' || style === 'icon' ? .32 : .36
   return [scrimLayout.center, scrimRight, ceiling]
 }
 
@@ -245,10 +248,20 @@ onBeforeUnmount(() => {
         class="scenes-word"
         :class="`is-${role}`"
         :data-style="word.style"
+        :data-icon="role === 'current' && word.style === 'icon' ? word.icon : undefined"
         :data-line="word.line"
         :data-word="word.word"
       >
-        <span v-if="role === 'current' && word.style === 'star'" class="scenes-star" aria-hidden="true">★</span>{{ word.text }}
+        <svg
+          v-if="role === 'current' && word.style === 'icon' && word.icon"
+          class="scenes-icon"
+          :data-icon="word.icon"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          fill-rule="evenodd"
+          :style="lyricIcons[word.icon].tilt ? { transform: `rotate(${lyricIcons[word.icon].tilt}deg)` } : undefined"
+          aria-hidden="true"
+        ><path v-for="d in lyricIcons[word.icon].paths" :key="d" :d="d" /></svg>{{ word.text }}
       </span>
     </div>
     <p v-if="fullLine" class="sr-only">{{ fullLine }}</p>

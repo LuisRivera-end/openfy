@@ -99,7 +99,7 @@ describe('migration 7', () => {
     const previous = new Database(filename)
     previous.exec('ALTER TABLE tracks DROP COLUMN loudness_lufs; ALTER TABLE tracks DROP COLUMN true_peak_db; ALTER TABLE tracks DROP COLUMN loudness_scanned; PRAGMA user_version = 6;')
     previous.close()
-    expect(librarySchema()).toBe(9)
+    expect(librarySchema()).toBe(10)
     closeDatabase()
     const inspect = new Database(filename, { readonly: true })
     const columns = inspect.pragma('table_info(tracks)') as { name: string; dflt_value: string | null }[]
@@ -113,7 +113,7 @@ describe('migration 7', () => {
     const half = new Database(filename)
     half.pragma('user_version = 6')
     half.close()
-    expect(librarySchema()).toBe(9)
+    expect(librarySchema()).toBe(10)
   })
 })
 

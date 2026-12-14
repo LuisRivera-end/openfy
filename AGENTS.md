@@ -33,6 +33,18 @@ El repositorio de GitHub (`LuisRivera-end/openfy`, público) usa dos ramas perma
 
 Trabaja localmente en `dev` (siguiendo `origin/dev`) y nunca hagas push a `main`. Para publicar una versión usa `gh pr create --base main --head dev`. No modifiques los rulesets, la rama por defecto ni ese workflow salvo que el usuario lo pida.
 
+# Pruebas obligatorias tras cada cambio
+
+Al editar o modificar cualquier elemento (componente, estilo, store, servidor, script, dependencia de npm o código nativo), ejecuta las pruebas que lo cubren y confirma que todo funciona antes de entregar.
+
+- Actualiza en el mismo cambio los tests que dependan de lo que modificaste: selectores, textos, etiquetas `aria-label`, flujos y contratos. Un test que falla por un cambio intencionado se corrige; no se omite ni se borra.
+- Web y servidor: `npm run typecheck` y `npm test`. Si el cambio se ve en la interfaz o toca el service worker, ejecuta también `npm run build` y `npx playwright test` sobre las specs afectadas, con el Node privado de `.openfy-runtime.json`.
+- Dependencias de npm: después de cambiar `package.json` o `package-lock.json`, compila y ejecuta la suite e2e completa de Chromium (`npx playwright test --project=chromium`).
+- Nativo .NET: `dotnet test desktop/Openfy.Tests -c Release` con el SDK privado. En los contratos compartidos, cambia TypeScript, .NET, Android y el fixture juntos, y pasa Vitest y xUnit.
+- Android: las pruebas unitarias de Gradle del módulo afectado.
+- Si un test ya fallaba antes de tu cambio, demuéstralo ejecutándolo en una línea base limpia (un worktree de `HEAD`, no `git stash`) y dilo en la entrega. No atribuyas un fallo a otro sin esa comparación.
+- La entrega incluye los comandos ejecutados y su resultado (pasan, fallan, omitidos). No declares que algo funciona sin haberlo ejecutado.
+
 # Emuladores Android
 
 Antes de usar o declarar inaccesible un emulador Android, sigue [docs/platforms/android/android-emulators.md](docs/platforms/android/android-emulators.md): rutas del SDK (`D:\SDK`), los tres AVD (API 29 y 37), cómo lanzarlos desacoplados, esperar a `sys.boot_completed`, capturas e interacción por adb y el diagnóstico paso a paso. No informes de que «el emulador no se conectó» sin la salida del paso que falló.

@@ -117,6 +117,36 @@ describe('matchMusicVideo', () => {
     expect(matchMusicVideo({ title: 'Song', artists: [], duration: null }, [video({ title: 'Song', duration: 300 })])).not.toBeNull()
     expect(matchMusicVideo({ title: 'Song', artists: [], duration: 200 }, [video({ title: 'Song', duration: null })])).not.toBeNull()
   })
+
+  it('strips artist prefix joined by X, & or y before the title separator', () => {
+    const song = { title: 'Tacata (Remix)', artists: ['Tiagz', 'Fuerza Regida', 'El Alfa'], duration: 157 }
+    expect(matchMusicVideo(song, [
+      video({ title: 'Tiagz X Fuerza Regida X El Alfa - TACATA (REMIX) [Official Video]', duration: 165 }),
+    ])).not.toBeNull()
+  })
+
+  it('rejects candidates without an explicit OMV videoType', () => {
+    const song = { title: 'Song', artists: [], duration: 200 }
+    expect(matchMusicVideo(song, [video({ title: 'Song', videoType: undefined, duration: 200 })])).toBeNull()
+  })
+
+  it('rejects concerts, tours, fan-made and subtitled titles', () => {
+    const song = { title: 'Song', artists: [], duration: 200 }
+    for (const title of ['Song (Tour 2024)', 'Song (Concierto)', 'Song (Fan Made)', 'Song (Sub. Español)', 'Song (Subtitulada)', 'Song (Traducida)', 'Song [Legendado]']) {
+      expect(matchMusicVideo(song, [video({ title, duration: 200 })])).toBeNull()
+    }
+  })
+
+  it('allows an artist-shelf OMV titled "(En Vivo)" only when allowArtistLive is enabled', () => {
+    const song = { title: 'El Azul', artists: ['Junior H', 'Peso Pluma'], duration: 188 }
+    const liveClip = video({ title: 'El Azul (En Vivo)', videoType: 'OMV', duration: 190 })
+    const studioClip = video({ title: 'El Azul (Official Video)', videoType: 'OMV', duration: 192 })
+
+    expect(matchMusicVideo(song, [liveClip])).toBeNull()
+    expect(matchMusicVideo(song, [liveClip], { allowArtistLive: true })?.title).toBe('El Azul (En Vivo)')
+    expect(matchMusicVideo(song, [liveClip, studioClip], { allowArtistLive: true })?.title).toBe('El Azul (Official Video)')
+    expect(matchMusicVideo(song, [video({ title: 'El Azul (En Vivo) (Cover)', videoType: 'OMV', duration: 190 })], { allowArtistLive: true })).toBeNull()
+  })
 })
 
 describe('rankVideoResults', () => {

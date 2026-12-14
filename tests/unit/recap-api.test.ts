@@ -1,0 +1,61 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { getDatabase, closeDatabase } from '../../server/database'
+import { listeningDays, listeningSessions } from '../../server/database/schema'
+import { ingestListening } from '../../server/utils/telemetry'
+import { clearRecapCache, recapPeriods, recapSummary } from '../../server/utils/recap'
+import * as library from '../../server/utils/library'
+import type { Library, Track } from '../../shared/types/music'
+import type { ListeningSession } from '../../shared/types/telemetry'
+import fixture from '../fixtures/recap-contract.json'
+
+const now = Date.parse(fixture.now)
+const tracks = fixture.tracks as Record<string, { title: string; artists: string[]; album: string | null; albumId: string | null; genres: string[] }>
+let directory: string
+beforeAll(async () => { directory = await mkdtemp(join(tmpdir(), 'openfy-recap-')); process.env.OPENFY_DATA_DIR = directory })
+beforeEach(() => { const db = getDatabase(); db.delete(listeningDays).run(); db.delete(listeningSessions).run(); clearRecapCache() })
+afterAll(async () => { vi.restoreAllMocks(); closeDatabase(); delete process.env.OPENFY_DATA_DIR; await rm(directory, { recursive: true, force: true }) })
+
+function sessions(): ListeningSession[] {
+  return fixture.sessions.map((value, index) => {
+    const track = tracks[value.track]!
+    const startedAt = Date.parse(value.startedAt)
+    const listenedMs = Object.values(value.days).reduce((sum, ms) => sum + ms, 0)
+    const entry = value.track.startsWith('youtube:')
+      ? { source: 'youtube' as const, song: { videoId: value.track.slice(8), title: track.title, artists: track.artists, album: track.album, albumId: track.albumId, artwork: null, duration: 200, genres: track.genres } }
+      : { source: 'local' as const, trackId: value.track }
+    return { id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, deviceId: '11111111-1111-4111-8111-111111111111', sequence: 1, entry, startedAt,
+      updatedAt: startedAt + listenedMs, durationMs: 200000, listenedMs, days: value.days, qualifiedAt: value.qualifiedAt ? Date.parse(value.qualifiedAt) : null }
+  })
+}
+function localLibrary(): Library {
+  const local = Object.entries(tracks).filter(([key]) => !key.startsWith('youtube:')).map(([id, track]) => ({
+    id, title: track.title, artist: track.artists[0]!, albumArtist: track.artists[0]!, album: track.album!, albumId: track.albumId!, duration: 200, trackNumber: 1, disc: 1, year: 2026,
+    format: 'FLAC', artwork: `/api/assets/${id}/artwork`, palette: [], favorite: false, addedAt: 0, genres: track.genres, conversion: 'ready', conversionError: null, conversionProgress: 1,
+  }) as unknown as Track)
+  return { tracks: local, youtubeSongs: [], playlists: [] } as unknown as Library
+}
+
+describe('recap API helpers', () => {
+  it('lists qualifying periods and builds the month from stored listening', () => {
+    vi.spyOn(library, 'readLibrary').mockReturnValue(localLibrary())
+    ingestListening(sessions())
+    expect(recapPeriods(now).periods.map(period => period.id)).toEqual(['2026', '2026-11'])
+    const summary = recapSummary('2026-11', now)!
+    expect(summary.top.tracks.map(track => track.title)).toEqual(['Cometa', 'Brisa', 'Alba', 'Duna', 'Eco'])
+    expect(summary.top.tracks[1]!.item?.entry).toEqual({ source: 'local', trackId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' })
+    expect(summary.top.albums.map(album => album.name)).toEqual(['Órbita', 'Mareas'])
+    expect(summary.discoveries.newArtists).toBe(2)
+  })
+  it('returns null for open or thin periods and refreshes after an ingest', () => {
+    vi.spyOn(library, 'readLibrary').mockReturnValue(localLibrary())
+    expect(recapSummary('2026-11', now)).toBeNull()
+    expect(recapPeriods(now).periods).toEqual([])
+    ingestListening(sessions())
+    expect(recapSummary('2026-12', now)).toBeNull()
+    expect(recapSummary('2026-11', now)?.totals.listenedMs).toBe(3260000)
+    expect(recapPeriods(now).periods).toHaveLength(2)
+  })
+})

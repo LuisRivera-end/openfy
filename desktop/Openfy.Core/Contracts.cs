@@ -42,17 +42,30 @@ public record Library(List<TrackInfo> Tracks, List<Playlist> Playlists, List<Sav
 }
 public record ArtistRef(string? Id, string Name);
 public record YouTubeSong(string VideoId, string Title, string[] Artists, string? Album, string? Artwork,
-    double? Duration, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArtistRef[]? ArtistRefs = null, string? AlbumId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null);
+    double? Duration, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArtistRef[]? ArtistRefs = null, string? AlbumId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoType = null);
+public record YouTubeVideo(string VideoId, string Title, string[] Artists, string? Album, string? Artwork,
+    double? Duration, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ArtistRef[]? ArtistRefs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AlbumId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Genres = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VideoType = null,
+    string? Views = null)
+{
+    public YouTubeSong ToSong() => new(VideoId, Title, Artists, Album, Artwork, Duration, ArtistRefs, AlbumId, Genres, VideoType);
+}
 public record YouTubeArtist(string Id, string Name, string? Artwork);
 public record YouTubeAlbum(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year);
 public record ArtistProfile(string Id, string Name, string? Artwork, string? Description, YouTubeSong[] TopSongs,
-    YouTubeAlbum[] Albums, YouTubeAlbum[] Singles, Dictionary<string, bool> Expandable, string? Banner = null, YouTubeArtist[]? Similar = null);
+    YouTubeAlbum[] Albums, YouTubeAlbum[] Singles, Dictionary<string, bool> Expandable, string? Banner = null, YouTubeArtist[]? Similar = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] YouTubeVideo[]? Videos = null);
 public record AlbumDetail(string Id, string Title, ArtistRef[] Artists, string? Artwork, int? Year, YouTubeSong[] Songs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
 public record SongPage(YouTubeSong[] Songs, string? NextCursor);
+public record VideoPage(YouTubeVideo[] Videos, string? NextCursor);
 public record ArtistPage(YouTubeArtist[] Artists, string? NextCursor);
 public record ReleasePage(YouTubeAlbum[] Albums, string? NextCursor);
 public record AlbumSearchPage(YouTubeAlbum[] Albums, string? NextCursor);
+public record MusicVideoResult(string? VideoId, double? Duration, string? Kind);
 public record PlaybackEntry(string Source, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrackId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] YouTubeSong? Song = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? QueueId = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ListeningContext? Context = null)
 {
     [JsonIgnore]
@@ -93,6 +106,14 @@ public sealed class DesktopSettings
     {
         get => bigPictureStyle;
         set => bigPictureStyle = Kinetic.BigPictureStyle(value);
+    }
+    private string queuePosition = QueueInsertion.End;
+    /// <summary>Where "Add to queue" places a song: "end" (default) or "next" (after the current song).</summary>
+    [JsonConverter(typeof(TransparencyValueConverter))]
+    public string QueuePosition
+    {
+        get => queuePosition;
+        set => queuePosition = QueueInsertion.Normalize(value);
     }
     /// <summary>Screen transitions, control motion, and micro-interactions (respects OS animations setting).</summary>
     public bool MotionUi { get; set; } = true;

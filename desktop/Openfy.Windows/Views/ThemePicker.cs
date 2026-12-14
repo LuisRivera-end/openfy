@@ -58,6 +58,12 @@ public sealed partial class MainWindow
                 ThemeSettingsSection(section, restart);
                 break;
         }
+
+        var credit = Ui.Muted(I18n.T("settings.personalization.credit"), 12);
+        credit.HorizontalAlignment = HorizontalAlignment.Center;
+        credit.TextAlignment = TextAlignment.Center;
+        credit.Margin = new(0, 4, 0, 16);
+        catalog.Children.Add(credit);
     }
 
     private FrameworkElement PersonalizationTabBar()

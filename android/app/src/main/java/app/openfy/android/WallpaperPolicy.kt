@@ -33,7 +33,7 @@ internal fun WallpaperTarget.screen(keyguardLocked: Boolean): WallpaperScreen = 
     WallpaperTarget.BOTH -> if (keyguardLocked) WallpaperScreen.LOCK else WallpaperScreen.HOME
 }
 
-/** How the engine spends frames. Only [AMBIENT] runs a draw loop; [VIDEO] hands the surface to a decoder. */
+/** How the engine spends frames. [AMBIENT] runs a draw loop; [VIDEO] also runs a muted decoder into the cover card. */
 internal enum class WallpaperMode { IDLE, STILL, AMBIENT, VIDEO }
 
 internal data class WallpaperInputs(
@@ -46,14 +46,14 @@ internal data class WallpaperInputs(
     val motionAllowed: Boolean,
     val hasCover: Boolean,
     val hasVideo: Boolean,
-    /** A decoder already owns the surface for this song (it keeps its last frame while paused). */
+    /** A decoder already owns the offscreen video bridge for this song (it keeps its last frame while paused). */
     val videoAttached: Boolean
 )
 
 internal fun wallpaperMode(input: WallpaperInputs): WallpaperMode = with(input) {
     when {
         !visible -> WallpaperMode.IDLE
-        screen == WallpaperScreen.LOCK && motionAllowed && hasVideo && (playing || videoAttached) -> WallpaperMode.VIDEO
+        motionAllowed && hasVideo && (playing || videoAttached) -> WallpaperMode.VIDEO
         playing && ambientAllowed && hasCover -> WallpaperMode.AMBIENT
         else -> WallpaperMode.STILL
     }

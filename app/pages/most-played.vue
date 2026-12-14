@@ -2,6 +2,7 @@
 import type { ListeningPeriod, ListeningStats, MostPlayedPage, LibrarySort } from '../../shared/types/telemetry'
 import { parseListeningPeriod } from '../../shared/utils/telemetry-period'
 import { readLocal, writeLocal } from '../lib/local'
+import '../assets/recap.css'
 const { t } = useI18n()
 const library = useLibraryStore(), telemetry = useTelemetryStore(), route = useRoute()
 const period = ref<ListeningPeriod>(parseListeningPeriod(route.query.period))
@@ -49,7 +50,7 @@ watch([period, () => library.connected, () => telemetry.stats], () => { void loa
 watch([period, filters, () => library.connected, () => telemetry.stats], () => { void load() }, { deep: true })
 </script>
 <template>
-  <div class="page-content"><DetailBar phone-only :title="t('mostPlayed.pageTitle')" fallback="/library" /><div class="page-heading"><div><p class="greeting">{{ t('nav.historySubtitle') }}</p><h1>{{ t('mostPlayed.pageTitle') }}</h1><p class="muted">{{ t('mostPlayed.countRule') }}</p></div><select v-model="period" class="period-select" :aria-label="t('mostPlayed.periodLabel')"><option value="7d">{{ t('mostPlayed.period.7d') }}</option><option value="30d">{{ t('mostPlayed.period.30d') }}</option><option value="year">{{ t('mostPlayed.period.year') }}</option><option value="all">{{ t('mostPlayed.period.all') }}</option></select></div>
+  <div class="page-content"><DetailBar phone-only :title="t('mostPlayed.pageTitle')" fallback="/library" /><div class="page-heading most-played-heading"><div><p class="greeting">{{ t('nav.historySubtitle') }}</p><h1>{{ t('mostPlayed.pageTitle') }}</h1><p class="muted">{{ t('mostPlayed.countRule') }}</p></div><div class="most-played-controls"><select v-model="period" class="period-select" :aria-label="t('mostPlayed.periodLabel')"><option value="7d">{{ t('mostPlayed.period.7d') }}</option><option value="30d">{{ t('mostPlayed.period.30d') }}</option><option value="year">{{ t('mostPlayed.period.year') }}</option><option value="all">{{ t('mostPlayed.period.all') }}</option></select><NuxtLink to="/recap" class="most-played-recap-link"><OIcon name="scenes" :size="16" />{{ t('recap.navButton') }}</NuxtLink></div></div>
     <ListeningSummary :summary="summary" />
     <LibraryFilterBar v-model="filters" :items="[...library.collectionMap.values(), ...items]" :count="page.total" ranking />
     <div class="ranking-order"><label>{{ t('mostPlayed.sortLabel') }}<select v-model="filters.sort" :aria-label="t('mostPlayed.sortAria')"><option value="plays">{{ t('library.sort.plays') }}</option><option value="minutes">{{ t('library.sort.minutes') }}</option><option value="default">{{ t('mostPlayed.sortDefault') }}</option></select></label></div>

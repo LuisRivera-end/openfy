@@ -42,13 +42,14 @@ const shown = computed(() => props.songs.slice(props.start, props.end).map((song
 .youtube-list :is(.track-number, .track-album, .track-duration, .track-list-heading span) { color: var(--album-muted, var(--muted)); }
 .song-actions { display: flex; align-items: center; }
 .search-compact .track-list-heading, .search-compact .track-number, .search-compact .track-album { display: none; }
-.search-compact .track-row { grid-template-columns: minmax(0, 1fr) 50px 44px; gap: 8px; }
-.search-compact .favorite-action, .search-compact .queue-action { display: none; }
+.search-compact .track-row { grid-template-columns: minmax(0, 1fr) 50px 88px; gap: 8px; }
+.search-compact .queue-action { display: none; }
 @media (hover: hover) { .album-link:hover { color: var(--text); text-decoration: underline; } }
-/* Phones: the title gets the row; duration, favourite and queue are in the song's options. */
+/* Phones: the title gets the row; the favourite heart stays visible, duration and queue are in the song's options. */
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
-  .youtube-list .track-row, .youtube-list .track-list-heading { grid-template-columns: minmax(0, 1fr) 44px; gap: 6px; padding-left: 0; padding-right: 0; }
-  .favorite-action, .queue-action { display: none; }
+  .youtube-list .track-row, .youtube-list .track-list-heading { grid-template-columns: minmax(0, 1fr) 88px; gap: 6px; padding-left: 0; padding-right: 0; }
+  .queue-action { display: none; }
+  .youtube-list .favorite-action { display: inline-flex; }
   .youtube-list .track-number, .youtube-list .track-album, .youtube-list .track-duration, .youtube-list .track-list-heading { display: none; }
 }
 </style>

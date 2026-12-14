@@ -155,6 +155,7 @@ class SettingsPaginationTests {
             "android.settings.tabLogo",
             "android.settings.tabFont",
             "android.settings.tabLanguage",
+            "settings.personalization.credit",
             "settings.hub.transitionsTitle",
             "settings.hub.transitionsDesc",
             "settings.equalizer.transitions.description",

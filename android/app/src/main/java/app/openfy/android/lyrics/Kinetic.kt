@@ -1,5 +1,7 @@
 package app.openfy.android.lyrics
 
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.floor
 
 /**
@@ -21,8 +23,49 @@ enum class SceneName(val value: String) {
 enum class WordStyle(val value: String) {
     Plain("plain"),
     Accent("accent"),
-    Star("star"),
+    Icon("icon"),
     Box("box")
+}
+
+enum class LyricIcon(val value: String) {
+    Star("star"),
+    Sparkle("sparkle"),
+    Heart("heart"),
+    BrokenHeart("brokenHeart"),
+    Moon("moon"),
+    Sun("sun"),
+    Fire("fire"),
+    Bolt("bolt"),
+    Drop("drop"),
+    Cloud("cloud"),
+    Snow("snow"),
+    Wave("wave"),
+    Leaf("leaf"),
+    Flower("flower"),
+    Butterfly("butterfly"),
+    Planet("planet"),
+    Globe("globe"),
+    Wing("wing"),
+    Eye("eye"),
+    Lips("lips"),
+    Ghost("ghost"),
+    Skull("skull"),
+    Crown("crown"),
+    Diamond("diamond"),
+    Infinity("infinity"),
+    Hourglass("hourglass"),
+    Key("key"),
+    Lock("lock"),
+    Music("music"),
+    Vinyl("vinyl"),
+    Mic("mic"),
+    Wine("wine"),
+    Home("home");
+
+    companion object {
+        private val byValue = entries.associateBy { it.value }
+        fun fromValue(value: String?): LyricIcon? = value?.let { byValue[it] }
+    }
 }
 
 val BIG_PICTURE_STYLES: List<BigPictureStyle> = BigPictureStyle.entries
@@ -69,7 +112,64 @@ private fun roundMs(value: Double): Double = floor(value * 1000.0 + 0.5) / 1000.
 
 private val whitespaceRun = Regex("\\s+")
 private val letterOrDigit = Regex("[\\p{L}\\p{N}]")
-private val styleWeights = intArrayOf(0, 0, 0, 0, 0, 1, 1, 2, 3, 3)
+private val combiningMarks = Regex("\\p{Mn}+")
+private val outerPunct = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
+private val possessiveS = Regex("['’]s$")
+private val styleWeights = intArrayOf(0, 0, 0, 0, 0, 1, 1, 1, 3, 3)
+
+private val lyricIconByTerm: Map<String, LyricIcon> = buildMap {
+    fun add(icon: LyricIcon, vararg terms: String) {
+        for (term in terms) put(term, icon)
+    }
+    add(LyricIcon.Star, "star", "stars", "starlight", "starry", "superstar", "estrella", "estrellas", "estelar", "lucero")
+    add(LyricIcon.Sparkle, "magic", "shine", "shining", "glow", "sparkle", "sparkles", "magia", "brillar", "brillo", "destello", "destellos")
+    add(LyricIcon.Heart, "heart", "hearts", "heartbeat", "love", "loves", "loved", "lover", "lovers", "loving", "corazon", "corazones", "amor", "amores", "latido", "latidos")
+    add(LyricIcon.BrokenHeart, "heartbreak", "heartbroken", "heartache", "desamor")
+    add(LyricIcon.Moon, "moon", "moonlight", "moonbeam", "luna", "lunar", "lunita")
+    add(LyricIcon.Sun, "sun", "sunshine", "sunlight", "sunrise", "sunset", "sol", "soleado", "amanecer", "atardecer")
+    add(LyricIcon.Fire, "fire", "fires", "flame", "flames", "burn", "burning", "fuego", "llama", "llamas", "ardiendo")
+    add(LyricIcon.Bolt, "lightning", "thunder", "electric", "spark", "sparks", "rayo", "rayos", "trueno", "truenos", "relampago", "chispa", "chispas")
+    add(LyricIcon.Drop, "rain", "raining", "rainy", "raindrop", "raindrops", "tear", "tears", "teardrop", "lluvia", "llover", "gota", "gotas", "lagrima", "lagrimas")
+    add(LyricIcon.Cloud, "cloud", "clouds", "cloudy", "nube", "nubes", "nublado")
+    add(LyricIcon.Snow, "snow", "snowing", "ice", "frozen", "winter", "nieve", "hielo", "congelado", "invierno")
+    add(LyricIcon.Wave, "wave", "waves", "ocean", "sea", "tide", "ola", "olas", "oceano", "mar", "marea")
+    add(LyricIcon.Leaf, "leaf", "leaves", "tree", "forest", "autumn", "hoja", "hojas", "arbol", "bosque", "otono")
+    add(LyricIcon.Flower, "flower", "flowers", "rose", "roses", "flor", "flores", "rosa", "rosas")
+    add(LyricIcon.Butterfly, "butterfly", "butterflies", "mariposa", "mariposas")
+    add(LyricIcon.Planet, "planet", "planets", "universe", "galaxy", "space", "cosmos", "orbit", "planeta", "planetas", "universo", "galaxia", "espacio", "orbita")
+    add(LyricIcon.Globe, "world", "earth", "globe", "mundo", "tierra")
+    add(LyricIcon.Wing, "wing", "wings", "angel", "angels", "fly", "flying", "ala", "alas", "angeles", "volar", "vuelo")
+    add(LyricIcon.Eye, "eye", "eyes", "gaze", "ojo", "ojos", "mirada")
+    add(LyricIcon.Lips, "kiss", "kisses", "kissing", "lips", "beso", "besos", "besar", "labios")
+    add(LyricIcon.Ghost, "ghost", "ghosts", "phantom", "spirit", "fantasma", "fantasmas", "espectro")
+    add(LyricIcon.Skull, "skull", "skulls", "bones", "calavera", "huesos")
+    add(LyricIcon.Crown, "crown", "king", "queen", "corona", "rey", "reina")
+    add(LyricIcon.Diamond, "diamond", "diamonds", "gem", "diamante", "diamantes", "joya")
+    add(LyricIcon.Infinity, "infinity", "infinite", "forever", "endless", "eternal", "eternity", "infinito", "siempre", "eterno", "eternidad")
+    add(LyricIcon.Hourglass, "midnight", "clock", "hourglass", "medianoche", "reloj")
+    add(LyricIcon.Key, "key", "keys", "unlock", "llave", "llaves", "clave")
+    add(LyricIcon.Lock, "lock", "locked", "cage", "chain", "chains", "candado", "jaula", "cadena", "cadenas")
+    add(LyricIcon.Music, "music", "song", "songs", "melody", "sing", "singing", "musica", "cancion", "canciones", "melodia", "cantar", "ritmo", "rhythm")
+    add(LyricIcon.Vinyl, "vinyl", "record", "stereo", "radio", "vinilo", "disco")
+    add(LyricIcon.Mic, "mic", "microphone", "voice", "scream", "microfono", "voz", "grito", "gritar")
+    add(LyricIcon.Wine, "wine", "champagne", "cheers", "toast", "vino", "copa", "brindis", "brindar")
+    add(LyricIcon.Home, "home", "house", "casa", "hogar")
+}
+
+/** Strips diacritics, outer punctuation, and English possessive 's for bilingual icon matching. */
+fun normalizeLyricToken(raw: String): String {
+    val stripped = Normalizer.normalize(raw, Normalizer.Form.NFD)
+        .replace(combiningMarks, "")
+        .lowercase(Locale.ROOT)
+        .replace(outerPunct, "")
+    return stripped.replace(possessiveS, "").replace(outerPunct, "")
+}
+
+/** Semantic icon matching one lyric token, or null when the word should use plain/accent/box. */
+fun lyricIcon(raw: String): LyricIcon? {
+    val token = normalizeLyricToken(raw)
+    return if (token.isNotEmpty()) lyricIconByTerm[token] else null
+}
 
 private fun wordWeight(token: String): Int = maxOf(1, letterOrDigit.findAll(token).count())
 
@@ -85,7 +185,8 @@ data class KineticWord(
     val end: Double,
     val line: Int,
     val word: Int,
-    val style: WordStyle
+    val style: WordStyle,
+    val icon: LyricIcon? = null
 )
 
 /**
@@ -134,26 +235,43 @@ fun interpolateWords(line: LyricsLine, nextTime: Double?): List<TimedWord> {
     }
 }
 
-/** Every word of the song in order, with its deterministic style. Empty lines (instrumental markers) have none. */
+/** Every word of the song in order, with its deterministic/semantic style. Empty lines (instrumental markers) have none. */
 fun kineticWords(lines: List<LyricsLine>, trackId: String): List<KineticWord> {
     val result = mutableListOf<KineticWord>()
     lines.forEachIndexed { lineIndex, line ->
         val nextTime = lines.subList(lineIndex + 1, lines.size).firstOrNull { it.time > line.time }?.time
         interpolateWords(line, nextTime).forEachIndexed { wordIndex, word ->
-            var style = WORD_STYLES[styleWeights[(fnv1a("$trackId:$lineIndex:$wordIndex") % 10L).toInt()]]
-            if (style == WordStyle.Box && result.lastOrNull()?.style == WordStyle.Box) {
-                style = WordStyle.Accent
-            }
-            result.add(
-                KineticWord(
-                    text = word.text,
-                    time = word.time,
-                    end = word.end,
-                    line = lineIndex,
-                    word = wordIndex,
-                    style = style
+            val prev = result.lastOrNull()
+            val matched = lyricIcon(word.text)
+            if (matched != null) {
+                val isRepeat = prev?.style == WordStyle.Icon
+                result.add(
+                    KineticWord(
+                        text = word.text,
+                        time = word.time,
+                        end = word.end,
+                        line = lineIndex,
+                        word = wordIndex,
+                        style = if (isRepeat) WordStyle.Accent else WordStyle.Icon,
+                        icon = if (isRepeat) null else matched
+                    )
                 )
-            )
+            } else {
+                var style = WORD_STYLES[styleWeights[(fnv1a("$trackId:$lineIndex:$wordIndex") % 10L).toInt()]]
+                if (style == WordStyle.Box && prev?.style == WordStyle.Box) {
+                    style = WordStyle.Accent
+                }
+                result.add(
+                    KineticWord(
+                        text = word.text,
+                        time = word.time,
+                        end = word.end,
+                        line = lineIndex,
+                        word = wordIndex,
+                        style = style
+                    )
+                )
+            }
         }
     }
     return result

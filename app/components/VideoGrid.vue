@@ -53,6 +53,8 @@ function isCurrent(video: YouTubeVideo): boolean {
 
 function play(index: number) {
   player.playYouTube(props.videos, index, props.context, { videoMode: true })
+  // A music video opens straight into the video player.
+  player.expanded = true
 }
 
 function measure() {

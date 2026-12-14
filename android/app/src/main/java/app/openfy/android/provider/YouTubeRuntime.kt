@@ -14,6 +14,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,6 +34,77 @@ import java.util.concurrent.TimeUnit
 /** Shared by the Android APK and the JVM integration smoke. No Node, loopback or PC service. */
 /** The provider exceeded its deadline: a failure the caller can retry, never a cancellation. */
 class ProviderTimeoutException(val method: String) : IOException("El catálogo tardó demasiado en responder. Reintenta.")
+
+/** Structured provider failure preserving the JS `MusicProviderError` code and HTTP status code. */
+class ProviderException(
+    val code: String?,
+    override val message: String,
+    val statusCode: Int? = null,
+) : IOException(message)
+
+@Serializable
+data class YouTubeArtistRef(val id: String? = null, val name: String)
+
+@Serializable
+data class YouTubeVideoItem(
+    val videoId: String,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val album: String? = null,
+    val artwork: String? = null,
+    val duration: Double? = null,
+    val artistRefs: List<YouTubeArtistRef> = emptyList(),
+    val albumId: String? = null,
+    val videoType: String? = null,
+    val views: String? = null,
+)
+
+@Serializable
+data class YouTubeVideoPage(
+    val videos: List<YouTubeVideoItem> = emptyList(),
+    val nextCursor: String? = null,
+)
+
+@Serializable
+data class YouTubeSongRef(
+    val videoId: String,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val album: String? = null,
+    val artwork: String? = null,
+    val duration: Double? = null,
+    val artistRefs: List<YouTubeArtistRef>? = null,
+    val albumId: String? = null,
+    val videoType: String? = null,
+)
+
+@Serializable
+data class MusicVideoMatch(
+    val videoId: String? = null,
+    val duration: Double? = null,
+    val kind: String? = null,
+)
+
+@Serializable
+data class ResolvedYouTubeVideo(
+    val url: String,
+    val mime: String,
+    val height: Int,
+    val bytes: Long? = null,
+    val expires: Long,
+    val resource: String? = null,
+)
+
+private val ALLOWED_METHODS = setOf(
+    "probe", "probeAudio", "search", "resolve", "artist", "album",
+    "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
+    "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
+)
+
+// QuickJS evaluates behind a single mutex on one thread; resolveMusicVideo chains up to
+// four network calls when pre-resolving ahead of playback, so cap it at 15 s to prevent
+// starving foreground catalog navigation or stream resolution waiting on the mutex.
+private const val MUSIC_VIDEO_TIMEOUT_MILLIS = 15_000L
 
 class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val callTimeoutMillis: Long = 60_000) {
     constructor(polyfills: String, bundle: String) : this({ polyfills to bundle })
@@ -92,16 +164,37 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
     /** Evaluates the bundle ahead of the first call so the first song starts sooner. Makes no network request. */
     suspend fun warm() = withContext(thread) { mutex.withLock { machine(); Unit } }
 
-    suspend fun call(method: String, params: JsonObject): JsonObject {
-        require(method in setOf("probe","probeAudio","search","resolve","artist","album","artistSongs","artistReleases","lyrics","recommendations","spotifyMatch"))
-        return withContext(thread) { mutex.withLock {
+    private fun defaultTimeout(method: String): Long =
+        if (method == "resolveMusicVideo") minOf(callTimeoutMillis, MUSIC_VIDEO_TIMEOUT_MILLIS) else callTimeoutMillis
+
+    suspend fun call(
+        method: String,
+        params: JsonObject,
+        timeoutMillis: Long = defaultTimeout(method),
+    ): JsonObject {
+        require(method in ALLOWED_METHODS)
+        val envelope = withContext(thread) { mutex.withLock {
             try {
                 // withTimeoutOrNull keeps the provider's deadline apart from the caller's cancellation:
                 // a TimeoutCancellationException reaches callers as a cancellation and ends their job silently.
-                withTimeoutOrNull(callTimeoutMillis) {
+                withTimeoutOrNull(timeoutMillis) {
                     try {
                         returned = ""
-                        machine().evaluate<Any?>("__result(JSON.stringify(await openfy.$method($params)))", asModule = true)
+                        machine().evaluate<Any?>(
+                            """
+                            try {
+                              __result(JSON.stringify({ ok: true, value: await openfy.$method($params) }));
+                            } catch (e) {
+                              __result(JSON.stringify({
+                                ok: false,
+                                code: e && typeof e === 'object' && typeof e.code === 'string' ? e.code : null,
+                                statusCode: e && typeof e === 'object' && typeof e.statusCode === 'number' ? e.statusCode : null,
+                                message: e && typeof e === 'object' && e.message != null ? String(e.message) : String(e ?? 'Provider error')
+                              }));
+                            }
+                            """.trimIndent(),
+                            asModule = true,
+                        )
                         json.parseToJsonElement(returned).jsonObject
                     } finally {
                         returned = ""
@@ -116,6 +209,53 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
                 throw error
             }
         } }
+        if (envelope["ok"]?.jsonPrimitive?.booleanOrNull == false) {
+            throw ProviderException(
+                code = envelope["code"]?.jsonPrimitive?.contentOrNull,
+                message = envelope["message"]?.jsonPrimitive?.contentOrNull ?: "Provider error",
+                statusCode = envelope["statusCode"]?.jsonPrimitive?.intOrNull,
+            )
+        }
+        return envelope.getValue("value").jsonObject
+    }
+
+    suspend fun searchVideos(query: String, cursor: String? = null): YouTubeVideoPage {
+        val response = call("searchVideos", buildJsonObject {
+            put("query", query)
+            if (cursor != null) put("cursor", cursor)
+        })
+        return json.decodeFromJsonElement(response)
+    }
+
+    suspend fun artistVideos(id: String, cursor: String? = null): YouTubeVideoPage {
+        val response = call("artistVideos", buildJsonObject {
+            put("id", id)
+            if (cursor != null) put("cursor", cursor)
+        })
+        return json.decodeFromJsonElement(response)
+    }
+
+    suspend fun resolveMusicVideo(song: YouTubeSongRef): MusicVideoMatch =
+        resolveMusicVideo(json.encodeToJsonElement(song).jsonObject)
+
+    suspend fun resolveMusicVideo(song: JsonObject): MusicVideoMatch {
+        // Explicit <= 15 s cap so multi-request counterpart discovery cannot stall the QuickJS mutex.
+        val response = call(
+            "resolveMusicVideo",
+            buildJsonObject { put("song", song) },
+            timeoutMillis = minOf(callTimeoutMillis, MUSIC_VIDEO_TIMEOUT_MILLIS),
+        )
+        return json.decodeFromJsonElement(response)
+    }
+
+    suspend fun resolveVideo(id: String, quality: Int = 1080, renew: Boolean = false): ResolvedYouTubeVideo {
+        val normalizedQuality = if (quality == 360) 360 else 1080
+        val response = call("resolveVideo", buildJsonObject {
+            put("id", id)
+            put("quality", normalizedQuality)
+            put("renew", renew)
+        })
+        return json.decodeFromJsonElement(response)
     }
 
     private suspend fun request(serialized: String): String = withContext(Dispatchers.IO) {

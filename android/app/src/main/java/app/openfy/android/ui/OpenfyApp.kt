@@ -206,6 +206,14 @@ import kotlin.math.abs
         var settings by rememberSaveable { mutableStateOf(false) }
         var playerEqualizer by rememberSaveable { mutableStateOf(false) }
         var expanded by rememberSaveable { mutableStateOf(false) }
+        // Touching a music video (search, artist shelf) opens the full player in video mode.
+        val expandPlayerRequest by vm.expandPlayerRequest.collectAsStateWithLifecycle()
+        var handledPlayerRequest by rememberSaveable { mutableLongStateOf(0L) }
+        LaunchedEffect(expandPlayerRequest) {
+            // The ViewModel counter restarts after process death; the saved mark follows it down.
+            if (expandPlayerRequest < handledPlayerRequest) handledPlayerRequest = expandPlayerRequest
+            else if (expandPlayerRequest > handledPlayerRequest) { handledPlayerRequest = expandPlayerRequest; expanded = true }
+        }
         var actions by remember { mutableStateOf<Song?>(null) }
         var playlistPicker by remember { mutableStateOf<Song?>(null) }
         var create by rememberSaveable { mutableStateOf(false) }
@@ -262,7 +270,9 @@ import kotlin.math.abs
 
         LaunchedEffect(notice) { notice?.let { snack.showSnackbar(it); vm.notice.value=null } }
         LaunchedEffect(tab,page?.id,library.listening.isNotEmpty()) { if(tab==0 && page==null && library.listening.isNotEmpty()) vm.discover(force=false) }
-        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none"
+        val activeRecapSummary by vm.activeRecapSummary.collectAsStateWithLifecycle()
+        val recapMuted by vm.recapMuted.collectAsStateWithLifecycle()
+        val hasSheetOrDialog = actions != null || playlistPicker != null || create || removeDownload != null || deletePlaylist != null || filterDialog || releaseNotesStage != "none" || activeRecapSummary != null
         var detailBackProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = page != null && !expanded && !settings && !playerEqualizer && !hasSheetOrDialog) { progress ->
             try {
@@ -520,9 +530,27 @@ import kotlin.math.abs
                     scroll.firstVisibleItemScrollOffset>=heroTitleBottomBelowBar)
             }
         }
-        LaunchedEffect(search.query,search.kind) { if(tab==1) scroll.scrollToItem(0) }
-        LaunchedEffect(route,search.cursor,search.loading) {
-            if(tab==1 && page==null && search.cursor!=null && !search.loading && search.error==null) snapshotFlow {
+        val searchPositions = remember { mutableMapOf<String, Pair<Int, Int>>() }
+        var lastSearchQuery by remember { mutableStateOf(search.query) }
+        var lastSearchKind by remember { mutableStateOf(search.kind) }
+        LaunchedEffect(search.query) {
+            if (lastSearchQuery != search.query) {
+                lastSearchQuery = search.query
+                searchPositions.clear()
+                if (tab == 1) scroll.scrollToItem(0)
+            }
+        }
+        LaunchedEffect(search.kind) {
+            if (lastSearchKind != search.kind) {
+                lastSearchKind = search.kind
+                if (tab == 1) {
+                    val (index, offset) = searchPositions[search.kind] ?: (0 to 0)
+                    scroll.scrollToItem(index, offset)
+                }
+            }
+        }
+        LaunchedEffect(route, search.kind, search.cursor, search.loading, search.error) {
+            if(tab==1 && page==null && search.kind != "all" && search.cursor!=null && !search.loading && search.error==null) snapshotFlow {
                 val layout=scroll.layoutInfo
                 layout.totalItemsCount>0 && (layout.visibleItemsInfo.lastOrNull()?.index ?: 0)>=layout.totalItemsCount-5
             }.filter { it }.take(1).collect { vm.moreSearch() }
@@ -604,7 +632,7 @@ import kotlin.math.abs
             },
             topBar = {
             val title=playlist?.name ?: page?.title ?: when(tab) {
-                0 -> strings.t("home.greeting")
+                0 -> strings.t("home.title")
                 1 -> strings.t("nav.search")
                 2 -> strings.t("library.title")
                 else -> strings.t("nav.downloads")
@@ -626,6 +654,7 @@ import kotlin.math.abs
                             MiniPlayer(
                                 song, player, vm::toggle, vm::next,
                                 modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().height(56.dp),
+                                onFavorite = { vm.favorite(song) },
                                 sharedTransition = if (rootMotionConfig.active) PlayerSharedTransition(sharedTransitionScope, this@AnimatedVisibility) else null
                             ) { expanded = true }
                         }
@@ -648,6 +677,7 @@ import kotlin.math.abs
                                 toggle = vm::toggle,
                                 next = vm::next,
                                 modifier = Modifier.fillMaxWidth(),
+                                onFavorite = { vm.favorite(song) },
                                 minimalChromeSurface = if (isTintedPage) animatedChromeSurface else null,
                                 minimalChromeMuted = if (isTintedPage) animatedChromeMuted else null,
                                 isTintedMinimal = isTintedPage,
@@ -710,6 +740,7 @@ import kotlin.math.abs
                                     toggle = vm::toggle,
                                     next = vm::next,
                                     modifier = Modifier.fillMaxSize(),
+                                    onFavorite = { vm.favorite(song) },
                                     cornerFraction = dockPhase2,
                                     glassColorProvider = if (isTintedPage && theme.style != OpenfyThemeStyle.Clay) glassBgProvider else null,
                                     tintedClay = isTintedPage && theme.style == OpenfyThemeStyle.Clay,
@@ -914,7 +945,10 @@ import kotlin.math.abs
                             when (activeNav.tab) {
                                 0 -> homeItems(vm,library.listening,library.recents,songMap,current?.id,stats,period,onPeriod={ period=it },
                                     suggestions=suggestions,releases=releases,importFiles=::launchFiles,onSongActions={ actions=it })
-                                1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it })
+                                1 -> searchItems(vm,search,tracks,songMap,current?.id,onSongActions={ actions=it },onSelectCategory={ nextKind ->
+                                    if (tab == 1) searchPositions[search.kind] = scroll.firstVisibleItemIndex to scroll.firstVisibleItemScrollOffset
+                                    vm.selectSearchCategory(nextKind)
+                                })
                                 2 -> libraryItems(vm,librarySongs,library.playlists,tracks,songMap,current?.id,libraryMode,onMode={ libraryMode=it },
                                     query=query,onQuery={ query=it },onFilters={ filterDialog=true },importFiles=::launchFiles,importFolder=::launchFolder,
                                     createPlaylist=::createPlaylist,onSongActions={ actions=it },filtersActive=filters.hasActiveFilters,onClearFilters=::clearFilters,
@@ -1035,6 +1069,21 @@ import kotlin.math.abs
             exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutHorizontally(tween(180)) { it / 4 }
         ) {
             EqualizerScreen(vm) { playerEqualizer = false }
+        }
+        activeRecapSummary?.let { recapSummary ->
+            RecapStoryOverlay(
+                summary = recapSummary,
+                songMap = songMap,
+                initialMuted = recapMuted,
+                mainPlaying = player.playing,
+                effectsEnabled = effects,
+                motionPref = motion,
+                onPauseMain = vm::pauseMainPlayerForRecap,
+                onResumeMain = vm::resumeMainPlayerForRecap,
+                onSetMuted = vm::setRecapMuted,
+                onMarkSeen = vm::markRecapSeen,
+                onDismiss = vm::closeRecap,
+            )
         }
         actions?.let { selected ->
             SongActionsSheet(vm,songMap[selected.id] ?: selected,playlist,dismiss={ actions=null },onDownload=::download,

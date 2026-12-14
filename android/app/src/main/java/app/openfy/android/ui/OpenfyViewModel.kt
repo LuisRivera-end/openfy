@@ -4,10 +4,12 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Bundle
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.AndroidViewModel
@@ -24,8 +26,17 @@ import app.openfy.android.playback.AudioEffectsSettings
 import app.openfy.android.playback.CustomPreset
 import app.openfy.android.playback.EqualizerEdits
 import app.openfy.android.playback.PlaybackService
+import app.openfy.android.playback.QueuePosition
+import app.openfy.android.playback.queueInsertIndex
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.TransitionMode
+import app.openfy.android.playback.VideoModeStore
+import app.openfy.android.provider.YouTubeVideoItem
+import app.openfy.android.recap.RecapPeriod
+import app.openfy.android.recap.RecapSummary
+import app.openfy.android.recap.availableAnnualPeriods
+import app.openfy.android.recap.buildRecapFromLibrary
+import app.openfy.android.recap.isHomePeriodEligible
 import app.openfy.android.preferences
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -45,17 +56,122 @@ data class PlayerState(val id: String? = null,val playing: Boolean = false,val p
     val context: String? = null,val upcoming: List<Int>? = null,
     val nextIndex: Int? = null,val buffering: Boolean = false,val failed: Boolean = false,
     val shuffleMode: ShuffleMode = ShuffleMode.Off)
-data class SearchState(val query: String = "",val kind: String = "songs",val songs: List<Song> = emptyList(),
-    val cards: List<JsonObject> = emptyList(),val cursor: String? = null,val loading: Boolean = false,val error: String? = null,
-    val pending: Boolean = false)
+data class SearchState(
+    val query: String = "",
+    val kind: String = "all",
+    val songBucket: SearchBucket<Song> = SearchBucket(),
+    val artistBucket: SearchBucket<JsonObject> = SearchBucket(),
+    val albumBucket: SearchBucket<JsonObject> = SearchBucket(),
+    val videoBucket: SearchBucket<YouTubeVideoItem> = SearchBucket(),
+    val pending: Boolean = false,
+) {
+    val songs: List<Song> get() = songBucket.items
+    val artists: List<JsonObject> get() = artistBucket.items
+    val albums: List<JsonObject> get() = albumBucket.items
+    val videos: List<YouTubeVideoItem> get() = videoBucket.items
+    val cards: List<JsonObject> get() = when (kind) {
+        "artists" -> artistBucket.items
+        "albums" -> albumBucket.items
+        else -> emptyList()
+    }
+    val cursor: String? get() = when (kind) {
+        "songs" -> songBucket.cursor
+        "artists" -> artistBucket.cursor
+        "albums" -> albumBucket.cursor
+        "videos" -> videoBucket.cursor
+        else -> null
+    }
+    val loading: Boolean get() = when (kind) {
+        "songs" -> songBucket.loading
+        "artists" -> artistBucket.loading
+        "albums" -> albumBucket.loading
+        "videos" -> videoBucket.loading
+        else -> songBucket.loading || artistBucket.loading || albumBucket.loading
+    }
+    val error: String? get() = when (kind) {
+        "songs" -> songBucket.error
+        "artists" -> artistBucket.error
+        "albums" -> albumBucket.error
+        "videos" -> videoBucket.error
+        else -> null
+    }
+    val expired: Boolean get() = when (kind) {
+        "songs" -> songBucket.expired
+        "artists" -> artistBucket.expired
+        "albums" -> albumBucket.expired
+        "videos" -> videoBucket.expired
+        else -> false
+    }
+    val settled: Boolean get() = songBucket.settled && artistBucket.settled && albumBucket.settled
+    val featured: FeaturedSearchResult? get() = if (!settled) null else pickFeaturedSearchResult(query, songs, artists, albums)
+}
+data class ArtistLinkRef(val id: String?, val name: String)
+
 data class DetailState(val kind: String,val id: String,val title: String,val subtitle: String = "",val artwork: String? = null,
     val songs: List<Song> = emptyList(),val albums: List<JsonObject> = emptyList(),val artists: List<JsonObject> = emptyList(),
     val loading: Boolean = false,val error: String? = null,val cursor: String? = null,val moreSongs: Boolean = false,
     val moreAlbums: Boolean = false,val moreSingles: Boolean = false,val releaseCursors: Map<String,String> = emptyMap(),
-    val year: Int? = null,val artist: String? = null,val banner: String? = null,val singles: List<JsonObject> = emptyList())
+    val year: Int? = null,val artist: String? = null,val banner: String? = null,val singles: List<JsonObject> = emptyList(),
+    val videos: List<YouTubeVideoItem> = emptyList(),val moreVideos: Boolean = false,val videoCursor: String? = null,
+    val artistRefs: List<ArtistLinkRef> = emptyList())
+
+private fun parseArtistRefsArray(array: JsonArray?): List<ArtistLinkRef> = array?.mapNotNull { entry ->
+    when (entry) {
+        is JsonObject -> {
+            val name = entry["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val id = entry["id"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+            if (name.isNotEmpty()) ArtistLinkRef(id, name) else null
+        }
+        is JsonPrimitive -> {
+            val name = entry.contentOrNull?.trim().orEmpty()
+            if (name.isNotEmpty()) ArtistLinkRef(null, name) else null
+        }
+        else -> null
+    }
+}.orEmpty()
+
+internal fun Song.artistRefs(): List<ArtistLinkRef> {
+    val fromMeta = runCatching {
+        val obj = Json.parseToJsonElement(metadata) as? JsonObject
+        parseArtistRefsArray(obj?.get("artistRefs") as? JsonArray)
+    }.getOrDefault(emptyList())
+    if (fromMeta.isNotEmpty()) return fromMeta
+    val cleanArtist = artist.trim()
+    if (cleanArtist.isBlank() || cleanArtist == "Artista desconocido") return emptyList()
+    val cleanId = artistId?.takeIf(String::isNotBlank)
+    return if (cleanId != null || source == "local") listOf(ArtistLinkRef(cleanId, cleanArtist)) else emptyList()
+}
+
+internal fun resolveAlbumArtistLinks(
+    detail: DetailState,
+    albumArtist: String?,
+    fullTracks: List<Song>,
+): List<ArtistLinkRef> {
+    val trackRefs = fullTracks.flatMap { it.artistRefs() }
+    val remoteIdByName = buildMap<String, String> {
+        trackRefs.forEach { ref ->
+            val id = ref.id?.takeIf(String::isNotBlank) ?: return@forEach
+            putIfAbsent(ref.name.lowercase(), id)
+        }
+    }
+    if (detail.artistRefs.isNotEmpty()) {
+        return detail.artistRefs.map { ref ->
+            if (ref.id != null) ref else ArtistLinkRef(remoteIdByName[ref.name.lowercase()], ref.name)
+        }
+    }
+    val rawArtist = albumArtist?.trim().orEmpty()
+    if (rawArtist.isEmpty() || rawArtist == "Artista desconocido") return emptyList()
+    val exactId = remoteIdByName[rawArtist.lowercase()]
+    if (exactId != null) return listOf(ArtistLinkRef(exactId, rawArtist))
+    val parts = rawArtist.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.size > 1 && parts.any { remoteIdByName.containsKey(it.lowercase()) }) {
+        return parts.map { name -> ArtistLinkRef(remoteIdByName[name.lowercase()], name) }
+    }
+    return listOf(ArtistLinkRef(null, rawArtist))
+}
 
 /** True once the first page arrived; later loading only means pagination. */
-internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty()
+internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty() || videos.isNotEmpty()
 
 /**
  * The state kept in history when another page opens over this one, which cancels its job.
@@ -69,6 +185,10 @@ private data class DiscoveryCache(val songs: List<Song>, val albums: List<JsonOb
 
 private val discoveryCacheKey = stringPreferencesKey("home-discovery-v1")
 private const val discoveryCacheTtl = 60 * 60 * 1000L
+private val recapSeenKey = stringPreferencesKey("recap-seen")
+private val recapMutedKey = booleanPreferencesKey("recap-muted")
+/** Marks songs added with the "after the current song" queue setting so later additions are placed behind them. */
+private const val ManualQueueExtra = "openfy.manualQueue"
 
 private data class DiscoveryInputs(val songs: List<Song>, val playlists: List<PlaylistRow>, val listenedIds: Set<String>) {
     constructor(library: LibraryState) : this(library.songs, library.playlists, library.listening.mapTo(hashSetOf()) { it.songId })
@@ -121,6 +241,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     val detail=MutableStateFlow<DetailState?>(null)
     val notice=MutableStateFlow<String?>(null)
     val lyrics=MutableStateFlow<LyricsRow?>(null)
+    private val _expandPlayerRequest = MutableStateFlow(0L)
+    /** Monotonic counter incremented when an action (e.g. tapping a music video) requests opening FullPlayer. */
+    val expandPlayerRequest: StateFlow<Long> = _expandPlayerRequest.asStateFlow()
+    private val providerJson = Json { ignoreUnknownKeys = true }
     private val discoveryCache = MutableStateFlow<DiscoveryCache?>(null)
     private val discoveryLoading = MutableStateFlow(false)
     val recommendationsLoading: StateFlow<Boolean> = discoveryLoading.asStateFlow()
@@ -141,6 +265,36 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val tab=MutableStateFlow(0)
+    val recapSeenIds: StateFlow<Set<String>> = app.preferences.data
+        .map { prefs ->
+            prefs[recapSeenKey]?.let { raw ->
+                runCatching { Json.decodeFromString<List<String>>(raw).toSet() }.getOrNull()
+            }.orEmpty()
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val recapMuted: StateFlow<Boolean> = app.preferences.data
+        .map { it[recapMutedKey] ?: false }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val recapPeriods: StateFlow<List<RecapPeriod>> = library
+        .filter { it.ready }
+        .map { availableAnnualPeriods(it.listening) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val sessions = dao.observeSessions().distinctUntilChanged()
+    val homeRecapPeriod: StateFlow<RecapPeriod?> = recapPeriods
+        .map { periods -> periods.firstOrNull { isHomePeriodEligible(it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val homeRecapSummary: StateFlow<RecapSummary?> = combine(homeRecapPeriod, library, sessions) { period, state, sessionRows ->
+        if (period == null || !state.ready) null
+        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, period.id, sessions = sessionRows)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val activeRecapPeriodId = MutableStateFlow<String?>(null)
+    val activeRecapSummary: StateFlow<RecapSummary?> = combine(activeRecapPeriodId, library, sessions) { periodId, state, sessionRows ->
+        if (periodId == null || !state.ready) null
+        else buildRecapFromLibrary(state.listening, state.songs.associateBy { it.id }, periodId, sessions = sessionRows)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val artistThemes = mutableStateMapOf<String, ArtistThemeColors>()
     private val themeSources = mutableMapOf<String, String>()
     internal val albumPresentations = mutableStateMapOf<String, AlbumPresentation>()
@@ -239,7 +393,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         albumTints[key] = tint
         return presentation
     }
-    private var searchJob: Job?=null
+    private var searchDebounceJob: Job? = null
+    private val searchBucketJobs = mutableMapOf<String, Job>()
+    private var searchGeneration = 0L
     private var detailJob: Job?=null
     private var lyricsJob: Job?=null
     private var networkRefreshJob: Job? = null
@@ -247,21 +403,26 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     private var discoveryJob: Job? = null
     private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     @Volatile private var networkAvailable = hasInternetConnection(application)
+    private val _networkOnline = MutableStateFlow(networkAvailable)
+    val networkOnline: StateFlow<Boolean> = _networkOnline.asStateFlow()
     private var networkCallbackRegistered = false
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             networkAvailable = true
+            _networkOnline.value = true
             scheduleNetworkLyricsRefresh()
         }
 
         override fun onLost(network: Network) {
             networkAvailable = false
+            _networkOnline.value = false
             networkRefreshJob?.cancel()
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             if (!networkAvailable && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 networkAvailable = true
+                _networkOnline.value = true
                 scheduleNetworkLyricsRefresh()
             }
         }
@@ -454,7 +615,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             val youtubeObjects = playable.mapNotNull { row ->
                 if (row.source == "youtube") Json.parseToJsonElement(row.metadata).jsonObject else null
             }
-            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
+            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson, allowCounterpart = false) }
             val resolvedIndex = playable.indexOfFirst { it.id==song.id }.coerceAtLeast(0)
             Triple(youtubeObjects, items, resolvedIndex)
         } ?: return@run
@@ -471,11 +632,121 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             bridge.playQueue(items, startIndex, shuffled)
         } else {
             val c = controller ?: error("El reproductor se está preparando")
+            VideoModeStore.ensureInitialized(app)
+            VideoModeStore.setVideoMode(false)
             c.setMediaItems(items, resolvedIndex, 0)
             c.shuffleModeEnabled = shuffled
             c.prepare()
             c.play()
         }
+    }
+
+    /** Starts playing a list of music videos in Video mode and requests expanding the full player. */
+    fun playVideos(videos: List<YouTubeVideoItem>, startIndex: Int, shuffled: Boolean = false, explicitContext: RecentContext? = null) = run {
+        if (videos.isEmpty()) return@run
+        if (app.playbackCommands == null && controller == null) error("El reproductor se está preparando")
+        val safeIndex = startIndex.coerceIn(0, videos.lastIndex)
+        val source = detail.value
+        val playlistsSnapshot = library.value.playlists
+        val prepared = withContext(Dispatchers.Default) {
+            val youtubeObjects = videos.map { videoToJsonObject(it) }
+            val playable = youtubeObjects.map { remoteSong(it) }
+            if (playable.isEmpty()) return@withContext null
+            val contextJson = (explicitContext ?: source?.let { page ->
+                val kind = when (page.kind) { "playlist", "favorites" -> page.kind; "album", "localalbum" -> "album"; "artist", "localartist" -> "artist"; else -> "song" }
+                if (kind == "song") null else RecentContext(
+                    kind,
+                    if (page.kind in setOf("album", "artist")) "youtube:${page.id}" else if (page.kind.startsWith("local")) "local:${page.id}" else page.id,
+                    playlistsSnapshot.find { it.id == page.id }?.name ?: page.title,
+                    page.subtitle,
+                    page.artwork ?: playable.firstOrNull()?.artwork,
+                )
+            })?.let { Json.encodeToString(it) }
+            val items = playable.map { value -> PlaybackService.mediaItem(value, contextOverrideJson = contextJson) }
+            Triple(youtubeObjects, items, safeIndex)
+        } ?: return@run
+        val (youtubeObjects, items, resolvedIndex) = prepared
+        if (youtubeObjects.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                app.database.withTransaction { for (obj in youtubeObjects) app.repository.saveRemote(obj) }
+            }
+        }
+        VideoModeStore.ensureInitialized(app)
+        val bridge = app.playbackCommands
+        if (bridge != null) {
+            bridge.playVideoQueue(items, resolvedIndex, shuffled)
+        } else {
+            VideoModeStore.setVideoMode(true)
+            val c = controller ?: error("El reproductor se está preparando")
+            c.setMediaItems(items, resolvedIndex, 0)
+            c.shuffleModeEnabled = shuffled
+            c.prepare()
+            c.play()
+        }
+        requestExpandPlayer()
+    }
+
+    fun requestExpandPlayer() {
+        _expandPlayerRequest.value = _expandPlayerRequest.value + 1L
+    }
+
+    fun setVideoMode(enabled: Boolean) {
+        VideoModeStore.ensureInitialized(app)
+        val bridge = app.playbackCommands
+        if (bridge != null) bridge.setVideoMode(enabled)
+        else VideoModeStore.setVideoMode(enabled)
+    }
+
+    fun setVideoCaptions(enabled: Boolean) {
+        VideoModeStore.ensureInitialized(app)
+        val bridge = app.playbackCommands
+        if (bridge != null) bridge.setVideoCaptions(enabled)
+        else VideoModeStore.setVideoCaptions(enabled)
+    }
+
+    fun toggleVideoCaptions() {
+        setVideoCaptions(!VideoModeStore.videoCaptions.value)
+    }
+
+    fun resolveCurrentVideo(song: Song) {
+        VideoModeStore.ensureInitialized(app)
+        app.playbackCommands?.resolveCurrentVideo(song)
+    }
+
+    /** YouTube video IDs that already have a cached match (including no-clip) or a recorded miss. */
+    val resolvedVideoIds: StateFlow<Set<String>> get() = VideoModeStore.resolvedVideoIds
+
+    /** Returns `true` when [song] already has a cached match (including no-clip) or a recorded miss. */
+    fun isVideoResolved(song: Song?): Boolean = VideoModeStore.isResolved(song)
+
+    /**
+     * Requests lazy video resolution for visible Big Picture queue song IDs (max 2 concurrent,
+     * FIFO, deduplicated, dropping queued not-yet-started items that left view).
+     */
+    fun resolveQueueVideos(ids: List<String>) {
+        VideoModeStore.ensureInitialized(app)
+        if (ids.isEmpty()) {
+            VideoModeStore.resolveQueueVideos(emptyList())
+            return
+        }
+        val byId = library.value.songs.associateBy { it.id }
+        val songs = ids.mapNotNull { byId[it] }
+        VideoModeStore.resolveQueueVideos(songs)
+    }
+
+    private fun videoToJsonObject(video: YouTubeVideoItem): JsonObject = buildJsonObject {
+        put("videoId", video.videoId)
+        put("title", video.title)
+        put("artists", JsonArray(video.artists.map(::JsonPrimitive)))
+        video.album?.let { put("album", it) }
+        video.artwork?.let { put("artwork", it) }
+        video.duration?.let { put("duration", it) }
+        if (video.artistRefs.isNotEmpty()) {
+            put("artistRefs", providerJson.encodeToJsonElement(video.artistRefs))
+        }
+        video.albumId?.let { put("albumId", it) }
+        video.videoType?.let { put("videoType", it) }
+        video.views?.let { put("views", it) }
     }
 
     internal suspend fun artworkFor(songId: String?): String? {
@@ -494,12 +765,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun currentFeaturedThemeKey(): String? {
         val s = search.value
-        return when (s.kind) {
-            "songs" -> s.songs.firstOrNull()?.id
-            "artists" -> s.cards.firstOrNull()?.get("id")?.jsonPrimitive?.contentOrNull?.let { "youtube:$it" }
-            "albums" -> s.cards.firstOrNull()?.get("id")?.jsonPrimitive?.contentOrNull?.let { "youtube:album:$it" }
-            else -> null
-        }
+        return if (s.kind == "all") s.featured?.themeKey else null
     }
 
     fun playFeatured(featured: FeaturedSearchResult, fallbackSongs: List<Song> = emptyList()) {
@@ -525,6 +791,30 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun toggle() { controller?.let { if(it.isPlaying) it.pause() else { it.prepare(); it.play() } } }
+    fun openRecap(periodId: String) { activeRecapPeriodId.value = periodId }
+    fun openLatestRecap() { recapPeriods.value.firstOrNull()?.let { activeRecapPeriodId.value = it.id } }
+    fun closeRecap() { activeRecapPeriodId.value = null }
+    fun markRecapSeen(periodId: String) {
+        viewModelScope.launch {
+            runCatching {
+                app.preferences.edit { prefs ->
+                    val current = prefs[recapSeenKey]?.let { raw ->
+                        runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull()
+                    }.orEmpty()
+                    if (periodId !in current) {
+                        prefs[recapSeenKey] = Json.encodeToString(current + periodId)
+                    }
+                }
+            }
+        }
+    }
+    fun setRecapMuted(muted: Boolean) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[recapMutedKey] = muted } }
+        }
+    }
+    fun pauseMainPlayerForRecap() { controller?.takeIf { it.isPlaying }?.pause() }
+    fun resumeMainPlayerForRecap() { controller?.takeIf { !it.isPlaying }?.let { it.prepare(); it.play() } }
     fun openRecent(card: RecentContext) {
         when(card.kind) {
             "song" -> library.value.songs.find { it.id==card.id }?.let { play(it) }
@@ -549,7 +839,17 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun repeat() { controller?.let { it.repeatMode=(it.repeatMode+1)%3 } }
     fun queue(song: Song) = run {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
-        controller?.addMediaItem(PlaybackService.mediaItem(song)); notice.value="Añadida a la cola"
+        val c = controller
+        if (c != null) {
+            val position = QueuePosition.from(app.preferences.data.first()[QueuePositionPref])
+            val at = queueInsertIndex(position, c.currentMediaItemIndex, c.mediaItemCount) { index ->
+                c.getMediaItemAt(index).mediaMetadata.extras?.getBoolean(ManualQueueExtra) == true
+            }
+            val item = PlaybackService.mediaItem(song)
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply { putBoolean(ManualQueueExtra, position == QueuePosition.Next) }
+            c.addMediaItem(at, item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build())
+        }
+        notice.value="Añadida a la cola"
     }
     fun removeQueue(index: Int) { controller?.removeMediaItem(index) }
     fun moveQueue(from: Int,to: Int) { controller?.moveMediaItem(from,to) }
@@ -603,47 +903,233 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun query(value: String, kind: String = search.value.kind) {
+    private fun cancelSearchJobs() {
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        searchBucketJobs.values.forEach { it.cancel() }
+        searchBucketJobs.clear()
+        searchGeneration++
+    }
+
+    private val searchBucketKinds = setOf("songs", "artists", "albums", "videos")
+
+    private fun SearchState.bucketRef(targetKind: String): SearchBucket<*> = when (targetKind) {
+        "songs" -> songBucket
+        "artists" -> artistBucket
+        "albums" -> albumBucket
+        "videos" -> videoBucket
+        else -> error("Unsupported search bucket: $targetKind")
+    }
+
+    private fun <T> SearchBucket<T>.withSuccess(
+        incoming: List<T>,
+        nextCursor: String?,
+        more: Boolean,
+        refresh: Boolean,
+        key: (T) -> Any?,
+    ): SearchBucket<T> = SearchBucket(
+        items = ((if (more && !refresh) items else emptyList()) + incoming).distinctBy(key),
+        cursor = nextCursor,
+        status = SearchBucketStatus.Success,
+        error = null,
+        expired = false,
+    )
+
+    private fun <T> SearchBucket<T>.withFailure(
+        message: String,
+        expired: Boolean,
+        more: Boolean,
+        refresh: Boolean,
+    ): SearchBucket<T> = SearchBucket(
+        items = if (more && !refresh) items else emptyList(),
+        cursor = if (expired) null else cursor,
+        status = SearchBucketStatus.Error,
+        error = message,
+        expired = expired,
+    )
+
+    private inline fun SearchState.mapBucket(
+        bucketKind: String,
+        crossinline transformSongs: (SearchBucket<Song>) -> SearchBucket<Song> = { it },
+        crossinline transformCards: (SearchBucket<JsonObject>) -> SearchBucket<JsonObject> = { it },
+        crossinline transformVideos: (SearchBucket<YouTubeVideoItem>) -> SearchBucket<YouTubeVideoItem> = { it },
+    ): SearchState = when (bucketKind) {
+        "songs" -> copy(songBucket = transformSongs(songBucket))
+        "artists" -> copy(artistBucket = transformCards(artistBucket))
+        "albums" -> copy(albumBucket = transformCards(albumBucket))
+        "videos" -> copy(videoBucket = transformVideos(videoBucket))
+        else -> this
+    }
+
+    fun selectSearchCategory(kind: String) {
         val before = search.value
-        if (value == before.query && kind == before.kind) return
-        searchJob?.cancel()
+        if (kind == before.kind) return
         cancelFeaturedPlayback()
-        if (value.trim().length < 2) {
-            search.value = SearchState(query = value, kind = kind)
+        search.update { it.copy(kind = kind) }
+        val current = search.value
+        if (kind in searchBucketKinds && current.query.trim().length >= 2 && !current.pending) {
+            if (current.bucketRef(kind).status == SearchBucketStatus.Idle && searchBucketJobs[kind]?.isActive != true) {
+                val own = searchGeneration
+                searchBucketJobs[kind] = viewModelScope.launch {
+                    fetchSearchBucket(kind, more = false, refresh = false, own = own)
+                }
+            }
+        }
+    }
+
+    fun query(value: String, kind: String = search.value.kind) {
+        val nextQuery = value.take(200)
+        val before = search.value
+        if (nextQuery == before.query && kind == before.kind) return
+        if (nextQuery == before.query && kind != before.kind) {
+            selectSearchCategory(kind)
             return
         }
-        val retained = before.takeIf { it.kind == kind } ?: SearchState()
-        search.value = retained.copy(query = value, kind = kind, cursor = null, loading = false, error = null, pending = true)
-        searchJob = run { delay(350); fetchSearch(false) }
+        cancelSearchJobs()
+        cancelFeaturedPlayback()
+        val nextKind = if (nextQuery.trim().isEmpty()) "all" else kind
+        if (nextQuery.trim().length < 2) {
+            search.value = SearchState(query = nextQuery, kind = nextKind)
+            return
+        }
+        val own = searchGeneration
+        search.value = SearchState(query = nextQuery, kind = nextKind, pending = true)
+        searchDebounceJob = viewModelScope.launch {
+            delay(350)
+            startInitialSearch(own, search.value.kind)
+        }
     }
+
+    fun submitSearch() {
+        val current = search.value
+        if (!current.pending || current.query.trim().length < 2) return
+        searchDebounceJob?.cancel()
+        searchDebounceJob = null
+        startInitialSearch(searchGeneration, current.kind)
+    }
+
+    private fun startInitialSearch(own: Long, priorityKind: String) {
+        if (own != searchGeneration) return
+        val includeVideos = priorityKind == "videos"
+        search.update { state ->
+            if (own != searchGeneration) return@update state
+            state.copy(
+                pending = false,
+                songBucket = if (state.songBucket.status == SearchBucketStatus.Idle) state.songBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.songBucket,
+                artistBucket = if (state.artistBucket.status == SearchBucketStatus.Idle) state.artistBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.artistBucket,
+                albumBucket = if (state.albumBucket.status == SearchBucketStatus.Idle) state.albumBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.albumBucket,
+                videoBucket = if (includeVideos && state.videoBucket.status == SearchBucketStatus.Idle) state.videoBucket.copy(status = SearchBucketStatus.Loading, error = null) else state.videoBucket,
+            )
+        }
+        val orderedKinds = when (priorityKind) {
+            "artists" -> listOf("artists", "songs", "albums")
+            "albums" -> listOf("albums", "songs", "artists")
+            "videos" -> listOf("videos", "songs", "artists", "albums")
+            else -> listOf("songs", "artists", "albums")
+        }
+        for (bucketKind in orderedKinds) {
+            searchBucketJobs[bucketKind]?.cancel()
+            searchBucketJobs[bucketKind] = viewModelScope.launch {
+                fetchSearchBucket(bucketKind, more = false, refresh = false, own = own)
+            }
+        }
+    }
+
     fun moreSearch() {
-        if(search.value.pending || search.value.loading || search.value.cursor==null) return
-        searchJob=run { fetchSearch(true) }
+        val current = search.value
+        val kind = current.kind
+        if (kind == "all" || current.pending || current.loading || current.cursor == null || current.error != null) return
+        val own = searchGeneration
+        searchBucketJobs[kind]?.cancel()
+        searchBucketJobs[kind] = viewModelScope.launch {
+            fetchSearchBucket(kind, more = true, refresh = false, own = own)
+        }
     }
-    fun retrySearch() {
+
+    fun retrySearch(targetKind: String = search.value.kind) {
+        val current = search.value
+        if (targetKind !in searchBucketKinds || current.query.trim().length < 2) return
+        val bucket = current.bucketRef(targetKind)
+        if (bucket.loading) return
+        val refresh = bucket.expired
+        val more = !refresh && bucket.cursor != null && bucket.items.isNotEmpty()
+        val own = searchGeneration
+        searchBucketJobs[targetKind]?.cancel()
+        searchBucketJobs[targetKind] = viewModelScope.launch {
+            fetchSearchBucket(targetKind, more = more, refresh = refresh, own = own)
+        }
+    }
+
+    private suspend fun fetchSearchBucket(bucketKind: String, more: Boolean, refresh: Boolean, own: Long) {
         val before = search.value
-        if (before.query.trim().length < 2) return
-        searchJob?.cancel()
-        searchJob = run { fetchSearch(before.cursor != null && (before.songs.isNotEmpty() || before.cards.isNotEmpty())) }
-    }
-    private suspend fun fetchSearch(more: Boolean) {
-        val before=search.value
-        search.value=before.copy(loading=true,error=null,pending=!more)
+        if (own != searchGeneration || before.query.trim().length < 2) return
+        val cursor = before.bucketRef(bucketKind).cursor.takeIf { more && !refresh }
+        search.update { current ->
+            if (own != searchGeneration) return@update current
+            current.mapBucket(
+                bucketKind,
+                transformSongs = { it.copy(status = SearchBucketStatus.Loading, error = null) },
+                transformCards = { it.copy(status = SearchBucketStatus.Loading, error = null) },
+                transformVideos = { it.copy(status = SearchBucketStatus.Loading, error = null) },
+            ).copy(pending = false)
+        }
         try {
-            val result=app.provider.call("search",buildJsonObject { put("query",before.query); put("kind",before.kind); if(more && before.cursor!=null) put("cursor",before.cursor) })
-            val songs=result["songs"]?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty()
-            val cards=searchCards(before.kind,result)
+            if (bucketKind == "videos") {
+                val page = app.provider.searchVideos(before.query.trim(), cursor)
+                currentCoroutineContext().ensureActive()
+                search.update { current ->
+                    if (own != searchGeneration) return@update current
+                    current.copy(
+                        videoBucket = current.videoBucket.withSuccess(
+                            page.videos,
+                            page.nextCursor,
+                            more,
+                            refresh,
+                        ) { it.videoId }
+                    )
+                }
+            } else {
+                val result = app.provider.call(
+                    "search",
+                    buildJsonObject {
+                        put("query", before.query.trim())
+                        put("kind", bucketKind)
+                        if (cursor != null) put("cursor", cursor)
+                    }
+                )
+                currentCoroutineContext().ensureActive()
+                val nextCursor = result["nextCursor"]?.jsonPrimitive?.contentOrNull
+                if (bucketKind == "songs") {
+                    val incoming = result["songs"]?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty()
+                    search.update { current ->
+                        if (own != searchGeneration) return@update current
+                        current.copy(songBucket = current.songBucket.withSuccess(incoming, nextCursor, more, refresh) { it.id })
+                    }
+                } else {
+                    val incoming = searchCards(bucketKind, result)
+                    search.update { current ->
+                        if (own != searchGeneration) return@update current
+                        current.mapBucket(
+                            bucketKind,
+                            transformCards = { it.withSuccess(incoming, nextCursor, more, refresh) { card -> card["id"] } },
+                        )
+                    }
+                }
+            }
+        } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            search.value=before.copy(songs=((if(more) before.songs else emptyList())+songs).distinctBy { it.id },
-                cards=((if(more) before.cards else emptyList())+cards).distinctBy { it["id"] },
-                cursor=result["nextCursor"]?.jsonPrimitive?.contentOrNull,loading=false,pending=false,error=null)
-        } catch(error: Exception) {
-            currentCoroutineContext().ensureActive()
-            val expired=Regex("caduc|expired",RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
+            val expired = Regex("caduc|expired", RegexOption.IGNORE_CASE).containsMatchIn(error.message.orEmpty())
+            val message = if (expired) "La búsqueda caducó. Pulsa Actualizar búsqueda." else "No se pudo cargar la búsqueda. Puedes reintentar."
             // A failed first page must not leave the previous query's results under the new one.
-            search.value=before.copy(loading=false,pending=false,cursor=if(expired) null else before.cursor,
-                songs=if(more) before.songs else emptyList(),cards=if(more) before.cards else emptyList(),
-                error=if(expired) "La búsqueda caducó. Pulsa Reintentar para actualizarla." else "No se pudo cargar la búsqueda. Puedes reintentar.")
+            search.update { current ->
+                if (own != searchGeneration) return@update current
+                current.mapBucket(
+                    bucketKind,
+                    transformSongs = { it.withFailure(message, expired, more, refresh) },
+                    transformCards = { it.withFailure(message, expired, more, refresh) },
+                    transformVideos = { it.withFailure(message, expired, more, refresh) },
+                )
+            }
         }
     }
     fun openLocal(kind: String,id: String,title: String,songs: List<Song>,artwork: String? = null,artist: String? = null) {
@@ -651,6 +1137,21 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         detail.value?.let { history.add(it.forHistory()) }; detailJob?.cancel(); generation++
         detail.value=DetailState(kind,id,title,artwork=artwork,songs=songs,artist=artist)
     }
+    fun canOpenArtistLink(ref: ArtistLinkRef, librarySongs: Collection<Song>): Boolean =
+        !ref.id.isNullOrBlank() || librarySongs.any { it.artist == ref.name }
+
+    fun openArtistLink(ref: ArtistLinkRef, fallbackArtwork: String? = null) {
+        val id = ref.id?.takeIf(String::isNotBlank)
+        if (id != null) {
+            openRemote("artist", id, ref.name)
+            return
+        }
+        val localSongs = library.value.songs.filter { it.artist == ref.name }
+        if (localSongs.isNotEmpty()) {
+            openLocal("localartist", ref.name, ref.name, localSongs, fallbackArtwork ?: localSongs.firstNotNullOfOrNull { it.artwork })
+        }
+    }
+
     fun openRemote(kind: String,id: String,title: String) {
         cancelFeaturedPlayback()
         detail.value?.let { history.add(it.forHistory()) }
@@ -663,6 +1164,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val value=app.provider.call(kind,buildJsonObject { put("id",id) })
                 if(token!=generation) return@run
+                val parsedVideos = value["videos"]?.jsonArray.orEmpty().mapNotNull { elem ->
+                    runCatching { providerJson.decodeFromJsonElement<YouTubeVideoItem>(elem) }.getOrNull()
+                }
+                val parsedArtists = parseArtistRefsArray(value["artists"]?.jsonArray)
                 detail.value=DetailState(kind,id,value["title"]?.jsonPrimitive?.content ?: value["name"]?.jsonPrimitive?.content ?: title,
                     value["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),value["artwork"]?.jsonPrimitive?.contentOrNull,
                     (value["songs"] ?: value["topSongs"])?.jsonArray?.map { remoteSong(it.jsonObject) }.orEmpty(),
@@ -672,9 +1177,12 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     moreAlbums=value["expandable"]?.jsonObject?.get("albums")?.jsonPrimitive?.booleanOrNull ?: false,
                     moreSingles=value["expandable"]?.jsonObject?.get("singles")?.jsonPrimitive?.booleanOrNull ?: false,
                     year=value["year"]?.jsonPrimitive?.intOrNull,
-                    artist=value["artists"]?.jsonArray?.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull ?: (it as? JsonPrimitive)?.contentOrNull }?.joinToString(", ")?.ifBlank { null },
+                    artist=parsedArtists.joinToString(", ") { it.name }.ifBlank { null },
                     banner=value["banner"]?.jsonPrimitive?.contentOrNull,
-                    singles=value["singles"]?.jsonArray.orEmpty().map { it.jsonObject })
+                    singles=value["singles"]?.jsonArray.orEmpty().map { it.jsonObject },
+                    videos=parsedVideos,
+                    moreVideos=value["expandable"]?.jsonObject?.get("videos")?.jsonPrimitive?.booleanOrNull ?: false,
+                    artistRefs=parsedArtists)
             } catch(error: Exception) {
                 // A provider timeout is a failure with Reintentar, unlike leaving the page.
                 currentCoroutineContext().ensureActive()
@@ -713,6 +1221,30 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                     moreAlbums=if(kind=="albums") cursor!=null else old.moreAlbums,moreSingles=if(kind=="singles") cursor!=null else old.moreSingles,
                     releaseCursors=if(cursor==null) old.releaseCursors-kind else old.releaseCursors+(kind to cursor))
             } catch(error: Exception) { currentCoroutineContext().ensureActive(); if(token==generation) detail.value=old.copy(error="No se pudieron cargar más lanzamientos.") }
+        }
+    }
+    fun artistVideos() {
+        val old = detail.value ?: return
+        if (old.loading) return
+        val token = generation
+        detailJob = run {
+            detail.value = old.copy(loading = true)
+            try {
+                val page = app.provider.artistVideos(old.id, old.videoCursor)
+                val cursor = page.nextCursor
+                if (token == generation) {
+                    detail.value = old.copy(
+                        videos = (old.videos + page.videos).distinctBy { it.videoId },
+                        videoCursor = cursor,
+                        moreVideos = cursor != null,
+                        loading = false,
+                        error = null,
+                    )
+                }
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (token == generation) detail.value = old.copy(error = "No se pudieron cargar más vídeos.")
+            }
         }
     }
     fun discover(force: Boolean = false) {

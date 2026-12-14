@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "serviceType": "_openfy._tcp",
+  "preferredPort": 37421,
+  "paths": {
+    "pair": "/api/sync/v1/pair",
+    "exchange": "/api/sync/v1/exchange",
+    "events": "/api/sync/v1/events"
+  },
+  "pairingCode": {
+    "alphabet": "23456789ABCDEFGHJKMNPQRSTUVWXYZ",
+    "length": 8,
+    "display": "XXXX-XXXX",
+    "normalize": [
+      { "input": "ABCD-EFGH", "output": "ABCDEFGH" },
+      { "input": " abcd-efgh ", "output": "ABCDEFGH" },
+      { "input": "AB CD EF GH", "output": "ABCDEFGH" },
+      { "input": "abcdefgh", "output": "ABCDEFGH" }
+    ],
+    "format": [
+      { "input": "ABCDEFGH", "output": "ABCD-EFGH" }
+    ],
+    "invalid": ["ABCD-EFG", "ABCD-EFGHJ", "ABCD-EFG1", "ABCD-EFGO", "ABCD-EFGI", "ABCD-EFGL", "ABCD-EFG0", ""]
+  },
+  "pin": {
+    "algorithm": "base64(sha256(DER SubjectPublicKeyInfo))",
+    "cases": [
+      {
+        "spkiDerBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgrKHR/WRMRoSrK9LHWUrD7T3lTkzig0ub0jsiAoaSsUzlCYmGoyxMyy/fTxwUgRPy3wc09abpAByqWTCSSDpbA==",
+        "pin": "l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk="
+      }
+    ]
+  },
+  "qrPayload": {
+    "valid": [
+      {
+        "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC-SALA\",\"ips\":[\"192.168.1.20\",\"10.0.0.5\"],\"port\":37421,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFGH\"}",
+        "parsed": {
+          "v": 1,
+          "id": "6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69",
+          "name": "PC-SALA",
+          "ips": ["192.168.1.20", "10.0.0.5"],
+          "port": 37421,
+          "pin": "l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=",
+          "code": "ABCDEFGH"
+        }
+      },
+      {
+        "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"\",\"ips\":[\"172.16.4.9\"],\"port\":50123,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"wxyz2345\",\"extra\":true}",
+        "parsed": {
+          "v": 1,
+          "id": "6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69",
+          "name": "",
+          "ips": ["172.16.4.9"],
+          "port": 50123,
+          "pin": "l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=",
+          "code": "WXYZ2345"
+        }
+      }
+    ],
+    "invalid": [
+      { "reason": "wrong version", "text": "{\"v\":2,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[\"192.168.1.20\"],\"port\":37421,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "missing pin", "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[\"192.168.1.20\"],\"port\":37421,\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "pin is not 32 bytes", "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[\"192.168.1.20\"],\"port\":37421,\"pin\":\"AAAA\",\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "id is not a uuid", "text": "{\"v\":1,\"id\":\"pc\",\"name\":\"PC\",\"ips\":[\"192.168.1.20\"],\"port\":37421,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "no addresses", "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[],\"port\":37421,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "address is not IPv4", "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[\"pc.example.ts.net\"],\"port\":37421,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "port out of range", "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[\"192.168.1.20\"],\"port\":70000,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFGH\"}" },
+      { "reason": "invalid code", "text": "{\"v\":1,\"id\":\"6f1c2b0e-5d4a-4c3b-9a8e-1f2d3c4b5a69\",\"name\":\"PC\",\"ips\":[\"192.168.1.20\"],\"port\":37421,\"pin\":\"l+bikX5CVfuXi2cxnp1zlRjZMiFfxXexF18KBu7zGjk=\",\"code\":\"ABCD-EFG0\"}" },
+      { "reason": "not json", "text": "https://openfy.example.ts.net" }
+    ]
+  },
+  "manualAddress": {
+    "valid": [
+      { "input": "192.168.1.20:37421", "host": "192.168.1.20", "port": 37421 },
+      { "input": " 10.0.0.5:50123 ", "host": "10.0.0.5", "port": 50123 },
+      { "input": "192.168.1.20", "host": "192.168.1.20", "port": 37421 }
+    ],
+    "invalid": ["https://192.168.1.20:37421", "192.168.1.300:37421", "192.168.1.20:0", "pc.local:37421", ""]
+  },
+  "portableEntry": {
+    "rule": "A local track leaves its device only as { source: 'portable', hash, title, artist, album, durationMs }. No ids, paths, uris or other fields.",
+    "cases": [
+      {
+        "track": {
+          "id": "0b7f9d5e-3c1a-4e2b-8f6d-9a1c2e3f4b5d",
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "title": "Canción local",
+          "artist": "Artista",
+          "album": "Álbum",
+          "durationMs": 215000,
+          "path": "C:\\Users\\me\\Music\\cancion.flac",
+          "uri": "content://media/external/audio/media/42"
+        },
+        "portable": {
+          "source": "portable",
+          "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+          "title": "Canción local",
+          "artist": "Artista",
+          "album": "Álbum",
+          "durationMs": 215000
+        },
+        "key": "portable:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      },
+      {
+        "track": {
+          "id": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+          "hash": "2C26B46B68FFC68FF99B453C1D30413413422D706483BFA0F98A5E886266E7AE",
+          "title": "Sin álbum",
+          "artist": "Otro",
+          "album": null,
+          "durationMs": null,
+          "path": "/storage/emulated/0/Music/x.mp3"
+        },
+        "portable": {
+          "source": "portable",
+          "hash": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+          "title": "Sin álbum",
+          "artist": "Otro",
+          "album": null,
+          "durationMs": null
+        },
+        "key": "portable:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+      }
+    ]
+  },
+  "preferences": {
+    "rule": "Last write wins by preferencesUpdatedAt; on a tie the stored value is kept. telemetryConfirmedAt = 0 means the joint/separate choice is still pending.",
+    "cases": [
+      {
+        "stored": { "syncLibrary": true, "syncTelemetry": false, "telemetryConfirmedAt": 0, "preferencesUpdatedAt": 100 },
+        "incoming": { "syncLibrary": true, "syncTelemetry": true, "telemetryConfirmedAt": 200, "preferencesUpdatedAt": 200 },
+        "result": { "syncLibrary": true, "syncTelemetry": true, "telemetryConfirmedAt": 200, "preferencesUpdatedAt": 200 }
+      },
+      {
+        "stored": { "syncLibrary": true, "syncTelemetry": true, "telemetryConfirmedAt": 300, "preferencesUpdatedAt": 300 },
+        "incoming": { "syncLibrary": false, "syncTelemetry": false, "telemetryConfirmedAt": 0, "preferencesUpdatedAt": 250 },
+        "result": { "syncLibrary": true, "syncTelemetry": true, "telemetryConfirmedAt": 300, "preferencesUpdatedAt": 300 }
+      },
+      {
+        "stored": { "syncLibrary": true, "syncTelemetry": true, "telemetryConfirmedAt": 300, "preferencesUpdatedAt": 300 },
+        "incoming": { "syncLibrary": false, "syncTelemetry": true, "telemetryConfirmedAt": 300, "preferencesUpdatedAt": 300 },
+        "result": { "syncLibrary": true, "syncTelemetry": true, "telemetryConfirmedAt": 300, "preferencesUpdatedAt": 300 }
+      }
+    ]
+  },
+  "events": {
+    "rule": "text/event-stream. Each change: 'event: syncAvailable' then 'data: {\"type\":\"syncAvailable\",\"revision\":<integer>}'. Keep-alive comment ': ping' every 25 s. revision only grows within one server process.",
+    "example": "event: syncAvailable\ndata: {\"type\":\"syncAvailable\",\"revision\":7}\n\n"
+  }
+}

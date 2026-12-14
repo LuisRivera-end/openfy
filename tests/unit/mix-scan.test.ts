@@ -324,7 +324,7 @@ describe('migration 8 and 9', () => {
     `)
     previous.close()
 
-    expect(librarySchema()).toBe(9)
+    expect(librarySchema()).toBe(10)
     closeDatabase()
     const inspect = new Database(filename, { readonly: true })
     const columns = inspect.pragma('table_info(tracks)') as { name: string; dflt_value: string | null }[]
@@ -344,7 +344,7 @@ describe('migration 8 and 9', () => {
     const half = new Database(filename)
     half.pragma('user_version = 7')
     half.close()
-    expect(librarySchema()).toBe(9)
+    expect(librarySchema()).toBe(10)
   })
 
   it('migrates v8 -> v9 idempotently, adds contour columns, and resets scanned v8 tracks without contours', () => {
@@ -370,7 +370,7 @@ describe('migration 8 and 9', () => {
     `)
     v8.close()
 
-    expect(librarySchema()).toBe(9)
+    expect(librarySchema()).toBe(10)
     const rows = getDatabase().select().from(tracks).all()
     const scannedAfter = rows.find(r => r.id === scannedId)!
     const unmeasurableAfter = rows.find(r => r.id === unmeasurableId)!
@@ -401,7 +401,7 @@ describe('migration 8 and 9', () => {
     const halfV8 = new Database(filename)
     halfV8.pragma('user_version = 8')
     halfV8.close()
-    expect(librarySchema()).toBe(9)
+    expect(librarySchema()).toBe(10)
     expect(getDatabase().select().from(tracks).where(eq(tracks.id, scannedId)).get()!.mixScanned).toBe(1)
   })
 })

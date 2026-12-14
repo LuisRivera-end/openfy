@@ -80,7 +80,7 @@ public sealed partial class MainWindow
     private Panel CollectionPlaybackControls(out Action refresh)
     {
         if (model.Page == "localartist") {
-            var record = ArtistPlayButton(() => _ = model.RunAsync(() => model.PlayCollectionAsync(model.Songs.ToArray(), context: model.PageContext)));
+            var record = ArtistPlayButton(() => _ = model.RunAsync(() => model.PlayCollectionAsync(model.Songs.ToArray(), context: model.PageContext)), iconOnly: false);
             AutomationProperties.SetName(record, "Reproducir esta colección");
             var shuffle = Ui.Button("Aleatorio", () => _ = model.RunAsync(() => model.PlayCollectionAsync(model.Songs.ToArray(), true, model.PageContext)), "Reproducir esta colección en aleatorio");
             ArtistGlass(shuffle);

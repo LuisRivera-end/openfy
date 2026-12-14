@@ -17,6 +17,7 @@ Especificaciones de diseño (`specs/`) y planes de implementación por fases (`p
 | [2026-11-21-colorful-openfy-design.md](specs/2026-11-21-colorful-openfy-design.md) | General · Temas (0.7.0) | Web/PWA, Windows, Android | Implementado (Fase 1 Lila) | Arquitectura de temas por dispositivo: Clásico, Lila Glass y Lila Material 3 |
 | [2026-11-25-lila-clay-design.md](specs/2026-11-25-lila-clay-design.md) | General · Temas (0.7.3) | Web/PWA, Windows, Android | En preparación (F0–F1) | Lote 2 Lila Clay: claymorfismo táctil opaco (`surface: "clay"`) en claro y oscuro |
 | [2026-11-26-lila-minimal-design.md](specs/2026-11-26-lila-minimal-design.md) | General · Temas (0.7.4) | Web/PWA, Windows, Android | Implementada (0.7.4, Puerta 2 aprobada) | Lote 3 Lila Minimal: minimalismo de líneas finas, plano y opaco (`surface: "minimal"`) en claro y oscuro |
+| [2026-12-08-big-picture-video-memoria-y-cola.md](specs/2026-12-08-big-picture-video-memoria-y-cola.md) | Sistema y Plataformas · Big Picture Vídeo | Compartido, Web/PWA, Windows, Android | Implementado (pendiente iPhone físico y confirmación del propietario) | Fuga de memoria en Big Picture Vídeo (Windows), cola «Resolver visibles» (`queueCard`), letras, telemetría y parpadeo en PWA |
 
 ## Planes de implementación (`plans/`)
 

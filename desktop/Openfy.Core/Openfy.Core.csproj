@@ -6,5 +6,6 @@
   <ItemGroup><EmbeddedResource Include="../../public/icons/openfy.svg" LogicalName="Openfy.Branding.openfy.svg" Link="branding/openfy.svg"/></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../../shared/branding/logos.json" LogicalName="Openfy.Branding.logos.json" Link="branding/logos.json"/></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../../shared/fonts/catalog.json" LogicalName="Openfy.Branding.fonts.json" Link="fonts/catalog.json"/></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="../../shared/lyric-icons.json" LogicalName="Openfy.LyricIcons.json" Link="lyric-icons.json"/></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../../shared/locales/*.json" LogicalName="Openfy.Locales.%(Filename).json" Link="locales/%(Filename)%(Extension)"/></ItemGroup>
 </Project>

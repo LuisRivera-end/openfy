@@ -234,6 +234,9 @@ public static partial class Ui
             case ScrollViewer viewer:
                 ReleaseTree(viewer.Content as DependencyObject, visited, permanent);
                 break;
+            case Viewbox viewbox:
+                ReleaseTree(viewbox.Child, visited, permanent);
+                break;
             case ContentControl content:
                 ReleaseTree(content.Content as DependencyObject, visited, permanent);
                 break;
@@ -294,6 +297,9 @@ public static partial class Ui
                 case ScrollViewer viewer:
                     if (viewer.Content is DependencyObject content) { stack.Push(content); viewer.Content = null; }
                     break;
+                case Viewbox viewbox:
+                    if (viewbox.Child != null) { stack.Push(viewbox.Child); viewbox.Child = null; }
+                    break;
                 case ContentControl control:
                     if (control.Content is DependencyObject inner) { stack.Push(inner); control.Content = null; }
                     break;
@@ -304,6 +310,7 @@ public static partial class Ui
     }
     public static Image Image(double size) => new() { Width = size, Height = size, Stretch = Stretch.UniformToFill };
     private static readonly Dictionary<string, (BitmapImage Bitmap, long Stamp)> bitmaps = [];
+    internal static int BitmapCacheCount => bitmaps.Count;
     /// <summary>
     /// Decodes at the width UniformToFill actually needs: a box filled by its height needs
     /// height × aspect pixels of width. Callers that know the box and the prepared source

@@ -112,9 +112,14 @@ public sealed partial class MainWindow
             bool cancelledRanking = model.Page == "favorites" && model.Songs.Count == 500;
             await model.ArtistAsync("failure"); await Task.Delay(40); root.UpdateLayout(); bool errorRecovered = !model.ContentLoading && model.PageLoadError.Length > 0 && DownloadText(catalog).Contains("Reintentar");
             await model.NavigateLocalAsync("library"); bool leftError = model.PageLoadError.Length == 0 && model.Page == "library";
+            await model.NavigateLocalAsync("settings", "personalization"); root.UpdateLayout();
+            var settingsElements = catalog.Children.ToArray();
+            await model.RefreshListeningAsync(); root.UpdateLayout();
+            bool settingsKeptSubpage = model.Page == "settings" && model.SettingsSection == "personalization" && settingsElements.SequenceEqual(catalog.Children);
+            if (!settingsKeptSubpage) throw new IOException("La actualización de telemetría sacó o reconstruyó la subpágina de Ajustes.");
             var artistExit = await CheckArtistExitAsync(fixture);
-            if (!reusedArtist || !cancelledAlbum || !partialSearch || !rankingSkeleton || !latestRanking || !cancelledRanking || !errorRecovered || !leftError) throw new IOException($"Carga de secciones: caché={reusedArtist}, álbum cancelado={cancelledAlbum}, búsqueda parcial={partialSearch}, ranking={rankingSkeleton}/{latestRanking}/{cancelledRanking}, error={errorRecovered}/{leftError}.");
-            return new { artistSkeleton, albumSkeleton, rankingSkeleton, partialSearch, reusedArtist, cancelledAlbum, latestRanking, cancelledRanking, errorRecovered, leftError, integratedSearch, artistExit };
+            if (!reusedArtist || !cancelledAlbum || !partialSearch || !rankingSkeleton || !latestRanking || !cancelledRanking || !errorRecovered || !leftError || !settingsKeptSubpage) throw new IOException($"Carga de secciones: caché={reusedArtist}, álbum cancelado={cancelledAlbum}, búsqueda parcial={partialSearch}, ranking={rankingSkeleton}/{latestRanking}/{cancelledRanking}, error={errorRecovered}/{leftError}, ajustes={settingsKeptSubpage}.");
+            return new { artistSkeleton, albumSkeleton, rankingSkeleton, partialSearch, reusedArtist, cancelledAlbum, latestRanking, cancelledRanking, errorRecovered, leftError, settingsKeptSubpage, integratedSearch, artistExit };
         } finally { model.SwapCheckBackend(originalApi); }
     }
 

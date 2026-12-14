@@ -7,7 +7,18 @@ public record ListeningContext(string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Subtitle = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Artwork = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Artwork = null)
+{
+    public static ListeningContext? Normalize(ListeningContext? context) => context switch
+    {
+        null => null,
+        { Kind: "song" or "video" } => new("song"),
+        { Kind: "favorites" } => new("favorites"),
+        { Kind: "playlist", Id: { Length: > 0 } id } => new("playlist", id),
+        { Kind: "album" or "artist", Id: { Length: > 0 } id, Title: { } title, Subtitle: { } subtitle } => new(context.Kind, id, title, subtitle, context.Artwork),
+        _ => null,
+    };
+}
 public record ListeningSession(string Id, string DeviceId, long Sequence, PlaybackEntry Entry, long StartedAt, long UpdatedAt,
     long? DurationMs, long ListenedMs, Dictionary<string, long> Days, long? QualifiedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ListeningContext? Context = null);
@@ -51,7 +62,9 @@ public sealed class ListeningAccumulator
     private long wall;
     private bool audible;
     public ListeningAccumulator(PlaybackEntry entry, string deviceId, string id, long at, ListeningSession? restored = null)
-        => Session = restored is null ? new(id, deviceId, 0, entry, at, at, null, 0, [], null, entry.Context) : restored with { Days = new(restored.Days) };
+        => Session = restored is null
+            ? new(id, deviceId, 0, entry, at, at, null, 0, [], null, ListeningContext.Normalize(entry.Context))
+            : restored with { Days = new(restored.Days), Context = ListeningContext.Normalize(restored.Context) };
     public void Reset(double current, double monotonic, long at, bool playing = false) { position = current; clock = monotonic; wall = at; audible = playing; }
     public void Sample(double current, double duration, double monotonic, long at, bool playing)
     {
@@ -94,7 +107,25 @@ public sealed class ListeningClient(BackendClient api, AtomicStore store)
     public string? StorageError { get; private set; }
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private static double Clock => Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency;
-    public async Task InitializeAsync() { state = await store.ReadAsync<State>("listening") ?? state; await SaveAsync(); }
+    private static ListeningSession NormalizeSession(ListeningSession session)
+    {
+        var context = ListeningContext.Normalize(session.Context);
+        var entryContext = ListeningContext.Normalize(session.Entry.Context);
+        var entry = Equals(entryContext, session.Entry.Context) ? session.Entry : session.Entry with { Context = entryContext };
+        return Equals(context, session.Context) && ReferenceEquals(entry, session.Entry) ? session : session with { Context = context, Entry = entry };
+    }
+    public async Task InitializeAsync()
+    {
+        var loaded = await store.ReadAsync<State>("listening");
+        if (loaded != null)
+        {
+            var active = loaded.Active is { } current ? NormalizeSession(current) : null;
+            var pending = new Dictionary<string, ListeningSession>(loaded.Pending.Count);
+            foreach (var (key, value) in loaded.Pending) pending[key] = NormalizeSession(value);
+            state = new(loaded.DeviceId, active, pending);
+        }
+        await SaveAsync();
+    }
     public void Select(PlaybackEntry entry, bool restore = false)
     {
         _ = CheckpointAsync();
@@ -130,7 +161,7 @@ public sealed class ListeningClient(BackendClient api, AtomicStore store)
             await writes;
             while (state.Pending.Count > 0)
             {
-                var batch = state.Pending.Values.OrderBy(item => item.UpdatedAt).Take(100).ToArray();
+                var batch = state.Pending.Values.OrderBy(item => item.UpdatedAt).Take(100).Select(NormalizeSession).ToArray();
                 var reply = await api.SendAsync<ListeningAcknowledgement>("api/telemetry/listening", HttpMethod.Post, new { sessions = batch }, cancellation);
                 foreach (var accepted in reply.Accepted) if (state.Pending.TryGetValue(accepted.Id, out var pending) && pending.Sequence <= accepted.Sequence) state.Pending.Remove(accepted.Id);
                 await SaveAsync();

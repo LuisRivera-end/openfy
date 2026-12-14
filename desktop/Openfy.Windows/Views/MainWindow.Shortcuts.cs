@@ -21,9 +21,11 @@ public sealed partial class MainWindow
         history.Visit(model.Route);
         // Preview (tunnelling) so lists and sliders do not swallow the modified arrows before the window sees them.
         KeyEventHandler previewKeyDown = (_, args) => {
+            if (recapOverlay != null) return;
             if (ShortcutKeys.Command(args, root.XamlRoot) is { } command && Run(command)) args.Handled = true;
         };
         PointerEventHandler pointerPressed = (_, args) => {
+            if (recapOverlay != null) return;
             if (ShortcutKeys.Command(args, root) is { } command && Run(command)) args.Handled = true;
         };
         root.PreviewKeyDown += previewKeyDown;

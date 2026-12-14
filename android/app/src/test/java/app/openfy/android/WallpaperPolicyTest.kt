@@ -1,5 +1,6 @@
 package app.openfy.android
 
+import app.openfy.android.ui.MotionVideo
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -33,14 +34,21 @@ class WallpaperPolicyTest {
         assertEquals(WallpaperMode.STILL, wallpaperMode(playingOnLock.copy(hasCover = false)))
     }
 
-    @Test fun motionCoverPlaysOnlyOnTheLockScreen() {
+    @Test fun motionCoverPlaysOnBothLockAndHomeScreens() {
         val withVideo = playingOnLock.copy(hasVideo = true)
         assertEquals(WallpaperMode.VIDEO, wallpaperMode(withVideo))
-        assertEquals(WallpaperMode.AMBIENT, wallpaperMode(withVideo.copy(screen = WallpaperScreen.HOME)))
+        assertEquals(WallpaperMode.VIDEO, wallpaperMode(withVideo.copy(screen = WallpaperScreen.HOME)))
         assertEquals(WallpaperMode.AMBIENT, wallpaperMode(withVideo.copy(motionAllowed = false)))
         // Paused keeps an attached decoder on its last frame, but never starts one.
         assertEquals(WallpaperMode.VIDEO, wallpaperMode(withVideo.copy(playing = false, videoAttached = true)))
         assertEquals(WallpaperMode.STILL, wallpaperMode(withVideo.copy(playing = false)))
         assertEquals(WallpaperMode.IDLE, wallpaperMode(withVideo.copy(visible = false, videoAttached = true)))
+    }
+
+    @Test fun videoBridgeSizesKeepEvenDimensionsAndAspectRatio() {
+        assertEquals(720 to 720, WallpaperVideoBridge.bridgeSize(MotionVideo("https://x", 1080, 1080), 720))
+        assertEquals(720 to 720, WallpaperVideoBridge.bridgeSize(MotionVideo("https://x", 720, 720), 900))
+        assertEquals(900 to 506, WallpaperVideoBridge.bridgeSize(MotionVideo("https://x", 1920, 1080), 900))
+        assertEquals(512 to 512, WallpaperVideoBridge.bridgeSize(MotionVideo("https://x", 0, 0), 513))
     }
 }

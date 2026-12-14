@@ -45,6 +45,17 @@ Campos habituales: `at` (UTC), `session`, `operation`, `outcome`, `target`, `ela
 - `discord.presence`: solicitud de actualización (`updated`) o retirada (`cleared`). No registra títulos, artistas, portadas ni información de la cuenta; no acredita por sí sola la presentación visual.
 - `discord.rpc` / `discord.worker`: errores del adaptador o del trabajador. En `discord.rpc`, `status` contiene un código de Discord RPC, no un estado HTTP. Los mensajes y payloads del SDK no se vuelcan al registro.
 - `startup`, `startup.essential`, `startup.content` y `startup.window`: preparación y revelado de la interfaz. `startup.content: deferred` significa que se agotó la espera opcional de 5 segundos; la petición puede seguir activa. Véase [startup.md](startup.md).
+- `memory.sample`: muestreo opcional de memoria del proceso nativo en Windows (solo cuando `OPENFY_MEMORY_TRACE=1` está definido al arrancar; sin definir tiene coste cero).
+
+## Traza de memoria (`OPENFY_MEMORY_TRACE=1`)
+
+Para diagnosticar crecimiento de memoria en Windows (p. ej. al cambiar de pista en modo vídeo de Big Picture), arrancar la aplicación con la variable de entorno `OPENFY_MEMORY_TRACE=1`. Se escribe una entrada `memory.sample` en `native.jsonl` al cambiar de pista actual (tras 3 s en el hilo de interfaz, `reason: "track"`), cada 30 s (`reason: "timer"`) y al entrar o salir del escenario de vídeo de Big Picture (`reason: "stage"`).
+
+Campos registrados (sin URLs, tokens, consultas ni cuerpos):
+
+- **Proceso y sistema:** `reason`, `videoStageActive`, `privateMB`, `workingSetMB`, `handles`, `gdi`, `user`, `threads`.
+- **GC administrado:** `managedMB` (`GC.GetTotalMemory(false)`), seguido de `GC.Collect() / WaitForPendingFinalizers() / GC.Collect()` para registrar `managedAfterGcMB` (`GC.GetTotalMemory(true)`), `privateAfterGcMB`, `gen2Count`, `gcFragmentedMB` y `gcHeapSizeMB`.
+- **Contadores de aplicación:** `videoQueueCards`, `videoQueueGridChildren`, `videoQueueRealizedTarget`, `videoMatches`, `videoMisses`, `failedVideoIds`, `uiBitmapCache`, `liveTrackArtwork`, `liveVideoQueueBitmaps`, `videoFrameWidth`, `videoFrameHeight`, `videoSourceAttached`, `mediaSourcesCreated` y `mediaSourcesDisposed`.
 
 El tiempo de `http.outgoing` no mide la descarga completa del cuerpo. Una respuesta HTTP correcta puede ir seguida de un fallo de lectura o conversión; revisar también `artwork.prepare` y `artwork.render`. Las solicitudes concurrentes pueden intercalarse: relacionarlas por sesión, destino y proximidad temporal. No interpretar una línea `started` aislada como prueba de fallo mientras la solicitud sigue activa.
 
@@ -66,6 +77,7 @@ El registro es de mejor esfuerzo: un fallo al escribirlo nunca debe impedir escu
 - `desktop/Openfy.Windows/App.xaml.cs`: inicio único de la sesión.
 - `desktop/Openfy.Windows/Services/BackendHost.cs`: entorno compartido con Node y comandos del puente.
 - `desktop/Openfy.Core/BackendClient.cs`: solicitudes HTTP del cliente.
+- `desktop/Openfy.Windows/Services/MemoryTrace.cs`: muestreo opcional de memoria (`OPENFY_MEMORY_TRACE=1`).
 - `desktop/Openfy.Windows/Views/Ui.cs`: apertura/fallo de imágenes.
 - `server/plugins/diagnostics.ts`: instrumentación HTTP entrante y `fetch` saliente.
 - `server/utils/session-diagnostics.ts`: escritura y eliminación de datos sensibles de URLs.

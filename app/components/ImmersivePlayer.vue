@@ -3,7 +3,9 @@ import type { LibraryItem } from '../../shared/types/music'
 import { formatTime } from '../../shared/utils/media'
 import { AMBIENT } from '../../shared/utils/ambient'
 import { BIG_PICTURE, bigPictureLyrics, immersiveLayout } from '../../shared/utils/immersive'
+import { nextQueueDrawerState, type QueueDrawerState } from '../../shared/utils/queue-drawer'
 import { turnedPlayerKey } from '../composables/useMobileBigPicture'
+import { wasQueueDragEscape } from '../composables/useQueueDrawerGestures'
 import { MOTION_EASE_SPRING, morphCoverClone } from '../lib/motion'
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
@@ -55,6 +57,11 @@ const measure = () => { viewport.value = { width: window.innerWidth, height: win
  * the centre over the same dock (`is-docked`).
  */
 const lyricsPane = ref(true)
+// Music videos: offered for YouTube songs with a clip. In video mode a clip (or its final failure notice) takes the
+// whole player as a video player (MusicVideoStage) instead of the song layout, Escenas included.
+const musicVideo = useMusicVideo(computed(() => player.expanded))
+const videoStage = computed(() => player.videoMode && player.queue[player.index]?.source === 'youtube'
+  && (!!musicVideo.src.value || musicVideo.pending.value || (musicVideo.failed.value && musicVideo.reachable.value)))
 // The first answer after opening is applied directly; later changes slide the song (BIG_PICTURE.layoutMs).
 const layoutSlides = ref(false)
 let lyricsAnswered = false
@@ -63,15 +70,28 @@ const wide = computed(() => mobile.value || immersiveLayout(viewport.value.width
  * «Escenas» Big Picture: a generative scene replaces the ambient background. With synced lyrics the song is sung
  * word by word over it, so the cover, title and lyrics column give way to the kinetic stack over the docked controls.
  */
-const scenes = computed(() => bigPicture.value && appearance.bigPictureStyle === 'scenes')
+const scenes = computed(() => bigPicture.value && appearance.bigPictureStyle === 'scenes' && !videoStage.value)
 const scenesLines = computed(() => scenes.value && lyricsPane.value && lyrics.result?.status === 'synced' ? lyrics.result.lines : null)
 const showLyrics = computed(() => (wide.value || appearance.immersiveLyrics) && (!bigPicture.value || lyricsPane.value) && !scenesLines.value)
 const layout = computed(() => mobile.value ? (showLyrics.value ? 'split' : 'cover') : immersiveLayout(viewport.value.width, viewport.value.height, showLyrics.value))
 const docked = computed(() => bigPicture.value && wide.value && layout.value === 'cover')
 const menu = ref<LibraryItem | null>(null)
-const queueSheet = ref(false)
+const queueDrawer = ref<QueueDrawerState>('closed')
+const queueDrawerOpen = computed(() => !videoStage.value && queueDrawer.value !== 'closed')
+const videoQueueRevealed = ref(false)
+const videoStageRef = ref<{ queueRevealed: boolean; toggleQueueScroll: () => void; scrollToTop: () => void }>()
+const drawerComp = ref<{ drawerRef?: HTMLElement; chevronRef?: HTMLButtonElement }>()
+const drawerEl = computed(() => drawerComp.value?.drawerRef)
 const columnBounds = ref<{ right: number, bottom: number } | null>(null)
-const { enabled: bigPicture, desktop, idle, scene, sceneEntry, sceneKey, card, cardDismissing, countdown, announcement, ambient, cardStyle, flyingStyle, morphing, switching, handlers, locateCard } = useBigPicture(dialog, computed(() => !!menu.value || queueSheet.value), { root: stage, active: mobile, turned }, columnBounds)
+const { enabled: bigPicture, desktop, idle, scene, sceneEntry, sceneKey, card, cardDismissing, countdown, announcement, ambient, cardStyle, flyingStyle, morphing, switching, handlers, locateCard } = useBigPicture(dialog, computed(() => !!menu.value || queueDrawerOpen.value || videoQueueRevealed.value), { root: stage, active: mobile, turned }, columnBounds)
+const { dragOffset: drawerDragOffset, dragging: drawerDragging, stageHandlers: drawerStageHandlers } = useQueueDrawerGestures({
+  state: queueDrawer,
+  disabled: computed(() => !!menu.value || videoStage.value),
+  allowPeek: computed(() => wide.value && !mobile.value),
+  turned,
+  drawerEl,
+  onActivity: () => handlers.onPointermove?.(),
+})
 watch([layout, docked], locateCard, { flush: 'post' })
 const displayed = computed(() => scene.value || current.value)
 // A held expansion keeps the outgoing scene, so its layout waits until the new song is on screen.
@@ -83,19 +103,22 @@ watch(() => [lyrics.result?.status ?? null, lyrics.loading, morphing.value] as c
 }, { immediate: true })
 const lyricsPaneMotion = () => bigPicture.value && layoutSlides.value && !prefersReducedMotion()
 // Every large cover animates, phones included; the 56 px cover of the stacked layout stays static.
-const motion = useMotionArt(computed(() => layout.value !== 'stacked'), sceneEntry)
-// Music videos: offered for YouTube songs with a clip; never in the 56 px cover of the stacked layout or in Escenas.
-const musicVideo = useMusicVideo(computed(() => player.expanded))
-const videoSrc = computed(() => layout.value !== 'stacked' && !scenes.value ? musicVideo.src.value : null)
-const videoReady = ref(false)
-watch(videoSrc, () => { videoReady.value = false })
-const modeSwitch = computed(() => musicVideo.available.value && !scenes.value)
-const videoFailedNotice = computed(() => musicVideo.failed.value && player.videoMode && layout.value !== 'stacked')
-/** Choosing Vídeo from the phone lyrics view (56 px cover) brings the artwork back so the clip is visible. */
-function chooseMode(video: boolean) {
-  if (video && layout.value === 'stacked') appearance.immersiveLyrics = false
-  player.setVideoMode(video)
-}
+const motion = useMotionArt(computed(() => layout.value !== 'stacked' && !videoStage.value), sceneEntry)
+const modeSwitch = computed(() => musicVideo.available.value)
+function chooseMode(video: boolean) { player.setVideoMode(video) }
+// Switching between the song layout and the video player replaces the control that had focus: hand it to the new
+// «Canción | Vídeo» switch so keyboard and VoiceOver users stay in the player.
+watch(videoStage, (isVideo) => {
+  if (isVideo) queueDrawer.value = 'closed'
+  else videoQueueRevealed.value = false
+  void nextTick(() => {
+    const root = dialog.value, focused = document.activeElement
+    if (!root || (focused && focused !== root && root.contains(focused))) return
+    const choice = root.querySelector<HTMLElement>('.playback-mode [aria-checked="true"]')
+    if (choice) choice.focus({ preventScroll: true })
+    else root.focus({ preventScroll: true })
+  })
+})
 function onModeKey(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
   event.preventDefault()
@@ -122,10 +145,15 @@ async function fullscreen() {
   try { await (bigPicture.value ? document.documentElement : dialog.value)?.requestFullscreen(); fullscreenError.value = '' }
   catch { fullscreenError.value = t('player.fullscreenUnavailable') }
 }
-/** Wide screens dock the queue beside the page; narrow screens open it as a sheet over the player. */
+/** Queue opens as a slide-up drawer over the expanded player instead of leaving Big Picture. */
 function openQueue() {
-  if (wide.value && !mobile.value) { player.expanded = false; player.queueOpen = true }
-  else queueSheet.value = true
+  queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'toggle')
+}
+function onQueueChevron() {
+  queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'chevron')
+}
+function closeQueueDrawer() {
+  queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'close')
 }
 function toggleBigPictureStyle() { appearance.bigPictureStyle = appearance.bigPictureStyle === 'scenes' ? 'classic' : 'scenes' }
 function openMenu() { if (entry.value) menu.value = { ...current.value, entry: entry.value } }
@@ -134,11 +162,27 @@ function onNativeClose() { if (!dialog.value?.open) close() }
 function cancel(event: Event) {
   if (event.target !== dialog.value) return
   event.preventDefault()
+  if (wasQueueDragEscape()) return
+  if (videoStage.value && (videoQueueRevealed.value || videoStageRef.value?.queueRevealed)) {
+    videoStageRef.value?.scrollToTop()
+    return
+  }
+  if (queueDrawerOpen.value) { queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'escape'); return }
   if (mobile.value) leave()
   else close()
 }
 function escape(event: KeyboardEvent) {
-  if (queueSheet.value || menu.value) return
+  if (menu.value || wasQueueDragEscape()) return
+  if (videoStage.value && (videoQueueRevealed.value || videoStageRef.value?.queueRevealed)) {
+    event.preventDefault()
+    videoStageRef.value?.scrollToTop()
+    return
+  }
+  if (queueDrawerOpen.value) {
+    event.preventDefault()
+    queueDrawer.value = nextQueueDrawerState(queueDrawer.value, 'escape')
+    return
+  }
   event.preventDefault()
   if (mobile.value) leave()
   else close()
@@ -240,11 +284,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
-  <div ref="stage" class="picture-stage">
-    <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
+  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card, 'is-video-stage': videoStage, 'has-queue-drawer': queueDrawerOpen }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
+  <div ref="stage" class="picture-stage" v-bind="drawerStageHandlers">
+    <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
-    <div class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
+    <MusicVideoStage v-if="videoStage" ref="videoStageRef" :src="musicVideo.src.value" :pending="musicVideo.pending.value" :failed="musicVideo.failed.value" :fullscreen-available="!mobileAvailable && fullscreenAvailable" :fullscreen-error="fullscreenError" :drag="mobile ? {} : drag" :menu-open="!!menu" @close="mobile ? leave() : close()" @menu="openMenu" @fullscreen="fullscreen" @favorite="favoriteCurrent" @failed="musicVideo.markFailed" @mode="chooseMode" @queue-revealed-change="videoQueueRevealed = $event" />
+    <div v-else class="immersive-content" :class="[`layout-${layout}`, { 'is-docked': docked, 'is-cover-paused': appearance.effectiveMotionUi && !player.playing, 'is-scenes-lyrics': !!scenesLines }]" :data-layout="layout">
       <header v-bind="mobile ? {} : drag" :inert="bigPicture && idle">
         <button v-if="!mobile" class="icon-button" :aria-label="t('player.closeExpanded')" @click="close"><OIcon name="down" :size="26" /></button>
         <button v-else class="icon-button picture-toggle" :aria-label="t('player.exitBigPicture')" @click="leave"><OIcon name="minimize" /></button>
@@ -260,13 +305,9 @@ onBeforeUnmount(() => {
           <button class="icon-button" :aria-label="t('player.expandedSongOptions')" @click="openMenu"><OIcon name="more" :size="24" /></button>
         </div>
       </header>
-      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot" :class="{ 'has-video': !!videoSrc, 'is-video-ready': !!videoSrc && videoReady }"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
-        <MotionArt v-if="motion.url.value && !videoSrc" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
-        <div v-if="videoSrc" class="immersive-video-frame"><MusicVideo :key="videoSrc" :src="videoSrc" :visible="player.expanded" @ready="videoReady = $event" @failed="musicVideo.markFailed" /></div>
-        <p v-if="videoFailedNotice" class="music-video-notice" aria-hidden="true">{{ t('player.videoFailed') }}</p>
+      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
+        <MotionArt v-if="motion.url.value" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
       </AlbumCover>
-        <!-- Always present so VoiceOver announces the text when it changes. -->
-        <p class="sr-only" role="status">{{ videoFailedNotice ? t('player.videoFailed') : '' }}</p>
       </div>
       <div ref="infoSlotRef" class="immersive-info-slot" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
         <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" class="mini-track"><span :style="{ transform: `scaleX(${progress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
@@ -292,21 +333,32 @@ onBeforeUnmount(() => {
         <span><OIcon :name="downloads.readyIds.has(current.id) ? 'check' : 'headphones'" :size="16" />{{ downloads.readyIds.has(current.id) ? t('downloads.availableOffline') : current.format }}</span>
         <div class="immersive-tools">
           <button v-if="!wide && (!bigPicture || lyricsPane)" class="icon-button toggle" :class="{ active: showLyrics }" :aria-label="t('player.expandedLyrics')" :aria-pressed="showLyrics" @click="appearance.immersiveLyrics = !appearance.immersiveLyrics"><OIcon name="lyrics" /></button>
-          <button class="icon-button" :aria-label="t('player.expandedQueue')" @click="openQueue"><OIcon name="queue" /></button>
+          <button class="icon-button toggle" :class="{ active: queueDrawerOpen }" :aria-label="t('player.expandedQueue')" :aria-pressed="queueDrawerOpen" @click="openQueue"><OIcon name="queue" /></button>
           <span class="immersive-volume"><OIcon name="volume" :size="18" /><input :aria-label="t('player.expandedVolume')" class="volume-slider" type="range" min="0" max="1" step="0.01" :value="player.volume" :aria-valuetext="`${Math.round(player.volume * 100)} %`" @input="player.setVolume(Number(($event.target as HTMLInputElement).value))"></span>
         </div>
       </div>
+      <div class="immersive-queue-trigger" :inert="idle">
+        <button
+          type="button"
+          class="queue-peek-chevron"
+          :aria-label="t('player.showUpcoming')"
+          :aria-expanded="queueDrawerOpen"
+          @click="onQueueChevron"
+        >
+          <OIcon name="chevronUp" :size="20" />
+        </button>
+      </div>
       <p v-if="player.error || fullscreenError" class="notice" role="status">{{ player.error || fullscreenError }}</p>
     </div>
-    <aside v-if="bigPicture && card?.track && cardStyle" class="next-card" :class="{ 'is-dismissing': cardDismissing }" :style="cardStyle" :aria-label="t('player.nextTrack')">
+    <aside v-if="bigPicture && card?.track && cardStyle && !videoStage" class="next-card" :class="{ 'is-dismissing': cardDismissing }" :style="cardStyle" :aria-label="t('player.nextTrack')">
       <AlbumCover :src="card.track.artwork" :palette="card.track.palette" :size="1024" class="next-card-artwork" />
       <div class="next-card-copy"><span>{{ t('player.upNext') }}</span><strong>{{ card.track.title }}</strong><p>{{ card.track.artist }}</p><div><span>{{ countdown }}</span><span v-if="card.track.duration > 0">{{ formatTime(card.track.duration) }}</span></div></div>
     </aside>
     <AlbumCover v-if="morphing && card?.track" class="next-flying-artwork" :style="flyingStyle" :src="card.track.artwork" :palette="card.track.palette" :size="1024" aria-hidden="true" />
-    <span v-if="bigPicture" class="sr-only" role="status" aria-live="polite">{{ announcement }}</span>
+    <span v-if="bigPicture && !videoStage" class="sr-only" role="status" aria-live="polite">{{ announcement }}</span>
+    <BigPictureQueueDrawer v-if="!videoStage" ref="drawerComp" :state="queueDrawer" :video-mode="false" :mobile="mobile" :drag-offset="drawerDragOffset" :dragging="drawerDragging" @close="closeQueueDrawer" @chevron="onQueueChevron" />
   </div>
     <!-- Sheets open over the player (nested modal dialogs stay in the top layer). -->
-    <AppDialog :open="queueSheet" :title="t('player.queue')" class="queue-sheet" @close="queueSheet = false"><PlaybackQueue variant="sheet" /></AppDialog>
     <SongActionsSheet show-equalizer :item="menu" :context="entry?.context" @close="menu = null" />
     <MotionToast embedded />
   </dialog>

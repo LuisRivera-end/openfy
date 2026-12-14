@@ -1,6 +1,6 @@
 import type { MusicVideoResult, MusicVideoType, YouTubeSong, YouTubeVideo } from '../../shared/types/music'
 import { matchMusicVideo } from '../../shared/utils/music-video'
-import { allYouTubeArtistVideos, searchYouTubeArtists, searchYouTubeVideos } from './youtube-catalog'
+import { allYouTubeArtistVideos, searchYouTubeArtists } from './youtube-catalog'
 import { MusicProviderError, logMusicFailure } from './music-errors'
 import { validArtistId } from './music-normalize'
 import { validateAudioUrl, validVideoId, youtubeSession, type ResolvedAudio } from './youtube-music'
@@ -66,32 +66,51 @@ async function playerVideoType(videoId: string): Promise<{ type?: MusicVideoType
 }
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es').trim()
-async function primaryArtistId(song: YouTubeSong): Promise<string | null> {
-  const linked = song.artistRefs?.find(ref => ref.id && validArtistId(ref.id))?.id
-  if (linked) return linked
-  const name = song.artists[0]
-  if (!name) return null
-  return (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id || null
+async function artistIds(song: YouTubeSong): Promise<string[]> {
+  const linked: string[] = []
+  for (const ref of song.artistRefs || []) {
+    if (ref.id && validArtistId(ref.id) && !linked.includes(ref.id)) {
+      linked.push(ref.id)
+      if (linked.length >= 3) break
+    }
+  }
+  if (linked.length > 0) return linked
+  const names = song.artists.filter(Boolean).slice(0, 3)
+  if (names.length === 0) return []
+  const settled = await Promise.allSettled(names.map(async name =>
+    (await searchYouTubeArtists(name)).artists.find(artist => fold(artist.name) === fold(name))?.id || null))
+  for (const item of settled) {
+    if (item.status === 'fulfilled' && item.value && !linked.includes(item.value)) linked.push(item.value)
+  }
+  return linked
 }
 
 /**
  * Without an account YouTube Music never sends the official song↔video counterpart,
- * so look for the clip in the main artist's «Vídeos» list, then among official
- * videos from a search restricted to that artist. Showing nothing beats a wrong video.
+ * so look for the clip only in the credited artists' official «Vídeos» lists.
+ * Gather candidates across all credited artists before matching so a strict official
+ * video on a collaborator beats a live fallback on the first artist.
+ * General video search is intentionally not used: YouTube Music marks Content-ID-claimed
+ * fan uploads (e.g. lyric/subtitled videos) as OMV with rewritten title and artist.
+ * Showing nothing beats a wrong video.
  */
 async function findCounterpart(song: YouTubeSong): Promise<YouTubeVideo | null> {
-  try {
-    const artistId = await primaryArtistId(song)
-    if (artistId) {
-      const match = matchMusicVideo(song, await allYouTubeArtistVideos(artistId))
-      if (match) return match
+  let ids: string[]
+  try { ids = await artistIds(song) }
+  catch (error) { logMusicFailure('video-artist', song.videoId, error); return null }
+  if (ids.length === 0) return null
+  const settled = await Promise.allSettled(ids.map(artistId => allYouTubeArtistVideos(artistId)))
+  const seen = new Set<string>()
+  const candidates: YouTubeVideo[] = []
+  for (const result of settled) {
+    if (result.status === 'rejected') { logMusicFailure('video-artist', song.videoId, result.reason); continue }
+    for (const video of result.value) {
+      if (seen.has(video.videoId)) continue
+      seen.add(video.videoId)
+      candidates.push(video)
     }
-  } catch (error) { logMusicFailure('video-artist', song.videoId, error) }
-  const artist = song.artists[0]
-  if (!artist) return null
-  const results = (await searchYouTubeVideos(`${artist} ${song.title}`)).videos
-    .filter(video => video.videoType === 'OMV' && video.artists.some(name => fold(name) === fold(artist)))
-  return matchMusicVideo(song, results)
+  }
+  return matchMusicVideo(song, candidates, { allowArtistLive: true })
 }
 
 const results = new Map<string, { expires: number; value: MusicVideoResult }>()
@@ -102,7 +121,8 @@ const NONE: MusicVideoResult = { videoId: null, duration: null, kind: null }
 
 export async function resolveMusicVideo(song: YouTubeSong): Promise<MusicVideoResult> {
   if (!validVideoId(song.videoId)) throw new MusicProviderError('INVALID_ID', 'El identificador de canción no es válido.', 400)
-  if (song.videoType === 'OMV' || song.videoType === 'UGC') return { videoId: song.videoId, duration: song.duration, kind: 'self' }
+  if (song.videoType === 'OMV') return { videoId: song.videoId, duration: song.duration, kind: 'self' }
+  if (song.videoType === 'UGC') return NONE
   if (!musicVideosEnabled()) return NONE
   const cached = results.get(song.videoId)
   if (cached && cached.expires > Date.now()) return cached.value
@@ -110,7 +130,8 @@ export async function resolveMusicVideo(song: YouTubeSong): Promise<MusicVideoRe
   const pending = (async () => {
     let value: MusicVideoResult
     const player = song.videoType ? { type: song.videoType, duration: song.duration } : await playerVideoType(song.videoId)
-    if (player.type === 'OMV' || player.type === 'UGC') value = { videoId: song.videoId, duration: song.duration ?? player.duration, kind: 'self' }
+    if (player.type === 'OMV') value = { videoId: song.videoId, duration: song.duration ?? player.duration, kind: 'self' }
+    else if (player.type === 'UGC') value = NONE
     else {
       const match = await findCounterpart({ ...song, duration: song.duration ?? player.duration })
       value = match ? { videoId: match.videoId, duration: match.duration, kind: 'counterpart' } : NONE

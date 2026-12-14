@@ -15,13 +15,6 @@ private val homeZone = ZoneId.of("America/Mexico_City")
 private val quickAccessKinds = setOf("playlist", "album", "artist")
 internal val homeFavorites = RecentContext("favorites", "favorites", "Tus favoritas")
 
-internal fun homeGreeting(now: ZonedDateTime = ZonedDateTime.now(homeZone)): String =
-    when (now.withZoneSameInstant(homeZone).hour) {
-        in 5..11 -> "Buenos días"
-        in 12..19 -> "Buenas tardes"
-        else -> "Buenas noches"
-    }
-
 internal fun homeYear() = ZonedDateTime.now(homeZone).year
 
 internal val RecentContext.homeKey: String get() = "$kind:$id"

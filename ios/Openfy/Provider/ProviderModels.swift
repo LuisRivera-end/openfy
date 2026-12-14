@@ -1,0 +1,133 @@
+import Foundation
+
+// Swift mirrors of shared/types/music.ts. Unknown keys are ignored by Codable, so new provider
+// fields never break decoding.
+
+struct YouTubeArtistRef: Codable, Hashable, Sendable {
+    let id: String?
+    let name: String
+}
+
+struct YouTubeSong: Codable, Hashable, Identifiable, Sendable {
+    var id: String { videoId }
+    let videoId: String
+    let title: String
+    let artists: [String]
+    let album: String?
+    let artwork: String?
+    let duration: Double?
+    let artistRefs: [YouTubeArtistRef]?
+    let albumId: String?
+    let videoType: String?
+
+    init(videoId: String, title: String, artists: [String], album: String? = nil, artwork: String? = nil,
+         duration: Double? = nil, artistRefs: [YouTubeArtistRef]? = nil, albumId: String? = nil, videoType: String? = nil) {
+        self.videoId = videoId
+        self.title = title
+        self.artists = artists
+        self.album = album
+        self.artwork = artwork
+        self.duration = duration
+        self.artistRefs = artistRefs
+        self.albumId = albumId
+        self.videoType = videoType
+    }
+}
+
+struct YouTubeArtist: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let artwork: String?
+}
+
+struct YouTubeAlbum: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let artists: [YouTubeArtistRef]
+    let artwork: String?
+    let year: Int?
+
+    var artistLine: String { artists.map(\.name).joined(separator: ", ") }
+}
+
+struct YouTubeAlbumDetail: Codable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let artists: [YouTubeArtistRef]
+    let artwork: String?
+    let year: Int?
+    let songs: [YouTubeSong]
+    let description: String?
+}
+
+struct YouTubeArtistProfile: Codable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let artwork: String?
+    let banner: String?
+    let description: String?
+    let topSongs: [YouTubeSong]
+    let albums: [YouTubeAlbum]
+    let singles: [YouTubeAlbum]
+}
+
+struct SongPage: Codable, Sendable {
+    let songs: [YouTubeSong]
+    let nextCursor: String?
+}
+
+struct ArtistPage: Codable, Sendable {
+    let artists: [YouTubeArtist]
+    let nextCursor: String?
+}
+
+struct AlbumPage: Codable, Sendable {
+    let albums: [YouTubeAlbum]
+    let nextCursor: String?
+}
+
+/// `openfy.resolve` result: a signed GoogleVideo URL for the AAC stream.
+struct ResolvedAudio: Codable, Equatable, Sendable {
+    let url: String
+    let mime: String
+    let bytes: Int64?
+    let expires: Double
+    let resource: String?
+    let loudnessDb: Double?
+
+    init(url: String, mime: String, bytes: Int64?, expires: Double, resource: String?, loudnessDb: Double? = nil) {
+        self.url = url
+        self.mime = mime
+        self.bytes = bytes
+        self.expires = expires
+        self.resource = resource
+        self.loudnessDb = loudnessDb
+    }
+}
+
+/// A queue entry. Persisted (JSON) so the paused session survives relaunches without asking YouTube.
+struct Track: Codable, Hashable, Identifiable, Sendable {
+    var id: String { videoId }
+    let videoId: String
+    let title: String
+    let artists: [String]
+    let album: String?
+    let artwork: String?
+    let duration: Double?
+
+    init(videoId: String, title: String, artists: [String], album: String?, artwork: String?, duration: Double?) {
+        self.videoId = videoId
+        self.title = title
+        self.artists = artists
+        self.album = album
+        self.artwork = artwork
+        self.duration = duration
+    }
+
+    init(song: YouTubeSong) {
+        self.init(videoId: song.videoId, title: song.title, artists: song.artists, album: song.album,
+                  artwork: song.artwork, duration: song.duration)
+    }
+
+    var artistLine: String { artists.joined(separator: ", ") }
+}

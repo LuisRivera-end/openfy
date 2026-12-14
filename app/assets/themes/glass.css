@@ -173,6 +173,11 @@
   color: var(--accent);
 }
 
+:root[data-theme="glass"].page-chrome .app-shell :is(.brand-dot, .mobile-brand .brand-dot),
+:root[data-theme="glass"] .app-shell.artist-chrome :is(.brand-dot, .mobile-brand .brand-dot) {
+  color: var(--chrome-accent, var(--accent));
+}
+
 :root[data-theme="glass"] .greeting,
 :root[data-theme="glass"] .local-label {
   color: var(--text-muted);

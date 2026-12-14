@@ -46,6 +46,9 @@ test('explores artists, expands releases, plays an album and restores search res
       albumRequests++
       return route.fulfill({ json: { albums: query.has('cursor') ? albums.slice(6, 8) : albums.slice(0, 6), nextCursor: query.has('cursor') ? null : 'albums:6' } })
     }
+    if (query.get('type') === 'video') {
+      return route.fulfill({ json: { videos: [], nextCursor: null } })
+    }
     if (query.get('type') === 'artist') {
       artistRequests++
       return route.fulfill({ json: { artists: query.has('cursor') ? artists.slice(6) : artists.slice(0, 6), nextCursor: query.has('cursor') ? null : 'artists:6' } })
@@ -97,7 +100,7 @@ test('explores artists, expands releases, plays an album and restores search res
   await page.getByRole('button', { name: 'Cargar más canciones' }).click()
   await expect(page.getByRole('listitem')).toHaveCount(30)
   const releases = page.getByRole('region', { name: 'Álbumes', exact: true })
-  await releases.getByRole('button', { name: 'Ver más álbumes' }).click()
+  await releases.getByRole('button', { name: 'Álbumes', exact: true }).click()
   await expect(releases.getByText('Lanzamientos temporalmente no disponibles.')).toBeVisible()
   await expect(releases.locator('.album-card')).toHaveCount(6)
   await releases.getByRole('button', { name: 'Reintentar álbumes' }).click()
@@ -133,6 +136,9 @@ test('keeps artist and song failures independent and supports artist-only matche
   await page.route('**/api/music/search?*', route => {
     const query = new URL(route.request().url()).searchParams
     if (query.get('type') === 'album') return route.fulfill({ json: { albums: [], nextCursor: null } })
+    if (query.get('type') === 'video') {
+      return route.fulfill({ json: { videos: [], nextCursor: null } })
+    }
     if (query.get('type') === 'artist') {
       if (query.get('q') === 'artistas fallan' && artistAttempts++ === 0) return route.fulfill({ status: 503, json: { message: 'No se pudieron consultar artistas.' } })
       return route.fulfill({ json: { artists: [artist], nextCursor: null } })

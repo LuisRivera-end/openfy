@@ -9,7 +9,7 @@ public sealed partial class PlayerWindow
 {
     private void AttachShortcuts(Grid root)
     {
-        KeyEventHandler keys = (_, args) => { if (ShortcutKeys.Command(args, root.XamlRoot) is { } command && RunShortcut(command)) args.Handled = true; };
+        KeyEventHandler keys = (_, args) => { if (VideoStageOn && HandleVideoKey(args.Key)) { args.Handled = true; return; } if (ShortcutKeys.Command(args, root.XamlRoot) is { } command && RunShortcut(command)) args.Handled = true; };
         PointerEventHandler buttons = (_, args) => { if (ShortcutKeys.Command(args, root) is { } command && RunShortcut(command)) args.Handled = true; };
         root.PreviewKeyDown += keys; root.AddHandler(UIElement.PointerPressedEvent, buttons, true);
         Ui.OnRelease(root, () => { root.PreviewKeyDown -= keys; root.RemoveHandler(UIElement.PointerPressedEvent, buttons); });
@@ -19,6 +19,8 @@ public sealed partial class PlayerWindow
     {
         if (ShortcutKeys.RunPlayback(model, command)) return true;
         if (Full && command is "big-picture" or "back") { Close(); return true; }
+        // In the video stage «L» toggles the captions (the synced lyrics over the clip).
+        if (VideoStageOn && command == "lyrics" && VideoCaptionsAvailable) { ToggleVideoCaptions(); return true; }
         return false;
     }
 }

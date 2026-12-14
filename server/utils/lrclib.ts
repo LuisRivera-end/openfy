@@ -129,13 +129,13 @@ type QualifierKind =
 function classifyQualifier(segment: string): QualifierKind {
   const folded = foldLyricsText(segment)
   if (!folded) return { kind: 'decorator' }
-  const featMatch = segment.trim().match(/^(?:feat\.?|ft\.?|featuring|with)\b[:.\s]+(.+)$/i)
+  if (BENIGN_DECORATOR_RE.test(folded)) return { kind: 'decorator' }
+  const featMatch = segment.trim().match(/^(?:feat\.?|ft\.?|featuring|with|con)\b[:.\s]+(.+)$/i)
   if (featMatch) {
     const feats = splitArtistNames(featMatch[1]!).map(foldLyricsText).filter(Boolean)
     return feats.length ? { kind: 'feat', feats } : { kind: 'decorator' }
   }
-  if (/^(?:feat|ft|featuring|with)$/.test(folded)) return { kind: 'decorator' }
-  if (BENIGN_DECORATOR_RE.test(folded)) return { kind: 'decorator' }
+  if (/^(?:feat|ft|featuring|with|con)$/.test(folded)) return { kind: 'decorator' }
   if (VERSION_KEYWORD_RE.test(folded)) return { kind: 'version', versions: canonicalVersionTokens(segment) }
   return { kind: 'keep' }
 }

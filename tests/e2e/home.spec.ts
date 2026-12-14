@@ -88,7 +88,7 @@ test('plays a suggestion with its row as queue and supports the song menu', asyn
   await mockHome(page); await page.goto('/')
   const suggestions = page.getByRole('region', { name: 'Sugerencias para ti', exact: true })
   await suggestions.getByRole('button', { name: 'Reproducir Horizonte', exact: true }).click()
-  await expect.poll(() => page.locator('audio').evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).currentTime > .1)).toBe(true)
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate(el => !(el as HTMLAudioElement).paused && (el as HTMLAudioElement).currentTime > .1)).toBe(true)
   await suggestions.getByRole('button', { name: 'Opciones de Horizonte', exact: true }).click()
   await page.getByRole('button', { name: 'Añadir a la cola', exact: true }).click()
   await expect.poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,12 +42,23 @@ import androidx.compose.ui.unit.sp
 import app.openfy.android.data.Song
 import kotlinx.serialization.json.*
 
-internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,tracks: List<Song>,songMap: Map<String,Song>,
-    currentId: String?,onSongActions: (Song)->Unit) {
+private fun searchText(strings: OpenfyStrings, key: String, fallback: String): String =
+    strings.t(key).takeUnless { it == key } ?: fallback
+
+internal fun LazyListScope.searchItems(
+    vm: OpenfyViewModel,
+    search: SearchState,
+    tracks: List<Song>,
+    songMap: Map<String,Song>,
+    currentId: String?,
+    onSongActions: (Song)->Unit,
+    onSelectCategory: (String) -> Unit = vm::selectSearchCategory,
+) {
     stickyHeader(key="search:controls") {
         val colors = OpenfyTheme.colors
         val lilac = OpenfyTheme.isGlass
         val minimal = OpenfyTheme.isMinimal
+        val strings = LocalStrings.current
         // Read only inside the atmosphere's draw block: scrolling redraws the header without recomposing it.
         val topY = remember { mutableFloatStateOf(0f) }
         val headerBg = when {
@@ -55,17 +67,31 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
                 .background(colors.bg).glassAtmosphere(OpenfyTheme.style, OpenfyTheme.tokens, yOffsetPx = { topY.floatValue })
             else -> Modifier.background(colors.bg)
         }
+        val categories = listOf(
+            "all" to searchText(strings, "search.catAll", "Todo"),
+            "songs" to searchText(strings, "search.songs", "Canciones"),
+            "artists" to searchText(strings, "search.artists", "Artistas"),
+            "albums" to searchText(strings, "search.albums", "Álbumes"),
+            "videos" to searchText(strings, "search.videos", "Vídeos"),
+        )
         Column(Modifier.fillMaxWidth().then(headerBg).padding(horizontal=Gutter).padding(top=if (minimal) 12.dp else 4.dp, bottom=if (minimal) 6.dp else 0.dp)) {
-            SearchPill(search.query,{ vm.query(it) },"¿Qué quieres escuchar?",Modifier.fillMaxWidth(),
-                height=52.dp,clearLabel="Borrar búsqueda")
+            SearchPill(
+                search.query,
+                { vm.query(it) },
+                searchText(strings, "search.youtubePlaceholder", "¿Qué quieres escuchar?"),
+                Modifier.fillMaxWidth(),
+                height=52.dp,
+                clearLabel="Borrar búsqueda",
+                onSubmit = vm::submitSearch
+            )
             if (OpenfyTheme.style == OpenfyThemeStyle.Clay) {
                 FlowRow(
                     Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
-                        PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
+                    categories.forEach { (kind,label) ->
+                        PillChip(label,search.kind==kind) { if(search.kind!=kind) onSelectCategory(kind) }
                     }
                 }
             } else {
@@ -73,8 +99,8 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
                     Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement=Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("songs" to "Canciones","artists" to "Artistas","albums" to "Álbumes").forEach { (kind,label) ->
-                        PillChip(label,search.kind==kind) { if(search.kind!=kind) vm.query(search.query,kind) }
+                    categories.forEach { (kind,label) ->
+                        PillChip(label,search.kind==kind) { if(search.kind!=kind) onSelectCategory(kind) }
                     }
                 }
             }
@@ -94,13 +120,30 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
         skeletons("search:loading")
         return
     }
-    val isSongSearch=search.kind=="songs"
-    val hasResults=if(isSongSearch) tracks.isNotEmpty() else search.cards.isNotEmpty()
-    val error=search.error
+    if (search.kind == "all") {
+        searchOverviewItems(vm, search, tracks, songMap, currentId, onSongActions, onSelectCategory)
+        return
+    }
+    val isSongSearch = search.kind == "songs"
+    val isVideoSearch = search.kind == "videos"
+    val bucket = when (search.kind) {
+        "songs" -> search.songBucket
+        "artists" -> search.artistBucket
+        "videos" -> search.videoBucket
+        else -> search.albumBucket
+    }
+    val hasResults = when {
+        isSongSearch -> tracks.isNotEmpty()
+        isVideoSearch -> search.videos.isNotEmpty()
+        else -> bucket.items.isNotEmpty()
+    }
+    val error = bucket.error
     if(!hasResults) {
         when {
-            error!=null -> gutterItem("search:error") { Retry(error,vm::retrySearch) }
-            search.loading -> skeletons("search:loading")
+            error != null -> gutterItem("search:error") {
+                Retry(error, if (bucket.expired) "Actualizar búsqueda" else "Reintentar") { vm.retrySearch(search.kind) }
+            }
+            bucket.loading || bucket.status == SearchBucketStatus.Idle -> skeletons("search:loading")
             else -> gutterItem("search:no-results") {
                 Empty("Sin resultados","Prueba con otro título o nombre.")
             }
@@ -108,65 +151,209 @@ internal fun LazyListScope.searchItems(vm: OpenfyViewModel,search: SearchState,t
         return
     }
 
-    if(isSongSearch) {
-        val featured = tracks.firstOrNull()?.let { FeaturedSearchResult.SongResult(it) }
-        val remainingTracks = tracks.drop(1)
-        if (featured != null) {
-            gutterItem("search:featured-title") { SectionTitle("Resultado más relevante") }
-            item(key = "search:featured:${featured.themeKey}") {
-                Box(Modifier.padding(horizontal = Gutter)) {
-                    FeaturedCard(featured, vm, onPlay = { vm.playFeatured(featured, tracks) }, onClick = { vm.play(featured.song, tracks) })
-                }
-            }
+    when {
+        isSongSearch -> {
+            songItems(tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:song", onFavorite = vm::favorite)
         }
-        if (remainingTracks.isNotEmpty()) {
-            songItems(remainingTracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:song")
+        isVideoSearch -> {
+            videoSearchItems(search.videos, currentId) { vm.playVideos(search.videos, it) }
         }
-    } else {
-        val isArtist = search.kind == "artists"
-        val kind = if(isArtist) "artist" else "album"
-        val firstCard = search.cards.firstOrNull()
-        val featured = firstCard?.let { card ->
-            val id = card.getValue("id").jsonPrimitive.content
-            if (isArtist) {
-                val name = (card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
-                FeaturedSearchResult.Artist(id, name, card["artwork"]?.jsonPrimitive?.contentOrNull)
-            } else {
-                val title = card["title"]?.jsonPrimitive?.content.orEmpty()
-                val artistName = (card["artists"] as? JsonArray).orEmpty().mapNotNull {
-                    (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull
-                }.joinToString(", ")
-                FeaturedSearchResult.Album(id, title, artistName, card["artwork"]?.jsonPrimitive?.contentOrNull)
-            }
-        }
-        val remainingCards = search.cards.drop(1)
-        if (featured != null) {
-            gutterItem("search:featured-title") { SectionTitle("Resultado más relevante") }
-            item(key = "search:featured:${featured.themeKey}") {
-                Box(Modifier.padding(horizontal = Gutter)) {
-                    FeaturedCard(featured, vm,
-                        onPlay = { vm.playFeatured(featured) },
-                        onClick = {
-                            if (featured is FeaturedSearchResult.Artist) vm.openRemote("artist", featured.id, featured.name)
-                            else if (featured is FeaturedSearchResult.Album) vm.openRemote("album", featured.id, featured.title)
-                        }
-                    )
-                }
-            }
-        }
-        if (remainingCards.isNotEmpty()) {
-            gutterItems(remainingCards.chunked(2), key = { "search:$kind:${it.first().getValue("id").jsonPrimitive.content}" }) {
+        else -> {
+            val kind = if (search.kind == "artists") "artist" else "album"
+            val cards = if (search.kind == "artists") search.artists else search.albums
+            gutterItems(cards.chunked(2), key = { "search:$kind:${it.first().getValue("id").jsonPrimitive.content}" }) {
                 SearchCardPair(it, kind, vm::openRemote)
             }
         }
     }
     when {
-        error!=null -> gutterItem("search:page-error") { Retry(error,vm::retrySearch) }
-        search.loading -> gutterItem("search:page-loading") {
+        error != null -> gutterItem("search:page-error") {
+            Retry(error, if (bucket.expired) "Actualizar búsqueda" else "Reintentar") { vm.retrySearch(search.kind) }
+        }
+        bucket.loading -> gutterItem("search:page-loading") {
             Box(Modifier.fillMaxWidth().padding(16.dp),contentAlignment=Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp).semantics {
                     contentDescription="Cargando más resultados"
                 },strokeWidth=2.dp)
+            }
+        }
+        bucket.cursor == null -> gutterItem("search:page-end") {
+            val label = when (search.kind) {
+                "songs" -> "canciones"
+                "artists" -> "artistas"
+                "videos" -> "vídeos"
+                else -> "álbumes"
+            }
+            Text(
+                "No hay más $label para esta búsqueda.",
+                Modifier.padding(vertical = 12.dp),
+                color = OpenfyTheme.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+private fun LazyListScope.searchOverviewItems(
+    vm: OpenfyViewModel,
+    search: SearchState,
+    tracks: List<Song>,
+    songMap: Map<String, Song>,
+    currentId: String?,
+    onSongActions: (Song) -> Unit,
+    onSelectCategory: (String) -> Unit,
+) {
+    gutterItem("search:featured-title") {
+        val strings = LocalStrings.current
+        SectionTitle(searchText(strings, "search.featured", "Resultado más relevante"))
+    }
+    when {
+        !search.settled -> gutterItem("search:featured-loading") {
+            val strings = LocalStrings.current
+            SearchLoadingNote(searchText(strings, "search.searchingMatches", "Buscando coincidencias…"))
+        }
+        search.featured != null -> {
+            val featured = search.featured!!
+            item(key = "search:featured:${featured.themeKey}") {
+                Box(Modifier.padding(horizontal = Gutter)) {
+                    FeaturedCard(
+                        featured,
+                        vm,
+                        onPlay = { vm.playFeatured(featured, tracks) },
+                        onClick = {
+                            when (featured) {
+                                is FeaturedSearchResult.SongResult -> vm.play(featured.song, tracks)
+                                is FeaturedSearchResult.Artist -> vm.openRemote("artist", featured.id, featured.name)
+                                is FeaturedSearchResult.Album -> vm.openRemote("album", featured.id, featured.title)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        else -> gutterItem("search:featured-empty") {
+            val strings = LocalStrings.current
+            Text(
+                searchText(strings, "search.noMatches", "No hay coincidencias disponibles. Prueba con otra búsqueda."),
+                color = OpenfyTheme.colors.textMuted,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+
+    gutterItem("search:all:songs-title") {
+        val strings = LocalStrings.current
+        SearchSectionHeader(
+            title = searchText(strings, "search.songs", "Canciones"),
+            actionLabel = searchText(strings, "search.seeAllFem", "Ver todas"),
+            onAction = { onSelectCategory("songs") }
+        )
+    }
+    val previewSongs = tracks.take(4)
+    if (previewSongs.isNotEmpty()) {
+        songItems(previewSongs, songMap, currentId, { vm.play(it, tracks) }, onSongActions, keyPrefix = "search:all:song", onFavorite = vm::favorite)
+    }
+    searchOverviewStatus("songs", search.songBucket, "canciones", previewSongs.isEmpty()) { vm.retrySearch("songs") }
+
+    gutterItem("search:all:artists-title") {
+        val strings = LocalStrings.current
+        SearchSectionHeader(
+            title = searchText(strings, "search.artists", "Artistas"),
+            actionLabel = searchText(strings, "search.seeAll", "Ver todos"),
+            onAction = { onSelectCategory("artists") }
+        )
+    }
+    val previewArtists = search.artists.take(6)
+    if (previewArtists.isNotEmpty()) {
+        item(key = "search:all:artists-rail") {
+            Cards(previewArtists, "artist", vm::openRemote)
+        }
+    }
+    searchOverviewStatus("artists", search.artistBucket, "artistas", previewArtists.isEmpty()) { vm.retrySearch("artists") }
+
+    gutterItem("search:all:albums-title") {
+        val strings = LocalStrings.current
+        SearchSectionHeader(
+            title = searchText(strings, "search.albums", "Álbumes"),
+            actionLabel = searchText(strings, "search.seeAll", "Ver todos"),
+            onAction = { onSelectCategory("albums") }
+        )
+    }
+    val previewAlbums = search.albums.take(6)
+    if (previewAlbums.isNotEmpty()) {
+        item(key = "search:all:albums-rail") {
+            Cards(previewAlbums, "album", vm::openRemote, showYear = true)
+        }
+    }
+    searchOverviewStatus("albums", search.albumBucket, "álbumes", previewAlbums.isEmpty()) { vm.retrySearch("albums") }
+}
+
+private fun <T> LazyListScope.searchOverviewStatus(
+    kind: String,
+    bucket: SearchBucket<T>,
+    pluralLabel: String,
+    empty: Boolean,
+    onRetry: () -> Unit,
+) {
+    when {
+        bucket.status == SearchBucketStatus.Idle || bucket.loading -> gutterItem("search:all:$kind-status") {
+            SearchLoadingNote("Buscando $pluralLabel…")
+        }
+        bucket.error != null -> gutterItem("search:all:$kind-status") {
+            Retry(bucket.error, if (bucket.expired) "Actualizar búsqueda" else "Reintentar", onRetry)
+        }
+        empty -> gutterItem("search:all:$kind-status") {
+            Text(
+                "No hay $pluralLabel que coincidan. Prueba con otro título o artista.",
+                color = OpenfyTheme.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchLoadingNote(text: String) {
+    Row(
+        Modifier.padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(text, color = OpenfyTheme.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun SearchSectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    val colors = OpenfyTheme.colors
+    val isMinimal = OpenfyTheme.isMinimal
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val locale = LocalStrings.current.locale
+    val titleStyle = if (isMinimal) MaterialTheme.typography.titleLarge.minimalWrapping(locale) else MaterialTheme.typography.titleLarge
+    Row(
+        Modifier.fillMaxWidth().padding(top = SectionGap, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            title,
+            style = titleStyle,
+            color = colors.text,
+            modifier = Modifier.weight(1f).semantics { heading() }
+        )
+        if (actionLabel != null && onAction != null) {
+            val actionMod = when {
+                isMinimal -> Modifier.minimalFocusRing(MinimalControlShape, inward = false)
+                isClay -> Modifier.clayFocusRing(CircleShape)
+                else -> Modifier
+            }
+            TextButton(
+                onClick = onAction,
+                modifier = actionMod.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = if (isMinimal) colors.accent else colors.textMuted)
+            ) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -188,6 +375,7 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
             cards.forEach { card ->
                 val id=card.getValue("id").jsonPrimitive.content
                 val name=(card["name"] ?: card["title"])?.jsonPrimitive?.content.orEmpty()
+                val cardSemantic = "${if (kind == "artist") "Artista" else "Álbum"}: $name"
                 if (isMinimal) {
                     Column(
                         Modifier.weight(1f).padding(bottom = 16.dp)
@@ -195,8 +383,10 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                             .clickable(
                                 interactionSource = null,
                                 indication = minimalPressIndication(MinimalPanelShape),
+                                role = Role.Button,
                                 onClick = { open(kind, id, name) }
-                            ),
+                            )
+                            .semantics(mergeDescendants = true) { contentDescription = cardSemantic },
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
@@ -217,7 +407,9 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                                 moldedVariant = ClayMoldedVariant.CardLight,
                                 focusable = true
                             )
-                            .clickable { open(kind,id,name) }.padding(8.dp),
+                            .clickable(role = Role.Button) { open(kind,id,name) }
+                            .semantics(mergeDescendants = true) { contentDescription = cardSemantic }
+                            .padding(8.dp),
                         verticalArrangement=Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
@@ -229,7 +421,9 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                     Column(
                         Modifier.weight(1f).padding(bottom=12.dp).openfyFocusRing(cardShape)
                             .openfyGlass(cardShape, GlassLevel.Surface)
-                            .clickable { open(kind,id,name) }.padding(8.dp),
+                            .clickable(role = Role.Button) { open(kind,id,name) }
+                            .semantics(mergeDescendants = true) { contentDescription = cardSemantic }
+                            .padding(8.dp),
                         verticalArrangement=Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,
@@ -238,7 +432,9 @@ private fun SearchCardPair(cards: List<JsonObject>,kind: String,open: (String,St
                     }
                 } else {
                     Column(
-                        Modifier.weight(1f).padding(bottom=16.dp).clickable { open(kind,id,name) },
+                        Modifier.weight(1f).padding(bottom=16.dp)
+                            .clickable(role = Role.Button) { open(kind,id,name) }
+                            .semantics(mergeDescendants = true) { contentDescription = cardSemantic },
                         verticalArrangement=Arrangement.spacedBy(8.dp)
                     ) {
                         Cover(card["artwork"]?.jsonPrimitive?.contentOrNull,

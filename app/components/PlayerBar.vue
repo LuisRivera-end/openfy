@@ -6,6 +6,22 @@ const library = useLibraryStore()
 const lyrics = useLyricsStore()
 const appearance = useAppearanceStore()
 const entry = computed(() => player.queue[player.index])
+const { showToast } = useMotionToast()
+const isHeartPopping = ref(false)
+let heartTimer: ReturnType<typeof setTimeout> | undefined
+function favoriteCurrent() {
+  const current = player.current
+  if (!current) return
+  if (!current.favorite && appearance.effectiveMotionUi) {
+    isHeartPopping.value = true
+    clearTimeout(heartTimer)
+    heartTimer = setTimeout(() => { isHeartPopping.value = false }, 460)
+    showToast(t('player.favorite'), 'heart')
+  }
+  if (entry.value?.source === 'youtube') void library.favoriteYouTube(entry.value.song)
+  else void library.favorite(current.id)
+}
+onBeforeUnmount(() => clearTimeout(heartTimer))
 // The expanded player always shows lyrics; the bar shows them only in the side panel.
 const lyricsVisible = computed(() => player.expanded || lyrics.panelOpen)
 const lyricsIdentity = computed(() => entry.value ? JSON.stringify([player.current?.id, lyrics.signature(entry.value, player.duration)]) : '')
@@ -269,6 +285,7 @@ onBeforeUnmount(() => {
         <TrackArtistLink v-if="player.current" :key="player.current.id" class="now-playing-artist" :entry="entry" :artist="player.current.artist" />
         <span v-else key="empty-artist" class="now-playing-artist">{{ t('player.chooseSongToStart') }}</span>
       </Transition>
+      <button v-if="player.current" class="now-playing-favorite" :class="{ active: player.current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="player.current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="player.current.favorite" @click.stop="favoriteCurrent"><OIcon name="heart" :size="18" /></button>
     </div>
     <div class="player-center">
       <div class="transport">

@@ -40,7 +40,7 @@ public sealed partial class PlayerWindow
     private int motionFramesDrawn;
 
     // The 56 px cover of the stacked layout stays static; the split and docked-cover artwork can play it.
-    private bool MotionWanted => Full && !released && model.Settings.MotionArt && PictureMotion && layout is Immersive.Split or Immersive.Cover;
+    private bool MotionWanted => Full && !released && !VideoStageOn && model.Settings.MotionArt && PictureMotion && layout is Immersive.Split or Immersive.Cover;
     internal bool MotionVisible => motionShown && motionUrl != null;
     internal bool MotionPlaying => motionPlayer?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
 

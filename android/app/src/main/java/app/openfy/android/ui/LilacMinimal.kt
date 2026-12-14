@@ -711,8 +711,6 @@ internal fun MinimalChip(
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                 ).minimalWrapping(strings.locale),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

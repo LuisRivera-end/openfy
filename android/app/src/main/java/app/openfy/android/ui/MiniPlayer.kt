@@ -76,6 +76,32 @@ private class InterpolatedRoundedShape(
     }
 }
 
+/** Quick favourite toggle shown beside the title in every mini player variant. */
+@Composable
+private fun MiniFavoriteButton(
+    favorite: Boolean,
+    onFavorite: () -> Unit,
+    title: String,
+    activeTint: Color,
+    inactiveTint: Color
+) {
+    val label = if (favorite) "Quitar de favoritas: $title" else "Añadir a favoritas: $title"
+    IconButton(
+        onClick = onFavorite,
+        modifier = Modifier
+            .sizeIn(minWidth = 44.dp, minHeight = 48.dp)
+            .motionPressScale(MotionPressTier.Row)
+            .semantics { contentDescription = label }
+    ) {
+        MotionFavoriteIcon(
+            favorite = favorite,
+            activeTint = activeTint,
+            inactiveTint = inactiveTint,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun MiniPlayer(
@@ -95,6 +121,7 @@ internal fun MiniPlayer(
     minimalChromeMuted: State<Color>? = null,
     isTintedMinimal: Boolean = false,
     sharedTransition: PlayerSharedTransition? = null,
+    onFavorite: (() -> Unit)? = null,
     expand: () -> Unit
 ) {
     val colors = OpenfyTheme.colors
@@ -104,6 +131,7 @@ internal fun MiniPlayer(
             state = state,
             toggle = toggle,
             next = next,
+            onFavorite = onFavorite,
             modifier = modifier,
             chromeSurface = minimalChromeSurface,
             chromeMuted = minimalChromeMuted,
@@ -293,6 +321,19 @@ internal fun MiniPlayer(
                     Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = artistColor,
                         fontSize = 12.sp, lineHeight = 16.sp)
                 }
+                if (onFavorite != null) {
+                    MiniFavoriteButton(
+                        favorite = song.favorite,
+                        onFavorite = onFavorite,
+                        title = song.title,
+                        activeTint = when {
+                            clay -> clayColors.accent
+                            lilacGlass || material -> colors.accent
+                            else -> PlayerAccent
+                        },
+                        inactiveTint = artistColor
+                    )
+                }
                 if (material) {
                     FilledIconButton(
                         onClick = toggle,
@@ -456,6 +497,7 @@ private fun MinimalMiniPlayer(
     state: PlayerState,
     toggle: () -> Unit,
     next: () -> Unit,
+    onFavorite: (() -> Unit)?,
     modifier: Modifier,
     chromeSurface: State<Color>?,
     chromeMuted: State<Color>?,
@@ -547,6 +589,15 @@ private fun MinimalMiniPlayer(
                     overflow = TextOverflow.Ellipsis,
                     style = artistStyle,
                     color = artistColorProducer
+                )
+            }
+            if (onFavorite != null) {
+                MiniFavoriteButton(
+                    favorite = song.favorite,
+                    onFavorite = onFavorite,
+                    title = song.title,
+                    activeTint = progressFill,
+                    inactiveTint = titleColor
                 )
             }
             MinimalIconButton(
