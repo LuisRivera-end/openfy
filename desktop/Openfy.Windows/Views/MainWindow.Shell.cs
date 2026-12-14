@@ -681,8 +681,10 @@ public sealed partial class MainWindow
         {
             await Task.Delay(SearchSuggestions.DebounceMs, request.Token);
             var terms = await model.SearchSuggestionsAsync(query, request.Token);
-            if (request.IsCancellationRequested || released || search.Text.Trim() != query ||
-                search.FocusState == FocusState.Unfocused || terms.Count == 0) return;
+            if (request.IsCancellationRequested || released) return;
+            // Record why a completed request stays hidden (never the query text), to diagnose a list that does not open.
+            string? skip = search.Text.Trim() != query ? "text-changed" : search.FocusState == FocusState.Unfocused ? "unfocused" : terms.Count == 0 ? "empty" : null;
+            if (skip != null) { SessionLog.Write("search.suggestions", "skipped", skip); return; }
             suggestionList.Items.Clear();
             foreach (var term in terms)
             {
