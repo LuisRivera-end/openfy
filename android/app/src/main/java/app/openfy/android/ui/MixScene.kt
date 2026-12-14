@@ -85,6 +85,8 @@ object MixScene {
     const val landscapeStackedBridgeMinWidth: Double = 360.0
     const val landscapeStackedBridgeWidthShare: Double = 1.6
     const val landscapeStackedCaptionShare: Double = 1.2
+    const val landscapeStackedCaptionMin: Double = 200.0
+    const val landscapeStackedGap: Double = 12.0
 
     enum class Arrangement(val key: String) { Pair("pair"), Diagonal("diagonal"), Stacked("stacked") }
     enum class CaptionAlign { Start, Center, End }
@@ -309,23 +311,24 @@ object MixScene {
                 showRoles = false
             )
         }
-        val availableH = max(0.0, stage.height - 2.0 * stackedVerticalPad)
+        val availableH = max(0.0, stage.height - 2.0 * stackedVerticalPad - 2.0 * landscapeStackedGap)
         val side = max(1.0, min(
             available * landscapeStackedWidthShare,
             min(availableH / (2.0 + landscapeStackedBridgeShare), (availableH - landscapeStackedBridgeMin) / 2.0)
         ))
         val bridgeH = max(landscapeStackedBridgeMin, side * landscapeStackedBridgeShare)
         val bridgeW = min(available, max(landscapeStackedBridgeMinWidth, side * landscapeStackedBridgeWidthShare))
-        val totalH = 2.0 * side + bridgeH
+        val totalH = 2.0 * side + bridgeH + 2.0 * landscapeStackedGap
         val x = (vw - side) / 2.0
         val topY = stage.y + (stage.height - totalH) / 2.0
-        val bottomY = topY + side + bridgeH
+        val bridgeY = topY + side + landscapeStackedGap
+        val bottomY = bridgeY + bridgeH + landscapeStackedGap
         val captionX = x + side + diagonalPocketGap
-        val captionW = max(0.0, min(side * landscapeStackedCaptionShare, vw * (1.0 - stageMargin) - captionX))
+        val captionW = max(0.0, min(max(side * landscapeStackedCaptionShare, landscapeStackedCaptionMin), vw * (1.0 - stageMargin) - captionX))
         return Layout(
             left = Box(x, topY, side, side),
             right = Box(x, bottomY, side, side),
-            bridge = Box((vw - bridgeW) / 2.0, topY + side, bridgeW, bridgeH),
+            bridge = Box((vw - bridgeW) / 2.0, bridgeY, bridgeW, bridgeH),
             leftCaption = Box(captionX, topY, captionW, side),
             rightCaption = Box(captionX, bottomY, captionW, side),
             leftCaptionAlign = CaptionAlign.Start,

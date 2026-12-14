@@ -64,6 +64,8 @@ public static class MixScene
     public const double LandscapeStackedBridgeMin = 88;
     public const double LandscapeStackedWidthShare = 0.28, LandscapeStackedBridgeShare = 0.45,
         LandscapeStackedBridgeMinWidth = 360, LandscapeStackedBridgeWidthShare = 1.6, LandscapeStackedCaptionShare = 1.2;
+    /// <summary>Landscape Stacked: narrowest caption (titles stay readable beside small phone covers) and the gap between each cover and the crossfader.</summary>
+    public const double LandscapeStackedCaptionMin = 200, LandscapeStackedGap = 12;
 
     /// <summary>User-selectable geometry of the scene; persisted as <c>pair</c>, <c>diagonal</c> or <c>stacked</c>.</summary>
     public enum Arrangement { Pair, Diagonal, Stacked }
@@ -312,20 +314,20 @@ public static class MixScene
         }
         else
         {
-            double availableH = Math.Max(0, stage.Height - 2 * StackedVerticalPad);
+            double availableH = Math.Max(0, stage.Height - 2 * StackedVerticalPad - 2 * LandscapeStackedGap);
             double side = Math.Max(1, Math.Min(available * LandscapeStackedWidthShare,
                 Math.Min(availableH / (2 + LandscapeStackedBridgeShare), (availableH - LandscapeStackedBridgeMin) / 2)));
             double bridgeH = Math.Max(LandscapeStackedBridgeMin, side * LandscapeStackedBridgeShare);
             double bridgeW = Math.Min(available, Math.Max(LandscapeStackedBridgeMinWidth, side * LandscapeStackedBridgeWidthShare));
-            double totalH = 2 * side + bridgeH;
+            double totalH = 2 * side + bridgeH + 2 * LandscapeStackedGap;
             double x = (vw - side) / 2, topY = stage.Y + (stage.Height - totalH) / 2;
-            double bottomY = topY + side + bridgeH;
+            double bridgeY = topY + side + LandscapeStackedGap, bottomY = bridgeY + bridgeH + LandscapeStackedGap;
             double captionX = x + side + DiagonalPocketGap;
-            double captionW = Math.Max(0, Math.Min(side * LandscapeStackedCaptionShare, vw * (1 - StageMargin) - captionX));
+            double captionW = Math.Max(0, Math.Min(Math.Max(side * LandscapeStackedCaptionShare, LandscapeStackedCaptionMin), vw * (1 - StageMargin) - captionX));
             return new(
                 new Box(x, topY, side, side),
                 new Box(x, bottomY, side, side),
-                new Box((vw - bridgeW) / 2, topY + side, bridgeW, bridgeH))
+                new Box((vw - bridgeW) / 2, bridgeY, bridgeW, bridgeH))
             {
                 LeftCaption = new Box(captionX, topY, captionW, side),
                 RightCaption = new Box(captionX, bottomY, captionW, side),

@@ -112,6 +112,8 @@ final class MixSceneContractTests: XCTestCase {
             "landscapeStackedBridgeMinWidth": MixScene.landscapeStackedBridgeMinWidth,
             "landscapeStackedBridgeWidthShare": MixScene.landscapeStackedBridgeWidthShare,
             "landscapeStackedCaptionShare": MixScene.landscapeStackedCaptionShare,
+            "landscapeStackedCaptionMin": MixScene.landscapeStackedCaptionMin,
+            "landscapeStackedGap": MixScene.landscapeStackedGap,
         ])
         for c in f.phaseSeconds { check(MixScene.phaseSeconds(c.durationSec), c.expected) }
         for c in f.presents { XCTAssertEqual(MixScene.presents(c.durationSec), c.expected) }

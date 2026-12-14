@@ -66,6 +66,8 @@ export const MIX_SCENE = {
   landscapeStackedBridgeMinWidth: 360,
   landscapeStackedBridgeWidthShare: 1.6,
   landscapeStackedCaptionShare: 1.2,
+  landscapeStackedCaptionMin: 200,
+  landscapeStackedGap: 12,
 } as const
 
 export type MixArrangement = 'pair' | 'diagonal' | 'stacked'
@@ -348,23 +350,24 @@ export function mixStackedPair(stage: MixBox, viewportWidth: number, portrait: b
       showRoles: false,
     }
   }
-  const availableH = Math.max(0, stage.height - 2 * MIX_SCENE.stackedVerticalPad)
+  const availableH = Math.max(0, stage.height - 2 * MIX_SCENE.stackedVerticalPad - 2 * MIX_SCENE.landscapeStackedGap)
   const side = Math.max(1, Math.min(
     available * MIX_SCENE.landscapeStackedWidthShare,
     Math.min(availableH / (2 + MIX_SCENE.landscapeStackedBridgeShare), (availableH - MIX_SCENE.landscapeStackedBridgeMin) / 2),
   ))
   const bridgeH = Math.max(MIX_SCENE.landscapeStackedBridgeMin, side * MIX_SCENE.landscapeStackedBridgeShare)
   const bridgeW = Math.min(available, Math.max(MIX_SCENE.landscapeStackedBridgeMinWidth, side * MIX_SCENE.landscapeStackedBridgeWidthShare))
-  const totalH = 2 * side + bridgeH
+  const totalH = 2 * side + bridgeH + 2 * MIX_SCENE.landscapeStackedGap
   const x = (vw - side) / 2
   const topY = stage.y + (stage.height - totalH) / 2
-  const bottomY = topY + side + bridgeH
+  const bridgeY = topY + side + MIX_SCENE.landscapeStackedGap
+  const bottomY = bridgeY + bridgeH + MIX_SCENE.landscapeStackedGap
   const captionX = x + side + MIX_SCENE.diagonalPocketGap
-  const captionW = Math.max(0, Math.min(side * MIX_SCENE.landscapeStackedCaptionShare, vw * (1 - MIX_SCENE.stageMargin) - captionX))
+  const captionW = Math.max(0, Math.min(Math.max(side * MIX_SCENE.landscapeStackedCaptionShare, MIX_SCENE.landscapeStackedCaptionMin), vw * (1 - MIX_SCENE.stageMargin) - captionX))
   return {
     left: { x, y: topY, width: side, height: side },
     right: { x, y: bottomY, width: side, height: side },
-    bridge: { x: (vw - bridgeW) / 2, y: topY + side, width: bridgeW, height: bridgeH },
+    bridge: { x: (vw - bridgeW) / 2, y: bridgeY, width: bridgeW, height: bridgeH },
     leftCaption: { x: captionX, y: topY, width: captionW, height: side },
     rightCaption: { x: captionX, y: bottomY, width: captionW, height: side },
     leftCaptionAlign: 'start',

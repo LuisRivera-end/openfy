@@ -104,7 +104,9 @@ class MixSceneContractTest {
             "landscapeStackedBridgeShare" to MixScene.landscapeStackedBridgeShare,
             "landscapeStackedBridgeMinWidth" to MixScene.landscapeStackedBridgeMinWidth,
             "landscapeStackedBridgeWidthShare" to MixScene.landscapeStackedBridgeWidthShare,
-            "landscapeStackedCaptionShare" to MixScene.landscapeStackedCaptionShare
+            "landscapeStackedCaptionShare" to MixScene.landscapeStackedCaptionShare,
+            "landscapeStackedCaptionMin" to MixScene.landscapeStackedCaptionMin,
+            "landscapeStackedGap" to MixScene.landscapeStackedGap
         )
         assertEquals(arrangementConstants.keys, actualConstants.keys)
         for ((key, actual) in actualConstants) {

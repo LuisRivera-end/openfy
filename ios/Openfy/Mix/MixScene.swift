@@ -49,6 +49,8 @@ enum MixScene {
     static let landscapeStackedBridgeMinWidth: Double = 360
     static let landscapeStackedBridgeWidthShare: Double = 1.6
     static let landscapeStackedCaptionShare: Double = 1.2
+    static let landscapeStackedCaptionMin: Double = 200
+    static let landscapeStackedGap: Double = 12
     static let clockPullTauSeconds: Double = 0.16
 
     enum Arrangement: String, CaseIterable, Codable {
@@ -210,7 +212,7 @@ enum MixScene {
     static func stackedPair(_ stage: Box, _ width: Double, _ portrait: Bool) -> Layout {
         let (vw, available) = viewport(stage, width)
         let pad = stage.height - 2 * stackedVerticalPad
-        let room = max(0, portrait ? pad - 2 * stackedCaptionSpace : pad)
+        let room = max(0, portrait ? pad - 2 * stackedCaptionSpace : pad - 2 * landscapeStackedGap)
         let share = portrait ? stackedBridgeShare : landscapeStackedBridgeShare
         let minimum = portrait ? stackedBridgeMin : landscapeStackedBridgeMin
         let byWidth = available * (portrait ? stackedMaxWidthShare : landscapeStackedWidthShare)
@@ -218,12 +220,12 @@ enum MixScene {
         let bh = max(minimum, side * share)
         let minWidth = portrait ? stackedBridgeMinWidth : landscapeStackedBridgeMinWidth
         let bw = min(available, max(minWidth, side * (portrait ? stackedBridgeWidthShare : landscapeStackedBridgeWidthShare)))
-        let totalH = portrait ? 2 * side + 2 * stackedCaptionSpace + bh : 2 * side + bh
+        let totalH = portrait ? 2 * side + 2 * stackedCaptionSpace + bh : 2 * side + bh + 2 * landscapeStackedGap
         let x = (vw - side) / 2, y = stage.y + (stage.height - totalH) / 2
-        let by = portrait ? y + side + stackedCaptionSpace : y + side
-        let bottomY = by + bh
+        let by = portrait ? y + side + stackedCaptionSpace : y + side + landscapeStackedGap
+        let bottomY = portrait ? by + bh : by + bh + landscapeStackedGap
         let cx = x + side + diagonalPocketGap
-        let cw = max(0, min(side * landscapeStackedCaptionShare, vw * (1 - stageMargin) - cx))
+        let cw = max(0, min(max(side * landscapeStackedCaptionShare, landscapeStackedCaptionMin), vw * (1 - stageMargin) - cx))
         func caption(_ top: Double) -> Box {
             portrait ? Box(x, top + side + stackedCaptionGap, side, stackedCaptionSpace - stackedCaptionGap)
                      : Box(cx, top, cw, side)

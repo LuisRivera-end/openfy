@@ -102,7 +102,8 @@ public sealed class MixSceneContractTests
         double LandscapeDiagonalBridgeGap, double LandscapeDiagonalBridgeMinWidth, double LandscapeDiagonalBridgeWidthShare,
         double LandscapeStackedBridgeMin,
         double LandscapeStackedWidthShare, double LandscapeStackedBridgeShare, double LandscapeStackedBridgeMinWidth,
-        double LandscapeStackedBridgeWidthShare, double LandscapeStackedCaptionShare);
+        double LandscapeStackedBridgeWidthShare, double LandscapeStackedCaptionShare,
+        double LandscapeStackedCaptionMin, double LandscapeStackedGap);
 
     private sealed record ArrangementKeyCase(string? Key, string Expected);
     private sealed record ArrangeCase(string Name, string Arrangement, bool Portrait, BoxDto Stage, double ViewportWidth,
@@ -370,7 +371,8 @@ public sealed class MixSceneContractTests
             MixScene.LandscapeDiagonalBridgeGap, MixScene.LandscapeDiagonalBridgeMinWidth, MixScene.LandscapeDiagonalBridgeWidthShare,
             MixScene.LandscapeStackedBridgeMin,
             MixScene.LandscapeStackedWidthShare, MixScene.LandscapeStackedBridgeShare, MixScene.LandscapeStackedBridgeMinWidth,
-            MixScene.LandscapeStackedBridgeWidthShare, MixScene.LandscapeStackedCaptionShare);
+            MixScene.LandscapeStackedBridgeWidthShare, MixScene.LandscapeStackedCaptionShare,
+            MixScene.LandscapeStackedCaptionMin, MixScene.LandscapeStackedGap);
 
         var parseArrangement = new List<ArrangementKeyCase>();
         foreach (string? key in new[] { "pair", "diagonal", "stacked", " Diagonal ", "STACKED", "columns", "", null })
@@ -597,6 +599,8 @@ public sealed class MixSceneContractTests
         AssertClose(k.LandscapeStackedBridgeMinWidth, MixScene.LandscapeStackedBridgeMinWidth, tol, "arrangementConstants.landscapeStackedBridgeMinWidth");
         AssertClose(k.LandscapeStackedBridgeWidthShare, MixScene.LandscapeStackedBridgeWidthShare, tol, "arrangementConstants.landscapeStackedBridgeWidthShare");
         AssertClose(k.LandscapeStackedCaptionShare, MixScene.LandscapeStackedCaptionShare, tol, "arrangementConstants.landscapeStackedCaptionShare");
+        AssertClose(k.LandscapeStackedCaptionMin, MixScene.LandscapeStackedCaptionMin, tol, "arrangementConstants.landscapeStackedCaptionMin");
+        AssertClose(k.LandscapeStackedGap, MixScene.LandscapeStackedGap, tol, "arrangementConstants.landscapeStackedGap");
 
         foreach (var c in contract.ParseArrangement)
             Assert.Equal(c.Expected, MixScene.ArrangementKey(MixScene.ParseArrangement(c.Key)));
