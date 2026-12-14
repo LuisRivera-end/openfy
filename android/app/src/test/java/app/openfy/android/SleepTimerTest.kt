@@ -1,5 +1,6 @@
 package app.openfy.android
 
+import androidx.media3.common.Player
 import app.openfy.android.playback.SleepTimer
 import app.openfy.android.playback.SleepTimerState
 import app.openfy.android.playback.SleepTimerStore
@@ -36,6 +37,23 @@ class SleepTimerTest {
         assertEquals(0f, gain(3000), 0f)
         assertEquals(0f, gain(3100), 0f)
         assertEquals(0f, SleepTimer.fadeGain(0, 0, 1f), 0f)
+    }
+
+    @Test fun focusLossKeepsExpiryButExplicitPausesCancelIt() {
+        assertFalse(SleepTimer.cancelsFadeOnPause(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS, false))
+        assertFalse(SleepTimer.cancelsFadeOnPause(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, true))
+        assertFalse(SleepTimer.cancelsFadeOnPause(Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM, false))
+        assertTrue(SleepTimer.cancelsFadeOnPause(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, false))
+        assertTrue(SleepTimer.cancelsFadeOnPause(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY, true))
+        assertTrue(SleepTimer.cancelsFadeOnPause(Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE, false))
+    }
+
+    @Test fun duckingAndRegainingFocusPreserveFadeProgress() {
+        val half = SleepTimer.fadeGain(1500, SleepTimer.FadeDurationMs, 1f)
+        assertEquals(0.1f, SleepTimer.focusGain(true, half), 0f)
+        assertEquals(0.5f, SleepTimer.focusGain(false, half), 0f)
+        assertEquals(0.2f, SleepTimer.focusGain(true, 1f), 0f)
+        assertEquals(0f, SleepTimer.focusGain(false, 0f), 0f)
     }
 
     @Test fun onlyEndOfTrackPreventsAdvance() {

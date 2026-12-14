@@ -952,10 +952,11 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeFromPlaylist(playlist: PlaylistRow, song: Song) {
         run {
-            val ids = CollectionRules.entries(playlist.entries)
+            val current = dao.playlist(playlist.id) ?: return@run
+            val ids = CollectionRules.entries(current.entries)
             if (song.id !in ids) return@run
             val entries = CollectionRules.encode(ids.filterNot { it == song.id })
-            app.repository.savePlaylist(playlist.copy(entries = entries))
+            app.repository.savePlaylist(current.copy(entries = entries))
             notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
                 .t("player.removedFromPlaylist")
         }
@@ -1088,28 +1089,38 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
 
     private val suggestionItems = MutableStateFlow<List<String>>(emptyList())
     val searchSuggestions: StateFlow<List<String>> = suggestionItems.asStateFlow()
-    private var suggestionJob: Job? = null
+    private var suggestionDebounce: Job? = null
+    private var suggestionGeneration = 0L
     private var lastSubmittedQuery = ""
 
     internal fun clearSuggestions() {
-        suggestionJob?.cancel()
-        suggestionJob = null
+        suggestionGeneration++
+        suggestionDebounce?.cancel()
+        suggestionDebounce = null
         suggestionItems.value = emptyList()
     }
 
     private fun requestSuggestions(query: String) {
         clearSuggestions()
-        val trimmed = query.trim()
+        val trimmed = SearchSuggestions.trimQuery(query)
         if (trimmed.length < SearchSuggestions.minChars || trimmed == lastSubmittedQuery || !networkAvailable) return
-        suggestionJob = viewModelScope.launch {
+        val generation = suggestionGeneration
+        suggestionDebounce = viewModelScope.launch {
             delay(SearchSuggestions.debounceMs)
-            if (!networkAvailable || search.value.query != query) return@launch
+            suggestionDebounce = null
+            if (!networkAvailable || search.value.query != query || player.value.buffering ||
+                searchBucketJobs.values.any { it.isActive }
+            ) return@launch
             val terms = try {
-                SearchSuggestions.visible(trimmed, app.provider.searchSuggestions(trimmed))
+                // Cancelling an evaluation tears down the shared QuickJS session.
+                val suggestions = withContext(NonCancellable) { app.provider.searchSuggestions(trimmed) }
+                SearchSuggestions.visible(trimmed, suggestions)
             } catch (_: Exception) {
                 emptyList()
             }
-            if (isActive && networkAvailable && search.value.query == query) suggestionItems.value = terms
+            if (isActive && generation == suggestionGeneration && networkAvailable && search.value.query == query) {
+                suggestionItems.value = terms
+            }
         }
     }
 
@@ -1145,7 +1156,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun submitSearch() {
         clearSuggestions()
         val current = search.value
-        lastSubmittedQuery = current.query.trim()
+        lastSubmittedQuery = SearchSuggestions.trimQuery(current.query)
         if (!current.pending || current.query.trim().length < 2) return
         searchDebounceJob?.cancel()
         searchDebounceJob = null

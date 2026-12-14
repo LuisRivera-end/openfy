@@ -427,6 +427,7 @@ class PlaybackService : MediaSessionService() {
     private var hasAudioFocus = false
     private var resumeOnFocusGain = false
     private var ducked = false
+    private var sleepGain = 1f
     private var noisyReceiverRegistered = false
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
@@ -447,7 +448,7 @@ class PlaybackService : MediaSessionService() {
                 hasAudioFocus = true
                 if (ducked) {
                     ducked = false
-                    activeDeck.volume = 1f
+                    activeDeck.volume = sleepGain
                     fadingOutDeck?.volume = 1f
                 }
                 if (resumeOnFocusGain) {
@@ -475,7 +476,7 @@ class PlaybackService : MediaSessionService() {
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 ducked = true
-                activeDeck.volume = 0.2f
+                activeDeck.volume = SleepTimer.focusGain(ducked, sleepGain)
                 fadingOutDeck?.volume = 0.2f
             }
         }
@@ -647,6 +648,7 @@ class PlaybackService : MediaSessionService() {
         sessionPlayerB = DeckSessionPlayer(this, deckB)
 
         activeDeck = deckA
+        applySleepBoundary()
         activeEffects = deckAEffects
         activeSessionPlayer = sessionPlayerA
         standbyDeck = deckB
@@ -921,6 +923,12 @@ class PlaybackService : MediaSessionService() {
     private val sleepBlocksMixing: Boolean
         get() = fadingTimer != null || SleepTimer.shouldPauseInsteadOfAdvance(SleepTimerStore.state.value)
 
+    private fun applySleepBoundary() {
+        val atBoundary = SleepTimer.shouldPauseInsteadOfAdvance(SleepTimerStore.state.value)
+        deckA.pauseAtEndOfMediaItems = atBoundary && activeDeck === deckA
+        deckB.pauseAtEndOfMediaItems = atBoundary && activeDeck === deckB
+    }
+
     private fun observeSleepTimer() {
         scope.launch {
             var countdown: Job? = null
@@ -929,7 +937,7 @@ class PlaybackService : MediaSessionService() {
                 val atBoundary = SleepTimer.shouldPauseInsteadOfAdvance(timer)
                 if (atBoundary) cancelTransitionAndPreload()
                 // Media3 stops before rendering the first sample of the following item.
-                activeDeck.pauseAtEndOfMediaItems = atBoundary
+                applySleepBoundary()
                 updateMixesTransitions()
                 countdown = if (timer is SleepTimerState.At) scope.launch {
                     while (true) {
@@ -958,30 +966,28 @@ class PlaybackService : MediaSessionService() {
         }
         fadingTimer = timer
         updateMixesTransitions()
-        val startGain = deck.volume
+        val startGain = if (ducked) 1f else deck.volume
         val streamVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)
         val start = SystemClock.elapsedRealtime()
-        var gain = startGain
         try {
             while (SleepTimerStore.state.value == timer) {
                 // Hardware volume keys change STREAM_MUSIC independently of ExoPlayer.volume.
-                if (!deck.playWhenReady || deck.volume != gain ||
-                    audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) != streamVolume
-                ) break
-                val elapsed = SystemClock.elapsedRealtime() - start
-                gain = SleepTimer.fadeGain(elapsed, SleepTimer.FadeDurationMs, startGain)
-                deck.volume = gain
-                if (elapsed >= SleepTimer.FadeDurationMs) {
-                    onPlayerSetPlayWhenReady(deck, false)
+                if (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) != streamVolume) {
+                    interruptSleepFade()
                     break
                 }
+                val elapsed = SystemClock.elapsedRealtime() - start
+                sleepGain = SleepTimer.fadeGain(elapsed, SleepTimer.FadeDurationMs, startGain)
+                deck.volume = SleepTimer.focusGain(ducked, sleepGain)
+                if (elapsed >= SleepTimer.FadeDurationMs) break
                 delay(minOf(50L, SleepTimer.FadeDurationMs - elapsed))
             }
         } finally {
             fadingTimer = null
-            // Preserve a new explicit deck volume (including audio focus ducking).
-            if (deck.volume == gain) deck.volume = startGain
-            SleepTimerStore.finish(timer)
+            // User actions and replacement timers already revoked this expiry.
+            if (SleepTimerStore.finish(timer)) onPlayerSetPlayWhenReady(activeDeck, false)
+            sleepGain = 1f
+            deck.volume = SleepTimer.focusGain(ducked, startGain)
             updateMixesTransitions()
         }
     }
@@ -1014,7 +1020,8 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (deck !== activeDeck || playWhenReady) return
-            interruptSleepFade()
+            // Manual transient focus loss also reports USER_REQUEST on ExoPlayer.
+            if (SleepTimer.cancelsFadeOnPause(reason, resumeOnFocusGain)) interruptSleepFade()
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) finishAtTrackBoundary()
         }
 
@@ -1714,6 +1721,7 @@ class PlaybackService : MediaSessionService() {
                 exo.playWhenReady = false
             }
         } else {
+            interruptSleepFade()
             resumeOnFocusGain = false
             cancelTransitionAndPreload()
             exo.playWhenReady = false
@@ -2117,6 +2125,7 @@ class PlaybackService : MediaSessionService() {
 
             // Swap active <-> standby decks; outgoing stays fading out until completion/early EOF.
             activeDeck = incomingDeck
+            applySleepBoundary()
             activeEffects = incomingEffects
             activeSessionPlayer = incomingSessionPlayer
             standbyDeck = outgoingDeck

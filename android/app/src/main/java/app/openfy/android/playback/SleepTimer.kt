@@ -1,5 +1,6 @@
 package app.openfy.android.playback
 
+import androidx.media3.common.Player
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -28,6 +29,16 @@ object SleepTimer {
     fun fadeGain(elapsedMs: Long, durationMs: Long, startGain: Float): Float =
         if (durationMs <= 0) 0f
         else startGain.coerceIn(0f, 1f) * (1f - elapsedMs.coerceIn(0, durationMs).toFloat() / durationMs)
+
+    internal fun cancelsFadeOnPause(reason: Int, resumeOnFocusGain: Boolean): Boolean =
+        when (reason) {
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> true
+            Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> !resumeOnFocusGain
+            Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> true
+            else -> false
+        }
+
+    internal fun focusGain(ducked: Boolean, gain: Float): Float = if (ducked) gain * 0.2f else gain
 
     fun shouldPauseInsteadOfAdvance(state: SleepTimerState) = state == SleepTimerState.EndOfTrack
 }
