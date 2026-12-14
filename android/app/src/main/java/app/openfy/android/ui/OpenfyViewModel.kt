@@ -19,6 +19,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
 import app.openfy.android.OpenfyApplication
+import app.openfy.android.WallpaperFps
 import app.openfy.android.data.*
 import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.lyrics.hasInternetConnection
@@ -282,6 +283,21 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val recapMuted: StateFlow<Boolean> = app.preferences.data
         .map { it[recapMutedKey] ?: false }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** Live wallpaper draw rate (Ajustes → Fondo animado); the engine collects the same preference. */
+    val wallpaperFps: StateFlow<WallpaperFps> = app.preferences.data
+        .map { WallpaperFps.fromPref(it[WallpaperFpsPref]) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WallpaperFps.NORMAL)
+    /** Whether the user picked their own still idle image for the lock screen fallback. */
+    val wallpaperFallbackLockSet: StateFlow<Boolean> = app.preferences.data
+        .map { it[WallpaperFallbackLockPref] ?: (it[WallpaperFallbackPref] ?: false) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** Whether the user picked their own still idle image for the home screen fallback. */
+    val wallpaperFallbackHomeSet: StateFlow<Boolean> = app.preferences.data
+        .map { it[WallpaperFallbackHomePref] ?: (it[WallpaperFallbackPref] ?: false) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val recapPeriods: StateFlow<List<RecapPeriod>> = library
@@ -818,6 +834,21 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun setRecapMuted(muted: Boolean) {
         viewModelScope.launch {
             runCatching { app.preferences.edit { it[recapMutedKey] = muted } }
+        }
+    }
+    fun setWallpaperFps(wallpaperFps: WallpaperFps) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[WallpaperFpsPref] = wallpaperFps.prefValue } }
+        }
+    }
+    fun setWallpaperFallbackLockSet(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[WallpaperFallbackLockPref] = on } }
+        }
+    }
+    fun setWallpaperFallbackHomeSet(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[WallpaperFallbackHomePref] = on } }
         }
     }
     fun pauseMainPlayerForRecap() { controller?.takeIf { it.isPlaying }?.pause() }

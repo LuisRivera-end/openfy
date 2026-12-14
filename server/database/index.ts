@@ -173,6 +173,15 @@ export function getDatabase() {
       connection!.exec('PRAGMA user_version = 10')
     })()
   }
+  if (Number(connection.pragma('user_version', { simple: true })) < 11) {
+    connection.transaction(() => {
+      const columns = new Set((connection!.pragma('table_info(tracks)') as { name: string }[]).map(column => column.name))
+      if (!columns.has('mix_bpm_confidence')) connection!.exec('ALTER TABLE tracks ADD COLUMN mix_bpm_confidence REAL')
+      if (!columns.has('mix_key_confidence')) connection!.exec('ALTER TABLE tracks ADD COLUMN mix_key_confidence REAL')
+      connection!.exec('UPDATE tracks SET mix_scanned = 0 WHERE mix_scanned = 1 AND (mix_bpm_confidence IS NULL OR mix_key_confidence IS NULL)')
+      connection!.exec('PRAGMA user_version = 11')
+    })()
+  }
   database = drizzle(connection, { schema })
   return database
 }

@@ -134,12 +134,14 @@ Tiempos medidos: unos 12 s con snapshot y algo más en frío o con dos emuladore
 En **Windows PowerShell 5.1 no redirijas binarios** (`adb exec-out screencap -p > a.png` produce un PNG corrupto, re-codificado como texto). Usa:
 
 ```powershell
-& $adb -s $serial shell screencap -p /sdcard/openfy-shot.png
-& $adb -s $serial pull /sdcard/openfy-shot.png output\android-shots\shot.png
-& $adb -s $serial shell rm /sdcard/openfy-shot.png
+& $adb -s $serial shell screencap -p /data/local/tmp/openfy-shot.png
+& $adb -s $serial pull /data/local/tmp/openfy-shot.png output\android-shots\shot.png
+& $adb -s $serial shell rm /data/local/tmp/openfy-shot.png
 ```
 
 En Git Bash la redirección sí es segura: `adb -s emulator-5558 exec-out screencap -p > shot.png`.
+
+**Nunca guardes capturas en `/sdcard` (ni en `Pictures`):** MediaStore las indexa como fotos recientes y contaminan cualquier selector de fotos del sistema (p. ej. al probar la imagen de reposo del fondo animado en Ajustes → Fondo animado): la propia captura del selector aparece primera y desplaza las miniaturas entre que la miras y tocas, así que acabas importando tu captura en lugar de la foto buscada. `/data/local/tmp/` no se indexa y `adb pull` lee de ahí sin problema. Los volcados `uiautomator dump` a `/sdcard/*.xml` no contaminan (no son imágenes). Antes de tocar una miniatura de un selector, confirma su aspecto en la captura más reciente y, si algo pudo indexarse entretanto, vuelve a capturar.
 
 Luego revisa la imagen con la visión del propio agente. Una validación visual sin captura no cuenta como hecha.
 

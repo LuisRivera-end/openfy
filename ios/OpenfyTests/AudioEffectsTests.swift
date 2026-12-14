@@ -13,6 +13,32 @@ final class AudioEffectsTests: XCTestCase {
         return rows
     }
 
+    @MainActor
+    func testAutomixKeepsSameAudioMixAfterBassReset() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4410))
+            buffer.frameLength = buffer.frameCapacity
+            buffer.floatChannelData?[0].update(repeating: 0, count: Int(buffer.frameLength))
+            try file.write(from: buffer)
+        }
+        let item = AVPlayerItem(url: url)
+        let track = Track(videoId: "test", title: "Song", artists: [], album: nil, artwork: nil,
+                          duration: 0.1, source: "local")
+        let effects = AudioEffects.shared
+        effects.attach(to: item, track: track, automix: true)
+        await effects.preparation(for: item)?.value
+        let mix = try XCTUnwrap(item.audioMix)
+        effects.setBass(-12, on: item)
+        XCTAssertTrue(item.audioMix === mix)
+        effects.setBass(nil, on: item)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(item.audioMix === mix)
+    }
+
     func testNormalizationContract() throws {
         for row in try cases("normalization") {
             let fields = row["input"] as? [String: Any]
@@ -194,6 +220,25 @@ final class AudioEffectsTests: XCTestCase {
         XCTAssertEqual(restored.customPresets.count, 12)
         XCTAssertEqual(restored.presetName, "Plano")
         XCTAssertEqual(restored.preamp, 0)
+    }
+
+    func testBassShelfWithUserEffectsDisabledAndReturnToBypass() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+        buffer.frameLength = 4800
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        var values = SIMD16<Float>.zero
+        values[13] = -18
+        let tap = AudioEffectsTap(initial: values)
+        tap.prepare(format.streamDescription.pointee)
+        for i in 0..<4800 { samples[i] = 0.25 }
+        tap.process(buffer.mutableAudioBufferList, frames: 4800)
+        XCTAssertEqual(samples[4799], 0.25 * powf(10, -18.0 / 20), accuracy: 0.001)
+
+        tap.publish(.zero)
+        for i in 0..<4800 { samples[i] = 0.25 }
+        tap.process(buffer.mutableAudioBufferList, frames: 4800)
+        XCTAssertEqual(samples[4799], 0.25, accuracy: 0.00001)
     }
 
     func testRenderLayoutsAndRamp() throws {

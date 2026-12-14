@@ -15,6 +15,7 @@ on:
       - 'shared/**'
       - 'scripts/build-ios-provider.mjs'
       - 'tests/fixtures/artwork-contract.json'
+      - 'tests/fixtures/mix-contract.json'
       - '.github/workflows/ios.yml'
   pull_request:
     branches: [dev]
@@ -26,6 +27,7 @@ on:
       - 'shared/**'
       - 'scripts/build-ios-provider.mjs'
       - 'tests/fixtures/artwork-contract.json'
+      - 'tests/fixtures/mix-contract.json'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
     inputs:

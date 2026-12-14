@@ -41,7 +41,7 @@ final class LibraryDatabase: @unchecked Sendable {
         return LibraryDatabase(writer: queue)
     }
 
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1-library") { db in
             try db.create(table: "songs") { t in
@@ -162,6 +162,16 @@ final class LibraryDatabase: @unchecked Sendable {
             try db.execute(
                 sql: "CREATE INDEX IF NOT EXISTS idx_listening_day ON listening(day)"
             )
+        }
+        migrator.registerMigration("v6-mix-confidence") { db in
+            // Earlier builds added some or all of these columns on first access.
+            let names = Set(try db.columns(in: "songs").map(\.name))
+            guard !Set(["mixAnalyzerVersion", "bpmConfidence", "keyConfidence"]).isSubset(of: names) else { return }
+            try db.alter(table: "songs") { t in
+                if !names.contains("mixAnalyzerVersion") { t.add(column: "mixAnalyzerVersion", .integer) }
+                if !names.contains("bpmConfidence") { t.add(column: "bpmConfidence", .double) }
+                if !names.contains("keyConfidence") { t.add(column: "keyConfidence", .double) }
+            }
         }
         return migrator
     }

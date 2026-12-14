@@ -16,6 +16,10 @@ export interface TrackMixAnalysis {
   bpm: number
   beatOffsetMs: number
   camelot: string
+  /** 0..1 reliability of `bpm`/`beatOffsetMs`; absent on older analyses (treated as reliable). */
+  bpmConfidence?: number
+  /** 0..1 reliability of `camelot`; absent on older analyses (treated as reliable). */
+  keyConfidence?: number
   introEndMs?: number
   introPeakMs?: number
   outroFadeStartMs?: number

@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Openfy.Core;
 using Openfy.Windows.Graphics;
+using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
 
 namespace Openfy.Windows.Views;
@@ -42,9 +43,9 @@ public sealed partial class PlayerWindow
 
     private Border? mixOut, mixIn, mixKnob;
     private Image? mixOutImage, mixInImage;
-    private StackPanel? mixOutCaption, mixInCaption, mixBridge;
+    private StackPanel? mixOutCaption, mixInCaption;
     private TextBlock? mixOutTitle, mixOutArtist, mixInTitle, mixInArtist, mixLabel, mixFigure, mixFigureNote;
-    private Grid? mixTrack;
+    private Grid? mixBridge, mixTrack;
     private GradientStop? mixRailFrom, mixRailTo;
     private MixBeams? mixBeams;
     private MixStart? mixScene;
@@ -69,11 +70,13 @@ public sealed partial class PlayerWindow
     private const double MixClockMaxLead = 0.1;
     private double mixClock, mixReported, mixReportedAt, mixLastFrame;
     private bool mixClocked;
-    // Frame pacing of the scene (QA): intervals between rendered frames, in seconds.
+    // Frame pacing of the scene (diagnostics & QA): intervals between rendered frames, in seconds.
     private readonly double[] mixFrameIntervals = new double[4096];
     private int mixFrameCount;
     private long mixRenderedAt;
     private bool mixPumped;
+    private double mixDisplayHz = 60;
+    private string mixModeName = "automix";
 
     private void InitializeAutomix(Grid root)
     {
@@ -118,12 +121,13 @@ public sealed partial class PlayerWindow
     /// <summary>
     /// The crossfader between the covers: the transition mode, a rail tinted from the outgoing cover's colour to the
     /// incoming one's with a fader cap that follows the mix, and one figure (tempo or length) with its caption.
+    /// Uses fixed Grid rows so countdown text updates never invalidate the rail or fader cap layout.
     /// </summary>
-    private StackPanel MixBridge()
+    private Grid MixBridge()
     {
         mixLabel = Ui.Text("", 13, true, Fixed);
         mixLabel.CharacterSpacing = 280; mixLabel.Foreground = Ui.Brush("#FFFFFFD9"); mixLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        mixTrack = new Grid { Height = MixCapHeight };
+        mixTrack = new Grid { Height = MixCapHeight, UseLayoutRounding = false };
         mixRailFrom = new GradientStop { Offset = 0, Color = Ui.Brush("#FFFFFF").Color };
         mixRailTo = new GradientStop { Offset = 1, Color = Ui.Brush("#FFFFFF").Color };
         var rail = new LinearGradientBrush { StartPoint = new(0, 0.5), EndPoint = new(1, 0.5), GradientStops = { mixRailFrom, mixRailTo }, Opacity = 0.85 };
@@ -131,18 +135,22 @@ public sealed partial class PlayerWindow
         // End ticks: the outgoing deck on the left, the incoming one on the right.
         foreach (var align in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
             mixTrack.Children.Add(new Border { Width = 2, Height = 20, CornerRadius = new(1), HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, Background = Ui.Brush("#FFFFFF66") });
-        // A DJ fader cap: a white key with a dark groove across it.
-        var cap = new Grid { Width = MixCapWidth, Height = MixCapHeight, HorizontalAlignment = HorizontalAlignment.Left };
+        // A DJ fader cap: a white key with a dark groove across it. Subpixel rounding disabled for smooth motion at any refresh rate.
+        var cap = new Grid { Width = MixCapWidth, Height = MixCapHeight, HorizontalAlignment = HorizontalAlignment.Left, UseLayoutRounding = false };
         cap.Children.Add(new Border { CornerRadius = new(4), Background = Ui.Brush("#FFFFFF"), BorderThickness = new(1), BorderBrush = Ui.Brush("#00000033") });
         cap.Children.Add(new Border { Width = 10, Height = 2, CornerRadius = new(1), Background = Ui.Brush("#0000004D"), VerticalAlignment = VerticalAlignment.Center });
-        mixKnob = new Border { Child = cap, HorizontalAlignment = HorizontalAlignment.Left };
+        mixKnob = new Border { Child = cap, HorizontalAlignment = HorizontalAlignment.Left, UseLayoutRounding = false };
         mixTrack.Children.Add(mixKnob);
         // Sized by PlaceMix to the gap; tabular digits keep the countdown from shifting sideways as it ticks.
         mixFigure = PlayerControls.SingleLine("", 26, true, Fixed); mixFigure.HorizontalAlignment = HorizontalAlignment.Center;
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(mixFigure, FontNumeralAlignment.Tabular);
         mixFigureNote = PlayerControls.SingleLine("", 15, palette: Fixed); mixFigureNote.Foreground = Ui.Brush("#FFFFFFA6"); mixFigureNote.HorizontalAlignment = HorizontalAlignment.Center;
         var figure = new StackPanel { Spacing = 2, Margin = new(0, 4, 0, 0) }; figure.Children.Add(mixFigure); figure.Children.Add(mixFigureNote);
-        var bridge = new StackPanel { Spacing = 12, Height = MixBridgeHeight, Visibility = Visibility.Collapsed, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        var bridge = new Grid { RowSpacing = 12, Height = MixBridgeHeight, Visibility = Visibility.Collapsed, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
+        bridge.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
+        bridge.RowDefinitions.Add(new RowDefinition { Height = new GridLength(MixCapHeight) });
+        bridge.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(mixLabel, 0); Grid.SetRow(mixTrack, 1); Grid.SetRow(figure, 2);
         bridge.Children.Add(mixLabel); bridge.Children.Add(mixTrack); bridge.Children.Add(figure);
         AutomationProperties.SetLiveSetting(bridge, AutomationLiveSetting.Polite);
         return bridge;
@@ -213,6 +221,8 @@ public sealed partial class PlayerWindow
         mixLyricsQueued = mixLyricsPrepared = mixLyricsRevealed = false; mixPreparedLyrics = null;
         mixClock = mixReported = 0; mixClocked = false; mixBass = 0; mixFrameCount = 0; mixPairSide = mixBridgeWidth = -1;
         mixRenderedAt = Stopwatch.GetTimestamp(); mixPumped = false;
+        mixModeName = model.AudioEffects.TransitionMode == "automix" ? "automix" : "crossfade";
+        try { mixDisplayHz = WindowsIntegration.Display(WindowsIntegration.Handle(this)).Hz; } catch { mixDisplayHz = 60; }
 
         mixOutImage.Source = artwork.Source;
         string queueId = mix.Incoming.Entry.QueueId;
@@ -300,7 +310,7 @@ public sealed partial class PlayerWindow
             title.Text = mix.Incoming.Title; artist.Text = mix.Incoming.Artist;
         }
         if (mixCountdown && mixFigure != null) {
-            string left = MixSeconds(mix.DurationSec - mixReported);
+            string left = MixSeconds(mix.DurationSec - mixClock);
             if (mixFigure.Text != left) mixFigure.Text = left;
         }
         double grow = MixScene.Grow(mixClock, mix.DurationSec);
@@ -335,9 +345,9 @@ public sealed partial class PlayerWindow
 
     private void QueueMixLyrics(MixStart mix, double phase)
     {
-        // Build the lyric tree outside Rendering, only while the pair is still resting.
+        // Build the lyric tree outside Rendering at low priority, only while the pair is still resting.
         int own = mixGeneration;
-        mixLyricsQueued = DispatcherQueue.TryEnqueue(() => {
+        mixLyricsQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => {
             if (own != mixGeneration || !ReferenceEquals(mixScene, mix)) return;
             mixLyricsQueued = false;
             try {
@@ -418,6 +428,9 @@ public sealed partial class PlayerWindow
             HideMixBase();
         }
         double frameTime = args is RenderingEventArgs rendering ? rendering.RenderingTime.TotalSeconds : now / (double)Stopwatch.Frequency;
+        // Honour power-saving 24 FPS mode (Force24 or another fullscreen app) while running at native 60..X Hz otherwise.
+        double targetFps = EffectiveMixTargetFps();
+        if (mixClocked && targetFps > 0 && targetFps < mixDisplayHz - 1 && progress < 1 && frameTime - mixLastFrame < 1.0 / targetFps - 0.001) return;
         // A switch between the compositor clock and the QA pump has no meaningful interval.
         if (mixClocked && mixFrameCount < mixFrameIntervals.Length && frameTime - mixLastFrame is > 0 and < 1) mixFrameIntervals[mixFrameCount++] = frameTime - mixLastFrame;
         // Bass envelope, with the ambient shader's attack and release, for the louder cover's pulse.
@@ -517,12 +530,27 @@ public sealed partial class PlayerWindow
         return true;
     }
 
+    private double EffectiveMixTargetFps() => TargetFps > 0 ? TargetFps : mixDisplayHz;
+
     /// <summary>Median, 95th percentile and worst interval between scene frames, in milliseconds (QA).</summary>
     internal (int Frames, double MedianMs, double P95Ms, double MaxMs) MixFramePacing()
     {
-        if (mixFrameCount == 0) return (0, 0, 0, 0);
-        var sorted = mixFrameIntervals.Take(mixFrameCount).Order().ToArray();
-        return (mixFrameCount, sorted[sorted.Length / 2] * 1000, sorted[(int)Math.Min(sorted.Length - 1, Math.Ceiling(sorted.Length * 0.95) - 1)] * 1000, sorted[^1] * 1000);
+        var p = MixScene.SummarizePacing(mixFrameIntervals.AsSpan(0, mixFrameCount), EffectiveMixTargetFps());
+        return (p.Frames, p.MedianMs, p.P95Ms, p.MaxMs);
+    }
+
+    /// <summary>Records scene frame pacing in native.jsonl off the UI thread so production FPS can be inspected.</summary>
+    private void LogMixFps(string end)
+    {
+        if (mixFrameCount <= 0) return;
+        double hz = mixDisplayHz, target = EffectiveMixTargetFps();
+        var pacing = MixScene.SummarizePacing(mixFrameIntervals.AsSpan(0, mixFrameCount), target);
+        double elapsedMs = mixFirstFrameAt != 0 ? Stopwatch.GetElapsedTime(mixFirstFrameAt).TotalMilliseconds : 0;
+        string mode = mixModeName;
+        bool pumped = mixPumped;
+        string outcome = FormattableString.Invariant(
+            $"mode={mode} end={end} hz={hz:0.##} target={target:0.##} frames={pacing.Frames} fps={pacing.ActualFps:0.0} medianMs={pacing.MedianMs:0.00} p95Ms={pacing.P95Ms:0.00} maxMs={pacing.MaxMs:0.00} drops={pacing.Drops} pumped={(pumped ? 1 : 0)}");
+        ThreadPool.QueueUserWorkItem(_ => { try { SessionLog.Write("mix.fps", outcome, elapsedMs: Math.Round(elapsedMs, 1)); } catch { } });
     }
 
     private void HideMixExtras()
@@ -536,6 +564,7 @@ public sealed partial class PlayerWindow
         if (mixScene is not { } mix) return;
         if (mixMotionFading) HideMixBase();
         bool landed = !abrupt && model.Current?.Entry.QueueId == mix.Incoming.Entry.QueueId && model.Error.Length == 0;
+        LogMixFps(landed ? "landed" : "abrupt");
         // Keep the same rendering subscription until the decoded base has been presented.
         if (landed) BeginMixHandoff(mix, mixGeneration);
         else CompositionTarget.Rendering -= MixFrame;
@@ -672,6 +701,7 @@ public sealed partial class PlayerWindow
             EndMixHandoff();
             mixBeams?.Hide();
             if (!reset) return;
+            if (mixScene != null) LogMixFps("cancelled");
             CompositionTarget.Rendering -= MixFrame;
             mixScene = null;
             if (mixMotionFading) HideMixBase();

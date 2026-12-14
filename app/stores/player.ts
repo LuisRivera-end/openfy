@@ -1,9 +1,12 @@
 import { defineStore } from 'pinia'
 import {
   ambientAnalysis,
+  audioClockTime,
   cancelMixTransition,
   cancelPreparedMixGraph,
   clampMixElapsed,
+  compensateTransitionLatency,
+  computeBeatmatchRate,
   connectAudioDecks,
   finishMixTransition,
   mixElapsedSec,
@@ -15,7 +18,15 @@ import {
 } from '../lib/audio-graph'
 import { normalizationGain, youtubeLoudnessToLufs } from '../../shared/utils/loudness'
 import { parseLoudness, rememberLoudness, serializeLoudness } from '../../shared/utils/loudness-cache'
-import { computeTransitionPlan, equalPowerGains, nextShuffleMode, normalizeShuffleMode, type TransitionPlan } from '../../shared/utils/mix-analysis'
+import {
+  computeTransitionPlan,
+  equalPowerGains,
+  nextShuffleMode,
+  normalizeShuffleMode,
+  type TransitionPlan,
+  type TransitionPlanOptions,
+  type TransitionTrackInput,
+} from '../../shared/utils/mix-analysis'
 import { identifyQueue, restoreQueue, reorderPending, orderPending, mixNextRound, repeatShuffleRecoveryMatches } from '../../shared/utils/queue'
 import { localDatabase, readLocal, writeLocal } from '../lib/local'
 import { assetUrl, streamingAssetUrl } from '../../shared/utils/media'
@@ -209,6 +220,8 @@ ext) or at the end of the queue. Per device. */
   let preparedGeneration = 0
   let failedPreload: { key: string; queueId?: string; generation: number } | null = null
 
+  const BEATMATCH_TICK_MS = 50
+  const GAPLESS_TRIGGER_WINDOW_SEC = 0.05
   let fadingOutDeckKey: AudioDeckId | null = null
   const mixScene = ref<MixSceneSignal | null>(null)
   let mixSceneGeneration = 0
@@ -220,13 +233,15 @@ ext) or at the end of the queue. Per device. */
   let transitionTriggerTimer: ReturnType<typeof setTimeout> | undefined
   let cancelFadePauseTimer: ReturnType<typeof setTimeout> | undefined
   let fallbackMixTimer: ReturnType<typeof setInterval> | undefined
-  let beatmatchRaf = 0
+  let beatmatchTimer: ReturnType<typeof setInterval> | undefined
   let beatmatchState: {
     deck: AudioDeckId
     initialRate: number
     targetRate: number
     startedAt: number
-    durationMs: number
+    useAudioClock: boolean
+    holdSec: number
+    recoverSec: number
   } | null = null
 
   const preparedDeckKey = (): AudioDeckId | null => preparedKey ? otherDeckKey(activeDeckKey) : null
@@ -385,14 +400,51 @@ ext) or at the end of the queue. Per device. */
     failedPreload = null
     invalidatePreparedNext()
     if (on) abortActiveTransition(false)
-    if (entry?.source !== 'youtube') return
+    if (entry?.source !== 'youtube') {
+      if (!on) void maybePreloadOrTransition()
+      return
+    }
     if (on && !videoMatches.value[entry.song.videoId]) void resolveVideo(entry.song)
     if (before !== audibleVideoId(entry)) switchDeckRecording(activeAudio()?.getAttribute('src') ? livePosition() : pendingRestorePosition || position.value)
     else loadedVideo.value = videoShownFor(entry)
     if (!on) void maybePreloadOrTransition()
   }
-  const transitionsOff = () => effects.transitionMode === 'off' || (videoMode.value && currentEntry.value?.source === 'youtube')
-  const mixesTransitions = computed(() => !transitionsOff() && repeat.value !== 'one')
+  const videoTransitionsBlocked = (nextEntry?: PlaybackEntry | null) =>
+    videoMode.value && (currentEntry.value?.source === 'youtube' || nextEntry?.source === 'youtube')
+
+  function transitionTrackInput(entry: PlaybackEntry | undefined, durationSec: number): TransitionTrackInput {
+    if (entry?.source === 'local') {
+      const track = library.trackMap.get(entry.trackId)
+      return {
+        durationSec,
+        analysis: track?.mixAnalysis,
+        albumId: track?.albumId ?? null,
+        disc: track?.disc ?? null,
+        trackNumber: track?.trackNumber ?? null,
+      }
+    }
+    if (entry?.source === 'youtube') {
+      return {
+        durationSec,
+        analysis: undefined,
+        albumId: entry.song.albumId ?? null,
+        disc: null,
+        trackNumber: null,
+      }
+    }
+    return { durationSec, analysis: undefined }
+  }
+
+  function transitionPlanOptions(nextEntry?: PlaybackEntry | null): TransitionPlanOptions {
+    return {
+      mode: videoTransitionsBlocked(nextEntry) ? 'off' : effects.transitionMode,
+      crossfadeSeconds: effects.crossfadeSeconds,
+      smartDuration: effects.smartDuration,
+      inOrder: shuffleMode.value === 'off',
+    }
+  }
+
+  const mixesTransitions = computed(() => effects.transitionMode !== 'off' && !videoTransitionsBlocked() && repeat.value !== 'one')
 
   function describeEntry(entry: PlaybackEntry | undefined) {
     const track = describePlayback(entry, library.trackMap)
@@ -602,13 +654,22 @@ ext) or at the end of the queue. Per device. */
     el.volume = volume.value
   }
 
+  function stopBeatmatchRamp(resetRate = false) {
+    clearInterval(beatmatchTimer); beatmatchTimer = undefined
+    const deck = beatmatchState?.deck
+    beatmatchState = null
+    if (resetRate && deck) {
+      const el = deckElement(deck)
+      if (el) setPlaybackRate(el, 1)
+    }
+  }
+
   function clearTransitionTimers() {
     clearTimeout(transitionFinishTimer); transitionFinishTimer = undefined
     clearTimeout(transitionTriggerTimer); transitionTriggerTimer = undefined
     clearTimeout(cancelFadePauseTimer); cancelFadePauseTimer = undefined
     clearInterval(fallbackMixTimer); fallbackMixTimer = undefined
-    cancelAnimationFrame(beatmatchRaf); beatmatchRaf = 0
-    beatmatchState = null
+    stopBeatmatchRamp()
     transitionStarting = false
   }
 
@@ -647,11 +708,10 @@ ext) or at the end of the queue. Per device. */
     if (fadingOutDeckKey !== outKey || activeDeckKey !== inKey) return
     clearTimeout(transitionFinishTimer); transitionFinishTimer = undefined
     clearInterval(fallbackMixTimer); fallbackMixTimer = undefined
-    cancelAnimationFrame(beatmatchRaf); beatmatchRaf = 0
-    beatmatchState = null
     const inEl = deckElement(inKey)
     if (inEl) {
-      setPlaybackRate(inEl, 1)
+      // M1: keep an active beatmatch recovery ramp running after the outgoing deck retires.
+      if (beatmatchState?.deck !== inKey) setPlaybackRate(inEl, 1)
       inEl.volume = volume.value
     }
     const outEl = deckElement(outKey)
@@ -713,16 +773,20 @@ ext) or at the end of the queue. Per device. */
     const activeDur = activeEl && Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
     if (activeDur > 1 && preparedPlan) {
       const updatedPlan = computeTransitionPlan(
-        { durationSec: activeDur, analysis: mixAnalysisFor(currentEntry.value) },
-        { durationSec: preparedDuration, analysis: mixAnalysisFor(preparedEntry) },
-        { mode: effects.transitionMode, crossfadeSeconds: effects.crossfadeSeconds, smartDuration: effects.smartDuration },
+        transitionTrackInput(currentEntry.value, activeDur),
+        transitionTrackInput(preparedEntry, preparedDuration),
+        transitionPlanOptions(preparedEntry),
       )
-      if (updatedPlan.kind === 'none' || updatedPlan.durationSec <= 0) {
-        invalidatePreparedNext()
-        return
-      }
       preparedPlan = updatedPlan
-      if (updatedPlan.incomingStartSec > 0.05 && Math.abs(standbyEl.currentTime - updatedPlan.incomingStartSec) > 0.25) {
+      if (updatedPlan.kind === 'none') {
+        if (standbyEl.currentTime > 0.05) {
+          preparedSeekPending = 0
+          preparedSeekAttempts = 0
+          applyPreparedSeek()
+        } else {
+          preparedSeekPending = null
+        }
+      } else if (updatedPlan.incomingStartSec > 0.05 && Math.abs(standbyEl.currentTime - updatedPlan.incomingStartSec) > 0.25) {
         preparedSeekPending = updatedPlan.incomingStartSec
         preparedSeekAttempts = 0
       }
@@ -774,22 +838,207 @@ ext) or at the end of the queue. Per device. */
     invalidatePreparedNext()
   }
 
-  function stepBeatmatch(now: number) {
-    beatmatchRaf = 0
-    if (!beatmatchState) return
-    const el = deckElement(beatmatchState.deck)
-    if (!el || activeDeckKey !== beatmatchState.deck || !playing.value) {
-      beatmatchState = null
+  function stepBeatmatch() {
+    const state = beatmatchState
+    if (!state) { stopBeatmatchRamp(); return }
+    const el = deckElement(state.deck)
+    if (!el || activeDeckKey !== state.deck || !playing.value) {
+      stopBeatmatchRamp(!!el && activeDeckKey === state.deck)
       return
     }
-    const p = Math.min(1, Math.max(0, (now - beatmatchState.startedAt) / beatmatchState.durationMs))
-    const rate = beatmatchState.initialRate + (beatmatchState.targetRate - beatmatchState.initialRate) * p
-    setPlaybackRate(el, rate)
-    if (p < 1) beatmatchRaf = requestAnimationFrame(stepBeatmatch)
-    else beatmatchState = null
+    const now = state.useAudioClock ? audioClockTime() : performance.now() / 1000
+    if (now === null) return
+    const elapsedSec = Math.max(0, now - state.startedAt)
+    const { rate, done } = computeBeatmatchRate(
+      elapsedSec,
+      state.initialRate,
+      state.targetRate,
+      state.holdSec,
+      state.recoverSec,
+    )
+    if (Math.abs(el.playbackRate - rate) > 1e-4) setPlaybackRate(el, rate)
+    if (done) {
+      setPlaybackRate(el, state.targetRate)
+      stopBeatmatchRamp()
+      updateMediaPosition()
+    }
+  }
+
+  function commitInstantDeckSwitch(params: {
+    outgoingKey: AudioDeckId
+    incomingKey: AudioDeckId
+    outgoingEl: HTMLAudioElement
+    incomingEl: HTMLAudioElement
+    targetEntry: PlaybackEntry
+    targetIndex: number
+    targetStartsNewRound: boolean
+    targetRoundSnapshot: PlaybackEntry[] | undefined
+    targetAsset: string
+    targetTrackDuration: number
+    activeDur: number
+    sampleOutgoing: boolean
+    outgoingSamplePos: number
+    logType: 'gapless-transition' | 'mix-transition'
+    logDetail?: string
+  }) {
+    const {
+      outgoingEl,
+      incomingEl,
+      incomingKey,
+      targetEntry,
+      targetIndex,
+      targetStartsNewRound,
+      targetRoundSnapshot,
+      targetAsset,
+      targetTrackDuration,
+      activeDur,
+      sampleOutgoing,
+      outgoingSamplePos,
+      logType,
+      logDetail,
+    } = params
+
+    transitionStarting = false
+    stopBeatmatchRamp()
+    if (sampleOutgoing) {
+      telemetry.sample(outgoingSamplePos, activeDur, playing.value && !buffering.value)
+      void telemetry.checkpoint()
+    }
+
+    clearPreparedFields()
+    if (targetStartsNewRound && targetRoundSnapshot) queue.value = targetRoundSnapshot
+    index.value = targetIndex
+
+    setActiveDeckElement(incomingKey)
+    setActiveAudioDeck(incomingKey)
+    resetDeckElement(outgoingEl)
+    applyDeckNormalization(targetEntry, incomingKey)
+    setPlaybackRate(incomingEl, 1)
+    incomingEl.volume = volume.value
+    currentAsset = targetAsset
+    startedCurrent = true
+    buffering.value = false
+    playing.value = true
+    error.value = ''
+    pendingRestorePosition = 0
+    pendingSeekPosition = null
+    seekAttempts = 0
+    selectionGeneration++
+    failedTracks.clear()
+    loadedVideo.value = videoShownFor(targetEntry)
+
+    const incomingPos = Math.max(0, incomingEl.currentTime)
+    const incomingDur = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0 ? incomingEl.duration : (targetTrackDuration || 0)
+    duration.value = incomingDur
+    position.value = incomingPos
+    syncYoutubeDuration(targetEntry, incomingDur)
+
+    telemetry.select(targetEntry)
+    telemetry.reset(incomingPos, true)
+    updateMediaMetadata()
+    updateMediaPosition()
+    registerMediaActions()
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'
+    void persist()
+    log(logType, logDetail)
+    void maybePreloadOrTransition()
+  }
+
+  async function startGaplessTransition(fromEnded = false) {
+    if (
+      transitionStarting
+      || fadingOutDeckKey !== null
+      || !preparedEntry
+      || !preparedPlan
+      || preparedPlan.kind !== 'none'
+      || !preparedReady
+      || videoTransitionsBlocked(preparedEntry)
+      || repeat.value === 'one'
+    ) return
+    if (fromEnded ? (!wantsPlayback || !startedCurrent) : (!playing.value || buffering.value || pendingSeekPosition !== null || pendingRestorePosition > 0)) return
+
+    const outgoingKey = activeDeckKey
+    const incomingKey = otherDeckKey(outgoingKey)
+    const outgoingEl = deckElement(outgoingKey)
+    const incomingEl = deckElement(incomingKey)
+    if (!outgoingEl || !incomingEl || !deckA || !deckB) {
+      if (fromEnded) advance(1, true)
+      return
+    }
+
+    const activeDur = Number.isFinite(outgoingEl.duration) && outgoingEl.duration > 0 ? outgoingEl.duration : duration.value
+    const targetEntry = preparedEntry
+    const targetIndex = preparedIndex
+    const targetStartsNewRound = preparedStartsNewRound
+    const targetRoundSnapshot = preparedRoundSnapshot
+    const targetAsset = preparedAsset
+    const targetTrackDuration = preparedDuration
+    const ownPrepGen = preparedGeneration
+    const ownSelection = selectionGeneration
+    const originKey = preparedKey
+    const originQueueId = preparedQueueId
+
+    if (incomingEl.currentTime > 0.05) incomingEl.currentTime = 0
+    setPlaybackRate(incomingEl, 1)
+    incomingEl.volume = volume.value
+
+    transitionStarting = true
+    try {
+      connectAudioDecks(deckA, deckB)
+      await incomingEl.play()
+    } catch {
+      if (activeDeckKey !== outgoingKey) return
+      const wasStarting = transitionStarting
+      transitionStarting = false
+      if (wasStarting || (!preparedKey && !fadingOutDeckKey)) resetDeckElement(incomingEl)
+      if (wasStarting && preparedGeneration === ownPrepGen) {
+        if (originKey) failedPreload = { key: originKey, queueId: originQueueId ?? undefined, generation: ownSelection }
+        invalidatePreparedNext()
+      }
+      if (wasStarting && wantsPlayback && (fromEnded || outgoingEl.ended)) advance(1, true)
+      return
+    }
+
+    if (preparedGeneration !== ownPrepGen || activeDeckKey !== outgoingKey) {
+      if (activeDeckKey === outgoingKey) {
+        const wasStarting = transitionStarting
+        transitionStarting = false
+        if (wasStarting || (!preparedKey && !fadingOutDeckKey)) resetDeckElement(incomingEl)
+        if (wasStarting && wantsPlayback && (fromEnded || outgoingEl.ended)) advance(1, true)
+      }
+      return
+    }
+    if (!transitionStarting || !wantsPlayback || (!fromEnded && !playing.value && !outgoingEl.ended)) {
+      transitionStarting = false
+      resetDeckElement(incomingEl)
+      invalidatePreparedNext()
+      return
+    }
+
+    const samplePos = activeDur > 0 ? activeDur : Math.max(position.value, outgoingEl.currentTime)
+    commitInstantDeckSwitch({
+      outgoingKey,
+      incomingKey,
+      outgoingEl,
+      incomingEl,
+      targetEntry,
+      targetIndex,
+      targetStartsNewRound,
+      targetRoundSnapshot,
+      targetAsset,
+      targetTrackDuration,
+      activeDur,
+      sampleOutgoing: !fromEnded,
+      outgoingSamplePos: samplePos,
+      logType: 'gapless-transition',
+    })
   }
 
   async function startPreparedTransition() {
+    if (preparedPlan?.kind === 'none') {
+      await startGaplessTransition(false)
+      return
+    }
     if (
       transitionStarting
       || fadingOutDeckKey !== null
@@ -800,7 +1049,8 @@ ext) or at the end of the queue. Per device. */
       || !preparedEntry
       || !preparedPlan
       || !preparedReady
-      || !mixesTransitions.value
+      || videoTransitionsBlocked(preparedEntry)
+      || repeat.value === 'one'
     ) return
 
     const outgoingKey = activeDeckKey
@@ -810,21 +1060,9 @@ ext) or at the end of the queue. Per device. */
     if (!outgoingEl || !incomingEl || !deckA || !deckB) return
 
     const activeDur = Number.isFinite(outgoingEl.duration) && outgoingEl.duration > 0 ? outgoingEl.duration : duration.value
-    const remaining = activeDur - outgoingEl.currentTime
-    if (!Number.isFinite(remaining) || remaining < 0.5) {
-      invalidatePreparedNext()
-      return
-    }
-
-    const clampedDuration = Math.min(preparedPlan.durationSec, remaining)
-    if (clampedDuration < 0.5) {
-      invalidatePreparedNext()
-      return
-    }
-
-    const plan: TransitionPlan = clampedDuration === preparedPlan.durationSec
-      ? preparedPlan
-      : { ...preparedPlan, durationSec: clampedDuration }
+    const basePlan = preparedPlan
+    const hiddenAtTrigger = typeof document !== 'undefined' && document.hidden
+    const preComp = compensateTransitionLatency(basePlan, outgoingEl.currentTime, activeDur, hiddenAtTrigger)
 
     const targetEntry = preparedEntry
     const targetIndex = preparedIndex
@@ -837,38 +1075,49 @@ ext) or at the end of the queue. Per device. */
     const originKey = preparedKey
     const originQueueId = preparedQueueId
 
-    if (Math.abs(incomingEl.currentTime - plan.incomingStartSec) > 0.15) {
-      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : plan.incomingStartSec
-      incomingEl.currentTime = Math.max(0, Math.min(plan.incomingStartSec, maxIn))
+    if (Math.abs(incomingEl.currentTime - preComp.incomingStartSec) > 0.02) {
+      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : preComp.incomingStartSec
+      incomingEl.currentTime = Math.max(0, Math.min(preComp.incomingStartSec, maxIn))
     }
 
-    const initialRate = plan.kind === 'beatmatch' && Math.abs(plan.initialPlaybackRate - 1) > 0.002
+    const plan = preComp.effectivePlan
+    const initialRate = !preComp.directCut && plan.kind === 'beatmatch' && Math.abs(plan.initialPlaybackRate - 1) > 0.002
       ? plan.initialPlaybackRate
       : 1
     setPlaybackRate(incomingEl, initialRate)
     const hasWebAudio = typeof AudioContext !== 'undefined'
-    incomingEl.volume = hasWebAudio ? volume.value : 0
+    incomingEl.volume = (hasWebAudio || preComp.directCut) ? volume.value : 0
 
     transitionStarting = true
     try {
       connectAudioDecks(deckA, deckB)
-      prepareMixGraph()
+      if (!preComp.directCut) prepareMixGraph()
       await incomingEl.play()
     } catch {
-      if (!transitionStarting || preparedGeneration !== ownPrepGen || activeDeckKey !== outgoingKey) return
+      if (activeDeckKey !== outgoingKey) return
+      const wasStarting = transitionStarting
       transitionStarting = false
-      resetDeckElement(incomingEl)
-      cancelMixTransition(outgoingKey)
-      if (originKey) failedPreload = { key: originKey, queueId: originQueueId ?? undefined, generation: ownSelection }
-      invalidatePreparedNext()
+      if (wasStarting || (!preparedKey && !fadingOutDeckKey)) resetDeckElement(incomingEl)
+      if (wasStarting) cancelMixTransition(outgoingKey)
+      if (wasStarting && preparedGeneration === ownPrepGen) {
+        if (originKey) failedPreload = { key: originKey, queueId: originQueueId ?? undefined, generation: ownSelection }
+        invalidatePreparedNext()
+      }
+      if (wasStarting && wantsPlayback && outgoingEl.ended) advance(1, true)
       return
     }
 
     if (preparedGeneration !== ownPrepGen || activeDeckKey !== outgoingKey) {
-      if (activeDeckKey === outgoingKey) transitionStarting = false
+      if (activeDeckKey === outgoingKey) {
+        const wasStarting = transitionStarting
+        transitionStarting = false
+        if (wasStarting || (!preparedKey && !fadingOutDeckKey)) resetDeckElement(incomingEl)
+        if (wasStarting) cancelMixTransition(outgoingKey)
+        if (wasStarting && wantsPlayback && outgoingEl.ended) advance(1, true)
+      }
       return
     }
-    if (!transitionStarting || !playing.value || outgoingEl.ended || outgoingEl.paused) {
+    if (!transitionStarting || !wantsPlayback || (!playing.value && !outgoingEl.ended) || (outgoingEl.paused && !outgoingEl.ended)) {
       transitionStarting = false
       resetDeckElement(incomingEl)
       cancelMixTransition(outgoingKey)
@@ -876,19 +1125,39 @@ ext) or at the end of the queue. Per device. */
       return
     }
 
-    const liveRemaining = activeDur - outgoingEl.currentTime
-    if (!Number.isFinite(liveRemaining) || liveRemaining < 0.35) {
-      transitionStarting = false
-      resetDeckElement(incomingEl)
-      cancelMixTransition(outgoingKey)
-      invalidatePreparedNext()
+    const postComp = compensateTransitionLatency(basePlan, outgoingEl.currentTime, activeDur, hiddenAtTrigger)
+    if (Math.abs(incomingEl.currentTime - postComp.incomingStartSec) > 0.02) {
+      const maxIn = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0.5 ? incomingEl.duration - 0.5 : postComp.incomingStartSec
+      incomingEl.currentTime = Math.max(0, Math.min(postComp.incomingStartSec, maxIn))
+    }
+    if (preComp.directCut || postComp.directCut || outgoingEl.ended) {
+      const outgoingPos = activeDur > 0
+        ? Math.min(activeDur, Math.max(position.value, outgoingEl.currentTime, basePlan.outgoingStartSec))
+        : Math.max(position.value, outgoingEl.currentTime, basePlan.outgoingStartSec)
+      commitInstantDeckSwitch({
+        outgoingKey,
+        incomingKey,
+        outgoingEl,
+        incomingEl,
+        targetEntry,
+        targetIndex,
+        targetStartsNewRound,
+        targetRoundSnapshot,
+        targetAsset,
+        targetTrackDuration,
+        activeDur,
+        sampleOutgoing: !outgoingEl.ended,
+        outgoingSamplePos: outgoingPos,
+        logType: 'mix-transition',
+        logDetail: 'cut',
+      })
       return
     }
 
-    const finalDuration = Math.min(plan.durationSec, liveRemaining)
-    const finalPlan: TransitionPlan = finalDuration === plan.durationSec ? plan : { ...plan, durationSec: finalDuration }
+    const finalPlan = postComp.effectivePlan
 
     transitionStarting = false
+    stopBeatmatchRamp()
     const outgoingPos = activeDur > 0
       ? Math.min(activeDur, Math.max(position.value, finalPlan.outgoingStartSec))
       : Math.max(position.value, finalPlan.outgoingStartSec)
@@ -947,6 +1216,7 @@ ext) or at the end of the queue. Per device. */
     seekAttempts = 0
     selectionGeneration++
     failedTracks.clear()
+    loadedVideo.value = videoShownFor(targetEntry)
 
     const incomingPos = Math.max(0, incomingEl.currentTime > 0 || finalPlan.incomingStartSec <= 0 ? incomingEl.currentTime : finalPlan.incomingStartSec)
     const incomingDur = Number.isFinite(incomingEl.duration) && incomingEl.duration > 0 ? incomingEl.duration : (targetTrackDuration || 0)
@@ -962,15 +1232,20 @@ ext) or at the end of the queue. Per device. */
     void persist()
     log('mix-transition', finalPlan.kind)
 
-    if (initialRate !== 1) {
+    const targetRate = finalPlan.targetPlaybackRate || 1
+    if (finalPlan.kind === 'beatmatch' && Math.abs(initialRate - targetRate) > 0.002) {
+      const audioNow = audioClockTime()
+      const useAudioClock = audioNow !== null
       beatmatchState = {
         deck: incomingKey,
         initialRate,
-        targetRate: finalPlan.targetPlaybackRate || 1,
-        startedAt: performance.now(),
-        durationMs: Math.max(1, finalPlan.durationSec * 1000),
+        targetRate,
+        startedAt: useAudioClock ? audioNow : performance.now() / 1000,
+        useAudioClock,
+        holdSec: finalPlan.rateHoldSec,
+        recoverSec: finalPlan.rateRecoverSec,
       }
-      beatmatchRaf = requestAnimationFrame(stepBeatmatch)
+      beatmatchTimer = setInterval(stepBeatmatch, BEATMATCH_TICK_MS)
     }
 
     clearTimeout(transitionFinishTimer)
@@ -988,19 +1263,49 @@ ext) or at the end of the queue. Per device. */
       || buffering.value
       || transitionStarting
       || fadingOutDeckKey !== null
-      || !mixesTransitions.value
+      || videoTransitionsBlocked(preparedEntry)
+      || repeat.value === 'one'
     ) return
-    const timeUntilStart = preparedPlan.outgoingStartSec - activeEl.currentTime
-    if (timeUntilStart <= 0.03) {
+
+    const rate = Number.isFinite(activeEl.playbackRate) && activeEl.playbackRate > 0 ? activeEl.playbackRate : 1
+    if (preparedPlan.kind === 'none') {
+      const remaining = (activeDur - activeEl.currentTime) / rate
+      if (remaining <= GAPLESS_TRIGGER_WINDOW_SEC) {
+        clearTimeout(transitionTriggerTimer); transitionTriggerTimer = undefined
+        void startGaplessTransition(false)
+      } else if (remaining <= 1.5) {
+        const delayMs = remaining > 0.15
+          ? (remaining - 0.1) * 1000
+          : Math.max(4, (remaining - 0.04) * 1000)
+        clearTimeout(transitionTriggerTimer)
+        transitionTriggerTimer = setTimeout(() => {
+          transitionTriggerTimer = undefined
+          const el = activeAudio()
+          if (!el) return
+          const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration.value
+          maybeTriggerPreparedTransition(el, dur)
+        }, delayMs)
+      }
+      return
+    }
+
+    const timeUntilStart = (preparedPlan.outgoingStartSec - activeEl.currentTime) / rate
+    if (timeUntilStart <= 0.015) {
       clearTimeout(transitionTriggerTimer); transitionTriggerTimer = undefined
       void startPreparedTransition()
-    } else if (timeUntilStart <= 0.45 && activeDur - activeEl.currentTime >= 0.5) {
+    } else if (timeUntilStart <= 1.5 && activeDur - activeEl.currentTime >= 0.25) {
       prepareMixGraph()
+      const delayMs = timeUntilStart > 0.12
+        ? (timeUntilStart - 0.08) * 1000
+        : Math.max(4, (timeUntilStart - 0.008) * 1000)
       clearTimeout(transitionTriggerTimer)
       transitionTriggerTimer = setTimeout(() => {
         transitionTriggerTimer = undefined
-        void startPreparedTransition()
-      }, Math.max(0, timeUntilStart * 1000))
+        const el = activeAudio()
+        if (!el) return
+        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration.value
+        maybeTriggerPreparedTransition(el, dur)
+      }, delayMs)
     }
   }
 
@@ -1016,7 +1321,7 @@ ext) or at the end of the queue. Per device. */
       || transitionStarting
     ) return
 
-    if (!mixesTransitions.value) {
+    if (videoTransitionsBlocked() || repeat.value === 'one') {
       if (preparedKey) invalidatePreparedNext()
       return
     }
@@ -1025,10 +1330,10 @@ ext) or at the end of the queue. Per device. */
     const curEntry = currentEntry.value
     if (!activeEl || !curEntry || activeEl.seeking) return
     const activeDur = Number.isFinite(activeEl.duration) && activeEl.duration > 0 ? activeEl.duration : duration.value
-    if (!Number.isFinite(activeDur) || activeDur <= 2.0) return
+    if (!Number.isFinite(activeDur) || activeDur <= 1.0) return
 
     const candidate = findNextAutomatic()
-    if (!candidate) {
+    if (!candidate || videoTransitionsBlocked(candidate.entry)) {
       if (preparedKey) invalidatePreparedNext()
       return
     }
@@ -1042,22 +1347,16 @@ ext) or at the end of the queue. Per device. */
       : candidateDur
 
     const plan = computeTransitionPlan(
-      { durationSec: activeDur, analysis: mixAnalysisFor(curEntry) },
-      { durationSec: nextDur, analysis: mixAnalysisFor(candidate.entry) },
-      { mode: effects.transitionMode, crossfadeSeconds: effects.crossfadeSeconds, smartDuration: effects.smartDuration },
+      transitionTrackInput(curEntry, activeDur),
+      transitionTrackInput(candidate.entry, nextDur),
+      transitionPlanOptions(candidate.entry),
     )
-
-    if (plan.kind === 'none' || plan.durationSec <= 0) {
-      if (preparedKey) invalidatePreparedNext()
-      return
-    }
 
     const pos = activeEl.currentTime
     const remaining = activeDur - pos
     const preloadAt = Math.max(0, plan.outgoingStartSec - plan.preloadLeadSec)
-    if (remaining < 0.2 || (pos < preloadAt && remaining > plan.preloadLeadSec + 2)) return
-
     const startsNewRound = !!candidate.nextRound
+
     if (
       preparedKey === candidateKey
       && preparedQueueId === (candidate.entry.queueId ?? null)
@@ -1068,6 +1367,8 @@ ext) or at the end of the queue. Per device. */
       maybeTriggerPreparedTransition(activeEl, activeDur)
       return
     }
+
+    if (remaining < 0.2 || (pos < preloadAt && remaining > plan.preloadLeadSec + 2)) return
 
     if (
       failedPreload
@@ -1096,7 +1397,7 @@ ext) or at the end of the queue. Per device. */
     preparedAsset = asset
     preparedDuration = nextDur
     preparedReady = false
-    preparedSeekPending = plan.incomingStartSec > 0.05 ? plan.incomingStartSec : null
+    preparedSeekPending = plan.kind !== 'none' && plan.incomingStartSec > 0.05 ? plan.incomingStartSec : null
     preparedSeekAttempts = 0
 
     standbyEl.pause()
@@ -1381,7 +1682,7 @@ ext) or at the end of the queue. Per device. */
       failedPreload = null
       invalidatePreparedNext()
       if (mode === 'off') abortActiveTransition(false)
-      else void maybePreloadOrTransition()
+      void maybePreloadOrTransition()
     })
     watch([() => effects.crossfadeSeconds, () => effects.smartDuration], () => {
       failedPreload = null
@@ -1411,6 +1712,7 @@ ext) or at the end of the queue. Per device. */
       el.addEventListener('pause', () => {
         if (id !== activeDeckKey) return
         mixScene.value = null
+        if (beatmatchState?.deck === id) stopBeatmatchRamp(true)
         telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint(); playing.value = false; activity(); log('pause'); void persist(); if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
       })
       el.addEventListener('playing', () => {
@@ -1494,6 +1796,7 @@ ext) or at the end of the queue. Per device. */
         }
         if (id !== activeDeckKey) return
         telemetry.sample(el.currentTime, el.duration, false); void telemetry.checkpoint()
+        if (transitionStarting) return
         if (!wantsPlayback) { mixScene.value = null; return }
         // Some native decoders report completion without ever starting playback.
         // Keep that failure on the selected song instead of exhausting the queue.
@@ -1503,6 +1806,11 @@ ext) or at the end of the queue. Per device. */
           wantsPlayback = false; el.pause(); playing.value = false; buffering.value = false
           error.value = 'Este navegador no pudo iniciar el audio. Toca reproducir para reintentar.'
           activity(); log('premature-ended', JSON.stringify({ source: current.value?.source, readyState: el.readyState, duration: el.duration, currentTime: el.currentTime })); return
+        }
+        if (preparedEntry && preparedReady && preparedPlan?.kind === 'none' && !videoTransitionsBlocked(preparedEntry) && repeat.value !== 'one') {
+          log('ended')
+          void startGaplessTransition(true)
+          return
         }
         log('ended'); advance(1, true)
       })

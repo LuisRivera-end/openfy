@@ -15,22 +15,6 @@ public sealed class MixAnalysisTests
             ? value.GetDouble()
             : null;
 
-    private static TrackMixAnalysis? ParseAnalysis(JsonElement parent, string property)
-    {
-        if (!parent.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Object) return null;
-        return new TrackMixAnalysis(
-            value.GetProperty("bpm").GetDouble(),
-            value.GetProperty("beatOffsetMs").GetDouble(),
-            value.GetProperty("camelot").GetString()!,
-            OptionalDouble(value, "introEndMs"),
-            OptionalDouble(value, "outroStartMs"),
-            value.TryGetProperty("analyzedAt", out var analyzedAt) && analyzedAt.ValueKind == JsonValueKind.Number
-                ? analyzedAt.GetInt64()
-                : 0,
-            OptionalDouble(value, "introPeakMs"),
-            OptionalDouble(value, "outroFadeStartMs"));
-    }
-
     private static Func<double> Mulberry32(uint seed)
     {
         uint state = seed;
@@ -48,6 +32,10 @@ public sealed class MixAnalysisTests
     {
         var fixture = Fixture();
         var constants = fixture.GetProperty("constants");
+        Assert.Equal(MixAnalysis.MinBpmConfidence, constants.GetProperty("minBpmConfidence").GetDouble());
+        Assert.Equal(MixAnalysis.MinKeyConfidence, constants.GetProperty("minKeyConfidence").GetDouble());
+        Assert.Equal(MixAnalysis.RateRecoverSeconds, constants.GetProperty("rateRecoverSeconds").GetDouble());
+        Assert.Equal(MixAnalysis.GaplessPreloadSeconds, constants.GetProperty("gaplessPreloadSeconds").GetDouble());
         Assert.Equal(MixAnalysis.DefaultTransitionMode, constants.GetProperty("defaultTransitionMode").GetString());
         Assert.Equal(MixAnalysis.DefaultCrossfadeSeconds, constants.GetProperty("defaultCrossfadeSeconds").GetDouble());
         Assert.Equal(MixAnalysis.MinCrossfadeSeconds, constants.GetProperty("minCrossfadeSeconds").GetDouble());
@@ -117,6 +105,8 @@ public sealed class MixAnalysisTests
 
     private static void AssertTransitionPlan(JsonElement expected, TransitionPlan plan, double tolerance, string name)
     {
+        Assert.True(Math.Abs(plan.RateHoldSec - expected.GetProperty("rateHoldSec").GetDouble()) <= tolerance, name + " rateHoldSec");
+        Assert.True(Math.Abs(plan.RateRecoverSec - expected.GetProperty("rateRecoverSec").GetDouble()) <= tolerance, name + " rateRecoverSec");
         Assert.True(expected.GetProperty("kind").GetString() == plan.Kind, name + " kind");
         Assert.True(Math.Abs(plan.DurationSec - expected.GetProperty("durationSec").GetDouble()) <= tolerance, name + " durationSec");
         Assert.True(Math.Abs(plan.OutgoingStartSec - expected.GetProperty("outgoingStartSec").GetDouble()) <= tolerance, name + " outgoingStartSec");
@@ -130,54 +120,30 @@ public sealed class MixAnalysisTests
         Assert.True(Math.Abs(plan.InCurvePower - expected.GetProperty("inCurvePower").GetDouble()) <= tolerance, name + " inCurvePower");
     }
 
-    [Fact]
-    public void ComputesTransitionPlansMatchingFixture()
+    [Theory]
+    [InlineData("transitionPlans")]
+    [InlineData("smartTransitionPlans")]
+    public void ComputesTransitionPlansMatchingFixture(string group)
     {
         var fixture = Fixture();
         double tolerance = fixture.GetProperty("tolerance").GetDouble();
-        foreach (var c in fixture.GetProperty("transitionPlans").EnumerateArray())
+        foreach (var c in fixture.GetProperty(group).EnumerateArray())
         {
-            string name = c.GetProperty("name").GetString()!;
-            var outgoingJson = c.GetProperty("outgoing");
-            var incomingJson = c.GetProperty("incoming");
-            var optionsJson = c.GetProperty("options");
-            var expected = c.GetProperty("expected");
-
             var plan = MixAnalysis.ComputeTransitionPlan(
-                new TransitionTrackInput(outgoingJson.GetProperty("durationSec").GetDouble(), ParseAnalysis(outgoingJson, "analysis")),
-                new TransitionTrackInput(incomingJson.GetProperty("durationSec").GetDouble(), ParseAnalysis(incomingJson, "analysis")),
-                new TransitionOptions(
-                    optionsJson.GetProperty("mode").GetString()!,
-                    optionsJson.GetProperty("crossfadeSeconds").GetDouble(),
-                    optionsJson.TryGetProperty("smartDuration", out var sd) && sd.ValueKind == JsonValueKind.True));
-
-            AssertTransitionPlan(expected, plan, tolerance, name);
+                c.GetProperty("outgoing").Deserialize<TransitionTrackInput>(Contracts.Json)!,
+                c.GetProperty("incoming").Deserialize<TransitionTrackInput>(Contracts.Json)!,
+                c.GetProperty("options").Deserialize<TransitionOptions>(Contracts.Json)!);
+            AssertTransitionPlan(c.GetProperty("expected"), plan, tolerance, c.GetProperty("name").GetString()!);
         }
     }
 
     [Fact]
-    public void ComputesSmartTransitionPlansMatchingFixture()
+    public void NonFiniteConfidenceIsUnreliableAndMissingConfidenceIsReliable()
     {
-        var fixture = Fixture();
-        double tolerance = fixture.GetProperty("tolerance").GetDouble();
-        foreach (var c in fixture.GetProperty("smartTransitionPlans").EnumerateArray())
-        {
-            string name = c.GetProperty("name").GetString()!;
-            var outgoingJson = c.GetProperty("outgoing");
-            var incomingJson = c.GetProperty("incoming");
-            var optionsJson = c.GetProperty("options");
-            var expected = c.GetProperty("expected");
-
-            var plan = MixAnalysis.ComputeTransitionPlan(
-                new TransitionTrackInput(outgoingJson.GetProperty("durationSec").GetDouble(), ParseAnalysis(outgoingJson, "analysis")),
-                new TransitionTrackInput(incomingJson.GetProperty("durationSec").GetDouble(), ParseAnalysis(incomingJson, "analysis")),
-                new TransitionOptions(
-                    optionsJson.GetProperty("mode").GetString()!,
-                    optionsJson.GetProperty("crossfadeSeconds").GetDouble(),
-                    optionsJson.GetProperty("smartDuration").GetBoolean()));
-
-            AssertTransitionPlan(expected, plan, tolerance, name);
-        }
+        var legacy = new TrackMixAnalysis(120, 0, "8A");
+        Assert.Equal(1.0, MixAnalysis.TrackCompatibilityScore(legacy, legacy));
+        Assert.Equal(0.5, MixAnalysis.TrackCompatibilityScore(legacy,
+            legacy with { BpmConfidence = double.NaN, KeyConfidence = double.PositiveInfinity }));
     }
 
     [Fact]

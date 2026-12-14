@@ -195,6 +195,10 @@ const samplePlan: TransitionPlan = {
   inCurvePower: 0.5,
   initialPlaybackRate: 1,
   targetPlaybackRate: 1,
+  preloadLeadSec: 15,
+  compatibilityScore: 0.5,
+  rateHoldSec: 0,
+  rateRecoverSec: 0,
 }
 
 const originalAudioContext = globalThis.AudioContext
@@ -386,5 +390,93 @@ describe('web audio dual-deck graph', () => {
     expect(graph.audioGraphState().active).toBe(true)
     vi.advanceTimersByTime(250)
     expect(graph.audioGraphState()).toMatchObject({ active: false, limiter: false, mixActive: false, activeDeck: 'b' })
+  })
+
+  it('exposes audioClockTime only while AudioContext is running', async () => {
+    const { MockAudioContext, instances } = createMockAudioContextClass()
+    globalThis.AudioContext = MockAudioContext as unknown as typeof AudioContext
+    const graph = await import('../../app/lib/audio-graph')
+
+    expect(graph.audioClockTime()).toBeNull()
+    graph.connectAudioDecks(createDeckAudio(false), createDeckAudio(true))
+    const ctx = instances[0]!
+    ctx.currentTime = 42.25
+    expect(graph.audioClockTime()).toBe(42.25)
+
+    ctx.state = 'suspended'
+    expect(graph.audioClockTime()).toBeNull()
+  })
+
+  it('holds beatmatch rate for rateHoldSec then ramps linearly over rateRecoverSec (M1)', async () => {
+    const graph = await import('../../app/lib/audio-graph')
+
+    expect(graph.computeBeatmatchRate(0, 0.95, 1, 4, 8)).toEqual({ rate: 0.95, done: false })
+    expect(graph.computeBeatmatchRate(3.99, 0.95, 1, 4, 8)).toEqual({ rate: 0.95, done: false })
+    expect(graph.computeBeatmatchRate(4, 0.95, 1, 4, 8)).toEqual({ rate: 0.95, done: false })
+    const mid = graph.computeBeatmatchRate(8, 0.95, 1, 4, 8)
+    expect(mid.done).toBe(false)
+    expect(mid.rate).toBeCloseTo(0.975, 9)
+    expect(graph.computeBeatmatchRate(12, 0.95, 1, 4, 8)).toEqual({ rate: 1, done: true })
+    expect(graph.computeBeatmatchRate(15, 0.95, 1, 4, 8)).toEqual({ rate: 1, done: true })
+    expect(graph.computeBeatmatchRate(0, 0.95, 1, 0, 0)).toEqual({ rate: 1, done: true })
+  })
+
+  it('compensates trigger latency L, cuts directly below 0.25 s, and downgrades hidden beatmatch (M2 + M4)', async () => {
+    const graph = await import('../../app/lib/audio-graph')
+    const beatmatchPlan: TransitionPlan = {
+      kind: 'beatmatch',
+      durationSec: 4,
+      outgoingStartSec: 16,
+      incomingStartSec: 1,
+      bassSwap: true,
+      initialPlaybackRate: 1.05,
+      targetPlaybackRate: 1,
+      preloadLeadSec: 15,
+      compatibilityScore: 0.9,
+      outCurvePower: 1.1,
+      inCurvePower: 0.9,
+      rateHoldSec: 4,
+      rateRecoverSec: 8,
+    }
+
+    // No latency
+    const exact = graph.compensateTransitionLatency(beatmatchPlan, 15.99, 20, false)
+    expect(exact.latencySec).toBe(0)
+    expect(exact.incomingStartSec).toBe(1)
+    expect(exact.remainingDurationSec).toBe(4)
+    expect(exact.directCut).toBe(false)
+    expect(exact.effectivePlan.kind).toBe('beatmatch')
+    expect(exact.effectivePlan.rateHoldSec).toBe(4)
+
+    // Positive latency L = 0.5 s
+    const late = graph.compensateTransitionLatency(beatmatchPlan, 16.5, 20, false)
+    expect(late.latencySec).toBeCloseTo(0.5, 9)
+    expect(late.incomingStartSec).toBeCloseTo(1 + 0.5 * 1.05, 9)
+    expect(late.remainingDurationSec).toBeCloseTo(3.5, 9)
+    expect(late.directCut).toBe(false)
+    expect(late.effectivePlan.durationSec).toBeCloseTo(3.5, 9)
+    expect(late.effectivePlan.rateHoldSec).toBeCloseTo(3.5, 9)
+
+    // Remaining duration < 0.25 s -> direct cut
+    const cut = graph.compensateTransitionLatency(beatmatchPlan, 19.8, 20, false)
+    expect(cut.directCut).toBe(true)
+    expect(cut.effectivePlan.durationSec).toBe(0)
+    expect(cut.effectivePlan.initialPlaybackRate).toBe(1)
+    expect(cut.effectivePlan.rateHoldSec).toBe(0)
+    expect(cut.effectivePlan.rateRecoverSec).toBe(0)
+    expect(cut.incomingStartSec).toBeCloseTo(1 + 3.8 * 1.05, 9)
+
+    // Hidden tab downgrades beatmatch to crossfade keeping bassSwap and curves (M4)
+    const hidden = graph.compensateTransitionLatency(beatmatchPlan, 16.5, 20, true)
+    expect(hidden.directCut).toBe(false)
+    expect(hidden.effectivePlan.kind).toBe('crossfade')
+    expect(hidden.effectivePlan.initialPlaybackRate).toBe(1)
+    expect(hidden.effectivePlan.targetPlaybackRate).toBe(1)
+    expect(hidden.effectivePlan.rateHoldSec).toBe(0)
+    expect(hidden.effectivePlan.rateRecoverSec).toBe(0)
+    expect(hidden.effectivePlan.bassSwap).toBe(true)
+    expect(hidden.effectivePlan.outCurvePower).toBe(1.1)
+    expect(hidden.effectivePlan.inCurvePower).toBe(0.9)
+    expect(hidden.incomingStartSec).toBeCloseTo(1.5, 9)
   })
 })
