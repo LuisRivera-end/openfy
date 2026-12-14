@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -157,8 +156,8 @@ internal fun swipeCrossedDirection(
  * Returns `true` once horizontal swipe progress is large enough to display the opaque trailing
  * action chip without flickering on tiny drags.
  */
-internal fun swipeChipVisible(progress: Float): Boolean =
-    progress >= SwipeChipVisibleProgress
+internal fun swipeChipVisible(progress: Float, swiping: Boolean): Boolean =
+    swiping && progress >= SwipeChipVisibleProgress
 
 /**
  * Computes the maximum width available at the trailing end of the row for the action chip
@@ -206,14 +205,6 @@ internal class SwipeThresholdTracker {
     }
 }
 
-@Immutable
-private data class LatchedSwipeVisual(
-    val direction: SwipeDirection,
-    val label: String,
-    val icon: ImageVector,
-    val isDestructive: Boolean,
-)
-
 /**
  * Wraps a song row with horizontal swipe gestures (start-side queue, end-side favourite or
  * remove-from-playlist) and equivalent TalkBack custom accessibility actions.
@@ -254,7 +245,6 @@ internal fun SwipeActionRow(
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     var dragPx by remember { mutableFloatStateOf(0f) }
     var swiping by remember { mutableStateOf(false) }
-    var latchedVisual by remember { mutableStateOf<LatchedSwipeVisual?>(null) }
     val overlayAlphaAnim = remember { Animatable(0f) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
@@ -265,25 +255,18 @@ internal fun SwipeActionRow(
         }
         is SongSwipeLeft.RemoveFromPlaylist -> strings.t("player.removeFromPlaylist")
     }
-    val currentQueueLabel by rememberUpdatedState(queueLabel)
-    val currentSecondaryLabel by rememberUpdatedState(secondaryLabel)
 
     val thresholdPx = swipeThresholdPx(rowWidthPx, maxThresholdPx)
-    val liveDirection = swipeDirectionForOffset(dragPx, isRtl)
-    val activeDirection = latchedVisual?.direction ?: liveDirection
+    val activeDirection = swipeDirectionForOffset(dragPx, isRtl)
     val progress = swipeProgress(dragPx, thresholdPx)
     val thresholdReached = swipeCrossedDirection(dragPx, thresholdPx, isRtl) != SwipeDirection.None
     val overlayAlpha = overlayAlphaAnim.value
     val showOverlay = progress > 0f && overlayAlpha > 0.001f && activeDirection != SwipeDirection.None
-    val showChip = showOverlay && swipeChipVisible(progress)
-    val contentMotionConfig = remember(motionConfig, swiping) {
-        if (swiping) motionConfig.copy(userEnabled = false) else motionConfig
-    }
+    val showChip = showOverlay && swipeChipVisible(progress, swiping)
 
     val actionShape = if (isMinimal) RectangleShape else RoundedCornerShape(Radii.row)
     val chipShape = if (isMinimal) RectangleShape else CircleShape
-    val isDestructive = latchedVisual?.isDestructive
-        ?: (activeDirection == SwipeDirection.Secondary && swipe.leading is SongSwipeLeft.RemoveFromPlaylist)
+    val isDestructive = activeDirection == SwipeDirection.Secondary && swipe.leading is SongSwipeLeft.RemoveFromPlaylist
 
     val solidFill = if (isDestructive && isMaterial) {
         MaterialTheme.colorScheme.error
@@ -392,7 +375,6 @@ internal fun SwipeActionRow(
                 try {
                     swiping = true
                     settleJob?.cancel()
-                    latchedVisual = null
                     val tracker = SwipeThresholdTracker()
                     rawDrag = (totalDx - sign(totalDx) * touchSlop).coerceIn(-maxRaw, maxRaw)
 
@@ -430,24 +412,10 @@ internal fun SwipeActionRow(
                     swiping = false
                 }
 
-                val releaseDirection = swipeDirectionForOffset(rawDrag, isRtl)
                 val triggered = if (completed) {
                     swipeCrossedDirection(rawDrag, dragThreshold, isRtl)
                 } else {
                     SwipeDirection.None
-                }
-
-                // Latch visual label/icon so toggling favorite does not swap copy mid-fade-out.
-                if (releaseDirection != SwipeDirection.None) {
-                    val targetSong = currentSong
-                    val targetSwipe = currentSwipe
-                    latchedVisual = LatchedSwipeVisual(
-                        direction = releaseDirection,
-                        label = if (releaseDirection == SwipeDirection.Queue) currentQueueLabel else currentSecondaryLabel,
-                        icon = resolveIcon(releaseDirection, targetSong, targetSwipe),
-                        isDestructive = releaseDirection == SwipeDirection.Secondary &&
-                            targetSwipe.leading is SongSwipeLeft.RemoveFromPlaylist,
-                    )
                 }
 
                 if (triggered != SwipeDirection.None) {
@@ -467,7 +435,6 @@ internal fun SwipeActionRow(
                     val fadeDuration = if (currentReduced) SwipeReducedFadeOutMs else SwipeFadeOutMs
                     overlayAlphaAnim.animateTo(0f, tween(durationMillis = fadeDuration))
                     dragPx = 0f
-                    latchedVisual = null
                 }
             }
         }
@@ -530,16 +497,13 @@ internal fun SwipeActionRow(
 
         // 2. Stationary row content: never translates, scales, or resizes.
         Box(modifier = Modifier.fillMaxWidth()) {
-            CompositionLocalProvider(LocalMotionUiConfig provides contentMotionConfig) {
-                content()
-            }
+            content()
         }
 
         // 3. Trailing action chip anchored at the end, never overlapping title or subtitle.
         if (showChip) {
-            val actionIcon = latchedVisual?.icon ?: resolveIcon(activeDirection, song, swipe)
-            val actionLabel = latchedVisual?.label
-                ?: if (activeDirection == SwipeDirection.Queue) queueLabel else secondaryLabel
+            val actionIcon = resolveIcon(activeDirection, song, swipe)
+            val actionLabel = if (activeDirection == SwipeDirection.Queue) queueLabel else secondaryLabel
 
             val titleMeasureStyle = if (isClay) {
                 MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
@@ -596,7 +560,6 @@ internal fun SwipeActionRow(
                     .padding(end = 6.dp)
                     .clearAndSetSemantics {}
                     .graphicsLayer {
-                        alpha = overlayAlpha
                         scaleX = chipScale
                         scaleY = chipScale
                     }

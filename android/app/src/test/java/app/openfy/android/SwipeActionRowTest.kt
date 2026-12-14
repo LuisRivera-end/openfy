@@ -1,5 +1,7 @@
 package app.openfy.android
 
+import androidx.compose.ui.geometry.Offset
+import app.openfy.android.ui.exceedsPressSlop
 import app.openfy.android.ui.SwipeChipVisibleProgress
 import app.openfy.android.ui.SwipeDirection
 import app.openfy.android.ui.SwipeThresholdTracker
@@ -95,12 +97,28 @@ class SwipeActionRowTest {
 
     @Test
     fun chipVisibilityWaitsUntilMinimumProgress() {
-        assertFalse(swipeChipVisible(0f))
-        assertFalse(swipeChipVisible(0.05f))
-        assertFalse(swipeChipVisible(SwipeChipVisibleProgress - 0.001f))
-        assertTrue(swipeChipVisible(SwipeChipVisibleProgress))
-        assertTrue(swipeChipVisible(0.5f))
-        assertTrue(swipeChipVisible(1f))
+        assertFalse(swipeChipVisible(0f, swiping = true))
+        assertFalse(swipeChipVisible(0.05f, swiping = true))
+        assertFalse(swipeChipVisible(SwipeChipVisibleProgress - 0.001f, swiping = true))
+        assertTrue(swipeChipVisible(SwipeChipVisibleProgress, swiping = true))
+        assertTrue(swipeChipVisible(0.5f, swiping = true))
+        assertTrue(swipeChipVisible(1f, swiping = true))
+    }
+
+    @Test
+    fun chipDisappearsWhileSweepStillHasFullProgressAfterRelease() {
+        assertFalse(swipeChipVisible(1f, swiping = false))
+    }
+
+    @Test
+    fun pressSlopUsesDistanceFromDownInAnyDirection() {
+        val down = Offset(100f, 200f)
+        assertFalse(exceedsPressSlop(down, down, 10f))
+        assertFalse(exceedsPressSlop(down, Offset(106f, 208f), 10f))
+        assertTrue(exceedsPressSlop(down, Offset(108f, 208f), 10f))
+        assertTrue(exceedsPressSlop(down, Offset(89f, 200f), 10f))
+        assertTrue(exceedsPressSlop(down, Offset(111f, 200f), 10f))
+        assertTrue(exceedsPressSlop(down, Offset(100f, 189f), 10f))
     }
 
     @Test
