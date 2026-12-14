@@ -537,7 +537,8 @@ internal fun MixCrossSceneBackdrop(
 internal fun MixCrossScene(
     controller: MixCrossSceneController,
     modifier: Modifier = Modifier,
-    includeBackdrop: Boolean = false
+    includeBackdrop: Boolean = false,
+    coverBackground: Color = OpenfyTheme.colors.surface
 ) {
     // Persistent live-region node so screen readers observe text changes after mount.
     Box(
@@ -618,7 +619,7 @@ internal fun MixCrossScene(
                 .clip(coverShape)
                 .clearAndSetSemantics {},
             sizePx = 1024,
-            background = PlayerSurface
+            background = coverBackground
         )
 
         // Incoming cover (fixed base size, animated via graphicsLayer only).
@@ -644,7 +645,7 @@ internal fun MixCrossScene(
                 .clip(coverShape)
                 .clearAndSetSemantics {},
             sizePx = 1024,
-            background = PlayerSurface
+            background = coverBackground
         )
 
         // Outgoing caption under the left resting cover.

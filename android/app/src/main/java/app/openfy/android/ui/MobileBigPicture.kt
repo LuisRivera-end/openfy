@@ -512,7 +512,11 @@ internal fun MobileBigPicture(
                 }
             }
         }
-        MixCrossScene(mixController, Modifier.matchParentSize())
+        MixCrossScene(
+            controller = mixController,
+            modifier = Modifier.matchParentSize(),
+            coverBackground = if (effects && motion && !reduced) OpenfyTheme.colors.surface else PlayerSurface
+        )
         val bottom by animateDpAsState(if (idle) 8.dp else 95.dp,
             if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card")
         AnimatedVisibility(

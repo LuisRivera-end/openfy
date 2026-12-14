@@ -578,7 +578,11 @@ internal fun FullPlayer(
                             }
                         }
                     }
-                    MixCrossScene(mixController, Modifier.matchParentSize())
+                    MixCrossScene(
+                        controller = mixController,
+                        modifier = Modifier.matchParentSize(),
+                        coverBackground = if (effects && motion && !reduced) OpenfyTheme.colors.surface else PlayerSurface
+                    )
                 }
             }
         }
@@ -866,16 +870,16 @@ internal fun PlayerArtwork(
     } else Modifier
     BoxWithConstraints(modifier, contentAlignment = alignment) {
         val side = minOf(maxWidth, maxHeight)
+        val slotModifier = if (onArtworkPositioned != null || onArtworkCoordinates != null) {
+            Modifier.size(side).onGloballyPositioned { coords ->
+                onArtworkPositioned?.invoke(coords.boundsInRoot())
+                onArtworkCoordinates?.invoke(coords)
+            }
+        } else {
+            Modifier.size(side)
+        }
         val artwork = Modifier.size(side)
             .then(gestureMod)
-            .then(
-                if (onArtworkPositioned != null || onArtworkCoordinates != null) {
-                    Modifier.onGloballyPositioned { coords ->
-                        onArtworkPositioned?.invoke(coords.boundsInRoot())
-                        onArtworkCoordinates?.invoke(coords)
-                    }
-                } else Modifier
-            )
             .then(sharedCoverMod)
             .graphicsLayer {
                 scaleX = scale
@@ -890,24 +894,26 @@ internal fun PlayerArtwork(
                 }
             }
             .shadow(24.dp, shape, ambientColor = shadow, spotColor = shadow)
-        AnimatedContent(
-            targetState = song,
-            contentKey = { it.id },
-            transitionSpec = {
-                if (!motionUi.active) {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                } else {
-                    val dir = if (skipDirection == 0) 1 else skipDirection
-                    val inSlide = slideInHorizontally(motionUi.specs.defaultSpatial()) { width -> dir * (width / 4) }
-                    val outSlide = slideOutHorizontally(motionUi.specs.fastSpatial()) { width -> -dir * (width / 4) }
-                    (inSlide + fadeIn(motionUi.specs.fastEffects())) togetherWith (outSlide + fadeOut(motionUi.specs.fastEffects()))
-                }
-            },
-            label = "artworkTrackSlide"
-        ) { targetSong ->
-            val targetArtist = remember(targetSong.metadata, targetSong.artist) { targetSong.motionArtist() }
-            if (motion && !reduced) MotionArtwork(targetArtist, targetSong.album, targetSong.artwork, playing, artwork, shape)
-            else Cover(targetSong.artwork, artwork.clip(shape), sizePx = 1024, background = PlayerSurface)
+        Box(slotModifier) {
+            AnimatedContent(
+                targetState = song,
+                contentKey = { it.id },
+                transitionSpec = {
+                    if (!motionUi.active) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        val dir = if (skipDirection == 0) 1 else skipDirection
+                        val inSlide = slideInHorizontally(motionUi.specs.defaultSpatial()) { width -> dir * (width / 4) }
+                        val outSlide = slideOutHorizontally(motionUi.specs.fastSpatial()) { width -> -dir * (width / 4) }
+                        (inSlide + fadeIn(motionUi.specs.fastEffects())) togetherWith (outSlide + fadeOut(motionUi.specs.fastEffects()))
+                    }
+                },
+                label = "artworkTrackSlide"
+            ) { targetSong ->
+                val targetArtist = remember(targetSong.metadata, targetSong.artist) { targetSong.motionArtist() }
+                if (motion && !reduced) MotionArtwork(targetArtist, targetSong.album, targetSong.artwork, playing, artwork, shape)
+                else Cover(targetSong.artwork, artwork.clip(shape), sizePx = 1024, background = PlayerSurface)
+            }
         }
     }
 }
