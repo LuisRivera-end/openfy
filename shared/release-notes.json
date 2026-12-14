@@ -1,6 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.16.0",
+      "date": "2026-12-13",
+      "summary": "AutoMix afina las mezclas en todas las plataformas: golpes alineados, reproducción sin huecos y respeto a los álbumes continuos.",
+      "items": [
+        { "type": "improved", "text": "AutoMix ahora encaja los golpes de las dos canciones y mantiene el ritmo estable durante todo el cruce, recuperando la velocidad original poco a poco una vez termina la canción anterior." },
+        { "type": "new", "text": "Los álbumes en directo o conceptuales escuchados en orden ahora suenan sin cortes ni mezclas entre pistas." },
+        { "type": "new", "text": "Reproducción sin huecos entre canciones en Windows, la web, Android y iPhone, aunque las transiciones estén desactivadas." },
+        { "type": "improved", "text": "Las canciones con un análisis dudoso ya no se mezclan como si fueran seguras y pasan a un fundido suave." },
+        { "type": "improved", "text": "En iPhone, AutoMix incorpora mezcla de graves, mejor sonido al ajustar el ritmo, arranque más preciso y un aviso en el reproductor cuando está mezclando." },
+        { "type": "improved", "text": "En la web y la PWA, las mezclas siguen funcionando de forma estable aunque cambies de pestaña o bloquees la pantalla." }
+      ]
+    },
+    {
       "version": "0.15.0",
       "date": "2026-12-13",
       "summary": "La app de Openfy para iPhone estrena rediseño para iOS 27 con Liquid Glass, reproductor renovado, ecualizador de 10 bandas, ajuste de volumen y mejoras en Biblioteca y Buscar.",

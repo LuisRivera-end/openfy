@@ -9,9 +9,10 @@ public readonly record struct BpmMatchResult(double MatchedToBpm, double Ratio, 
 
 public readonly record struct EqualPowerGains(double OutGain, double InGain);
 
-public sealed record TransitionTrackInput(double DurationSec, TrackMixAnalysis? Analysis = null);
+public sealed record TransitionTrackInput(double DurationSec, TrackMixAnalysis? Analysis = null,
+    string? AlbumId = null, double? Disc = null, double? TrackNumber = null);
 
-public sealed record TransitionOptions(string Mode, double CrossfadeSeconds, bool SmartDuration = false);
+public sealed record TransitionOptions(string Mode, double CrossfadeSeconds, bool SmartDuration = false, bool InOrder = false);
 
 public sealed record TransitionPlan(
     string Kind,
@@ -24,7 +25,9 @@ public sealed record TransitionPlan(
     double PreloadLeadSec,
     double CompatibilityScore,
     double OutCurvePower = 1.0,
-    double InCurvePower = 1.0);
+    double InCurvePower = 1.0,
+    double RateHoldSec = 0,
+    double RateRecoverSec = 0);
 
 /// <summary>
 /// Pure DJ-grade mixing, harmonic/BPM compatibility, and Smart Shuffle rules shared with
@@ -42,6 +45,11 @@ public static partial class MixAnalysis
     public const bool DefaultSmartDuration = true;
     public const double MinSmartDurationSeconds = 1.0;
     public const double MaxSmartOutroWindowSeconds = 25.0;
+
+    public const double MinBpmConfidence = 0.35;
+    public const double MinKeyConfidence = 0.35;
+    public const double RateRecoverSeconds = 8;
+    public const double GaplessPreloadSeconds = 10;
 
     private static readonly int[] PhraseBeatCounts = [2, 4, 8, 12, 16, 24, 32, 48, 64];
 
@@ -158,12 +166,42 @@ public static partial class MixAnalysis
         return Math.Max(0.05, 0.35 - (diff - 0.16) * 1.2);
     }
 
+    private static bool IsBpmReliable(TrackMixAnalysis? a) =>
+        a != null && double.IsFinite(a.Bpm) && a.Bpm > 0
+        && (a.BpmConfidence is not double c || (double.IsFinite(c) && c >= MinBpmConfidence));
+
+    private static bool IsKeyReliable(TrackMixAnalysis? a) =>
+        a != null && ParseCamelot(a.Camelot) != null
+        && (a.KeyConfidence is not double c || (double.IsFinite(c) && c >= MinKeyConfidence));
+
     public static double TrackCompatibilityScore(TrackMixAnalysis? a, TrackMixAnalysis? b)
     {
-        bool hasBpm = a != null && b != null && double.IsFinite(a.Bpm) && double.IsFinite(b.Bpm) && a.Bpm > 0 && b.Bpm > 0;
-        bool hasCamelot = a != null && b != null && ParseCamelot(a.Camelot) != null && ParseCamelot(b.Camelot) != null;
+        bool hasBpm = IsBpmReliable(a) && IsBpmReliable(b);
+        bool hasCamelot = IsKeyReliable(a) && IsKeyReliable(b);
         if (!hasBpm && !hasCamelot) return 0.5;
-        return 0.55 * BpmCompatibilityScore(a?.Bpm, b?.Bpm) + 0.45 * CamelotCompatibilityScore(a?.Camelot, b?.Camelot);
+        return 0.55 * (hasBpm ? BpmCompatibilityScore(a!.Bpm, b!.Bpm) : 0.5)
+             + 0.45 * (hasCamelot ? CamelotCompatibilityScore(a!.Camelot, b!.Camelot) : 0.5);
+    }
+
+    public static bool IsAlbumContinuation(TransitionTrackInput outgoing, TransitionTrackInput incoming)
+    {
+        static double DiscOf(double? disc) => disc is double d && d > 0 && double.IsInteger(d) ? d : 1;
+        if (string.IsNullOrEmpty(outgoing.AlbumId) || outgoing.AlbumId != incoming.AlbumId
+            || outgoing.TrackNumber is not double a || !double.IsInteger(a) || a <= 0
+            || incoming.TrackNumber is not double b || !double.IsInteger(b) || b <= 0) return false;
+        double from = DiscOf(outgoing.Disc), to = DiscOf(incoming.Disc);
+        return (to == from && b == a + 1) || (to == from + 1 && b == 1);
+    }
+
+    public static double SnapOutgoingStartToBeat(double start, TrackMixAnalysis? analysis)
+    {
+        if (!double.IsFinite(start) || !IsBpmReliable(analysis) || !double.IsFinite(analysis!.BeatOffsetMs)) return start;
+        double period = 60.0 / analysis.Bpm;
+        double offset = analysis.BeatOffsetMs / 1000.0;
+        double k = Math.Floor((start - offset) / period + 1e-9);
+        double snapped = offset + k * period;
+        if (snapped < 0) snapped = offset + (k + 1) * period;
+        return double.IsFinite(snapped) ? snapped : start;
     }
 
     public static EqualPowerGains ComputeEqualPowerGains(double progress, double outCurvePower = 1.0, double inCurvePower = 1.0)
@@ -184,7 +222,7 @@ public static partial class MixAnalysis
         BassSwap: false,
         InitialPlaybackRate: 1.0,
         TargetPlaybackRate: 1.0,
-        PreloadLeadSec: 0.0,
+        PreloadLeadSec: Math.Min(GaplessPreloadSeconds, Math.Max(0, outgoingDurationSec)),
         CompatibilityScore: compatibilityScore);
 
     private static double SnapIncomingStartToBeat(
@@ -293,8 +331,8 @@ public static partial class MixAnalysis
         }
         else
         {
-            BpmMatchResult? match = outAnalysis != null && inAnalysis != null
-                ? BpmMatch(outAnalysis.Bpm, inAnalysis.Bpm)
+            BpmMatchResult? match = IsBpmReliable(outAnalysis) && IsBpmReliable(inAnalysis)
+                ? BpmMatch(outAnalysis!.Bpm, inAnalysis!.Bpm)
                 : null;
             if (match is { } m && m.DiffFraction <= BeatmatchMaxDiff && compatibilityScore >= 0.65)
             {
@@ -340,8 +378,10 @@ public static partial class MixAnalysis
         durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
 
         double incomingStartSec = inEntry;
-        if (kind == "beatmatch" && incomingStartSec > 0.0)
+        if (kind == "beatmatch")
         {
+            outgoingStartSec = SnapOutgoingStartToBeat(outgoingStartSec, outAnalysis);
+            durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
             incomingStartSec = SnapIncomingStartToBeat(incomingStartSec, inDur, inAnalysis);
         }
 
@@ -360,7 +400,9 @@ public static partial class MixAnalysis
             PreloadLeadSec: preloadLeadSec,
             CompatibilityScore: compatibilityScore,
             OutCurvePower: outCurvePower,
-            InCurvePower: inCurvePower);
+            InCurvePower: inCurvePower,
+            RateHoldSec: kind == "beatmatch" ? durationSec : 0,
+            RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0);
     }
 
     public static TransitionPlan ComputeTransitionPlan(
@@ -378,6 +420,8 @@ public static partial class MixAnalysis
         double compatibilityScore = TrackCompatibilityScore(outgoing.Analysis, incoming.Analysis);
 
         if (mode == "off" || outDur <= 1.0 || inDur <= 1.0) return NonePlan(outDur, compatibilityScore);
+
+        if (options.InOrder && IsAlbumContinuation(outgoing, incoming)) return NonePlan(outDur, compatibilityScore);
 
         if (options.SmartDuration)
         {
@@ -403,8 +447,8 @@ public static partial class MixAnalysis
                 CompatibilityScore: compatibilityScore);
         }
 
-        BpmMatchResult? match = outgoing.Analysis != null && incoming.Analysis != null
-            ? BpmMatch(outgoing.Analysis.Bpm, incoming.Analysis.Bpm)
+        BpmMatchResult? match = IsBpmReliable(outgoing.Analysis) && IsBpmReliable(incoming.Analysis)
+            ? BpmMatch(outgoing.Analysis!.Bpm, incoming.Analysis!.Bpm)
             : null;
 
         string kind;
@@ -459,10 +503,13 @@ public static partial class MixAnalysis
             && introEndMs <= maxIntroSec * 1000.0)
         {
             incomingStartSec = introEndMs / 1000.0;
-            if (kind == "beatmatch")
-            {
-                incomingStartSec = SnapIncomingStartToBeat(incomingStartSec, inDur, incoming.Analysis);
-            }
+        }
+
+        if (kind == "beatmatch")
+        {
+            outgoingStartSec = SnapOutgoingStartToBeat(outgoingStartSec, outgoing.Analysis);
+            durationSec = Math.Min(durationSec, Math.Max(0.0, outDur - outgoingStartSec));
+            incomingStartSec = SnapIncomingStartToBeat(incomingStartSec, inDur, incoming.Analysis);
         }
 
         return new TransitionPlan(
@@ -474,6 +521,8 @@ public static partial class MixAnalysis
             InitialPlaybackRate: initialPlaybackRate,
             TargetPlaybackRate: targetPlaybackRate,
             PreloadLeadSec: Math.Min(PreloadLeadSeconds, outgoingStartSec),
-            CompatibilityScore: compatibilityScore);
+            CompatibilityScore: compatibilityScore,
+            RateHoldSec: kind == "beatmatch" ? durationSec : 0,
+            RateRecoverSec: kind == "beatmatch" ? RateRecoverSeconds : 0);
     }
 }

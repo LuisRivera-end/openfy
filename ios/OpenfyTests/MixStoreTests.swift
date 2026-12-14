@@ -41,6 +41,8 @@ final class MixStoreTests: XCTestCase {
             bpm: 124.5,
             beatOffsetMs: 320,
             camelot: "8A",
+            bpmConfidence: 0.962,
+            keyConfidence: 0.885,
             introEndMs: 2_500,
             outroStartMs: 198_000,
             introPeakMs: 14_000,
@@ -72,6 +74,75 @@ final class MixStoreTests: XCTestCase {
         let afterSongUpdate = try await freshStore.load(songId: originalSong.id)
         XCTAssertEqual(afterSongUpdate?.state, .scanned)
         XCTAssertEqual(afterSongUpdate?.analysis, expected)
+    }
+
+    func testLegacyAnalysisRemainsAvailableUntilSuccessfulRefresh() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let song = try await insertSampleSong(in: db)
+        try await db.writer.write { connection in
+            try connection.execute(sql: """
+                UPDATE songs SET mixScanned = 1, bpm = 120, beatOffsetMs = 123, camelot = '8A',
+                    mixAnalyzerVersion = 2, bpmConfidence = 0.1, keyConfidence = 0.2
+                """)
+        }
+        let store = MixStore(database: db)
+        let row = try await store.load(songId: song.id)
+        XCTAssertEqual(row?.state, .scanned)
+        XCTAssertEqual(row?.needsReanalysis, true)
+        let legacy = try XCTUnwrap(row?.analysis)
+        XCTAssertEqual(legacy.beatOffsetMs, 123)
+        XCTAssertNil(legacy.bpmConfidence)
+        XCTAssertNil(legacy.keyConfidence)
+        XCTAssertTrue(store.needsAnalysis(songId: song.id))
+        _ = try await store.markFailed(songId: song.id)
+
+        let fresh = MixStore(database: db)
+        let batch = await fresh.loadAnalyses(songIds: [song.id])
+        XCTAssertEqual(batch[song.id], legacy)
+        XCTAssertTrue(fresh.needsAnalysis(songId: "", videoId: "MixStore001"))
+        let updated = MixAnalysisResult(bpm: 122, beatOffsetMs: 99, camelot: "8A",
+                                        bpmConfidence: 0.95, keyConfidence: 0.9, mixAnalyzedAt: 100)
+        try await fresh.save(songId: song.id, analysis: updated)
+        XCTAssertFalse(fresh.needsAnalysis(songId: song.id))
+        XCTAssertFalse(fresh.needsAnalysis(songId: "", videoId: "MixStore001"))
+        let saved = try await MixStore(database: db).load(songId: song.id)
+        XCTAssertEqual(saved?.analysis, updated)
+        XCTAssertEqual(saved?.needsReanalysis, false)
+    }
+
+    func testMigrationToleratesPartiallyAndFullyUpgradedDatabases() throws {
+        for count in [1, 3] {
+            let queue = try DatabaseQueue()
+            let migrator = LibraryDatabase.migrator
+            try migrator.migrate(queue, upTo: "v5-listening-index")
+            let columns = ["mixAnalyzerVersion INTEGER", "bpmConfidence REAL", "keyConfidence REAL"]
+            try queue.write { db in
+                for column in columns.prefix(count) {
+                    try db.execute(sql: "ALTER TABLE songs ADD COLUMN " + column)
+                }
+            }
+            try migrator.migrate(queue)
+            try queue.read { db in
+                let names = Set(try db.columns(in: "songs").map(\.name))
+                XCTAssertTrue(Set(["mixAnalyzerVersion", "bpmConfidence", "keyConfidence"]).isSubset(of: names))
+            }
+        }
+    }
+
+    func testMigrationAddsColumnsBeforeFirstStoreAccessAndHandlesUnversionedRows() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let song = try await insertSampleSong(in: db)
+        try await db.writer.write { connection in
+            try connection.execute(sql: """
+                UPDATE songs SET mixScanned = 1, bpm = 120, beatOffsetMs = 0, camelot = '8A',
+                    mixAnalyzerVersion = NULL, bpmConfidence = 0, keyConfidence = 0
+                """)
+        }
+        let record = try await MixStore(database: db).load(songId: song.id)
+        XCTAssertEqual(record?.analysis?.bpm, 120)
+        XCTAssertNil(record?.analysis?.bpmConfidence)
+        XCTAssertNil(record?.analysis?.keyConfidence)
+        XCTAssertEqual(record?.needsReanalysis, true)
     }
 
     func testMarkFailedSetsMixScannedToTwoWithoutAlteringOtherColumns() async throws {

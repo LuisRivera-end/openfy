@@ -23,6 +23,16 @@ const MIN_BPM = 65
 const MAX_BPM = 185
 const TEMPO_PRIOR_CENTER_BPM = 120
 const TEMPO_PRIOR_SIGMA_OCTAVES = 0.75
+/** Onset autocorrelation energy at lag 0 that saturates the BPM confidence energy gate. */
+const BPM_CONFIDENCE_ENERGY_REF = 0.25
+/** Chromagram coefficient-of-variation floor/span for tonal contrast gating (rejects flat noise). */
+const KEY_CONFIDENCE_CV_FLOOR = 0.05
+const KEY_CONFIDENCE_CV_SPAN = 0.35
+/** Pearson correlation gap between best and second-best key profile for full margin credit. */
+const KEY_CONFIDENCE_MARGIN_SCALE = 0.15
+
+/** Logical analyzer revision bumped when new fields require background re-analysis via SQLite migration. */
+export const MIX_ANALYZER_VERSION = 3
 
 const KRUMHANSL_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88] as const
 const KRUMHANSL_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17] as const
@@ -409,15 +419,15 @@ function detectTempoAndOffset(
   segLen: number,
   segRms: number,
   sampleRate: number,
-): { bpm: number; beatOffsetMs: number } {
+): { bpm: number; beatOffsetMs: number; bpmConfidence: number } {
   const pow = Math.max(0, Math.round(Math.log2(Math.max(1, sampleRate / MIX_SAMPLE_RATE))))
   const fftSize = 1024 << Math.max(0, pow) // 1024 @ 22050 Hz, 2048 @ 44100/48000 Hz
   const hopSize = fftSize >> 2 // 256 @ 22050 Hz
-  if (segLen < fftSize + hopSize * 4) return { bpm: 120, beatOffsetMs: 0 }
+  if (segLen < fftSize + hopSize * 4) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
 
   const fps = sampleRate / hopSize
   const numFrames = Math.floor((segLen - fftSize) / hopSize) + 1
-  if (numFrames < 16) return { bpm: 120, beatOffsetMs: 0 }
+  if (numFrames < 16) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
 
   const hann = new Float64Array(fftSize)
   for (let i = 0; i < fftSize; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)))
@@ -482,20 +492,26 @@ function detectTempoAndOffset(
   const prefix = new Float64Array(numFrames + 1)
   for (let t = 0; t < numFrames; t++) prefix[t + 1] = prefix[t]! + rawFlux[t]!
   const onset = new Float64Array(numFrames)
+  let acf0Sum = 0
   for (let t = 0; t < numFrames; t++) {
     const lo = Math.max(0, t - halfWin)
     const hi = Math.min(numFrames - 1, t + halfWin)
     const mean = (prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1)
     const val = rawFlux[t]! - mean
-    onset[t] = val > 0 ? val : 0
+    const pos = val > 0 ? val : 0
+    onset[t] = pos
+    acf0Sum += pos * pos
   }
+  const acf0 = acf0Sum / numFrames
 
   const lagMin = Math.max(2, Math.floor((60 * fps) / MAX_BPM))
   const lagMax = Math.min(Math.floor(numFrames / 2) - 1, Math.ceil((60 * fps) / MIN_BPM))
-  if (lagMax <= lagMin + 2) return { bpm: 120, beatOffsetMs: 0 }
+  if (lagMax <= lagMin + 2) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
 
   const acf = new Float64Array(lagMax + 2)
   let maxAcf = 0
+  let sumAcf = 0
+  let countAcf = 0
   for (let l = Math.max(1, lagMin - 1); l <= lagMax + 1; l++) {
     const count = numFrames - l
     if (count <= 0) continue
@@ -503,9 +519,14 @@ function detectTempoAndOffset(
     for (let t = l; t < numFrames; t++) sum += onset[t]! * onset[t - l]!
     const val = sum / count
     acf[l] = val
-    if (l >= lagMin && l <= lagMax && val > maxAcf) maxAcf = val
+    if (l >= lagMin && l <= lagMax) {
+      if (val > maxAcf) maxAcf = val
+      sumAcf += val
+      countAcf++
+    }
   }
-  if (!Number.isFinite(maxAcf) || maxAcf <= 1e-12) return { bpm: 120, beatOffsetMs: 0 }
+  if (!Number.isFinite(maxAcf) || maxAcf <= 1e-12) return { bpm: 120, beatOffsetMs: 0, bpmConfidence: 0 }
+  const meanAcf = countAcf > 0 ? sumAcf / countAcf : 0
 
   let bestLag = lagMin
   let bestScore = -1
@@ -527,6 +548,12 @@ function detectTempoAndOffset(
   } else if (peakLag < lagMax && acf[peakLag + 1]! > acf[peakLag]! && acf[peakLag + 1]! >= acf[peakLag - 1]!) {
     peakLag += 1
   }
+
+  const peakAcf = acf[peakLag]!
+  const periodicity = clamp((peakAcf - meanAcf) / (acf0 + 1e-12), 0, 1)
+  const energyFactor = clamp(acf0 / BPM_CONFIDENCE_ENERGY_REF, 0, 1)
+  const rawBpmConfidence = clamp(periodicity * energyFactor, 0, 1)
+  const bpmConfidence = Math.round(rawBpmConfidence * 1000) / 1000
 
   let refinedLag = peakLag
   if (peakLag > 1 && peakLag <= lagMax) {
@@ -626,9 +653,11 @@ function detectTempoAndOffset(
   let beatOffsetMs = Math.round((((segStartMs + localOffsetMs) % beatPeriodMs) + beatPeriodMs) % beatPeriodMs)
   if (beatOffsetMs >= beatPeriodMs) beatOffsetMs = 0
 
+  const validBpm = Number.isFinite(bpm)
   return {
-    bpm: Number.isFinite(bpm) ? bpm : 120,
+    bpm: validBpm ? bpm : 120,
     beatOffsetMs: Number.isFinite(beatOffsetMs) ? beatOffsetMs : 0,
+    bpmConfidence: validBpm && Number.isFinite(bpmConfidence) ? bpmConfidence : 0,
   }
 }
 
@@ -656,7 +685,12 @@ function pearsonCorrelation(chroma: Float64Array, tonic: number, profile: readon
   return den > 1e-12 ? num / den : 0
 }
 
-function detectCamelotKey(samples: Float32Array, segStart: number, segLen: number, sampleRate: number): string {
+function detectCamelotKey(
+  samples: Float32Array,
+  segStart: number,
+  segLen: number,
+  sampleRate: number,
+): { camelot: string; keyConfidence: number } {
   const chromaWin = Math.min(segLen, Math.max(1024, Math.round(sampleRate * 0.25)))
   const maxFrames = 140
   const maxStartOffset = Math.max(0, segLen - chromaWin)
@@ -715,27 +749,56 @@ function detectCamelotKey(samples: Float32Array, segStart: number, segLen: numbe
 
   let totalNormSq = 0
   for (let c = 0; c < 12; c++) totalNormSq += totalChroma[c]! * totalChroma[c]!
-  if (totalNormSq <= 1e-12) return '8B'
+  if (totalNormSq <= 1e-12) return { camelot: '8B', keyConfidence: 0 }
+
+  let meanChroma = 0
+  for (let c = 0; c < 12; c++) meanChroma += totalChroma[c]!
+  meanChroma /= 12
+  let varChroma = 0
+  for (let c = 0; c < 12; c++) {
+    const d = totalChroma[c]! - meanChroma
+    varChroma += d * d
+  }
+  const chromaCv = Math.sqrt(varChroma / 12) / (meanChroma + 1e-12)
 
   let bestTonic = 0
   let bestMode: 'major' | 'minor' = 'major'
   let bestCorr = -Infinity
+  let secondCorr = -Infinity
   for (let tonic = 0; tonic < 12; tonic++) {
     const majorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MAJOR)
     if (majorCorr > bestCorr) {
+      secondCorr = bestCorr
       bestCorr = majorCorr
       bestTonic = tonic
       bestMode = 'major'
+    } else if (majorCorr > secondCorr) {
+      secondCorr = majorCorr
     }
     const minorCorr = pearsonCorrelation(totalChroma, tonic, KRUMHANSL_MINOR)
     if (minorCorr > bestCorr) {
+      secondCorr = bestCorr
       bestCorr = minorCorr
       bestTonic = tonic
       bestMode = 'minor'
+    } else if (minorCorr > secondCorr) {
+      secondCorr = minorCorr
     }
   }
 
-  return bestMode === 'major' ? MAJOR_CAMELOT[bestTonic]! : MINOR_CAMELOT[bestTonic]!
+  const tonalContrast = clamp((chromaCv - KEY_CONFIDENCE_CV_FLOOR) / KEY_CONFIDENCE_CV_SPAN, 0, 1)
+  const margin = Number.isFinite(bestCorr) && Number.isFinite(secondCorr)
+    ? clamp((bestCorr - secondCorr) / KEY_CONFIDENCE_MARGIN_SCALE, 0, 1)
+    : 0
+  const rawKeyConfidence = Number.isFinite(bestCorr)
+    ? clamp(Math.max(0, bestCorr) * tonalContrast * (0.4 + 0.6 * margin), 0, 1)
+    : 0
+  const keyConfidence = Math.round(rawKeyConfidence * 1000) / 1000
+
+  return {
+    camelot: bestMode === 'major' ? MAJOR_CAMELOT[bestTonic]! : MINOR_CAMELOT[bestTonic]!,
+    keyConfidence: Number.isFinite(keyConfidence) ? keyConfidence : 0,
+  }
 }
 
 /**
@@ -757,13 +820,15 @@ export function analyzePcmForMix(samples: Float32Array, sampleRate: number, now 
 
   const { windowRms, winSamples, introEndMs, introPeakMs, outroFadeStartMs, outroStartMs } = analyzeIntroOutro(samples, sampleRate)
   const { segStart, segLen, segRms } = selectCentralSegment(samples, sampleRate, windowRms, winSamples)
-  const { bpm, beatOffsetMs } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate)
-  const camelot = detectCamelotKey(samples, segStart, segLen, sampleRate)
+  const { bpm, beatOffsetMs, bpmConfidence } = detectTempoAndOffset(samples, segStart, segLen, segRms, sampleRate)
+  const { camelot, keyConfidence } = detectCamelotKey(samples, segStart, segLen, sampleRate)
 
   return {
     bpm,
     beatOffsetMs,
     camelot,
+    bpmConfidence,
+    keyConfidence,
     ...(introEndMs !== undefined ? { introEndMs } : {}),
     introPeakMs,
     outroFadeStartMs,
@@ -816,6 +881,8 @@ function settle(id: string, analysis: TrackMixAnalysis | null) {
       bpm: analysis.bpm,
       beatOffsetMs: analysis.beatOffsetMs,
       camelot: analysis.camelot,
+      bpmConfidence: analysis.bpmConfidence ?? null,
+      keyConfidence: analysis.keyConfidence ?? null,
       introEndMs: analysis.introEndMs ?? null,
       introPeakMs: analysis.introPeakMs ?? null,
       outroFadeStartMs: analysis.outroFadeStartMs ?? null,
@@ -828,6 +895,8 @@ function settle(id: string, analysis: TrackMixAnalysis | null) {
       bpm: null,
       beatOffsetMs: null,
       camelot: null,
+      bpmConfidence: null,
+      keyConfidence: null,
       introEndMs: null,
       introPeakMs: null,
       outroFadeStartMs: null,

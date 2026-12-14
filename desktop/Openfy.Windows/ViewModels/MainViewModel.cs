@@ -175,6 +175,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public string RepeatMode => repeat;
     internal TrackMixAnalysis? TrackAnalysisFor(SongRow? row)
         => row?.Entry.Source == "local" ? FindTrack(row.Entry.TrackId)?.MixAnalysis : null;
+    private TransitionTrackInput TransitionInputFor(SongRow row, double duration)
+    {
+        var track = row.Entry.Source == "local" ? FindTrack(row.Entry.TrackId) : null;
+        return new(duration, track?.MixAnalysis, track?.AlbumId ?? row.Entry.Song?.AlbumId, track?.Disc, track?.TrackNumber);
+    }
     public SongRow? NextAutomatic {
         get {
             if (Immersive.NextIndex(Queue.Count, index, repeat) is not int next) return null;
@@ -624,7 +629,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         RefreshQueue(); _ = PersistAsync();
     }
     public async Task JumpAsync(int value) { if (value < 0 || value >= Queue.Count) return; Engine.CancelTransition(); failedPreload = null; InvalidatePreparedNext(); SampleListening(); await Listening.CheckpointAsync(); index = value; Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0); }
-    public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
+    public void RemoveQueue(int value) { if (value < 0 || value >= Queue.Count || value == index) return; failedPreload = null; InvalidatePreparedNext(); if (value == index) return; originalQueue.RemoveAll(entry => entry.QueueId == Queue[value].Entry.QueueId); Queue.RemoveAt(value); if (value < index) index--; RefreshQueue(); _ = PersistAsync(); }
     public async Task ToggleAsync()
     {
         if (Current == null) return;
@@ -957,6 +962,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     private void InvalidatePreparedNext(bool cancelEngine = true)
     {
+        if (cancelEngine)
+        {
+            long pending = preparedNextGeneration;
+            Engine.CancelPreparedNext();
+            // The monitor's UI notification may still be queued. Consume the
+            // promotion while the queue snapshot for this generation is intact.
+            if (pending != preparedNextGeneration) return;
+            if (!disposed && pending > 0 && Engine.ActiveGeneration == pending)
+            {
+                OnTransitionStarted(pending);
+                return;
+            }
+        }
         preparedNextGeneration = 0;
         preparedNextKey = null;
         preparedNextQueueId = null;
@@ -967,18 +985,17 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         preparedNextPlan = null;
         preparingNext = false;
         preparedNextLoudnessDb = 0;
-        if (cancelEngine) Engine.CancelPreparedNext();
     }
     private async Task MaybePrepareNextAsync()
     {
         if (disposed || !initialized || !Playing) return;
         // Clean cuts while video mode is on (saved settings untouched): two clips' intros and outros do not mix well.
-        if (!MixesTransitions)
+        if (RepeatMode == "one" || (VideoMode && Current?.Entry.Source == "youtube"))
         {
             if (preparedNextGeneration != 0) InvalidatePreparedNext();
             return;
         }
-        if (Current is not { } current || engineKey != current.Key || Duration <= 2.0) return;
+        if (Current is not { } current || engineKey != current.Key || Duration <= 0) return;
         if (Engine.IsTransitionActive) return;
 
         if (Immersive.NextIndex(Queue.Count, index, repeat) is not int nextIdx)
@@ -998,18 +1015,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
 
         var plan = MixAnalysis.ComputeTransitionPlan(
-            new TransitionTrackInput(Duration, TrackAnalysisFor(current)),
-            new TransitionTrackInput(nextRow.Duration, TrackAnalysisFor(nextRow)),
-            new TransitionOptions(AudioEffects.TransitionMode, AudioEffects.CrossfadeSeconds, AudioEffects.SmartDuration));
-
-        if (plan.Kind == "none")
-        {
-            if (preparedNextGeneration != 0) InvalidatePreparedNext();
-            return;
-        }
-
-        double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
-        if (Position < preloadAt || Duration - Position < 0.2) return;
+            TransitionInputFor(current, Duration),
+            TransitionInputFor(nextRow, nextRow.Duration),
+            new TransitionOptions(AudioEffects.TransitionMode, AudioEffects.CrossfadeSeconds,
+                AudioEffects.SmartDuration, InOrder: !ShuffleEnabled));
 
         if (preparingNext || preparedNextGeneration != 0)
         {
@@ -1019,8 +1028,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
                 && preparedNextStartsNewRound == startsNewRound
                 && preparedNextPlan == plan)
                 return;
+            int previousSelection = selectionGeneration;
             InvalidatePreparedNext();
+            if (selectionGeneration != previousSelection) return;
         }
+
+        double preloadAt = Math.Max(0.0, plan.OutgoingStartSec - plan.PreloadLeadSec);
+        if (Position < preloadAt) return;
 
         if (failedPreload is { } failed
             && failed.Key == nextRow.Key
@@ -1113,7 +1127,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
 
         if (!valid)
         {
-            InvalidatePreparedNext();
+            InvalidatePreparedNext(cancelEngine: false);
             Engine.CancelTransition();
             return;
         }

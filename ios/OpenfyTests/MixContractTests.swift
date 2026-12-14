@@ -43,6 +43,10 @@ final class MixContractTests: XCTestCase {
 
     private struct Fixture: Decodable {
         struct Constants: Decodable {
+            let minBpmConfidence: Double
+            let minKeyConfidence: Double
+            let rateRecoverSeconds: Double
+            let gaplessPreloadSeconds: Double
             let defaultTransitionMode: String
             let defaultCrossfadeSeconds: Double
             let minCrossfadeSeconds: Double
@@ -84,6 +88,8 @@ final class MixContractTests: XCTestCase {
             let outroStartMs: Int?
             let introPeakMs: Int?
             let outroFadeStartMs: Int?
+            let bpmConfidence: Double?
+            let keyConfidence: Double?
             let analyzedAt: Int64?
 
             func toModel() -> MixAnalysisResult {
@@ -91,6 +97,8 @@ final class MixContractTests: XCTestCase {
                     bpm: bpm,
                     beatOffsetMs: beatOffsetMs,
                     camelot: camelot,
+                    bpmConfidence: bpmConfidence,
+                    keyConfidence: keyConfidence,
                     introEndMs: introEndMs,
                     outroStartMs: outroStartMs,
                     introPeakMs: introPeakMs,
@@ -103,11 +111,19 @@ final class MixContractTests: XCTestCase {
         struct TrackInput: Decodable {
             let durationSec: Double
             let analysis: TrackAnalysisDTO?
+            let albumId: String?
+            let disc: Int?
+            let trackNumber: Int?
+
+            var metadata: TransitionTrackInput {
+                TransitionTrackInput(albumId: albumId, disc: disc, trackNumber: trackNumber)
+            }
         }
 
         struct PlanOptions: Decodable {
             let mode: String
             let crossfadeSeconds: Double
+            let inOrder: Bool?
             let smartDuration: Bool?
         }
 
@@ -118,6 +134,8 @@ final class MixContractTests: XCTestCase {
             let incomingStartSec: Double
             let bassSwap: Bool
             let initialPlaybackRate: Double
+            let rateHoldSec: Double
+            let rateRecoverSec: Double
             let targetPlaybackRate: Double
             let preloadLeadSec: Double
             let compatibilityScore: Double
@@ -198,9 +216,27 @@ final class MixContractTests: XCTestCase {
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }
 
+    func testInvalidConfidenceDoesNotEnableBeatmatchOrAffectShuffle() {
+        let old = MixAnalysisResult(bpm: 120, beatOffsetMs: 0, camelot: "8A")
+        var invalid = old
+        invalid.bpmConfidence = .nan
+        invalid.keyConfidence = .infinity
+        XCTAssertEqual(MixAnalysis.trackCompatibilityScore(old, invalid), 0.5)
+        XCTAssertEqual(MixAnalysis.trackCompatibilityScore(old, old), 1)
+        for smart in [true, false] {
+            let plan = MixAnalysis.computeTransitionPlan(trackA: old, trackB: invalid, durationASec: 120,
+                                                         durationBSec: 120, mode: .automix, smartDuration: smart)
+            XCTAssertEqual(plan.kind, .crossfade)
+        }
+    }
+
     func testConstantsMatchContract() throws {
         let f = try loadFixture()
         let tol = f.tolerance
+        XCTAssertEqual(MixConstants.minBpmConfidence, f.constants.minBpmConfidence, accuracy: tol)
+        XCTAssertEqual(MixConstants.minKeyConfidence, f.constants.minKeyConfidence, accuracy: tol)
+        XCTAssertEqual(MixConstants.rateRecoverSeconds, f.constants.rateRecoverSeconds, accuracy: tol)
+        XCTAssertEqual(MixConstants.gaplessPreloadSeconds, f.constants.gaplessPreloadSeconds, accuracy: tol)
         XCTAssertEqual(MixConstants.defaultTransitionMode.wire, f.constants.defaultTransitionMode)
         XCTAssertEqual(MixConstants.defaultCrossfadeSeconds, f.constants.defaultCrossfadeSeconds, accuracy: tol)
         XCTAssertEqual(MixConstants.minCrossfadeSeconds, f.constants.minCrossfadeSeconds, accuracy: tol)
@@ -266,7 +302,10 @@ final class MixContractTests: XCTestCase {
                 durationBSec: item.incoming.durationSec,
                 mode: MixAnalysis.sanitizeTransitionMode(item.options.mode),
                 crossfadeSeconds: item.options.crossfadeSeconds,
-                smartDuration: item.options.smartDuration ?? false
+                smartDuration: item.options.smartDuration ?? false,
+                outgoing: item.outgoing.metadata,
+                incoming: item.incoming.metadata,
+                inOrder: item.options.inOrder ?? false
             )
             let exp = item.expected
             XCTAssertEqual(plan.kind.wire, exp.kind, "\(item.name) kind")
@@ -275,6 +314,8 @@ final class MixContractTests: XCTestCase {
             XCTAssertEqual(plan.incomingStartSec, exp.incomingStartSec, accuracy: tol, "\(item.name) incomingStartSec")
             XCTAssertEqual(plan.bassSwap, exp.bassSwap, "\(item.name) bassSwap")
             XCTAssertEqual(plan.initialPlaybackRate, exp.initialPlaybackRate, accuracy: tol, "\(item.name) initialPlaybackRate")
+            XCTAssertEqual(plan.rateHoldSec, exp.rateHoldSec, accuracy: tol, item.name)
+            XCTAssertEqual(plan.rateRecoverSec, exp.rateRecoverSec, accuracy: tol, item.name)
             XCTAssertEqual(plan.targetPlaybackRate, exp.targetPlaybackRate, accuracy: tol, "\(item.name) targetPlaybackRate")
             XCTAssertEqual(plan.preloadLeadSec, exp.preloadLeadSec, accuracy: tol, "\(item.name) preloadLeadSec")
             XCTAssertEqual(plan.compatibilityScore, exp.compatibilityScore, accuracy: tol, "\(item.name) compatibilityScore")

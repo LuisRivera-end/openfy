@@ -1,15 +1,19 @@
 import AVFoundation
 import MediaToolbox
-import os
+import Darwin
 
 /// One producer (main actor), one renderer per tap. The renderer never waits for a write.
-/// Slots 0...9 are bands, 10 preamp, 11 normalization (all dB), and 12 limiter wetness.
+/// Slots 0...9 are bands, 10 preamp, 11 normalization, 12 limiter wetness and 13 bass shelf dB.
 final class AudioEffectsTap {
-    private let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
-    private var published = SIMD16<Float>.zero
+    // Single-producer/single-consumer triple buffer. Bit 2 flags a pending snapshot.
+    // Darwin atomics also work on iOS 17, before Synchronization.Atomic is available.
+    private let slots = UnsafeMutablePointer<SIMD16<Float>>.allocate(capacity: 3)
+    private let middle = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+    private var writer: Int32 = 2
+    private var reader: Int32 = 0
     private var firstBuffer = true
-    private var lastSnapshot: SIMD16<Float>
     private var target = SIMD16<Float>.zero
+    private var shelfEnabled = false
     private var rate = 0.0
     private var channels = 0
     private var planar = false
@@ -33,7 +37,7 @@ final class AudioEffectsTap {
         var history = SIMD16<Float>.zero
     }
 
-    private let bands = UnsafeMutablePointer<Band>.allocate(capacity: 10)
+    private let bands = UnsafeMutablePointer<Band>.allocate(capacity: 11)
     private let lanes = UnsafeMutablePointer<Channel>.allocate(capacity: 8)
     private let phases = UnsafeMutablePointer<SIMD4<Float>>.allocate(capacity: 12)
     private let reductions = UnsafeMutablePointer<Float>.allocate(capacity: 4096)
@@ -44,10 +48,9 @@ final class AudioEffectsTap {
     private let ceiling = Float(pow(10.0, Loudness.ceiling / 20))
 
     init(initial: SIMD16<Float> = .zero) {
-        lastSnapshot = initial
-        published = initial
-        lock.initialize(to: os_unfair_lock())
-        bands.initialize(repeating: Band(), count: 10)
+        slots.initialize(repeating: initial, count: 3)
+        middle.initialize(to: 1)
+        bands.initialize(repeating: Band(), count: 11)
         lanes.initialize(repeating: Channel(), count: 8)
         reductions.initialize(repeating: 1, count: 4096)
         wetness.initialize(repeating: 1, count: 4096)
@@ -72,9 +75,11 @@ final class AudioEffectsTap {
     }()
 
     deinit {
-        lock.deinitialize(count: 1)
-        lock.deallocate()
-        bands.deinitialize(count: 10)
+        slots.deinitialize(count: 3)
+        slots.deallocate()
+        middle.deinitialize(count: 1)
+        middle.deallocate()
+        bands.deinitialize(count: 11)
         bands.deallocate()
         lanes.deinitialize(count: 8)
         lanes.deallocate()
@@ -87,9 +92,14 @@ final class AudioEffectsTap {
     }
 
     func publish(_ values: SIMD16<Float>) {
-        os_unfair_lock_lock(lock)
-        published = values
-        os_unfair_lock_unlock(lock)
+        slots[Int(writer)] = values
+        while true {
+            let prior = OSAtomicAdd32Barrier(0, middle)
+            if OSAtomicCompareAndSwap32Barrier(prior, writer | 4, middle) {
+                writer = prior & 3
+                return
+            }
+        }
     }
 
     private static func context(_ tap: MTAudioProcessingTap) -> Unmanaged<AudioEffectsTap> {
@@ -129,9 +139,10 @@ final class AudioEffectsTap {
 
     private func reset() {
         firstBuffer = true
+        shelfEnabled = false
         channels = 0
         clearHistory()
-        for i in 0..<10 { bands[i] = Band() }
+        for i in 0..<11 { bands[i] = Band() }
         level = SIMD4(1, 1, 0, 0)
         end = level
         target = .zero
@@ -156,25 +167,31 @@ final class AudioEffectsTap {
     }
 
     private func receive() {
-        if os_unfair_lock_trylock(lock) {
-            lastSnapshot = published
-            os_unfair_lock_unlock(lock)
+        let pending = OSAtomicAdd32Barrier(0, middle)
+        if pending & 4 != 0 && OSAtomicCompareAndSwap32Barrier(pending, reader, middle) {
+            reader = pending & 3
         }
-        let next = lastSnapshot
+        let next = slots[Int(reader)]
         guard firstBuffer || next != target else { return }
+        shelfEnabled = next[13] != 0 || target[13] != 0
         target = next
         // Protect the first transient immediately. Only fade the limiter out on bypass.
         if next[12] == 1 { level[2] = 1 }
         start = level
         end = SIMD4(powf(10, next[11] / 20), powf(10, next[10] / 20), next[12], 0)
-        for i in 0..<10 {
+        for i in 0..<11 {
             bands[i].from = bands[i].current
-            bands[i].to = Equalizer.coefficients(band: i, db: Double(next[i]), rate: rate)
+            if i == 10 {
+                bands[i].to = Equalizer.coefficients(filter: .low, hz: Int(MixConstants.bassSwapFreqHz),
+                                                     db: Double(next[13]), rate: rate, shelfQ: MixConstants.bassSwapQ)
+            } else {
+                bands[i].to = Equalizer.coefficients(band: i, db: Double(next[i]), rate: rate)
+            }
         }
         if firstBuffer {
             firstBuffer = false
             level = end
-            for i in 0..<10 { bands[i].current = bands[i].to }
+            for i in 0..<11 { bands[i].current = bands[i].to }
             position = ramp
         } else {
             position = 0
@@ -186,7 +203,7 @@ final class AudioEffectsTap {
         position += 1
         let t = Float(position) / Float(ramp)
         level = position == ramp ? end : start + (end - start) * t
-        for i in 0..<10 {
+        for i in 0..<11 {
             let b = bands[i]
             bands[i].current = position == ramp ? b.to : b.from + (b.to - b.from) * t
         }
@@ -211,10 +228,18 @@ final class AudioEffectsTap {
             render(offset: offset, count: count)
             offset += count
         }
-        for c in 0..<channels { lanes[c].samples = nil }
+        for c in 0..<channels {
+            lanes[c].samples = nil
+            if shelfEnabled && target[13] == 0 && position >= ramp {
+                lanes[c].z1[10] = 0
+                lanes[c].z2[10] = 0
+            }
+        }
+        if target[13] == 0 && position >= ramp { shelfEnabled = false }
     }
 
     private func render(offset: Int, count: Int) {
+        let bandCount = shelfEnabled ? 11 : 10
         for frame in 0..<count {
             advance()
             var peak: Float = 0
@@ -222,7 +247,7 @@ final class AudioEffectsTap {
                 let lane = lanes.advanced(by: c)
                 let sample = lane.pointee.samples!.advanced(by: (offset + frame) * lane.pointee.stride)
                 var x = sample.pointee * level[0] * level[1]
-                for i in 0..<10 {
+                for i in 0..<bandCount {
                     let b = bands[i].current
                     let y = b[0] * x + lane.pointee.z1[i]
                     lane.pointee.z1[i] = b[1] * x - b[3] * y + lane.pointee.z2[i]

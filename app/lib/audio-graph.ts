@@ -25,6 +25,93 @@ const PARAM_SMOOTHING = 0.015
 const BASS_SWAP_FREQUENCY_HZ = 220
 const BASS_SWAP_CUT_DB = -18
 const CURVE_SAMPLES = 128
+export const DIRECT_CUT_MIN_SECONDS = 0.25
+
+/**
+ * M1: Computes the incoming deck playback rate at `elapsedSec` since transition start.
+ * Holds `initialRate` for `holdSec`, then linearly ramps to `targetRate` over `recoverSec`.
+ */
+export function computeBeatmatchRate(
+  elapsedSec: number,
+  initialRate: number,
+  targetRate: number,
+  holdSec: number,
+  recoverSec: number,
+): { rate: number; done: boolean } {
+  const safeHold = Number.isFinite(holdSec) ? Math.max(0, holdSec) : 0
+  const safeRecover = Number.isFinite(recoverSec) ? Math.max(0, recoverSec) : 0
+  if (safeHold <= 0 && safeRecover <= 0) return { rate: targetRate, done: true }
+  if (!Number.isFinite(elapsedSec) || elapsedSec < safeHold) {
+    return { rate: initialRate, done: false }
+  }
+  if (safeRecover <= 0) return { rate: targetRate, done: true }
+  const p = Math.min(1, Math.max(0, (elapsedSec - safeHold) / safeRecover))
+  if (p >= 1) return { rate: targetRate, done: true }
+  return { rate: initialRate + (targetRate - initialRate) * p, done: false }
+}
+
+/**
+ * M2 + M4: Downgrades a beatmatch plan to crossfade when the tab is hidden, then compensates
+ * for trigger latency `L = max(0, outgoingPositionSec - plan.outgoingStartSec)`.
+ */
+export function compensateTransitionLatency(
+  plan: TransitionPlan,
+  outgoingPositionSec: number,
+  outgoingDurationSec: number,
+  hidden: boolean,
+): {
+  effectivePlan: TransitionPlan
+  latencySec: number
+  incomingStartSec: number
+  remainingDurationSec: number
+  directCut: boolean
+} {
+  const basePlan: TransitionPlan = hidden && plan.kind === 'beatmatch'
+    ? {
+        ...plan,
+        kind: 'crossfade',
+        initialPlaybackRate: 1,
+        targetPlaybackRate: 1,
+        rateHoldSec: 0,
+        rateRecoverSec: 0,
+      }
+    : plan
+
+  const safeOutPos = Number.isFinite(outgoingPositionSec) ? Math.max(0, outgoingPositionSec) : 0
+  const safeOutDur = Number.isFinite(outgoingDurationSec) ? Math.max(0, outgoingDurationSec) : 0
+  const latencySec = Math.max(0, safeOutPos - basePlan.outgoingStartSec)
+  const initialRate = Number.isFinite(basePlan.initialPlaybackRate) && basePlan.initialPlaybackRate > 0
+    ? basePlan.initialPlaybackRate
+    : 1
+  const incomingStartSec = Math.max(0, basePlan.incomingStartSec + latencySec * initialRate)
+  const remainingOutgoing = Math.max(0, safeOutDur - safeOutPos)
+  const remainingDurationSec = Math.max(0, Math.min(basePlan.durationSec - latencySec, remainingOutgoing))
+  const directCut = remainingDurationSec < DIRECT_CUT_MIN_SECONDS
+
+  const effectivePlan: TransitionPlan = directCut
+    ? {
+        ...basePlan,
+        durationSec: 0,
+        incomingStartSec,
+        initialPlaybackRate: 1,
+        targetPlaybackRate: 1,
+        rateHoldSec: 0,
+        rateRecoverSec: 0,
+      }
+    : {
+        ...basePlan,
+        durationSec: remainingDurationSec,
+        incomingStartSec,
+        rateHoldSec: basePlan.kind === 'beatmatch' ? Math.min(basePlan.rateHoldSec, remainingDurationSec) : 0,
+      }
+
+  return { effectivePlan, latencySec, incomingStartSec, remainingDurationSec, directCut }
+}
+
+/** Monotonic clock in seconds backed by `AudioContext.currentTime` when running, else `null`. */
+export function audioClockTime(): number | null {
+  return context && context.state === 'running' ? context.currentTime : null
+}
 /**
  * The compressor (ratio 20) is not a brick wall, so a final WaveShaper holds the ceiling: its curve is the identity up to
  * +-CEILING (the limiter threshold) and flat beyond it; inputs outside [-1, 1] take the end values, which are +-CEILING.

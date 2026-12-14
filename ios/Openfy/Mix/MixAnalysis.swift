@@ -50,6 +50,10 @@ enum TransitionKind: String, Codable, CaseIterable, Hashable, Sendable {
 }
 
 enum MixConstants {
+    static let minBpmConfidence = 0.35
+    static let minKeyConfidence = 0.35
+    static let rateRecoverSeconds = 8.0
+    static let gaplessPreloadSeconds = 10.0
     static let defaultTransitionMode: TransitionMode = .off
     static let defaultCrossfadeSeconds: Double = 6.0
     static let minCrossfadeSeconds: Double = 2.0
@@ -69,6 +73,8 @@ enum MixConstants {
 
 /// Mix analysis metadata persisted per track (mirrors Android's `TrackMixAnalysis` / SQLite columns).
 struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
+    var keyConfidence: Double?
+    var bpmConfidence: Double?
     var bpm: Double
     var beatOffsetMs: Int
     var camelot: String
@@ -87,12 +93,16 @@ struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
         bpm: Double,
         beatOffsetMs: Int,
         camelot: String,
+        bpmConfidence: Double? = nil,
+        keyConfidence: Double? = nil,
         introEndMs: Int? = nil,
         outroStartMs: Int? = nil,
         introPeakMs: Int? = nil,
         outroFadeStartMs: Int? = nil,
         mixAnalyzedAt: Int64 = 0
     ) {
+        self.keyConfidence = keyConfidence
+        self.bpmConfidence = bpmConfidence
         self.bpm = bpm
         self.beatOffsetMs = beatOffsetMs
         self.camelot = camelot
@@ -104,6 +114,8 @@ struct MixAnalysisResult: Codable, Equatable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case keyConfidence
+        case bpmConfidence
         case bpm
         case beatOffsetMs
         case camelot
@@ -136,6 +148,14 @@ struct EqualPowerGains: Equatable, Hashable, Sendable {
     var `in`: Double { inGain }
 }
 
+struct TransitionTrackInput: Equatable, Sendable, Decodable {
+    var albumId: String?
+    var disc: Int?
+    var trackNumber: Int?
+
+    var effectiveDisc: Int { max(1, disc ?? 1) }
+}
+
 struct TransitionPlan: Equatable, Hashable, Sendable {
     let kind: TransitionKind
     let durationSec: Double
@@ -148,6 +168,9 @@ struct TransitionPlan: Equatable, Hashable, Sendable {
     let preloadLeadSec: Double
     let compatibilityScore: Double
     let targetPlaybackRate: Double
+
+    var rateHoldSec: Double { kind == .beatmatch ? durationSec : 0 }
+    var rateRecoverSec: Double { kind == .beatmatch ? MixConstants.rateRecoverSeconds : 0 }
 
     var incomingInitialRate: Double { initialPlaybackRate }
 
@@ -313,12 +336,41 @@ enum MixAnalysis {
         return max(0.05, 0.35 - (diff - 0.16) * 1.2)
     }
 
+    static func isBpmReliable(_ a: MixAnalysisResult) -> Bool {
+        let confidence = a.bpmConfidence ?? 1
+        return a.bpm.isFinite && a.bpm > 0 && confidence.isFinite && confidence >= MixConstants.minBpmConfidence
+    }
+
+    static func isKeyReliable(_ a: MixAnalysisResult) -> Bool {
+        let confidence = a.keyConfidence ?? 1
+        return parseCamelot(a.camelot) != nil && confidence.isFinite && confidence >= MixConstants.minKeyConfidence
+    }
+
+    static func isAlbumContinuation(_ outgoing: TransitionTrackInput, _ incoming: TransitionTrackInput) -> Bool {
+        guard let id = outgoing.albumId, !id.isEmpty, id == incoming.albumId,
+              let a = outgoing.trackNumber, a > 0, let b = incoming.trackNumber, b > 0 else { return false }
+        let discDelta = incoming.effectiveDisc - outgoing.effectiveDisc
+        return (discDelta == 0 && b - a == 1) || (discDelta == 1 && b == 1)
+    }
+
+    static func snapOutgoingStartToBeat(_ start: Double, _ analysis: MixAnalysisResult?) -> Double {
+        guard start.isFinite, let analysis, isBpmReliable(analysis) else { return start }
+        let period = 60 / analysis.bpm
+        let offset = Double(analysis.beatOffsetMs) / 1000
+        let k = floor((start - offset) / period + 1e-9)
+        var snapped = offset + k * period
+        if snapped < 0 { snapped = offset + (k + 1) * period }
+        return snapped.isFinite ? snapped : start
+    }
+
     static func trackCompatibilityScore(_ a: MixAnalysisResult?, _ b: MixAnalysisResult?) -> Double {
         guard let a, let b else { return 0.5 }
-        let hasBpm = a.bpm.isFinite && b.bpm.isFinite && a.bpm > 0.0 && b.bpm > 0.0
-        let hasCamelot = parseCamelot(a.camelot) != nil && parseCamelot(b.camelot) != nil
+        let hasBpm = isBpmReliable(a) && isBpmReliable(b)
+        let hasCamelot = isKeyReliable(a) && isKeyReliable(b)
         if !hasBpm && !hasCamelot { return 0.5 }
-        return 0.55 * bpmCompatibilityScore(a.bpm, b.bpm) + 0.45 * camelotCompatibilityScore(a.camelot, b.camelot)
+        let tempo = hasBpm ? bpmCompatibilityScore(a.bpm, b.bpm) : 0.5
+        let key = hasCamelot ? camelotCompatibilityScore(a.camelot, b.camelot) : 0.5
+        return 0.55 * tempo + 0.45 * key
     }
 
     /// Outgoing equal-power curve gain in [0, 1].
@@ -358,7 +410,7 @@ enum MixAnalysis {
             bassSwap: false,
             outCurvePower: 1.0,
             inCurvePower: 1.0,
-            preloadLeadSec: 0.0,
+            preloadLeadSec: min(MixConstants.gaplessPreloadSeconds, max(0, outgoingDurationSec)),
             compatibilityScore: compatibilityScore,
             targetPlaybackRate: 1.0
         )
@@ -455,7 +507,7 @@ enum MixAnalysis {
             durationSec = mixClamp(rawSmartDur, minDur, maxSafeDur)
         } else {
             let match: BpmMatchResult?
-            if let outAnalysis, let inAnalysis {
+            if let outAnalysis, let inAnalysis, isBpmReliable(outAnalysis), isBpmReliable(inAnalysis) {
                 match = bpmMatch(fromBpm: outAnalysis.bpm, toBpm: inAnalysis.bpm)
             } else {
                 match = nil
@@ -499,11 +551,13 @@ enum MixAnalysis {
         }
 
         let rawOutStart = max(outDur * 0.55, min(outDur - durationSec, outActiveEnd - durationSec))
-        let outgoingStartSec = mixClamp(rawOutStart, 0.0, max(0.0, outDur - 0.5))
+        var outgoingStartSec = mixClamp(rawOutStart, 0.0, max(0.0, outDur - 0.5))
         durationSec = min(durationSec, max(0.0, outDur - outgoingStartSec))
 
         var incomingStartSec = inEntry
-        if kind == .beatmatch && incomingStartSec > 0.0 {
+        if kind == .beatmatch {
+            outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, outAnalysis)
+            durationSec = min(durationSec, max(0, outDur - outgoingStartSec))
             incomingStartSec = snapIncomingStartToBeat(
                 incomingStartSec: incomingStartSec,
                 inDur: inDur,
@@ -537,7 +591,10 @@ enum MixAnalysis {
         durationBSec: Double,
         mode: TransitionMode,
         crossfadeSeconds: Double = MixConstants.defaultCrossfadeSeconds,
-        smartDuration: Bool = MixConstants.defaultSmartDuration
+        smartDuration: Bool = MixConstants.defaultSmartDuration,
+        outgoing: TransitionTrackInput = .init(),
+        incoming: TransitionTrackInput = .init(),
+        inOrder: Bool = false
     ) -> TransitionPlan {
         let cleanMode = sanitizeTransitionMode(mode)
         let outDur = durationASec.isFinite ? max(0.0, durationASec) : 0.0
@@ -545,6 +602,10 @@ enum MixAnalysis {
         let compatibilityScore = trackCompatibilityScore(trackA, trackB)
 
         if cleanMode == .off || outDur <= 1.0 || inDur <= 1.0 {
+            return nonePlan(outgoingDurationSec: outDur, compatibilityScore: compatibilityScore)
+        }
+
+        if inOrder && isAlbumContinuation(outgoing, incoming) {
             return nonePlan(outgoingDurationSec: outDur, compatibilityScore: compatibilityScore)
         }
 
@@ -583,7 +644,7 @@ enum MixAnalysis {
         }
 
         let match: BpmMatchResult?
-        if let trackA, let trackB {
+        if let trackA, let trackB, isBpmReliable(trackA), isBpmReliable(trackB) {
             match = bpmMatch(fromBpm: trackA.bpm, toBpm: trackB.bpm)
         } else {
             match = nil
@@ -633,14 +694,12 @@ enum MixAnalysis {
             let introMs = Double(introEndMs)
             if introMs.isFinite && introMs > 0.0 && introMs <= maxIntroSec * 1000.0 {
                 incomingStartSec = introMs / 1000.0
-                if kind == .beatmatch {
-                    incomingStartSec = snapIncomingStartToBeat(
-                        incomingStartSec: incomingStartSec,
-                        inDur: inDur,
-                        analysis: trackB
-                    )
-                }
             }
+        }
+        if kind == .beatmatch {
+            outgoingStartSec = snapOutgoingStartToBeat(outgoingStartSec, trackA)
+            durationSec = min(durationSec, max(0, outDur - outgoingStartSec))
+            incomingStartSec = snapIncomingStartToBeat(incomingStartSec: incomingStartSec, inDur: inDur, analysis: trackB)
         }
 
         return TransitionPlan(
