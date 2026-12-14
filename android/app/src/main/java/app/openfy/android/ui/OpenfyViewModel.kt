@@ -882,19 +882,53 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     fun repeat() { controller?.let { it.repeatMode = nextRepeatMode(it.repeatMode) } }
-    fun queue(song: Song) = run {
-        if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
-        val c = controller
-        if (c != null) {
-            val position = QueuePosition.from(app.preferences.data.first()[QueuePositionPref])
+    fun queue(song: Song) = enqueue(listOf(song), next = false)
+
+    fun queue(songs: List<Song>) {
+        enqueue(songs, next = false)
+    }
+
+    fun playNext(songs: List<Song>) {
+        enqueue(songs, next = true)
+    }
+
+    private fun enqueue(songs: List<Song>, next: Boolean) = run {
+        if (songs.isEmpty()) return@run
+        for (song in songs) {
+            if (song.source == "youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
+        }
+        val prefs = app.preferences.data.first()
+        val position = if (next) QueuePosition.Next else QueuePosition.from(prefs[QueuePositionPref])
+        controller?.let { c ->
             val at = queueInsertIndex(position, c.currentMediaItemIndex, c.mediaItemCount) { index ->
                 c.getMediaItemAt(index).mediaMetadata.extras?.getBoolean(ManualQueueExtra) == true
             }
-            val item = PlaybackService.mediaItem(song)
-            val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply { putBoolean(ManualQueueExtra, position == QueuePosition.Next) }
-            c.addMediaItem(at, item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build())
+            val items = songs.map { song ->
+                val item = PlaybackService.mediaItem(song)
+                val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply {
+                    putBoolean(ManualQueueExtra, position == QueuePosition.Next)
+                }
+                item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+            }
+            c.addMediaItems(at, items)
         }
-        notice.value="Añadida a la cola"
+        val strings = LocaleManager.strings(app, prefs[LanguagePref])
+        notice.value = if (songs.size == 1) {
+            strings.t(if (next) "player.addedNext" else "player.addedToQueue")
+        } else {
+            strings.t(if (next) "collection.addedNext" else "collection.addedToQueue", "count" to songs.size)
+        }
+    }
+
+    fun removeFromPlaylist(playlist: PlaylistRow, song: Song) {
+        run {
+            val ids = CollectionRules.entries(playlist.entries)
+            if (song.id !in ids) return@run
+            val entries = CollectionRules.encode(ids.filterNot { it == song.id })
+            app.repository.savePlaylist(playlist.copy(entries = entries))
+            notice.value = LocaleManager.strings(app, app.preferences.data.first()[LanguagePref])
+                .t("player.removedFromPlaylist")
+        }
     }
     fun removeQueue(index: Int) { controller?.removeMediaItem(index) }
     fun moveQueue(from: Int,to: Int) { controller?.moveMediaItem(from,to) }
@@ -1022,6 +1056,38 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val suggestionItems = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> = suggestionItems.asStateFlow()
+    private var suggestionJob: Job? = null
+    private var lastSubmittedQuery = ""
+
+    internal fun clearSuggestions() {
+        suggestionJob?.cancel()
+        suggestionJob = null
+        suggestionItems.value = emptyList()
+    }
+
+    private fun requestSuggestions(query: String) {
+        clearSuggestions()
+        val trimmed = query.trim()
+        if (trimmed.length < SearchSuggestions.minChars || trimmed == lastSubmittedQuery || !networkAvailable) return
+        suggestionJob = viewModelScope.launch {
+            delay(SearchSuggestions.debounceMs)
+            if (!networkAvailable || search.value.query != query) return@launch
+            val terms = try {
+                SearchSuggestions.visible(trimmed, app.provider.searchSuggestions(trimmed))
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (isActive && networkAvailable && search.value.query == query) suggestionItems.value = terms
+        }
+    }
+
+    fun pickSuggestion(term: String) {
+        query(term)
+        submitSearch()
+    }
+
     fun query(value: String, kind: String = search.value.kind) {
         val nextQuery = value.take(200)
         val before = search.value
@@ -1032,6 +1098,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
         cancelSearchJobs()
         cancelFeaturedPlayback()
+        requestSuggestions(nextQuery)
         val nextKind = if (nextQuery.trim().isEmpty()) "all" else kind
         if (nextQuery.trim().length < 2) {
             search.value = SearchState(query = nextQuery, kind = nextKind)
@@ -1046,7 +1113,9 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun submitSearch() {
+        clearSuggestions()
         val current = search.value
+        lastSubmittedQuery = current.query.trim()
         if (!current.pending || current.query.trim().length < 2) return
         searchDebounceJob?.cancel()
         searchDebounceJob = null

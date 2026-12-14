@@ -96,7 +96,7 @@ data class ResolvedYouTubeVideo(
 )
 
 private val ALLOWED_METHODS = setOf(
-    "probe", "probeAudio", "search", "resolve", "artist", "album",
+    "probe", "probeAudio", "search", "searchSuggestions", "resolve", "artist", "album",
     "artistSongs", "artistReleases", "lyrics", "recommendations", "spotifyMatch",
     "searchVideos", "artistVideos", "resolveMusicVideo", "resolveVideo",
 )
@@ -171,7 +171,18 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
         method: String,
         params: JsonObject,
         timeoutMillis: Long = defaultTimeout(method),
-    ): JsonObject {
+    ): JsonObject = callValue(method, params, timeoutMillis).jsonObject
+
+    suspend fun searchSuggestions(query: String): List<String> {
+        val value = callValue("searchSuggestions", buildJsonObject { put("query", query.trim()) })
+        return json.decodeFromJsonElement(value)
+    }
+
+    private suspend fun callValue(
+        method: String,
+        params: JsonObject,
+        timeoutMillis: Long = defaultTimeout(method),
+    ): JsonElement {
         require(method in ALLOWED_METHODS)
         val envelope = withContext(thread) { mutex.withLock {
             try {
@@ -216,7 +227,7 @@ class YouTubeRuntime(private val sources: () -> Pair<String,String>, private val
                 statusCode = envelope["statusCode"]?.jsonPrimitive?.intOrNull,
             )
         }
-        return envelope.getValue("value").jsonObject
+        return envelope.getValue("value")
     }
 
     suspend fun searchVideos(query: String, cursor: String? = null): YouTubeVideoPage {

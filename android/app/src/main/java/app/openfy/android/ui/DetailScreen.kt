@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
@@ -434,10 +433,7 @@ internal fun LazyListScope.detailItems(
         val detailSwipe = if (playlist != null) {
             SongSwipe(
                 onQueue = { vm.queue(it) },
-                leading = SongSwipeLeft.RemoveFromPlaylist { song ->
-                    // TODO(parity): vm.removeFromPlaylist
-                    vm.run { vm.app.repository.savePlaylist(playlist.copy(entries = CollectionRules.encode(CollectionRules.entries(playlist.entries).filterNot { it == song.id }))) }
-                }
+                leading = SongSwipeLeft.RemoveFromPlaylist { vm.removeFromPlaylist(playlist, it) }
             )
         } else {
             SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })

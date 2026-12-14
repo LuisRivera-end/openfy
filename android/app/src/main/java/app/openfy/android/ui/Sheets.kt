@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,7 +74,8 @@ import java.util.Collections
             else -> ({ BottomSheetDefaults.DragHandle() })
         }
     ) {
-        Column(Modifier.fillMaxWidth().then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)) {
+        val context = LocalContext.current
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).then(if (isMinimal) Modifier.minimalSheetTopBorder(minimalControlBorderColor(OpenfyTheme.tokens)) else Modifier)) {
             if (isMinimal) {
                 Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 36.dp, height = 2.dp).background(minimalControlBorderColor(OpenfyTheme.tokens)))
@@ -79,8 +83,17 @@ import java.util.Collections
             }
             Text(song.title,style=MaterialTheme.typography.titleMedium,modifier=Modifier.padding(horizontal=24.dp,vertical=12.dp))
             if (isMinimal) MinimalHairlineDivider(colors.line)
-            SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,if(song.favorite) "Quitar de favoritas" else "Añadir a favoritas") { vm.favorite(song); dismissSheet() }
-            SheetAction(Icons.Default.QueueMusic,"Añadir a la cola") { vm.queue(song); dismissSheet() }
+            SheetAction(if(song.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,strings.t(if (song.favorite) "player.unfavorite" else "player.favorite")) { vm.favorite(song); dismissSheet() }
+            SheetAction(Icons.Default.QueueMusic, strings.t("player.addToQueue")) { vm.queue(song); dismissSheet() }
+            SheetAction(Icons.AutoMirrored.Rounded.PlaylistPlay, strings.t("player.playNext")) {
+                vm.playNext(listOf(song))
+                dismissSheet()
+            }
+            if (ShareLink.youTubeMusicUrl(song) != null) {
+                SheetAction(Icons.Rounded.Share, strings.t("player.share")) {
+                    dismissSheet { ShareLink.share(context, song, strings) }
+                }
+            }
             if(song.source=="youtube") SheetAction(Icons.Default.Download,if(song.offlineReady) "Eliminar descarga" else "Descargar") {
                 if(song.offlineReady) dismissSheet { onRemoveDownload(song) }
                 else { onDownload(song); dismissSheet() }
@@ -93,7 +106,10 @@ import java.util.Collections
                 val ids=CollectionRules.entries(row.entries)
                 val index=ids.indexOf(song.id)
                 if(index>=0) {
-                    SheetAction(Icons.Default.RemoveCircleOutline,"Quitar de esta playlist") { vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(ids.filterNot { it==song.id }))) }; dismissSheet() }
+                    SheetAction(Icons.Default.RemoveCircleOutline, strings.t("player.removeFromPlaylist")) {
+                        vm.removeFromPlaylist(row, song)
+                        dismissSheet()
+                    }
                     if(index>0) SheetAction(Icons.Default.ArrowUpward,"Subir en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
                     if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,"Bajar en la playlist") { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
                 }
