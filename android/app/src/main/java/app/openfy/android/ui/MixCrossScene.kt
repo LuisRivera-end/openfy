@@ -235,6 +235,12 @@ internal class MixCrossSceneController {
         }
 
         val grow = MixScene.grow(t, durationSec)
+        // Snap the landing frame to the exact measured slot (grow == 1): the handoff
+        // (restoreImmediate) runs right after this frame, so the last drawn incoming
+        // cover must already match the real slot pixel-for-pixel to avoid a jump.
+        if (grow >= MixScene.lyricsLand || t >= durationSec) {
+            frameState = frameState?.copy(incoming = geom.slotDp, incomingOpacity = 1.0)
+        }
         if (!infoLanded && grow >= MixScene.infoLands) {
             infoLanded = true
             infoHidden = false
