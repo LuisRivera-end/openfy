@@ -78,7 +78,7 @@ public sealed partial class MainViewModel
     private void OnSleepPlaybackChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(Volume) || selectionGeneration != fadeSelection ||
-            (args.PropertyName == nameof(Playing) && !Playing && Engine.CapturePresence().State != PlaybackPresenceState.Ended))
+            (args.PropertyName == nameof(Playing) && !Playing && !TimerRules.ShouldKeepFadeWhenStopped(Engine.CapturePresence().State)))
             CancelSleepTimer();
     }
 
@@ -100,7 +100,11 @@ public sealed partial class MainViewModel
 
         if (fadeSelection != selectionGeneration || !Playing)
         {
-            if (fadeSelection == selectionGeneration && playbackLoading) _ = RunAsync(ToggleAsync);
+            if (fadeSelection == selectionGeneration)
+            {
+                if (TimerRules.ShouldKeepFadeWhenStopped(Engine.CapturePresence().State)) return;
+                if (playbackLoading) _ = RunAsync(ToggleAsync);
+            }
             CancelSleepTimer();
             return;
         }

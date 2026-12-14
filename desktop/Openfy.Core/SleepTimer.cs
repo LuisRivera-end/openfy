@@ -17,6 +17,10 @@ public static class SleepTimer
 
     public static bool ShouldPauseInsteadOfAdvance(SleepTimerState state) => state is SleepTimerState.EndOfTrack;
 
+    // The monitor clears Playing before publishing Ended. Let automatic advance consume the fade.
+    public static bool ShouldKeepFadeWhenStopped(PlaybackPresenceState state) =>
+        state is PlaybackPresenceState.Playing or PlaybackPresenceState.Buffering or PlaybackPresenceState.Ended;
+
     public static string FormatRemaining(long milliseconds)
     {
         // Round up so a live timer never reads 0:00 before its deadline.

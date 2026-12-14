@@ -8,11 +8,29 @@
     { "input": "Niño", "output": "nino" },
     { "input": "ÁÉÍÓÚ Ü", "output": "aeiou u" },
     { "input": "Daft\t\nPunk", "output": "daft punk" },
+    { "input": "\u00A0Bad\u00A0\u00A0Bunny\u00A0", "output": "bad bunny" },
+    { "input": "\uFEFFDaft\u0085\u3000Punk\u0085", "output": "daft punk" },
+    { "input": "\u3000東京\u3000音楽\u3000", "output": "東京 音楽" },
+    { "input": "का", "output": "का" },
+    { "input": "क", "output": "क" },
+    { "input": "e\u0301", "output": "e" },
     { "input": "   ", "output": "" },
     { "input": "🎵 音楽 東京", "output": "🎵 音楽 東京" },
     { "input": "Café Tacvba", "output": "cafe tacvba" }
   ],
   "visible": [
+    {
+      "name": "minimum length excludes contract whitespace at both ends",
+      "query": "\uFEFFa\u0085",
+      "suggestions": ["Adele"],
+      "visible": []
+    },
+    {
+      "name": "spacing marks stay distinct and non-spacing accents deduplicate",
+      "query": "ab",
+      "suggestions": ["का", "क", "e\u0301", "é", "e"],
+      "visible": ["का", "क", "e\u0301"]
+    },
     {
       "name": "empty query returns empty",
       "query": "",

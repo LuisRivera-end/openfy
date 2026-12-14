@@ -46,6 +46,17 @@ public sealed class SleepTimerTests
         Assert.Equal(1, SleepTimer.FadeGain(0, 100, 2));
     }
 
+    [Theory]
+    [InlineData(PlaybackPresenceState.Playing, true)]
+    [InlineData(PlaybackPresenceState.Buffering, true)]
+    [InlineData(PlaybackPresenceState.Ended, true)]
+    [InlineData(PlaybackPresenceState.Paused, false)]
+    [InlineData(PlaybackPresenceState.Loading, false)]
+    [InlineData(PlaybackPresenceState.Idle, false)]
+    [InlineData(PlaybackPresenceState.Failed, false)]
+    public void KeepsFadeAcrossNaturalEndUntilAutomaticAdvance(PlaybackPresenceState state, bool expected) =>
+        Assert.Equal(expected, SleepTimer.ShouldKeepFadeWhenStopped(state));
+
     [Fact]
     public void OnlyEndOfTrackInterceptsNaturalAdvance()
     {
