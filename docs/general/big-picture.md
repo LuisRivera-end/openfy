@@ -38,6 +38,8 @@ La portada centrada usa las mismas filas que el dividido y el mismo tamaño de p
 
 La tarjeta anticipa los últimos diez segundos según la posición del medio, no según un reloj independiente. Muestra la siguiente aparición de la cola efectiva, con su portada, artista, duración y cuenta atrás. No aparece con repetición de una canción, al volver a la misma entrada o al terminar una cola sin repetición. En pausa o buffering conserva el estado real. Buscar hacia atrás fuera de ese intervalo la retira.
 
+En Windows la tarjeta solo aparece cuando la siguiente canción entra por corte: transiciones desactivadas, o AutoMix/Crossfade con el modo vídeo activo y una canción de YouTube (el motor corta sin mezclar). Con AutoMix o Crossfade la sustituye la mezcla de portadas (ver «Mezcla de portadas»), y la portada siguiente se precarga en silencio durante esos diez segundos. Cambiar el modo con la tarjeta visible la retira por la derecha; volver a «Desactivado» la muestra de nuevo si quedan menos de diez segundos. La regla es `MainViewModel.MixesTransitions`, la misma que usa el motor para decidir si mezcla.
+
 Al empezar a mostrarse, la tarjeta y su fondo entran desde el borde derecho y desaceleran durante 320 ms hasta su posición. El movimiento reducido y los efectos desactivados muestran directamente la posición final.
 
 Tiene dos versiones con los mismos datos. Con los controles visibles se coloca a la derecha del contenido, 136 px por encima del dock, con 420 × 120 px. En el modo compacto (reposo) se ancla a la esquina inferior derecha, a 32 px de ambos bordes: es la misma maqueta escalada 4/3 (160 px de alto, portada de 107 px) y más alargada, con el 38 % del ancho de la ventana entre 420 y 640 px. Al entrar o salir del reposo con la tarjeta visible se desplaza entre ambas posiciones en 320 ms, fotograma a fotograma, para que la región del fondo ambiental la siga; con movimiento reducido o efectos desactivados cambia directamente. Las letras terminan 16 px antes de la tarjeta en ambas versiones. Con la portada centrada (sin letra sincronizada), si la tarjeta invade la columna de portada, título y progreso, se estrecha para dejar 24 px (`avoidGap`) y, si no cabe a 420 px, reduce su escala hasta la de la versión acoplada (mínimo 315 px de ancho). La regla está en `nextCardBounds` (`shared/utils/immersive.ts`) e `Immersive.NextCardBounds`, fijada por `cards` en `tests/fixtures/immersive-layout-contract.json` (los casos con `avoid` cubren la columna centrada).
@@ -48,6 +50,54 @@ La web dispone de un fallback CSS. Windows conserva una paleta de respaldo si fa
 
 Los tiempos están en `BIG_PICTURE` (`shared/utils/immersive.ts`) y `Immersive` (`desktop/Openfy.Core/Immersive.cs`). Mantenerlos iguales.
 
+## Mezcla de portadas «Cruce» (AutoMix y Crossfade)
+
+Mientras dura una mezcla real del motor (`TransitionPlan.Kind` distinto de `none`), Big Picture muestra las dos canciones como un cruce de platos. En **Ajustes › Personalización › «Diseño de la mezcla»**, cada dispositivo elige entre tres disposiciones —**Par** (por defecto), **Diagonal** y **Apilado**— tanto en horizontal como en vertical:
+
+1. **Entrada:** la portada saliente deja el hueco y se coloca en su posición de reposo; la entrante llega desde el borde derecho de la ventana mientras aparece, cuando la letra (que se retira en 200 ms) ya dejó su columna. El título del reproductor cambia a la canción entrante solo cuando su fundido de salida lleva 220 ms en pantalla, contados desde el primer fotograma de la escena.
+2. **Mezcla:** el conjunto se centra en la ventana y ocupa el escenario libre (bajo la cabecera y sobre el dock, o hasta 24 px del borde inferior en el modo compacto), mientras el título, el artista y la barra mini del reproductor se retiran hasta el aterrizaje para que ningún título quede bajo la portada equivocada:
+   - **Par (por defecto):** las dos portadas iguales quedan lado a lado (hasta el 66 % del alto en horizontal, con al menos un 6 % de margen lateral y un hueco central de media portada, mínimo 168 px), cada una con su título y artista debajo.
+   - **Diagonal:** la portada saliente se coloca arriba a la izquierda y la entrante abajo a la derecha, solapadas un 10 % del lado; los títulos se sitúan en las esquinas libres con las etiquetas «Sale»/«Entra», y el crossfader va debajo a todo el ancho en vertical o a la derecha del par en horizontal. En este modo hay relevo de profundidad: la entrante pasa al frente al llegar al punto medio de la mezcla (ganancias iguales).
+   - **Apilado:** columna centrada con la saliente arriba, el crossfader en medio y la entrante abajo; los títulos van bajo cada portada en vertical y a la derecha de cada portada en horizontal (con un crossfader más bajo, mínimo 88 px).
+   - **Profundidad:** el tamaño y el brillo de cada portada siguen su ganancia *equal-power* (coseno saliente, seno entrante): la canción que se apaga baja hasta el 88 % y el 55 % de opacidad, la que entra sube al 100 %; a mitad de mezcla quedan iguales. La portada más fuerte late un máximo del 2 % con los graves del analizador, y el latido se apaga con los haces para aterrizar exacta.
+   - **Crossfader:** muestra el modo (`AUTOMIX` o `CROSSFADE`), un riel teñido del color de la portada saliente al de la entrante con un cursor de fader que recorre el progreso real de la mezcla, y una cifra: con AutoMix y análisis de ambas pistas, los BPM (`124 → 126 BPM`) y debajo la tonalidad Camelot (`Tono 8A → 9A`) o «Tempo sincronizado»; si no, una cuenta atrás de lo que queda de mezcla («8.6 s» … «0.0 s», con cifras tabulares) con «Fundido cruzado» o «Mezcla automática». La cifra crece con el hueco (de 20 a 44 px) sin partir «124 → 126 BPM».
+   - Detrás, un velo oscuro del 30 % y cuatro haces de luz blancos al 12 % que giran despacio.
+3. **Salida:** los títulos y el crossfader se desvanecen; la saliente se desliza un poco a la izquierda mientras se desvanece y la entrante crece hasta ocupar el hueco completo. El título, el artista y la barra mini vuelven a mitad de ese crecimiento (55 %) y la letra al 80 %, cuando la portada ya dejó su columna, así que el aterrizaje nunca muestra una portada sola.
+
+Entrada y salida duran el 30 % de la mezcla, con un máximo de 1 s cada una. Un cambio de dividido a portada centrada (o al revés) se aplica al terminar, con el deslizamiento habitual de 600 ms.
+
+**Sincronía, ritmo y aterrizaje.** En todas las plataformas el avance visual usa `StepClock` (`MixScene.StepClock` / `mixStepClock`): parte de cero, recupera retrasos con suavidad sin adelantarse al audio y nunca reinicia una mezcla ya empezada (recuerda la `generation` activa y no arranca si el progreso ya superó la fase de entrada).
+
+- **Windows:** sigue el progreso del hilo de render WASAPI (`DeckMixerProvider.TryGetTransitionProgress`, sin locks ni asignaciones), conducido por `RenderingTime`.
+- **Web/PWA:** `app/lib/audio-graph.ts` expone `mixElapsedSec()` sobre el reloj de `AudioContext`, y el store `app/stores/player.ts` publica `mixScene`, `mixSceneElapsedSec()` y `mixesTransitions`.
+- **Android:** `playback/MixSceneStore` expone un `StateFlow` que `PlaybackService` alimenta con la misma base `SystemClock.elapsedRealtime()` que usa el job de finalización de la transición, junto con `mixesTransitions`.
+- **iOS:** `MixCrossSceneView.swift` (dentro de `PlayerView`) muestrea el progreso sobre el reloj del host (`CMClockGetHostTimeClock`) y ofrece las tres disposiciones tanto en vertical como en horizontal.
+
+Durante la mezcla la tarjeta «A continuación» permanece oculta mientras `mixesTransitions` está activo. El progreso mostrado queda congelado hasta que vuelve la información de la canción entrante (`InfoLands`, 0,98 del crecimiento) y la letra regresa poco después (`LyricsLand`, 0,997). El aterrizaje normal se completa sin fundido; una interrupción (pausa, salto o desactivar efectos) desvanece la escena en 240 ms, o de forma instantánea si no hay movimiento activo.
+
+**Excepciones.** Las mezclas de menos de 1,5 s, el estilo Escenas, el escenario de vídeo, el movimiento reducido y los efectos desactivados no muestran la escena; usan el fundido de escena de 160 + 240 ms (o el cambio directo sin efectos). La tarjeta «A continuación» tampoco aparece en esos casos, porque sigue habiendo mezcla.
+
+**Contrato compartido.** La geometría y los tiempos viven en `desktop/Openfy.Core/MixScene.cs` con gemelos exactos en `shared/utils/mix-scene.ts`, `android/app/src/main/java/app/openfy/android/ui/MixScene.kt` e `ios/Openfy/Mix/MixScene.swift`, fijados por `tests/fixtures/mix-scene-contract.json` (no forma parte de `Immersive`, que coincide con `BIG_PICTURE`). Incluye `Arrangement`, `Arrange`, `FrameFor`, `IncomingInFront`, `ParseArrangement` y las cajas/alineación de títulos en `Layout`. El fixture se regenera exclusivamente con xUnit `MixSceneContractTests` y `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` —nunca a mano— y lo verifican Vitest (`tests/unit/mix-scene.test.ts`), xUnit, Android (`MixSceneContractTest`) e iOS (`MixSceneContractTests`). La regla de texto del crossfader queda fijada por `tests/fixtures/mix-describe-contract.json` (`mixDescribe` en TypeScript, `MixScene.describe` en Kotlin, `DescribeMix` en Windows y `MixScene.mixDescribe` en Swift), con las claves de idioma `player.mix.*` en `shared/locales`.
+
+### Variante vertical y notas por plataforma
+
+En pantallas verticales de teléfono, `Arrange` selecciona `PortraitPair`, `DiagonalPair(..., portrait: true)` o `StackedPair(..., portrait: true)` según «Diseño de la mezcla». En **Par** (`PortraitPair`), las dos portadas se colocan lado a lado y el crossfader a todo el ancho debajo de ellas (`PortraitPairGap`, `PortraitCaptionSpace`, `PortraitBridgeGap`, `PortraitBridgeHeight`, `PortraitMaxHeightShare`, `PortraitFootRoom` y `PortraitCaptionGap`). Según el escenario, resultan portadas de:
+
+- iPhone `390×844`: ~163 px (`162,6 px`);
+- Android `412×915`: ~172 px (`172,28 px`);
+- `375×667`: 156 px.
+
+**Dónde aparece:**
+
+- **Windows:** Big Picture (marco horizontal; las tres disposiciones).
+- **Web/PWA:** Big Picture en escritorio y en teléfono horizontal (marco horizontal), y el reproductor ampliado en vertical de la PWA en teléfono (marco vertical), con las tres disposiciones.
+- **Android:** `MobileBigPicture` en horizontal (marco horizontal) y `FullPlayer` en vertical (marco vertical; en tabletas y pantallas anchas usa el marco horizontal), con las tres disposiciones.
+- **iOS:** `MixCrossSceneView.swift` en `PlayerView`, en vertical y en horizontal (la app sigue bloqueada en vertical salvo el reproductor ampliado, que puede girar mediante `OrientationLock.swift`), con las tres disposiciones. Pendiente de validar en iPhone físico.
+
+**Accesibilidad:** una región viva persistente (`aria-live="polite"` en Web, `LiveRegionMode.Polite` en Android) anuncia «Mezclando con {modo}: …» una sola vez al comenzar; en iOS, `MixCrossSceneView` agrupa el anuncio en una única etiqueta accesible (`accessibilityElement(children: .ignore)`). Las portadas de la escena quedan ocultas para las tecnologías de asistencia, y los elementos ocultos del reproductor subyacente reciben `inert` en Web, pierden clics, foco y semántica (`hiddenForMix` con `clearAndSetSemantics`) en Android, y usan `mixHidden` (`allowsHitTesting(false)` + `accessibilityHidden(true)`) en iOS.
+
+En Windows la vista está en `PlayerWindow.Automix.cs` y los haces, hechos solo con Composition, en `Graphics/MixBeams.cs`. La comprobación aislada `--big-picture-automix` (que acepta `--visual-mix-layout pair|diagonal|stacked` dentro de `--visual-players`) cubre la ausencia de tarjeta, el cambio de modo en directo, la escena con Crossfade de 6 s con controles y en compacto (capturas `windows-crossfade-pair.png`, `windows-crossfade-compact.png` y `windows-crossfade-done.png`), el ritmo de fotogramas, la pausa a mitad de mezcla y los efectos desactivados. Una ventana tapada por otra a pantalla completa no recibe fotogramas del compositor: la comprobación mueve entonces la escena con su propio bucle y marca `occludedPacing`. Con los audios sintéticos de prueba, AutoMix planifica mezclas de 1,2 s, por lo que ahí se comprueba la excepción de mezcla corta. Las capturas no incluyen los haces: son visuales de Composition que la captura no compone. En iOS, el arnés de capturas del simulador acepta `-openfyMixScene <modo>:<progreso>`.
+
 ## Portada animada
 
 Cuando el álbum tiene motion art, su vídeo en bucle sustituye a la portada en el mismo hueco. Sigue a la escena en pantalla, no al reproductor: durante una expansión retenida se conserva el de la canción saliente. La tarjeta, la portada que viaja y el fondo ambiental usan la imagen fija. Origen, almacenamiento y límites en `docs/system/motion-art.md`.
@@ -55,6 +105,14 @@ Cuando el álbum tiene motion art, su vídeo en bucle sustituye a la portada en 
 ## Verificación
 
 Las pruebas `big-picture.spec.ts` cubren la portada centrada sin letra sincronizada, reposo, teclado/arrastre, anuncio, búsqueda, repetición, cambio durante expansión, fullscreen, PWA y movimiento reducido. Las regresiones de `immersive.spec.ts` y `mobile.spec.ts` comprueban los diseños existentes.
+
+Para la escena «Cruce» entre plataformas:
+
+```powershell
+npx vitest run tests/unit/mix-scene.test.ts tests/unit/mix-describe.test.ts
+npx playwright test tests/e2e/mix-cross-scene.spec.ts
+.\gradlew testDebugUnitTest --tests "*MixScene*" --tests "*MixDescribe*"
+```
 
 La comprobación nativa se ejecuta con datos y estado aislados:
 
@@ -79,3 +137,5 @@ Corrección de la barra de posición (16 de noviembre de 2026): en Windows, arra
 Portada centrada sin letra sincronizada (16 de noviembre de 2026): 222 pruebas unitarias web (con `lyricsCases`), 99 pruebas .NET, `big-picture.spec.ts`, `immersive.spec.ts`, `lyrics.spec.ts`, `motion-art.spec.ts` y `mobile.spec.ts` en Chromium (40 aprobadas, 7 omitidas) y `immersive.spec.ts`, `mobile.spec.ts` y `big-picture.spec.ts` en WebKit móvil (10 aprobadas, 20 omitidas por plataforma). Las nuevas pruebas cubren `plain`, `instrumental`, `not_found` y error (portada centrada, sin región de letras, dock visible y reposo recentrado), el deslizamiento de 600 ms con el dock inmóvil, la carga pendiente que conserva el diseño, el movimiento reducido y el botón de letra oculto en Big Picture estrecho. Nativo aislado: `--big-picture-check` con canciones sin letra (diseño `cover`, portada centrada y columna de letras oculta en completo y compacto), `--big-picture-check --big-picture-followup` con letras sincronizadas (`split`, sin regresiones) y `--visual-players` con ambas (portada ancha y estrecha, dividido, apilado, mini y widget). El deslizamiento nativo entre diseños durante una sesión no tiene comprobación automática.
 
 Sincronización por palabra, resplandor y corrección de memoria en Windows (25 de noviembre de 2026): Big Picture en Web/PWA, Windows y Android adopta `LyricWords` / barrido por palabra con elevación sutil y resplandor focalizado en dos niveles sobre verso activo y palabra cantada. En Windows, `--big-picture-check --big-picture-followup` (`passed: true`, `split`) y el benchmark `--benchmark-mode animated` durante 20 s a 239,76 Hz (`155,5 → 196,8 MB`) verificaron la reescritura de `LyricGlow` con `CanvasComposition` (`0.7.2+1795648951`) para eliminar la fuga nativa detectada con `TextBlock.GetAlphaMask()`. Detalles completos en [rendimiento y compilaciones de Windows](../platforms/windows/performance-and-builds.md#fuga-de-memoria-por-resplandor-de-letras-en-windows-072-2026-11-25).
+
+Portada invisible al terminar una mezcla AutoMix/Crossfade en Windows (11 de diciembre de 2026): al aterrizar la escena, `SyncPicture()` podía dejar la visual de `artwork` a opacidad 0 mientras su bitmap aún decodificaba, y la reutilización directa del bitmap ya decodificado de la mezcla no volvía a disparar `ImageOpened` sobre `artwork`; el hueco mostraba el placeholder (degradado e icono de disco) durante toda la canción, solo cuando la entrada de la caché de `Ui.Cover` para ese tamaño estaba fría. `FinishMix` restaura ahora la opacidad de la imagen explícitamente tras reutilizar el bitmap. La comprobación `--big-picture-automix` ejecuta la pierna Crossfade primero (canción entrante aún no reproducida, caché fría) y exige fuente asignada y opacidad visual ≈ 1 tras el aterrizaje: antes del fix registraba `opacity=0.00` y fallaba; después, `opacity=1.00` con `"passed": true`. El corte normal y la promoción de la tarjeta no comparten el mecanismo (una sola asignación vía `Ui.Cover`, sin reutilización directa), y `--big-picture-check` pasó sin regresiones (`promotion: true`).

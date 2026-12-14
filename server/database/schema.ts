@@ -25,6 +25,8 @@ export const tracks = sqliteTable('tracks', {
   bpm: real('bpm'),
   beatOffsetMs: real('beat_offset_ms'),
   camelot: text('camelot'),
+  bpmConfidence: real('mix_bpm_confidence'),
+  keyConfidence: real('mix_key_confidence'),
   introEndMs: real('intro_end_ms'),
   introPeakMs: real('intro_peak_ms'),
   outroFadeStartMs: real('outro_fade_start_ms'),

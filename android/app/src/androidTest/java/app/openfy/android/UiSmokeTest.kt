@@ -83,9 +83,9 @@ class UiSmokeTest {
         capture("mini-player")
         compose.onNodeWithContentDescription("Abrir reproductor").performClick()
         compose.onNodeWithContentDescription("Cerrar reproductor").assertIsDisplayed()
-        compose.onNodeWithText("Letras").performClick()
+        compose.onNodeWithContentDescription("Mostrar letras").performClick()
         capture("player-lyrics")
-        compose.onNodeWithText("Portada").performClick()
+        compose.onNodeWithContentDescription("Cerrar letras").performClick()
         capture("player-portrait")
         compose.runOnUiThread { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         compose.onNodeWithContentDescription("Abrir Big Picture").performClick()

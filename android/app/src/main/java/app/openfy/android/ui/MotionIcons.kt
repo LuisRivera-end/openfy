@@ -2,8 +2,15 @@ package app.openfy.android.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,9 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,6 +45,9 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
@@ -84,6 +97,141 @@ internal fun MotionPlayPauseIcon(
 
         drawPath(leftPath, color = tint)
         drawPath(rightPath, color = tint)
+    }
+}
+
+/**
+ * Spotify-style loading spinner drawn around the play/pause control while playback is loading or buffering.
+ */
+@Composable
+internal fun PlayLoadingRing(
+    active: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 2.5.dp,
+    outset: Dp = 3.5.dp,
+    cornerRadius: Dp? = null,
+) {
+    if (!active) return
+    val reduced = LocalReducedMotion.current
+    val transition = rememberInfiniteTransition(label = "playLoadingRing")
+    val rotation by if (reduced) {
+        remember { mutableStateOf(0f) }
+    } else {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "playRingRotation",
+        )
+    }
+    val sweepFraction by if (reduced) {
+        remember { mutableStateOf(0.68f) }
+    } else {
+        transition.animateFloat(
+            initialValue = 0.22f,
+            targetValue = 0.68f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "playRingSweep",
+        )
+    }
+    val pulseAlpha by if (reduced) {
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "playRingPulse",
+        )
+    } else {
+        remember { mutableStateOf(0.95f) }
+    }
+    val rectPath = remember { Path() }
+    val segmentPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    Canvas(
+        modifier = modifier.semantics {
+            testTag = "play-loading-ring"
+        },
+    ) {
+        val strokePx = strokeWidth.toPx()
+        val outsetPx = outset.toPx()
+        val left = -outsetPx
+        val top = -outsetPx
+        val ringWidth = (size.width + outsetPx * 2f).coerceAtLeast(1f)
+        val ringHeight = (size.height + outsetPx * 2f).coerceAtLeast(1f)
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+        val trackColor = color.copy(alpha = 0.18f)
+        val arcColor = color.copy(alpha = pulseAlpha)
+
+        if (cornerRadius != null) {
+            val r = (cornerRadius.toPx() + outsetPx).coerceAtLeast(0f)
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset(left, top),
+                size = Size(ringWidth, ringHeight),
+                cornerRadius = CornerRadius(r, r),
+                style = stroke,
+            )
+            rectPath.reset()
+            rectPath.addRoundRect(
+                RoundRect(
+                    left = left,
+                    top = top,
+                    right = left + ringWidth,
+                    bottom = top + ringHeight,
+                    cornerRadius = CornerRadius(r, r),
+                )
+            )
+            pathMeasure.setPath(rectPath, forceClosed = true)
+            val totalLen = pathMeasure.length
+            if (totalLen > 0f) {
+                val headFraction = if (reduced) 0f else (rotation / 360f)
+                val segLen = totalLen * (if (reduced) 0.68f else 0.34f)
+                val startDist = (headFraction * totalLen) % totalLen
+                val endDist = startDist + segLen
+                segmentPath.reset()
+                if (endDist <= totalLen) {
+                    pathMeasure.getSegment(startDist, endDist, segmentPath, startWithMoveTo = true)
+                } else {
+                    pathMeasure.getSegment(startDist, totalLen, segmentPath, startWithMoveTo = true)
+                    pathMeasure.getSegment(0f, endDist - totalLen, segmentPath, startWithMoveTo = true)
+                }
+                drawPath(segmentPath, color = arcColor, style = stroke)
+            }
+        } else {
+            val topLeft = Offset(left, top)
+            val arcSize = Size(ringWidth, ringHeight)
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = stroke,
+            )
+            val startAngle = if (reduced) -90f else rotation - 90f
+            val sweepAngle = if (reduced) 245f else sweepFraction * 360f
+            drawArc(
+                color = arcColor,
+                startAngle = startAngle,
+                sweepAngle = sweepAngle,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = stroke,
+            )
+        }
     }
 }
 

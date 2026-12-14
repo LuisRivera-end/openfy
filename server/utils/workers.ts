@@ -14,6 +14,7 @@ import { flushMixMeasured, hasUnscannedMix, interruptMixScan, mixRetryDelay, nex
 import { completeNextYouTubeSong, youtubeMetadataDelay } from './youtube-metadata'
 import { hasQueuedDownloads, processNextDownload, resetAudioDownloads, stopAudioDownloads, downloadBusy } from './audio-downloads'
 import { completeNextMotionArt, motionArtChanged, motionArtDelay } from './motion-art'
+import { runSpotifyImportStep, spotifyImportDelay } from './spotify-import'
 
 let busy = false
 let measuring = false
@@ -28,6 +29,7 @@ let conversionProcess: ReturnType<typeof spawn> | undefined
 let metadataTimer: ReturnType<typeof setTimeout> | undefined
 let motionTimer: ReturnType<typeof setTimeout> | undefined
 let motionTimerAt = 0
+let spotifyTimer: ReturnType<typeof setTimeout> | undefined
 const playingClients = new Map<string, number>()
 const CLIENT_TIMEOUT = 90_000
 
@@ -124,6 +126,8 @@ export async function runWorker() {
       notifyDesktop('libraryChanged', completed?.trackId ? { trackIds: [completed.trackId] } : {})
       motionArtChanged()
     }
+    // Spotify matching follows local imports and, like conversions, yields to active playback.
+    else if (!conversionPaused() && spotifyImportDelay() === 0) await runSpotifyImportStep()
     else if (hasQueuedDownloads()) { await processNextDownload(); motionArtChanged() }
     else if (!conversionPaused()) {
       const track = db.select().from(tracks).where(eq(tracks.conversion, 'pending')).get()
@@ -179,6 +183,7 @@ export function wakeWorkers() {
       do {
         const db = getDatabase()
         const pending = db.select().from(imports).where(eq(imports.state, 'processing')).get()
+          || (!conversionPaused() && spotifyDue())
           || hasQueuedDownloads()
           || (!conversionPaused() && (db.select().from(tracks).where(eq(tracks.conversion, 'pending')).get() || db.select().from(tracks).where(eq(tracks.genresScanned, false)).get() || nextUnscannedLoudness() || nextUnscannedMix()))
           || metadataDue() || motionDue() || loudnessRetryDue() || mixRetryDue()
@@ -207,6 +212,15 @@ function loudnessRetryDue() {
 function mixRetryDue() {
   const delay = mixRetryDelay()
   if (delay > 0 && !mixTimer && hasUnscannedMix()) mixTimer = setTimeout(() => { mixTimer = undefined; wakeWorkers() }, delay).unref()
+  return false
+}
+
+/** Spotify searches are spaced and back off after failures; wait on a timer instead of polling. */
+function spotifyDue() {
+  const delay = spotifyImportDelay()
+  if (delay === null) return false
+  if (delay === 0) return true
+  if (!spotifyTimer) spotifyTimer = setTimeout(() => { spotifyTimer = undefined; wakeWorkers() }, delay).unref()
   return false
 }
 
@@ -240,6 +254,7 @@ export async function stopWorkers() {
   stopped = true
   clearTimeout(metadataTimer); metadataTimer = undefined
   clearTimeout(motionTimer); motionTimer = undefined; motionTimerAt = 0
+  clearTimeout(spotifyTimer); spotifyTimer = undefined
   clearTimeout(loudnessTimer); loudnessTimer = undefined
   clearTimeout(mixTimer); mixTimer = undefined
   stopAudioDownloads()

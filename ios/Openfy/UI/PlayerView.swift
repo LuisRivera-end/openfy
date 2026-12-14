@@ -3,6 +3,7 @@ import SwiftUI
 struct PlayerView: View {
     var makeDetail: (@MainActor (DetailModel.Target) -> DetailModel)? = nil
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var mixSettings: MixSettings
     @EnvironmentObject private var library: LibraryRepository
     @EnvironmentObject private var search: SearchModel
     @Environment(\.openfyColors) private var colors
@@ -20,6 +21,19 @@ struct PlayerView: View {
 
     private enum Mode { case art, lyrics, queue }
 
+    private var scene: MixSceneSnapshot? {
+        guard mode == .art else { return nil }
+        if ScreenshotFixtures.mixScene != nil, playback.queue.count >= 2 {
+            let input = MixScene.DescribeInput(mode: "crossfade", durationSec: 6, planKind: "crossfade",
+                                               outgoing: nil, incoming: nil)
+            return MixSceneSnapshot(hostStart: 0, outgoing: playback.queue[1], incoming: playback.queue[0], input: input)
+        }
+        guard let snapshot = playback.mixScene, MixScene.presents(snapshot.duration) else { return nil }
+        return snapshot
+    }
+
+    private var replacesInfo: Bool { scene != nil && !reduceMotion }
+
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
@@ -36,11 +50,13 @@ struct PlayerView: View {
                                 .dynamicTypeSize(...controlLimit)
                             center(track, context: context)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .mixAnchor(.stage)
                                 .clipped()
                                 .padding(.bottom, mode == .art || wide ? 0 : compact ? 8 : 16)
                                 .layoutPriority(-1)
                         }
                         controls(track, target: target, compact: compact, wide: wide)
+                            .mixHidden(wide && replacesInfo)
                             .dynamicTypeSize(...controlLimit)
                             .fixedSize(horizontal: false, vertical: true)
                             .layoutPriority(wide ? 0 : 1)
@@ -52,8 +68,12 @@ struct PlayerView: View {
                     .foregroundStyle(colors.text)
                     .buttonStyle(.plain)
                     .background { atmosphere(track) }
+                    .overlayPreferenceValue(MixAnchorKey.self) { anchors in
+                        mixOverlay(anchors, wide: wide)
+                    }
                 }
             }
+            .allowsMediaRotation(playlistTarget == nil && !showEqualizer)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DetailModel.Target.self) { destination in
                 if let makeDetail {
@@ -84,6 +104,30 @@ struct PlayerView: View {
             guard notice != nil else { return }
             do { try await Task.sleep(for: .seconds(1.6)) } catch { return }
             notice = nil
+        }
+    }
+
+    @ViewBuilder
+    private func mixOverlay(_ anchors: [MixAnchor: Anchor<CGRect>], wide: Bool) -> some View {
+        if let scene {
+            GeometryReader { bounds in
+                if let art = anchors[.art], let stage = anchors[.stage], let buttons = anchors[.buttons] {
+                    let top = bounds[stage].minY
+                    let bottom = wide ? bounds.size.height - 56 : bounds[buttons].minY
+                    let area = CGRect(x: 0, y: top, width: bounds.size.width, height: max(1, bottom - top))
+                    MixCrossSceneView(snapshot: scene, slot: bounds[art], stage: area,
+                                      portrait: !wide, arrangement: ScreenshotFixtures.mixScene?.layout ?? mixSettings.layout,
+                                      frozen: ScreenshotFixtures.mixScene?.progress)
+                        .id(scene.hostStart)
+                    if wide && replacesInfo {
+                        transport(size: 52)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(colors.text)
+                            .frame(maxWidth: 380)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+            }
         }
     }
 
@@ -155,9 +199,19 @@ struct PlayerView: View {
             .accessibilityLabel("Cerrar reproductor")
 
             VStack(spacing: 1) {
-                Text("Sonando ahora").font(.caption)
+                if playback.isTransitionActive, scene == nil, let incoming = playback.current {
+                    Text(playback.transitionLabel)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.text)
+                        .accessibilityLabel(Text("Mezclando con \(incoming.title)"))
+                        .transition(reduceMotion ? .identity : .opacity)
+                } else {
+                    Text("Sonando ahora").font(.caption)
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
                 Text(context).font(.subheadline.weight(.semibold))
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: playback.isTransitionActive)
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
@@ -207,6 +261,8 @@ struct PlayerView: View {
                         .frame(width: size, height: size)
                         .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
                         .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.92)
+                        .mixAnchor(.art)
+                        .opacity(scene == nil ? 1 : 0)
                         .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: playback.isPlaying)
                         .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
                         .accessibilityHidden(true)
@@ -232,8 +288,11 @@ struct PlayerView: View {
     private func controls(_ track: Track, target: SongActionTarget, compact: Bool, wide: Bool) -> some View {
         VStack(spacing: compact ? 0 : 8) {
             metadata(track, target: target, compact: compact)
+                .mixHidden(replacesInfo)
             PlayerProgress().id(track.songId)
+                .mixHidden(replacesInfo)
             transport(size: wide ? 52 : compact ? 60 : 72)
+                .mixAnchor(.buttons)
             HStack(spacing: 10) {
                 Image(systemName: "speaker.fill").accessibilityHidden(true)
                 SystemVolumeView().frame(height: 44)

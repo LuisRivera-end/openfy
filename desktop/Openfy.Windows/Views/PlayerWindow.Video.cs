@@ -85,6 +85,7 @@ public sealed partial class PlayerWindow
     private Slider? videoSeek;
     private Button? videoPrevButton;
     private Button? videoPlayButton;
+    private PlayLoadingRing? videoPlayRing;
     private Button? videoNextButton;
     private Slider? videoVolume;
     private TextBlock? videoTimeText;
@@ -112,6 +113,7 @@ public sealed partial class PlayerWindow
     private string? videoQueueSignature;
 
     private DispatcherQueueTimer? videoHideTimer;
+    private long lastVideoActivity;
     private DispatcherQueueTimer? videoTapTimer;
     private DispatcherQueueTimer? videoQueueResolveTimer;
     private long videoQueueResolveLastTick;
@@ -153,6 +155,7 @@ public sealed partial class PlayerWindow
             () => model.Engine.Buffering);
         videoSurface.ReadyChanged += OnVideoSurfaceReadyChanged;
         videoSurface.Failed += OnVideoSurfaceFailed;
+        videoSurface.IsOnScreen = () => VideoStageOn && !videoDisposed;
 
         videoStage = new VideoCursorGrid
         {
@@ -199,7 +202,8 @@ public sealed partial class PlayerWindow
         videoHeroHost.Children.Add(videoMainGrid);
         videoScrollContent.Children.Add(videoHeroHost);
 
-        // Layer 1: Win2D 16:9 letterboxed video canvas (kept Visible and faded via Opacity so Draw stays active).
+        // Layer 1: Win2D 16:9 letterboxed video (swap chain panel, or canvas in check runs), first child so every
+        // later layer (poster, chrome, bars, captions) stays above it. Kept Visible and faded via Opacity.
         if (videoSurface.View is FrameworkElement surfaceElement)
         {
             surfaceElement.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -622,7 +626,9 @@ public sealed partial class PlayerWindow
         videoBottomBar.RowDefinitions.Add(new() { Height = GridLength.Auto });
         videoBottomBar.RowDefinitions.Add(new() { Height = GridLength.Auto });
 
-        videoSeek = PlayerControls.Seek(model, Fixed);
+        videoSeek = PlayerControls.Seek(model, Fixed,
+            scrub: value => videoSurface?.Scrub(TimeSpan.FromSeconds(value)),
+            commit: value => videoSurface?.SeekHint(TimeSpan.FromSeconds(value)));
         StyleVideoSlider(videoSeek);
         AutomationProperties.SetName(videoSeek, I18n.T("player.expandedSeek"));
         Grid.SetRow(videoSeek, 0);
@@ -644,6 +650,7 @@ public sealed partial class PlayerWindow
         };
         videoPrevButton = CreateVideoIconButton("previous", I18n.T("player.expandedPrevious"), () => { WakeVideoControls(); _ = model.RunAsync(() => model.AdvanceAsync(-1)); }, 22);
         videoPlayButton = CreateVideoIconButton("play", I18n.T("player.expandedPlay"), () => { WakeVideoControls(); _ = model.RunAsync(model.ToggleAsync); }, 26);
+        var videoPlayHost = PlayLoadingRing.Wrap(videoPlayButton, out videoPlayRing);
         videoNextButton = CreateVideoIconButton("next", I18n.T("player.expandedNext"), () => { WakeVideoControls(); _ = model.RunAsync(() => model.AdvanceAsync(1)); }, 22);
 
         var volIcon = Ui.Icon("volume", 19, Fixed);
@@ -668,7 +675,7 @@ public sealed partial class PlayerWindow
         videoTimeText.Margin = new(4, 0, 0, 0);
 
         leftGroup.Children.Add(videoPrevButton);
-        leftGroup.Children.Add(videoPlayButton);
+        leftGroup.Children.Add(videoPlayHost);
         leftGroup.Children.Add(videoNextButton);
         leftGroup.Children.Add(volumeRow);
         leftGroup.Children.Add(videoTimeText);
@@ -1519,6 +1526,13 @@ public sealed partial class PlayerWindow
             var pos = args.GetCurrentPoint(videoStage).Position;
             if (videoLastPointer == pos) return;
             videoLastPointer = pos;
+            videoSurface?.NotePointerMove();
+            // Already awake with the hide timer armed: only refresh the activity timestamp, no other work.
+            if (!videoIdle && !videoChromeHidden && videoHideTimer?.IsRunning == true)
+            {
+                lastVideoActivity = Environment.TickCount64;
+                return;
+            }
             WakeVideoControls();
         };
         PointerEventHandler stagePressed = (_, args) =>
@@ -1648,6 +1662,7 @@ public sealed partial class PlayerWindow
                 UpdateVideoCaption();
                 break;
             case nameof(model.Playing):
+            case nameof(model.Buffering):
             case nameof(model.PlayLabel):
             case nameof(model.RepeatMode):
                 UpdateVideoPlaybackControls();
@@ -2007,12 +2022,20 @@ public sealed partial class PlayerWindow
         if (videoPlayButton != null)
         {
             videoPlayButton.IsEnabled = hasTrack;
-            string playIcon = model.Playing ? "pause" : "play";
+            bool activeIcon = model.Playing || model.Buffering;
+            string playIcon = activeIcon ? "pause" : "play";
             if (!string.Equals(videoPlayButton.Tag as string, playIcon, StringComparison.Ordinal))
             {
                 Ui.SetIcon(videoPlayButton, playIcon, 26);
                 Ui.Tint((FrameworkElement)videoPlayButton.Content, videoPlayButton.Foreground);
             }
+            videoPlayRing?.Update(
+                model.Buffering && hasTrack,
+                44,
+                22,
+                global::Windows.UI.Color.FromArgb(255, 255, 255, 255),
+                ringOutset: -2,
+                stroke: 2.2);
             string label = I18n.T(model.Playing ? "player.expandedPause" : "player.expandedPlay");
             AutomationProperties.SetName(videoPlayButton, label);
             ToolTipService.SetToolTip(videoPlayButton, label);
@@ -2335,11 +2358,18 @@ public sealed partial class PlayerWindow
         EvaluateVideoHideTimer();
     }
 
+    // Records activity and arms the hide timer only when it is idle: restarting a DispatcherQueueTimer on every
+    // pointer move floods the UI thread. The tick reschedules itself for the remaining time instead.
     private void EvaluateVideoHideTimer()
     {
         if (videoHideTimer == null || videoDisposed) return;
-        videoHideTimer.Stop();
-        if (videoCheckActive || (!VideoStageOn) || !model.Playing || videoQueueOpen) return;
+        lastVideoActivity = Environment.TickCount64;
+        if (videoCheckActive || (!VideoStageOn) || !model.Playing || videoQueueOpen)
+        {
+            videoHideTimer.Stop();
+            return;
+        }
+        if (videoHideTimer.IsRunning) return;
         videoHideTimer.Interval = TimeSpan.FromMilliseconds(MusicVideo.HideControlsMs);
         videoHideTimer.Start();
     }
@@ -2348,6 +2378,13 @@ public sealed partial class PlayerWindow
     {
         sender.Stop();
         if (videoDisposed || videoCheckActive || !VideoStageOn) return;
+        long idleMs = Environment.TickCount64 - lastVideoActivity;
+        if (idleMs < MusicVideo.HideControlsMs)
+        {
+            sender.Interval = TimeSpan.FromMilliseconds(Math.Max(1, MusicVideo.HideControlsMs - idleMs));
+            sender.Start();
+            return;
+        }
         // Reconcile a mouse release that happened outside this window.
         if (videoPointerHeld && videoMouseHeld && !WindowsIntegration.PointerButtonsDown)
         {

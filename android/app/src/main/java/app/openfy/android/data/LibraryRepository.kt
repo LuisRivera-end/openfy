@@ -24,6 +24,11 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         val id = "youtube:$videoId"
         val previous = dao.song(id)
+        val mixObj = value["mixAnalysis"] as? JsonObject
+        val srvBpm = mixObj?.get("bpm")?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() && it > 0.0 }
+        val srvBeatOffsetMs = mixObj?.get("beatOffsetMs")?.jsonPrimitive?.intOrNull
+        val srvCamelot = mixObj?.get("camelot")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val hasServerMix = srvBpm != null && srvBeatOffsetMs != null && srvCamelot != null
         val song = Song(id=id,title=value.getValue("title").jsonPrimitive.content,
             artist=value["artists"]?.jsonArray?.joinToString(", ") { it.jsonPrimitive.content }.orEmpty(),
             album=value["album"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -32,10 +37,19 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
             metadata=value.toString(),favorite=previous?.favorite ?: false,addedAt=previous?.addedAt ?: System.currentTimeMillis(),
             offlineReady=previous?.offlineReady ?: false,
             loudnessLufs=previous?.loudnessLufs,truePeakDb=previous?.truePeakDb,loudnessScanned=previous?.loudnessScanned ?: 0,
-            bpm=previous?.bpm,beatOffsetMs=previous?.beatOffsetMs,camelot=previous?.camelot,
-            introEndMs=previous?.introEndMs,outroStartMs=previous?.outroStartMs,
-            introPeakMs=previous?.introPeakMs,outroFadeStartMs=previous?.outroFadeStartMs,
-            mixAnalyzedAt=previous?.mixAnalyzedAt,mixScanned=previous?.mixScanned ?: 0,
+            bpm=if (hasServerMix) srvBpm else previous?.bpm,
+            beatOffsetMs=if (hasServerMix) srvBeatOffsetMs else previous?.beatOffsetMs,
+            camelot=if (hasServerMix) srvCamelot else previous?.camelot,
+            bpmConfidence=if (hasServerMix) mixObj["bpmConfidence"]?.jsonPrimitive?.doubleOrNull else previous?.bpmConfidence,
+            keyConfidence=if (hasServerMix) mixObj["keyConfidence"]?.jsonPrimitive?.doubleOrNull else previous?.keyConfidence,
+            introEndMs=if (hasServerMix) mixObj["introEndMs"]?.jsonPrimitive?.intOrNull else previous?.introEndMs,
+            outroStartMs=if (hasServerMix) mixObj["outroStartMs"]?.jsonPrimitive?.intOrNull else previous?.outroStartMs,
+            introPeakMs=if (hasServerMix) mixObj["introPeakMs"]?.jsonPrimitive?.intOrNull else previous?.introPeakMs,
+            outroFadeStartMs=if (hasServerMix) mixObj["outroFadeStartMs"]?.jsonPrimitive?.intOrNull else previous?.outroFadeStartMs,
+            mixAnalyzedAt=if (hasServerMix) (mixObj["analyzedAt"]?.jsonPrimitive?.longOrNull ?: 0L) else previous?.mixAnalyzedAt,
+            mixScanned=if (hasServerMix) 1 else (previous?.mixScanned ?: 0),
+            trackNumber=value["trackNumber"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: previous?.trackNumber,
+            disc=value["disc"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 } ?: previous?.disc,
             artistId=value["artistRefs"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull,
             albumId=value["albumId"]?.jsonPrimitive?.contentOrNull,saved=previous?.saved ?: false)
         dao.putSong(song)
@@ -143,12 +157,15 @@ class LibraryRepository(val context: Context, val db: LibraryDatabase, val provi
                 }
                 destination = File(directory,"$id.$extension")
                 val gain = app.openfy.android.playback.ReplayGainTags.read(temporary)?.takeIf { it.hasGain }
+                val trackNum = tag(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+                val discNum = tag(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
                 Song(loudnessLufs=gain?.let { app.openfy.android.playback.replayGainToLufs(it.trackGainDb!!) },
                     truePeakDb=gain?.trackPeak?.let { app.openfy.android.playback.replayGainPeakToDb(it) },
                     loudnessScanned=if(gain!=null) 1 else 0,id=id,title=tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: name.substringBeforeLast('.'),
                     artist=tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty(),album=tag(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty(),
                     duration=tag(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0,
                     artwork=artwork,source="local",path=destination!!.absolutePath,hash=hash,offlineReady=true,saved=true,
+                    trackNumber=trackNum,disc=discNum,
                     metadata=buildJsonObject { put("genres",JsonArray(tag(MediaMetadataRetriever.METADATA_KEY_GENRE).orEmpty().split(';',',').filter { it.isNotBlank() }.map { JsonPrimitive(it.trim()) })) }.toString())
             } finally { retriever.release() }
             check(temporary.renameTo(destination!!)) { "No se pudo completar la importación" }

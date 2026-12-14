@@ -137,6 +137,22 @@ public class AudioTests
             engine.Pause(); Assert.Equal(PlaybackPresenceState.Failed, engine.CapturePresence().State);
         } finally { File.Delete(path); }
     }
+    [Fact]
+    public async Task BufferingClearsOnPausedOpenAndPause()
+    {
+        string path = await FixtureAsync();
+        try {
+            using var client = new BackendClient(); await using var engine = new AudioEngine(client);
+            engine.SetVolume(0);
+            await engine.OpenAsync(path, false, 0, false, 1);
+            Assert.False(engine.Playing);
+            Assert.False(engine.Buffering);
+            await engine.OpenAsync(path, false, 0, true, 2);
+            engine.Pause();
+            Assert.False(engine.Playing);
+            Assert.False(engine.Buffering);
+        } finally { File.Delete(path); }
+    }
     private sealed class BlockedUiContext : SynchronizationContext
     {
         public int Posts;

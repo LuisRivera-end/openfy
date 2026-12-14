@@ -44,8 +44,18 @@ class MixContractTests {
             introPeakMs = obj["introPeakMs"].nullableInt(),
             outroFadeStartMs = obj["outroFadeStartMs"].nullableInt(),
             analyzedAt = obj["analyzedAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+            bpmConfidence = obj["bpmConfidence"].nullableDouble(),
+            keyConfidence = obj["keyConfidence"].nullableDouble(),
         )
     }
+
+    private fun parseTrackInput(obj: JsonObject): TransitionTrackInput = TransitionTrackInput(
+        durationSec = obj.getValue("durationSec").jsonPrimitive.double,
+        analysis = parseAnalysis(obj["analysis"]),
+        albumId = obj["albumId"].nullableStr(),
+        disc = obj["disc"].nullableInt(),
+        trackNumber = obj["trackNumber"].nullableInt(),
+    )
 
     @Test
     fun constantsMatchContract() {
@@ -60,6 +70,10 @@ class MixContractTests {
         assertEquals(c.getValue("defaultSmartDuration").jsonPrimitive.boolean, MixConstants.DEFAULT_SMART_DURATION)
         assertEquals(c.getValue("minSmartDurationSeconds").jsonPrimitive.double, MixConstants.MIN_SMART_DURATION_SECONDS, tol)
         assertEquals(c.getValue("maxSmartOutroWindowSeconds").jsonPrimitive.double, MixConstants.MAX_SMART_OUTRO_WINDOW_SECONDS, tol)
+        assertEquals(c.getValue("minBpmConfidence").jsonPrimitive.double, MixConstants.MIN_BPM_CONFIDENCE, tol)
+        assertEquals(c.getValue("minKeyConfidence").jsonPrimitive.double, MixConstants.MIN_KEY_CONFIDENCE, tol)
+        assertEquals(c.getValue("rateRecoverSeconds").jsonPrimitive.double, MixConstants.RATE_RECOVER_SECONDS, tol)
+        assertEquals(c.getValue("gaplessPreloadSeconds").jsonPrimitive.double, MixConstants.GAPLESS_PRELOAD_SECONDS, tol)
     }
 
     @Test
@@ -110,13 +124,12 @@ class MixContractTests {
             val exp = c.getValue("expected").jsonObject
 
             val plan = computeTransitionPlan(
-                trackA = parseAnalysis(outObj["analysis"]),
-                trackB = parseAnalysis(inObj["analysis"]),
-                durationASec = outObj.getValue("durationSec").jsonPrimitive.double,
-                durationBSec = inObj.getValue("durationSec").jsonPrimitive.double,
+                outgoing = parseTrackInput(outObj),
+                incoming = parseTrackInput(inObj),
                 mode = sanitizeTransitionMode(opts.getValue("mode").jsonPrimitive.content),
                 crossfadeSeconds = opts.getValue("crossfadeSeconds").jsonPrimitive.double,
                 smartDuration = opts["smartDuration"].nullableBool() ?: false,
+                inOrder = opts["inOrder"].nullableBool() ?: false,
             )
 
             assertEquals("$name kind", exp.getValue("kind").jsonPrimitive.content, plan.kind.wire)
@@ -130,6 +143,8 @@ class MixContractTests {
             assertEquals("$name compatibilityScore", exp.getValue("compatibilityScore").jsonPrimitive.double, plan.compatibilityScore, tol)
             assertEquals("$name outCurvePower", exp.getValue("outCurvePower").jsonPrimitive.double, plan.outCurvePower, tol)
             assertEquals("$name inCurvePower", exp.getValue("inCurvePower").jsonPrimitive.double, plan.inCurvePower, tol)
+            assertEquals("$name rateHoldSec", exp.getValue("rateHoldSec").jsonPrimitive.double, plan.rateHoldSec, tol)
+            assertEquals("$name rateRecoverSec", exp.getValue("rateRecoverSec").jsonPrimitive.double, plan.rateRecoverSec, tol)
         }
     }
 
@@ -328,6 +343,8 @@ class MixContractTests {
             bpm = 124.0,
             beatOffsetMs = 120,
             camelot = "9A",
+            bpmConfidence = 0.91,
+            keyConfidence = 0.74,
             introEndMs = 2500,
             outroStartMs = 190000,
             introPeakMs = 16000,
@@ -340,10 +357,25 @@ class MixContractTests {
         assertEquals(124.0, parsed!!.bpm, 0.0)
         assertEquals(120, parsed.beatOffsetMs)
         assertEquals("9A", parsed.camelot)
+        assertEquals(0.91, parsed.bpmConfidence!!, tol)
+        assertEquals(0.74, parsed.keyConfidence!!, tol)
         assertEquals(2500, parsed.introEndMs)
         assertEquals(190000, parsed.outroStartMs)
         assertEquals(16000, parsed.introPeakMs)
         assertEquals(172000, parsed.outroFadeStartMs)
         assertEquals(5555L, parsed.analyzedAt)
+    }
+
+    @Test
+    fun nanConfidenceTreatedAsUnreliableAndNullAsReliable() {
+        val nanBpm = TrackMixAnalysis(124.0, 0, "8A", bpmConfidence = Double.NaN, keyConfidence = 0.9)
+        val nanKey = TrackMixAnalysis(124.0, 0, "8A", bpmConfidence = 0.9, keyConfidence = Double.NaN)
+        val legacy = TrackMixAnalysis(124.0, 0, "8A")
+        assertFalse(isBpmReliable(nanBpm))
+        assertTrue(isKeyReliable(nanBpm))
+        assertTrue(isBpmReliable(nanKey))
+        assertFalse(isKeyReliable(nanKey))
+        assertTrue(isBpmReliable(legacy))
+        assertTrue(isKeyReliable(legacy))
     }
 }

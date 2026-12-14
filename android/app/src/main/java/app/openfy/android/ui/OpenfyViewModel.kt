@@ -19,6 +19,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
 import app.openfy.android.OpenfyApplication
+import app.openfy.android.WallpaperFps
 import app.openfy.android.data.*
 import app.openfy.android.lyrics.LyricsRepository
 import app.openfy.android.lyrics.hasInternetConnection
@@ -180,6 +181,13 @@ internal val DetailState.hasContent get() = songs.isNotEmpty() || albums.isNotEm
  */
 internal fun DetailState.forHistory() = if (loading && hasContent) copy(loading = false) else this
 
+/** Next repeat mode on each tap: off -> all (playlist) -> one (song) -> off, matching web and desktop. */
+internal fun nextRepeatMode(current: Int): Int = when (current) {
+    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+    else -> Player.REPEAT_MODE_OFF
+}
+
 @Serializable
 private data class DiscoveryCache(val songs: List<Song>, val albums: List<JsonObject>, val fetchedAt: Long)
 
@@ -275,6 +283,26 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val recapMuted: StateFlow<Boolean> = app.preferences.data
         .map { it[recapMutedKey] ?: false }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** Live wallpaper draw rate (Ajustes → Fondo animado); the engine collects the same preference. */
+    val wallpaperFps: StateFlow<WallpaperFps> = app.preferences.data
+        .map { WallpaperFps.fromPref(it[WallpaperFpsPref]) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WallpaperFps.NORMAL)
+    /** "Cruce" mix scene layout (Ajustes → Reproducción y apariencia); device-local. */
+    val mixLayout: StateFlow<MixScene.Arrangement> = app.preferences.data
+        .map { MixScene.parseArrangement(it[MixLayoutPref]) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MixScene.Arrangement.Pair)
+    /** Whether the user picked their own still idle image for the lock screen fallback. */
+    val wallpaperFallbackLockSet: StateFlow<Boolean> = app.preferences.data
+        .map { it[WallpaperFallbackLockPref] ?: (it[WallpaperFallbackPref] ?: false) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** Whether the user picked their own still idle image for the home screen fallback. */
+    val wallpaperFallbackHomeSet: StateFlow<Boolean> = app.preferences.data
+        .map { it[WallpaperFallbackHomePref] ?: (it[WallpaperFallbackPref] ?: false) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val recapPeriods: StateFlow<List<RecapPeriod>> = library
@@ -583,7 +611,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             context = context,
             upcoming = upcoming,
             nextIndex = nextIndex,
-            buffering = c.playbackState == Player.STATE_BUFFERING,
+            buffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady,
             failed = c.playerError != null,
             shuffleMode = shuffleMode,
         )
@@ -790,7 +818,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             play(first, songs, explicitContext = context)
         }
     }
-    fun toggle() { controller?.let { if(it.isPlaying) it.pause() else { it.prepare(); it.play() } } }
+    fun toggle() { controller?.let { if(it.isPlaying || (it.playWhenReady && it.playbackState == Player.STATE_BUFFERING)) it.pause() else { it.prepare(); it.play() } } }
     fun openRecap(periodId: String) { activeRecapPeriodId.value = periodId }
     fun openLatestRecap() { recapPeriods.value.firstOrNull()?.let { activeRecapPeriodId.value = it.id } }
     fun closeRecap() { activeRecapPeriodId.value = null }
@@ -813,6 +841,26 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             runCatching { app.preferences.edit { it[recapMutedKey] = muted } }
         }
     }
+    fun setWallpaperFps(wallpaperFps: WallpaperFps) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[WallpaperFpsPref] = wallpaperFps.prefValue } }
+        }
+    }
+    fun setMixLayout(arrangement: MixScene.Arrangement) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[MixLayoutPref] = arrangement.key } }
+        }
+    }
+    fun setWallpaperFallbackLockSet(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[WallpaperFallbackLockPref] = on } }
+        }
+    }
+    fun setWallpaperFallbackHomeSet(on: Boolean) {
+        viewModelScope.launch {
+            runCatching { app.preferences.edit { it[WallpaperFallbackHomePref] = on } }
+        }
+    }
     fun pauseMainPlayerForRecap() { controller?.takeIf { it.isPlaying }?.pause() }
     fun resumeMainPlayerForRecap() { controller?.takeIf { !it.isPlaying }?.let { it.prepare(); it.play() } }
     fun openRecent(card: RecentContext) {
@@ -828,6 +876,13 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
     fun previous() { controller?.let { if(it.currentPosition>3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
     fun seek(position: Long) { controller?.seekTo(position.coerceAtLeast(0)) }
     fun jump(index: Int) { controller?.let { it.seekTo(index,0); it.play() } }
+    /** Repeat-all preview of the following round, published by PlaybackService (empty without the in-process bridge). */
+    val nextRound: StateFlow<List<app.openfy.android.NextRoundSong>> get() = app.nextRound
+    /** Plays a song of the next round; the service adopts that round as the queue first. */
+    fun jumpToNextRound(queueId: String) {
+        app.playbackCommands?.playFromNextRound(queueId) ?: return
+        controller?.play()
+    }
     fun shuffle() {
         val bridge = app.playbackCommands
         if (bridge != null) {
@@ -836,7 +891,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
         }
     }
-    fun repeat() { controller?.let { it.repeatMode=(it.repeatMode+1)%3 } }
+    fun repeat() { controller?.let { it.repeatMode = nextRepeatMode(it.repeatMode) } }
     fun queue(song: Song) = run {
         if(song.source=="youtube") app.repository.saveRemote(Json.parseToJsonElement(song.metadata).jsonObject)
         val c = controller

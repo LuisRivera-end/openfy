@@ -5,6 +5,7 @@ type SettingsSubpage =
   | ''
   | 'personalization'
   | 'library'
+  | 'spotify-import'
   | 'playback'
   | 'equalizer'
   | 'transitions'
@@ -19,6 +20,7 @@ const VALID_SUBPAGES = new Set<string>([
   '',
   'personalization',
   'library',
+  'spotify-import',
   'playback',
   'equalizer',
   'transitions',
@@ -168,6 +170,11 @@ const hubItems = computed<HubItem[]>(() => {
       summaryAccent: librarySummaryAccent.value,
     },
     {
+      to: '/settings/spotify-import',
+      title: t('spotifyImport.title'),
+      subtitle: t('spotifyImport.entry.desc'),
+    },
+    {
       to: '/settings/playback',
       title: t('settings.playbackAndAppearance.title'),
       subtitle: t('settings.hub.playbackDesc'),
@@ -220,6 +227,7 @@ const subpageTitle = computed(() => ({
   '': t('settings.title'),
   personalization: t('settings.personalization.title'),
   library: t('settings.library.title'),
+  'spotify-import': t('spotifyImport.title'),
   playback: t('settings.playbackAndAppearance.title'),
   equalizer: t('settings.equalizer.title'),
   transitions: t('settings.hub.transitionsTitle'),
@@ -415,6 +423,8 @@ function moveTab(event: KeyboardEvent) {
       </section>
     </template>
 
+    <SpotifyImportView v-else-if="currentSubpage === 'spotify-import'" />
+
     <section v-else-if="currentSubpage === 'playback'" class="settings-panel">
       <h2>{{ t('settings.playbackAndAppearance.title') }}</h2>
       <div class="setting-row">
@@ -449,6 +459,17 @@ function moveTab(event: KeyboardEvent) {
         <select v-model="appearance.bigPictureStyle" class="period-select setting-select" data-testid="big-picture-style" :aria-label="t('settings.playbackAndAppearance.bigPictureStyle')">
           <option value="classic">{{ t('settings.playbackAndAppearance.bigPictureStyleClassic') }}</option>
           <option value="scenes">{{ t('settings.playbackAndAppearance.bigPictureStyleScenes') }}</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div>
+          <h3>{{ t('settings.playbackAndAppearance.mixLayout') }}</h3>
+          <p>{{ t('settings.playbackAndAppearance.mixLayoutDesc') }}</p>
+        </div>
+        <select v-model="appearance.mixLayout" class="period-select setting-select" data-testid="mix-layout" :aria-label="t('settings.playbackAndAppearance.mixLayout')">
+          <option value="pair">{{ t('settings.playbackAndAppearance.mixLayoutPair') }}</option>
+          <option value="diagonal">{{ t('settings.playbackAndAppearance.mixLayoutDiagonal') }}</option>
+          <option value="stacked">{{ t('settings.playbackAndAppearance.mixLayoutStacked') }}</option>
         </select>
       </div>
       <div class="setting-row">

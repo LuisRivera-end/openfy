@@ -46,7 +46,11 @@ public sealed partial class PlayerWindow
     private double cardScale = 1;
     private long cardMoveStarted, cardMoveEnds;
     private bool cardMoving, cardEntering, cardLeaving, cardPlaced;
-    private bool HoldingBigPicture => Full && previewSong != null && previewSong.Entry.QueueId == model.Current?.Entry.QueueId && visualQueueId != model.Current?.Entry.QueueId;
+    // During an AutoMix/Crossfade mix the two-cover scene owns the picture; otherwise the card's song is held until it promotes.
+    private bool HoldingBigPicture => Full && (mixScene != null
+        || previewSong != null && previewSong.Entry.QueueId == model.Current?.Entry.QueueId && visualQueueId != model.Current?.Entry.QueueId);
+    // The lyrics come back while the incoming cover is still landing (MixScene.LyricsLand), before the scene ends.
+    private bool HoldingLyrics => HoldingBigPicture && !(mixScene != null && mixLyricsLanded);
     private bool PictureMotion => model.Settings.Effects && WindowsIntegration.AnimationsEnabled;
 
     private static Grid Dock(FrameworkElement child)
@@ -96,9 +100,10 @@ public sealed partial class PlayerWindow
         AutomationProperties.SetName(nextCard, "Siguiente canción"); AutomationProperties.SetLiveSetting(nextCard, AutomationLiveSetting.Polite);
         pictureOverlay.Children.Add(nextCard);
         flyingCover = Ui.Image(80); flyingCover.Visibility = Visibility.Collapsed; pictureOverlay.Children.Add(flyingCover);
+        InitializeAutomix(root);
         pictureTimer = DispatcherQueue.CreateTimer(); pictureTimer.Interval = TimeSpan.FromMilliseconds(100); pictureTimer.Tick += PictureTick;
         model.PropertyChanged += PictureChanged; model.QueueChanged += PictureQueueChanged;
-        PointerEventHandler moved = (_, args) => { var point = args.GetCurrentPoint(root).Position; if (lastPointer == point) return; lastPointer = point; pointerAway = false; keyboardInput = false; PictureActivity(); };
+        PointerEventHandler moved = (_, args) => { var point = args.GetCurrentPoint(root).Position; if (lastPointer == point) return; lastPointer = point; pointerAway = false; keyboardInput = false; if (!pictureIdle) { lastInteraction = Environment.TickCount64; return; } PictureActivity(); };
         PointerEventHandler pressed = (_, args) => { pointerHeld = true; mouseHeld = args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse; pointerAway = false; keyboardInput = false; PictureActivity(); };
         PointerEventHandler releasedPointer = (_, _) => { pointerHeld = false; mouseHeld = false; PictureActivity(); };
         PointerEventHandler exited = (_, args) => {
@@ -142,7 +147,7 @@ public sealed partial class PlayerWindow
     }
     private void StopBigPicture()
     {
-        pictureTimer?.Stop(); CancelIdleBatch(); CancelSceneFade(); CancelPreview(immediate: true);
+        pictureTimer?.Stop(); CancelIdleBatch(); CancelSceneFade(); CancelMix(immediate: true); CancelPreview(immediate: true);
     }
     private void PictureActivity() { lastInteraction = Environment.TickCount64; SetPictureIdle(false); }
     private void LeavePicture() { pointerAway = true; keyboardInput = false; }
@@ -349,13 +354,21 @@ public sealed partial class PlayerWindow
         if (clearSurface) surface?.ClearPreview();
         if (nextCard != null) { nextCard.Visibility = Visibility.Collapsed; nextCard.Opacity = 1; }
     }
-    private void UpdatePicture()
+    private void UpdateMiniProgress()
     {
-        if (pictureRoot == null || released || VideoStageOn) return;
         if (miniBar != null) miniBar.Value = model.Duration > 0 && double.IsFinite(model.Duration) ? Math.Clamp(model.Position / model.Duration * 100, 0, 100) : 0;
         if (miniFill != null && miniProgress != null) miniFill.Width = miniProgress.ActualWidth * (miniBar?.Value ?? 0) / 100;
         if (miniPosition != null) miniPosition.Text = model.PositionText;
         if (miniDuration != null) miniDuration.Text = model.DurationText;
+    }
+
+    private void UpdatePicture()
+    {
+        if (pictureRoot == null || released || VideoStageOn) return;
+        if (mixScene != null && !mixInfoLanded) return;
+        UpdateMiniProgress();
+        // The mix scene places the covers each frame and restores the picture when the audio mix ends.
+        if (mixScene != null) return;
         if (nextCard != null) nextCard.Background = surface?.Failed == true ? Ui.Gradient(previewPalette[0], previewPalette[^1]) : null;
         string? currentId = model.Current?.Entry.QueueId;
         if (promoting) { if (previewSong?.Entry.QueueId != currentId || model.Error.Length > 0) { CancelPreview(immediate: true); BeginSceneFade(); } return; }
@@ -374,6 +387,8 @@ public sealed partial class PlayerWindow
         var seconds = Immersive.UpcomingSeconds(model.Position, model.Duration);
         var next = model.NextAutomatic;
         if (seconds == null || next == null || next.Entry.QueueId == currentId || model.RepeatMode == "one" || model.Error.Length > 0) { if (previewSong != null) CancelPreview(); return; }
+        // With AutoMix/Crossfade the two-cover mix announces the next song; the card is for cuts only.
+        if (model.MixesTransitions) { if (previewSong != null) CancelPreview(); PrefetchMixCover(next); return; }
         if (previewSong?.Entry.QueueId != next.Entry.QueueId || previewSong?.Artwork != next.Artwork) {
             previewSong = next;
             if (cardLeaving) StopCardMove();
@@ -473,7 +488,7 @@ public sealed partial class PlayerWindow
         destinationBounds = presentationArtBounds;
         promoting = true; morphStarted = Stopwatch.GetTimestamp();
         flyingCover.Source = nextCover.Source; flyingCover.Visibility = Visibility.Visible;
-        nextCard.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) }; nextCard.Opacity = 0;
+        Ui.SetOpacity(nextCard, 0, 150);
         ElementCompositionPreview.GetElementVisual(artworkFrame).StopAnimation("Opacity");
         artworkFrame.Opacity = 0;
         if (info != null) AnimateFade(info, false, true);

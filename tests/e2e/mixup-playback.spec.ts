@@ -399,3 +399,255 @@ test('executes AutoMix transition cleanly with smartDuration enabled', async ({ 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
+
+test('holds beatmatch rate through overlap and recovers linearly after outgoing finishes (M1 + M4)', async ({ page }) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch()
+    const body = await response.json() as Library
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        tracks: body.tracks.map(t => {
+          if (t.id === tracks[0]!.id) {
+            return { ...t, albumId: 'album-a', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', outroStartMs: 18000, analyzedAt: 1 } }
+          }
+          if (t.id === tracks[1]!.id) {
+            return { ...t, albumId: 'album-b', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 126, beatOffsetMs: 0, camelot: '8A', introEndMs: 0, analyzedAt: 1 } }
+          }
+          return t
+        }),
+      },
+    })
+  })
+
+  await page.goto('/library')
+  await expect(importButton(page)).toBeEnabled()
+  const queue = tracks.slice(0, 2).map((track, i) => ({ source: 'local', trackId: track.id, queueId: `mix-m1-${i}` }))
+  await seed(page, {
+    'audio-effects': {
+      equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 },
+      customPresets: [],
+      normalize: false,
+      transitionMode: 'automix',
+      crossfadeSeconds: 2,
+      smartDuration: false,
+    },
+    playback: { version: 3, queue, originalOrder: queue.map(item => item.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false },
+  })
+  await page.reload()
+
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).first().click()
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 17
+  })
+
+  // Transition starts: incoming deck holds initialPlaybackRate (~120/126 = 0.9524) during the 2 s overlap.
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 15000 })
+  const rateDuringOverlap = await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.playbackRate)
+  expect(rateDuringOverlap).toBeLessThan(0.97)
+  expect(rateDuringOverlap).toBeGreaterThan(0.93)
+
+  // Wait for the 2 s overlap to finish (outgoing deck retired, mixActive becomes false).
+  const webAudio = await page.evaluate(() => typeof AudioContext !== 'undefined')
+  if (webAudio) {
+    await expect.poll(() => page.evaluate(() => (globalThis as Record<string, () => { mixActive: boolean; activeDeck: string }>).__openfyAudioGraph()), { timeout: 10000 })
+      .toMatchObject({ mixActive: false, activeDeck: 'b' })
+  }
+
+  // M1: immediately after outgoing finishes, recovery ramp (8 s) is still in progress (rate < 0.99).
+  const rateAfterOverlap = await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.playbackRate)
+  expect(rateAfterOverlap).toBeLessThan(0.99)
+
+  // Recovery ramp completes back to 1.0 over rateRecoverSec (8 s).
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.playbackRate), { timeout: 12000 }).toBe(1)
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test('preloads and switches gaplessly on standby deck when transitionMode is off (M3)', async ({ page }) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
+
+  await page.goto('/library')
+  await expect(importButton(page)).toBeEnabled()
+  const queue = tracks.slice(0, 2).map((track, i) => ({ source: 'local', trackId: track.id, queueId: `mix-gapless-${i}` }))
+  await seed(page, {
+    'audio-effects': {
+      equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 },
+      customPresets: [],
+      normalize: false,
+      transitionMode: 'off',
+      crossfadeSeconds: 6,
+      smartDuration: true,
+    },
+    playback: { version: 3, queue, originalOrder: queue.map(item => item.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false },
+  })
+  await page.reload()
+
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).first().click()
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+
+  // Seek inside GAPLESS_PRELOAD_SECONDS (10 s before end of 20 s track) so standby preloads at position 0.
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 12
+  })
+  await expect.poll(() => page.getByTestId('audio-engine-standby').evaluate((a: HTMLAudioElement) => ({
+    hasSrc: !!a.getAttribute('src'),
+    ready: a.readyState >= 2,
+    paused: a.paused,
+    currentTime: a.currentTime,
+  })), { timeout: 10000 }).toEqual({ hasSrc: true, ready: true, paused: true, currentTime: 0 })
+
+  // Seek close to end so gapless switch fires and swaps decks without reloading.
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 19.3
+  })
+
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 10000 })
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
+
+  const webAudio = await page.evaluate(() => typeof AudioContext !== 'undefined')
+  if (webAudio) {
+    await expect.poll(() => page.evaluate(() => {
+      const state = (globalThis as Record<string, () => { activeDeck: string; mixActive: boolean; active: boolean; limiter: boolean }>).__openfyAudioGraph()
+      return { activeDeck: state.activeDeck, mixActive: state.mixActive, active: state.active, limiter: state.limiter }
+    }), { timeout: 5000 }).toEqual({ activeDeck: 'b', mixActive: false, active: false, limiter: false })
+  }
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test('uses gapless instead of mixing for consecutive album tracks played in order (M5 + R2)', async ({ page }) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch()
+    const body = await response.json() as Library
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        tracks: body.tracks.map(t => {
+          if (t.id === tracks[0]!.id) {
+            return { ...t, albumId: 'album-continuous', disc: 1, trackNumber: 1, mixAnalysis: { bpm: 120, beatOffsetMs: 0, camelot: '8A', outroStartMs: 14000, analyzedAt: 1 } }
+          }
+          if (t.id === tracks[1]!.id) {
+            return { ...t, albumId: 'album-continuous', disc: 1, trackNumber: 2, mixAnalysis: { bpm: 122, beatOffsetMs: 0, camelot: '8A', introEndMs: 0, analyzedAt: 1 } }
+          }
+          return t
+        }),
+      },
+    })
+  })
+
+  await page.goto('/library')
+  await expect(importButton(page)).toBeEnabled()
+  const queue = tracks.slice(0, 2).map((track, i) => ({ source: 'local', trackId: track.id, queueId: `mix-album-${i}` }))
+  await seed(page, {
+    'audio-effects': {
+      equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 },
+      customPresets: [],
+      normalize: false,
+      transitionMode: 'automix',
+      crossfadeSeconds: 6,
+      smartDuration: false,
+    },
+    playback: { version: 3, queue, originalOrder: queue.map(item => item.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false },
+  })
+  await page.reload()
+
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).first().click()
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+
+  // Seek past where AutoMix would have started (14 s); album continuation keeps track 1 playing without mixing.
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 15.5
+  })
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThanOrEqual(16)
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[0]!)
+  await expect.poll(() => page.getByTestId('audio-engine-standby').evaluate((a: HTMLAudioElement) => a.readyState >= 2 && a.paused)).toBe(true)
+
+  // Near the end, switches gaplessly to track 2 on deck b.
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 19.3
+  })
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 10000 })
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test('advances queue cleanly if standby play() rejects after concurrent error invalidation', async ({ page }) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
+
+  await page.goto('/library')
+  await expect(importButton(page)).toBeEnabled()
+  const queue = tracks.slice(0, 2).map((track, i) => ({ source: 'local', trackId: track.id, queueId: `mix-fail-play-${i}` }))
+  await seed(page, {
+    'audio-effects': {
+      equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 },
+      customPresets: [],
+      normalize: false,
+      transitionMode: 'off',
+      crossfadeSeconds: 6,
+      smartDuration: true,
+    },
+    playback: { version: 3, queue, originalOrder: queue.map(item => item.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false },
+  })
+  await page.reload()
+
+  await page.getByRole('button', { name: 'Reproducir', exact: true }).first().click()
+  await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
+
+  // Seek inside GAPLESS_PRELOAD_SECONDS so standby preloads track 2.
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 12
+  })
+  await expect.poll(() => page.getByTestId('audio-engine-standby').evaluate((a: HTMLAudioElement) => a.readyState >= 2 && a.paused), { timeout: 10000 }).toBe(true)
+
+  // Simulate standby error firing before play() rejects (e.g. YouTube 403/network failure):
+  // error -> handlePreparedError -> invalidatePreparedNext() bumps preparedGeneration while transitionStarting is true.
+  await page.getByTestId('audio-engine-standby').evaluate((standby: HTMLAudioElement) => {
+    const origPlay = standby.play.bind(standby)
+    let intercepted = false
+    standby.play = () => {
+      if (intercepted) return origPlay()
+      intercepted = true
+      ;(globalThis as Record<string, unknown>).__openfyPlayFailIntercepted = true
+      standby.dispatchEvent(new Event('error'))
+      return Promise.reject(new DOMException('Simulated stream failure', 'NotSupportedError'))
+    }
+  })
+
+  // Seek close to end so startGaplessTransition triggers, hits the simulated race, and falls back to advance(1, true).
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = 19.3
+  })
+
+  await expect.poll(() => page.evaluate(() => Boolean((globalThis as Record<string, unknown>).__openfyPlayFailIntercepted)), { timeout: 10000 }).toBe(true)
+  await expect(page.getByRole('button', { name: 'Abrir reproductor ampliado' })).toContainText(titles[1]!, { timeout: 10000 })
+  await expect(page.getByTestId('audio-engine')).toHaveJSProperty('paused', false)
+  await expect.poll(() => page.getByTestId('audio-engine-standby').evaluate((a: HTMLAudioElement) => a.paused && !a.getAttribute('src'))).toBe(true)
+
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})

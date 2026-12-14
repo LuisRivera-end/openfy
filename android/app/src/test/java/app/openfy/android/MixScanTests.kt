@@ -10,6 +10,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.random.Random
 
 class MixScanTests {
     private fun synthBeatTrack(
@@ -156,5 +157,52 @@ class MixScanTests {
         assertEquals(9999L, stripped.analyzedAt)
         assertNull(stripped.outroStartMs)
         assertNull(stripped.outroFadeStartMs)
+    }
+
+    @Test
+    fun computesConfidenceForClickNoiseChordAndFallbacks() {
+        // Stable 120 BPM click (20 s) -> bpmConfidence ~ 0.962
+        val clickLen = 20 * MIX_SAMPLE_RATE
+        val click120 = FloatArray(clickLen)
+        val period120 = 60.0 / 120.0
+        for (i in 0 until clickLen) {
+            val t = i.toDouble() / MIX_SAMPLE_RATE
+            val phase = t % period120
+            click120[i] = (0.5 * exp(-95.0 * phase) * sin(2.0 * PI * 1200.0 * t)).toFloat()
+        }
+        val clickRes = analyzePcmForMix(click120, MIX_SAMPLE_RATE)!!
+        assertEquals(120.0, clickRes.bpm, 1.0)
+        assertNotNull(clickRes.bpmConfidence)
+        assertEquals(0.962, clickRes.bpmConfidence!!, 0.02)
+
+        // White noise (20 s) -> bpmConfidence ~ 0, keyConfidence ~ 0
+        val rng = Random(42)
+        val noise = FloatArray(20 * MIX_SAMPLE_RATE) { ((rng.nextDouble() * 2.0 - 1.0) * 0.3).toFloat() }
+        val noiseRes = analyzePcmForMix(noise, MIX_SAMPLE_RATE)!!
+        assertNotNull(noiseRes.bpmConfidence)
+        assertNotNull(noiseRes.keyConfidence)
+        assertTrue("Expected low bpmConfidence for noise, got ${noiseRes.bpmConfidence}", noiseRes.bpmConfidence!! < 0.1)
+        assertTrue("Expected low keyConfidence for noise, got ${noiseRes.keyConfidence}", noiseRes.keyConfidence!! < 0.1)
+
+        // Sustained A minor chord (8 s) -> camelot 8A, keyConfidence ~ 0.885
+        val amFreqs = doubleArrayOf(110.0, 130.81, 164.81, 220.0, 261.63, 329.63)
+        val amChord = FloatArray(8 * MIX_SAMPLE_RATE) { i ->
+            val t = i.toDouble() / MIX_SAMPLE_RATE
+            var sum = 0.0
+            for (f in amFreqs) sum += sin(2.0 * PI * f * t)
+            ((0.25 * sum) / amFreqs.size).toFloat()
+        }
+        val amRes = analyzePcmForMix(amChord, MIX_SAMPLE_RATE)!!
+        assertEquals("8A", amRes.camelot)
+        assertNotNull(amRes.keyConfidence)
+        assertEquals(0.885, amRes.keyConfidence!!, 0.02)
+        assertTrue("Expected low bpmConfidence for sustained chord, got ${amRes.bpmConfidence}", amRes.bpmConfidence!! < 0.35)
+
+        // Constant DC signal (4 s) -> tempo fallback (120, 0, bpmConfidence = 0.0)
+        val dc = FloatArray(4 * MIX_SAMPLE_RATE) { 0.5f }
+        val dcRes = analyzePcmForMix(dc, MIX_SAMPLE_RATE)!!
+        assertEquals(120.0, dcRes.bpm, 0.0)
+        assertEquals(0, dcRes.beatOffsetMs)
+        assertEquals(0.0, dcRes.bpmConfidence!!, 0.0)
     }
 }

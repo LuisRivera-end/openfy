@@ -109,7 +109,9 @@ public class MixTransitionTests
         double targetRate = 1.0,
         double outCurvePower = 1.0,
         double inCurvePower = 1.0)
-        => new(kind, durationSec, outgoingStartSec, incomingStartSec, bassSwap, initialRate, targetRate, 5.0, 0.8, outCurvePower, inCurvePower);
+        => new(kind, durationSec, outgoingStartSec, incomingStartSec, bassSwap, initialRate, targetRate, 5.0, 0.8,
+            outCurvePower, inCurvePower, kind == "beatmatch" ? durationSec : 0,
+            kind == "beatmatch" ? MixAnalysis.RateRecoverSeconds : 0);
 
     private static string CreateTempWav(double frequencyHz, double durationSec, int sampleRate = MixRate, int channels = 2, double amplitude = 0.35)
     {
@@ -157,6 +159,78 @@ public class MixTransitionTests
         long allocCancel = GC.GetAllocatedBytesForCurrentThread() - beforeCancel;
         Assert.Equal(0, allocCancel);
         Assert.False(mixer.IsTransitionActive);
+    }
+
+    [Fact]
+    public void TransitionProgressGrowsMonotonicallyAndEndsAtOne()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, 6.0), 2, MixRate), 0, 1);
+        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.4, 6.0), 2, MixRate), 0, 2);
+        mixer.SetActiveDeck(deckA);
+        RenderFrames(mixer, MixRate / 2);
+        Assert.False(mixer.TryGetTransitionProgress(2, out _));
+
+        mixer.BeginTransition(deckB, Plan(durationSec: 2.0));
+        double last = -1;
+        for (int block = 0; block < 2 * MixRate / 480; block++)
+        {
+            RenderFrames(mixer, 480);
+            Assert.True(mixer.TryGetTransitionProgress(2, out double progress));
+            Assert.False(mixer.TryGetTransitionProgress(1, out _));
+            Assert.True(progress > last, $"progress {progress} after {last}");
+            Assert.InRange(progress, 0.0, 1.0);
+            last = progress;
+        }
+        Assert.Equal(1.0, last, 6);
+        RenderFrames(mixer, 4800);
+        Assert.True(mixer.TryGetTransitionProgress(2, out double after));
+        Assert.Equal(1.0, after, 6);
+        Assert.False(mixer.TryGetTransitionProgress(0, out _));
+    }
+
+    [Fact]
+    public void TransitionProgressIsWithdrawnOnCancelAbortEarlyEofAndNewDeck()
+    {
+        DeckMixerProvider Mixing(out DeckChannel incoming, out DeckChannel outgoing, double outgoingSeconds = 6.0)
+        {
+            var mixer = new DeckMixerProvider(MixRate);
+            var deckA = outgoing = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.4, outgoingSeconds), 2, MixRate), 0, 1);
+            incoming = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.4, 6.0), 2, MixRate), 0, 2);
+            mixer.SetActiveDeck(deckA);
+            RenderFrames(mixer, 4800);
+            mixer.BeginTransition(incoming, Plan(durationSec: 3.0));
+            RenderFrames(mixer, 4800);
+            Assert.True(mixer.TryGetTransitionProgress(2, out _));
+            return mixer;
+        }
+
+        var cancelled = Mixing(out _, out _);
+        cancelled.CancelTransition();
+        RenderFrames(cancelled, 4800);
+        Assert.False(cancelled.TryGetTransitionProgress(2, out _));
+
+        // A paused output stops reading: the abort is visible before the render thread drains it.
+        var aborted = Mixing(out _, out _);
+        aborted.AbortTransition();
+        Assert.False(aborted.TryGetTransitionProgress(2, out _));
+        RenderFrames(aborted, 480);
+        Assert.False(aborted.TryGetTransitionProgress(2, out _));
+
+        var skipped = Mixing(out var next, out _);
+        skipped.SetActiveDeck(next);
+        Assert.False(skipped.TryGetTransitionProgress(2, out _));
+
+        var replaced = Mixing(out var incoming, out _);
+        replaced.SetActiveDeck(incoming);
+        RenderFrames(replaced, 480);
+        Assert.False(replaced.TryGetTransitionProgress(2, out _));
+
+        // Outgoing ends 0.3 s into a 3 s mix: the early-EOF ramp withdraws the mix.
+        var drained = Mixing(out _, out var ending, outgoingSeconds: 0.4);
+        ending.MarkEof();
+        RenderFrames(drained, MixRate);
+        Assert.False(drained.TryGetTransitionProgress(2, out _));
     }
 
     [Fact]
@@ -277,22 +351,177 @@ public class MixTransitionTests
     }
 
     [Fact]
-    public void VarispeedTransitionAdvancesConsumedSourceSecondsAccurately()
+    public void BeatmatchHoldsTempoThroughoutOverlapThenRecoversLinearlyOnOutputClock()
     {
         var mixer = new DeckMixerProvider(MixRate);
-        var deckA = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 6.0), 2, MixRate), 0, 1);
-        var deckB = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.3, 6.0), 2, MixRate), 0, 2);
-
-        mixer.SetActiveDeck(deckA);
-        RenderFrames(mixer, MixRate / 2);
-
-        // Linear rate ramp from 1.05 -> 1.00 over 4.0 s has average rate 1.025 -> 4.10 s consumed.
-        mixer.BeginTransition(deckB, Plan(kind: "beatmatch", durationSec: 4.0, bassSwap: true, initialRate: 1.05, targetRate: 1.0));
-        var rendered = RenderFrames(mixer, 4 * MixRate);
-
-        Assert.All(rendered, s => Assert.True(float.IsFinite(s)));
+        var a = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 6), 2, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.3, 14), 2, MixRate));
+        mixer.SetActiveDeck(a);
+        mixer.BeginTransition(b, Plan("beatmatch", durationSec: 4, bassSwap: true, initialRate: 1.05));
+        for (int second = 1; second <= 4; second++)
+        {
+            RenderFrames(mixer, MixRate, 509);
+            Assert.Equal(second * 1.05, b.ConsumedSourceSeconds, 7);
+        }
         Assert.False(mixer.IsTransitionActive);
-        Assert.InRange(deckB.ConsumedSourceSeconds, 4.09, 4.11);
+        for (int second = 1; second <= 8; second++)
+        {
+            RenderFrames(mixer, MixRate, 509);
+            // Sum the linearly decreasing rate at the left edge of each output frame.
+            double expected = 4.2 + second * (1.05 - 0.05 * (second - 1.0 / MixRate) / 16);
+            Assert.Equal(expected, b.ConsumedSourceSeconds, 7);
+        }
+        double before = b.ConsumedSourceFrames;
+        RenderFrames(mixer, MixRate);
+        Assert.Equal((double)MixRate, b.ConsumedSourceFrames - before, 5);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CancellationAlsoStopsRecoveryAfterOutgoingHasGone(bool paused)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 1), 2, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Sine(660, 0.3, 3), 2, MixRate));
+        mixer.SetActiveDeck(a);
+        mixer.BeginTransition(b, Plan("beatmatch", durationSec: 0.5, initialRate: 0.95));
+        RenderFrames(mixer, MixRate);
+        Assert.False(mixer.IsTransitionActive);
+        double before = b.ConsumedSourceFrames;
+        if (paused) mixer.AbortTransition();
+        else mixer.CancelTransition();
+        RenderFrames(mixer, MixRate);
+        Assert.Equal((double)MixRate, b.ConsumedSourceFrames - before, 5);
+    }
+
+    [Fact]
+    public void ScheduledCueSplitsTheCallbackAtTheExactSourceFrameAfterSeek()
+    {
+        const int cue = 137;
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(new float[1024], 1, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Enumerable.Repeat(0.5f, 1024).ToArray(), 1, MixRate), generation: 2);
+        mixer.SetActiveDeck(a);
+        mixer.ScheduleTransition(a, b, Plan(outgoingStartSec: 12 + (double)cue / MixRate), 12);
+        var samples = RenderFrames(mixer, 480);
+        Assert.Equal(480.0 - cue, b.ConsumedSourceFrames);
+        Assert.All(samples.Take((cue + 1) * 2), sample => Assert.Equal(0f, sample));
+        Assert.True(samples[(cue + 1) * 2] > 0);
+        Assert.True(mixer.TryGetTransitionProgress(2, out double progress));
+        Assert.Equal((480.0 - cue) / (2 * MixRate), progress, 10);
+    }
+
+    [Theory]
+    [InlineData(0.5, false)]
+    [InlineData(0.75, false)]
+    [InlineData(0.875, true)]
+    public void LateCueSkipsAtInitialRateAndShortensOrCutsTheOverlap(double late, bool cut)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 2), 2, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Sine(880, 0.3, 2), 2, MixRate), generation: 2);
+        mixer.SetActiveDeck(a);
+        RenderFrames(mixer, (int)(late * MixRate));
+        mixer.ScheduleTransition(a, b, Plan("beatmatch", durationSec: 1, outgoingStartSec: 0, initialRate: 1.05), 0);
+        RenderFrames(mixer, 480);
+        Assert.Equal(late * 1.05 + 0.01 * (cut ? 1 : 1.05), b.ConsumedSourceSeconds, 8);
+        Assert.Equal(!cut, mixer.IsTransitionActive);
+        if (cut)
+        {
+            // Past the original hold boundary there must be no recovery ramp either.
+            RenderFrames(mixer, MixRate / 2);
+            Assert.Equal(late * 1.05 + 0.51, b.ConsumedSourceSeconds, 8);
+        }
+        else
+        {
+            Assert.True(mixer.TryGetTransitionProgress(2, out double progress));
+            Assert.Equal(0.01 / (1 - late), progress, 10);
+            RenderFrames(mixer, (int)((1 - late) * MixRate) - 480);
+            Assert.False(mixer.IsTransitionActive);
+        }
+        Assert.True(mixer.ConsumeTransitionCompleted(out long generation));
+        Assert.Equal(2, generation);
+    }
+
+    [Fact]
+    public void CancellingAnArmedCueDoesNotConsumeOrPromoteTheStandbyDeck()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(Sine(440, 0.3, 1), 2, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Sine(660, 0.3, 1), 2, MixRate), generation: 2);
+        mixer.SetActiveDeck(a);
+        mixer.ScheduleTransition(a, b, Plan(outgoingStartSec: 0.1), 0);
+        RenderFrames(mixer, 480);
+        Assert.True(mixer.TryCancelScheduledTransition());
+        RenderFrames(mixer, MixRate / 2);
+        Assert.False(mixer.HasStarted(b));
+        Assert.Equal(0.0, b.ConsumedSourceFrames);
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
+    }
+
+    [Fact]
+    public void EarlyEofCutsBeatmatchAtUnityFromTheFirstIncomingFrame()
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(new float[17], 1, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(new float[1024], 1, MixRate), generation: 2);
+        a.MarkEof();
+        mixer.SetActiveDeck(a);
+        mixer.ScheduleTransition(a, b, Plan("beatmatch", initialRate: 0.96), 0);
+
+        RenderFrames(mixer, 18);
+        Assert.Equal(1.0, b.ConsumedSourceFrames);
+        Assert.False(mixer.IsTransitionActive);
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.125)]
+    public void CancellationAfterRenderClaimBeforeMonitorCannotRestoreOutgoing(double duration)
+    {
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(new float[MixRate], 1, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Enumerable.Repeat(0.5f, MixRate).ToArray(), 1, MixRate), generation: 2);
+        mixer.SetActiveDeck(a);
+        mixer.ScheduleTransition(a, b, Plan(durationSec: duration, outgoingStartSec: 0), 0);
+        RenderFrames(mixer, 480);
+
+        // No monitor has consumed the start or completion yet.
+        Assert.False(mixer.TryCancelScheduledTransition());
+        var tail = RenderFrames(mixer, MixRate / 2);
+        Assert.True(mixer.HasStarted(b));
+        Assert.Equal(480.0 + MixRate / 2, b.ConsumedSourceFrames);
+        Assert.Equal(0.5f, tail[^1]);
+        Assert.True(mixer.ConsumeTransitionCompleted(out long generation));
+        Assert.Equal(2, generation);
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
+    }
+
+    [Fact]
+    public void GaplessUsesRealEofInsideOneCallbackWithoutSilenceOrAllocation()
+    {
+        const int end = 173;
+        var mixer = new DeckMixerProvider(MixRate);
+        var a = new DeckChannel(new FiniteSamplesProvider(Enumerable.Repeat(0.25f, end).ToArray(), 1, MixRate));
+        var b = new DeckChannel(new FiniteSamplesProvider(Enumerable.Repeat(-0.5f, 480).ToArray(), 1, MixRate), generation: 2);
+        a.MarkEof();
+        mixer.SetActiveDeck(a);
+        var plan = MixAnalysis.ComputeTransitionPlan(new(2), new(3), new("off", 6));
+        mixer.ScheduleTransition(a, b, plan, 0);
+        var samples = new float[480 * 2];
+        var bytes = MemoryMarshal.AsBytes(samples.AsSpan());
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int read = mixer.Read(bytes);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+        Assert.Equal(bytes.Length, read);
+        for (int i = 0; i < samples.Length; i++)
+            Assert.Equal(i < end * 2 ? 0.25f : -0.5f, samples[i]);
+        Assert.True(mixer.HasStarted(b));
+        Assert.True(mixer.ConsumeTransitionCompleted(out long generation));
+        Assert.Equal(2, generation);
+        Assert.False(mixer.ConsumeTransitionCompleted(out _));
     }
 
     [Fact]
@@ -608,13 +837,15 @@ public class MixTransitionTests
         Assert.Equal(11, gen);
 
         double expectedConsumed =
-            plan.DurationSec * 0.5 * (plan.InitialPlaybackRate + plan.TargetPlaybackRate)
-            + postRenderSec * plan.TargetPlaybackRate;
+            (plan.DurationSec + postRenderSec) * plan.InitialPlaybackRate
+            + (plan.TargetPlaybackRate - plan.InitialPlaybackRate) * postRenderSec * postRenderSec / (2 * plan.RateRecoverSec);
         Assert.InRange(deckB.ConsumedSourceSeconds, expectedConsumed - 0.02, expectedConsumed + 0.02);
     }
 
-    [Fact]
-    public async Task AudioEngineAutoMixTransitionCompletesWithoutFiringEndedOnOutgoingDeck()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AudioEngineAutoMixTransitionCompletesWithoutFiringEndedOnOutgoingDeck(bool gapless)
     {
         string pathA = CreateTempWav(440, 3.0);
         string pathB = CreateTempWav(660, 3.5);
@@ -635,7 +866,9 @@ public class MixTransitionTests
             engine.Failed += msg => failure = msg;
 
             await engine.OpenAsync(pathA, false, 0, true, 1);
-            var plan = Plan(kind: "beatmatch", durationSec: 0.9, outgoingStartSec: 0.7, incomingStartSec: 0.0, bassSwap: true, initialRate: 1.02, targetRate: 1.0);
+            var plan = gapless
+                ? MixAnalysis.ComputeTransitionPlan(new(3), new(3.5), new("off", 6))
+                : Plan(kind: "beatmatch", durationSec: 0.9, outgoingStartSec: 0.7, bassSwap: true, initialRate: 1.02);
             await engine.PrepareNextAsync(pathB, false, 0.0, 0.0, 2, plan);
 
             long startedGen = await started.Task.WaitAsync(TimeSpan.FromSeconds(10));

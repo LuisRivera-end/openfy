@@ -17,6 +17,8 @@ public sealed partial class PlayerWindow
         }
         var songs = model.Library.Tracks.Take(2).Select(track => model.Describe(new("local", track.Id))).ToArray();
         Require(Full && songs.Length == 2, "Se necesitan dos canciones para comprobar Big Picture.");
+        // The card and its expansion belong to cuts; AutoMix/Crossfade replace them with the two-cover mix.
+        model.SetTransitionMode("off");
         await model.PlayCollectionAsync(songs); model.Engine.Pause(); model.Tick(); ResetBigPicture();
         await Task.Delay(250);
         play.Focus(FocusState.Keyboard); lastInteraction = Environment.TickCount64 - Immersive.IdleMilliseconds - 1;

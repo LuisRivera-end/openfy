@@ -40,6 +40,9 @@ val android.content.Context.preferences by preferencesDataStore("openfy")
 val android.content.Context.themePreferences by preferencesDataStore("openfy-theme",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() })
 
+/** One song of the repeat-all next round: [queueId] tells repeated songs apart. */
+data class NextRoundSong(val songId: String, val queueId: String)
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class OpenfyApplication : Application() {
     val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
@@ -51,6 +54,7 @@ class OpenfyApplication : Application() {
                 LibraryDatabase.MIGRATION_3_4,
                 LibraryDatabase.MIGRATION_4_5,
                 LibraryDatabase.MIGRATION_5_6,
+                LibraryDatabase.MIGRATION_6_7,
             )
             .build()
     }
@@ -68,6 +72,8 @@ class OpenfyApplication : Application() {
     internal val nowPlaying = MutableStateFlow(NowPlaying())
     /** Current 3-state Shuffle mode (`Off`, `Shuffle`, `Smart`), published by [PlaybackService]. */
     val shuffleMode = MutableStateFlow(ShuffleMode.Off)
+    /** Repeat-all preview of the round after the current one, in the order [PlaybackService] will play it; empty otherwise. */
+    val nextRound = MutableStateFlow<List<NextRoundSong>>(emptyList())
     /** In-process command bridge to [PlaybackService] for 3-state shuffle and queue replacement. */
     @Volatile var playbackCommands: PlaybackCommandBridge? = null
     private val _mixAnalyzed = MutableSharedFlow<Pair<String, TrackMixAnalysis>>(extraBufferCapacity = 32)

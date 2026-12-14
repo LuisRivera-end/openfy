@@ -1,0 +1,47 @@
+{
+  "comment": "Crossfader text of the «Cruce» scene (twin of DescribeMix in desktop/Openfy.Windows/Views/PlayerWindow.Automix.cs). BPM are rounded to integers; inputs avoid exact .5 so banker's and half-up rounding agree. Seconds are clamped at 0 and formatted with one decimal and a dot (es-MX and en-US alike). Texts come from the player.mix.* locale keys.",
+  "cases": [
+    {
+      "name": "crossfade shows a countdown",
+      "input": { "mode": "crossfade", "durationSec": 6, "planKind": "crossfade", "outgoing": { "bpm": 120, "camelot": "8A" }, "incoming": { "bpm": 128, "camelot": "9A" } },
+      "expected": { "label": "crossfade", "figure": { "kind": "seconds" }, "note": { "kind": "crossfade" }, "countdown": true }
+    },
+    {
+      "name": "automix with both BPM and keys",
+      "input": { "mode": "automix", "durationSec": 8, "planKind": "beatmatch", "outgoing": { "bpm": 123.6, "camelot": "8A" }, "incoming": { "bpm": 127.8, "camelot": "9A" } },
+      "expected": { "label": "automix", "figure": { "kind": "bpm", "from": 124, "to": 128 }, "note": { "kind": "keyChange", "from": "8A", "to": "9A" }, "countdown": false }
+    },
+    {
+      "name": "automix same BPM same key",
+      "input": { "mode": "automix", "durationSec": 8, "planKind": "beatmatch", "outgoing": { "bpm": 124.2, "camelot": "8A" }, "incoming": { "bpm": 123.9, "camelot": "8A" } },
+      "expected": { "label": "automix", "figure": { "kind": "bpm", "from": 124, "to": 124 }, "note": { "kind": "key", "key": "8A" }, "countdown": false }
+    },
+    {
+      "name": "automix BPM without keys, beatmatch",
+      "input": { "mode": "automix", "durationSec": 8, "planKind": "beatmatch", "outgoing": { "bpm": 120, "camelot": null }, "incoming": { "bpm": 122, "camelot": "" } },
+      "expected": { "label": "automix", "figure": { "kind": "bpm", "from": 120, "to": 122 }, "note": { "kind": "tempoSync" }, "countdown": false }
+    },
+    {
+      "name": "automix BPM without keys, plain crossfade plan",
+      "input": { "mode": "automix", "durationSec": 8, "planKind": "crossfade", "outgoing": { "bpm": 120, "camelot": null }, "incoming": { "bpm": 122, "camelot": null } },
+      "expected": { "label": "automix", "figure": { "kind": "bpm", "from": 120, "to": 122 }, "note": { "kind": "automix" }, "countdown": false }
+    },
+    {
+      "name": "automix keys only",
+      "input": { "mode": "automix", "durationSec": 5, "planKind": "fade", "outgoing": { "bpm": null, "camelot": "11B" }, "incoming": { "bpm": 0, "camelot": "12B" } },
+      "expected": { "label": "automix", "figure": { "kind": "seconds" }, "note": { "kind": "keyChange", "from": "11B", "to": "12B" }, "countdown": true }
+    },
+    {
+      "name": "automix without analysis",
+      "input": { "mode": "automix", "durationSec": 5, "planKind": "fade", "outgoing": null, "incoming": null },
+      "expected": { "label": "automix", "figure": { "kind": "seconds" }, "note": { "kind": "automix" }, "countdown": true }
+    }
+  ],
+  "seconds": [
+    { "seconds": 8.64, "expected": "8.6" },
+    { "seconds": 2.95, "expected": "3.0" },
+    { "seconds": 0.04, "expected": "0.0" },
+    { "seconds": -1, "expected": "0.0" },
+    { "seconds": 12, "expected": "12.0" }
+  ]
+}

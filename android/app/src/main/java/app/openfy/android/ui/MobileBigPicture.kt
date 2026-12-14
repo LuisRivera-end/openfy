@@ -88,6 +88,7 @@ import app.openfy.android.data.Song
 import app.openfy.android.lyrics.BigPictureStyle
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.bigPictureStyle
+import app.openfy.android.playback.MixSceneStore
 import app.openfy.android.preferences
 import kotlinx.coroutines.delay
 
@@ -197,6 +198,8 @@ internal fun MobileBigPicture(
         if (animate) tween(CompactMillis) else snap(), label = "Big Picture artwork")
 
     val positionState = vm.position.collectAsStateWithLifecycle()
+    val mixScene by MixSceneStore.scene.collectAsStateWithLifecycle()
+    val mixesTransitions by MixSceneStore.mixesTransitions.collectAsStateWithLifecycle()
     val inPreviewWindow by remember(state.duration) {
         derivedStateOf {
             state.duration > 0 && (state.duration - positionState.value) in 0..PreviewMillis
@@ -207,7 +210,7 @@ internal fun MobileBigPicture(
         val id = state.nextIndex?.let(state.queue::getOrNull)
         library.songs.firstOrNull { it.id == id }
     }
-    val next = if (inPreviewWindow && nextSong != null && !state.failed)
+    val next = if (!mixesTransitions && inPreviewWindow && nextSong != null && !state.failed)
         Preview(Occurrence(state.nextIndex!!, nextSong.id), nextSong) else null
     var displayed by remember { mutableStateOf(song) }
     var displayedOccurrence by remember { mutableStateOf(occurrence) }
@@ -238,7 +241,7 @@ internal fun MobileBigPicture(
         announced = null
         reveal = null
     }
-    val card = if (displayedOccurrence == occurrence) next else announced
+    val card = if (mixesTransitions) null else if (displayedOccurrence == occurrence) next else announced
 
     val row by vm.lyrics.collectAsStateWithLifecycle()
     var lines by remember { mutableStateOf<List<LyricsLine>?>(null) }
@@ -279,10 +282,22 @@ internal fun MobileBigPicture(
         )
     } else null
 
+    val mixLayout by vm.mixLayout.collectAsStateWithLifecycle()
+    val mixController = rememberMixCrossSceneController(
+        scene = mixScene,
+        currentSongId = song.id,
+        portrait = false,
+        effects = effects,
+        reduced = reduced,
+        blocked = isScenes || reveal != null,
+        arrangement = mixLayout
+    )
+
     Box(Modifier.fillMaxSize().background(AmbientVeil)
         .onGloballyPositioned {
             rootOrigin = it.positionInRoot()
             rootSize = it.size
+            mixController.updateRoot(it)
         }
         .semantics { testTag = "mobile-big-picture" }
         .onPreviewKeyEvent { lastKey++; false }
@@ -306,6 +321,7 @@ internal fun MobileBigPicture(
             AmbientBackground(reveal?.song?.artwork ?: displayed.artwork, state.playing,
                 Modifier.matchParentSize(), enabled = effects)
         }
+        MixCrossSceneBackdrop(mixController, Modifier.matchParentSize())
         val safe = WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)
         Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 20.dp, vertical = 4.dp)) {
             Box(Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
@@ -412,6 +428,7 @@ internal fun MobileBigPicture(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .onGloballyPositioned { mixController.updateStage(it) }
                         .then(
                             if (isScenes) {
                                 Modifier.drawBehind {
@@ -437,19 +454,39 @@ internal fun MobileBigPicture(
                                 scaleX = scale
                                 scaleY = scale
                                 transformOrigin = TransformOrigin(.5f, 1f)
-                                alpha = if (reveal == null) 1f else 0f
-                            }, Alignment.Center, reduced, onArtworkPositioned = { artwork = it })
+                                alpha = if (reveal == null) mixController.coverAlpha else 0f
+                            }.hiddenForMix(mixController.coverHidden), Alignment.Center, reduced,
+                            onArtworkPositioned = { artwork = it },
+                            onArtworkCoordinates = { mixController.updateSlot(it) })
                         Spacer(Modifier.height(16.dp))
-                        PlayerMetadata(vm, displayed, reduced, compact = true, onNavigateToArtist = onOpenArtist)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = mixController.infoAlpha }
+                                .hiddenForMix(mixController.infoHidden)
+                        ) {
+                            PlayerMetadata(vm, displayed, reduced, compact = true, onNavigateToArtist = onOpenArtist)
+                        }
                         AnimatedVisibility(
                             visible = idle,
                             enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 } + expandVertically(expandSpec),
                             exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 } + shrinkVertically(expandSpec)
                         ) {
-                            PictureProgress(vm, state.duration)
+                            PictureProgress(
+                                vm = vm,
+                                duration = state.duration,
+                                modifier = Modifier.graphicsLayer { alpha = mixController.infoAlpha }
+                            )
                         }
                     }
-                    if (split) Box(Modifier.weight(1.2f).fillMaxHeight().padding(bottom = if (card != null && !idle) 76.dp else 0.dp)) {
+                    if (split) Box(
+                        Modifier
+                            .weight(1.2f)
+                            .fillMaxHeight()
+                            .padding(bottom = if (card != null && !idle) 76.dp else 0.dp)
+                            .graphicsLayer { alpha = mixController.lyricsAlpha }
+                            .hiddenForMix(mixController.lyricsHidden)
+                    ) {
                         if (synced != null && lyricsSong == displayedOccurrence.id) key(displayedOccurrence) {
                             TimedLyrics(vm, synced, reduced = !animate, bigPicture = true, playing = state.playing)
                         }
@@ -470,14 +507,21 @@ internal fun MobileBigPicture(
                     enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 },
                     exit = fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 }
                 ) {
-                    Box(Modifier.widthIn(max = 500.dp)) { PlayerTransport(vm, song, state, compact = true) }
+                    Box(Modifier.widthIn(max = 500.dp)) {
+                        PlayerTransport(vm, song, state, compact = true)
+                    }
                 }
             }
         }
+        MixCrossScene(
+            controller = mixController,
+            modifier = Modifier.matchParentSize(),
+            coverBackground = if (effects && motion && !reduced) OpenfyTheme.colors.surface else PlayerSurface
+        )
         val bottom by animateDpAsState(if (idle) 8.dp else 95.dp,
             if (animate) tween(CompactMillis) else snap(), label = "Big Picture next card")
         AnimatedVisibility(
-            visible = card != null && reveal == null,
+            visible = !mixesTransitions && card != null && reveal == null,
             modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(safe).padding(end = 20.dp, bottom = bottom),
             enter = fadeIn(fadeSpec) + slideInVertically(slideSpec) { it / 2 },
             exit = if (reveal != null) fadeOut(snap()) else fadeOut(fadeSpec) + slideOutVertically(slideSpec) { it / 2 }
@@ -626,7 +670,11 @@ private fun ScenesCompactSongBlock(
 }
 
 @Composable
-private fun PictureProgress(vm: OpenfyViewModel, duration: Long, modifier: Modifier = Modifier) {
+private fun PictureProgress(
+    vm: OpenfyViewModel,
+    duration: Long,
+    modifier: Modifier = Modifier
+) {
     val positionState = vm.position.collectAsStateWithLifecycle()
     Column(modifier.fillMaxWidth().padding(top = 4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(2.dp)) {

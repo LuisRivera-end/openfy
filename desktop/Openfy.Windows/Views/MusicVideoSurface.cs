@@ -1,9 +1,10 @@
-using Microsoft.Graphics.Canvas;
+﻿using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
 using Openfy.Core;
 using Openfy.Windows.Services;
 using Openfy.Windows.ViewModels;
@@ -22,11 +23,28 @@ namespace Openfy.Windows.Views;
 /// Muted, video-only music video surface rendered through Win2D frame-server mode and slaved to the audio clock.
 /// Audio keeps the effects graph, WASAPI output, and system media controls; this surface only follows it.
 /// </summary>
+/// <remarks>
+/// Normal use presents off the UI thread: each decoded frame is copied and presented into a
+/// <see cref="CanvasSwapChain"/> directly from the <c>VideoFrameAvailable</c> callback, so pointer floods or other
+/// UI-thread work never drop video frames. The swap chain panel stays a regular XAML element, so the chrome, bars and
+/// lyrics layered after it remain on top. <c>MediaPlayer.GetSurface</c> is not usable here: it requires a
+/// <c>Windows.UI.Composition</c> compositor, while WinUI 3 trees use <c>Microsoft.UI.Composition</c>.
+/// Check runs (<see cref="App.CheckRun"/>) keep the previous UI-thread <see cref="CanvasControl"/> path, because
+/// RenderTargetBitmap captures (--visual-players, --video-check) cannot read a swap chain.
+/// </remarks>
 internal sealed class MusicVideoSurface : IDisposable
 {
     private const int SyncIntervalMs = 250;
     private const int SeekCooldownMs = 1500;
     private const double SeekOverrideDeltaSeconds = 1.0;
+    // After a seek lands the decoder needs a moment to deliver frames; drift seeks in that window only stack up.
+    private const int PostSeekCooldownMs = 600;
+    // A hinted seek (user picked a position) suppresses drift seeks until audio reaches the target or this expires.
+    private const int HintWindowMs = 1500;
+    private const double HintArrivalSeconds = 0.6;
+    private const double SettleFastRate = 1.03, SettleSlowRate = 0.97;
+    private const int ScrubIntervalMs = 150;
+    private const double ScrubMinDeltaSeconds = 0.5;
     private const double MinSeekStepSeconds = 0.08;
     private const double EndMarginSeconds = 0.25;
 
@@ -37,7 +55,17 @@ internal sealed class MusicVideoSurface : IDisposable
     private readonly Func<double> audiblePosition;
     private readonly Func<bool> audioPlaying;
     private readonly Func<bool> audioBuffering;
-    private readonly CanvasControl view;
+    private readonly bool compat = App.CheckRun;
+    private readonly Grid host;
+    private readonly CanvasControl? view;
+    private readonly CanvasSwapChainPanel? panel;
+    private readonly object renderGate = new();
+    private CanvasSwapChain? swapChain;
+    private float desiredWidth, desiredHeight, desiredDpi = 96;
+    private int firstFrameGeneration = -1;
+    private int redrawQueued;
+    private int framesDelivered, framesPresented, framesDropped, pointerMoves;
+    private long metricsTick;
     private readonly DispatcherQueue dispatcher;
     private readonly DispatcherQueueTimer syncTimer;
     private readonly DispatcherQueueTimer retryTimer;
@@ -54,14 +82,23 @@ internal sealed class MusicVideoSurface : IDisposable
     private bool seeking;
     private long lastSeekTick;
     private double lastSeekTarget;
+    private long seekCompletedTick;
+    private long hintUntilTick;
+    private double hintTarget;
+    private bool scrubbing;
+    private long lastScrubTick;
+    private double lastScrubTarget = double.NaN;
     private bool mediaEnded;
     private int retries;
     private long firstFrameWaitMs;
     private long lastBudgetTick;
     private bool disposed;
 
-    /// <summary>Black, non-interactive Win2D canvas drawing the letterboxed 16:9 video frame.</summary>
-    public UIElement View => view;
+    /// <summary>Black, non-interactive host presenting the letterboxed 16:9 video frame.</summary>
+    public UIElement View => host;
+
+    /// <summary>Whether the video stage is on screen; gates the per-second <c>video.fps</c> diagnostics.</summary>
+    public Func<bool>? IsOnScreen { get; set; }
 
     /// <summary>Identifier of the video currently loaded or retrying, or <c>null</c> when released.</summary>
     public string? VideoId { get; private set; }
@@ -103,20 +140,43 @@ internal sealed class MusicVideoSurface : IDisposable
 
         // A normal XAML surface can be clipped and layered under UI chrome; MediaPlayerElement's swapchain cannot.
         // Frames stay on the GPU and redraw only when the decoder delivers a frame or XAML resizes the stage.
-        view = new CanvasControl
+        host = new Grid
         {
-            ClearColor = Microsoft.UI.Colors.Black,
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black),
             IsHitTestVisible = false,
-            IsTabStop = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
-        AutomationProperties.SetName(view, "Vídeo musical");
-        AutomationProperties.SetAccessibilityView(view, AccessibilityView.Raw);
-        view.CreateResources += OnCreateResources;
-        view.Draw += OnDraw;
+        AutomationProperties.SetName(host, "Vídeo musical");
+        AutomationProperties.SetAccessibilityView(host, AccessibilityView.Raw);
+        if (compat)
+        {
+            view = new CanvasControl
+            {
+                ClearColor = Microsoft.UI.Colors.Black,
+                IsHitTestVisible = false,
+                IsTabStop = false,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            view.CreateResources += OnCreateResources;
+            view.Draw += OnDraw;
+            host.Children.Add(view);
+        }
+        else
+        {
+            panel = new CanvasSwapChainPanel
+            {
+                IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            panel.SizeChanged += OnPanelSizeChanged;
+            panel.CompositionScaleChanged += OnPanelScaleChanged;
+            host.Children.Add(panel);
+        }
 
-        dispatcher = view.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
+        dispatcher = host.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
         syncTimer = dispatcher.CreateTimer();
         syncTimer.Interval = TimeSpan.FromMilliseconds(SyncIntervalMs);
         syncTimer.IsRepeating = true;
@@ -179,9 +239,83 @@ internal sealed class MusicVideoSurface : IDisposable
         Release();
         syncTimer.Tick -= OnSyncTick;
         retryTimer.Tick -= OnRetryTick;
-        view.CreateResources -= OnCreateResources;
-        view.Draw -= OnDraw;
-        view.RemoveFromVisualTree();
+        if (view != null)
+        {
+            view.CreateResources -= OnCreateResources;
+            view.Draw -= OnDraw;
+            view.RemoveFromVisualTree();
+        }
+        if (panel != null)
+        {
+            panel.SizeChanged -= OnPanelSizeChanged;
+            panel.CompositionScaleChanged -= OnPanelScaleChanged;
+            lock (renderGate)
+            {
+                swapChain?.Dispose();
+                swapChain = null;
+                frame?.Dispose();
+                frame = null;
+            }
+            panel.SwapChain = null;
+            panel.RemoveFromVisualTree();
+        }
+    }
+
+    /// <summary>Counts a pointer move over the stage for the <c>video.fps</c> diagnostics; never blocks.</summary>
+    public void NotePointerMove() => Interlocked.Increment(ref pointerMoves);
+
+    /// <summary>
+    /// Previews a timeline drag: pauses the video and seeks it to <paramref name="target"/> (throttled), without
+    /// touching audio. <see cref="SeekHint"/> ends the preview.
+    /// </summary>
+    public void Scrub(TimeSpan target)
+    {
+        if (disposed || player == null || !sourceAttached || retryTimer.IsRunning) return;
+        var session = player.PlaybackSession;
+        if (!CanInspectTimeline(session) || !session.CanSeek) return;
+        scrubbing = true;
+        if (session.PlaybackState is MediaPlaybackState.Playing or MediaPlaybackState.Buffering) player.Pause();
+        SetPlaybackRate(session, 1.0);
+        double seconds = ClampSeekTarget(SanitizeSeconds(target.TotalSeconds), session.NaturalDuration.TotalSeconds);
+        long now = Environment.TickCount64;
+        if (now - lastScrubTick < ScrubIntervalMs) return;
+        if (double.IsFinite(lastScrubTarget) && Math.Abs(seconds - lastScrubTarget) <= ScrubMinDeltaSeconds) return;
+        lastScrubTick = now;
+        lastScrubTarget = seconds;
+        SeekTo(session, seconds);
+    }
+
+    /// <summary>
+    /// Seeds the video at a seek target the moment it is known, without waiting for audio to reopen, and keeps
+    /// <see cref="Sync"/> from seeking again until audio reports a position near the target (or a short timeout).
+    /// </summary>
+    public void SeekHint(TimeSpan target)
+    {
+        bool wasScrubbing = scrubbing;
+        scrubbing = false;
+        lastScrubTarget = double.NaN;
+        if (disposed || player == null || !sourceAttached || retryTimer.IsRunning) return;
+        var session = player.PlaybackSession;
+        if (!CanInspectTimeline(session) || !session.CanSeek) return;
+        double seconds = ClampSeekTarget(SanitizeSeconds(target.TotalSeconds), session.NaturalDuration.TotalSeconds);
+        hintTarget = seconds;
+        hintUntilTick = Environment.TickCount64 + HintWindowMs;
+        SetPlaybackRate(session, 1.0);
+        if (Math.Abs(session.Position.TotalSeconds - seconds) >= MinSeekStepSeconds) SeekTo(session, seconds);
+        if (wasScrubbing && audioPlaying()) player.Play();
+    }
+
+    // True while drift seeks must wait: a user hint is in flight or a seek has only just landed.
+    private bool DriftSeekSuppressed(double audible)
+    {
+        long now = Environment.TickCount64;
+        if (hintUntilTick != 0)
+        {
+            if (now < hintUntilTick && Math.Abs(audible - hintTarget) > HintArrivalSeconds) return true;
+            hintUntilTick = 0;
+            seekCompletedTick = now; // give the decoder the post-seek cooldown once audio has caught up
+        }
+        return seekCompletedTick != 0 && now - seekCompletedTick < PostSeekCooldownMs;
     }
 
     private void EnsurePlayer()
@@ -192,6 +326,7 @@ internal sealed class MusicVideoSurface : IDisposable
             IsMuted = true,
             AutoPlay = false,
             IsLoopingEnabled = false,
+            // Both paths copy frames themselves; the swap chain path does it on the decoder's callback thread.
             IsVideoFrameServerEnabled = true
         };
         // System media controls and audio focus belong strictly to AudioEngine, never to this video.
@@ -229,6 +364,7 @@ internal sealed class MusicVideoSurface : IDisposable
             hasVideoFrame = false;
             framePending = false;
             seeking = false;
+            hintUntilTick = 0; seekCompletedTick = 0; scrubbing = false; lastScrubTarget = double.NaN;
             mediaEnded = false;
             firstFrameWaitMs = 0;
             lastBudgetTick = 0;
@@ -300,10 +436,14 @@ internal sealed class MusicVideoSurface : IDisposable
             player.Pause();
             SetSource(null);
         }
-        frame?.Dispose();
-        frame = null;
+        lock (renderGate)
+        {
+            frame?.Dispose();
+            frame = null;
+        }
         SetReady(false);
-        view.Invalidate();
+        view?.Invalidate();
+        RequestRedraw();
     }
 
     private void SetReady(bool value)
@@ -313,7 +453,31 @@ internal sealed class MusicVideoSurface : IDisposable
         ReadyChanged?.Invoke();
     }
 
-    private void OnSyncTick(DispatcherQueueTimer sender, object args) => Sync();
+    private void OnSyncTick(DispatcherQueueTimer sender, object args)
+    {
+        Sync();
+        ReportFps();
+    }
+
+    // Once per second while the stage is on screen; the file write runs on the thread pool so it never blocks.
+    private void ReportFps()
+    {
+        long now = Environment.TickCount64;
+        long elapsed = now - metricsTick;
+        if (metricsTick != 0 && elapsed < 1000) return;
+        bool first = metricsTick == 0;
+        metricsTick = now;
+        int delivered = Interlocked.Exchange(ref framesDelivered, 0);
+        int presented = Interlocked.Exchange(ref framesPresented, 0);
+        int dropped = Interlocked.Exchange(ref framesDropped, 0);
+        int moves = Interlocked.Exchange(ref pointerMoves, 0);
+        if (first || !Ready || IsOnScreen?.Invoke() != true) return;
+        string outcome = $"mode={(compat ? "canvas" : "swapchain")} delivered={delivered} presented={presented} dropped={dropped} pointerMoves={moves}";
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { SessionLog.Write("video.fps", outcome, elapsedMs: elapsed); } catch { }
+        });
+    }
 
     private void OnRetryTick(DispatcherQueueTimer sender, object args)
     {
@@ -333,6 +497,8 @@ internal sealed class MusicVideoSurface : IDisposable
         double audible = SanitizeSeconds(audiblePosition());
         var session = player.PlaybackSession;
 
+        if (scrubbing) return;
+
         if (!playing || buffering)
         {
             // Pause the first-frame failure clock whenever audio is paused or buffering.
@@ -345,7 +511,7 @@ internal sealed class MusicVideoSurface : IDisposable
             {
                 double videoPos = session.Position.TotalSeconds;
                 var pausedDrift = MusicVideo.Drift(audible, videoPos);
-                if (pausedDrift.Action != VideoDriftAction.None && session.CanSeek)
+                if (pausedDrift.Action != VideoDriftAction.None && session.CanSeek && !DriftSeekSuppressed(audible))
                 {
                     double target = ClampSeekTarget(audible, session.NaturalDuration.TotalSeconds);
                     if (!IsSeekPending(target) && Math.Abs(target - videoPos) >= MinSeekStepSeconds)
@@ -390,6 +556,12 @@ internal sealed class MusicVideoSurface : IDisposable
                     SetPlaybackRate(session, drift.Rate);
                     break;
                 case VideoDriftAction.Seek:
+                    if (DriftSeekSuppressed(audible))
+                    {
+                        // Only rate nudges while a hinted or just-completed seek settles.
+                        SetPlaybackRate(session, audible > videoPos ? SettleFastRate : SettleSlowRate);
+                        break;
+                    }
                     SetPlaybackRate(session, 1.0);
                     if (session.CanSeek)
                     {
@@ -472,11 +644,166 @@ internal sealed class MusicVideoSurface : IDisposable
         framePending = sourceAttached && hasVideoFrame;
     }
 
-    // Coalesce decoder events so a busy UI thread never accumulates obsolete frames.
     private void OnVideoFrameAvailable(MediaPlayer sender, object args)
     {
+        Interlocked.Increment(ref framesDelivered);
+        if (compat) QueueCanvasFrame(sender);
+        else PresentFrame(sender);
+    }
+
+    // Swap chain path, on the decoder's callback thread: copy and present without touching the UI thread.
+    private void PresentFrame(MediaPlayer sender)
+    {
         int own = Volatile.Read(ref generation);
-        if (Interlocked.Exchange(ref frameQueued, 1) != 0) return;
+        if (!Monitor.TryEnter(renderGate))
+        {
+            Interlocked.Increment(ref framesDropped);
+            return;
+        }
+        bool presented = false;
+        try
+        {
+            if (disposed || !ReferenceEquals(sender, player) || !sourceAttached || own != Volatile.Read(ref generation)) return;
+            presented = RenderLocked(sender);
+        }
+        catch (Exception error)
+        {
+            HandleRenderErrorLocked(error, own);
+            return;
+        }
+        finally
+        {
+            Monitor.Exit(renderGate);
+        }
+        if (!presented) return;
+        Interlocked.Increment(ref framesPresented);
+        // First presented frame of this load: same semantics as the canvas path's MarkFrameReady.
+        if (Interlocked.Exchange(ref firstFrameGeneration, own) == own) return;
+        dispatcher.TryEnqueue(() =>
+        {
+            if (disposed || own != generation || !ReferenceEquals(sender, player) || !sourceAttached) return;
+            hasVideoFrame = true;
+            MarkFrameReady();
+        });
+    }
+
+    // Must hold renderGate. Copies a new frame when source is supplied, then letterboxes the latest frame.
+    private bool RenderLocked(MediaPlayer? source)
+    {
+        var device = CanvasDevice.GetSharedDevice();
+        if (source != null)
+        {
+            var session = source.PlaybackSession;
+            uint width = session.NaturalVideoWidth;
+            uint height = session.NaturalVideoHeight;
+            if (width == 0 || height == 0) return false;
+            if (frame == null || frame.Device != device || frame.SizeInPixels.Width != width || frame.SizeInPixels.Height != height)
+            {
+                frame?.Dispose();
+                frame = new CanvasRenderTarget(device, width, height, 96, DirectXPixelFormat.B8G8R8A8UIntNormalized, CanvasAlphaMode.Ignore);
+            }
+            source.CopyFrameToVideoSurface(frame);
+        }
+        var chain = swapChain;
+        if (chain == null || desiredWidth <= 0 || desiredHeight <= 0) return false;
+        if (Math.Abs(chain.Size.Width - desiredWidth) > 0.5 || Math.Abs(chain.Size.Height - desiredHeight) > 0.5 || Math.Abs(chain.Dpi - desiredDpi) > 0.01)
+            chain.ResizeBuffers(desiredWidth, desiredHeight, desiredDpi);
+        using (var drawing = chain.CreateDrawingSession(Microsoft.UI.Colors.Black))
+        {
+            if (frame != null) DrawLetterboxedFrame(drawing, frame, chain.Size.Width, chain.Size.Height);
+        }
+        chain.Present(0);
+        return frame != null;
+    }
+
+    private void HandleRenderErrorLocked(Exception error, int own)
+    {
+        bool lost = swapChain?.Device.IsDeviceLost(error.HResult) == true || frame?.Device.IsDeviceLost(error.HResult) == true;
+        frame?.Dispose();
+        frame = null;
+        if (lost)
+        {
+            // The shared device is replaced after a loss; rebuild the swap chain on the UI thread.
+            swapChain?.Dispose();
+            swapChain = null;
+            dispatcher.TryEnqueue(() =>
+            {
+                if (disposed || panel == null) return;
+                panel.SwapChain = null;
+                EnsureSwapChain();
+            });
+            return;
+        }
+        string? id = Volatile.Read(ref activeVideoId);
+        dispatcher.TryEnqueue(() =>
+        {
+            if (disposed || own != generation) return;
+            SessionLog.Write("video.render", "failed", id, error: error);
+            HandleFailure("render-failed");
+        });
+    }
+
+    // Redraws the last frame (resize, DPI change, cleared source) off the UI thread.
+    private void RequestRedraw()
+    {
+        if (compat || disposed) return;
+        if (Interlocked.Exchange(ref redrawQueued, 1) != 0) return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Interlocked.Exchange(ref redrawQueued, 0);
+            lock (renderGate)
+            {
+                if (disposed) return;
+                try { RenderLocked(null); }
+                catch (Exception error) { HandleRenderErrorLocked(error, Volatile.Read(ref generation)); }
+            }
+        });
+    }
+
+    private void OnPanelSizeChanged(object sender, SizeChangedEventArgs args) => EnsureSwapChain();
+
+    private void OnPanelScaleChanged(SwapChainPanel sender, object args) => EnsureSwapChain();
+
+    private void EnsureSwapChain()
+    {
+        if (disposed || panel == null) return;
+        double width = panel.ActualWidth;
+        double height = panel.ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        float dpi = 96f * Math.Max(0.1f, panel.CompositionScaleX);
+        bool created = false;
+        lock (renderGate)
+        {
+            desiredWidth = (float)width;
+            desiredHeight = (float)height;
+            desiredDpi = dpi;
+            if (swapChain == null)
+            {
+                try
+                {
+                    swapChain = new CanvasSwapChain(CanvasDevice.GetSharedDevice(), desiredWidth, desiredHeight, desiredDpi);
+                    created = true;
+                }
+                catch (Exception error)
+                {
+                    SessionLog.Write("video.render", "swapchain-failed", error: error);
+                    return;
+                }
+            }
+        }
+        if (created) panel.SwapChain = swapChain;
+        RequestRedraw();
+    }
+
+    // Canvas (check-run) path: coalesce decoder events so a busy UI thread never accumulates obsolete frames.
+    private void QueueCanvasFrame(MediaPlayer sender)
+    {
+        int own = Volatile.Read(ref generation);
+        if (Interlocked.Exchange(ref frameQueued, 1) != 0)
+        {
+            Interlocked.Increment(ref framesDropped);
+            return;
+        }
         if (!dispatcher.TryEnqueue(() =>
         {
             Interlocked.Exchange(ref frameQueued, 0);
@@ -484,7 +811,7 @@ internal sealed class MusicVideoSurface : IDisposable
             hasVideoFrame = true;
             framePending = true;
             MarkFrameReady();
-            view.Invalidate();
+            view?.Invalidate();
         }))
         {
             Interlocked.Exchange(ref frameQueued, 0);
@@ -518,6 +845,7 @@ internal sealed class MusicVideoSurface : IDisposable
         {
             if (disposed || own != generation || player == null || !ReferenceEquals(sender, player.PlaybackSession)) return;
             seeking = false;
+            seekCompletedTick = Environment.TickCount64;
         });
     }
 
@@ -560,6 +888,7 @@ internal sealed class MusicVideoSurface : IDisposable
                 }
                 player.CopyFrameToVideoSurface(frame);
                 framePending = false;
+                Interlocked.Increment(ref framesPresented);
                 MarkFrameReady();
             }
 

@@ -157,7 +157,7 @@ final class MixAnalysisScheduler {
 
         for target in localTargets {
             guard !target.songId.isEmpty else { continue }
-            if store.cachedAnalysis(songId: target.songId) != nil
+            if !store.needsAnalysis(songId: target.songId)
                 || store.isMarkedFailedInMemory(songId: target.songId) {
                 continue
             }
@@ -177,7 +177,7 @@ final class MixAnalysisScheduler {
                transitionMode: target.transitionMode,
                smartDuration: target.smartDuration
            ),
-           store.cachedAnalysis(songId: target.songId, videoId: target.videoId) == nil,
+           store.needsAnalysis(songId: target.songId, videoId: target.videoId),
            !store.isMarkedFailedInMemory(songId: target.songId, videoId: target.videoId) {
             jobs.append(.stream(target))
         }
@@ -255,7 +255,7 @@ final class MixAnalysisScheduler {
                     guard !Task.isCancelled else { return }
                     if let analysis = existing.analysis {
                         self?.onAnalysisReady?(songId, analysis)
-                        return
+                        if !existing.needsReanalysis { return }
                     }
                     if existing.state == .failed {
                         return
@@ -297,9 +297,10 @@ final class MixAnalysisScheduler {
                 if let existing = try? await store.load(songId: target.songId) {
                     guard !Task.isCancelled else { return }
                     if let analysis = existing.analysis {
-                        store.cacheInMemory(songId: target.songId, videoId: target.videoId, analysis: analysis)
+                        store.cacheInMemory(songId: target.songId, videoId: target.videoId, analysis: analysis,
+                                            needsReanalysis: existing.needsReanalysis)
                         self?.onAnalysisReady?(target.songId, analysis)
-                        return
+                        if !existing.needsReanalysis { return }
                     }
                     if existing.state == .failed {
                         return

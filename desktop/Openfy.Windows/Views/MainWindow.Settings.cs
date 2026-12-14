@@ -61,6 +61,10 @@ public sealed partial class MainWindow
                 catalog.Children.Add(SettingsSubpageHeader(I18n.T("settings.hub.systemTitle")));
                 BuildSystemSettings();
                 break;
+            case "spotify-import":
+                catalog.Children.Add(SettingsSubpageHeader(I18n.T("spotifyImport.title")));
+                BuildSpotifyImportSettings();
+                break;
             default:
                 BuildSettingsHub();
                 break;
@@ -179,6 +183,7 @@ public sealed partial class MainWindow
         {
             SettingsCategoryRow(I18n.T("settings.personalization.title"), I18n.T("settings.hub.personalizationDesc"), PersonalizationHubSummary(), false, () => OpenSection("personalization")).Row,
             SettingsCategoryRow(I18n.T("settings.library.title"), I18n.T("settings.hub.desktopLibraryDesc"), librarySummary, pending > 0, () => OpenSection("library")).Row,
+            SettingsCategoryRow(I18n.T("spotifyImport.title"), I18n.T("spotifyImport.entry.desc"), null, false, () => OpenSection("spotify-import")).Row,
             SettingsCategoryRow(I18n.T("settings.playbackAndAppearance.title"), I18n.T("settings.hub.desktopPlaybackDesc"), null, false, () => OpenSection("playback")).Row,
             eqRow,
             transitionsRow,
@@ -440,6 +445,25 @@ public sealed partial class MainWindow
         bigPictureStyle.SelectionChanged += bigPictureStyleChanged;
         Ui.OnRelease(bigPictureStyle, () => bigPictureStyle.SelectionChanged -= bigPictureStyleChanged);
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.bigPictureStyle"), I18n.T("settings.playbackAndAppearance.bigPictureStyleDesc"), bigPictureStyle));
+        MixScene.Arrangement[] layouts = [MixScene.Arrangement.Pair, MixScene.Arrangement.Diagonal, MixScene.Arrangement.Stacked];
+        var mixLayout = new ComboBox
+        {
+            ItemsSource = new[] { I18n.T("settings.playbackAndAppearance.mixLayoutPair"), I18n.T("settings.playbackAndAppearance.mixLayoutDiagonal"), I18n.T("settings.playbackAndAppearance.mixLayoutStacked") },
+            SelectedIndex = Array.IndexOf(layouts, MixScene.ParseArrangement(model.Settings.MixLayout))
+        };
+        if (Ui.IsClay) { mixLayout.CornerRadius = new(14); ClayVisuals.StyleFocus(mixLayout); }
+        AutomationProperties.SetName(mixLayout, I18n.T("settings.playbackAndAppearance.mixLayout"));
+        AutomationProperties.SetHelpText(mixLayout, I18n.T("settings.playbackAndAppearance.mixLayoutDesc"));
+        SelectionChangedEventHandler mixLayoutChanged = (_, _) =>
+        {
+            if (mixLayout.SelectedIndex < 0) return;
+            model.Settings.MixLayout = MixScene.ArrangementKey(layouts[mixLayout.SelectedIndex]);
+            model.NotifySettingsChanged();
+            _ = model.RunAsync(model.PersistAsync);
+        };
+        mixLayout.SelectionChanged += mixLayoutChanged;
+        Ui.OnRelease(mixLayout, () => mixLayout.SelectionChanged -= mixLayoutChanged);
+        appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.mixLayout"), I18n.T("settings.playbackAndAppearance.mixLayoutDesc"), mixLayout));
         var motionUi = new ToggleSwitch { IsOn = model.Settings.MotionUi, OffContent = "", OnContent = "", MinWidth = 48 }; AutomationProperties.SetName(motionUi, I18n.T("settings.playbackAndAppearance.uiMotionAria"));
         motionUi.Toggled += (_, _) => { model.Settings.MotionUi = motionUi.IsOn; model.NotifySettingsChanged(); _ = model.RunAsync(model.PersistAsync); };
         appearance.Children.Add(SettingRow(I18n.T("settings.playbackAndAppearance.uiMotion"), I18n.T("settings.playbackAndAppearance.uiMotionDesc"), motionUi));

@@ -292,6 +292,10 @@ internal fun LazyListScope.detailItems(
             val artistLinks = remember(detail.artistRefs, artist, fullTracks) {
                 resolveAlbumArtistLinks(detail, artist, fullTracks)
             }
+            val heroModifier = Modifier.onGloballyPositioned {
+                measurement.hero = it
+                measurement.bottomPx()?.let(onHeroTitleMeasured)
+            }
             AlbumHeader(
                 title = title,
                 artist = artist,
@@ -304,6 +308,7 @@ internal fun LazyListScope.detailItems(
                 tracks = tracks,
                 fullTracks = fullTracks,
                 songMap = songMap,
+                heroModifier = heroModifier,
                 titleModifier = titleModifier,
                 heroTopPadding = heroTopPadding,
                 updateNotice = updateNotice,
@@ -1767,6 +1772,7 @@ private fun AlbumHeader(
     tracks: List<Song>,
     fullTracks: List<Song>,
     songMap: Map<String, Song>,
+    heroModifier: Modifier,
     titleModifier: Modifier,
     heroTopPadding: Dp,
     updateNotice: (@Composable () -> Unit)?,
@@ -1780,7 +1786,7 @@ private fun AlbumHeader(
     val clayEff = if (isClay) clayEffectivePalette(colors, clay, OpenfyTheme.isDark, tinted = true, tintedPalette = LocalClayTintedPalette.current, darkFallbackColors = OpenfyTheme.darkColors, darkFallbackClay = OpenfyTheme.darkClay) else null
     var dialogOpen by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth().padding(top = heroTopPadding)) {
+    Column(Modifier.fillMaxWidth().then(heroModifier).padding(top = heroTopPadding)) {
         if (updateNotice != null) {
             Box(Modifier.padding(horizontal = Gutter)) { updateNotice() }
             Spacer(Modifier.height(6.dp))

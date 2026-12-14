@@ -120,7 +120,7 @@ class LyricsPhase2UiTest {
             )
 
             compose.onNodeWithContentDescription("Abrir reproductor").performClick()
-            compose.onNodeWithText("Letras").performClick()
+            compose.onNodeWithContentDescription("Mostrar letras").performClick()
             compose.waitUntil(5_000) { vm.position.value in 1400L..1800L }
 
             compose.runOnUiThread { vm.lyrics.value = errorRow }
@@ -195,7 +195,7 @@ class LyricsPhase2UiTest {
                 compose.onAllNodesWithContentDescription("Abrir reproductor").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("Abrir reproductor").performClick()
-            compose.onNodeWithText("Letras").performClick()
+            compose.onNodeWithContentDescription("Mostrar letras").performClick()
 
             compose.waitUntil(10_000) {
                 vm.lyrics.value?.status == "error" &&

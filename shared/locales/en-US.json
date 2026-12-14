@@ -352,6 +352,8 @@
     "pendingSongs_one": "{count} song up next",
     "pendingSongs_other": "{count} songs up next",
     "queueEmptyHint": "No more songs in the queue. Add music to keep listening.",
+    "nextRound_one": "Next round · {count} song",
+    "nextRound_other": "Next round · {count} songs",
     "movedToPosition": "Song moved to position {position}",
     "queueOrderUpdated": "Playback order updated",
     "moveItem": "Move {title}",
@@ -368,12 +370,33 @@
     "playbackMode": "Playback mode",
     "modeSong": "Song",
     "modeVideo": "Video",
+    "switchToVideo": "Switch to video",
+    "switchToSong": "Switch to song",
+    "playingFrom": "Playing from",
     "videoFailed": "The video couldn't load. The song keeps playing.",
     "videoPlayer": "Video player",
     "captions": "Captions",
     "exitFullscreen": "Exit full screen",
     "videoLoading": "Loading video…",
-    "showUpcoming": "Show upcoming songs"
+    "showUpcoming": "Show upcoming songs",
+    "mix": {
+      "labelAutomix": "AUTOMIX",
+      "labelCrossfade": "CROSSFADE",
+      "seconds": "{seconds} s",
+      "bpm": "{bpm} BPM",
+      "bpmChange": "{from} → {to} BPM",
+      "noteAutomix": "Automatic mix",
+      "noteCrossfade": "Crossfade",
+      "tempoSync": "Tempo matched",
+      "key": "Key {key}",
+      "keyChange": "Key {from} → {to}",
+      "modeAutomix": "AutoMix",
+      "modeCrossfade": "Crossfade",
+      "a11y": "Mixing with {mode}: {figure}, {note}",
+      "a11ySeconds": "{seconds} s of mix",
+      "roleOut": "Out",
+      "roleIn": "In"
+    }
   },
   "lyrics": {
     "title": "Lyrics",
@@ -642,6 +665,11 @@
       "bigPictureStyleDesc": "Classic shows the artwork and lyrics. Scenes shows the lyrics word by word over animated scenes that change with the song.",
       "bigPictureStyleClassic": "Classic",
       "bigPictureStyleScenes": "Scenes",
+      "mixLayout": "Mix layout",
+      "mixLayoutDesc": "How the two covers and the crossfader are arranged while AutoMix or Crossfade blends songs.",
+      "mixLayoutPair": "Side by side",
+      "mixLayoutDiagonal": "Diagonal",
+      "mixLayoutStacked": "Stacked",
       "uiMotion": "Interface animations",
       "uiMotionDesc": "Enable screen transitions, control motion, and micro-interactions. Respects your system's reduced motion setting.",
       "uiMotionAria": "Enable interface animations",
@@ -949,17 +977,34 @@
     },
     "wallpaper": {
       "title": "Openfy live wallpaper",
-      "description": "Shows the current cover with player lighting and, if already cached, its animated artwork. Dimmed on the home screen.",
-      "motionNote": "Moves only while music is playing. When paused it stays still and never downloads anything on its own.",
+      "description": "Shows the last cover with player lighting and, if already cached, its animated artwork, even when paused. Dimmed on the home screen.",
+      "motionNote": "Always moves while the session is active, even when music is paused, and never downloads anything on its own. Without an active session it shows the idle image.",
       "statusInactive": "Not active",
       "statusLock": "Active on lock screen",
       "statusHome": "Active on home screen",
       "statusBoth": "Active on lock and home screens",
+      "destinationNote": "If it's on both screens and you want it on only one, pick a different wallpaper —not Openfy— and assign it to the other screen in the system picker. When you set Openfy on a single screen, Android keeps the previous wallpaper on the other one.",
       "unsupported": "This phone doesn't support live wallpapers.",
       "chooseAction": "Set as wallpaper",
       "changeAction": "Change in system",
       "openFailed": "Couldn't open the system wallpaper picker.",
-      "previewAria": "Live wallpaper preview"
+      "previewAria": "Live wallpaper preview",
+      "performanceTitle": "Live wallpaper performance",
+      "performanceSaver": "Saver · 15 FPS",
+      "performanceNormal": "Normal · 30 FPS",
+      "performanceFluid": "Smooth · 60 FPS",
+      "performanceFluidWarning": "Maximum battery and heat use. The video may not exceed its native rate or your screen's FPS.",
+      "fallbackTitle": "Idle image",
+      "fallbackLockLabel": "Lock screen",
+      "fallbackHomeLabel": "Home screen",
+      "fallbackChoose": "Choose image",
+      "fallbackChange": "Change image",
+      "fallbackRemove": "Remove",
+      "fallbackSet": "Your image is shown still when no session is active.",
+      "fallbackNone": "With no image chosen, the neutral Openfy background is used.",
+      "fallbackNote": "Each screen uses its own. Shown when you close the app or the session stops; animation continues while paused. Android can't automatically restore the previous wallpaper, so you pick them here.",
+      "fallbackError": "Couldn't save the chosen image.",
+      "fallbackPreviewAria": "Preview of the selected idle image"
     }
   },
   "lanSync": {
@@ -1216,6 +1261,70 @@
       "plural4": "Thursdays",
       "plural5": "Fridays",
       "plural6": "Saturdays"
+    }
+  },
+  "spotifyImport": {
+    "title": "Import from Spotify",
+    "intro": "Upload the .zip from Spotify's «Download your data», or its YourLibrary.json or Playlist.json. Openfy searches each song on YouTube Music and adds it to your library.",
+    "chooseTitle": "Spotify file",
+    "chooseDesc": "Accepts the full .zip, YourLibrary.json or Playlist.json.",
+    "chooseFile": "Choose file",
+    "uploading": "Uploading…",
+    "entry": {
+      "desc": "Bring your saved songs and playlists from Spotify's data download."
+    },
+    "preview": {
+      "tracks": "Songs",
+      "saved": "Saved",
+      "playlists": "Playlists",
+      "start": "Start"
+    },
+    "paused": "Paused while music is playing.",
+    "progress": {
+      "title": "Import progress",
+      "processed": "{processed} of {total} songs processed",
+      "matched": "Matched",
+      "review": "To review",
+      "missing": "No match",
+      "omitted": "Skipped"
+    },
+    "failed": {
+      "title": "Import stopped",
+      "resume": "Resume"
+    },
+    "complete": {
+      "title": "Import complete"
+    },
+    "review": {
+      "title": "To review",
+      "count_one": "{count} song to review",
+      "count_other": "{count} songs to review",
+      "desc": "Pick the right match or skip the song.",
+      "empty": "No songs left to review.",
+      "candidates": "Matches for {title}",
+      "choose": "Pick {title} by {artists}",
+      "omit": "Skip",
+      "omitAria": "Skip {title}"
+    },
+    "missing": {
+      "title": "No match",
+      "count_one": "{count} song without a match",
+      "count_other": "{count} songs without a match",
+      "desc": "Not found on YouTube Music, so they won't be imported."
+    },
+    "cancel": {
+      "button": "Cancel import",
+      "confirm": "Cancel the import?",
+      "desc": "Songs and playlists already saved are kept. Anything pending is discarded and can't be recovered.",
+      "keep": "Keep importing"
+    },
+    "errors": {
+      "connection": "Couldn't connect to the PC.",
+      "tooLarge": "The Spotify file is too large: the limit is 50 MB per file and 200 MB in total.",
+      "upload": "Couldn't upload the file. Check the connection to the PC.",
+      "start": "Couldn't start the import.",
+      "review": "Couldn't save your choice. Try again.",
+      "cancel": "Couldn't cancel the import."
     }
   }
 }

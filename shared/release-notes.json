@@ -1,6 +1,41 @@
 {
   "releases": [
     {
+      "version": "0.17.0",
+      "date": "2026-12-13",
+      "summary": "Elige entre tres diseños para la mezcla de portadas «Cruce» —Par, Diagonal o Apilado— en todos tus dispositivos, ahora también en iPhone.",
+      "items": [
+        { "type": "new", "text": "Elige cómo se ve la mezcla de portadas en Ajustes › Personalización › «Diseño de la mezcla»: Par, Diagonal o Apilado." },
+        { "type": "new", "text": "La mezcla de portadas «Cruce» de AutoMix y Crossfade llega al iPhone, tanto en vertical como en horizontal al girar el reproductor." },
+        { "type": "improved", "text": "En el diseño Diagonal, la canción que entra pasa al frente a mitad de la mezcla." }
+      ]
+    },
+    {
+      "version": "0.16.1",
+      "date": "2026-12-13",
+      "summary": "La mezcla de portadas «Cruce» de AutoMix y Crossfade, hasta ahora solo en Windows, llega a la web, la PWA y Android.",
+      "items": [
+        { "type": "new", "text": "En la web y la PWA, Big Picture muestra las dos portadas mezclándose, con el deslizador de cruce, durante AutoMix o Crossfade." },
+        { "type": "new", "text": "En el teléfono, tanto en la PWA como en Android, el reproductor expandido muestra la mezcla en vertical con las portadas lado a lado y el deslizador de cruce debajo." },
+        { "type": "new", "text": "En Android, Big Picture en horizontal muestra la mezcla de portadas." },
+        { "type": "improved", "text": "Durante la mezcla, el progreso sigue a la canción entrante desde el principio, como en Windows." },
+        { "type": "improved", "text": "Los textos del deslizador de cruce (modo, segundos, tempo y tono) coinciden en todas las plataformas." }
+      ]
+    },
+    {
+      "version": "0.16.0",
+      "date": "2026-12-13",
+      "summary": "AutoMix afina las mezclas en todas las plataformas: golpes alineados, reproducción sin huecos y respeto a los álbumes continuos.",
+      "items": [
+        { "type": "improved", "text": "AutoMix ahora encaja los golpes de las dos canciones y mantiene el ritmo estable durante todo el cruce, recuperando la velocidad original poco a poco una vez termina la canción anterior." },
+        { "type": "new", "text": "Los álbumes en directo o conceptuales escuchados en orden ahora suenan sin cortes ni mezclas entre pistas." },
+        { "type": "new", "text": "Reproducción sin huecos entre canciones en Windows, la web, Android y iPhone, aunque las transiciones estén desactivadas." },
+        { "type": "improved", "text": "Las canciones con un análisis dudoso ya no se mezclan como si fueran seguras y pasan a un fundido suave." },
+        { "type": "improved", "text": "En iPhone, AutoMix incorpora mezcla de graves, mejor sonido al ajustar el ritmo, arranque más preciso y un aviso en el reproductor cuando está mezclando." },
+        { "type": "improved", "text": "En la web y la PWA, las mezclas siguen funcionando de forma estable aunque cambies de pestaña o bloquees la pantalla." }
+      ]
+    },
+    {
       "version": "0.15.0",
       "date": "2026-12-13",
       "summary": "La app de Openfy para iPhone estrena rediseño para iOS 27 con Liquid Glass, reproductor renovado, ecualizador de 10 bandas, ajuste de volumen y mejoras en Biblioteca y Buscar.",
@@ -16,30 +51,31 @@
       ]
     },
     {
-      "version": "0.14.0",
-      "date": "2026-12-12",
-      "summary": "La app de Openfy para iPhone estrena biblioteca local, descargas sin conexión, letras sincronizadas, temas Colorful, vinculación con tu PC, importación desde Spotify y Mixup.",
+      "version": "0.14.1",
+      "date": "2026-12-11",
+      "summary": "En Windows, Big Picture se abre al instante y la mezcla de portadas se ve más grande y fluida.",
       "items": [
-        { "type": "new", "text": "Biblioteca en el iPhone con favoritas, listas, descargas sin conexión (sin límite y con control de espacio en Ajustes) e importación de archivos MP3, M4A, AAC y FLAC desde Archivos." },
-        { "type": "new", "text": "Letras sincronizadas línea a línea y palabra a palabra en el reproductor del iPhone, con toque en cualquier verso para saltar a ese momento." },
-        { "type": "new", "text": "Ajustes › Personalización en iPhone con los cuatro temas (Clásico, Glass, Clay y Minimal), modo claro, oscuro o del sistema, colores predefinidos y color personalizado." },
-        { "type": "new", "text": "Pantalla de Inicio en el iPhone con acceso rápido, «Sugerencias para ti», lanzamientos, escuchado recientemente y tus favoritas y listas." },
-        { "type": "new", "text": "Vincula el iPhone con Openfy en Windows por la red Wi-Fi (código QR, PC detectado con código o dirección manual) para sincronizar favoritas y listas en ambos sentidos, con historial de escucha opcional." },
-        { "type": "new", "text": "Importa tus canciones guardadas y listas desde un archivo de exportación de Spotify (ZIP o JSON) directamente en el iPhone." },
-        { "type": "new", "text": "Mixup en Ajustes › Transiciones del iPhone: fundido, AutoMix (también en streaming, solo con Wi-Fi por defecto) y aleatorio inteligente." },
-        { "type": "improved", "text": "Al resolver un conflicto de sincronización de listas en el PC, la copia ahora lleva el nombre real del dispositivo vinculado («<lista> (conflicto <dispositivo>)») en lugar de «Android» fijo." }
+        { "type": "improved", "text": "En Windows, durante AutoMix o Crossfade, las dos portadas se ven grandes y repartidas por la pantalla, con el título debajo." },
+        { "type": "improved", "text": "La mezcla de portadas se mueve a la frecuencia de tu monitor, sin saltos." },
+        { "type": "fixed", "text": "Big Picture ya no se queda en negro unos segundos al abrirse en Windows." }
+      ]
+    },
+    {
+      "version": "0.14.0",
+      "date": "2026-12-11",
+      "summary": "En Windows, Big Picture mezcla las portadas mientras AutoMix o Crossfade mezclan las canciones.",
+      "items": [
+        { "type": "new", "text": "En Windows, con AutoMix o Crossfade, Big Picture muestra las dos portadas durante la mezcla: la saliente se aparta a la izquierda, la entrante llega por la derecha y, al terminar, ocupa todo el hueco. Detrás se mueven unos haces de luz suaves." },
+        { "type": "improved", "text": "Con AutoMix o Crossfade ya no aparece la tarjeta «A continuación»: la mezcla de portadas la sustituye. La tarjeta sigue en la reproducción sin transiciones." },
+        { "type": "fixed", "text": "Big Picture en Windows ya no se cierra de golpe al cambiar de canción justo después de pausar." }
       ]
     },
     {
       "version": "0.13.0",
       "date": "2026-12-10",
-      "summary": "Openfy llega al iPhone como app independiente: instálala desde AltStore o SideStore con la Source de Openfy.",
+      "summary": "Importar desde Spotify en la web y en Windows: sube el zip de tus datos de Spotify desde Ajustes y Openfy busca tus canciones, favoritas y listas.",
       "items": [
-        { "type": "new", "text": "Busca canciones, artistas y álbumes en el iPhone y reprodúcelos al instante sin necesitar el PC." },
-        { "type": "new", "text": "Sigue escuchando con la pantalla bloqueada, con controles en la pantalla de bloqueo, el Centro de control, audífonos y pausa automática en llamadas." },
-        { "type": "new", "text": "Instálala y mantenla al día añadiendo la Source de Openfy en AltStore Classic, SideStore o LiveContainer." },
-        { "type": "new", "text": "Al volver a abrir la app, recupera tu última canción en pausa sin empezar a sonar sola." },
-        { "type": "new", "text": "En Ajustes › Reproducción y apariencia, elige si una canción añadida a la cola suena después de la actual o al final (web, Windows y Android)." }
+        { "type": "new", "text": "Desde Ajustes puedes subir el zip de tus datos de Spotify; Openfy busca tus canciones, tus favoritas y tus listas, y deja las coincidencias dudosas para que las revises." }
       ]
     },
     {

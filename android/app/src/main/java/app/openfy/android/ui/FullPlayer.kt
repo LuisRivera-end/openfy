@@ -53,7 +53,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,13 +85,16 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -104,6 +110,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -114,6 +121,7 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -128,6 +136,7 @@ import androidx.media3.common.Player
 import app.openfy.android.data.Song
 import app.openfy.android.lyrics.LyricsLine
 import app.openfy.android.lyrics.activeLyricsWord
+import app.openfy.android.playback.MixSceneStore
 import app.openfy.android.playback.ShuffleMode
 import app.openfy.android.playback.VideoModeStore
 import kotlinx.coroutines.CancellationException
@@ -140,12 +149,14 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
-private val playerModes = listOf("Portada", "Letras", "Cola")
+// Portrait player modes: the cover is the resting state; lyrics and queue are toggled from the action row.
+private const val ModeCover = "Portada"
+private const val ModeLyrics = "Letras"
+private const val ModeQueue = "Cola"
 private val playerListFade = 32.dp
 private val upcomingLyricsOpacity = floatArrayOf(1f, .52f, .33f, .21f, .11f, .06f)
 private val BigPictureInactiveWordColor = Color.White.copy(alpha = 0.60f)
-private const val ModePillAlpha = 0.12f
-private const val SelectedModeAlpha = 0.20f
+private const val VideoChipAlpha = 0.12f
 private const val PortraitLockReleaseMs = 4_000L
 private const val PortraitAngleToleranceDeg = 35
 private val lyricsJson = Json { ignoreUnknownKeys = true }
@@ -169,7 +180,7 @@ internal fun FullPlayer(
     overlayOpen: Boolean = false,
     sharedTransition: PlayerSharedTransition? = null
 ) {
-    var mode by rememberSaveable { mutableStateOf("Portada") }
+    var mode by rememberSaveable { mutableStateOf(ModeCover) }
     val picture = rememberMobilePicture()
     var pictureQueue by rememberSaveable { mutableStateOf(false) }
     var videoQueueOpen by rememberSaveable { mutableStateOf(false) }
@@ -184,6 +195,7 @@ internal fun FullPlayer(
     var skipDirection by remember { mutableIntStateOf(0) }
 
     val videoMode by VideoModeStore.videoMode.collectAsStateWithLifecycle()
+    val mixScene by MixSceneStore.scene.collectAsStateWithLifecycle()
     val loadedVideo by VideoModeStore.loadedVideo.collectAsStateWithLifecycle()
     val resolvingVideos by VideoModeStore.resolving.collectAsStateWithLifecycle()
     val failedVideoIds by VideoModeStore.failedVideoIds.collectAsStateWithLifecycle()
@@ -382,6 +394,8 @@ internal fun FullPlayer(
                         upcomingIndices = upcomingIndices,
                         queueOccurrenceKeys = queueOccurrenceKeys,
                         swipeOffset = swipeOffset,
+                        contextTitle = contextTitle,
+                        onNavigateToArtist = openArtistFromPlayer,
                     )
                 }
             } else if (picture.active) {
@@ -409,115 +423,168 @@ internal fun FullPlayer(
                         onSelectVideoMode = vm::setVideoMode,
                     )
                 }
-            } else Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(sharedBoundsMod)
-                    .graphicsLayer {
-                        val dragY = swipeOffset.value
-                        val dragP = (dragY / 280.dp.toPx()).coerceIn(0f, 1f)
-                        val p = backProgress
-                        val backY = if (!reduced && p > 0f) p * 64.dp.toPx() else 0f
-                        translationY = dragY + backY
-                        val activeP = maxOf(dragP, if (reduced) 0f else p)
-                        if (activeP > 0.001f) {
-                            val scaleTarget = if (dragP >= p) 1f - dragP * 0.12f else 1f - p * 0.08f
-                            scaleX = scaleTarget
-                            scaleY = scaleTarget
-                            val corner = activeP * 28.dp.toPx()
-                            if (corner > 0.5f) {
-                                shape = RoundedCornerShape(corner)
-                                clip = true
+            } else {
+                var isWide by remember { mutableStateOf(false) }
+                val mixLayout by vm.mixLayout.collectAsStateWithLifecycle()
+                val mixController = rememberMixCrossSceneController(
+                    scene = mixScene,
+                    currentSongId = song.id,
+                    portrait = !isWide,
+                    effects = effects,
+                    reduced = reduced,
+                    blocked = videoMode || picture.active || mode != ModeCover,
+                    arrangement = mixLayout
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .then(sharedBoundsMod)
+                        .graphicsLayer {
+                            val dragY = swipeOffset.value
+                            val dragP = (dragY / 280.dp.toPx()).coerceIn(0f, 1f)
+                            val p = backProgress
+                            val backY = if (!reduced && p > 0f) p * 64.dp.toPx() else 0f
+                            translationY = dragY + backY
+                            val activeP = maxOf(dragP, if (reduced) 0f else p)
+                            if (activeP > 0.001f) {
+                                val scaleTarget = if (dragP >= p) 1f - dragP * 0.12f else 1f - p * 0.08f
+                                scaleX = scaleTarget
+                                scaleY = scaleTarget
+                                val corner = activeP * 28.dp.toPx()
+                                if (corner > 0.5f) {
+                                    shape = RoundedCornerShape(corner)
+                                    clip = true
+                                }
+                                if (!reduced && p > 0f) alpha = 1f - p * 0.18f
                             }
-                            if (!reduced && p > 0f) alpha = 1f - p * 0.18f
                         }
-                    }
-                    .background(AmbientVeil)
-            ) {
-                AmbientBackground(song.artwork, state.playing, Modifier.matchParentSize(), enabled = effects)
-                Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-                    PlayerHeader(contextTitle, dismiss, actions, openPicture = picture.enter.takeIf { picture.available }, swipeOffset = swipeOffset)
-                    if (showVideoSwitch) {
-                        PlaybackModeSwitch(
-                            videoMode = false,
-                            onSelectVideoMode = vm::setVideoMode,
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .padding(bottom = 8.dp),
-                        )
-                    }
-                    ModeSelector(mode, onSelect = { mode = it }, reduced = reduced, Modifier.align(Alignment.CenterHorizontally))
-                    Spacer(Modifier.height(12.dp))
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        val wide = maxWidth > maxHeight * 1.2f
-                        val content: @Composable (String, Modifier) -> Unit = { activeMode, modifier ->
-                            when (activeMode) {
-                                "Portada" -> PlayerArtwork(
-                                    song = song,
-                                    playing = state.playing,
-                                    motion = effects && motion,
-                                    dismiss = dismiss,
-                                    modifier = modifier,
-                                    alignment = if (wide) Alignment.Center else Alignment.BottomCenter,
-                                    reduced = reduced,
-                                    swipeOffset = swipeOffset,
-                                    onNext = { skipDirection = 1; vm.next() },
-                                    onPrevious = { skipDirection = -1; vm.previous() },
-                                    skipDirection = skipDirection,
-                                    sharedTransition = sharedTransition
+                        .background(AmbientVeil)
+                ) {
+                    AmbientBackground(
+                        song.artwork,
+                        state.playing,
+                        Modifier.matchParentSize().onGloballyPositioned { mixController.updateRoot(it) },
+                        enabled = effects
+                    )
+                    MixCrossSceneBackdrop(mixController, Modifier.matchParentSize())
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
+                        PlayerHeader(contextTitle, dismiss, actions, swipeOffset = swipeOffset)
+                        Spacer(Modifier.height(8.dp))
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            val wide = maxWidth > maxHeight * 1.2f
+                            SideEffect { isWide = wide }
+                            val actionRow: @Composable () -> Unit = {
+                                PlayerActionRow(
+                                    mode = mode,
+                                    onSelectMode = { mode = it },
+                                    showVideoSwitch = showVideoSwitch,
+                                    onSwitchToVideo = { vm.setVideoMode(true) },
+                                    openPicture = picture.enter.takeIf { picture.available },
                                 )
-                                "Letras" -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
-                                "Cola" -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
                             }
-                        }
-                        if (wide) {
-                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                                AnimatedContent(
-                                    targetState = mode,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    transitionSpec = {
-                                        if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
-                                        else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-                                    },
-                                    label = "playerWideMode"
-                                ) { activeMode ->
-                                    content(activeMode, Modifier.fillMaxSize())
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
-                                    PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                            val content: @Composable (String, Modifier) -> Unit = { activeMode, modifier ->
+                                when (activeMode) {
+                                    ModeCover -> PlayerArtwork(
+                                        song = song,
+                                        playing = state.playing,
+                                        motion = effects && motion,
+                                        dismiss = dismiss,
+                                        modifier = modifier
+                                            .graphicsLayer { alpha = mixController.coverAlpha }
+                                            .hiddenForMix(mixController.coverHidden),
+                                        alignment = Alignment.Center,
+                                        reduced = reduced,
+                                        onArtworkCoordinates = { mixController.updateSlot(it) },
+                                        swipeOffset = swipeOffset,
+                                        onNext = { skipDirection = 1; vm.next() },
+                                        onPrevious = { skipDirection = -1; vm.previous() },
+                                        skipDirection = skipDirection,
+                                        sharedTransition = sharedTransition
+                                    )
+                                    ModeLyrics -> PlayerLyrics(vm, song.id, state.playing, modifier, reduced)
+                                    ModeQueue -> PlayerQueue(vm, song, state, library, upcomingIndices, queueOccurrenceKeys, modifier)
                                 }
                             }
-                        } else {
-                            Column(Modifier.fillMaxSize()) {
-                                AnimatedContent(
-                                    targetState = mode,
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    transitionSpec = {
-                                        if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
-                                        else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-                                    },
-                                    label = "playerPortraitMode"
-                                ) { activeMode ->
-                                    if (activeMode == "Portada") {
-                                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                                            content(activeMode, Modifier.weight(1f, fill = false).fillMaxWidth())
-                                            Spacer(Modifier.height(24.dp))
+                            if (wide) {
+                                Row(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .onGloballyPositioned { mixController.updateStage(it) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                                ) {
+                                    AnimatedContent(
+                                        targetState = mode,
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        transitionSpec = {
+                                            if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
+                                            else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                        },
+                                        label = "playerWideMode"
+                                    ) { activeMode ->
+                                        content(activeMode, Modifier.fillMaxSize())
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .graphicsLayer { alpha = mixController.infoAlpha }
+                                                .hiddenForMix(mixController.infoHidden)
+                                        ) {
                                             PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
                                         }
-                                    } else {
-                                        Column(Modifier.fillMaxSize()) {
-                                            content(activeMode, Modifier.weight(1f).fillMaxWidth())
-                                            Spacer(Modifier.height(10.dp))
-                                            PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
-                                        }
+                                        PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                                        actionRow()
                                     }
                                 }
-                                PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                            } else {
+                                Column(Modifier.fillMaxSize()) {
+                                    AnimatedContent(
+                                        targetState = mode,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { mixController.updateStage(it) },
+                                        transitionSpec = {
+                                            if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
+                                            else fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                                        },
+                                        label = "playerPortraitMode"
+                                    ) { activeMode ->
+                                        if (activeMode == ModeCover) {
+                                            // The cover is centred in the free space; the title stays anchored above the progress bar.
+                                            Column(Modifier.fillMaxSize()) {
+                                                content(activeMode, Modifier.weight(1f).fillMaxWidth())
+                                                Spacer(Modifier.height(20.dp))
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .graphicsLayer { alpha = mixController.infoAlpha }
+                                                        .hiddenForMix(mixController.infoHidden)
+                                                ) {
+                                                    PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
+                                                }
+                                                Spacer(Modifier.height(8.dp))
+                                            }
+                                        } else {
+                                            Column(Modifier.fillMaxSize()) {
+                                                content(activeMode, Modifier.weight(1f).fillMaxWidth())
+                                                Spacer(Modifier.height(10.dp))
+                                                PlayerMetadata(vm, song, reduced, onNavigateToArtist = openArtistFromPlayer)
+                                            }
+                                        }
+                                    }
+                                    PlayerTransport(vm, song, state, onPreviousClick = { skipDirection = -1; vm.previous() }, onNextClick = { skipDirection = 1; vm.next() })
+                                    actionRow()
+                                }
                             }
                         }
                     }
+                    MixCrossScene(
+                        controller = mixController,
+                        modifier = Modifier.matchParentSize(),
+                        coverBackground = if (effects && motion && !reduced) OpenfyTheme.colors.surface else PlayerSurface
+                    )
                 }
             }
         }
@@ -525,95 +592,162 @@ internal fun FullPlayer(
 }
 
 @Composable
-private fun PlayerHeader(
+internal fun PlayerHeader(
     context: String?,
     dismiss: () -> Unit,
     actions: () -> Unit,
-    openPicture: (() -> Unit)? = null,
-    swipeOffset: Animatable<Float, AnimationVector1D>? = null
+    swipeOffset: Animatable<Float, AnimationVector1D>? = null,
+    swipeEnabled: Boolean = true,
 ) {
+    val strings = LocalStrings.current
     Row(
-        Modifier.fillMaxWidth().playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset),
+        Modifier.fillMaxWidth().then(
+            if (swipeEnabled) Modifier.playerSwipe(down = true, onSwipe = dismiss, offset = swipeOffset) else Modifier
+        ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ActionIcon(Icons.Default.KeyboardArrowDown, "Cerrar reproductor", tint = PlayerText, action = dismiss)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Sonando ahora", color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-            if (!context.isNullOrBlank()) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            if (context.isNullOrBlank()) {
+                Text(strings.t("player.nowPlaying"), color = PlayerText, fontSize = 13.sp, lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1)
+            } else {
+                Text(strings.t("player.playingFrom").uppercase(), color = PlayerSecondaryText, fontSize = 10.sp,
+                    lineHeight = 13.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 Text(context, color = PlayerText, fontSize = 13.sp, lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        if (openPicture != null) {
-            ActionIcon(Icons.Default.Fullscreen, "Abrir Big Picture", tint = PlayerText, action = openPicture)
         }
         ActionIcon(Icons.Default.MoreVert, "Opciones de la canción", tint = PlayerText, action = actions)
     }
 }
 
+/**
+ * Quiet row under the transport: the «switch to video» chip on the left and the secondary
+ * destinations (lyrics, Big Picture, queue) as plain icons on the right. Lyrics and queue toggle
+ * against the cover, so tapping the active one returns to it.
+ */
 @Composable
-private fun ModeSelector(mode: String, onSelect: (String) -> Unit, reduced: Boolean, modifier: Modifier = Modifier) {
-    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val largeClayFont = isClay && LocalDensity.current.fontScale >= 1.3f
-    val selectedOverlay = (SelectedModeAlpha - ModePillAlpha) / (1f - ModePillAlpha)
+private fun PlayerActionRow(
+    mode: String,
+    onSelectMode: (String) -> Unit,
+    showVideoSwitch: Boolean,
+    onSwitchToVideo: () -> Unit,
+    openPicture: (() -> Unit)?,
+) {
+    val strings = LocalStrings.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (showVideoSwitch) {
+            PlayerModeChip(
+                icon = Icons.Outlined.SmartDisplay,
+                label = strings.t("player.switchToVideo"),
+                tag = "player-switch-to-video",
+                onClick = onSwitchToVideo,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        val lyricsOpen = mode == ModeLyrics
+        PlayerToggleIcon(
+            icon = Icons.Outlined.Lyrics,
+            label = strings.t(if (lyricsOpen) "player.hideLyrics" else "player.showLyrics"),
+            active = lyricsOpen,
+        ) { onSelectMode(if (lyricsOpen) ModeCover else ModeLyrics) }
+        if (openPicture != null) {
+            PlayerToggleIcon(
+                icon = Icons.Default.OpenInFull,
+                label = strings.t("player.enterBigPicture"),
+                active = false,
+                iconSize = 20.dp,
+                action = openPicture,
+            )
+        }
+        val queueOpen = mode == ModeQueue
+        PlayerToggleIcon(
+            icon = Icons.AutoMirrored.Filled.QueueMusic,
+            label = strings.t(if (queueOpen) "player.closeQueue" else "player.showQueue"),
+            active = queueOpen,
+        ) { onSelectMode(if (queueOpen) ModeCover else ModeQueue) }
+    }
+}
+
+/**
+ * Quiet tinted chip that switches between song and video playback. Shared by the song action
+ * row («Cambiar a vídeo») and the video stage («Cambiar a canción») so both modes read alike.
+ */
+@Composable
+internal fun PlayerModeChip(
+    icon: ImageVector,
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
     val motionUi = LocalMotionUiConfig.current
     val view = LocalView.current
-    val selectedIndex = playerModes.indexOf(mode).coerceAtLeast(0)
-    val indicatorPos = remember { Animatable(selectedIndex.toFloat()) }
-    LaunchedEffect(selectedIndex, motionUi.active, reduced) {
-        if (motionUi.active && !reduced) {
-            indicatorPos.animateTo(selectedIndex.toFloat(), motionUi.specs.defaultSpatial())
-        } else {
-            indicatorPos.snapTo(selectedIndex.toFloat())
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label) {
+                MotionHaptics.tick(view, motionUi)
+                onClick()
+            }
+            .semantics { testTag = tag },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            Modifier
+                .background(Color.White.copy(alpha = VideoChipAlpha), CircleShape)
+                .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = PlayerText, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = PlayerText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    val rowBgMod = if (isClay) {
-        Modifier.background(Color.White.copy(alpha = ModePillAlpha), CircleShape)
-    } else {
-        Modifier.clip(CircleShape).background(Color.White.copy(alpha = ModePillAlpha))
-    }
-    Row(
-        modifier
-            .then(rowBgMod)
-            .selectableGroup()
-            .then(if (largeClayFont) Modifier.wrapContentWidth() else Modifier)
-            .padding(3.dp)
-            .drawBehind {
-                if (!largeClayFont) {
-                    val slotWidth = size.width / playerModes.size.toFloat()
-                    val x = indicatorPos.value.coerceIn(0f, (playerModes.size - 1).toFloat()) * slotWidth
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = selectedOverlay),
-                        topLeft = Offset(x, 0f),
-                        size = Size(slotWidth, size.height),
-                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                    )
-                }
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        for (label in playerModes) {
-            val selected = mode == label
-            val textColor by animateColorAsState(
-                if (selected) PlayerText else PlayerSecondaryText,
-                if (reduced) snap() else tween(180),
-                label = "modePillText"
-            )
-            Box(
-                (if (largeClayFont) Modifier.wrapContentWidth() else Modifier.width(78.dp)).heightIn(min = 48.dp)
-                    .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier)
-                    .clip(CircleShape)
-                    .then(if (largeClayFont && selected) Modifier.background(Color.White.copy(alpha = SelectedModeAlpha), CircleShape) else Modifier)
-                    .selectable(selected = selected, role = Role.Tab, onClick = {
-                        MotionHaptics.tick(view, motionUi)
-                        onSelect(label)
-                    })
-                    .padding(horizontal = if (largeClayFont) 5.dp else 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    softWrap = false, overflow = TextOverflow.Clip)
+}
+
+@Composable
+internal fun PlayerToggleIcon(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    stateLabel: String? = null,
+    action: () -> Unit,
+) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    val reduced = LocalReducedMotion.current
+    val motionUi = LocalMotionUiConfig.current
+    val view = LocalView.current
+    val activeColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
+    val tint by animateColorAsState(if (active) activeColor else PlayerText,
+        if (reduced) snap() else tween(200), label = "playerToggleTint")
+    val dot by animateFloatAsState(if (active) 1f else 0f,
+        if (reduced) snap() else tween(200), label = "playerToggleDot")
+    IconButton(
+        onClick = { MotionHaptics.tick(view, motionUi); action() },
+        modifier = Modifier
+            .size(48.dp)
+            .then(if (isClay) Modifier.clayFocusRing(CircleShape, focusColor = Color.White, tinted = true, offset = 3.dp) else Modifier.motionPressScale(MotionPressTier.Row))
+            .semantics {
+                selected = active
+                if (stateLabel != null) stateDescription = stateLabel
             }
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(iconSize), tint = tint)
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 5.dp)
+                    .size(4.dp)
+                    .graphicsLayer { scaleX = dot; scaleY = dot; alpha = dot }
+                    .background(activeColor, CircleShape)
+            )
         }
     }
 }
@@ -629,6 +763,7 @@ internal fun PlayerArtwork(
     alignment: Alignment,
     reduced: Boolean,
     onArtworkPositioned: ((Rect) -> Unit)? = null,
+    onArtworkCoordinates: ((LayoutCoordinates) -> Unit)? = null,
     swipeOffset: Animatable<Float, AnimationVector1D>? = null,
     onNext: (() -> Unit)? = null,
     onPrevious: (() -> Unit)? = null,
@@ -737,9 +872,16 @@ internal fun PlayerArtwork(
     } else Modifier
     BoxWithConstraints(modifier, contentAlignment = alignment) {
         val side = minOf(maxWidth, maxHeight)
+        val slotModifier = if (onArtworkPositioned != null || onArtworkCoordinates != null) {
+            Modifier.size(side).onGloballyPositioned { coords ->
+                onArtworkPositioned?.invoke(coords.boundsInRoot())
+                onArtworkCoordinates?.invoke(coords)
+            }
+        } else {
+            Modifier.size(side)
+        }
         val artwork = Modifier.size(side)
             .then(gestureMod)
-            .then(if (onArtworkPositioned != null) Modifier.onGloballyPositioned { onArtworkPositioned(it.boundsInRoot()) } else Modifier)
             .then(sharedCoverMod)
             .graphicsLayer {
                 scaleX = scale
@@ -754,24 +896,26 @@ internal fun PlayerArtwork(
                 }
             }
             .shadow(24.dp, shape, ambientColor = shadow, spotColor = shadow)
-        AnimatedContent(
-            targetState = song,
-            contentKey = { it.id },
-            transitionSpec = {
-                if (!motionUi.active) {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
-                } else {
-                    val dir = if (skipDirection == 0) 1 else skipDirection
-                    val inSlide = slideInHorizontally(motionUi.specs.defaultSpatial()) { width -> dir * (width / 4) }
-                    val outSlide = slideOutHorizontally(motionUi.specs.fastSpatial()) { width -> -dir * (width / 4) }
-                    (inSlide + fadeIn(motionUi.specs.fastEffects())) togetherWith (outSlide + fadeOut(motionUi.specs.fastEffects()))
-                }
-            },
-            label = "artworkTrackSlide"
-        ) { targetSong ->
-            val targetArtist = remember(targetSong.metadata, targetSong.artist) { targetSong.motionArtist() }
-            if (motion && !reduced) MotionArtwork(targetArtist, targetSong.album, targetSong.artwork, playing, artwork, shape)
-            else Cover(targetSong.artwork, artwork.clip(shape), sizePx = 1024, background = PlayerSurface)
+        Box(slotModifier) {
+            AnimatedContent(
+                targetState = song,
+                contentKey = { it.id },
+                transitionSpec = {
+                    if (!motionUi.active) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        val dir = if (skipDirection == 0) 1 else skipDirection
+                        val inSlide = slideInHorizontally(motionUi.specs.defaultSpatial()) { width -> dir * (width / 4) }
+                        val outSlide = slideOutHorizontally(motionUi.specs.fastSpatial()) { width -> -dir * (width / 4) }
+                        (inSlide + fadeIn(motionUi.specs.fastEffects())) togetherWith (outSlide + fadeOut(motionUi.specs.fastEffects()))
+                    }
+                },
+                label = "artworkTrackSlide"
+            ) { targetSong ->
+                val targetArtist = remember(targetSong.metadata, targetSong.artist) { targetSong.motionArtist() }
+                if (motion && !reduced) MotionArtwork(targetArtist, targetSong.album, targetSong.artwork, playing, artwork, shape)
+                else Cover(targetSong.artwork, artwork.clip(shape), sizePx = 1024, background = PlayerSurface)
+            }
         }
     }
 }
@@ -995,7 +1139,7 @@ internal fun PlayerTransport(
     state: PlayerState,
     compact: Boolean = false,
     onPreviousClick: () -> Unit = vm::previous,
-    onNextClick: () -> Unit = vm::next
+    onNextClick: () -> Unit = vm::next,
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     val strings = LocalStrings.current
@@ -1008,7 +1152,8 @@ internal fun PlayerTransport(
     val shuffleLabel = strings.t("player.shuffleControl")
     val shuffleIcon = if (effectiveShuffleMode == ShuffleMode.Smart) ShuffleSmartIcon else Icons.Default.Shuffle
     val shuffleActive = effectiveShuffleMode != ShuffleMode.Off
-    val playPauseLabel = if (state.playing) "Pausar" else "Reproducir"
+    val isPlayingOrBuffering = state.playing || state.buffering
+    val playPauseLabel = if (isPlayingOrBuffering) "Pausar" else "Reproducir"
     Column(Modifier.fillMaxWidth()) {
         PlayerProgress(vm, song.id, state.duration, state.playing, compact)
         Row(Modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 8.dp, bottom = if (compact) 0.dp else 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
@@ -1021,45 +1166,65 @@ internal fun PlayerTransport(
                 stateLabel = shuffleModeText,
             )
             TransportSkip(Icons.Default.SkipPrevious, "Anterior", onPreviousClick)
+            val buttonSize = if (compact) 48.dp else 72.dp
+            val ringStroke = if (compact) 2.5.dp else 3.dp
+            val ringOutset = if (compact) 3.5.dp else 4.5.dp
             if (isClay) {
                 // ONLY the play/pause button becomes the Clay Pebble inside the fixed-colour expanded player.
-                val pebbleSize = if (compact) 48.dp else 72.dp
                 val darkClayColors = OpenfyTheme.darkColors
                 val darkClayTokens = OpenfyTheme.darkClay
-                Box(
-                    Modifier
-                        .size(pebbleSize)
-                        .clayPressFeedback(darkClayTokens, CircleShape, scaleTarget = 0.97f)
-                        .clay(
-                            tier = ClayTier.Pebble,
-                            shape = CircleShape,
-                            colors = darkClayColors,
-                            clay = darkClayTokens,
-                            dark = true,
-                            tinted = true,
-                            darkFallbackColors = darkClayColors,
-                            darkFallbackClay = darkClayTokens,
-                            focusable = true
-                        )
-                        .clickable(role = Role.Button, onClick = vm::toggle)
-                        .semantics { contentDescription = playPauseLabel },
-                    contentAlignment = Alignment.Center
-                ) {
-                    MotionPlayPauseIcon(state.playing, darkClayColors.onAccent, Modifier.size(if (compact) 27.dp else 38.dp))
+                Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                    PlayLoadingRing(
+                        active = state.buffering,
+                        color = Color.White,
+                        modifier = Modifier.matchParentSize(),
+                        strokeWidth = ringStroke,
+                        outset = ringOutset,
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clayPressFeedback(darkClayTokens, CircleShape, scaleTarget = 0.97f)
+                            .clay(
+                                tier = ClayTier.Pebble,
+                                shape = CircleShape,
+                                colors = darkClayColors,
+                                clay = darkClayTokens,
+                                dark = true,
+                                tinted = true,
+                                darkFallbackColors = darkClayColors,
+                                darkFallbackClay = darkClayTokens,
+                                focusable = true
+                            )
+                            .clickable(role = Role.Button, onClick = vm::toggle)
+                            .semantics { contentDescription = playPauseLabel },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MotionPlayPauseIcon(isPlayingOrBuffering, darkClayColors.onAccent, Modifier.size(if (compact) 27.dp else 38.dp))
+                    }
                 }
             } else {
                 val ctaContainer = playerPrimaryContainer()
                 val ctaContent = playerPrimaryContent()
-                FilledIconButton(
-                    onClick = vm::toggle,
-                    modifier = Modifier
-                        .size(if (compact) 48.dp else 72.dp)
-                        .motionPressScale(MotionPressTier.PrimaryFab, squircleInMaterial = true)
-                        .semantics { contentDescription = playPauseLabel },
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ctaContainer, contentColor = ctaContent)
-                ) {
-                    MotionPlayPauseIcon(state.playing, ctaContent, Modifier.size(if (compact) 27.dp else 38.dp))
+                Box(Modifier.size(buttonSize), contentAlignment = Alignment.Center) {
+                    PlayLoadingRing(
+                        active = state.buffering,
+                        color = Color.White,
+                        modifier = Modifier.matchParentSize(),
+                        strokeWidth = ringStroke,
+                        outset = ringOutset,
+                    )
+                    FilledIconButton(
+                        onClick = vm::toggle,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .motionPressScale(MotionPressTier.PrimaryFab, squircleInMaterial = true)
+                            .semantics { contentDescription = playPauseLabel },
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = ctaContainer, contentColor = ctaContent)
+                    ) {
+                        MotionPlayPauseIcon(isPlayingOrBuffering, ctaContent, Modifier.size(if (compact) 27.dp else 38.dp))
+                    }
                 }
             }
             TransportSkip(Icons.Default.SkipNext, "Siguiente", onNextClick)
@@ -1130,7 +1295,15 @@ private fun TransportMode(
 }
 
 @Composable
-private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, playing: Boolean, compact: Boolean) {
+internal fun PlayerProgress(
+    vm: OpenfyViewModel,
+    songId: String,
+    duration: Long,
+    playing: Boolean,
+    compact: Boolean,
+    showTimestamps: Boolean = true,
+    onUserActivity: (() -> Unit)? = null,
+) {
     val position by vm.position.collectAsStateWithLifecycle()
     val end = duration.coerceAtLeast(1L).toFloat()
     var provisional by remember(songId) { mutableStateOf<Float?>(null) }
@@ -1166,8 +1339,12 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
         Box(Modifier.fillMaxWidth().onSizeChanged { trackWidthPx = it.width }) {
             Slider(
                 value = shown,
-                onValueChange = { provisional = it },
+                onValueChange = {
+                    onUserActivity?.invoke()
+                    provisional = it
+                },
                 onValueChangeFinished = {
+                    onUserActivity?.invoke()
                     provisional?.let { vm.seek(it.roundToLong()) }
                     provisional = null
                 },
@@ -1240,9 +1417,11 @@ private fun PlayerProgress(vm: OpenfyViewModel, songId: String, duration: Long, 
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
-            Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+        if (showTimestamps) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(playerTime(shown.roundToLong()), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+                Text(playerTime(duration), color = PlayerSecondaryText, fontSize = 11.sp, lineHeight = 14.sp)
+            }
         }
     }
 }
@@ -1789,11 +1968,31 @@ internal fun PlayerQueue(
         indices.distinct().filter { it != state.index }.mapNotNull { rows.getOrNull(it) }
     }
     val songs = remember(library.songs) { library.songs.associateBy { it.id } }
+    // Repeat-all: the round after this one, in the order the service will play it.
+    val nextRound by vm.nextRound.collectAsState()
     val current = rows.getOrNull(state.index)
-    val displayed = listOfNotNull(current) + upcoming
     val motionUi = LocalMotionUiConfig.current
     val placementSpec = if (motionUi.active) motionUi.specs.defaultSpatial<androidx.compose.ui.unit.IntOffset>() else null
-    LazyColumn(modifier.fillMaxWidth().playerListEdges(),
+    val listState = rememberLazyListState()
+    // The upcoming rows are listed in play order, shuffled or not: PlaybackService keeps the pending items
+    // physically in the order they play, so a move here changes what plays next in every mode.
+    val canReorder = upcoming.size > 1
+    val latestUpcoming by rememberUpdatedState(upcoming)
+    val reorder = rememberQueueReorderState(listState, queueVersion = state.queue to state.index) { key, position ->
+        val from = latestUpcoming.indexOfFirst { it.key == key }
+        queueMoveCall(latestUpcoming.map { it.index }, from, position)?.let { (fromIndex, toIndex) ->
+            vm.moveQueue(fromIndex, toIndex)
+        }
+    }
+    // Remembered so the gesture modifiers below keep the same pointerInput block across the frequent
+    // recompositions driven by playback position; a new block would restart the detector mid-drag.
+    val upcomingKeys = remember { { latestUpcoming.map { it.key } } }
+    val orderedUpcoming = reorder.order?.let { keys ->
+        val byKey = upcoming.associateBy { it.key }
+        keys.mapNotNull { byKey[it] }.takeIf { it.size == upcoming.size }
+    } ?: upcoming
+    val displayed = listOfNotNull(current) + orderedUpcoming
+    LazyColumn(modifier.fillMaxWidth().playerListEdges(), state = listState,
         contentPadding = PaddingValues(top = playerListFade - 12.dp, bottom = playerListFade)) {
         if (current != null) {
             item("now-heading") { QueueHeading("Ahora suena") }
@@ -1803,10 +2002,54 @@ internal fun PlayerQueue(
             }
         }
         item("next-heading") { QueueHeading("A continuación") }
-        items(upcoming, key = { it.key }, contentType = { "track" }) { row ->
-            QueueRow(vm, row, songs[row.id], displayed, active = false, playing = false,
-                modifier = Modifier.animateItem(placementSpec = placementSpec))
+        items(orderedUpcoming, key = { it.key }, contentType = { "track" }) { row ->
+            val dragging = reorder.isDragging(row.key)
+            val rowModifier = if (dragging) {
+                Modifier.zIndex(1f).graphicsLayer {
+                    translationY = reorder.offset
+                    shadowElevation = 12.dp.toPx()
+                    shape = RoundedCornerShape(Radii.row)
+                    clip = true
+                    if (motionUi.active) { scaleX = 1.02f; scaleY = 1.02f }
+                }.background(PlayerSurface)
+            } else Modifier.animateItem(placementSpec = placementSpec)
+            val longPress = remember(reorder, row.key) { Modifier.queueLongPressDrag(reorder, row.key, upcomingKeys) }
+            val handle = remember(reorder, row.key) { Modifier.queueDragHandle(reorder, row.key, upcomingKeys) }
+            QueueRow(vm, row, songs[row.id], orderedUpcoming, active = false, playing = false,
+                modifier = if (canReorder) rowModifier.then(longPress) else rowModifier,
+                dragHandle = if (canReorder) handle else null,
+                swallowClick = reorder::swallowsClick)
         }
+        if (nextRound.isNotEmpty()) {
+            item("next-round-heading") {
+                QueueHeading("Siguiente vuelta · ${nextRound.size} ${if (nextRound.size == 1) "canción" else "canciones"}")
+            }
+            items(nextRound, key = { "next:${it.queueId}" }, contentType = { "track" }) { entry ->
+                NextRoundRow(songs[entry.songId], Modifier.animateItem(placementSpec = placementSpec)) {
+                    if (!reorder.swallowsClick()) vm.jumpToNextRound(entry.queueId)
+                }
+            }
+        }
+    }
+}
+
+/** Read-only row of the repeat-all next round; aligned with [QueueRow] (cover, titles, options column). */
+@Composable
+private fun NextRoundRow(song: Song?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
+    Row(
+        modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row)
+            .then(if (isClay) Modifier.clip(RoundedCornerShape(Radii.row)).padding(start = 10.dp) else Modifier)
+            .clickable(onClickLabel = "Escuchar ${song?.title ?: "la canción"}", onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = PlayerSurface)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(song?.title ?: "Canción", color = PlayerText, fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song?.artist.orEmpty(), color = PlayerSecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(48.dp))
     }
 }
 
@@ -1821,17 +2064,22 @@ private fun QueueRow(
     vm: OpenfyViewModel,
     row: QueueOccurrence,
     song: Song?,
-    displayed: List<QueueOccurrence>,
+    /** Rows that "Subir"/"Bajar" move within: the whole list for the playing row, the pending rows otherwise. */
+    moveOrder: List<QueueOccurrence>,
     active: Boolean,
     playing: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dragHandle: Modifier? = null,
+    swallowClick: () -> Boolean = { false }
 ) {
     val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
     var menu by remember { mutableStateOf(false) }
     val motionUi = LocalMotionUiConfig.current
-    val at = displayed.indexOf(row)
-    val previous = displayed.getOrNull(at - 1)
-    val next = displayed.getOrNull(at + 1)
+    // Same rule as drag and drop: a pending row never moves in front of the song that is playing.
+    val at = moveOrder.indexOf(row)
+    val playOrder = moveOrder.map { it.index }
+    val moveUp = queueMoveCall(playOrder, at, at - 1)
+    val moveDown = queueMoveCall(playOrder, at, at + 1)
     val status = if (active) Modifier.semantics { stateDescription = "Sonando" } else Modifier
     val rowShape = RoundedCornerShape(Radii.row)
     val accentColor = if (isClay) OpenfyTheme.darkColors.accent else PlayerAccent
@@ -1845,7 +2093,7 @@ private fun QueueRow(
     } else Modifier
     Row(
         modifier.fillMaxWidth().height(56.dp).motionPressScale(MotionPressTier.Row).then(status)
-            .then(flatActiveMod).clickable { vm.jump(row.index) },
+            .then(flatActiveMod).clickable { if (!swallowClick()) vm.jump(row.index) },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Cover(song?.artwork, Modifier.size(36.dp).clip(RoundedCornerShape(Radii.tile)), 36.dp, background = PlayerSurface)
@@ -1864,16 +2112,24 @@ private fun QueueRow(
             ClayEqualizerBars(playing = playing, color = accentColor, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
         }
+        if (dragHandle != null) {
+            Box(
+                dragHandle.size(48.dp).semantics { contentDescription = "Arrastrar para mover ${song?.title ?: "la canción"}" },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.DragHandle, contentDescription = null, tint = PlayerSecondaryText, modifier = Modifier.size(22.dp))
+            }
+        }
         Box {
             ActionIcon(Icons.Default.MoreVert, "Opciones de la pista", tint = PlayerText) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Subir") }, enabled = previous != null, onClick = {
+                DropdownMenuItem(text = { Text("Subir") }, enabled = moveUp != null, onClick = {
                     menu = false
-                    previous?.let { vm.moveQueue(row.index, it.index) }
+                    moveUp?.let { vm.moveQueue(it.first, it.second) }
                 })
-                DropdownMenuItem(text = { Text("Bajar") }, enabled = next != null, onClick = {
+                DropdownMenuItem(text = { Text("Bajar") }, enabled = moveDown != null, onClick = {
                     menu = false
-                    next?.let { vm.moveQueue(row.index, it.index) }
+                    moveDown?.let { vm.moveQueue(it.first, it.second) }
                 })
                 DropdownMenuItem(text = { Text("Quitar de la cola") }, onClick = {
                     menu = false

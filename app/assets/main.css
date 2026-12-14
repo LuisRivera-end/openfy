@@ -121,7 +121,59 @@ h3 { font-size: 15px; font-weight: 650; }
 .icon-button.toggle.active::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
 /* A saved song shows a filled heart, as in the native app (Ui.SetActive), not only a green outline. */
 .icon-button.active svg[data-icon="heart"], .favorite-action.active svg { fill: currentColor; }
-.play-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px; color: #111; background: var(--text); border-radius: 50%; }
+.play-button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px; color: #111; background: var(--text); border-radius: 50%; }
+.video-stage-play { position: relative; }
+.play-loading-ring {
+  --play-ring-color: var(--text-strong);
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  color: var(--play-ring-color);
+  z-index: 1;
+}
+.player-bar .play-loading-ring { inset: -3px; }
+.video-stage-play .play-loading-ring { inset: 1px; }
+.play-button.green .play-loading-ring { --play-ring-color: var(--accent); }
+.immersive .play-loading-ring,
+.video-stage .play-loading-ring { --play-ring-color: #ffffff; }
+:root[data-theme="glass"] .app-shell:not(.artist-chrome) > .player-bar .play-loading-ring,
+:root[data-theme="clay"] .app-shell > .player-bar .play-loading-ring,
+:root[data-theme="minimal"] .app-shell > .player-bar .play-loading-ring { --play-ring-color: var(--accent); }
+:root[data-theme="glass"] .app-shell.artist-chrome > .player-bar .play-loading-ring { --play-ring-color: #ffffff; }
+:root[data-theme="minimal"].page-chrome .app-shell > .player-bar .play-loading-ring,
+:root[data-theme="minimal"] .app-shell.artist-chrome > .player-bar .play-loading-ring { --play-ring-color: var(--lm-tint-accent); }
+.play-loading-ring-shape { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; fill: none; }
+.play-loading-ring-track { opacity: .18; }
+.play-loading-ring-rect { display: none; }
+:root[data-theme="minimal"] .app-shell > .player-bar .play-loading-ring-circle { display: none; }
+:root[data-theme="minimal"] .app-shell > .player-bar .play-loading-ring-rect { display: inline; }
+.play-loading-ring-circle.play-loading-ring-arc {
+  stroke-dasharray: 62 38;
+  transform-origin: 24px 24px;
+  animation: play-ring-spin 1.15s linear infinite, play-ring-sweep 1.5s ease-in-out infinite;
+}
+.play-loading-ring-rect.play-loading-ring-arc {
+  stroke-dasharray: 34 66;
+  animation: play-ring-rect-orbit 1.15s linear infinite;
+}
+@keyframes play-ring-spin { to { transform: rotate(360deg); } }
+@keyframes play-ring-sweep {
+  0%, 100% { stroke-dasharray: 22 78; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 68 32; stroke-dashoffset: -14; }
+}
+@keyframes play-ring-rect-orbit { to { stroke-dashoffset: -100; } }
+:root.reduce-motion .play-loading-ring-circle.play-loading-ring-arc,
+:root.reduce-motion .play-loading-ring-rect.play-loading-ring-arc {
+  stroke-dasharray: 68 32;
+  animation: spin-reduced 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-loading-ring-circle.play-loading-ring-arc,
+  .play-loading-ring-rect.play-loading-ring-arc {
+    stroke-dasharray: 68 32 !important;
+    animation: spin-reduced 1.6s ease-in-out infinite !important;
+  }
+}
 .play-button.green { width: 56px; height: 56px; background: var(--green); color: var(--on-accent-alt); }
 @media (hover: hover) {
   .play-button:hover:not(:disabled) { transform: scale(1.05); }
@@ -689,6 +741,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 .queue-dragging, .queue-dragging * { cursor: grabbing !important; }
 .queue-item .icon-button { width: 32px; min-height: 44px; padding: 0; }
 .queue-item .queue-grip { width: 28px; cursor: grab; touch-action: none; font-size: 22px; }
+/* Repeat-all preview of the following round: read-only rows aligned with the song column above. */
+.queue-next-round { margin-top: 18px; }
+.queue-next-round > .queue-count { font-weight: 600; }
+.queue-item-next { grid-template-columns: minmax(0,1fr) 32px; padding-left: 39px; padding-right: 45px; }
 .queue-song { display: flex; text-align: left; align-items: center; gap: 10px; min-width: 0; }
 .queue-song .album-cover { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 6px; }
 .queue-song strong { font-size: 13px; }.queue-song .track-copy > span { font-size: 11px; }
@@ -3122,4 +3178,372 @@ h1, h2 { text-wrap: balance; }
     transition: none;
   }
   .video-card:active { transform: none; }
+}
+
+/* «Cruce» mix scene */
+.mix-cross-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 1;
+}
+.mix-cross-scene.is-fading-out {
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+}
+.mix-cross-scene.is-fading-out :is(.mix-cross-veil, .mix-cross-beams, .mix-cross-cover, .mix-cross-caption, .mix-cross-bridge) {
+  opacity: 0 !important;
+  visibility: hidden;
+  transition: none;
+}
+.mix-cross-veil {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+.mix-cross-beams {
+  position: absolute;
+  inset: -20%;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  will-change: opacity;
+}
+.mix-cross-beam {
+  position: absolute;
+  width: 44%;
+  height: 150%;
+  top: -25%;
+  transform-origin: center;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.28) 45%, transparent 100%);
+  will-change: transform;
+}
+.mix-cross-beam-1 { left: 2%; transform: rotate(-16deg); animation: mix-beam-drift-1 14s ease-in-out infinite alternate; }
+.mix-cross-beam-2 { left: 28%; transform: rotate(12deg); animation: mix-beam-drift-2 17s ease-in-out infinite alternate; }
+.mix-cross-beam-3 { left: 54%; transform: rotate(-10deg); animation: mix-beam-drift-3 15s ease-in-out infinite alternate; }
+.mix-cross-beam-4 { left: 76%; transform: rotate(18deg); animation: mix-beam-drift-4 19s ease-in-out infinite alternate; }
+
+@keyframes mix-beam-drift-1 {
+  from { transform: translate3d(-12px, 0, 0) rotate(-16deg); }
+  to { transform: translate3d(18px, 0, 0) rotate(-11deg); }
+}
+@keyframes mix-beam-drift-2 {
+  from { transform: translate3d(14px, 0, 0) rotate(12deg); }
+  to { transform: translate3d(-16px, 0, 0) rotate(7deg); }
+}
+@keyframes mix-beam-drift-3 {
+  from { transform: translate3d(-10px, 0, 0) rotate(-10deg); }
+  to { transform: translate3d(16px, 0, 0) rotate(-15deg); }
+}
+@keyframes mix-beam-drift-4 {
+  from { transform: translate3d(12px, 0, 0) rotate(18deg); }
+  to { transform: translate3d(-14px, 0, 0) rotate(13deg); }
+}
+
+.mix-cross-cover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
+  will-change: transform, opacity;
+}
+.mix-cross-scene.is-portrait .mix-cross-cover {
+  border-radius: 14px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+}
+.mix-cross-cover-art {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.mix-cross-caption {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  opacity: 0;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+  will-change: transform, opacity;
+}
+.mix-cross-caption-role {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.74);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mix-cross-scene.is-portrait .mix-cross-caption-role {
+  font-size: 12px;
+}
+.mix-cross-caption-title {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mix-cross-scene.is-diagonal .mix-cross-caption-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mix-cross-caption-artist {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #FFFFFFB8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+}
+.mix-cross-scene.is-portrait .mix-cross-caption-title {
+  font-size: 14px;
+}
+.mix-cross-scene.is-portrait.is-diagonal .mix-cross-caption-title {
+  font-size: 15px;
+}
+.mix-cross-scene.is-portrait .mix-cross-caption-artist {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.mix-cross-scene.is-portrait.is-diagonal .mix-cross-caption-artist {
+  font-size: 12.5px;
+  margin-top: 3px;
+}
+
+.mix-cross-bridge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+  will-change: opacity;
+}
+.mix-cross-bridge-visual {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.mix-cross-scene.is-portrait .mix-cross-bridge-visual {
+  gap: 9px;
+}
+.mix-cross-scene.is-diagonal .mix-cross-bridge-visual {
+  gap: 7px;
+}
+.mix-cross-scene.is-stacked .mix-cross-bridge-visual {
+  gap: 4px;
+}
+.mix-cross-scene.is-portrait.is-stacked .mix-cross-bridge-visual {
+  gap: 6px;
+}
+.mix-cross-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: rgba(255, 255, 255, 0.90);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-label {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-label {
+  font-size: 11px;
+}
+.mix-cross-rail-wrap {
+  position: relative;
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+}
+.mix-cross-scene.is-portrait .mix-cross-rail-wrap {
+  height: 24px;
+}
+.mix-cross-scene:is(.is-diagonal, .is-stacked) .mix-cross-rail-wrap {
+  height: 22px;
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-rail-wrap {
+  height: 18px;
+}
+.mix-cross-rail {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  opacity: 0.9;
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-rail {
+  height: 4px;
+  border-radius: 999px;
+}
+.mix-cross-rail::before,
+.mix-cross-rail::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, 0.52);
+  border-radius: 1px;
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-rail::before,
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-rail::after {
+  height: 14px;
+  background: rgba(255, 255, 255, 0.72);
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-rail::before,
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-rail::after {
+  height: 12px;
+}
+.mix-cross-rail::before { left: 0; }
+.mix-cross-rail::after { right: 0; }
+
+.mix-cross-cap {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 16px;
+  height: 34px;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transform: translate3d(0, -50%, 0);
+  will-change: transform;
+}
+.mix-cross-cap::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(0, 0, 0, 0.32);
+  transform: translate(-50%, -50%);
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-cap {
+  width: 10px;
+  height: 22px;
+  border-radius: 5px;
+  border: 0;
+}
+.mix-cross-scene.is-portrait:not(.is-diagonal):not(.is-stacked) .mix-cross-cap {
+  height: 24px;
+}
+.mix-cross-scene.is-stacked:not(.is-portrait) .mix-cross-cap {
+  height: 18px;
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-cap::after {
+  display: none;
+}
+
+.mix-cross-figure {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mix-cross-scene.is-portrait.is-diagonal .mix-cross-figure {
+  font-size: 30px;
+}
+.mix-cross-scene.is-portrait.is-stacked .mix-cross-figure {
+  font-size: 28px;
+}
+.mix-cross-scene.is-portrait .mix-cross-figure.is-long {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.mix-cross-note {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.mix-cross-scene:is(.is-portrait, .is-diagonal, .is-stacked) .mix-cross-note {
+  font-size: 12px;
+}
+
+/* Keep header and transport dock interactive above the mix overlay while player content hides beneath it. */
+.immersive.is-mix-scene .immersive-content > :is(header, .immersive-seek, .immersive-transport, .immersive-footer) {
+  position: relative;
+  z-index: 4;
+}
+.immersive.is-mix-scene .immersive-content > .immersive-transport {
+  z-index: 5;
+}
+.immersive.is-mix-scene .immersive-content > .immersive-queue-trigger {
+  z-index: 4;
+}
+.immersive.is-mix-scene .immersive-artwork,
+.immersive.is-mix-scene .immersive-info,
+.immersive.is-mix-scene .immersive-lyrics,
+.immersive.is-mix-scene .immersive-mini {
+  transition: opacity 240ms ease-out;
+}
+.immersive.is-mix-cover-hidden .immersive-artwork {
+  opacity: 0;
+  transition: none;
+}
+.immersive.is-mix-landed .immersive-artwork {
+  transition: none;
+}
+.immersive.is-mix-info-hidden .immersive-info,
+.immersive.is-mix-info-hidden .immersive-mini {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.immersive.is-mix-lyrics-hidden .immersive-lyrics {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+:root.reduce-motion .mix-cross-beam { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mix-cross-beam { animation: none; }
+  .mix-cross-scene.is-fading-out { transition: none; }
 }
