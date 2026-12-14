@@ -346,4 +346,81 @@ public sealed class MixSceneTests
         Assert.Equal(4.2, fast.MedianMs, 6);
         Assert.Equal(10, fast.MaxMs, 6);
     }
+
+    public static TheoryData<int, bool, double, double, double, double, double> Arrangements()
+    {
+        var data = new TheoryData<int, bool, double, double, double, double, double>();
+        foreach (int a in new[] { 0, 1, 2 })
+        {
+            data.Add(a, true, 0, 96, 390, 580, 390);
+            data.Add(a, true, 0, 96, 412, 643, 412);
+            data.Add(a, true, 0, 80, 360, 400, 360);
+            data.Add(a, false, 0, 100, 1901, 942, 1901);
+            data.Add(a, false, 0, 56, 915, 300, 915);
+        }
+        return data;
+    }
+
+    static bool Overlaps(MixScene.Box a, MixScene.Box b) =>
+        a.X < b.Right - 1e-6 && b.X < a.Right - 1e-6 && a.Y < b.Bottom - 1e-6 && b.Y < a.Bottom - 1e-6;
+
+    [Theory]
+    [MemberData(nameof(Arrangements))]
+    public void ArrangementsStayOnStageAndCaptionsClearTheOtherCover(int arrangement, bool portrait,
+        double x, double y, double w, double h, double vw)
+    {
+        var a = (MixScene.Arrangement)arrangement;
+        var stage = new MixScene.Box(x, y, w, h);
+        var l = MixScene.Arrange(a, portrait, stage, vw);
+        foreach (var box in new[] { l.Left, l.Right, l.Bridge, l.LeftCaption, l.RightCaption })
+        {
+            Assert.True(box.X >= -1e-6 && box.Right <= vw + 1e-6, $"{a}: {box} leaves the viewport");
+            Assert.True(box.Y >= stage.Y - 1e-6 && box.Bottom <= stage.Bottom + 1e-6, $"{a}: {box} leaves the stage");
+        }
+        Assert.Equal(l.Left.Width, l.Right.Width, 9);
+        Assert.False(Overlaps(l.LeftCaption, l.Right), $"{a}: outgoing caption covers the incoming cover");
+        Assert.False(Overlaps(l.RightCaption, l.Left), $"{a}: incoming caption covers the outgoing cover");
+        Assert.False(Overlaps(l.Bridge, l.Left) || Overlaps(l.Bridge, l.Right), $"{a}: crossfader covers a cover");
+        if (a == MixScene.Arrangement.Diagonal)
+        {
+            Assert.True(l.ShowRoles);
+            Assert.Equal(l.Left.Width * MixScene.DiagonalOverlapShare, l.Left.Bottom - l.Right.Y, 9);
+            Assert.True(l.Right.X > l.Left.X && l.Right.Right > l.Left.Right);
+        }
+        else
+        {
+            Assert.False(l.ShowRoles);
+            Assert.False(Overlaps(l.Left, l.Right), $"{a}: covers overlap");
+        }
+        if (a == MixScene.Arrangement.Stacked)
+            Assert.True(l.Bridge.Y >= l.Left.Y + l.Left.Height - 1e-6 && l.Bridge.Bottom <= l.Right.Y + 1e-6);
+    }
+
+    [Fact]
+    public void DiagonalHandsDepthToIncomingAtTheMidpoint()
+    {
+        double c = Math.Cos(Math.PI / 4);
+        Assert.False(MixScene.IncomingInFront(MixScene.Arrangement.Diagonal, 0.8, 0.6));
+        Assert.True(MixScene.IncomingInFront(MixScene.Arrangement.Diagonal, c, c));
+        Assert.False(MixScene.IncomingInFront(MixScene.Arrangement.Pair, 0, 1));
+        Assert.False(MixScene.IncomingInFront(MixScene.Arrangement.Stacked, 0, 1));
+    }
+
+    [Fact]
+    public void PairArrangementMatchesTheExistingGeometry()
+    {
+        Assert.Equal(MixScene.Pair(Stage, Viewport), MixScene.Arrange(MixScene.Arrangement.Pair, false, Stage, Viewport));
+        var phone = new MixScene.Box(0, 96, 390, 580);
+        Assert.Equal(MixScene.PortraitPair(phone, 390), MixScene.Arrange(MixScene.Arrangement.Pair, true, phone, 390));
+        Assert.Equal(At(2, 6), MixScene.FrameFor(MixScene.Arrangement.Pair, false, 2, 6, Slot, Stage, Viewport));
+    }
+
+    [Fact]
+    public void UnknownKeysFallBackToPair()
+    {
+        Assert.Equal(MixScene.Arrangement.Pair, MixScene.ParseArrangement(null));
+        Assert.Equal(MixScene.Arrangement.Pair, MixScene.ParseArrangement("columns"));
+        Assert.Equal(MixScene.Arrangement.Diagonal, MixScene.ParseArrangement(" Diagonal "));
+        Assert.Equal("stacked", MixScene.ArrangementKey(MixScene.ParseArrangement("stacked")));
+    }
 }

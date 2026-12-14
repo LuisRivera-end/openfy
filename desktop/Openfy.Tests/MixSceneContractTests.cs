@@ -77,6 +77,40 @@ public sealed class MixSceneContractTests
         double PortraitMaxHeightShare,
         double PortraitFootRoom);
 
+    private sealed record ArrangedLayoutDto(
+        BoxDto Left, BoxDto Right, BoxDto Bridge, BoxDto LeftCaption, BoxDto RightCaption,
+        string LeftCaptionAlign, string RightCaptionAlign, bool ShowRoles)
+    {
+        public static ArrangedLayoutDto From(MixScene.Layout l) => new(
+            BoxDto.From(l.Left), BoxDto.From(l.Right), BoxDto.From(l.Bridge),
+            BoxDto.From(l.LeftCaption), BoxDto.From(l.RightCaption),
+            AlignKey(l.LeftCaptionAlign), AlignKey(l.RightCaptionAlign), l.ShowRoles);
+    }
+
+    private static string AlignKey(MixScene.CaptionAlign align) => align switch
+    {
+        MixScene.CaptionAlign.Start => "start",
+        MixScene.CaptionAlign.End => "end",
+        _ => "center",
+    };
+
+    private sealed record ArrangementConstantsDto(
+        double DiagonalSideShare, double DiagonalOverlapShare, double DiagonalPocketGap, double DiagonalBridgeGap,
+        double DiagonalBridgeHeight, double DiagonalFootRoom,
+        double StackedMaxWidthShare, double StackedBridgeShare, double StackedBridgeMin, double StackedBridgeMinWidth,
+        double StackedBridgeWidthShare, double StackedCaptionSpace, double StackedCaptionGap, double StackedVerticalPad,
+        double LandscapeDiagonalBridgeGap, double LandscapeDiagonalBridgeMinWidth, double LandscapeDiagonalBridgeWidthShare,
+        double LandscapeStackedBridgeMin,
+        double LandscapeStackedWidthShare, double LandscapeStackedBridgeShare, double LandscapeStackedBridgeMinWidth,
+        double LandscapeStackedBridgeWidthShare, double LandscapeStackedCaptionShare);
+
+    private sealed record ArrangementKeyCase(string? Key, string Expected);
+    private sealed record ArrangeCase(string Name, string Arrangement, bool Portrait, BoxDto Stage, double ViewportWidth,
+        ArrangedLayoutDto Expected);
+    private sealed record FrameForCase(string Name, string Arrangement, bool Portrait, double ElapsedSec, double DurationSec,
+        BoxDto Slot, BoxDto Stage, double ViewportWidth, StateDto Expected);
+    private sealed record InFrontCase(string Arrangement, double OutgoingGain, double IncomingGain, bool Expected);
+
     private sealed record PhaseSecondsCase(double DurationSec, double Expected);
     private sealed record PresentsCase(double DurationSec, bool Expected);
     private sealed record GainCase(double Gain, double Expected);
@@ -110,7 +144,12 @@ public sealed class MixSceneContractTests
         List<FrameCase> Frame,
         List<StepClockCase> StepClock,
         List<PairCase> PortraitPair,
-        List<FrameCase> PortraitFrame);
+        List<FrameCase> PortraitFrame,
+        ArrangementConstantsDto ArrangementConstants,
+        List<ArrangementKeyCase> ParseArrangement,
+        List<ArrangeCase> Arrange,
+        List<FrameForCase> FrameFor,
+        List<InFrontCase> IncomingInFront);
 
     private static string FindRepoRoot()
     {
@@ -323,9 +362,80 @@ public sealed class MixSceneContractTests
             }
         }
 
+        var arrangementConstants = new ArrangementConstantsDto(
+            MixScene.DiagonalSideShare, MixScene.DiagonalOverlapShare, MixScene.DiagonalPocketGap, MixScene.DiagonalBridgeGap,
+            MixScene.DiagonalBridgeHeight, MixScene.DiagonalFootRoom,
+            MixScene.StackedMaxWidthShare, MixScene.StackedBridgeShare, MixScene.StackedBridgeMin, MixScene.StackedBridgeMinWidth,
+            MixScene.StackedBridgeWidthShare, MixScene.StackedCaptionSpace, MixScene.StackedCaptionGap, MixScene.StackedVerticalPad,
+            MixScene.LandscapeDiagonalBridgeGap, MixScene.LandscapeDiagonalBridgeMinWidth, MixScene.LandscapeDiagonalBridgeWidthShare,
+            MixScene.LandscapeStackedBridgeMin,
+            MixScene.LandscapeStackedWidthShare, MixScene.LandscapeStackedBridgeShare, MixScene.LandscapeStackedBridgeMinWidth,
+            MixScene.LandscapeStackedBridgeWidthShare, MixScene.LandscapeStackedCaptionShare);
+
+        var parseArrangement = new List<ArrangementKeyCase>();
+        foreach (string? key in new[] { "pair", "diagonal", "stacked", " Diagonal ", "STACKED", "columns", "", null })
+            parseArrangement.Add(new(key, MixScene.ArrangementKey(MixScene.ParseArrangement(key))));
+
+        var arrangements = new[] { MixScene.Arrangement.Pair, MixScene.Arrangement.Diagonal, MixScene.Arrangement.Stacked };
+        var narrowStage = new MixScene.Box(0, 80, 360, 400);
+        var portraitViewportsForArrange = new (string Label, MixScene.Box Stage, double Vw)[]
+        {
+            ("iPhone 390x844", iphoneStage, 390),
+            ("Android 412x915", androidPortraitStage, 412),
+            ("narrow 360x640", narrowStage, 360),
+            ("tiny 240x260", tinyPortraitStage, 240),
+        };
+        var bigPictureStage = new MixScene.Box(0, 120, 1920, 820);
+        var phoneLandscapeStage = new MixScene.Box(0, 56, 915, 300);
+        var compactLandscapeStage = new MixScene.Box(0, 64, 1280, 560);
+        var landscapeViewportsForArrange = new (string Label, MixScene.Box Stage, double Vw)[]
+        {
+            ("Big Picture 1920x1080", bigPictureStage, 1920),
+            ("compact 1280x720", compactLandscapeStage, 1280),
+            ("phone landscape 915x412", phoneLandscapeStage, 915),
+        };
+        var arrange = new List<ArrangeCase>();
+        foreach (var a in arrangements)
+        {
+            foreach (var (label, stage, vw) in portraitViewportsForArrange)
+                arrange.Add(new($"{MixScene.ArrangementKey(a)} portrait {label}", MixScene.ArrangementKey(a), true,
+                    BoxDto.From(stage), vw, ArrangedLayoutDto.From(MixScene.Arrange(a, true, stage, vw))));
+            foreach (var (label, stage, vw) in landscapeViewportsForArrange)
+                arrange.Add(new($"{MixScene.ArrangementKey(a)} landscape {label}", MixScene.ArrangementKey(a), false,
+                    BoxDto.From(stage), vw, ArrangedLayoutDto.From(MixScene.Arrange(a, false, stage, vw))));
+        }
+
+        var frameFor = new List<FrameForCase>();
+        var bigPictureSlot = new MixScene.Box(160, 200, 600, 600);
+        var frameForViewports = new (string Label, bool Portrait, MixScene.Box Slot, MixScene.Box Stage, double Vw)[]
+        {
+            ("iPhone 390x844", true, iphoneSlot, iphoneStage, 390),
+            ("Big Picture 1920x1080", false, bigPictureSlot, bigPictureStage, 1920),
+        };
+        foreach (var a in new[] { MixScene.Arrangement.Diagonal, MixScene.Arrangement.Stacked })
+        foreach (var (label, portrait, slot, stage, vw) in frameForViewports)
+        {
+            const double d = 6.0;
+            foreach (double share in new[] { 0, 0.25, 0.5, 0.75, 1 })
+            {
+                double t = share * d;
+                frameFor.Add(new($"{MixScene.ArrangementKey(a)} {label} t={share}d", MixScene.ArrangementKey(a), portrait,
+                    t, d, BoxDto.From(slot), BoxDto.From(stage), vw,
+                    StateDto.From(MixScene.FrameFor(a, portrait, t, d, slot, stage, vw))));
+            }
+        }
+
+        var inFront = new List<InFrontCase>();
+        foreach (var a in arrangements)
+        foreach (double share in new[] { 0, 0.25, 0.49, 0.5, 0.51, 0.75, 1 })
+        {
+            double angle = share * Math.PI / 2, outGain = Math.Cos(angle), inGain = Math.Sin(angle);
+            inFront.Add(new(MixScene.ArrangementKey(a), outGain, inGain, MixScene.IncomingInFront(a, outGain, inGain)));
+        }
+
         return new MixSceneContract(
             Tolerance, constants, phaseSeconds, presents, depth, dim, grow, pair, frame, stepClock,
-            portraitPair, portraitFrame);
+            portraitPair, portraitFrame, arrangementConstants, parseArrangement, arrange, frameFor, inFront);
     }
 
     private static PairCase MakePair(string name, MixScene.Box stage, double viewportWidth) =>
@@ -462,5 +572,64 @@ public sealed class MixSceneContractTests
             AssertClose(c.Expected.OutgoingGain, actual.OutgoingGain, tol, $"portraitFrame[{c.Name}].outgoingGain");
             AssertClose(c.Expected.IncomingGain, actual.IncomingGain, tol, $"portraitFrame[{c.Name}].incomingGain");
         }
+
+        var k = contract.ArrangementConstants;
+        AssertClose(k.DiagonalSideShare, MixScene.DiagonalSideShare, tol, "arrangementConstants.diagonalSideShare");
+        AssertClose(k.DiagonalOverlapShare, MixScene.DiagonalOverlapShare, tol, "arrangementConstants.diagonalOverlapShare");
+        AssertClose(k.DiagonalPocketGap, MixScene.DiagonalPocketGap, tol, "arrangementConstants.diagonalPocketGap");
+        AssertClose(k.DiagonalBridgeGap, MixScene.DiagonalBridgeGap, tol, "arrangementConstants.diagonalBridgeGap");
+        AssertClose(k.DiagonalBridgeHeight, MixScene.DiagonalBridgeHeight, tol, "arrangementConstants.diagonalBridgeHeight");
+        AssertClose(k.DiagonalFootRoom, MixScene.DiagonalFootRoom, tol, "arrangementConstants.diagonalFootRoom");
+        AssertClose(k.StackedMaxWidthShare, MixScene.StackedMaxWidthShare, tol, "arrangementConstants.stackedMaxWidthShare");
+        AssertClose(k.StackedBridgeShare, MixScene.StackedBridgeShare, tol, "arrangementConstants.stackedBridgeShare");
+        AssertClose(k.StackedBridgeMin, MixScene.StackedBridgeMin, tol, "arrangementConstants.stackedBridgeMin");
+        AssertClose(k.StackedBridgeMinWidth, MixScene.StackedBridgeMinWidth, tol, "arrangementConstants.stackedBridgeMinWidth");
+        AssertClose(k.StackedBridgeWidthShare, MixScene.StackedBridgeWidthShare, tol, "arrangementConstants.stackedBridgeWidthShare");
+        AssertClose(k.StackedCaptionSpace, MixScene.StackedCaptionSpace, tol, "arrangementConstants.stackedCaptionSpace");
+        AssertClose(k.StackedCaptionGap, MixScene.StackedCaptionGap, tol, "arrangementConstants.stackedCaptionGap");
+        AssertClose(k.StackedVerticalPad, MixScene.StackedVerticalPad, tol, "arrangementConstants.stackedVerticalPad");
+        AssertClose(k.LandscapeDiagonalBridgeGap, MixScene.LandscapeDiagonalBridgeGap, tol, "arrangementConstants.landscapeDiagonalBridgeGap");
+        AssertClose(k.LandscapeDiagonalBridgeMinWidth, MixScene.LandscapeDiagonalBridgeMinWidth, tol, "arrangementConstants.landscapeDiagonalBridgeMinWidth");
+        AssertClose(k.LandscapeDiagonalBridgeWidthShare, MixScene.LandscapeDiagonalBridgeWidthShare, tol, "arrangementConstants.landscapeDiagonalBridgeWidthShare");
+        AssertClose(k.LandscapeStackedBridgeMin, MixScene.LandscapeStackedBridgeMin, tol, "arrangementConstants.landscapeStackedBridgeMin");
+        AssertClose(k.LandscapeStackedWidthShare, MixScene.LandscapeStackedWidthShare, tol, "arrangementConstants.landscapeStackedWidthShare");
+        AssertClose(k.LandscapeStackedBridgeShare, MixScene.LandscapeStackedBridgeShare, tol, "arrangementConstants.landscapeStackedBridgeShare");
+        AssertClose(k.LandscapeStackedBridgeMinWidth, MixScene.LandscapeStackedBridgeMinWidth, tol, "arrangementConstants.landscapeStackedBridgeMinWidth");
+        AssertClose(k.LandscapeStackedBridgeWidthShare, MixScene.LandscapeStackedBridgeWidthShare, tol, "arrangementConstants.landscapeStackedBridgeWidthShare");
+        AssertClose(k.LandscapeStackedCaptionShare, MixScene.LandscapeStackedCaptionShare, tol, "arrangementConstants.landscapeStackedCaptionShare");
+
+        foreach (var c in contract.ParseArrangement)
+            Assert.Equal(c.Expected, MixScene.ArrangementKey(MixScene.ParseArrangement(c.Key)));
+
+        foreach (var c in contract.Arrange)
+        {
+            var actual = MixScene.Arrange(MixScene.ParseArrangement(c.Arrangement), c.Portrait, c.Stage.ToBox(), c.ViewportWidth);
+            AssertBoxClose(c.Expected.Left, actual.Left, tol, $"arrange[{c.Name}].left");
+            AssertBoxClose(c.Expected.Right, actual.Right, tol, $"arrange[{c.Name}].right");
+            AssertBoxClose(c.Expected.Bridge, actual.Bridge, tol, $"arrange[{c.Name}].bridge");
+            AssertBoxClose(c.Expected.LeftCaption, actual.LeftCaption, tol, $"arrange[{c.Name}].leftCaption");
+            AssertBoxClose(c.Expected.RightCaption, actual.RightCaption, tol, $"arrange[{c.Name}].rightCaption");
+            Assert.Equal(c.Expected.LeftCaptionAlign, AlignKey(actual.LeftCaptionAlign));
+            Assert.Equal(c.Expected.RightCaptionAlign, AlignKey(actual.RightCaptionAlign));
+            Assert.Equal(c.Expected.ShowRoles, actual.ShowRoles);
+        }
+
+        foreach (var c in contract.FrameFor)
+        {
+            var actual = MixScene.FrameFor(MixScene.ParseArrangement(c.Arrangement), c.Portrait, c.ElapsedSec, c.DurationSec,
+                c.Slot.ToBox(), c.Stage.ToBox(), c.ViewportWidth);
+            AssertBoxClose(c.Expected.Outgoing, actual.Outgoing, tol, $"frameFor[{c.Name}].outgoing");
+            AssertClose(c.Expected.OutgoingOpacity, actual.OutgoingOpacity, tol, $"frameFor[{c.Name}].outgoingOpacity");
+            AssertBoxClose(c.Expected.Incoming, actual.Incoming, tol, $"frameFor[{c.Name}].incoming");
+            AssertClose(c.Expected.IncomingOpacity, actual.IncomingOpacity, tol, $"frameFor[{c.Name}].incomingOpacity");
+            AssertClose(c.Expected.Beams, actual.Beams, tol, $"frameFor[{c.Name}].beams");
+            AssertClose(c.Expected.Captions, actual.Captions, tol, $"frameFor[{c.Name}].captions");
+            AssertClose(c.Expected.Fader, actual.Fader, tol, $"frameFor[{c.Name}].fader");
+            AssertClose(c.Expected.OutgoingGain, actual.OutgoingGain, tol, $"frameFor[{c.Name}].outgoingGain");
+            AssertClose(c.Expected.IncomingGain, actual.IncomingGain, tol, $"frameFor[{c.Name}].incomingGain");
+        }
+
+        foreach (var c in contract.IncomingInFront)
+            Assert.Equal(c.Expected, MixScene.IncomingInFront(MixScene.ParseArrangement(c.Arrangement), c.OutgoingGain, c.IncomingGain));
     }
 }

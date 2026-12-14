@@ -7,7 +7,10 @@ namespace Openfy.Core;
 /// crossfader between them shows how far the mix has gone. Then the outgoing drifts out to the left and the incoming
 /// grows back to the slot. Paced by the real mix progress, not by a clock of its own. In portrait (phone) viewports,
 /// <see cref="PortraitPair"/> and <see cref="PortraitFrame"/> keep the two covers side by side and place the crossfader
-/// full width underneath them.
+/// full width underneath them. <see cref="Arrange"/> and <see cref="FrameFor"/> add the user-selectable
+/// <see cref="Arrangement"/>s: <c>Diagonal</c> (outgoing top left, incoming bottom right overlapping it, captions in the
+/// free corners, crossfader underneath) and <c>Stacked</c> (outgoing on top, crossfader in the middle, incoming below),
+/// each in portrait and landscape; <see cref="Layout"/> also carries where each caption goes.
 /// Twins: shared/utils/mix-scene.ts and Android ui/MixScene.kt, pinned by tests/fixtures/mix-scene-contract.json
 /// (it is not part of <see cref="Immersive"/>).
 /// </summary>
@@ -40,6 +43,49 @@ public static class MixScene
     /// <summary>Portrait (phone) pair: covers side by side, the crossfader full width underneath.</summary>
     public const double PortraitPairGap = 18, PortraitCaptionSpace = 50, PortraitCaptionGap = 10,
         PortraitBridgeGap = 28, PortraitBridgeHeight = 128, PortraitMaxHeightShare = 0.44, PortraitFootRoom = 24;
+    /// <summary>
+    /// Diagonal pair: each cover takes 57 % of the group width (the rest is the caption pocket beside it), the covers
+    /// overlap by 10 % of a side vertically, and a full-width crossfader sits underneath. One formula for portrait and
+    /// landscape: when the stage height limits the side, the group narrows with it.
+    /// </summary>
+    public const double DiagonalSideShare = 0.57, DiagonalOverlapShare = 0.10, DiagonalPocketGap = 14,
+        DiagonalBridgeGap = 22, DiagonalBridgeHeight = 124, DiagonalFootRoom = 24;
+    /// <summary>
+    /// Stacked column: outgoing on top, crossfader, incoming below. Portrait puts each caption under its cover;
+    /// landscape puts it to the right of its cover to save height.
+    /// </summary>
+    public const double StackedMaxWidthShare = 0.54, StackedBridgeShare = 0.56, StackedBridgeMin = 112,
+        StackedBridgeMinWidth = 240, StackedBridgeWidthShare = 1.45, StackedCaptionSpace = 44, StackedCaptionGap = 8,
+        StackedVerticalPad = 12;
+    /// <summary>Landscape diagonal: the crossfader sits right of the pair, as wide as a side (at least 280 px).</summary>
+    public const double LandscapeDiagonalBridgeGap = 40, LandscapeDiagonalBridgeMinWidth = 280,
+        LandscapeDiagonalBridgeWidthShare = 1.0;
+    /// <summary>Landscape column: a slimmer crossfader (at least 88 px tall) leaves more height to the covers.</summary>
+    public const double LandscapeStackedBridgeMin = 88;
+    public const double LandscapeStackedWidthShare = 0.28, LandscapeStackedBridgeShare = 0.45,
+        LandscapeStackedBridgeMinWidth = 360, LandscapeStackedBridgeWidthShare = 1.6, LandscapeStackedCaptionShare = 1.2;
+
+    /// <summary>User-selectable geometry of the scene; persisted as <c>pair</c>, <c>diagonal</c> or <c>stacked</c>.</summary>
+    public enum Arrangement { Pair, Diagonal, Stacked }
+
+    /// <summary>Horizontal alignment of a caption's text inside its box.</summary>
+    public enum CaptionAlign { Start, Center, End }
+
+    /// <summary>The stored key of <paramref name="arrangement"/>.</summary>
+    public static string ArrangementKey(Arrangement arrangement) => arrangement switch
+    {
+        Arrangement.Diagonal => "diagonal",
+        Arrangement.Stacked => "stacked",
+        _ => "pair",
+    };
+
+    /// <summary>Reads a stored key; anything unknown (old settings, typos) is <see cref="Arrangement.Pair"/>.</summary>
+    public static Arrangement ParseArrangement(string? key) => key?.Trim().ToLowerInvariant() switch
+    {
+        "diagonal" => Arrangement.Diagonal,
+        "stacked" => Arrangement.Stacked,
+        _ => Arrangement.Pair,
+    };
 
     public readonly record struct Box(double X, double Y, double Width, double Height)
     {
@@ -58,8 +104,19 @@ public static class MixScene
         Box Outgoing, double OutgoingOpacity, Box Incoming, double IncomingOpacity,
         double Beams, double Captions, double Fader, double OutgoingGain, double IncomingGain);
 
-    /// <summary>The resting pair and the room between them for the crossfader.</summary>
-    public readonly record struct Layout(Box Left, Box Right, Box Bridge);
+    /// <summary>
+    /// The resting pair and the room for the crossfader. The caption boxes hold each cover's title and artist (and,
+    /// when <c>ShowRoles</c>, the «Sale»/«Entra» label above them), aligned by <c>LeftCaptionAlign</c>/<c>RightCaptionAlign</c>
+    /// and vertically centred in their box when the box is taller than the text.
+    /// </summary>
+    public readonly record struct Layout(Box Left, Box Right, Box Bridge)
+    {
+        public Box LeftCaption { get; init; }
+        public Box RightCaption { get; init; }
+        public CaptionAlign LeftCaptionAlign { get; init; }
+        public CaptionAlign RightCaptionAlign { get; init; }
+        public bool ShowRoles { get; init; }
+    }
 
     /// <summary>Length of the enter (and exit) phase for a mix of <paramref name="durationSec"/>.</summary>
     public static double PhaseSeconds(double durationSec) =>
@@ -136,7 +193,14 @@ public static class MixScene
         side = Math.Max(1, side);
         double gap = Math.Max(BridgeMin, side * BridgeShare);
         double x = (vw - 2 * side - gap) / 2, y = stage.Y + (stage.Height - side - CaptionSpace) / 2;
-        return new(new Box(x, y, side, side), new Box(x + side + gap, y, side, side), new Box(x + side, y, gap, side));
+        double captionY = y + side + CaptionGap, captionH = CaptionSpace - CaptionGap;
+        return new(new Box(x, y, side, side), new Box(x + side + gap, y, side, side), new Box(x + side, y, gap, side))
+        {
+            LeftCaption = new Box(x, captionY, side, captionH),
+            RightCaption = new Box(x + side + gap, captionY, side, captionH),
+            LeftCaptionAlign = CaptionAlign.Center,
+            RightCaptionAlign = CaptionAlign.Center,
+        };
     }
 
     /// <summary>
@@ -153,11 +217,141 @@ public static class MixScene
         double pairW = 2 * side + PortraitPairGap;
         double totalH = side + PortraitCaptionSpace + PortraitBridgeGap + PortraitBridgeHeight;
         double x = (vw - pairW) / 2, y = stage.Y + (stage.Height - totalH) / 2;
+        double captionY = y + side + PortraitCaptionGap, captionH = PortraitCaptionSpace - PortraitCaptionGap;
         return new(
             new Box(x, y, side, side),
             new Box(x + side + PortraitPairGap, y, side, side),
-            new Box(x, y + side + PortraitCaptionSpace + PortraitBridgeGap, pairW, PortraitBridgeHeight));
+            new Box(x, y + side + PortraitCaptionSpace + PortraitBridgeGap, pairW, PortraitBridgeHeight))
+        {
+            LeftCaption = new Box(x, captionY, side, captionH),
+            RightCaption = new Box(x + side + PortraitPairGap, captionY, side, captionH),
+            LeftCaptionAlign = CaptionAlign.Center,
+            RightCaptionAlign = CaptionAlign.Center,
+        };
     }
+
+    /// <summary>
+    /// Diagonal resting pair: outgoing (<c>Left</c>) at the top left, incoming (<c>Right</c>) at the bottom right
+    /// overlapping it by <see cref="DiagonalOverlapShare"/> of a side, each caption in the free corner beside its cover
+    /// (right of the outgoing, left of the incoming). Portrait puts the crossfader the group's full width underneath;
+    /// landscape, where height is short, puts it to the right of the group, vertically centred.
+    /// </summary>
+    public static Layout DiagonalPair(Box stage, double viewportWidth, bool portrait)
+    {
+        double vw = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.Right;
+        double available = Math.Max(0, vw * (1 - 2 * StageMargin));
+        double side, groupW, bridgeW, totalW, totalH;
+        if (portrait)
+        {
+            double availableH = Math.Max(0, stage.Height - DiagonalBridgeGap - DiagonalBridgeHeight - DiagonalFootRoom);
+            side = Math.Max(1, Math.Min(available * DiagonalSideShare, availableH / (2 - DiagonalOverlapShare)));
+            groupW = Math.Min(available, side / DiagonalSideShare);
+            bridgeW = groupW;
+            totalW = groupW;
+            totalH = 2 * side - side * DiagonalOverlapShare + DiagonalBridgeGap + DiagonalBridgeHeight;
+        }
+        else
+        {
+            double availableH = Math.Max(0, stage.Height - DiagonalFootRoom);
+            // Group (side / share) + gap + crossfader (at least its minimum width) must fit the available width.
+            double byWidth = (available - LandscapeDiagonalBridgeGap - LandscapeDiagonalBridgeMinWidth) * DiagonalSideShare;
+            side = Math.Max(1, Math.Min(byWidth, availableH / (2 - DiagonalOverlapShare)));
+            groupW = side / DiagonalSideShare;
+            bridgeW = Math.Max(0, Math.Min(available - groupW - LandscapeDiagonalBridgeGap,
+                Math.Max(LandscapeDiagonalBridgeMinWidth, side * LandscapeDiagonalBridgeWidthShare)));
+            totalW = groupW + LandscapeDiagonalBridgeGap + bridgeW;
+            totalH = 2 * side - side * DiagonalOverlapShare;
+        }
+        double overlap = side * DiagonalOverlapShare, pairH = 2 * side - overlap;
+        double leftX = (vw - totalW) / 2, rightX = leftX + groupW - side;
+        double topY = stage.Y + (stage.Height - totalH) / 2, bottomY = topY + side - overlap;
+        double pocketW = Math.Max(0, groupW - side - DiagonalPocketGap), pocketH = side - overlap;
+        var bridge = portrait
+            ? new Box(leftX, topY + pairH + DiagonalBridgeGap, groupW, DiagonalBridgeHeight)
+            : new Box(leftX + groupW + LandscapeDiagonalBridgeGap, topY + (pairH - DiagonalBridgeHeight) / 2, bridgeW,
+                DiagonalBridgeHeight);
+        return new(new Box(leftX, topY, side, side), new Box(rightX, bottomY, side, side), bridge)
+        {
+            LeftCaption = new Box(leftX + side + DiagonalPocketGap, topY, pocketW, pocketH),
+            RightCaption = new Box(leftX, topY + side, pocketW, pocketH),
+            LeftCaptionAlign = CaptionAlign.Start,
+            RightCaptionAlign = CaptionAlign.End,
+            ShowRoles = true,
+        };
+    }
+
+    /// <summary>
+    /// Stacked column: outgoing (<c>Left</c>) on top, the crossfader, incoming (<c>Right</c>) below, centred on the
+    /// viewport. Portrait puts each caption under its cover; landscape puts it to the right of its cover.
+    /// </summary>
+    public static Layout StackedPair(Box stage, double viewportWidth, bool portrait)
+    {
+        double vw = double.IsFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.Right;
+        double available = Math.Max(0, vw * (1 - 2 * StageMargin));
+        if (portrait)
+        {
+            double availableH = Math.Max(0, stage.Height - 2 * StackedVerticalPad - 2 * StackedCaptionSpace);
+            double side = Math.Max(1, Math.Min(available * StackedMaxWidthShare,
+                Math.Min(availableH / (2 + StackedBridgeShare), (availableH - StackedBridgeMin) / 2)));
+            double bridgeH = Math.Max(StackedBridgeMin, side * StackedBridgeShare);
+            double bridgeW = Math.Min(available, Math.Max(StackedBridgeMinWidth, side * StackedBridgeWidthShare));
+            double totalH = 2 * side + 2 * StackedCaptionSpace + bridgeH;
+            double x = (vw - side) / 2, topY = stage.Y + (stage.Height - totalH) / 2;
+            double bridgeY = topY + side + StackedCaptionSpace, bottomY = bridgeY + bridgeH;
+            double captionH = StackedCaptionSpace - StackedCaptionGap;
+            return new(
+                new Box(x, topY, side, side),
+                new Box(x, bottomY, side, side),
+                new Box((vw - bridgeW) / 2, bridgeY, bridgeW, bridgeH))
+            {
+                LeftCaption = new Box(x, topY + side + StackedCaptionGap, side, captionH),
+                RightCaption = new Box(x, bottomY + side + StackedCaptionGap, side, captionH),
+                LeftCaptionAlign = CaptionAlign.Center,
+                RightCaptionAlign = CaptionAlign.Center,
+            };
+        }
+        else
+        {
+            double availableH = Math.Max(0, stage.Height - 2 * StackedVerticalPad);
+            double side = Math.Max(1, Math.Min(available * LandscapeStackedWidthShare,
+                Math.Min(availableH / (2 + LandscapeStackedBridgeShare), (availableH - LandscapeStackedBridgeMin) / 2)));
+            double bridgeH = Math.Max(LandscapeStackedBridgeMin, side * LandscapeStackedBridgeShare);
+            double bridgeW = Math.Min(available, Math.Max(LandscapeStackedBridgeMinWidth, side * LandscapeStackedBridgeWidthShare));
+            double totalH = 2 * side + bridgeH;
+            double x = (vw - side) / 2, topY = stage.Y + (stage.Height - totalH) / 2;
+            double bottomY = topY + side + bridgeH;
+            double captionX = x + side + DiagonalPocketGap;
+            double captionW = Math.Max(0, Math.Min(side * LandscapeStackedCaptionShare, vw * (1 - StageMargin) - captionX));
+            return new(
+                new Box(x, topY, side, side),
+                new Box(x, bottomY, side, side),
+                new Box((vw - bridgeW) / 2, topY + side, bridgeW, bridgeH))
+            {
+                LeftCaption = new Box(captionX, topY, captionW, side),
+                RightCaption = new Box(captionX, bottomY, captionW, side),
+                LeftCaptionAlign = CaptionAlign.Start,
+                RightCaptionAlign = CaptionAlign.Start,
+            };
+        }
+    }
+
+    /// <summary>
+    /// The resting layout of <paramref name="arrangement"/>: <see cref="Pair"/>/<see cref="PortraitPair"/>,
+    /// <see cref="DiagonalPair"/> or <see cref="StackedPair"/>.
+    /// </summary>
+    public static Layout Arrange(Arrangement arrangement, bool portrait, Box stage, double viewportWidth) => arrangement switch
+    {
+        Arrangement.Diagonal => DiagonalPair(stage, viewportWidth, portrait),
+        Arrangement.Stacked => StackedPair(stage, viewportWidth, portrait),
+        _ => portrait ? PortraitPair(stage, viewportWidth) : Pair(stage, viewportWidth),
+    };
+
+    /// <summary>
+    /// True when the incoming cover is drawn above the outgoing one. Only <see cref="Arrangement.Diagonal"/> overlaps
+    /// the covers: the outgoing stays in front until the mix's midpoint (equal gains), then the incoming takes over.
+    /// </summary>
+    public static bool IncomingInFront(Arrangement arrangement, double outgoingGain, double incomingGain) =>
+        arrangement == Arrangement.Diagonal && incomingGain >= outgoingGain;
 
     /// <summary>
     /// The scene at <paramref name="elapsedSec"/> into a mix of <paramref name="durationSec"/>. <paramref name="slot"/>,
@@ -173,6 +367,14 @@ public static class MixScene
     /// </summary>
     public static State PortraitFrame(double elapsedSec, double durationSec, Box slot, Box stage, double viewportWidth) =>
         FrameIn(PortraitPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth);
+
+    /// <summary>
+    /// The scene of <paramref name="arrangement"/> at <paramref name="elapsedSec"/>: same phases, curves and gains as
+    /// <see cref="Frame"/>, resting on <see cref="Arrange"/>.
+    /// </summary>
+    public static State FrameFor(Arrangement arrangement, bool portrait, double elapsedSec, double durationSec, Box slot,
+        Box stage, double viewportWidth) =>
+        FrameIn(Arrange(arrangement, portrait, stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth);
 
     static State FrameIn(Layout pair, double elapsedSec, double durationSec, Box slot, double viewportWidth)
     {
