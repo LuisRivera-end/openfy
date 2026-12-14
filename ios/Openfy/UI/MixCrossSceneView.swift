@@ -12,8 +12,10 @@ struct MixAnchorKey: PreferenceKey {
 }
 
 extension View {
+    // transformAnchorPreference merges into what descendants reported: the stage contains the art,
+    // and anchorPreference would replace the art anchor with the stage's own.
     func mixAnchor(_ key: MixAnchor) -> some View {
-        anchorPreference(key: MixAnchorKey.self, value: .bounds) { [key: $0] }
+        transformAnchorPreference(key: MixAnchorKey.self, value: .bounds) { value, anchor in value[key] = anchor }
     }
 
     func mixHidden(_ hidden: Bool) -> some View {
