@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.16.1",
+      "date": "2026-12-13",
+      "summary": "La mezcla de portadas «Cruce» de AutoMix y Crossfade, hasta ahora solo en Windows, llega a la web, la PWA y Android.",
+      "items": [
+        { "type": "new", "text": "En la web y la PWA, Big Picture muestra las dos portadas mezclándose, con el deslizador de cruce, durante AutoMix o Crossfade." },
+        { "type": "new", "text": "En el teléfono, tanto en la PWA como en Android, el reproductor expandido muestra la mezcla en vertical con las portadas lado a lado y el deslizador de cruce debajo." },
+        { "type": "new", "text": "En Android, Big Picture en horizontal muestra la mezcla de portadas." },
+        { "type": "improved", "text": "Durante la mezcla, el progreso sigue a la canción entrante desde el principio, como en Windows." },
+        { "type": "improved", "text": "Los textos del deslizador de cruce (modo, segundos, tempo y tono) coinciden en todas las plataformas." }
+      ]
+    },
+    {
       "version": "0.16.0",
       "date": "2026-12-13",
       "summary": "AutoMix afina las mezclas en todas las plataformas: golpes alineados, reproducción sin huecos y respeto a los álbumes continuos.",

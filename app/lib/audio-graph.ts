@@ -139,6 +139,8 @@ let effects: AudioEffectsSettings = DEFAULT_AUDIO_EFFECTS
 let activeDeck: AudioDeckId = 'a'
 let mixActive = false
 let mixPrepared = false
+let mixStartTime: number | null = null
+let mixDurationSec = 0
 const deckNormDb: Record<AudioDeckId, number> = { a: 0, b: 0 }
 const deckNormOn: Record<AudioDeckId, boolean> = { a: false, b: false }
 let wired = false, bypassTimer: ReturnType<typeof setTimeout> | undefined, rewireTimer: ReturnType<typeof setTimeout> | undefined
@@ -270,6 +272,8 @@ export function setActiveAudioDeck(deck: AudioDeckId) {
   activeDeck = deck
   mixActive = false
   mixPrepared = false
+  mixStartTime = null
+  mixDurationSec = 0
   deckNormOn[standby] = false
   deckNormDb[standby] = 0
   media = decks[deck]?.element ?? media
@@ -325,6 +329,8 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
     return
   }
   mixActive = true
+  mixStartTime = null
+  mixDurationSec = 0
   try {
     if (!context) return
     if (context.state === 'suspended') void context.resume().catch(() => {})
@@ -366,6 +372,9 @@ export function scheduleMixTransition(outgoing: AudioDeckId, incoming: AudioDeck
       outDeck.bassFilter.gain.setValueAtTime(0, now)
       inDeck.bassFilter.gain.setValueAtTime(0, now)
     }
+
+    mixStartTime = now
+    mixDurationSec = durationSec
   } catch { /* Playback remains the primary capability. */ }
 }
 
@@ -375,6 +384,8 @@ export function finishMixTransition(active: AudioDeckId, recoveryMs = FADE_SECON
   activeDeck = active
   mixActive = false
   mixPrepared = false
+  mixStartTime = null
+  mixDurationSec = 0
   deckNormOn[standby] = false
   deckNormDb[standby] = 0
   media = decks[active]?.element ?? media
@@ -416,6 +427,8 @@ export function cancelMixTransition(keepDeck: AudioDeckId) {
   activeDeck = keepDeck
   mixActive = false
   mixPrepared = false
+  mixStartTime = null
+  mixDurationSec = 0
   deckNormOn[other] = false
   deckNormDb[other] = 0
   media = decks[keepDeck]?.element ?? media
@@ -437,6 +450,18 @@ export function cancelMixTransition(keepDeck: AudioDeckId) {
     }
     applyEffects()
   } catch { /* Playback remains the primary capability. */ }
+}
+
+/** Clamps an elapsed mix time (in seconds) to `[0, durationSec]`. */
+export function clampMixElapsed(elapsedSec: number, durationSec: number): number {
+  if (!Number.isFinite(elapsedSec) || !Number.isFinite(durationSec) || durationSec <= 0) return 0
+  return Math.max(0, Math.min(durationSec, elapsedSec))
+}
+
+/** Elapsed seconds since the scheduled Web Audio mix curve started, or null when no curve is active. */
+export function mixElapsedSec(): number | null {
+  if (!context || !mixActive || mixStartTime === null || mixDurationSec <= 0) return null
+  return clampMixElapsed(context.currentTime - mixStartTime, mixDurationSec)
 }
 
 /** Read-only diagnostic of the real graph (AudioParam values), for tests and support. */

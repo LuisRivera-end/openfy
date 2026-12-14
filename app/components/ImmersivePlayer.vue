@@ -7,6 +7,7 @@ import { nextQueueDrawerState, type QueueDrawerState } from '../../shared/utils/
 import { turnedPlayerKey } from '../composables/useMobileBigPicture'
 import { wasQueueDragEscape } from '../composables/useQueueDrawerGestures'
 import { MOTION_EASE_SPRING, morphCoverClone } from '../lib/motion'
+import type { MixCrossVisibility } from './MixCrossScene.vue'
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
 const player = usePlayerStore()
@@ -94,8 +95,15 @@ const { dragOffset: drawerDragOffset, dragging: drawerDragging, stageHandlers: d
 })
 watch([layout, docked], locateCard, { flush: 'post' })
 const displayed = computed(() => scene.value || current.value)
+const mixVis = ref<MixCrossVisibility>({
+  active: false,
+  hideCover: false,
+  hideInfo: false,
+  hideLyrics: false,
+  landed: false,
+})
 // A held expansion keeps the outgoing scene, so its layout waits until the new song is on screen.
-watch(() => [lyrics.result?.status ?? null, lyrics.loading, morphing.value] as const, ([status, loading, holding]) => {
+watch(() => [lyrics.result?.status ?? null, lyrics.loading, morphing.value || mixVis.value.active] as const, ([status, loading, holding]) => {
   if (holding) return
   layoutSlides.value = lyricsAnswered
   lyricsPane.value = bigPictureLyrics(status, loading, lyricsPane.value)
@@ -127,8 +135,12 @@ function onModeKey(event: KeyboardEvent) {
   chooseMode(!player.videoMode)
   void nextTick(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
 }
-const lyricsAnchorOffset = useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), morphing, layout, layoutSlides, columnBounds)
+const lyricsAnchorOffset = useBigPicturePresentation(dialog, desktop, idle, computed(() => !!card.value), computed(() => morphing.value || mixVis.value.active), layout, layoutSlides, columnBounds)
 const progress = computed(() => Number.isFinite(player.duration) && player.duration > 0 ? Math.max(0, Math.min(100, player.position / player.duration * 100)) : 0)
+const portraitPhone = computed(() => phone.value && !bigPicture.value && viewport.value.height >= viewport.value.width)
+function onMixVisibility(state: MixCrossVisibility) {
+  mixVis.value = state
+}
 
 function favoriteCurrent() {
   if (!current.value.favorite && appearance.effectiveMotionUi) {
@@ -284,7 +296,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card, 'is-video-stage': videoStage, 'has-queue-drawer': queueDrawerOpen }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
+  <dialog ref="dialog" v-bind="handlers" :class="{ 'motion-paused': !player.playing || !appearance.effects, 'big-picture': bigPicture, 'mobile-picture': mobile, 'picture-turned': turned, 'is-idle': idle, 'is-morphing': morphing, 'is-switching': switching, 'has-next-card': !!card, 'is-video-stage': videoStage, 'has-queue-drawer': queueDrawerOpen, 'is-mix-scene': mixVis.active, 'is-mix-cover-hidden': mixVis.hideCover, 'is-mix-info-hidden': mixVis.hideInfo, 'is-mix-lyrics-hidden': mixVis.hideLyrics, 'is-mix-landed': mixVis.landed }" :data-controls="idle ? 'compact' : 'full'" class="immersive" :aria-label="t('player.expandedDialog')" tabindex="-1" autofocus @close="onNativeClose" @cancel="cancel" @keydown.esc="escape">
   <div ref="stage" class="picture-stage" v-bind="drawerStageHandlers">
     <AmbientCanvas ref="ambient" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing && !scenes && !videoStage" :lyrics-scrim="layout === 'split' ? AMBIENT.lyricsScrim : 0" :scrim-eases="layoutSlides" />
     <BigPictureScenes v-if="scenes" :track-id="displayed.id" :lines="scenesLines" :artwork="displayed.artwork" :palette="displayed.palette" :playing="player.playing" />
@@ -305,16 +317,16 @@ onBeforeUnmount(() => {
           <button class="icon-button" :aria-label="t('player.expandedSongOptions')" @click="openMenu"><OIcon name="more" :size="24" /></button>
         </div>
       </header>
-      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
+      <div v-show="!scenesLines" ref="artworkSlotRef" class="immersive-artwork-slot" :inert="mixVis.hideCover"><AlbumCover class="immersive-artwork" :src="displayed.artwork" :title="displayed.album" :palette="displayed.palette" v-bind="layout === 'cover' && !mobile ? drag : {}">
         <MotionArt v-if="motion.url.value" :key="motion.url.value" :src="motion.url.value" :playing="player.playing" @failed="motion.failed" />
       </AlbumCover>
       </div>
-      <div ref="infoSlotRef" class="immersive-info-slot" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
+      <div ref="infoSlotRef" class="immersive-info-slot" :inert="mixVis.hideInfo" v-bind="layout === 'stacked' && !mobile ? drag : {}"><div class="immersive-info"><div><h1>{{ displayed.title }}</h1><p>{{ displayed.artist }}</p></div><button class="icon-button" :class="{ active: current.favorite, 'is-heart-popping': isHeartPopping }" :disabled="!library.connected" :aria-label="current.favorite ? t('player.unfavorite') : t('player.favorite')" :aria-pressed="current.favorite" @click="favoriteCurrent"><OIcon name="heart" :size="25" /></button>
         <div v-if="bigPicture" class="immersive-mini" :aria-hidden="!idle"><div role="progressbar" :aria-label="t('player.songProgress')" :aria-valuenow="Math.round(progress)" aria-valuemin="0" aria-valuemax="100" :aria-valuetext="t('player.seekValue', { current: formatTime(player.position), total: formatTime(player.duration) })" class="mini-track"><span :style="{ transform: `scaleX(${progress / 100})` }" /></div><div class="mini-times"><span>{{ formatTime(player.position) }}</span><span>{{ formatTime(player.duration) }}</span></div></div>
       </div></div>
       <Transition name="lyrics-pane" :css="lyricsPaneMotion()" :duration="{ enter: BIG_PICTURE.layoutMs, leave: 250 }">
         <div v-if="layout !== 'cover'" class="immersive-lyrics-slot">
-          <div class="immersive-lyrics" role="region" :aria-label="t('lyrics.title')">
+          <div class="immersive-lyrics" :inert="mixVis.hideLyrics" role="region" :aria-label="t('lyrics.title')">
             <LyricsPanel :key="bigPicture ? sceneKey : 'lyrics'" variant="immersive" :snap-on-load="bigPicture"
               :anchor="layout === 'split' ? .35 : .5" :depth="bigPicture" :big-picture="bigPicture"
               :changing-scene="morphing || switching" :anchor-offset="lyricsAnchorOffset" @retry="emit('retry')" />
@@ -350,6 +362,19 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="player.error || fullscreenError" class="notice" role="status">{{ player.error || fullscreenError }}</p>
     </div>
+    <MixCrossScene
+      :slot-el="artworkSlotRef"
+      :stage-el="stage"
+      :big-picture="bigPicture"
+      :mobile="mobile"
+      :turned="turned"
+      :idle="idle"
+      :scenes="scenes"
+      :video-stage="videoStage"
+      :portrait="portraitPhone"
+      :layout="layout"
+      @visibility="onMixVisibility"
+    />
     <aside v-if="bigPicture && card?.track && cardStyle && !videoStage" class="next-card" :class="{ 'is-dismissing': cardDismissing }" :style="cardStyle" :aria-label="t('player.nextTrack')">
       <AlbumCover :src="card.track.artwork" :palette="card.track.palette" :size="1024" class="next-card-artwork" />
       <div class="next-card-copy"><span>{{ t('player.upNext') }}</span><strong>{{ card.track.title }}</strong><p>{{ card.track.artist }}</p><div><span>{{ countdown }}</span><span v-if="card.track.duration > 0">{{ formatTime(card.track.duration) }}</span></div></div>

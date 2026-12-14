@@ -147,7 +147,13 @@ Todos los motores implementan el mismo conjunto de reglas de ejecución sobre `T
   - Indicador «AutoMix» / «Fundido» en el reproductor expandido (`PlayerView.swift`).
 - Consulta [ios-native.md](../platforms/ios/ios-native.md) para la arquitectura completa de iOS y las validaciones pendientes en iPhone físico.
 
-### Escena «Cruce» de Big Picture en Windows
+### Escena «Cruce» multiplataforma y señales por plataforma
+
+La escena «Cruce» ya está portada a **Windows**, **Web/PWA** y **Android** sobre el contrato compartido `MixScene` (`desktop/Openfy.Core/MixScene.cs`, `shared/utils/mix-scene.ts` y `android/app/src/main/java/app/openfy/android/ui/MixScene.kt`), fijado por `tests/fixtures/mix-scene-contract.json` (generado por xUnit `MixSceneContractTests` con `OPENFY_WRITE_MIX_SCENE_FIXTURE=1`, nunca a mano) y `tests/fixtures/mix-describe-contract.json` (`mixDescribe` / `MixScene.describe` / `DescribeMix`, con claves `player.mix.*` en `shared/locales`). En las tres plataformas el avance usa `StepClock` y oculta la tarjeta «A continuación» mientras `mixesTransitions` está activo.
+
+- **Windows:** `AudioEngine.TryGetTransitionProgress` lee el progreso del hilo de render WASAPI (`DeckMixerProvider`), con `MainViewModel.MixesTransitions` y `MixStarting`.
+- **Web/PWA:** `app/lib/audio-graph.ts` expone `mixElapsedSec()` sobre el tiempo de `AudioContext`, y el store `app/stores/player.ts` publica `mixScene`, `mixSceneElapsedSec()` y `mixesTransitions` para `app/components/MixCrossScene.vue` (en Big Picture horizontal y en el reproductor ampliado vertical de la PWA).
+- **Android:** `playback/MixSceneStore` expone un `StateFlow` (`scene` y `mixesTransitions`) actualizado por `PlaybackService` con la misma base `SystemClock.elapsedRealtime()` que el job de finalización de la transición, consumido por `ui/MixCrossScene.kt` en `MobileBigPicture` (horizontal) y `FullPlayer` (vertical, o horizontal en tabletas y pantallas anchas).
 
 Con efectos y animaciones activos, las mezclas de al menos 1,5 s muestran las dos portadas. Si hay Motion Art, la copia fija saliente aparece sobre el vídeo durante 140 ms en la misma posición. Después se detiene el vídeo y se descarta su último fotograma. El mini-progreso conserva los tiempos de la canción saliente hasta que vuelve la información de la entrante.
 
