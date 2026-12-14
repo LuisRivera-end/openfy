@@ -223,7 +223,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     public event Action<MixStart>? MixStarting;
     /// <summary>True when the next song arrives through a crossfade/AutoMix instead of a cut.
     /// Video mode keeps clean cuts for YouTube clips; repeat-one never advances.</summary>
-    public bool MixesTransitions => AudioEffects.TransitionMode != "off" && RepeatMode != "one"
+    public bool MixesTransitions => !SuppressSleepTransitions && AudioEffects.TransitionMode != "off" && RepeatMode != "one"
         && !(VideoMode && Current?.Entry.Source == "youtube");
     public event Action? LyricsChanged;
     public event Action? SettingsChanged;
@@ -819,17 +819,25 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     }
     public async Task AdvanceAsync(int direction, bool automatic = false, long? expectedGeneration = null)
     {
+        // Manual skips interrupt a fade but keep an end-of-track request armed.
+        if (!automatic && fadeStarted.HasValue) CancelSleepTimer();
+        // A drained deck can stop the fade while the listening checkpoint is pending.
+        bool endedDuringFade = automatic && fadeStarted.HasValue;
         SampleListening(); await Listening.CheckpointAsync();
         if (expectedGeneration.HasValue && expectedGeneration.Value != selectionGeneration) return;
+        bool sleep = endedDuringFade || automatic && SleepDue;
+        if (automatic && SleepDue) CancelSleepTimer();
         if (direction < 0 && Position > 3) { await SeekAsync(0); return; }
         Engine.CancelTransition();
         failedPreload = null;
         InvalidatePreparedNext();
-        int next = automatic ? Immersive.NextIndex(Queue.Count, index, repeat) ?? Queue.Count : index + direction;
+        // Sleep selects the next entry even under repeat-one, without changing the preference.
+        int next = automatic && !sleep ? Immersive.NextIndex(Queue.Count, index, repeat) ?? Queue.Count : index + direction;
+        if (sleep && next >= Queue.Count && repeat != "all") return; // Already paused by the natural end.
         if (next >= Queue.Count) { if (repeat == "all") next = 0; else { Engine.Pause(); return; } }
         if (Queue.Count == 0) return;
         if ((automatic || direction > 0) && StartsNewShuffleRound(next)) Replace(Queue, NextShuffleRound());
-        index = Math.Max(0, next); Listening.Select(Current!.Entry); await LoadCurrentAsync(true, 0);
+        index = Math.Max(0, next); Listening.Select(Current!.Entry); await LoadCurrentAsync(!sleep, 0);
     }
     private bool StartsNewShuffleRound(int next) => ShuffleEnabled && repeat == "all" && Queue.Count > 1 && index == Queue.Count - 1 && next == 0;
     private SongRow[] NextShuffleRound()
@@ -976,7 +984,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
     {
         if (disposed || !initialized || !Playing) return;
         // Clean cuts while video mode is on (saved settings untouched): two clips' intros and outros do not mix well.
-        if (RepeatMode == "one" || (VideoMode && Current?.Entry.Source == "youtube"))
+        if (SuppressSleepTransitions || RepeatMode == "one" || (VideoMode && Current?.Entry.Source == "youtube"))
         {
             if (preparedNextGeneration != 0) InvalidatePreparedNext();
             return;
