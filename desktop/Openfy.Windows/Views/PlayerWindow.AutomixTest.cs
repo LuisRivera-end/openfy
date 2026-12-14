@@ -132,9 +132,11 @@ public sealed partial class PlayerWindow
                     Require(outWidth >= low && outWidth <= high && inWidth >= low && inWidth <= high, $"Tamaño de portada fuera de rango ({state}): {outWidth:0}/{inWidth:0} de {left.Width:0}.");
                     Require(mixInCaption!.Visibility == Visibility.Visible && mixInTitle!.Text == incomingTitle && mixOutTitle!.Text.Length > 0, $"Faltan los títulos de cada portada ({state}).");
                     Require(mixBridge!.Visibility == Visibility.Visible && mixBridge.Opacity > .9 && mixLabel!.Text == I18n.T(mode == "automix" ? "player.mix.labelAutomix" : "player.mix.labelCrossfade"), $"Falta el crossfader ({state}).");
-                    Require(Math.Abs(mixBridge.Translation.X + mixBridge.Width / 2 - bridge.X - bridge.Width / 2) < 1 &&
-                        mixBridge.Width <= bridge.Width && Math.Abs(mixBridge.Translation.Y - bridge.Y) < 1 &&
-                        Math.Abs(mixBridge.Height - bridge.Height) < 1, $"El crossfader queda fuera de su espacio ({state}).");
+                    // Same 2 px slack as the covers: the stage glides, and Diagonal scales the bridge with the side.
+                    Require(Math.Abs(mixBridge.Translation.X + mixBridge.Width / 2 - bridge.X - bridge.Width / 2) < 2 &&
+                        mixBridge.Width <= bridge.Width + 2 && Math.Abs(mixBridge.Translation.Y - bridge.Y) < 2 &&
+                        Math.Abs(mixBridge.Height - bridge.Height) < 2,
+                        $"El crossfader queda fuera de su espacio ({state}): x {mixBridge.Translation.X:0.0}/{bridge.X:0.0}, y {mixBridge.Translation.Y:0.0}/{bridge.Y:0.0}, {mixBridge.Width:0.0}×{mixBridge.Height:0.0} de {bridge.Width:0.0}×{bridge.Height:0.0}.");
                 }
                 CheckPair("controles");
                 Require(mixBeams?.Shown == true, "Los haces de luz no están encendidos durante la mezcla.");
