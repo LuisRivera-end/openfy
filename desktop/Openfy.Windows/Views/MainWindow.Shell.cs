@@ -396,13 +396,24 @@ public sealed partial class MainWindow
             }
         };
         TextChangedEventHandler searchTextChanged = async (_, _) => {
+            if (restoringSearch || search.Text == model.Query)
+            {
+                debounce?.Cancel();
+                CloseSuggestions();
+                return;
+            }
+            string previousTrimmed = model.Query.Trim();
+            string nextTrimmed = search.Text.Trim();
+            bool sameTrimmedOnSearch = model.Page == "search" && nextTrimmed == previousTrimmed && nextTrimmed.Length >= SearchSuggestions.MinChars;
+            model.Query = search.Text;
+            if (nextTrimmed != submittedQuery.Trim()) submittedQuery = "";
+            if (sameTrimmedOnSearch) return;
             debounce?.Cancel();
             CloseSuggestions();
-            if (restoringSearch || search.Text == model.Query) return;
-            model.Query = search.Text; model.EmptySearch();
-            if (search.Text.Trim().Length < SearchSuggestions.MinChars) return;
-            if (search.Text != submittedQuery && search.FocusState != FocusState.Unfocused)
-                _ = LoadSuggestionsAsync(search.Text);
+            model.EmptySearch();
+            if (nextTrimmed.Length < SearchSuggestions.MinChars) return;
+            if (nextTrimmed != submittedQuery.Trim() && search.FocusState != FocusState.Unfocused)
+                _ = LoadSuggestionsAsync(nextTrimmed);
             var token = (debounce = new()).Token;
             try { await Task.Delay(350, token); Search(submit: false); } catch (OperationCanceledException) { }
         };
@@ -593,6 +604,8 @@ public sealed partial class MainWindow
     private void AttachSuggestions(Grid anchor)
     {
         AutomationProperties.SetName(suggestionList, I18n.T("search.suggestions"));
+        suggestionPopup.HorizontalAlignment = HorizontalAlignment.Left;
+        suggestionPopup.VerticalAlignment = VerticalAlignment.Top;
         suggestionPopup.Child = suggestionList;
         anchor.Children.Add(suggestionPopup);
         SizeChangedEventHandler resize = (_, _) => {
@@ -665,7 +678,7 @@ public sealed partial class MainWindow
         {
             await Task.Delay(SearchSuggestions.DebounceMs, request.Token);
             var terms = await model.SearchSuggestionsAsync(query, request.Token);
-            if (request.IsCancellationRequested || released || search.Text != query ||
+            if (request.IsCancellationRequested || released || search.Text.Trim() != query ||
                 search.FocusState == FocusState.Unfocused || terms.Count == 0) return;
             suggestionList.Items.Clear();
             foreach (var term in terms)
@@ -684,6 +697,8 @@ public sealed partial class MainWindow
                 AutomationProperties.SetName(item, I18n.T("search.suggestionItem", ("term", term)));
                 suggestionList.Items.Add(item);
             }
+            if (search.ActualWidth > 0) suggestionList.Width = search.ActualWidth;
+            if (search.ActualHeight > 0) suggestionPopup.VerticalOffset = search.ActualHeight + 4;
             suggestionPopup.IsOpen = true;
         }
         catch (OperationCanceledException) { }
@@ -692,6 +707,7 @@ public sealed partial class MainWindow
 
     private void ChooseSuggestion(string term)
     {
+        submittedQuery = term;
         search.Text = term;
         Search();
         searchTabs[searchCategory].Focus(FocusState.Programmatic);

@@ -566,7 +566,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         ResetSearchLoads();
         UseRemoteSongs();
         ContentLoading = false; PageLoadError = ""; SearchSongsLoading = SearchArtistsLoading = SearchAlbumsLoading = false;
-        contentGeneration++; searchCancellation?.Cancel(); Busy = false; page = "search"; Heading = "Encuentra tu próxima canción"; Description = ""; CatalogArtwork = null; CatalogSubtitle = ""; CatalogKind = "";
+        contentGeneration++; searchCancellation?.Cancel(); searchCancellation?.Dispose(); searchCancellation = null; Busy = false; page = "search"; Heading = "Encuentra tu próxima canción"; Description = ""; CatalogArtwork = null; CatalogSubtitle = ""; CatalogKind = "";
         Songs.Clear(); Artists.Clear(); Albums.Clear(); Singles.Clear(); SimilarArtists.Clear(); nextCursor = artistCursor = albumCursor = null; ContentChanged?.Invoke();
     }
     public ListeningContext? PageContext => page switch {
