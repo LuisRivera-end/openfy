@@ -107,6 +107,60 @@ Hallazgos:
 
 Pendiente de aceptación en el teléfono físico: el selector del fabricante (si deja elegir solo el bloqueo), el cambio entre bloqueo e inicio con un bloqueo real, la batería con `batterystats` en uso normal y la portada animada con el decodificador por hardware.
 
+## Fondo animado: siempre activo, niveles de FPS y reposo (13 de diciembre de 2026)
+
+El motor anima mientras `PlaybackService` publica `active=true` (también en pausa, sin depender de «Movimiento ambiental», «Portadas animadas» ni del movimiento reducido), a 15/30/60 FPS según el ajuste nuevo del panel, y sin sesión activa dibuja una sola vez la imagen de reposo elegida por el usuario (o la base neutra). Verificado en `emulator-5554` (perfil Pixel 7 Pro, 1440 × 3120) con el paquete debug y datos sintéticos de `WallpaperQaTest -e wallpaperSeed motion`.
+
+| Área | Evidencia y resultado |
+|---|---|
+| JVM | Suite completa del módulo: 250 pruebas, 0 fallos. `WallpaperPolicyTest` cubre la precedencia `IDLE > FALLBACK > VIDEO > AMBIENT > STILL`, el defecto `NORMAL` de `WallpaperFps.fromPref` y el recorte a pantalla completa de la imagen de reposo. `tests/unit/locale.test.ts`: 5/5. |
+| Lint | `:app:lintDebug` sin errores. |
+| Instrumentadas | `WallpaperSmokeTest`: OK con el paquete en `es-MX` (`cmd locale set-app-locales`). En `en-US` falla por la etiqueta en español que aserta el test, idéntico en un worktree limpio de `HEAD`. `UiSmokeTest` (2 pruebas) falla igual en la base limpia de este emulador (espera «Lila Clay» tras 5 s y el contenido «Mostrar letras» con la interfaz en inglés): preexistente, ajeno a este cambio. |
+| Selector y panel | Fijado desde `com.android.wallpaper.livepicker` por taps: lista → vista previa → «Set wallpaper» → «Home screen and lock screen»; un motor con `target=BOTH`. El panel muestra los tres niveles; al elegir Fluidez aparece la advertencia de consumo y el `dumpsys` del motor refleja `fps=FLUID` al momento. |
+| Pausa animada | Con la sesión restaurada en pausa: `mode=VIDEO`, `drawing=AMBIENT`, `decoderOwner=true`, `videoShowing=true`. Los contadores crecen sin sonar música (vídeo a su ritmo de fuente, ~31 fotogramas/s; la luz, según el nivel: Normal +126 fotogramas en ~6 s bajo la carga del emulador y Fluidez +235 tras corregir el intervalo, que quedaba por encima del periodo vsync real y saltaba frames alternos). |
+| Imagen de reposo | Importada desde el selector de fotos del sistema a `files/wallpaper/fallback.jpg` (el panel pasa a «Tu imagen se muestra fija…» con «Cambiar imagen» y «Quitar»). Al deslizar la app fuera de recientes: `active=false`, `mode=FALLBACK`, `fallback=true`, `decoder=false` y los contadores idénticos entre dos `dumpsys` separados por 4 s (0 FPS reales). Una primera selección por error fue una captura de pantalla en negro y también se dibujó a pantalla completa, lo que confirmó la ruta de dibujo antes de elegir la foto correcta. |
+| Arranque en frío | Tras reiniciar el AVD, el motor nace `active=false` y, al hacerse visible, `FALLBACK` con `fallback=true` y un solo fotograma por pantalla. Las capturas de este emulador devolvieron entonces un composite viejo de recientes, así que la confirmación visual de la foto en el bloqueo se deja para el teléfono físico. |
+
+Pendiente en el teléfono físico: la batería por nivel con `batterystats`, el selector del fabricante y la captura del reposo sobre un bloqueo real.
+
+## Fondo animado: imagen de reposo por pantalla (13 de diciembre de 2026)
+
+Cada pantalla guarda su imagen de reposo (`files/wallpaper/fallback-lock.jpg` y `fallback-home.jpg`), con su fila en el panel («Pantalla de bloqueo» / «Pantalla de inicio», cada una con Elegir/Cambiar y Quitar). La imagen única anterior (`fallback.jpg`) vale para ambas hasta la primera importación o borrado por pantalla, que la materializa como archivo propio de la otra pantalla antes de borrar la compartida. Verificado en `emulator-5554` (Pixel 7 Pro, fondo fijado en ambas pantallas) con imágenes sintéticas: degradado rojo para el bloqueo y azul para el inicio.
+
+| Área | Evidencia y resultado |
+|---|---|
+| JVM | Suite completa: 251 pruebas, 0 fallos. `WallpaperPolicyTest` cubre nombres por pantalla, precedencia del archivo propio sobre el compartido y que la imagen de una pantalla nunca se filtra a la otra. `:app:lintDebug`: 0 errores (106 advertencias preexistentes). `tests/unit/locale.test.ts`: 5/5. |
+| Panel y migración | Con la imagen única anterior presente, ambas filas nacen con «Tu imagen se muestra fija…». Al importar la roja para el bloqueo: `fallback-lock.jpg` nuevo y `fallback-home.jpg` con el hash SHA-256 idéntico al de la antigua `fallback.jpg` (la compartida desaparece). Al importar la azul para el inicio, el archivo de bloqueo no cambia de hash. |
+| Cada pantalla su imagen | Sin sesión activa (`screen=LOCK` al bloquear, `screen=HOME` al desbloquear, motor `BOTH`): el bloqueo muestra la roja sin atenuar (muestras R163/G3/B5 arriba, R194/G24/B36 abajo) y el inicio la azul con el velo del 45 % (B113 arriba, B90 abajo, los valores del degradado multiplicados por 0,55). `dumpsys`: `mode=FALLBACK`, `fallbackLock=true`, `fallbackHome=true` y contadores congelados entre lecturas (0 FPS). |
+| Quitar una pantalla | «Quitar» en inicio borra solo `fallback-home.jpg` (el hash de `fallback-lock.jpg` intacto) y su fila pasa a «Sin imagen elegida…». El inicio vuelve a la base neutra (muestras grises R14) con `fallbackHome=false`, mientras el bloqueo sigue mostrando la roja. |
+| Diagnóstico | El volcado del motor suma `fallbackLock=`/`fallbackHome=` (existencia resuelta por pantalla, incluida la compartida heredada) junto al `fallback=` de la pantalla actual. |
+
+Nota de método (recogida en [Emuladores Android](android-emulators.md#capturas-de-pantalla)): las capturas para probar este selector se guardan y extraen desde `/data/local/tmp/`; guardarlas en `/sdcard` las indexa MediaStore como fotos recientes y contaminan el selector (la propia captura aparece primera y desplaza las miniaturas), hasta el punto de importar por error la captura del selector en lugar de la foto elegida.
+
+## Fondo animado: previsualización de la imagen elegida y destino único (13 de diciembre de 2026)
+
+Cada fila de «Imagen de reposo» muestra ahora una miniatura con forma de teléfono de la imagen elegida para esa pantalla (recortada a pantalla completa; marco neutro si no hay ninguna), como la vista previa animada superior pero estática. Además se corrigió el destino único: el motor usaba el destino solo para elegir la versión (completa/atenuada) y animaba en cualquier pantalla donde el sistema lo mostrara. Ahora un destino único solo anima en su pantalla (`onTarget` en el `dumpsys`; la vista previa del selector está exenta), y el panel avisa cuando está en ambas de que el selector del sistema solo asigna la pantalla elegida —si ya estaba en ambas, la otra conserva Openfy hasta asignarla a otro fondo—.
+
+| Área | Evidencia y resultado |
+|---|---|
+| JVM | Suite completa: 252 pruebas, 0 fallos (1 nueva en `WallpaperPolicyTest`: matriz de `allowsScreen` y `IDLE` fuera de destino, también sin sesión). `:app:lintDebug` sin errores. `tests/unit/locale.test.ts`: 5/5. `WallpaperSmokeTest` instrumentado: OK (1 prueba) en `emulator-5554`. |
+| Reproducción del bug | En el emulador, con Openfy en ambos slots, «Set wallpaper → Home screen» no tocó el slot de bloqueo (`dumpsys wallpaper`: sistema `id=28 mWhich=1`, bloqueo `id=27 mWhich=2`, ambos con el componente de Openfy): el diálogo solo asigna la pantalla elegida. A eso se sumaba que el motor con destino único no tenía compuerta por pantalla real. |
+| Previsualización | Panel en `emulator-5554`: bloqueo con marco neutro («Sin imagen elegida…») e inicio con la miniatura azul elegida. Al cambiar la imagen de inicio por la roja (selector de fotos, estado ya «con imagen»): el archivo pasa del hash azul al rojo y la miniatura se actualiza en sitio sin reabrir el panel. Al elegir la azul para bloqueo por primera vez, su miniatura aparece y la de inicio no cambia (hashes por pantalla intactos). |
+| Destino | El panel muestra el aviso bajo «Activo en el bloqueo y el inicio» solo en ese estado. `dumpsys` del motor suma `onTarget=`: con el dispositivo desbloqueado, el motor `LOCK` declara `onTarget=false` (quieto) y el `HOME`, `onTarget=true`. |
+
+Pendiente en el teléfono físico: el destino único con el selector del fabricante (un motor de un solo destino reutilizado por el sistema en la otra pantalla debe quedarse quieto allí) y confirmar que la guía del panel («asigna la otra pantalla a otro fondo») se entiende en ese selector.
+
+## Fondo animado: deslizar la app sonando también la cierra (13 de diciembre de 2026)
+
+Hasta aquí, quitar la app de recientes solo la cerraba si la canción estaba en pausa (`onTaskRemoved` exigía `!playWhenReady`); sonando, el servicio seguía vivo y el fondo animaba. Como el swipe es el gesto con el que se cierran las apps, `onTaskRemoved` ahora detiene el servicio siempre: al cerrar sonando, la reproducción se detiene igual que en pausa y el fondo pasa a su imagen de reposo. Para seguir escuchando fuera de la app hay que no quitarla de recientes (inicio, bloqueo o tarjeta multimedia). Lo cubre `PlaybackTaskRemovedSourceTest` (el `stopSelf()` de `onTaskRemoved` ya no lleva puerta de reproducción).
+
+| Área | Evidencia y resultado |
+|---|---|
+| JVM | Suite completa: 253 pruebas, 0 fallos (1 nueva de contrato sobre `onTaskRemoved`). `:app:lintDebug` sin errores. |
+| Emulador | En `emulator-5554`, con «MIÉNTELE» sonando (mini-reproductor en «Pausar») y el motor de inicio en `VIDEO` con los fotogramas subiendo (1250 → 1496 entre dos `dumpsys`), al quitar la app de recientes con el swipe: `active=false`, `mode=FALLBACK`, `decoder=false`, sin sesión en `dumpsys media_session` (0) y fotogramas congelados en 2512 entre dos lecturas separadas por 4 s. Al reabrir, la cola se restaura en pausa desde el snapshot («MIÉNTELE» con «Reproducir») y el fondo vuelve a `active=true`. |
+
+Pendiente en el teléfono físico: repetir el gesto sonando allí (el selector de recientes es del fabricante) y confirmar que el comportamiento se entiende igual.
+
 ## Sincronización por palabra con LRCLIB `lyricsfile` — Fase 2 (25 de noviembre de 2026)
 
 Implementación nativa en Android de *Lyricsfile 1.0* (`snakeyaml-engine` 2.9), campo `LyricsWord.end`, contrato compartido `activeLyricsWord`, migración Room `v2 → v3` (`LyricsRow.format`), recacheo `format = 2 → 3` y recuperación automática de red en `OpenfyViewModel` y `FullPlayer` (`LyricVerse`). Cambios locales en el worktree `feat/lyricsfile-word-sync`.

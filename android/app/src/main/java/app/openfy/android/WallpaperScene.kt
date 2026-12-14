@@ -21,7 +21,8 @@ import app.openfy.android.ui.ambientRenderScale
 import app.openfy.android.ui.ambientVeil
 import kotlin.math.roundToInt
 
-/** One frame of the wallpaper: the ambient light between two covers, and the cover card on top. */
+/** One frame of the wallpaper: the ambient light between two covers, and the cover card on top.
+ *  When [fallback] is set (no live session), the frame is just that still image full-bleed. */
 internal class WallpaperFrame(
     val previous: LightTexture,
     val current: LightTexture,
@@ -31,6 +32,7 @@ internal class WallpaperFrame(
     val phase: Float,
     val screen: WallpaperScreen,
     val videoFrame: Bitmap? = null,
+    val fallback: Bitmap? = null,
 )
 
 /**
@@ -93,10 +95,15 @@ internal class WallpaperScene(private val density: Float) {
         val canvas = root.beginRecording(width, height)
         try {
             root.setPosition(0, 0, width, height)
-            drawAmbient(canvas, frame)
-            canvas.drawColor(AmbientVeil.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
-            drawCover(canvas, frame)
-            if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
+            if (frame.fallback != null) {
+                drawFallback(canvas, frame.fallback)
+                if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
+            } else {
+                drawAmbient(canvas, frame)
+                canvas.drawColor(AmbientVeil.copy(alpha = ambientVeil(frame.previous, frame.current, frame.mix)).toArgb())
+                drawCover(canvas, frame)
+                if (frame.screen == WallpaperScreen.HOME) canvas.drawColor(Color.argb((255 * HomeDim).roundToInt(), 0, 0, 0))
+            }
         } finally {
             root.endRecording()
         }
@@ -140,6 +147,15 @@ internal class WallpaperScene(private val density: Float) {
             ambient.endRecording()
         }
         canvas.drawRenderNode(ambient)
+    }
+
+    /** The chosen idle image, center-cropped full-bleed: the user's own picture back, not a cover card. */
+    private fun drawFallback(canvas: Canvas, bitmap: Bitmap) {
+        coverPaint.alpha = 255
+        val crop = fullBleedCrop(bitmap.width, bitmap.height, width, height)
+        coverSrcRect.set(crop[0], crop[1], crop[2], crop[3])
+        targetRectF.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(bitmap, coverSrcRect, targetRectF, coverPaint)
     }
 
     private fun drawCover(canvas: Canvas, frame: WallpaperFrame) {
@@ -198,6 +214,22 @@ internal class WallpaperScene(private val density: Float) {
             val top = (height * 0.47f - side / 2f).roundToInt()
             out.set(left, top, left + side, top + side)
             return out
+        }
+
+        /** Largest centered crop (left, top, right, bottom) with the surface aspect, so the image fills
+         *  the screen. Pure integer math, covered by WallpaperPolicyTest on the JVM. */
+        internal fun fullBleedCrop(bitmapWidth: Int, bitmapHeight: Int, surfaceWidth: Int, surfaceHeight: Int): IntArray {
+            val surfaceAspect = surfaceWidth.toFloat() / surfaceHeight
+            val bitmapAspect = bitmapWidth.toFloat() / bitmapHeight
+            return if (bitmapAspect > surfaceAspect) {
+                val cropWidth = (bitmapHeight * surfaceAspect).roundToInt().coerceIn(1, bitmapWidth)
+                val left = (bitmapWidth - cropWidth) / 2
+                intArrayOf(left, 0, left + cropWidth, bitmapHeight)
+            } else {
+                val cropHeight = (bitmapWidth / surfaceAspect).roundToInt().coerceIn(1, bitmapHeight)
+                val top = (bitmapHeight - cropHeight) / 2
+                intArrayOf(0, top, bitmapWidth, top + cropHeight)
+            }
         }
 
         private fun centerCrop(bitmap: Bitmap, out: Rect): Rect {

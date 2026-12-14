@@ -4,7 +4,7 @@
     <string name="spotify_import_notification_progress">%1$d de %2$d canciones procesadas</string>
     <string name="wallpaper_label">Fondo animado de Openfy</string>
     <string name="wallpaper_author">Openfy</string>
-    <string name="wallpaper_description">La portada de lo que suena, con la iluminación del reproductor. Sin música queda una imagen fija.</string>
+    <string name="wallpaper_description">La última portada, con la iluminación del reproductor, también en pausa. Sin sesión activa queda tu imagen de reposo.</string>
     <string name="wallpaper_lock_summary">Bloqueo: portada completa y, si está guardada, la portada animada</string>
     <string name="wallpaper_home_summary">Inicio: portada atenuada</string>
     <string name="featured_result_title">Resultado más relevante</string>

@@ -2596,7 +2596,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun publish() {
-        app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying)
+        app.nowPlaying.value = NowPlaying(activeDeck.currentMediaItem?.mediaId, activeDeck.isPlaying, active = true)
     }
 
     private fun beginListeningTrack(item: MediaItem?, initialDurationMs: Long = 0L) {
@@ -2829,7 +2829,9 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!::activeDeck.isInitialized || !activeDeck.playWhenReady) stopSelf()
+        // Swiping the app away from Recents is how users close it, sounding or paused: always stop, so
+        // onDestroy clears NowPlaying.active and the wallpaper falls back to its still image either way.
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -2853,7 +2855,7 @@ class PlaybackService : MediaSessionService() {
             recordListening(forceFlush = true)
             flushListening(blocking = true)
         }
-        app.nowPlaying.value = app.nowPlaying.value.copy(playing = false)
+        app.nowPlaying.value = app.nowPlaying.value.copy(playing = false, active = false)
         videoTrackJob?.cancel()
         musicVideoController?.destroy()
         musicVideoController = null

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.BuildConfig
@@ -93,6 +94,11 @@ import kotlinx.coroutines.withContext
 internal val Effects = booleanPreferencesKey("effects")
 internal val Motion = booleanPreferencesKey("motionArt")
 internal val MotionUi = booleanPreferencesKey("motionUi")
+internal val WallpaperFpsPref = intPreferencesKey("wallpaperFps")
+/** Legacy single idle image flag; it seeds both per-screen flags below until they are written. */
+internal val WallpaperFallbackPref = booleanPreferencesKey("wallpaperFallback")
+internal val WallpaperFallbackLockPref = booleanPreferencesKey("wallpaperFallbackLock")
+internal val WallpaperFallbackHomePref = booleanPreferencesKey("wallpaperFallbackHome")
 internal val BigPictureStylePref = stringPreferencesKey("bigPictureStyle")
 internal val QueuePositionPref = stringPreferencesKey("queuePosition")
 
@@ -288,7 +294,6 @@ internal fun SettingsScreen(
                         )
                         SettingsPage.Wallpaper -> WallpaperSettingsPage(
                             vm = vm,
-                            effects = effects,
                             onBack = { pageName = SettingsPage.Hub.name },
                         )
                         SettingsPage.Sync -> SyncSettingsPage(
@@ -936,13 +941,12 @@ private fun PlaybackSettingsPage(
 @Composable
 private fun WallpaperSettingsPage(
     vm: OpenfyViewModel,
-    effects: Boolean,
     onBack: () -> Unit,
 ) {
     val strings = LocalStrings.current
     SettingsLazyPage(title = strings.t("android.wallpaper.title"), onBack = onBack) {
         item(key = "wallpaper:content") {
-            LiveWallpaperSettings(vm, effects, showTitle = false)
+            LiveWallpaperSettings(vm, showTitle = false)
         }
     }
 }
