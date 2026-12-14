@@ -1,6 +1,6 @@
 /**
  * Big Picture "Cruce" scene geometry while AutoMix/Crossfade mixes two songs.
- * Twins: desktop/Openfy.Core/MixScene.cs and android/app/src/main/java/app/openfy/android/ui/MixScene.kt,
+ * Twins: desktop/Openfy.Core/MixScene.cs, android/app/src/main/java/app/openfy/android/ui/MixScene.kt and ios/Openfy/Mix/MixScene.swift,
  * pinned by tests/fixtures/mix-scene-contract.json.
  */
 
@@ -43,7 +43,44 @@ export const MIX_SCENE = {
   portraitBridgeHeight: 128,
   portraitMaxHeightShare: 0.44,
   portraitFootRoom: 24,
+  diagonalSideShare: 0.57,
+  diagonalOverlapShare: 0.1,
+  diagonalPocketGap: 14,
+  diagonalBridgeGap: 22,
+  diagonalBridgeHeight: 124,
+  diagonalFootRoom: 24,
+  stackedMaxWidthShare: 0.54,
+  stackedBridgeShare: 0.56,
+  stackedBridgeMin: 112,
+  stackedBridgeMinWidth: 240,
+  stackedBridgeWidthShare: 1.45,
+  stackedCaptionSpace: 44,
+  stackedCaptionGap: 8,
+  stackedVerticalPad: 12,
+  landscapeDiagonalBridgeGap: 40,
+  landscapeDiagonalBridgeMinWidth: 280,
+  landscapeDiagonalBridgeWidthShare: 1,
+  landscapeStackedBridgeMin: 88,
+  landscapeStackedWidthShare: 0.28,
+  landscapeStackedBridgeShare: 0.45,
+  landscapeStackedBridgeMinWidth: 360,
+  landscapeStackedBridgeWidthShare: 1.6,
+  landscapeStackedCaptionShare: 1.2,
+  landscapeStackedCaptionMin: 200,
+  landscapeStackedGap: 12,
 } as const
+
+export type MixArrangement = 'pair' | 'diagonal' | 'stacked'
+export type MixCaptionAlign = 'start' | 'center' | 'end'
+
+export function mixParseArrangement(key: unknown): MixArrangement {
+  const normalized = typeof key === 'string' ? key.trim().toLowerCase() : ''
+  return normalized === 'diagonal' || normalized === 'stacked' ? normalized : 'pair'
+}
+
+export function mixArrangementKey(arrangement: MixArrangement): MixArrangement {
+  return arrangement
+}
 
 export interface MixBox {
   x: number
@@ -68,6 +105,11 @@ export interface MixSceneLayout {
   left: MixBox
   right: MixBox
   bridge: MixBox
+  leftCaption: MixBox
+  rightCaption: MixBox
+  leftCaptionAlign: MixCaptionAlign
+  rightCaptionAlign: MixCaptionAlign
+  showRoles: boolean
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -165,10 +207,17 @@ export function mixPair(stage: MixBox, viewportWidth: number): MixSceneLayout {
   const gap = Math.max(MIX_SCENE.bridgeMin, side * MIX_SCENE.bridgeShare)
   const x = (vw - 2 * side - gap) / 2
   const y = stage.y + (stage.height - side - MIX_SCENE.captionSpace) / 2
+  const captionY = y + side + MIX_SCENE.captionGap
+  const captionH = MIX_SCENE.captionSpace - MIX_SCENE.captionGap
   return {
     left: { x, y, width: side, height: side },
     right: { x: x + side + gap, y, width: side, height: side },
     bridge: { x: x + side, y, width: gap, height: side },
+    leftCaption: { x, y: captionY, width: side, height: captionH },
+    rightCaption: { x: x + side + gap, y: captionY, width: side, height: captionH },
+    leftCaptionAlign: 'center',
+    rightCaptionAlign: 'center',
+    showRoles: false,
   }
 }
 
@@ -197,6 +246,8 @@ export function mixPortraitPair(stage: MixBox, viewportWidth: number): MixSceneL
   const totalH = side + MIX_SCENE.portraitCaptionSpace + MIX_SCENE.portraitBridgeGap + MIX_SCENE.portraitBridgeHeight
   const x = (vw - pairW) / 2
   const y = stage.y + (stage.height - totalH) / 2
+  const captionY = y + side + MIX_SCENE.portraitCaptionGap
+  const captionH = MIX_SCENE.portraitCaptionSpace - MIX_SCENE.portraitCaptionGap
   return {
     left: { x, y, width: side, height: side },
     right: { x: x + side + MIX_SCENE.portraitPairGap, y, width: side, height: side },
@@ -206,7 +257,138 @@ export function mixPortraitPair(stage: MixBox, viewportWidth: number): MixSceneL
       width: pairW,
       height: MIX_SCENE.portraitBridgeHeight,
     },
+    leftCaption: { x, y: captionY, width: side, height: captionH },
+    rightCaption: { x: x + side + MIX_SCENE.portraitPairGap, y: captionY, width: side, height: captionH },
+    leftCaptionAlign: 'center',
+    rightCaptionAlign: 'center',
+    showRoles: false,
   }
+}
+
+/** Overlapping covers with captions in the free corners. */
+export function mixDiagonalPair(stage: MixBox, viewportWidth: number, portrait: boolean): MixSceneLayout {
+  const vw = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.x + stage.width
+  const available = Math.max(0, vw * (1 - 2 * MIX_SCENE.stageMargin))
+  let side: number
+  let groupW: number
+  let bridgeW: number
+  let totalW: number
+  let totalH: number
+  if (portrait) {
+    const availableH = Math.max(0, stage.height - MIX_SCENE.diagonalBridgeGap - MIX_SCENE.diagonalBridgeHeight - MIX_SCENE.diagonalFootRoom)
+    side = Math.max(1, Math.min(available * MIX_SCENE.diagonalSideShare, availableH / (2 - MIX_SCENE.diagonalOverlapShare)))
+    groupW = Math.min(available, side / MIX_SCENE.diagonalSideShare)
+    bridgeW = groupW
+    totalW = groupW
+    totalH = 2 * side - side * MIX_SCENE.diagonalOverlapShare + MIX_SCENE.diagonalBridgeGap + MIX_SCENE.diagonalBridgeHeight
+  } else {
+    const availableH = Math.max(0, stage.height - MIX_SCENE.diagonalFootRoom)
+    const byWidth = (available - MIX_SCENE.landscapeDiagonalBridgeGap - MIX_SCENE.landscapeDiagonalBridgeMinWidth) * MIX_SCENE.diagonalSideShare
+    side = Math.max(1, Math.min(byWidth, availableH / (2 - MIX_SCENE.diagonalOverlapShare)))
+    groupW = side / MIX_SCENE.diagonalSideShare
+    bridgeW = Math.max(0, Math.min(
+      available - groupW - MIX_SCENE.landscapeDiagonalBridgeGap,
+      Math.max(MIX_SCENE.landscapeDiagonalBridgeMinWidth, side * MIX_SCENE.landscapeDiagonalBridgeWidthShare),
+    ))
+    totalW = groupW + MIX_SCENE.landscapeDiagonalBridgeGap + bridgeW
+    totalH = 2 * side - side * MIX_SCENE.diagonalOverlapShare
+  }
+  const overlap = side * MIX_SCENE.diagonalOverlapShare
+  const pairH = 2 * side - overlap
+  const leftX = (vw - totalW) / 2
+  const rightX = leftX + groupW - side
+  const topY = stage.y + (stage.height - totalH) / 2
+  const bottomY = topY + side - overlap
+  const pocketW = Math.max(0, groupW - side - MIX_SCENE.diagonalPocketGap)
+  const pocketH = side - overlap
+  const bridge = portrait
+    ? { x: leftX, y: topY + pairH + MIX_SCENE.diagonalBridgeGap, width: groupW, height: MIX_SCENE.diagonalBridgeHeight }
+    : {
+        x: leftX + groupW + MIX_SCENE.landscapeDiagonalBridgeGap,
+        y: topY + (pairH - MIX_SCENE.diagonalBridgeHeight) / 2,
+        width: bridgeW,
+        height: MIX_SCENE.diagonalBridgeHeight,
+      }
+  return {
+    left: { x: leftX, y: topY, width: side, height: side },
+    right: { x: rightX, y: bottomY, width: side, height: side },
+    bridge,
+    leftCaption: { x: leftX + side + MIX_SCENE.diagonalPocketGap, y: topY, width: pocketW, height: pocketH },
+    rightCaption: { x: leftX, y: topY + side, width: pocketW, height: pocketH },
+    leftCaptionAlign: 'start',
+    rightCaptionAlign: 'end',
+    showRoles: true,
+  }
+}
+
+/** Vertical column with captions below the covers in portrait and to their right in landscape. */
+export function mixStackedPair(stage: MixBox, viewportWidth: number, portrait: boolean): MixSceneLayout {
+  const vw = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : stage.x + stage.width
+  const available = Math.max(0, vw * (1 - 2 * MIX_SCENE.stageMargin))
+  if (portrait) {
+    const availableH = Math.max(0, stage.height - 2 * MIX_SCENE.stackedVerticalPad - 2 * MIX_SCENE.stackedCaptionSpace)
+    const side = Math.max(1, Math.min(
+      available * MIX_SCENE.stackedMaxWidthShare,
+      Math.min(availableH / (2 + MIX_SCENE.stackedBridgeShare), (availableH - MIX_SCENE.stackedBridgeMin) / 2),
+    ))
+    const bridgeH = Math.max(MIX_SCENE.stackedBridgeMin, side * MIX_SCENE.stackedBridgeShare)
+    const bridgeW = Math.min(available, Math.max(MIX_SCENE.stackedBridgeMinWidth, side * MIX_SCENE.stackedBridgeWidthShare))
+    const totalH = 2 * side + 2 * MIX_SCENE.stackedCaptionSpace + bridgeH
+    const x = (vw - side) / 2
+    const topY = stage.y + (stage.height - totalH) / 2
+    const bridgeY = topY + side + MIX_SCENE.stackedCaptionSpace
+    const bottomY = bridgeY + bridgeH
+    const captionH = MIX_SCENE.stackedCaptionSpace - MIX_SCENE.stackedCaptionGap
+    return {
+      left: { x, y: topY, width: side, height: side },
+      right: { x, y: bottomY, width: side, height: side },
+      bridge: { x: (vw - bridgeW) / 2, y: bridgeY, width: bridgeW, height: bridgeH },
+      leftCaption: { x, y: topY + side + MIX_SCENE.stackedCaptionGap, width: side, height: captionH },
+      rightCaption: { x, y: bottomY + side + MIX_SCENE.stackedCaptionGap, width: side, height: captionH },
+      leftCaptionAlign: 'center',
+      rightCaptionAlign: 'center',
+      showRoles: false,
+    }
+  }
+  const availableH = Math.max(0, stage.height - 2 * MIX_SCENE.stackedVerticalPad - 2 * MIX_SCENE.landscapeStackedGap)
+  const side = Math.max(1, Math.min(
+    available * MIX_SCENE.landscapeStackedWidthShare,
+    Math.min(availableH / (2 + MIX_SCENE.landscapeStackedBridgeShare), (availableH - MIX_SCENE.landscapeStackedBridgeMin) / 2),
+  ))
+  const bridgeH = Math.max(MIX_SCENE.landscapeStackedBridgeMin, side * MIX_SCENE.landscapeStackedBridgeShare)
+  const bridgeW = Math.min(available, Math.max(MIX_SCENE.landscapeStackedBridgeMinWidth, side * MIX_SCENE.landscapeStackedBridgeWidthShare))
+  const totalH = 2 * side + bridgeH + 2 * MIX_SCENE.landscapeStackedGap
+  const x = (vw - side) / 2
+  const topY = stage.y + (stage.height - totalH) / 2
+  const bridgeY = topY + side + MIX_SCENE.landscapeStackedGap
+  const bottomY = bridgeY + bridgeH + MIX_SCENE.landscapeStackedGap
+  const captionX = x + side + MIX_SCENE.diagonalPocketGap
+  const captionW = Math.max(0, Math.min(Math.max(side * MIX_SCENE.landscapeStackedCaptionShare, MIX_SCENE.landscapeStackedCaptionMin), vw * (1 - MIX_SCENE.stageMargin) - captionX))
+  return {
+    left: { x, y: topY, width: side, height: side },
+    right: { x, y: bottomY, width: side, height: side },
+    bridge: { x: (vw - bridgeW) / 2, y: bridgeY, width: bridgeW, height: bridgeH },
+    leftCaption: { x: captionX, y: topY, width: captionW, height: side },
+    rightCaption: { x: captionX, y: bottomY, width: captionW, height: side },
+    leftCaptionAlign: 'start',
+    rightCaptionAlign: 'start',
+    showRoles: false,
+  }
+}
+
+export function mixArrange(
+  arrangement: MixArrangement,
+  portrait: boolean,
+  stage: MixBox,
+  viewportWidth: number,
+): MixSceneLayout {
+  if (arrangement === 'diagonal') return mixDiagonalPair(stage, viewportWidth, portrait)
+  if (arrangement === 'stacked') return mixStackedPair(stage, viewportWidth, portrait)
+  return portrait ? mixPortraitPair(stage, viewportWidth) : mixPair(stage, viewportWidth)
+}
+
+export function mixIncomingInFront(arrangement: MixArrangement, outgoingGain: number, incomingGain: number): boolean {
+  return arrangement === 'diagonal' && incomingGain >= outgoingGain
 }
 
 /**
@@ -235,6 +417,18 @@ export function mixPortraitFrame(
   viewportWidth: number,
 ): MixSceneState {
   return frameIn(mixPortraitPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
+}
+
+export function mixFrameFor(
+  arrangement: MixArrangement,
+  portrait: boolean,
+  elapsedSec: number,
+  durationSec: number,
+  slot: MixBox,
+  stage: MixBox,
+  viewportWidth: number,
+): MixSceneState {
+  return frameIn(mixArrange(arrangement, portrait, stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
 }
 
 function frameIn(

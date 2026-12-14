@@ -15,11 +15,8 @@ using Openfy.Windows.ViewModels;
 namespace Openfy.Windows.Views;
 
 /// <summary>
-/// Big Picture "Cruce" scene while AutoMix/Crossfade mixes two songs (Windows only for now): the outgoing cover
-/// leaves the slot for the left half of a centred pair and the incoming one arrives from the right; while both rest
-/// over light beams, their size and brightness follow the equal-power gains, each shows its own title, and a
-/// crossfader between them tracks the mix. Then the incoming cover grows back to the slot. Paced by the mixer's
-/// rendered progress, so it lasts what the mix lasts.
+/// Big Picture "Cruce" scene. The layout stays fixed for a transition while cover depth, captions and the
+/// crossfader follow the mixer's rendered progress.
 /// </summary>
 public sealed partial class PlayerWindow
 {
@@ -38,12 +35,14 @@ public sealed partial class PlayerWindow
     // The picture's title changes to the incoming song only once its fade-out has had this long on screen, counted
     // from the scene's first rendered frame: a busy UI thread may hold the fade until then.
     private const int MixInfoSwapMilliseconds = 220;
-    // The fader cap and the height reserved for the crossfader (label, rail, figure and its caption).
-    private const double MixCapWidth = 16, MixCapHeight = 34, MixBridgeHeight = 188;
-
+    private const double MixCapWidth = 16, MixCapHeight = 34;
+    private MixScene.Arrangement mixArrangement;
+    private MixScene.Layout? mixLayout;
+    private StackPanel? mixBridgeContent;
     private Border? mixOut, mixIn, mixKnob;
     private Image? mixOutImage, mixInImage;
-    private StackPanel? mixOutCaption, mixInCaption;
+    private Grid? mixOutCaption, mixInCaption;
+    private TextBlock? mixOutRole, mixInRole;
     private TextBlock? mixOutTitle, mixOutArtist, mixInTitle, mixInArtist, mixLabel, mixFigure, mixFigureNote;
     private Grid? mixBridge, mixTrack;
     private GradientStop? mixRailFrom, mixRailTo;
@@ -64,7 +63,7 @@ public sealed partial class PlayerWindow
     // The slot and the free stage glide together when idle (compact) mode or a resize moves them.
     private (MixScene.Box Slot, MixScene.Box Stage) mixPlace, mixPlaceFrom, mixPlaceTo;
     private long mixPlaceMoveStarted;
-    private double mixPairSide, mixBridgeWidth, mixBass;
+    private double mixBass;
     // The mixer reports progress once per audio block (about 20 times a second with the 100 ms WASAPI buffer):
     // the scene runs on its own frame clock and only leans on those reports, so it moves at the monitor's rate.
     private const double MixClockMaxLead = 0.1;
@@ -82,8 +81,8 @@ public sealed partial class PlayerWindow
     {
         (mixOut, mixOutImage) = MixCover();
         (mixIn, mixInImage) = MixCover();
-        (mixOutCaption, mixOutTitle, mixOutArtist) = MixCaption();
-        (mixInCaption, mixInTitle, mixInArtist) = MixCaption();
+        (mixOutCaption, mixOutRole, mixOutTitle, mixOutArtist) = MixCaption();
+        (mixInCaption, mixInRole, mixInTitle, mixInArtist) = MixCaption();
         mixBridge = MixBridge();
         // Covers under the captions and the crossfader; all of them under the card and the flying cover.
         foreach (var element in new FrameworkElement[] { mixBridge, mixInCaption, mixOutCaption, mixIn, mixOut }) pictureOverlay!.Children.Insert(0, element);
@@ -109,23 +108,20 @@ public sealed partial class PlayerWindow
         return (frame, image);
     }
 
-    private static (StackPanel Caption, TextBlock Title, TextBlock Artist) MixCaption()
+    private static (Grid Caption, TextBlock Role, TextBlock Title, TextBlock Artist) MixCaption()
     {
         var title = PlayerControls.SingleLine("", 19, true, Fixed);
         var artist = PlayerControls.SingleLine("", 14, palette: Fixed); artist.Foreground = Ui.Brush("#FFFFFFB8");
-        var caption = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        caption.Children.Add(title); caption.Children.Add(artist);
-        return (caption, title, artist);
+        var role = PlayerControls.SingleLine("", 13, true, Fixed);
+        role.Foreground = Ui.Brush("#FFFFFFA6");
+        var lines = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { role, title, artist } };
+        var caption = new Grid { Visibility = Visibility.Collapsed, IsHitTestVisible = false, Children = { lines } };
+        return (caption, role, title, artist);
     }
 
-    /// <summary>
-    /// The crossfader between the covers: the transition mode, a rail tinted from the outgoing cover's colour to the
-    /// incoming one's with a fader cap that follows the mix, and one figure (tempo or length) with its caption.
-    /// Uses fixed Grid rows so countdown text updates never invalidate the rail or fader cap layout.
-    /// </summary>
     private Grid MixBridge()
     {
-        mixLabel = Ui.Text("", 13, true, Fixed);
+        mixLabel = PlayerControls.SingleLine("", 13, true, Fixed);
         mixLabel.CharacterSpacing = 280; mixLabel.Foreground = Ui.Brush("#FFFFFFD9"); mixLabel.HorizontalAlignment = HorizontalAlignment.Center;
         mixTrack = new Grid { Height = MixCapHeight, UseLayoutRounding = false };
         mixRailFrom = new GradientStop { Offset = 0, Color = Ui.Brush("#FFFFFF").Color };
@@ -136,7 +132,7 @@ public sealed partial class PlayerWindow
         foreach (var align in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
             mixTrack.Children.Add(new Border { Width = 2, Height = 20, CornerRadius = new(1), HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center, Background = Ui.Brush("#FFFFFF66") });
         // A DJ fader cap: a white key with a dark groove across it. Subpixel rounding disabled for smooth motion at any refresh rate.
-        var cap = new Grid { Width = MixCapWidth, Height = MixCapHeight, HorizontalAlignment = HorizontalAlignment.Left, UseLayoutRounding = false };
+        var cap = new Grid { Width = MixCapWidth, HorizontalAlignment = HorizontalAlignment.Left, UseLayoutRounding = false };
         cap.Children.Add(new Border { CornerRadius = new(4), Background = Ui.Brush("#FFFFFF"), BorderThickness = new(1), BorderBrush = Ui.Brush("#00000033") });
         cap.Children.Add(new Border { Width = 10, Height = 2, CornerRadius = new(1), Background = Ui.Brush("#0000004D"), VerticalAlignment = VerticalAlignment.Center });
         mixKnob = new Border { Child = cap, HorizontalAlignment = HorizontalAlignment.Left, UseLayoutRounding = false };
@@ -145,13 +141,11 @@ public sealed partial class PlayerWindow
         mixFigure = PlayerControls.SingleLine("", 26, true, Fixed); mixFigure.HorizontalAlignment = HorizontalAlignment.Center;
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(mixFigure, FontNumeralAlignment.Tabular);
         mixFigureNote = PlayerControls.SingleLine("", 15, palette: Fixed); mixFigureNote.Foreground = Ui.Brush("#FFFFFFA6"); mixFigureNote.HorizontalAlignment = HorizontalAlignment.Center;
-        var figure = new StackPanel { Spacing = 2, Margin = new(0, 4, 0, 0) }; figure.Children.Add(mixFigure); figure.Children.Add(mixFigureNote);
-        var bridge = new Grid { RowSpacing = 12, Height = MixBridgeHeight, Visibility = Visibility.Collapsed, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top };
-        bridge.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
-        bridge.RowDefinitions.Add(new RowDefinition { Height = new GridLength(MixCapHeight) });
-        bridge.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid.SetRow(mixLabel, 0); Grid.SetRow(mixTrack, 1); Grid.SetRow(figure, 2);
-        bridge.Children.Add(mixLabel); bridge.Children.Add(mixTrack); bridge.Children.Add(figure);
+        mixBridgeContent = new StackPanel {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { mixLabel, mixTrack, mixFigure, mixFigureNote }
+        };
+        var bridge = new Grid { Visibility = Visibility.Collapsed, IsHitTestVisible = false, Children = { mixBridgeContent } };
         AutomationProperties.SetLiveSetting(bridge, AutomationLiveSetting.Polite);
         return bridge;
     }
@@ -219,7 +213,8 @@ public sealed partial class PlayerWindow
         mixScene = mix; mixSeen = false; mixStarted = Stopwatch.GetTimestamp(); mixPlaceMoveStarted = 0;
         mixInfoSwapped = mixInfoLanded = mixLyricsLanded = false; mixFirstFrameAt = 0;
         mixLyricsQueued = mixLyricsPrepared = mixLyricsRevealed = false; mixPreparedLyrics = null;
-        mixClock = mixReported = 0; mixClocked = false; mixBass = 0; mixFrameCount = 0; mixPairSide = mixBridgeWidth = -1;
+        mixClock = mixReported = 0; mixClocked = false; mixBass = 0; mixFrameCount = 0; mixLayout = null;
+        mixArrangement = MixScene.ParseArrangement(model.Settings.MixLayout);
         mixRenderedAt = Stopwatch.GetTimestamp(); mixPumped = false;
         mixModeName = model.AudioEffects.TransitionMode == "automix" ? "automix" : "crossfade";
         try { mixDisplayHz = WindowsIntegration.Display(WindowsIntegration.Handle(this)).Hz; } catch { mixDisplayHz = 60; }
@@ -237,6 +232,8 @@ public sealed partial class PlayerWindow
         // The outgoing caption is what the picture showed until now; the incoming one is the song about to take over.
         mixOutTitle!.Text = title.Text; mixOutArtist!.Text = artist.Text;
         mixInTitle!.Text = mix.Incoming.Title; mixInArtist!.Text = mix.Incoming.Artist;
+        mixOutRole!.Text = I18n.T("player.mix.roleOut");
+        mixInRole!.Text = I18n.T("player.mix.roleIn");
         DescribeMix(mix);
         foreach (var cover in new[] { mixOut, mixIn }) { cover.OpacityTransition = null; cover.Opacity = 1; cover.Visibility = Visibility.Visible; }
         foreach (var element in new FrameworkElement[] { mixOutCaption!, mixInCaption!, mixBridge! }) { element.Opacity = 0; element.Visibility = Visibility.Visible; }
@@ -273,30 +270,36 @@ public sealed partial class PlayerWindow
     {
         if (mixLabel == null || mixFigure == null || mixFigureNote == null || mixBridge == null) return;
         bool automix = model.AudioEffects.TransitionMode == "automix";
-        mixLabel.Text = automix ? "AUTOMIX" : "CROSSFADE";
+        mixLabel.Text = I18n.T(automix ? "player.mix.labelAutomix" : "player.mix.labelCrossfade");
         string length = MixSeconds(mix.DurationSec);
-        string figure = length, note = automix ? "Mezcla automática" : "Fundido cruzado";
+        string figure = length, note = I18n.T(automix ? "player.mix.noteAutomix" : "player.mix.noteCrossfade");
         if (automix) {
             var from = model.TrackAnalysisFor(mix.Outgoing); var to = model.TrackAnalysisFor(mix.Incoming);
             string key = !string.IsNullOrEmpty(from?.Camelot) && !string.IsNullOrEmpty(to?.Camelot)
-                ? from!.Camelot == to!.Camelot ? $"Tono {to.Camelot}" : $"Tono {from.Camelot} → {to.Camelot}" : "";
+                ? from!.Camelot == to!.Camelot ? I18n.T("player.mix.key", ("key", to.Camelot))
+                    : I18n.T("player.mix.keyChange", ("from", from.Camelot), ("to", to.Camelot)) : "";
             if (from is { Bpm: > 0 } && to is { Bpm: > 0 }) {
                 string a = Math.Round(from.Bpm).ToString(CultureInfo.InvariantCulture), b = Math.Round(to.Bpm).ToString(CultureInfo.InvariantCulture);
-                figure = a == b ? $"{b} BPM" : $"{a} → {b} BPM";
-                note = key.Length > 0 ? key : mix.Plan?.Kind == "beatmatch" ? "Tempo sincronizado" : note;
+                figure = a == b ? I18n.T("player.mix.bpm", ("bpm", b)) : I18n.T("player.mix.bpmChange", ("from", a), ("to", b));
+                note = key.Length > 0 ? key : mix.Plan?.Kind == "beatmatch" ? I18n.T("player.mix.tempoSync") : note;
             } else if (key.Length > 0) note = key;
         }
         mixFigure.Text = figure; mixFigureNote.Text = note;
         // The length counts down to the landing; BPM stay put. Size is fitted to the widest text, once.
-        mixCountdown = ReferenceEquals(figure, length); mixFigureChars = figure.Length; mixBridgeWidth = -1;
-        AutomationProperties.SetName(mixBridge, $"Mezclando con {(automix ? "AutoMix" : "Crossfade")}: {(mixCountdown ? $"{length} de mezcla" : figure)}, {note}");
+        mixCountdown = ReferenceEquals(figure, length); mixFigureChars = figure.Length;
+        string mode = I18n.T(automix ? "player.mix.modeAutomix" : "player.mix.modeCrossfade");
+        string spoken = mixCountdown ? I18n.T("player.mix.a11ySeconds", ("seconds", MixSecondsValue(mix.DurationSec))) : figure;
+        AutomationProperties.SetName(mixBridge, I18n.T("player.mix.a11y", ("mode", mode), ("figure", spoken), ("note", note)));
         if (mixRailFrom != null) mixRailFrom.Color = RailColor(model.Palette);
         if (mixRailTo != null) mixRailTo.Color = RailColor(mixCover is { } cover && cover.QueueId == mix.Incoming.Entry.QueueId ? cover.Palette : null);
     }
 
     /// <summary>Seconds of mix with one decimal, as the crossfader shows them ("8.6 s").</summary>
+    private static string MixSecondsValue(double seconds) =>
+        Math.Max(0, seconds).ToString("0.0", CultureInfo.GetCultureInfo(I18n.CurrentLocale));
+
     private static string MixSeconds(double seconds) =>
-        $"{Math.Max(0, seconds).ToString("0.0", CultureInfo.GetCultureInfo("es-MX"))} s";
+        I18n.T("player.mix.seconds", ("seconds", MixSecondsValue(seconds)));
 
     /// <summary>
     /// Per-frame steps that are not geometry: the title swap once its fade-out has run, the countdown, and the
@@ -380,7 +383,7 @@ public sealed partial class PlayerWindow
         new(presentationStageBounds.X, presentationStageBounds.Y, presentationStageBounds.Width, presentationStageBounds.Height));
 
     private MixScene.State Frame(double elapsed, double duration) =>
-        MixScene.Frame(elapsed, duration, mixPlace.Slot, mixPlace.Stage, pictureRoot?.ActualWidth ?? 0);
+        MixScene.FrameFor(mixArrangement, portrait: false, elapsed, duration, mixPlace.Slot, mixPlace.Stage, pictureRoot?.ActualWidth ?? 0);
 
     private void MixFrame(object? sender, object args)
     {
@@ -486,35 +489,58 @@ public sealed partial class PlayerWindow
         Place(mixOut, state.Outgoing, state.OutgoingOpacity, state.OutgoingGain);
         Place(mixIn, state.Incoming, state.IncomingOpacity, state.IncomingGain);
 
-        var layout = MixScene.Pair(mixPlace.Stage, pictureRoot?.ActualWidth ?? 0);
-        if (mixPairSide != layout.Left.Width) {
-            mixPairSide = layout.Left.Width;
-            if (mixOutCaption != null) mixOutCaption.Width = mixPairSide;
-            if (mixInCaption != null) mixInCaption.Width = mixPairSide;
-        }
-        // Captions keep one baseline under the resting pair (depth never moves them up or down) and follow each
-        // cover's left edge, so the incoming caption arrives with its cover.
-        void Caption(StackPanel? caption, MixScene.Box rest, MixScene.Box cover, double gain)
-        {
-            if (caption == null) return;
-            caption.Translation = new System.Numerics.Vector3((float)cover.X, (float)(rest.Bottom + MixScene.CaptionGap), 0);
-            caption.Opacity = state.Captions * (0.65 + 0.35 * gain);
-        }
-        Caption(mixOutCaption, layout.Left, state.Outgoing, state.OutgoingGain);
-        Caption(mixInCaption, layout.Right, state.Incoming, state.IncomingGain);
+        bool incomingInFront = MixScene.IncomingInFront(mixArrangement, state.OutgoingGain, state.IncomingGain);
+        // Both covers stay below the captions and the other overlay children.
+        Canvas.SetZIndex(mixOut!, incomingInFront ? -2 : -1);
+        Canvas.SetZIndex(mixIn!, incomingInFront ? -1 : -2);
 
-        if (mixBridge != null && mixTrack != null && mixKnob != null) {
-            double width = Math.Max(40, layout.Bridge.Width - 32);
-            if (mixBridgeWidth != width) {
-                mixBridgeWidth = width; mixBridge.Width = width;
-                // The figure grows with the gap: "8.6 s" reads at a glance, "124 → 126 BPM" still fits on one line.
-                if (mixFigure != null) mixFigure.FontSize = Math.Round(Math.Clamp(width / (0.6 * Math.Max(4, mixFigureChars)), 20, 44));
-            }
-            mixBridge.Translation = new System.Numerics.Vector3((float)(layout.Bridge.X + 16), (float)(layout.Bridge.Y + (layout.Bridge.Height - MixBridgeHeight) / 2), 0);
-            mixBridge.Opacity = state.Captions;
-            // The cap travels the whole rail: flush with the left tick at the start, with the right one at the end.
-            mixKnob.Translation = new System.Numerics.Vector3((float)(state.Fader * (width - MixCapWidth)), 0, 0);
+        var layout = MixScene.Arrange(mixArrangement, portrait: false, mixPlace.Stage, pictureRoot?.ActualWidth ?? 0);
+        if (mixLayout != layout) {
+            SizeMixExtras(layout);
+            mixLayout = layout;
         }
+        mixOutCaption!.Opacity = state.Captions * (0.65 + 0.35 * state.OutgoingGain);
+        mixInCaption!.Opacity = state.Captions * (0.65 + 0.35 * state.IncomingGain);
+        mixBridge!.Opacity = state.Captions;
+        mixKnob!.Translation = new System.Numerics.Vector3((float)(state.Fader * Math.Max(0, mixBridge.Width - MixCapWidth)), 0, 0);
+    }
+
+    private void SizeMixExtras(MixScene.Layout layout)
+    {
+        static void Position(Grid element, MixScene.Box box)
+        {
+            element.Width = box.Width;
+            element.Height = box.Height;
+            element.Translation = new System.Numerics.Vector3((float)box.X, (float)box.Y, 0);
+        }
+        void Caption(Grid caption, TextBlock role, TextBlock song, TextBlock performer, MixScene.Box box, MixScene.CaptionAlign align)
+        {
+            Position(caption, box);
+            role.TextAlignment = song.TextAlignment = performer.TextAlignment = align switch {
+                MixScene.CaptionAlign.Start => TextAlignment.Left,
+                MixScene.CaptionAlign.End => TextAlignment.Right,
+                _ => TextAlignment.Center
+            };
+            role.Visibility = layout.ShowRoles ? Visibility.Visible : Visibility.Collapsed;
+            song.MaxLines = layout.ShowRoles ? 2 : 1;
+            song.TextWrapping = layout.ShowRoles ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        }
+        Caption(mixOutCaption!, mixOutRole!, mixOutTitle!, mixOutArtist!, layout.LeftCaption, layout.LeftCaptionAlign);
+        Caption(mixInCaption!, mixInRole!, mixInTitle!, mixInArtist!, layout.RightCaption, layout.RightCaptionAlign);
+
+        // Keep breathing room beside the pair. The wider layouts use the entire rail and a shorter cap.
+        var bridge = layout.Bridge;
+        double inset = mixArrangement == MixScene.Arrangement.Pair ? 16 : 0;
+        double width = Math.Max(0, bridge.Width - 2 * inset);
+        Position(mixBridge!, new(bridge.X + inset, bridge.Y, width, bridge.Height));
+        bool tight = bridge.Height < 112;
+        bool tall = bridge.Height >= 172;
+        mixBridgeContent!.Spacing = tall ? 9 : tight ? 1 : 3;
+        mixTrack!.Height = tall ? MixCapHeight : tight ? 20 : 24;
+        mixLabel!.FontSize = tight ? 12 : 13;
+        mixFigureNote!.FontSize = tight ? 12 : 15;
+        double maxSize = tall ? 44 : tight ? 19 : 28;
+        mixFigure!.FontSize = Math.Round(Math.Clamp(width / (0.6 * Math.Max(4, mixFigureChars)), 18, maxSize));
     }
 
     /// <summary>

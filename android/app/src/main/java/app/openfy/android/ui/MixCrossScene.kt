@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -54,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import app.openfy.android.playback.MixSceneStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -65,6 +65,7 @@ import kotlin.math.sin
 private const val MixAbortFadeMs = 240.0
 private const val MixInfoReturnSec = 0.28
 private const val MixLyricsReturnSec = 0.32
+private val MixRoleColor = Color(0xA6FFFFFF)
 private val MixCaptionArtistColor = Color(0xB8FFFFFF)
 private val MixLabelColor = Color(0xD9FFFFFF)
 private val MixNoteColor = Color(0xCCFFFFFF)
@@ -78,8 +79,73 @@ internal data class MixLayoutSnapshot(
     val viewportWidthDp: Double,
     val layout: MixScene.Layout,
     val density: Float,
-    val portrait: Boolean
+    val portrait: Boolean,
+    val arrangement: MixScene.Arrangement
 )
+
+internal data class MixBridgeMetrics(
+    val labelFontSp: Float,
+    val labelLineHeightSp: Float,
+    val railGapDp: Float,
+    val railHeightDp: Float,
+    val figureFontSp: Float,
+    val figureLineHeightSp: Float,
+    val noteGapDp: Float,
+    val noteFontSp: Float,
+    val noteLineHeightSp: Float,
+    val compactRail: Boolean
+) {
+    /** Approximate vertical stack height (dp at 1x font scale) to ensure content fits inside layout.bridge. */
+    val totalHeightDp: Float
+        get() = labelLineHeightSp + railGapDp + railHeightDp + railGapDp + figureLineHeightSp + noteGapDp + noteLineHeightSp
+}
+
+internal fun mixBridgeMetrics(
+    bridgeWidthDp: Double,
+    bridgeHeightDp: Double,
+    portrait: Boolean,
+    longFigure: Boolean
+): MixBridgeMetrics {
+    val narrow = longFigure || bridgeWidthDp < 180.0
+    return when {
+        bridgeHeightDp < 100.0 -> MixBridgeMetrics(
+            labelFontSp = 10f,
+            labelLineHeightSp = 12f,
+            railGapDp = 4f,
+            railHeightDp = 18f,
+            figureFontSp = if (narrow) 20f else 22f,
+            figureLineHeightSp = if (narrow) 24f else 26f,
+            noteGapDp = 1f,
+            noteFontSp = 11f,
+            noteLineHeightSp = 14f,
+            compactRail = true
+        )
+        bridgeHeightDp < 118.0 -> MixBridgeMetrics(
+            labelFontSp = 11f,
+            labelLineHeightSp = 13f,
+            railGapDp = 5f,
+            railHeightDp = 20f,
+            figureFontSp = if (narrow) 24f else 26f,
+            figureLineHeightSp = if (narrow) 28f else 30f,
+            noteGapDp = 2f,
+            noteFontSp = 12f,
+            noteLineHeightSp = 15f,
+            compactRail = true
+        )
+        else -> MixBridgeMetrics(
+            labelFontSp = 12f,
+            labelLineHeightSp = 14f,
+            railGapDp = if (portrait || bridgeHeightDp < 136.0) 8f else 10f,
+            railHeightDp = if (portrait || bridgeHeightDp < 136.0) 24f else 28f,
+            figureFontSp = if (narrow) 28f else 32f,
+            figureLineHeightSp = if (narrow) 32f else 36f,
+            noteGapDp = 2f,
+            noteFontSp = if (portrait) 12f else 13f,
+            noteLineHeightSp = 16f,
+            compactRail = portrait || bridgeHeightDp < 136.0
+        )
+    }
+}
 
 /**
  * Frame-driven controller for the «Cruce» mix scene.
@@ -122,6 +188,8 @@ internal class MixCrossSceneController {
         internal set
     var incomingRailColor by mutableStateOf(liftRailColor(null))
         internal set
+    var incomingInFront by mutableStateOf(false)
+        internal set
 
     // Latest measured geometry in root-local px (untransformed), updated via LayoutCoordinates without recomposition.
     private var rootCoords: LayoutCoordinates? = null
@@ -132,6 +200,7 @@ internal class MixCrossSceneController {
     internal var viewportWidthPx: Float = 0f
     internal var density: Float = 1f
     internal var portrait: Boolean = false
+    internal var activeArrangement: MixScene.Arrangement = MixScene.Arrangement.Pair
 
     internal var finishedGeneration: Long = -1L
     internal var lastClock: Double? = null
@@ -193,8 +262,8 @@ internal class MixCrossSceneController {
             height = stage.height * inv
         )
         val vwDp = vw * inv
-        val layout = if (portrait) MixScene.portraitPair(stageDp, vwDp) else MixScene.pair(stageDp, vwDp)
-        return MixLayoutSnapshot(slotDp, stageDp, vwDp, layout, d, portrait)
+        val layout = MixScene.arrange(activeArrangement, portrait, stageDp, vwDp)
+        return MixLayoutSnapshot(slotDp, stageDp, vwDp, layout, d, portrait, activeArrangement)
     }
 
     internal fun stepSceneFrame(
@@ -221,11 +290,20 @@ internal class MixCrossSceneController {
         lastClock = t
 
         beamsPhase += dt.toFloat()
-        frameState = if (geom.portrait) {
-            MixScene.portraitFrame(t, durationSec, geom.slotDp, geom.stageDp, geom.viewportWidthDp)
-        } else {
-            MixScene.frame(t, durationSec, geom.slotDp, geom.stageDp, geom.viewportWidthDp)
+        val state = MixScene.frameFor(
+            geom.arrangement,
+            geom.portrait,
+            t,
+            durationSec,
+            geom.slotDp,
+            geom.stageDp,
+            geom.viewportWidthDp
+        )
+        val nextFront = MixScene.incomingInFront(geom.arrangement, state.outgoingGain, state.incomingGain)
+        if (incomingInFront != nextFront) {
+            incomingInFront = nextFront
         }
+        frameState = state
 
         if (desc.countdown) {
             val formatted = MixScene.seconds(durationSec - t)
@@ -275,6 +353,7 @@ internal class MixCrossSceneController {
         infoHidden = false
         lyricsHidden = false
         a11yAnnouncement = ""
+        incomingInFront = false
         lastClock = null
         lastFrameNanos = 0L
         infoLanded = false
@@ -315,12 +394,14 @@ internal fun rememberMixCrossSceneController(
     portrait: Boolean,
     effects: Boolean,
     reduced: Boolean,
-    blocked: Boolean
+    blocked: Boolean,
+    arrangement: MixScene.Arrangement = MixScene.Arrangement.Pair
 ): MixCrossSceneController {
     val controller = remember { MixCrossSceneController() }
     val density = LocalDensity.current.density
     val context = LocalContext.current
     val latestSongId by rememberUpdatedState(currentSongId)
+    val latestArrangement by rememberUpdatedState(arrangement)
 
     controller.density = density
     controller.portrait = portrait
@@ -419,6 +500,10 @@ internal fun rememberMixCrossSceneController(
                 return@LaunchedEffect
             }
         }
+
+        // Lock the arrangement for the whole mix so preference changes never jump mid-transition.
+        controller.activeArrangement = latestArrangement
+        controller.incomingInFront = false
 
         // Wait until slot and stage have been measured.
         var snapshot = controller.computeLayoutSnapshot()
@@ -585,11 +670,25 @@ internal fun MixCrossScene(
     val baseWidthDp = max(1.0, geom.slotDp.width)
     val baseHeightDp = max(1.0, geom.slotDp.height)
     val coverShape = RoundedCornerShape(Radii.player)
-    val captionWidthDp = max(1.0, geom.layout.left.width)
-    val captionGapDp = if (geom.portrait) MixScene.portraitCaptionGap else MixScene.captionGap
-    val bridgePadDp = if (geom.portrait) 0.0 else 12.0
+    val roleOutText = remember(geom.layout.showRoles, strings) {
+        if (geom.layout.showRoles) strings.t("player.mix.roleOut") else null
+    }
+    val roleInText = remember(geom.layout.showRoles, strings) {
+        if (geom.layout.showRoles) strings.t("player.mix.roleIn") else null
+    }
+    val titleMaxLines = if (geom.arrangement == MixScene.Arrangement.Diagonal) 2 else 1
+    val incomingFront = geom.arrangement != MixScene.Arrangement.Diagonal || controller.incomingInFront
+    val outgoingZ = if (incomingFront) 1f else 2f
+    val incomingZ = if (incomingFront) 2f else 1f
+    val bridgePadDp = if (geom.arrangement == MixScene.Arrangement.Pair && !geom.portrait) 12.0 else 0.0
     val bridgeWidthDp = max(40.0, geom.layout.bridge.width - bridgePadDp * 2.0)
-    val bridgeHeightDp = if (geom.portrait) geom.layout.bridge.height else max(136.0, geom.layout.bridge.height)
+    val bridgeHeightDp = max(1.0, geom.layout.bridge.height)
+    val bridgeMetrics = mixBridgeMetrics(
+        bridgeWidthDp = bridgeWidthDp,
+        bridgeHeightDp = bridgeHeightDp,
+        portrait = geom.portrait,
+        longFigure = !desc.countdown && staticFigureText.length >= 10
+    )
 
     Box(modifier.fillMaxSize()) {
         if (includeBackdrop) {
@@ -601,6 +700,7 @@ internal fun MixCrossScene(
             source = scene.outgoing.artwork,
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .zIndex(outgoingZ)
                 .requiredSize(baseWidthDp.dp, baseHeightDp.dp)
                 .graphicsLayer {
                     val state = controller.frameState
@@ -627,6 +727,7 @@ internal fun MixCrossScene(
             source = scene.incoming.artwork,
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .zIndex(incomingZ)
                 .requiredSize(baseWidthDp.dp, baseHeightDp.dp)
                 .graphicsLayer {
                     val state = controller.frameState
@@ -648,63 +749,77 @@ internal fun MixCrossScene(
             background = coverBackground
         )
 
-        // Outgoing caption under the left resting cover.
-        MixCoverCaption(
-            title = scene.outgoing.title,
-            artist = scene.outgoing.artist,
-            portrait = geom.portrait,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .requiredWidth(captionWidthDp.dp)
-                .graphicsLayer {
-                    val state = controller.frameState
-                    if (state == null) {
-                        alpha = 0f
-                        return@graphicsLayer
+        // Outgoing caption in its contract box.
+        val leftCap = geom.layout.leftCaption
+        if (leftCap.width > 0.0 && leftCap.height > 0.0) {
+            MixCoverCaption(
+                title = scene.outgoing.title,
+                artist = scene.outgoing.artist,
+                role = roleOutText,
+                align = geom.layout.leftCaptionAlign,
+                titleMaxLines = titleMaxLines,
+                portrait = geom.portrait,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(3f)
+                    .requiredSize(leftCap.width.dp, leftCap.height.dp)
+                    .graphicsLayer {
+                        val state = controller.frameState
+                        if (state == null) {
+                            alpha = 0f
+                            return@graphicsLayer
+                        }
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        val d = geom.density
+                        translationX = (leftCap.x * d).toFloat()
+                        translationY = (leftCap.y * d).toFloat()
+                        alpha = (state.captions * (0.65 + 0.35 * state.outgoingGain) * controller.overlayAlpha)
+                            .toFloat()
+                            .coerceIn(0f, 1f)
                     }
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    val d = geom.density
-                    translationX = (state.outgoing.x * d).toFloat()
-                    translationY = ((geom.layout.left.bottom + captionGapDp) * d).toFloat()
-                    alpha = (state.captions * (0.65 + 0.35 * state.outgoingGain) * controller.overlayAlpha)
-                        .toFloat()
-                        .coerceIn(0f, 1f)
-                }
-                .clearAndSetSemantics {}
-        )
+                    .clearAndSetSemantics {}
+            )
+        }
 
-        // Incoming caption under the right resting cover.
-        MixCoverCaption(
-            title = scene.incoming.title,
-            artist = scene.incoming.artist,
-            portrait = geom.portrait,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .requiredWidth(captionWidthDp.dp)
-                .graphicsLayer {
-                    val state = controller.frameState
-                    if (state == null) {
-                        alpha = 0f
-                        return@graphicsLayer
+        // Incoming caption in its contract box.
+        val rightCap = geom.layout.rightCaption
+        if (rightCap.width > 0.0 && rightCap.height > 0.0) {
+            MixCoverCaption(
+                title = scene.incoming.title,
+                artist = scene.incoming.artist,
+                role = roleInText,
+                align = geom.layout.rightCaptionAlign,
+                titleMaxLines = titleMaxLines,
+                portrait = geom.portrait,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(3f)
+                    .requiredSize(rightCap.width.dp, rightCap.height.dp)
+                    .graphicsLayer {
+                        val state = controller.frameState
+                        if (state == null) {
+                            alpha = 0f
+                            return@graphicsLayer
+                        }
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        val d = geom.density
+                        translationX = (rightCap.x * d).toFloat()
+                        translationY = (rightCap.y * d).toFloat()
+                        alpha = (state.captions * (0.65 + 0.35 * state.incomingGain) * controller.overlayAlpha)
+                            .toFloat()
+                            .coerceIn(0f, 1f)
                     }
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    val d = geom.density
-                    translationX = (state.incoming.x * d).toFloat()
-                    translationY = ((geom.layout.right.bottom + captionGapDp) * d).toFloat()
-                    alpha = (state.captions * (0.65 + 0.35 * state.incomingGain) * controller.overlayAlpha)
-                        .toFloat()
-                        .coerceIn(0f, 1f)
-                }
-                .clearAndSetSemantics {}
-        )
+                    .clearAndSetSemantics {}
+            )
+        }
 
-        // Crossfader bridge (between covers in landscape, underneath full width in portrait).
+        // Crossfader bridge positioned inside layout.bridge.
         val bridgeX = geom.layout.bridge.x + bridgePadDp
-        val bridgeY = geom.layout.bridge.y + (geom.layout.bridge.height - bridgeHeightDp) / 2.0
-        val compactFigure = !desc.countdown && staticFigureText.length >= 10 || bridgeWidthDp < 180.0
+        val bridgeY = geom.layout.bridge.y
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .zIndex(3f)
                 .requiredSize(bridgeWidthDp.dp, bridgeHeightDp.dp)
                 .graphicsLayer {
                     val state = controller.frameState
@@ -725,36 +840,37 @@ internal fun MixCrossScene(
             Text(
                 text = labelText,
                 color = MixLabelColor,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
+                fontSize = bridgeMetrics.labelFontSp.sp,
+                lineHeight = bridgeMetrics.labelLineHeightSp.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(if (geom.portrait) 8.dp else 10.dp))
+            Spacer(Modifier.height(bridgeMetrics.railGapDp.dp))
             MixCrossfaderRail(
                 controller = controller,
-                portrait = geom.portrait,
+                compact = bridgeMetrics.compactRail,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (geom.portrait) 24.dp else 28.dp)
+                    .height(bridgeMetrics.railHeightDp.dp)
             )
-            Spacer(Modifier.height(if (geom.portrait) 8.dp else 10.dp))
+            Spacer(Modifier.height(bridgeMetrics.railGapDp.dp))
             MixBridgeFigure(
                 controller = controller,
                 countdown = desc.countdown,
                 staticText = staticFigureText,
-                compact = compactFigure,
+                fontSp = bridgeMetrics.figureFontSp,
+                lineHeightSp = bridgeMetrics.figureLineHeightSp,
                 strings = strings
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(bridgeMetrics.noteGapDp.dp))
             Text(
                 text = noteText,
                 color = MixNoteColor,
-                fontSize = if (geom.portrait) 12.sp else 13.sp,
-                lineHeight = 16.sp,
+                fontSize = bridgeMetrics.noteFontSp.sp,
+                lineHeight = bridgeMetrics.noteLineHeightSp.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -768,18 +884,50 @@ internal fun MixCrossScene(
 private fun MixCoverCaption(
     title: String,
     artist: String,
+    role: String?,
+    align: MixScene.CaptionAlign,
+    titleMaxLines: Int,
     portrait: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val horizontalAlignment = when (align) {
+        MixScene.CaptionAlign.Start -> Alignment.Start
+        MixScene.CaptionAlign.Center -> Alignment.CenterHorizontally
+        MixScene.CaptionAlign.End -> Alignment.End
+    }
+    val textAlign = when (align) {
+        MixScene.CaptionAlign.Start -> TextAlign.Start
+        MixScene.CaptionAlign.Center -> TextAlign.Center
+        MixScene.CaptionAlign.End -> TextAlign.End
+    }
+    Column(
+        modifier = modifier,
+        horizontalAlignment = horizontalAlignment,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+    ) {
+        if (role != null) {
+            Text(
+                text = role,
+                color = MixRoleColor,
+                fontSize = if (portrait) 11.sp else 12.sp,
+                lineHeight = if (portrait) 14.sp else 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Text(
             text = title,
             color = Color.White,
             fontSize = if (portrait) 14.sp else 16.sp,
             lineHeight = if (portrait) 18.sp else 20.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = titleMaxLines,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = textAlign,
+            modifier = Modifier.fillMaxWidth()
         )
         Text(
             text = artist,
@@ -788,7 +936,9 @@ private fun MixCoverCaption(
             lineHeight = if (portrait) 16.sp else 17.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = textAlign,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -796,16 +946,16 @@ private fun MixCoverCaption(
 @Composable
 private fun MixCrossfaderRail(
     controller: MixCrossSceneController,
-    portrait: Boolean,
+    compact: Boolean,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier.drawBehind {
             val fader = (controller.frameState?.fader ?: 0.0).toFloat().coerceIn(0f, 1f)
-            val railHeight = (if (portrait) 4.dp else 5.dp).toPx()
+            val railHeight = (if (compact) 4.dp else 5.dp).toPx()
             val tickWidth = 2.dp.toPx()
-            val tickHeight = (if (portrait) 14.dp else 18.dp).toPx()
-            val capWidth = (if (portrait) 10.dp else 14.dp).toPx()
+            val tickHeight = minOf((if (compact) 14.dp else 18.dp).toPx(), size.height * 0.72f)
+            val capWidth = (if (compact) 10.dp else 14.dp).toPx()
             val capHeight = size.height
             val centerY = size.height * 0.5f
 
@@ -868,7 +1018,8 @@ private fun MixBridgeFigure(
     controller: MixCrossSceneController,
     countdown: Boolean,
     staticText: String,
-    compact: Boolean,
+    fontSp: Float,
+    lineHeightSp: Float,
     strings: OpenfyStrings
 ) {
     val text = if (countdown) {
@@ -879,8 +1030,8 @@ private fun MixBridgeFigure(
     Text(
         text = text,
         color = Color.White,
-        fontSize = if (compact) 28.sp else 32.sp,
-        lineHeight = if (compact) 32.sp else 36.sp,
+        fontSize = fontSp.sp,
+        lineHeight = lineHeightSp.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.5).sp,
         style = TextStyle(fontFeatureSettings = "tnum"),

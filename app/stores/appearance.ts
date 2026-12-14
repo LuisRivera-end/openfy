@@ -15,6 +15,7 @@ import {
 } from '../../shared/utils/branding'
 import { CUSTOM_LOGO_STORAGE_KEY, type CustomFontMeta } from '../lib/branding-db'
 import { bigPictureStyle as normalizeBigPictureStyle, type BigPictureStyle } from '../../shared/utils/kinetic'
+import { mixParseArrangement, type MixArrangement } from '../../shared/utils/mix-scene'
 
 /** Glass surfaces: `default` follows the system's reduced-transparency preference; `on` and `off` override it. */
 export type TransparencyMode = 'default' | 'on' | 'off'
@@ -36,6 +37,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const motionArt = ref(true)
   /** Big Picture type, per device (`classic` | `scenes`); unknown stored values fall back to classic. */
   const bigPictureStyle = ref<BigPictureStyle>('classic')
+  /** Crossfade/AutoMix scene arrangement, per device (`pair` | `diagonal` | `stacked`); unknown stored values fall back to pair. */
+  const mixLayout = ref<MixArrangement>('pair')
   const transparency = ref<TransparencyMode>('default')
   /** Visual theme and colour mode, per device. Clásico Oscuro keeps the :root values of main.css (no attributes). */
   const theme = ref<ThemeId>(DEFAULT_THEME)
@@ -57,6 +60,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     try { const saved = localStorage.getItem('openfy-transparency') as TransparencyMode | null; if (saved && transparencyModes.includes(saved)) transparency.value = saved } catch {}
     try { motionArt.value = localStorage.getItem('openfy-motion-art') !== 'off' } catch {}
     try { bigPictureStyle.value = normalizeBigPictureStyle(localStorage.getItem('openfy-big-picture-style')) } catch {}
+    try { mixLayout.value = mixParseArrangement(localStorage.getItem('openfy-mix-layout')) } catch {}
     try { localStorage.removeItem('openfy-new-design') } catch {}
     try { effects.value = localStorage.getItem('openfy-motion') !== 'off' } catch {}
     try { motionUi.value = localStorage.getItem('openfy-motion-ui') !== 'off' } catch {}
@@ -181,6 +185,14 @@ export const useAppearanceStore = defineStore('appearance', () => {
     if (normalized !== value) { bigPictureStyle.value = normalized; return }
     try { localStorage.setItem('openfy-big-picture-style', normalized) } catch {}
   })
+  function setMixLayout(value: unknown) {
+    mixLayout.value = mixParseArrangement(value)
+  }
+  watch(mixLayout, value => {
+    const normalized = mixParseArrangement(value)
+    if (normalized !== value) { mixLayout.value = normalized; return }
+    try { localStorage.setItem('openfy-mix-layout', normalized) } catch {}
+  })
 
   function applyLogo() {
     if (!import.meta.client) return
@@ -240,6 +252,8 @@ export const useAppearanceStore = defineStore('appearance', () => {
     immersiveLyrics,
     motionArt,
     bigPictureStyle,
+    mixLayout,
+    setMixLayout,
     transparency,
     theme,
     themeMode,

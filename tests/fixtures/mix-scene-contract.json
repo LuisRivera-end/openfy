@@ -5415,5 +5415,2005 @@
         "incomingGain": 1
       }
     }
+  ],
+  "arrangementConstants": {
+    "diagonalSideShare": 0.57,
+    "diagonalOverlapShare": 0.1,
+    "diagonalPocketGap": 14,
+    "diagonalBridgeGap": 22,
+    "diagonalBridgeHeight": 124,
+    "diagonalFootRoom": 24,
+    "stackedMaxWidthShare": 0.54,
+    "stackedBridgeShare": 0.56,
+    "stackedBridgeMin": 112,
+    "stackedBridgeMinWidth": 240,
+    "stackedBridgeWidthShare": 1.45,
+    "stackedCaptionSpace": 44,
+    "stackedCaptionGap": 8,
+    "stackedVerticalPad": 12,
+    "landscapeDiagonalBridgeGap": 40,
+    "landscapeDiagonalBridgeMinWidth": 280,
+    "landscapeDiagonalBridgeWidthShare": 1,
+    "landscapeStackedBridgeMin": 88,
+    "landscapeStackedWidthShare": 0.28,
+    "landscapeStackedBridgeShare": 0.45,
+    "landscapeStackedBridgeMinWidth": 360,
+    "landscapeStackedBridgeWidthShare": 1.6,
+    "landscapeStackedCaptionShare": 1.2,
+    "landscapeStackedCaptionMin": 200,
+    "landscapeStackedGap": 12
+  },
+  "parseArrangement": [
+    {
+      "key": "pair",
+      "expected": "pair"
+    },
+    {
+      "key": "diagonal",
+      "expected": "diagonal"
+    },
+    {
+      "key": "stacked",
+      "expected": "stacked"
+    },
+    {
+      "key": " Diagonal ",
+      "expected": "diagonal"
+    },
+    {
+      "key": "STACKED",
+      "expected": "stacked"
+    },
+    {
+      "key": "columns",
+      "expected": "pair"
+    },
+    {
+      "key": "",
+      "expected": "pair"
+    },
+    {
+      "key": null,
+      "expected": "pair"
+    }
+  ],
+  "arrange": [
+    {
+      "name": "pair portrait iPhone 390x844",
+      "arrangement": "pair",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "left": {
+          "x": 23.400000000000006,
+          "y": 201.7,
+          "width": 162.6,
+          "height": 162.6
+        },
+        "right": {
+          "x": 204,
+          "y": 201.7,
+          "width": 162.6,
+          "height": 162.6
+        },
+        "bridge": {
+          "x": 23.400000000000006,
+          "y": 442.29999999999995,
+          "width": 343.2,
+          "height": 128
+        },
+        "leftCaption": {
+          "x": 23.400000000000006,
+          "y": 374.29999999999995,
+          "width": 162.6,
+          "height": 40
+        },
+        "rightCaption": {
+          "x": 204,
+          "y": 374.29999999999995,
+          "width": 162.6,
+          "height": 40
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "pair portrait Android 412x915",
+      "arrangement": "pair",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "left": {
+          "x": 24.72,
+          "y": 228.36,
+          "width": 172.28,
+          "height": 172.28
+        },
+        "right": {
+          "x": 215,
+          "y": 228.36,
+          "width": 172.28,
+          "height": 172.28
+        },
+        "bridge": {
+          "x": 24.72,
+          "y": 478.64,
+          "width": 362.56,
+          "height": 128
+        },
+        "leftCaption": {
+          "x": 24.72,
+          "y": 410.64,
+          "width": 172.28,
+          "height": 40
+        },
+        "rightCaption": {
+          "x": 215,
+          "y": 410.64,
+          "width": 172.28,
+          "height": 40
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "pair portrait narrow 360x640",
+      "arrangement": "pair",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 80,
+        "width": 360,
+        "height": 400
+      },
+      "viewportWidth": 360,
+      "expected": {
+        "left": {
+          "x": 21.599999999999994,
+          "y": 102.30000000000001,
+          "width": 149.4,
+          "height": 149.4
+        },
+        "right": {
+          "x": 189,
+          "y": 102.30000000000001,
+          "width": 149.4,
+          "height": 149.4
+        },
+        "bridge": {
+          "x": 21.599999999999994,
+          "y": 329.70000000000005,
+          "width": 316.8,
+          "height": 128
+        },
+        "leftCaption": {
+          "x": 21.599999999999994,
+          "y": 261.70000000000005,
+          "width": 149.4,
+          "height": 40
+        },
+        "rightCaption": {
+          "x": 189,
+          "y": 261.70000000000005,
+          "width": 149.4,
+          "height": 40
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "pair portrait tiny 240x260",
+      "arrangement": "pair",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 40,
+        "width": 240,
+        "height": 260
+      },
+      "viewportWidth": 240,
+      "expected": {
+        "left": {
+          "x": 81,
+          "y": 52,
+          "width": 30,
+          "height": 30
+        },
+        "right": {
+          "x": 129,
+          "y": 52,
+          "width": 30,
+          "height": 30
+        },
+        "bridge": {
+          "x": 81,
+          "y": 160,
+          "width": 78,
+          "height": 128
+        },
+        "leftCaption": {
+          "x": 81,
+          "y": 92,
+          "width": 30,
+          "height": 40
+        },
+        "rightCaption": {
+          "x": 129,
+          "y": 92,
+          "width": 30,
+          "height": 40
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "pair landscape Big Picture 1920x1080",
+      "arrangement": "pair",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "left": {
+          "x": 283.49999999999994,
+          "y": 221.39999999999998,
+          "width": 541.2,
+          "height": 541.2
+        },
+        "right": {
+          "x": 1095.3000000000002,
+          "y": 221.39999999999998,
+          "width": 541.2,
+          "height": 541.2
+        },
+        "bridge": {
+          "x": 824.7,
+          "y": 221.39999999999998,
+          "width": 270.6,
+          "height": 541.2
+        },
+        "leftCaption": {
+          "x": 283.49999999999994,
+          "y": 780.6,
+          "width": 541.2,
+          "height": 58
+        },
+        "rightCaption": {
+          "x": 1095.3000000000002,
+          "y": 780.6,
+          "width": 541.2,
+          "height": 58
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "pair landscape compact 1280x720",
+      "arrangement": "pair",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 64,
+        "width": 1280,
+        "height": 560
+      },
+      "viewportWidth": 1280,
+      "expected": {
+        "left": {
+          "x": 177.99999999999997,
+          "y": 121.19999999999999,
+          "width": 369.6,
+          "height": 369.6
+        },
+        "right": {
+          "x": 732.4000000000001,
+          "y": 121.19999999999999,
+          "width": 369.6,
+          "height": 369.6
+        },
+        "bridge": {
+          "x": 547.6,
+          "y": 121.19999999999999,
+          "width": 184.8,
+          "height": 369.6
+        },
+        "leftCaption": {
+          "x": 177.99999999999997,
+          "y": 508.8,
+          "width": 369.6,
+          "height": 58
+        },
+        "rightCaption": {
+          "x": 732.4000000000001,
+          "y": 508.8,
+          "width": 369.6,
+          "height": 58
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "pair landscape phone landscape 915x412",
+      "arrangement": "pair",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 56,
+        "width": 915,
+        "height": 300
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "left": {
+          "x": 175.5,
+          "y": 69,
+          "width": 198,
+          "height": 198
+        },
+        "right": {
+          "x": 541.5,
+          "y": 69,
+          "width": 198,
+          "height": 198
+        },
+        "bridge": {
+          "x": 373.5,
+          "y": 69,
+          "width": 168,
+          "height": 198
+        },
+        "leftCaption": {
+          "x": 175.5,
+          "y": 285,
+          "width": 198,
+          "height": 58
+        },
+        "rightCaption": {
+          "x": 541.5,
+          "y": 285,
+          "width": 198,
+          "height": 58
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "diagonal portrait iPhone 390x844",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "left": {
+          "x": 23.400000000000006,
+          "y": 127.15720000000005,
+          "width": 195.62399999999997,
+          "height": 195.62399999999997
+        },
+        "right": {
+          "x": 170.97600000000006,
+          "y": 303.2188,
+          "width": 195.62399999999997,
+          "height": 195.62399999999997
+        },
+        "bridge": {
+          "x": 23.400000000000006,
+          "y": 520.8427999999999,
+          "width": 343.2,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 233.02399999999997,
+          "y": 127.15720000000005,
+          "width": 133.57600000000002,
+          "height": 176.06159999999997
+        },
+        "rightCaption": {
+          "x": 23.400000000000006,
+          "y": 322.7812,
+          "width": 133.57600000000002,
+          "height": 176.06159999999997
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "diagonal portrait Android 412x915",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "left": {
+          "x": 24.72,
+          "y": 148.17376000000002,
+          "width": 206.65919999999997,
+          "height": 206.65919999999997
+        },
+        "right": {
+          "x": 180.6208,
+          "y": 334.16703999999993,
+          "width": 206.65919999999997,
+          "height": 206.65919999999997
+        },
+        "bridge": {
+          "x": 24.72,
+          "y": 562.82624,
+          "width": 362.56,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 245.37919999999997,
+          "y": 148.17376000000002,
+          "width": 141.90080000000003,
+          "height": 185.99327999999997
+        },
+        "rightCaption": {
+          "x": 24.72,
+          "y": 354.83295999999996,
+          "width": 141.90080000000003,
+          "height": 185.99327999999997
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "diagonal portrait narrow 360x640",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 80,
+        "width": 360,
+        "height": 400
+      },
+      "viewportWidth": 360,
+      "expected": {
+        "left": {
+          "x": 73.81348107109879,
+          "y": 92,
+          "width": 121.05263157894737,
+          "height": 121.05263157894737
+        },
+        "right": {
+          "x": 165.13388734995382,
+          "y": 200.94736842105263,
+          "width": 121.05263157894737,
+          "height": 121.05263157894737
+        },
+        "bridge": {
+          "x": 73.81348107109879,
+          "y": 344,
+          "width": 212.37303785780242,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 208.86611265004615,
+          "y": 92,
+          "width": 77.32040627885505,
+          "height": 108.94736842105263
+        },
+        "rightCaption": {
+          "x": 73.81348107109879,
+          "y": 213.05263157894737,
+          "width": 77.32040627885505,
+          "height": 108.94736842105263
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "diagonal portrait tiny 240x260",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 40,
+        "width": 240,
+        "height": 260
+      },
+      "viewportWidth": 240,
+      "expected": {
+        "left": {
+          "x": 78.44875346260386,
+          "y": 52,
+          "width": 47.36842105263158,
+          "height": 47.36842105263158
+        },
+        "right": {
+          "x": 114.18282548476455,
+          "y": 94.63157894736842,
+          "width": 47.36842105263158,
+          "height": 47.36842105263158
+        },
+        "bridge": {
+          "x": 78.44875346260386,
+          "y": 164,
+          "width": 83.10249307479226,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 139.81717451523545,
+          "y": 52,
+          "width": 21.73407202216068,
+          "height": 42.631578947368425
+        },
+        "rightCaption": {
+          "x": 78.44875346260386,
+          "y": 99.36842105263159,
+          "width": 21.73407202216068,
+          "height": 42.631578947368425
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "diagonal landscape Big Picture 1920x1080",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "left": {
+          "x": 363.02862419205906,
+          "y": 132,
+          "width": 418.94736842105266,
+          "height": 418.94736842105266
+        },
+        "right": {
+          "x": 679.0766389658356,
+          "y": 509.05263157894746,
+          "width": 418.94736842105266,
+          "height": 418.94736842105266
+        },
+        "bridge": {
+          "x": 1138.0240073868883,
+          "y": 468,
+          "width": 418.94736842105266,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 795.9759926131117,
+          "y": 132,
+          "width": 302.04801477377663,
+          "height": 377.0526315789474
+        },
+        "rightCaption": {
+          "x": 363.02862419205906,
+          "y": 550.9473684210527,
+          "width": 302.04801477377663,
+          "height": 377.0526315789474
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "diagonal landscape compact 1280x720",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 64,
+        "width": 1280,
+        "height": 560
+      },
+      "viewportWidth": 1280,
+      "expected": {
+        "left": {
+          "x": 231.48661126500463,
+          "y": 76,
+          "width": 282.10526315789474,
+          "height": 282.10526315789474
+        },
+        "right": {
+          "x": 444.30286241920595,
+          "y": 329.89473684210526,
+          "width": 282.10526315789474,
+          "height": 282.10526315789474
+        },
+        "bridge": {
+          "x": 766.4081255771007,
+          "y": 282,
+          "width": 282.10526315789474,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 527.5918744228993,
+          "y": 76,
+          "width": 198.81625115420132,
+          "height": 253.89473684210526
+        },
+        "rightCaption": {
+          "x": 231.48661126500463,
+          "y": 358.10526315789474,
+          "width": 198.81625115420132,
+          "height": 253.89473684210526
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "diagonal landscape phone landscape 915x412",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 56,
+        "width": 915,
+        "height": 300
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "left": {
+          "x": 170.07617728531852,
+          "y": 68,
+          "width": 145.26315789473685,
+          "height": 145.26315789473685
+        },
+        "right": {
+          "x": 279.6606648199446,
+          "y": 198.73684210526318,
+          "width": 145.26315789473685,
+          "height": 145.26315789473685
+        },
+        "bridge": {
+          "x": 464.9238227146815,
+          "y": 144,
+          "width": 280,
+          "height": 124
+        },
+        "leftCaption": {
+          "x": 329.3393351800554,
+          "y": 68,
+          "width": 95.58448753462608,
+          "height": 130.73684210526318
+        },
+        "rightCaption": {
+          "x": 170.07617728531852,
+          "y": 213.26315789473685,
+          "width": 95.58448753462608,
+          "height": 130.73684210526318
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "end",
+        "showRoles": true
+      }
+    },
+    {
+      "name": "stacked portrait iPhone 390x844",
+      "arrangement": "stacked",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "left": {
+          "x": 106,
+          "y": 108,
+          "width": 178,
+          "height": 178
+        },
+        "right": {
+          "x": 106,
+          "y": 442,
+          "width": 178,
+          "height": 178
+        },
+        "bridge": {
+          "x": 65.95000000000002,
+          "y": 330,
+          "width": 258.09999999999997,
+          "height": 112
+        },
+        "leftCaption": {
+          "x": 106,
+          "y": 294,
+          "width": 178,
+          "height": 36
+        },
+        "rightCaption": {
+          "x": 106,
+          "y": 628,
+          "width": 178,
+          "height": 36
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "stacked portrait Android 412x915",
+      "arrangement": "stacked",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 412,
+        "height": 643
+      },
+      "viewportWidth": 412,
+      "expected": {
+        "left": {
+          "x": 108.10879999999999,
+          "y": 121.71759999999995,
+          "width": 195.78240000000002,
+          "height": 195.78240000000002
+        },
+        "right": {
+          "x": 108.10879999999999,
+          "y": 473.5,
+          "width": 195.78240000000002,
+          "height": 195.78240000000002
+        },
+        "bridge": {
+          "x": 64.05775999999997,
+          "y": 361.5,
+          "width": 283.88448000000005,
+          "height": 112
+        },
+        "leftCaption": {
+          "x": 108.10879999999999,
+          "y": 325.5,
+          "width": 195.78240000000002,
+          "height": 36
+        },
+        "rightCaption": {
+          "x": 108.10879999999999,
+          "y": 677.2824,
+          "width": 195.78240000000002,
+          "height": 36
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "stacked portrait narrow 360x640",
+      "arrangement": "stacked",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 80,
+        "width": 360,
+        "height": 400
+      },
+      "viewportWidth": 360,
+      "expected": {
+        "left": {
+          "x": 136,
+          "y": 92,
+          "width": 88,
+          "height": 88
+        },
+        "right": {
+          "x": 136,
+          "y": 336,
+          "width": 88,
+          "height": 88
+        },
+        "bridge": {
+          "x": 60,
+          "y": 224,
+          "width": 240,
+          "height": 112
+        },
+        "leftCaption": {
+          "x": 136,
+          "y": 188,
+          "width": 88,
+          "height": 36
+        },
+        "rightCaption": {
+          "x": 136,
+          "y": 432,
+          "width": 88,
+          "height": 36
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "stacked portrait tiny 240x260",
+      "arrangement": "stacked",
+      "portrait": true,
+      "stage": {
+        "x": 0,
+        "y": 40,
+        "width": 240,
+        "height": 260
+      },
+      "viewportWidth": 240,
+      "expected": {
+        "left": {
+          "x": 111,
+          "y": 52,
+          "width": 18,
+          "height": 18
+        },
+        "right": {
+          "x": 111,
+          "y": 226,
+          "width": 18,
+          "height": 18
+        },
+        "bridge": {
+          "x": 14.400000000000006,
+          "y": 114,
+          "width": 211.2,
+          "height": 112
+        },
+        "leftCaption": {
+          "x": 111,
+          "y": 78,
+          "width": 18,
+          "height": 36
+        },
+        "rightCaption": {
+          "x": 111,
+          "y": 252,
+          "width": 18,
+          "height": 36
+        },
+        "leftCaptionAlign": "center",
+        "rightCaptionAlign": "center",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "stacked landscape Big Picture 1920x1080",
+      "arrangement": "stacked",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "left": {
+          "x": 802.4489795918367,
+          "y": 132,
+          "width": 315.1020408163265,
+          "height": 315.1020408163265
+        },
+        "right": {
+          "x": 802.4489795918367,
+          "y": 612.8979591836735,
+          "width": 315.1020408163265,
+          "height": 315.1020408163265
+        },
+        "bridge": {
+          "x": 707.9183673469388,
+          "y": 459.1020408163265,
+          "width": 504.1632653061224,
+          "height": 141.79591836734693
+        },
+        "leftCaption": {
+          "x": 1131.5510204081634,
+          "y": 132,
+          "width": 378.1224489795918,
+          "height": 315.1020408163265
+        },
+        "rightCaption": {
+          "x": 1131.5510204081634,
+          "y": 612.8979591836735,
+          "width": 378.1224489795918,
+          "height": 315.1020408163265
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "start",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "stacked landscape compact 1280x720",
+      "arrangement": "stacked",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 64,
+        "width": 1280,
+        "height": 560
+      },
+      "viewportWidth": 1280,
+      "expected": {
+        "left": {
+          "x": 535.5102040816327,
+          "y": 76,
+          "width": 208.97959183673467,
+          "height": 208.97959183673467
+        },
+        "right": {
+          "x": 535.5102040816327,
+          "y": 403.0204081632653,
+          "width": 208.97959183673467,
+          "height": 208.97959183673467
+        },
+        "bridge": {
+          "x": 460,
+          "y": 296.9795918367347,
+          "width": 360,
+          "height": 94.0408163265306
+        },
+        "leftCaption": {
+          "x": 758.4897959183673,
+          "y": 76,
+          "width": 250.7755102040816,
+          "height": 208.97959183673467
+        },
+        "rightCaption": {
+          "x": 758.4897959183673,
+          "y": 403.0204081632653,
+          "width": 250.7755102040816,
+          "height": 208.97959183673467
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "start",
+        "showRoles": false
+      }
+    },
+    {
+      "name": "stacked landscape phone landscape 915x412",
+      "arrangement": "stacked",
+      "portrait": false,
+      "stage": {
+        "x": 0,
+        "y": 56,
+        "width": 915,
+        "height": 300
+      },
+      "viewportWidth": 915,
+      "expected": {
+        "left": {
+          "x": 416.5,
+          "y": 68,
+          "width": 82,
+          "height": 82
+        },
+        "right": {
+          "x": 416.5,
+          "y": 262,
+          "width": 82,
+          "height": 82
+        },
+        "bridge": {
+          "x": 277.5,
+          "y": 162,
+          "width": 360,
+          "height": 88
+        },
+        "leftCaption": {
+          "x": 512.5,
+          "y": 68,
+          "width": 200,
+          "height": 82
+        },
+        "rightCaption": {
+          "x": 512.5,
+          "y": 262,
+          "width": 200,
+          "height": 82
+        },
+        "leftCaptionAlign": "start",
+        "rightCaptionAlign": "start",
+        "showRoles": false
+      }
+    }
+  ],
+  "frameFor": [
+    {
+      "name": "diagonal iPhone 390x844 t=0d",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "elapsedSec": 0,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 390,
+          "y": 314.95624,
+          "width": 172.14911999999998,
+          "height": 172.14911999999998
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "diagonal iPhone 390x844 t=0.25d",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "elapsedSec": 1.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 24.29345941992073,
+          "y": 128.05065941992078,
+          "width": 193.83708116015853,
+          "height": 193.83708116015853
+        },
+        "outgoingOpacity": 0.9657457896300791,
+        "incoming": {
+          "x": 178.22171617362076,
+          "y": 310.46451617362067,
+          "width": 181.13256765275855,
+          "height": 181.13256765275855
+        },
+        "incomingOpacity": 0.7222075445642904,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.3,
+        "outgoingGain": 0.9238795325112867,
+        "incomingGain": 0.3826834323650898
+      }
+    },
+    {
+      "name": "diagonal iPhone 390x844 t=0.5d",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "elapsedSec": 3,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 26.83781658222977,
+          "y": 130.59501658222982,
+          "width": 188.74836683554042,
+          "height": 188.74836683554042
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 174.41381658222983,
+          "y": 306.65661658222973,
+          "width": 188.74836683554042,
+          "height": 188.74836683554042
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.6,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "diagonal iPhone 390x844 t=0.75d",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "elapsedSec": 4.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 30.64571617362071,
+          "y": 134.40291617362075,
+          "width": 181.13256765275855,
+          "height": 181.13256765275855
+        },
+        "outgoingOpacity": 0.7222075445642904,
+        "incoming": {
+          "x": 171.8694594199208,
+          "y": 304.1122594199207,
+          "width": 193.83708116015853,
+          "height": 193.83708116015853
+        },
+        "incomingOpacity": 0.9657457896300791,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.9,
+        "outgoingGain": 0.38268343236508984,
+        "incomingGain": 0.9238795325112867
+      }
+    },
+    {
+      "name": "diagonal iPhone 390x844 t=1d",
+      "arrangement": "diagonal",
+      "portrait": true,
+      "elapsedSec": 6,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": -18.228787199999985,
+          "y": 145.78060480000002,
+          "width": 158.3771904,
+          "height": 158.3771904
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
+      "name": "diagonal Big Picture 1920x1080 t=0d",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "elapsedSec": 0,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 160,
+          "y": 200,
+          "width": 600,
+          "height": 600
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 1920,
+          "y": 534.1894736842106,
+          "width": 368.67368421052635,
+          "height": 368.67368421052635
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "diagonal Big Picture 1920x1080 t=0.25d",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "elapsedSec": 1.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 364.9420523643017,
+          "y": 133.91342817224262,
+          "width": 415.1205120765674,
+          "height": 415.1205120765674
+        },
+        "outgoingOpacity": 0.9657457896300791,
+        "incoming": {
+          "x": 694.5940280554373,
+          "y": 524.5700206685492,
+          "width": 387.91259024184916,
+          "height": 387.91259024184916
+        },
+        "incomingOpacity": 0.7222075445642904,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.3,
+        "outgoingGain": 0.9238795325112867,
+        "incomingGain": 0.3826834323650898
+      }
+    },
+    {
+      "name": "diagonal Big Picture 1920x1080 t=0.5d",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "elapsedSec": 3,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 370.3910347870751,
+          "y": 139.36241059501603,
+          "width": 404.2225472310206,
+          "height": 404.2225472310206
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 686.4390495608518,
+          "y": 516.4150421739635,
+          "width": 404.2225472310206,
+          "height": 404.2225472310206
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.6,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "diagonal Big Picture 1920x1080 t=0.75d",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "elapsedSec": 4.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 378.5460132816608,
+          "y": 147.51738908960175,
+          "width": 387.91259024184916,
+          "height": 387.91259024184916
+        },
+        "outgoingOpacity": 0.7222075445642904,
+        "incoming": {
+          "x": 680.9900671380783,
+          "y": 510.9660597511901,
+          "width": 415.1205120765674,
+          "height": 415.1205120765674
+        },
+        "incomingOpacity": 0.9657457896300791,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.9,
+        "outgoingGain": 0.38268343236508984,
+        "incomingGain": 0.9238795325112867
+      }
+    },
+    {
+      "name": "diagonal Big Picture 1920x1080 t=1d",
+      "arrangement": "diagonal",
+      "portrait": false,
+      "elapsedSec": 6,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 273.876624192059,
+          "y": 171.8837894736842,
+          "width": 339.17978947368425,
+          "height": 339.17978947368425
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 160,
+          "y": 200,
+          "width": 600,
+          "height": 600
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
+      "name": "stacked iPhone 390x844 t=0d",
+      "arrangement": "stacked",
+      "portrait": true,
+      "elapsedSec": 0,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 390,
+          "y": 452.68,
+          "width": 156.64000000000001,
+          "height": 156.64000000000001
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "stacked iPhone 390x844 t=0.25d",
+      "arrangement": "stacked",
+      "portrait": true,
+      "elapsedSec": 1.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 106.81296659277946,
+          "y": 108.81296659277946,
+          "width": 176.37406681444108,
+          "height": 176.37406681444108
+        },
+        "outgoingOpacity": 0.9657457896300791,
+        "incoming": {
+          "x": 112.59294094234087,
+          "y": 448.5929409423408,
+          "width": 164.8141181153183,
+          "height": 164.8141181153183
+        },
+        "incomingOpacity": 0.7222075445642904,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.3,
+        "outgoingGain": 0.9238795325112867,
+        "incomingGain": 0.3826834323650898
+      }
+    },
+    {
+      "name": "stacked iPhone 390x844 t=0.5d",
+      "arrangement": "stacked",
+      "portrait": true,
+      "elapsedSec": 3,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 109.12809957692767,
+          "y": 111.12809957692767,
+          "width": 171.74380084614467,
+          "height": 171.74380084614467
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 109.12809957692764,
+          "y": 445.1280995769277,
+          "width": 171.74380084614467,
+          "height": 171.74380084614467
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.6,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "stacked iPhone 390x844 t=0.75d",
+      "arrangement": "stacked",
+      "portrait": true,
+      "elapsedSec": 4.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 112.59294094234085,
+          "y": 114.59294094234085,
+          "width": 164.8141181153183,
+          "height": 164.8141181153183
+        },
+        "outgoingOpacity": 0.7222075445642904,
+        "incoming": {
+          "x": 106.81296659277945,
+          "y": 442.81296659277945,
+          "width": 176.37406681444108,
+          "height": 176.37406681444108
+        },
+        "incomingOpacity": 0.9657457896300791,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.9,
+        "outgoingGain": 0.38268343236508984,
+        "incomingGain": 0.9238795325112867
+      }
+    },
+    {
+      "name": "stacked iPhone 390x844 t=1d",
+      "arrangement": "stacked",
+      "portrait": true,
+      "elapsedSec": 6,
+      "durationSec": 6,
+      "slot": {
+        "x": 24,
+        "y": 120,
+        "width": 342,
+        "height": 342
+      },
+      "stage": {
+        "x": 0,
+        "y": 96,
+        "width": 390,
+        "height": 580
+      },
+      "viewportWidth": 390,
+      "expected": {
+        "outgoing": {
+          "x": 68.1216,
+          "y": 124.9456,
+          "width": 144.10880000000003,
+          "height": 144.10880000000003
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 24,
+          "y": 120,
+          "width": 342,
+          "height": 342
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    },
+    {
+      "name": "stacked Big Picture 1920x1080 t=0d",
+      "arrangement": "stacked",
+      "portrait": false,
+      "elapsedSec": 0,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 160,
+          "y": 200,
+          "width": 600,
+          "height": 600
+        },
+        "outgoingOpacity": 1,
+        "incoming": {
+          "x": 1920,
+          "y": 631.804081632653,
+          "width": 277.2897959183673,
+          "height": 277.2897959183673
+        },
+        "incomingOpacity": 0,
+        "beams": 0,
+        "captions": 0,
+        "fader": 0,
+        "outgoingGain": 1,
+        "incomingGain": 0
+      }
+    },
+    {
+      "name": "stacked Big Picture 1920x1080 t=0.25d",
+      "arrangement": "stacked",
+      "portrait": false,
+      "elapsedSec": 1.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 803.8881224710519,
+          "y": 133.43914287921518,
+          "width": 312.22375505789614,
+          "height": 312.22375505789614
+        },
+        "outgoingOpacity": 0.9657457896300791,
+        "incoming": {
+          "x": 814.1200422093261,
+          "y": 624.5690218011629,
+          "width": 291.7599155813477,
+          "height": 291.7599155813477
+        },
+        "incomingOpacity": 0.7222075445642904,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.3,
+        "outgoingGain": 0.9238795325112867,
+        "incomingGain": 0.3826834323650898
+      }
+    },
+    {
+      "name": "stacked Big Picture 1920x1080 t=0.5d",
+      "arrangement": "stacked",
+      "portrait": false,
+      "elapsedSec": 3,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 807.9864546511997,
+          "y": 137.5374750593629,
+          "width": 304.0270906976007,
+          "height": 304.0270906976007
+        },
+        "outgoingOpacity": 0.8681980515339465,
+        "incoming": {
+          "x": 807.9864546511997,
+          "y": 618.4354342430364,
+          "width": 304.0270906976007,
+          "height": 304.0270906976007
+        },
+        "incomingOpacity": 0.8681980515339465,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.6,
+        "outgoingGain": 0.7071067811865476,
+        "incomingGain": 0.7071067811865476
+      }
+    },
+    {
+      "name": "stacked Big Picture 1920x1080 t=0.75d",
+      "arrangement": "stacked",
+      "portrait": false,
+      "elapsedSec": 4.5,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 814.1200422093261,
+          "y": 143.6710626174894,
+          "width": 291.7599155813477,
+          "height": 291.7599155813477
+        },
+        "outgoingOpacity": 0.7222075445642904,
+        "incoming": {
+          "x": 803.8881224710519,
+          "y": 614.3371020628887,
+          "width": 312.22375505789614,
+          "height": 312.22375505789614
+        },
+        "incomingOpacity": 0.9657457896300791,
+        "beams": 1,
+        "captions": 1,
+        "fader": 0.9,
+        "outgoingGain": 0.38268343236508984,
+        "incomingGain": 0.9238795325112867
+      }
+    },
+    {
+      "name": "stacked Big Picture 1920x1080 t=1d",
+      "arrangement": "stacked",
+      "portrait": false,
+      "elapsedSec": 6,
+      "durationSec": 6,
+      "slot": {
+        "x": 160,
+        "y": 200,
+        "width": 600,
+        "height": 600
+      },
+      "stage": {
+        "x": 0,
+        "y": 120,
+        "width": 1920,
+        "height": 820
+      },
+      "viewportWidth": 1920,
+      "expected": {
+        "outgoing": {
+          "x": 735.3952653061224,
+          "y": 161.9977142857143,
+          "width": 255.10661224489792,
+          "height": 255.10661224489792
+        },
+        "outgoingOpacity": 0,
+        "incoming": {
+          "x": 160,
+          "y": 200,
+          "width": 600,
+          "height": 600
+        },
+        "incomingOpacity": 1,
+        "beams": 0,
+        "captions": 0,
+        "fader": 1,
+        "outgoingGain": 6.123233995736766E-17,
+        "incomingGain": 1
+      }
+    }
+  ],
+  "incomingInFront": [
+    {
+      "arrangement": "pair",
+      "outgoingGain": 1,
+      "incomingGain": 0,
+      "expected": false
+    },
+    {
+      "arrangement": "pair",
+      "outgoingGain": 0.9238795325112867,
+      "incomingGain": 0.3826834323650898,
+      "expected": false
+    },
+    {
+      "arrangement": "pair",
+      "outgoingGain": 0.7181262977631889,
+      "incomingGain": 0.6959127965923143,
+      "expected": false
+    },
+    {
+      "arrangement": "pair",
+      "outgoingGain": 0.7071067811865476,
+      "incomingGain": 0.7071067811865476,
+      "expected": false
+    },
+    {
+      "arrangement": "pair",
+      "outgoingGain": 0.6959127965923143,
+      "incomingGain": 0.7181262977631888,
+      "expected": false
+    },
+    {
+      "arrangement": "pair",
+      "outgoingGain": 0.38268343236508984,
+      "incomingGain": 0.9238795325112867,
+      "expected": false
+    },
+    {
+      "arrangement": "pair",
+      "outgoingGain": 6.123233995736766E-17,
+      "incomingGain": 1,
+      "expected": false
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 1,
+      "incomingGain": 0,
+      "expected": false
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 0.9238795325112867,
+      "incomingGain": 0.3826834323650898,
+      "expected": false
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 0.7181262977631889,
+      "incomingGain": 0.6959127965923143,
+      "expected": false
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 0.7071067811865476,
+      "incomingGain": 0.7071067811865476,
+      "expected": true
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 0.6959127965923143,
+      "incomingGain": 0.7181262977631888,
+      "expected": true
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 0.38268343236508984,
+      "incomingGain": 0.9238795325112867,
+      "expected": true
+    },
+    {
+      "arrangement": "diagonal",
+      "outgoingGain": 6.123233995736766E-17,
+      "incomingGain": 1,
+      "expected": true
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 1,
+      "incomingGain": 0,
+      "expected": false
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 0.9238795325112867,
+      "incomingGain": 0.3826834323650898,
+      "expected": false
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 0.7181262977631889,
+      "incomingGain": 0.6959127965923143,
+      "expected": false
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 0.7071067811865476,
+      "incomingGain": 0.7071067811865476,
+      "expected": false
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 0.6959127965923143,
+      "incomingGain": 0.7181262977631888,
+      "expected": false
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 0.38268343236508984,
+      "incomingGain": 0.9238795325112867,
+      "expected": false
+    },
+    {
+      "arrangement": "stacked",
+      "outgoingGain": 6.123233995736766E-17,
+      "incomingGain": 1,
+      "expected": false
+    }
   ]
 }

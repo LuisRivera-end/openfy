@@ -1,11 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import sharp from 'sharp'
 import { generateAudio } from '../helpers/audio'
 import { importButton } from '../helpers/ui'
 import type { Library, Track } from '../../shared/types/music'
+import { mixArrange } from '../../shared/utils/mix-scene'
 
 test.use({ serviceWorkers: 'block', trace: 'off' })
 let directory: string
@@ -31,7 +32,7 @@ test.afterAll(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-async function open(page: Page, mode: 'crossfade' | 'automix' = 'crossfade') {
+async function open(page: Page, mode: 'crossfade' | 'automix' = 'crossfade', crossfadeSeconds = 6) {
   await page.route('**/api/library', async route => {
     const response = await route.fetch()
     const body = await response.json() as Library
@@ -39,16 +40,16 @@ async function open(page: Page, mode: 'crossfade' | 'automix' = 'crossfade') {
   })
   await page.goto('/library')
   await expect(importButton(page)).toBeEnabled()
-  await page.evaluate(async ({ tracks, mode }) => {
+  await page.evaluate(async ({ tracks, mode, crossfadeSeconds }) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open('openfy'); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error)
     })
     const queue = tracks.map((track, i) => ({ source: 'local', trackId: track.id, queueId: `cruce-${i}` }))
     const tx = db.transaction('snapshots', 'readwrite')
     tx.objectStore('snapshots').put({ key: 'playback', value: { version: 3, queue, originalOrder: queue.map(e => e.queueId), index: 0, position: 0, volume: 0, repeat: 'off', shuffle: false } })
-    tx.objectStore('snapshots').put({ key: 'audio-effects', value: { equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 }, customPresets: [], normalize: false, transitionMode: mode, crossfadeSeconds: 6, smartDuration: false } })
+    tx.objectStore('snapshots').put({ key: 'audio-effects', value: { equalizer: { enabled: false, presetId: 'flat', bands: new Array(10).fill(0), preamp: 0 }, customPresets: [], normalize: false, transitionMode: mode, crossfadeSeconds, smartDuration: false } })
     await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }); db.close()
-  }, { tracks, mode })
+  }, { tracks, mode, crossfadeSeconds })
   await page.reload()
   await page.getByRole('button', { name: 'Abrir reproductor ampliado', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Reproductor ampliado' })
@@ -56,8 +57,8 @@ async function open(page: Page, mode: 'crossfade' | 'automix' = 'crossfade') {
   await expect.poll(() => page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => !a.paused && a.currentTime > 0)).toBe(true)
   return dialog
 }
-async function start(page: Page) {
-  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement) => { a.currentTime = 13 })
+async function start(page: Page, position = 13) {
+  await page.getByTestId('audio-engine').evaluate((a: HTMLAudioElement, value) => { a.currentTime = value }, position)
   await expect(page.locator('.mix-cross-scene')).toBeVisible({ timeout: 15000 })
 }
 async function countdown(page: Page, seconds: number) {
@@ -122,4 +123,97 @@ test('AutoMix without BPM identifies the automatic mix', async ({ page }) => {
   await start(page)
   await expect(page.locator('.mix-cross-label')).toHaveText('AUTOMIX')
   await expect(page.locator('.mix-cross-note')).toHaveText('Mezcla automática')
+})
+
+for (const layout of ['pair', 'diagonal', 'stacked'] as const) {
+  test(`layout ${layout} follows the measured scene`, async ({ page }, info) => {
+    const portrait = info.project.name === 'mobile-webkit'
+    const androidSize = portrait && process.env.OPENFY_CRUCE_ANDROID_SIZE === '1'
+    await page.setViewportSize(portrait ? (androidSize ? { width: 412, height: 915 } : { width: 390, height: 844 }) : { width: 1920, height: 1080 })
+    await page.addInitScript(value => {
+      if (!sessionStorage.getItem('cruce-layout-set')) {
+        localStorage.setItem('openfy-mix-layout', value)
+        localStorage.setItem('openfy-immersive-lyrics', 'off')
+        sessionStorage.setItem('cruce-layout-set', '1')
+      }
+    }, layout)
+    const dialog = await open(page, 'crossfade', 10)
+    await start(page, 9)
+    const scene = page.locator('.mix-cross-scene')
+    await expect(scene).toHaveAttribute('data-mix-layout', layout)
+    await expect(scene.locator('.mix-cross-caption-role')).toHaveCount(layout === 'diagonal' ? 2 : 0)
+    if (layout === 'diagonal') await expect(scene.locator('.mix-cross-caption-role')).toHaveText(['Sale', 'Entra'])
+    const target = 'output/cruce-modes/web'
+    await mkdir(target, { recursive: true })
+    const view = portrait ? (androidSize ? 'android-viewport' : 'iphone') : 'big-picture'
+    if (layout === 'diagonal') {
+      await countdown(page, 7)
+      await expect(scene).toHaveAttribute('data-incoming-front', 'false')
+      if (process.env.OPENFY_CRUCE_CAPTURE === '1') await page.screenshot({ path: `${target}/web-${layout}-${view}-30.png` })
+    }
+    await countdown(page, 5)
+    if (process.env.OPENFY_CRUCE_CAPTURE === '1') await page.screenshot({ path: `${target}/web-${layout}-${view}.png` })
+    if (layout === 'diagonal') {
+      await countdown(page, 3)
+      await expect(scene).toHaveAttribute('data-incoming-front', 'true')
+      if (process.env.OPENFY_CRUCE_CAPTURE === '1') await page.screenshot({ path: `${target}/web-${layout}-${view}-70.png` })
+    }
+    const geometry = await scene.evaluate((el, portrait) => {
+      const stage = el.parentElement!
+      const sr = stage.getBoundingClientRect()
+      const content = stage.querySelector('.immersive-content')!
+      const header = content.querySelector(':scope > header')?.getBoundingClientRect()
+      const dock = (content.querySelector('.immersive-seek') || content.querySelector('.immersive-transport')) as HTMLElement | null
+      const dockRect = dock?.getBoundingClientRect()
+      const translate = dock ? new DOMMatrixReadOnly(getComputedStyle(dock).transform).m42 : 0
+      const top = header ? header.bottom - sr.top : 0
+      const idle = el.closest('dialog')?.classList.contains('is-idle') && el.closest('dialog')?.classList.contains('big-picture')
+      const bottom = idle ? innerHeight - 24 : dockRect ? dockRect.top - (portrait ? sr.top : 0) - translate : innerHeight - 24
+      const box = (selector: string) => {
+        const r = el.querySelector(selector)!.getBoundingClientRect()
+        return { x: r.left - (portrait ? sr.left : 0), y: r.top - (portrait ? sr.top : 0), width: r.width, height: r.height }
+      }
+      const width = portrait ? stage.clientWidth : innerWidth
+      return { stage: { x: 0, y: top, width, height: Math.max(120, bottom - top) }, width,
+        left: box('.mix-cross-caption-out'), right: box('.mix-cross-caption-in'), bridge: box('.mix-cross-bridge'), out: box('.mix-cross-cover-out'), incoming: box('.mix-cross-cover-in') }
+    }, portrait)
+    const arranged = mixArrange(layout, portrait, geometry.stage, geometry.width)
+    for (const [actual, expected] of [[geometry.left, arranged.leftCaption], [geometry.right, arranged.rightCaption], [geometry.bridge, arranged.bridge]] as const) {
+      const inset = actual === geometry.bridge && !portrait && layout === 'pair' ? 12 : 0
+      expect(Math.abs(actual.x - expected.x - inset)).toBeLessThanOrEqual(2)
+      expect(Math.abs(actual.y - expected.y)).toBeLessThanOrEqual(2)
+      expect(Math.abs(actual.width - expected.width + 2 * inset)).toBeLessThanOrEqual(2)
+      expect(Math.abs(actual.height - expected.height)).toBeLessThanOrEqual(2)
+    }
+    for (const [actual, expected] of [[geometry.out, arranged.left], [geometry.incoming, arranged.right]] as const) {
+      expect(Math.abs(actual.x + actual.width / 2 - expected.x - expected.width / 2)).toBeLessThanOrEqual(2)
+      expect(Math.abs(actual.y + actual.height / 2 - expected.y - expected.height / 2)).toBeLessThanOrEqual(2)
+      expect(actual.width).toBeGreaterThanOrEqual(expected.width * 0.87)
+      expect(actual.width).toBeLessThanOrEqual(expected.width * 1.05)
+    }
+    const transport = await dialog.locator('.immersive-transport').boundingBox()
+    const compact = await dialog.getAttribute('data-controls') === 'compact'
+    for (const selector of ['.mix-cross-caption-out', '.mix-cross-caption-in', '.mix-cross-bridge']) {
+      const box = await scene.locator(selector).boundingBox()
+      if (box && transport && !compact) expect(box.y + box.height).toBeLessThanOrEqual(transport.y + 2)
+    }
+  })
+}
+
+test('mix layout appears in Reproducción y apariencia', async ({ page }) => {
+  await page.goto('/settings/playback')
+  await expect(page.getByTestId('mix-layout')).toHaveAccessibleName('Diseño de la mezcla')
+})
+
+test('mix layout setting persists and unknown values fall back to pair', async ({ page }) => {
+  await page.goto('/settings/playback')
+  const select = page.getByTestId('mix-layout')
+  await expect(select).toHaveAccessibleName('Diseño de la mezcla')
+  await select.selectOption('stacked')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('openfy-mix-layout'))).toBe('stacked')
+  await page.reload()
+  await expect(select).toHaveValue('stacked')
+  await page.evaluate(() => localStorage.setItem('openfy-mix-layout', 'unknown'))
+  await page.reload()
+  await expect(select).toHaveValue('pair')
 })

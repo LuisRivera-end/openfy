@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 final class MixSettings: ObservableObject {
     private enum Keys {
+        static let layout = "openfy.mix.layout.v1"
         static let transitionMode = "openfy.mix.transitionMode.v1"
         static let crossfadeSeconds = "openfy.mix.crossfadeSeconds.v1"
         static let smartDuration = "openfy.mix.smartDuration.v1"
@@ -13,6 +14,7 @@ final class MixSettings: ObservableObject {
         static let analyzeOnCellular = "openfy.mix.analyzeOnCellular.v1"
     }
 
+    @Published private(set) var layout: MixScene.Arrangement
     @Published private(set) var transitionMode: TransitionMode
     @Published private(set) var crossfadeSeconds: Double
     @Published private(set) var smartDuration: Bool
@@ -23,6 +25,7 @@ final class MixSettings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        layout = MixScene.parseArrangement(defaults.string(forKey: Keys.layout))
 
         let rawMode = defaults.string(forKey: Keys.transitionMode)
         self.transitionMode = MixAnalysis.sanitizeTransitionMode(rawMode)
@@ -69,6 +72,11 @@ final class MixSettings: ObservableObject {
             let detail = smartDuration ? "Auto" : Self.formatSecondsShort(crossfadeSeconds)
             return "AutoMix · \(detail)"
         }
+    }
+
+    func setLayout(_ value: MixScene.Arrangement) {
+        layout = value
+        defaults.set(value.key, forKey: Keys.layout)
     }
 
     func setTransitionMode(_ mode: TransitionMode) {

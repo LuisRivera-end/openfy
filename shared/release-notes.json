@@ -14,6 +14,16 @@
       ]
     },
     {
+      "version": "0.17.0",
+      "date": "2026-12-13",
+      "summary": "Elige entre tres diseños para la mezcla de portadas «Cruce» —Par, Diagonal o Apilado— en todos tus dispositivos, ahora también en iPhone.",
+      "items": [
+        { "type": "new", "text": "Elige cómo se ve la mezcla de portadas en Ajustes › Personalización › «Diseño de la mezcla»: Par, Diagonal o Apilado." },
+        { "type": "new", "text": "La mezcla de portadas «Cruce» de AutoMix y Crossfade llega al iPhone, tanto en vertical como en horizontal al girar el reproductor." },
+        { "type": "improved", "text": "En el diseño Diagonal, la canción que entra pasa al frente a mitad de la mezcla." }
+      ]
+    },
+    {
       "version": "0.16.1",
       "date": "2026-12-13",
       "summary": "La mezcla de portadas «Cruce» de AutoMix y Crossfade, hasta ahora solo en Windows, llega a la web, la PWA y Android.",

@@ -419,7 +419,9 @@
       "modeAutomix": "AutoMix",
       "modeCrossfade": "Crossfade",
       "a11y": "Mezclando con {mode}: {figure}, {note}",
-      "a11ySeconds": "{seconds} s de mezcla"
+      "a11ySeconds": "{seconds} s de mezcla",
+      "roleOut": "Sale",
+      "roleIn": "Entra"
     }
   },
   "lyrics": {
@@ -689,6 +691,11 @@
       "bigPictureStyleDesc": "Clásico muestra la portada y la letra. Escenas muestra la letra palabra a palabra sobre escenas animadas que cambian con la canción.",
       "bigPictureStyleClassic": "Clásico",
       "bigPictureStyleScenes": "Escenas",
+      "mixLayout": "Diseño de la mezcla",
+      "mixLayoutDesc": "Cómo se colocan las dos portadas y el crossfader mientras AutoMix o Crossfade mezclan canciones.",
+      "mixLayoutPair": "Par",
+      "mixLayoutDiagonal": "Diagonal",
+      "mixLayoutStacked": "Apilado",
       "uiMotion": "Animaciones de interfaz",
       "uiMotionDesc": "Activa transiciones de pantallas, controles y microinteracciones. Respeta la configuración de movimiento reducido del sistema.",
       "uiMotionAria": "Activar animaciones de interfaz",

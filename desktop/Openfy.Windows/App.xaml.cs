@@ -700,7 +700,14 @@ public partial class App : Application
                 OpenPlayer("fullscreen");
                 if (arguments.Contains("--big-picture-check")) steps["bigPicture"] = await fullscreen!.VerifyBigPictureAsync(directory);
                 // The two-cover AutoMix/Crossfade scene; the window may have been reopened by the previous check.
-                if (arguments.Contains("--big-picture-automix")) { if (fullscreen == null) OpenPlayer("fullscreen"); steps["bigPictureAutomix"] = await fullscreen!.VerifyBigPictureAutomixAsync(directory); }
+                if (arguments.Contains("--big-picture-automix")) {
+                    int layout = Array.IndexOf(arguments, "--visual-mix-layout");
+                    string key = layout < 0 ? model.Settings.MixLayout : arguments.ElementAtOrDefault(layout + 1) ?? "";
+                    var arrangement = MixScene.ParseArrangement(key);
+                    Require(key == MixScene.ArrangementKey(arrangement), "Usa --visual-mix-layout pair|diagonal|stacked.");
+                    if (fullscreen == null) OpenPlayer("fullscreen");
+                    steps["bigPictureAutomix"] = await fullscreen!.VerifyBigPictureAutomixAsync(directory, arrangement);
+                }
                 await File.WriteAllTextAsync(Path.Combine(directory, "visual-players.json"), System.Text.Json.JsonSerializer.Serialize(new { passed = true, steps }, Contracts.Json));
                 return;
             }

@@ -19,7 +19,7 @@ data class MixDescribeTrack(
 
 /**
  * Big Picture "Cruce" scene geometry while AutoMix/Crossfade mixes two songs.
- * Twins: desktop/Openfy.Core/MixScene.cs and shared/utils/mix-scene.ts,
+ * Twins: desktop/Openfy.Core/MixScene.cs, shared/utils/mix-scene.ts and ios/Openfy/Mix/MixScene.swift,
  * pinned by tests/fixtures/mix-scene-contract.json.
  */
 object MixScene {
@@ -62,6 +62,41 @@ object MixScene {
     const val portraitMaxHeightShare: Double = 0.44
     const val portraitFootRoom: Double = 24.0
 
+    const val diagonalSideShare: Double = 0.57
+    const val diagonalOverlapShare: Double = 0.1
+    const val diagonalPocketGap: Double = 14.0
+    const val diagonalBridgeGap: Double = 22.0
+    const val diagonalBridgeHeight: Double = 124.0
+    const val diagonalFootRoom: Double = 24.0
+    const val stackedMaxWidthShare: Double = 0.54
+    const val stackedBridgeShare: Double = 0.56
+    const val stackedBridgeMin: Double = 112.0
+    const val stackedBridgeMinWidth: Double = 240.0
+    const val stackedBridgeWidthShare: Double = 1.45
+    const val stackedCaptionSpace: Double = 44.0
+    const val stackedCaptionGap: Double = 8.0
+    const val stackedVerticalPad: Double = 12.0
+    const val landscapeDiagonalBridgeGap: Double = 40.0
+    const val landscapeDiagonalBridgeMinWidth: Double = 280.0
+    const val landscapeDiagonalBridgeWidthShare: Double = 1.0
+    const val landscapeStackedBridgeMin: Double = 88.0
+    const val landscapeStackedWidthShare: Double = 0.28
+    const val landscapeStackedBridgeShare: Double = 0.45
+    const val landscapeStackedBridgeMinWidth: Double = 360.0
+    const val landscapeStackedBridgeWidthShare: Double = 1.6
+    const val landscapeStackedCaptionShare: Double = 1.2
+    const val landscapeStackedCaptionMin: Double = 200.0
+    const val landscapeStackedGap: Double = 12.0
+
+    enum class Arrangement(val key: String) { Pair("pair"), Diagonal("diagonal"), Stacked("stacked") }
+    enum class CaptionAlign { Start, Center, End }
+
+    fun parseArrangement(key: String?): Arrangement = when (key?.trim()?.lowercase()) {
+        Arrangement.Diagonal.key -> Arrangement.Diagonal
+        Arrangement.Stacked.key -> Arrangement.Stacked
+        else -> Arrangement.Pair
+    }
+
     data class Box(val x: Double, val y: Double, val width: Double, val height: Double) {
         val right: Double get() = x + width
         val bottom: Double get() = y + height
@@ -92,8 +127,17 @@ object MixScene {
         val incomingGain: Double
     )
 
-    /** The resting pair and the room between them for the crossfader. */
-    data class Layout(val left: Box, val right: Box, val bridge: Box)
+    /** Resting covers, crossfader and the title and artist boxes for each deck. */
+    data class Layout(
+        val left: Box,
+        val right: Box,
+        val bridge: Box,
+        val leftCaption: Box = Box(0.0, 0.0, 0.0, 0.0),
+        val rightCaption: Box = Box(0.0, 0.0, 0.0, 0.0),
+        val leftCaptionAlign: CaptionAlign = CaptionAlign.Center,
+        val rightCaptionAlign: CaptionAlign = CaptionAlign.Center,
+        val showRoles: Boolean = false
+    )
 
     /** Length of the enter (and exit) phase for a mix of [durationSec]. */
     fun phaseSeconds(durationSec: Double): Double =
@@ -143,10 +187,14 @@ object MixScene {
         val gap = max(bridgeMin, side * bridgeShare)
         val x = (vw - 2.0 * side - gap) / 2.0
         val y = stage.y + (stage.height - side - captionSpace) / 2.0
+        val captionY = y + side + captionGap
+        val captionH = captionSpace - captionGap
         return Layout(
             left = Box(x, y, side, side),
             right = Box(x + side + gap, y, side, side),
-            bridge = Box(x + side, y, gap, side)
+            bridge = Box(x + side, y, gap, side),
+            leftCaption = Box(x, captionY, side, captionH),
+            rightCaption = Box(x + side + gap, captionY, side, captionH)
         )
     }
 
@@ -171,12 +219,133 @@ object MixScene {
         val totalH = side + portraitCaptionSpace + portraitBridgeGap + portraitBridgeHeight
         val x = (vw - pairW) / 2.0
         val y = stage.y + (stage.height - totalH) / 2.0
+        val captionY = y + side + portraitCaptionGap
+        val captionH = portraitCaptionSpace - portraitCaptionGap
         return Layout(
             left = Box(x, y, side, side),
             right = Box(x + side + portraitPairGap, y, side, side),
-            bridge = Box(x, y + side + portraitCaptionSpace + portraitBridgeGap, pairW, portraitBridgeHeight)
+            bridge = Box(x, y + side + portraitCaptionSpace + portraitBridgeGap, pairW, portraitBridgeHeight),
+            leftCaption = Box(x, captionY, side, captionH),
+            rightCaption = Box(x + side + portraitPairGap, captionY, side, captionH)
         )
     }
+
+    /** Overlapping covers with captions in the free corners. */
+    fun diagonalPair(stage: Box, viewportWidth: Double, portrait: Boolean): Layout {
+        val vw = if (viewportWidth.isFinite() && viewportWidth > 0.0) viewportWidth else stage.right
+        val available = max(0.0, vw * (1.0 - 2.0 * stageMargin))
+        val side: Double
+        val groupW: Double
+        val bridgeW: Double
+        val totalW: Double
+        val totalH: Double
+        if (portrait) {
+            val availableH = max(0.0, stage.height - diagonalBridgeGap - diagonalBridgeHeight - diagonalFootRoom)
+            side = max(1.0, min(available * diagonalSideShare, availableH / (2.0 - diagonalOverlapShare)))
+            groupW = min(available, side / diagonalSideShare)
+            bridgeW = groupW
+            totalW = groupW
+            totalH = 2.0 * side - side * diagonalOverlapShare + diagonalBridgeGap + diagonalBridgeHeight
+        } else {
+            val availableH = max(0.0, stage.height - diagonalFootRoom)
+            val byWidth = (available - landscapeDiagonalBridgeGap - landscapeDiagonalBridgeMinWidth) * diagonalSideShare
+            side = max(1.0, min(byWidth, availableH / (2.0 - diagonalOverlapShare)))
+            groupW = side / diagonalSideShare
+            bridgeW = max(0.0, min(
+                available - groupW - landscapeDiagonalBridgeGap,
+                max(landscapeDiagonalBridgeMinWidth, side * landscapeDiagonalBridgeWidthShare)
+            ))
+            totalW = groupW + landscapeDiagonalBridgeGap + bridgeW
+            totalH = 2.0 * side - side * diagonalOverlapShare
+        }
+        val overlap = side * diagonalOverlapShare
+        val pairH = 2.0 * side - overlap
+        val leftX = (vw - totalW) / 2.0
+        val rightX = leftX + groupW - side
+        val topY = stage.y + (stage.height - totalH) / 2.0
+        val bottomY = topY + side - overlap
+        val pocketW = max(0.0, groupW - side - diagonalPocketGap)
+        val pocketH = side - overlap
+        val bridge = if (portrait)
+            Box(leftX, topY + pairH + diagonalBridgeGap, groupW, diagonalBridgeHeight)
+        else
+            Box(leftX + groupW + landscapeDiagonalBridgeGap, topY + (pairH - diagonalBridgeHeight) / 2.0, bridgeW, diagonalBridgeHeight)
+        return Layout(
+            left = Box(leftX, topY, side, side),
+            right = Box(rightX, bottomY, side, side),
+            bridge = bridge,
+            leftCaption = Box(leftX + side + diagonalPocketGap, topY, pocketW, pocketH),
+            rightCaption = Box(leftX, topY + side, pocketW, pocketH),
+            leftCaptionAlign = CaptionAlign.Start,
+            rightCaptionAlign = CaptionAlign.End,
+            showRoles = true
+        )
+    }
+
+    /** Vertical column with captions below the covers in portrait and to their right in landscape. */
+    fun stackedPair(stage: Box, viewportWidth: Double, portrait: Boolean): Layout {
+        val vw = if (viewportWidth.isFinite() && viewportWidth > 0.0) viewportWidth else stage.right
+        val available = max(0.0, vw * (1.0 - 2.0 * stageMargin))
+        if (portrait) {
+            val availableH = max(0.0, stage.height - 2.0 * stackedVerticalPad - 2.0 * stackedCaptionSpace)
+            val side = max(1.0, min(
+                available * stackedMaxWidthShare,
+                min(availableH / (2.0 + stackedBridgeShare), (availableH - stackedBridgeMin) / 2.0)
+            ))
+            val bridgeH = max(stackedBridgeMin, side * stackedBridgeShare)
+            val bridgeW = min(available, max(stackedBridgeMinWidth, side * stackedBridgeWidthShare))
+            val totalH = 2.0 * side + 2.0 * stackedCaptionSpace + bridgeH
+            val x = (vw - side) / 2.0
+            val topY = stage.y + (stage.height - totalH) / 2.0
+            val bridgeY = topY + side + stackedCaptionSpace
+            val bottomY = bridgeY + bridgeH
+            val captionH = stackedCaptionSpace - stackedCaptionGap
+            return Layout(
+                left = Box(x, topY, side, side),
+                right = Box(x, bottomY, side, side),
+                bridge = Box((vw - bridgeW) / 2.0, bridgeY, bridgeW, bridgeH),
+                leftCaption = Box(x, topY + side + stackedCaptionGap, side, captionH),
+                rightCaption = Box(x, bottomY + side + stackedCaptionGap, side, captionH),
+                leftCaptionAlign = CaptionAlign.Center,
+                rightCaptionAlign = CaptionAlign.Center,
+                showRoles = false
+            )
+        }
+        val availableH = max(0.0, stage.height - 2.0 * stackedVerticalPad - 2.0 * landscapeStackedGap)
+        val side = max(1.0, min(
+            available * landscapeStackedWidthShare,
+            min(availableH / (2.0 + landscapeStackedBridgeShare), (availableH - landscapeStackedBridgeMin) / 2.0)
+        ))
+        val bridgeH = max(landscapeStackedBridgeMin, side * landscapeStackedBridgeShare)
+        val bridgeW = min(available, max(landscapeStackedBridgeMinWidth, side * landscapeStackedBridgeWidthShare))
+        val totalH = 2.0 * side + bridgeH + 2.0 * landscapeStackedGap
+        val x = (vw - side) / 2.0
+        val topY = stage.y + (stage.height - totalH) / 2.0
+        val bridgeY = topY + side + landscapeStackedGap
+        val bottomY = bridgeY + bridgeH + landscapeStackedGap
+        val captionX = x + side + diagonalPocketGap
+        val captionW = max(0.0, min(max(side * landscapeStackedCaptionShare, landscapeStackedCaptionMin), vw * (1.0 - stageMargin) - captionX))
+        return Layout(
+            left = Box(x, topY, side, side),
+            right = Box(x, bottomY, side, side),
+            bridge = Box((vw - bridgeW) / 2.0, bridgeY, bridgeW, bridgeH),
+            leftCaption = Box(captionX, topY, captionW, side),
+            rightCaption = Box(captionX, bottomY, captionW, side),
+            leftCaptionAlign = CaptionAlign.Start,
+            rightCaptionAlign = CaptionAlign.Start,
+            showRoles = false
+        )
+    }
+
+    fun arrange(arrangement: Arrangement, portrait: Boolean, stage: Box, viewportWidth: Double): Layout =
+        when (arrangement) {
+            Arrangement.Diagonal -> diagonalPair(stage, viewportWidth, portrait)
+            Arrangement.Stacked -> stackedPair(stage, viewportWidth, portrait)
+            Arrangement.Pair -> if (portrait) portraitPair(stage, viewportWidth) else pair(stage, viewportWidth)
+        }
+
+    fun incomingInFront(arrangement: Arrangement, outgoingGain: Double, incomingGain: Double): Boolean =
+        arrangement == Arrangement.Diagonal && incomingGain >= outgoingGain
 
     /**
      * The scene at [elapsedSec] into a mix of [durationSec]. [slot], [stage] and the result share
@@ -191,6 +360,16 @@ object MixScene {
      */
     fun portraitFrame(elapsedSec: Double, durationSec: Double, slot: Box, stage: Box, viewportWidth: Double): State =
         frameIn(portraitPair(stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
+
+    fun frameFor(
+        arrangement: Arrangement,
+        portrait: Boolean,
+        elapsedSec: Double,
+        durationSec: Double,
+        slot: Box,
+        stage: Box,
+        viewportWidth: Double
+    ): State = frameIn(arrange(arrangement, portrait, stage, viewportWidth), elapsedSec, durationSec, slot, viewportWidth)
 
     private fun frameIn(pair: Layout, elapsedSec: Double, durationSec: Double, slot: Box, viewportWidth: Double): State {
         if (!durationSec.isFinite() || durationSec <= 0.0) {

@@ -93,6 +93,7 @@ final class AppServices {
 
 @main
 struct OpenfyApp: App {
+    @UIApplicationDelegateAdaptor(OrientationLock.self) private var orientationLock
     @Environment(\.scenePhase) private var scenePhase
     private let services: AppServices
 

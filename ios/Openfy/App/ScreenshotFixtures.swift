@@ -10,6 +10,15 @@ final class ScreenshotFixtures {
         return args[index + 1] == "YES"
     }
 
+    static let mixScene: (layout: MixScene.Arrangement, progress: Double)? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard active, let i = args.firstIndex(of: "-openfyMixScene"), i + 1 < args.count else { return nil }
+        let parts = args[i + 1].split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, let layout = MixScene.Arrangement(rawValue: String(parts[0])),
+              let progress = Double(parts[1]), (0...1).contains(progress) else { return nil }
+        return (layout, progress)
+    }()
+
     let defaults: UserDefaults
     let filesRoot: URL
     var sessionStore: PlaybackSessionStore { PlaybackSessionStore(defaults: defaults) }

@@ -47,6 +47,7 @@ struct RootView: View {
                 }
             }
             .onAppear {
+                if ScreenshotFixtures.mixScene != nil { isPlayerPresented = true }
                 applyTabBarContrast()
                 if libraryWarning != nil {
                     isLibraryWarningPresented = true

@@ -7,6 +7,60 @@ final class ScreenshotTests: XCTestCase {
     func testClayClaro() { captureAll(theme: "clay", mode: "light") }
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
 
+    func testCruce() {
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        let scenes = ["pair:0.5", "diagonal:0.5", "stacked:0.5", "diagonal:0.3", "diagonal:0.7"]
+        for (index, scene) in scenes.enumerated() {
+            app.terminate()
+            app.launchArguments = ["-openfyScreenshots", "YES", "-openfyMixScene", scene,
+                                   "-openfyTheme", "glass", "-openfyMode", "dark",
+                                   "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+            app.launch()
+            let anchor = app.descendants(matching: .any).matching(identifier: "openfy.mix.scene").firstMatch
+            XCTAssertTrue(anchor.waitForExistence(timeout: 8), scene)
+            sleep(2)
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            let name = scene.replacingOccurrences(of: ":0.", with: "-")
+            attachment.name = "\(20 + index)-cruce-\(name)-glass-dark"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+    func testPlayerRotation() {
+        let app = XCUIApplication()
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+
+        func waitForLayout(landscape: Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(6)
+            repeat {
+                let size = app.windows.firstMatch.frame.size
+                let matches = landscape ? size.width > size.height * 1.2 : size.height > size.width
+                if matches { return true }
+                Thread.sleep(forTimeInterval: 0.2)
+            } while Date() < deadline
+            return false
+        }
+
+        for layout in ["pair", "diagonal", "stacked"] {
+            app.terminate()
+            device.orientation = .portrait
+            app.launchArguments = ["-openfyScreenshots", "YES", "-openfyMixScene", "\(layout):0.5",
+                                   "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
+            app.launch()
+            let close = app.buttons["Cerrar reproductor"]
+            XCTAssertTrue(close.waitForExistence(timeout: 8), layout)
+            device.orientation = layout == "diagonal" ? .landscapeRight : .landscapeLeft
+            XCTAssertTrue(waitForLayout(landscape: true), layout)
+            XCTAssertTrue(app.descendants(matching: .any)["openfy.mix.scene"].exists, layout)
+            close.tap()
+            XCTAssertTrue(waitForLayout(landscape: false), layout)
+            XCTAssertFalse(close.exists, layout)
+        }
+    }
+
     private func captureAll(theme: String, mode: String) {
         let app = XCUIApplication()
         let arguments = ["-openfyScreenshots", "YES", "-openfyTheme", theme, "-openfyMode", mode, "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]

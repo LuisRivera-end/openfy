@@ -282,13 +282,15 @@ internal fun MobileBigPicture(
         )
     } else null
 
+    val mixLayout by vm.mixLayout.collectAsStateWithLifecycle()
     val mixController = rememberMixCrossSceneController(
         scene = mixScene,
         currentSongId = song.id,
         portrait = false,
         effects = effects,
         reduced = reduced,
-        blocked = isScenes || reveal != null
+        blocked = isScenes || reveal != null,
+        arrangement = mixLayout
     )
 
     Box(Modifier.fillMaxSize().background(AmbientVeil)

@@ -419,7 +419,9 @@
       "modeAutomix": "AutoMix",
       "modeCrossfade": "Crossfade",
       "a11y": "Mixing with {mode}: {figure}, {note}",
-      "a11ySeconds": "{seconds} s of mix"
+      "a11ySeconds": "{seconds} s of mix",
+      "roleOut": "Out",
+      "roleIn": "In"
     }
   },
   "lyrics": {
@@ -689,6 +691,11 @@
       "bigPictureStyleDesc": "Classic shows the artwork and lyrics. Scenes shows the lyrics word by word over animated scenes that change with the song.",
       "bigPictureStyleClassic": "Classic",
       "bigPictureStyleScenes": "Scenes",
+      "mixLayout": "Mix layout",
+      "mixLayoutDesc": "How the two covers and the crossfader are arranged while AutoMix or Crossfade blends songs.",
+      "mixLayoutPair": "Side by side",
+      "mixLayoutDiagonal": "Diagonal",
+      "mixLayoutStacked": "Stacked",
       "uiMotion": "Interface animations",
       "uiMotionDesc": "Enable screen transitions, control motion, and micro-interactions. Respects your system's reduced motion setting.",
       "uiMotionAria": "Enable interface animations",
