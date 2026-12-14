@@ -396,12 +396,15 @@ public sealed partial class MainWindow
             }
         };
         TextChangedEventHandler searchTextChanged = async (_, _) => {
-            if (restoringSearch || search.Text == model.Query)
+            if (restoringSearch)
             {
                 debounce?.Cancel();
                 CloseSuggestions();
                 return;
             }
+            // WinUI raises TextChanged asynchronously: while typing fast, an earlier event may already have
+            // copied the final text into Query. Later events must not cancel the debounce or suggestions it started.
+            if (search.Text == model.Query) return;
             string previousTrimmed = model.Query.Trim();
             string nextTrimmed = search.Text.Trim();
             bool sameTrimmedOnSearch = model.Page == "search" && nextTrimmed == previousTrimmed && nextTrimmed.Length >= SearchSuggestions.MinChars;
