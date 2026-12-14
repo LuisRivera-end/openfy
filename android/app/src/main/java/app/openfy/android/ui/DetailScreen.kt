@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.openfy.android.data.CollectionRules
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.PlaylistRow
 import app.openfy.android.data.Song
@@ -248,7 +249,8 @@ internal fun LazyListScope.detailItems(
                     ?: song.artist.takeIf { !it.equals(title, ignoreCase = true) }
                     ?: song.artist
             } else null,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
         )
         if (detail.moreSongs) gutterItem("$route:more-songs") {
             ArtistTextButton("Ver más canciones", enabled = !detail.loading, action = vm::artistSongs)
@@ -344,7 +346,8 @@ internal fun LazyListScope.detailItems(
             showFavorite = true,
             albumTint = tint,
             albumArtist = artist,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
         )
     } else {
         item(key="$route:header") {
@@ -428,8 +431,19 @@ internal fun LazyListScope.detailItems(
             }
         }
         val trackNumbers=if(isAlbum) fullTracks.mapIndexed { index,song -> song.id to (index+1) }.toMap() else emptyMap()
+        val detailSwipe = if (playlist != null) {
+            SongSwipe(
+                onQueue = { vm.queue(it) },
+                leading = SongSwipeLeft.RemoveFromPlaylist { song ->
+                    // TODO(parity): vm.removeFromPlaylist
+                    vm.run { vm.app.repository.savePlaylist(playlist.copy(entries = CollectionRules.encode(CollectionRules.entries(playlist.entries).filterNot { it == song.id }))) }
+                }
+            )
+        } else {
+            SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
+        }
         songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,if(isTop) stats else emptyMap(),
-            keyPrefix="$route:song",trackNumbers=trackNumbers,showFavorite=!isFavorites,isPlaying=isPlaying)
+            keyPrefix="$route:song",trackNumbers=trackNumbers,showFavorite=!isFavorites,isPlaying=isPlaying,swipe=detailSwipe)
         if(detail.moreSongs) gutterItem("$route:more-songs") {
             TextButton(onClick=vm::artistSongs,enabled=!detail.loading) { Text("Ver más canciones") }
         }

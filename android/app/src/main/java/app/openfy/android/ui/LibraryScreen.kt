@@ -143,7 +143,11 @@ internal fun LazyListScope.libraryItems(vm: OpenfyViewModel,librarySongs: List<S
     }
     if(mode=="Canciones") {
         if(isFiltered && tracks.isEmpty()) noCollectionMatches("library:no-matches",onClearFilters)
-        songItems(tracks,songMap,currentId,{ vm.play(it,tracks) },onSongActions,artworkSize=44.dp,isPlaying=isPlaying)
+        songItems(
+            tracks, songMap, currentId, { vm.play(it, tracks) }, onSongActions,
+            artworkSize = 44.dp, isPlaying = isPlaying,
+            swipe = SongSwipe(onQueue = { vm.queue(it) }, leading = SongSwipeLeft.Favorite { vm.favorite(it) })
+        )
     }
 }
 

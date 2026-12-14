@@ -1171,7 +1171,8 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
     artworkSize: Dp = 48.dp,artistColors: ArtistPageColors? = null,
     albumTint: AlbumTintColors? = null,albumArtist: String? = null,
     subtitleOverride: ((Song)->String?)? = null,isPlaying: Boolean = false,
-    onFavorite: ((Song)->Unit)? = null) {
+    onFavorite: ((Song)->Unit)? = null,
+    swipe: SongSwipe? = null) {
     val occurrences=mutableMapOf<String,Int>()
     val rows=tracks.map { song ->
         val occurrence=(occurrences[song.id] ?: 0)+1
@@ -1180,17 +1181,25 @@ internal fun LazyListScope.songItems(tracks: List<Song>,songMap: Map<String,Song
     }
     itemsIndexed(rows,key={ _, item -> item.first }) { index, (_,song) ->
         val saved=songMap[song.id]
+        val effectiveSong = song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady)
         val isMinimal = OpenfyTheme.isMinimal
         val isTinted = albumTint != null || artistColors != null
         val entranceMod = Modifier.motionStaggeredEntrance(index, keyPrefix)
         Column(Modifier.fillMaxWidth().withGutter().then(entranceMod)) {
-            SongRow(
-                song.copy(favorite=saved?.favorite ?: song.favorite,offlineReady=saved?.offlineReady ?: song.offlineReady),
-                currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
-                trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
-                albumTint=albumTint,albumArtist=albumArtist,subtitleOverride=subtitleOverride?.invoke(song),isPlaying=isPlaying,
-                onFavorite=onFavorite?.let { toggle -> { toggle(song) } }
-            )
+            val rowContent: @Composable () -> Unit = {
+                SongRow(
+                    effectiveSong,
+                    currentId,{ play(song) },{ onSongActions(song) },stats[song.id]?.sumOf { it.plays },
+                    trackNumber=trackNumbers[song.id],showFavorite=showFavorite,artworkSize=artworkSize,artistColors=artistColors,
+                    albumTint=albumTint,albumArtist=albumArtist,subtitleOverride=subtitleOverride?.invoke(song),isPlaying=isPlaying,
+                    onFavorite=onFavorite?.let { toggle -> { toggle(song) } }
+                )
+            }
+            if (swipe != null) {
+                SwipeActionRow(song = effectiveSong, swipe = swipe, isTinted = isTinted, content = rowContent)
+            } else {
+                rowContent()
+            }
             if (isMinimal) {
                 if (index < rows.lastIndex) {
                     MinimalHairlineDivider(minimalRegionLineColor(OpenfyTheme.colors, isTinted))
