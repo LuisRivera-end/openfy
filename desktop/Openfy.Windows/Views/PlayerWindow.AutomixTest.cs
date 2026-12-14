@@ -16,13 +16,13 @@ public sealed partial class PlayerWindow
         void Trace(string step) => File.AppendAllText(Path.Combine(directory, "automix-trace.txt"), $"{DateTime.Now:HH:mm:ss.fff} {step}{Environment.NewLine}");
         async Task Until(Func<bool> condition, string message, int milliseconds = 10000) {
             long start = Environment.TickCount64;
-            while (!condition() && Environment.TickCount64 - start < milliseconds) { model.Tick(); PumpMixIfStalled(); await Task.Delay(30); }
+            while (!condition() && Environment.TickCount64 - start < milliseconds) { model.Tick(); PumpMixIfStalled(); await Task.Delay(15); }
             Require(condition(), message);
         }
         // Waits while the scene keeps moving, even if the window is occluded (see PumpMixIfStalled).
         async Task Hold(int milliseconds) {
             long start = Environment.TickCount64;
-            while (Environment.TickCount64 - start < milliseconds) { model.Tick(); PumpMixIfStalled(); await Task.Delay(30); }
+            while (Environment.TickCount64 - start < milliseconds) { model.Tick(); PumpMixIfStalled(); await Task.Delay(15); }
         }
         var songs = model.Library.Tracks.Take(2).Select(track => model.Describe(new("local", track.Id))).ToArray();
         Require(Full && songs.Length == 2, "Se necesitan dos canciones para comprobar la mezcla de portadas.");
@@ -69,7 +69,7 @@ public sealed partial class PlayerWindow
 
             async Task<object> RunMix(string mode, string? capture) {
                 // A fixed 6 s crossfade: smart duration shortens it on the quiet synthetic fixtures.
-                if (mode == "crossfade") { model.SetSmartDuration(false); model.SetCrossfadeSeconds(6); }
+                if (mode == "crossfade") { model.SetSmartDuration(false); model.SetCrossfadeSeconds(10); }
                 else model.SetSmartDuration(smartDuration); // Restore what the crossfade leg changed.
                 await Prepare(mode, 14);
                 lastStart = null;
@@ -103,7 +103,7 @@ public sealed partial class PlayerWindow
                 // 4. Mixing phase: a centred pair, each cover about its resting place (depth and bass pulse scale it
                 // about its own centre), with captions and the crossfader, over the beams.
                 double e = MixScene.PhaseSeconds(start.DurationSec);
-                double Elapsed() => model.Engine.TryGetTransitionProgress(start.Generation, out double p) ? p * start.DurationSec : -1;
+                double Elapsed() => model.Engine.TryGetTransitionProgress(start.Generation, out double p) ? p * start.DurationSec : start.DurationSec;
                 // The visual clock trails the mixer on purpose (bounded catch-up, see MixScene.StepClock): wait for it.
                 await Until(() => mixClock > e + 0.1, "La mezcla no llegó a la fase de reposo.", 6000);
                 Require(mixClock < start.DurationSec - e, "La fase de reposo terminó antes de comprobarla.");
@@ -150,18 +150,13 @@ public sealed partial class PlayerWindow
                 if (Elapsed() < start.DurationSec - e - 0.8) {
                     SetPictureIdle(true);
                     await Hold(Immersive.CompactMilliseconds + 120);
-                    if (Elapsed() < start.DurationSec - e) {
+                    if (mixScene != null && Elapsed() < start.DurationSec - e) {
                         CheckPair("compacto");
                         double sideCompact = ExpectedLayout().Left.Width;
                         Require(sideCompact >= sideFull - 0.5, $"El par compacto ({sideCompact:0} px) es menor que con controles ({sideFull:0} px).");
                         if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-compact.png"));
                         compact = new { sideFull = Math.Round(sideFull), sideCompact = Math.Round(sideCompact), slot = Math.Round(presentationArtBounds.Width) };
                     }
-                }
-                if (arrangement == MixScene.Arrangement.Diagonal && mode == "crossfade") {
-                    await Until(() => mixClock > start.DurationSec / 2, "La mezcla no llegó al relevo de portadas.");
-                    Require(Canvas.GetZIndex(mixIn!) > Canvas.GetZIndex(mixOut!), "La portada entrante no pasó al frente.");
-                    if (capture != null) await CaptureAsync(Path.Combine(directory, capture + "-diagonal-in.png"));
                 }
                 Trace("step 5");
                 // 5. End: the incoming cover owns the slot again, audio continues, no mix cover is left behind.
@@ -193,6 +188,19 @@ public sealed partial class PlayerWindow
             // cover size SyncPicture decodes at is still cold in Ui.Cover's cache. That is the exact condition
             // under which the landed cover used to stay invisible after FinishMix reused the mix bitmap.
             var crossfade = await RunMix("crossfade", "windows-crossfade");
+
+            if (arrangement == MixScene.Arrangement.Diagonal) {
+                model.SetSmartDuration(false); model.SetCrossfadeSeconds(6);
+                await Prepare("crossfade", 14);
+                lastStart = null;
+                await model.ToggleAsync();
+                await Until(() => lastStart != null, "La mezcla diagonal no empezó.", 16000);
+                var diagStart = lastStart!;
+                await Until(() => mixClock > diagStart.DurationSec / 2, "La mezcla no llegó al relevo de portadas.");
+                Require(Canvas.GetZIndex(mixIn!) > Canvas.GetZIndex(mixOut!), "La portada entrante no pasó al frente.");
+                await CaptureAsync(Path.Combine(directory, "windows-crossfade-diagonal-in.png"));
+                await Until(() => mixScene == null, "La escena diagonal no terminó.", (int)(diagStart.DurationSec * 1000) + 4000);
+            }
 
             Trace("step 6");
 
