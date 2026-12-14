@@ -1,0 +1,95 @@
+{
+  "minChars": 2,
+  "debounceMs": 300,
+  "maxVisible": 4,
+  "normalize": [
+    { "input": "  Bad   Bunny  ", "output": "bad bunny" },
+    { "input": "Canción", "output": "cancion" },
+    { "input": "Niño", "output": "nino" },
+    { "input": "ÁÉÍÓÚ Ü", "output": "aeiou u" },
+    { "input": "Daft\t\nPunk", "output": "daft punk" },
+    { "input": "   ", "output": "" },
+    { "input": "🎵 音楽 東京", "output": "🎵 音楽 東京" },
+    { "input": "Café Tacvba", "output": "cafe tacvba" }
+  ],
+  "visible": [
+    {
+      "name": "empty query returns empty",
+      "query": "",
+      "suggestions": ["Daft Punk"],
+      "visible": []
+    },
+    {
+      "name": "single char query returns empty",
+      "query": "a",
+      "suggestions": ["Arctic Monkeys", "Adele"],
+      "visible": []
+    },
+    {
+      "name": "spaces only query returns empty",
+      "query": "   ",
+      "suggestions": ["Daft Punk", "Disclosure"],
+      "visible": []
+    },
+    {
+      "name": "single char with surrounding spaces returns empty",
+      "query": "  a  ",
+      "suggestions": ["Arctic Monkeys"],
+      "visible": []
+    },
+    {
+      "name": "exact match removed when case and accents differ",
+      "query": "Canción",
+      "suggestions": ["cancion", "Canción acústica", "Canción en vivo"],
+      "visible": ["Canción acústica", "Canción en vivo"]
+    },
+    {
+      "name": "exact match removed after whitespace collapsing",
+      "query": "  bad   bunny  ",
+      "suggestions": ["Bad Bunny", "Bad Bunny nuevas", "Bad Bunny remix"],
+      "visible": ["Bad Bunny nuevas", "Bad Bunny remix"]
+    },
+    {
+      "name": "duplicates by normalization keep first occurrence",
+      "query": "cafe",
+      "suggestions": ["Café Tacvba", "cafe tacvba", "CAFÉ   TACVBA", "Café Tacvba unplugged"],
+      "visible": ["Café Tacvba", "Café Tacvba unplugged"]
+    },
+    {
+      "name": "empty and whitespace-only suggestions are dropped",
+      "query": "daft",
+      "suggestions": ["", "   ", "\t", "Daft Punk", "Daft Punk live"],
+      "visible": ["Daft Punk", "Daft Punk live"]
+    },
+    {
+      "name": "more than 4 results capped at maxVisible",
+      "query": "rock",
+      "suggestions": ["Rock en español", "Rock clásico", "Rock alternativo", "Rock acústico", "Rock indie", "Rock progresivo"],
+      "visible": ["Rock en español", "Rock clásico", "Rock alternativo", "Rock acústico"]
+    },
+    {
+      "name": "cap applies after dropping empties, exact matches and duplicates",
+      "query": "soda",
+      "suggestions": ["", "Soda", "Soda Stereo", "soda stereo", "Soda Stereo en vivo", "Soda Stereo MTV", "Soda Stereo grandes éxitos", "Soda Stereo 1990"],
+      "visible": ["Soda Stereo", "Soda Stereo en vivo", "Soda Stereo MTV", "Soda Stereo grandes éxitos"]
+    },
+    {
+      "name": "Spanish ñ normalizes to n via NFD",
+      "query": "niño",
+      "suggestions": ["nino", "Niño bravo", "Nino Bravo", "Niño de Elche"],
+      "visible": ["Niño bravo", "Niño de Elche"]
+    },
+    {
+      "name": "emoji and CJK pass through unchanged",
+      "query": "東京",
+      "suggestions": ["東京", "東京 音楽", "🎵 東京", "東京 ライブ"],
+      "visible": ["東京 音楽", "🎵 東京", "東京 ライブ"]
+    },
+    {
+      "name": "preserves provider order",
+      "query": "me",
+      "suggestions": ["Zeta", "Alfa", "Medio", "Beta"],
+      "visible": ["Zeta", "Alfa", "Medio", "Beta"]
+    }
+  ]
+}
