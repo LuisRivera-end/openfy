@@ -8,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -15,10 +16,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,6 +57,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -82,11 +85,27 @@ internal enum class SwipeDirection {
 }
 
 internal const val SwipeThresholdRatio = 0.30f
-internal const val SwipeResistance = 0.35f
-internal const val SwipeMaxWidthRatio = 0.45f
-internal const val SwipeActionIconScale = 1.15f
-internal const val SwipeReducedReturnMs = 100
+internal const val SwipeMaxDragThresholdMultiplier = 1.35f
+
+/**
+ * Background sweep fill alphas behind the stationary row content.
+ *
+ * `SongRow` renders its own title and subtitle colours without an external colour-override hook,
+ * so the armed fill stays at 0.22f to keep both primary (`text`) and secondary (`textMuted`)
+ * contrast >= 4.5:1 across Classic, Glass, Clay, Minimal, and Material 3 light/dark (including
+ * Material 3 error).
+ */
+internal const val SwipeMutedFillAlpha = 0.12f
+internal const val SwipeArmedFillAlpha = 0.22f
+internal const val SwipeChipMutedTintAlpha = 0.18f
+internal const val SwipeChipBorderAlpha = 0.35f
+internal const val SwipeChipArmedScale = 1.04f
+internal const val SwipeFadeOutMs = 160
+internal const val SwipeReducedFadeOutMs = 80
 internal val SwipeMaxThresholdDp = 96.dp
+internal val SwipeRowStartPrefixDp = 88.dp
+internal val SwipeChipTextSafeGapDp = 12.dp
+internal val SwipeMinTrailingSlotDp = 48.dp
 
 /**
  * Computes the swipe activation threshold in pixels: `min(96.dp, 30% of row width)`.
@@ -98,47 +117,17 @@ internal fun swipeThresholdPx(rowWidthPx: Float, maxThresholdPx: Float): Float {
 }
 
 /**
- * Computes the maximum visual horizontal displacement in pixels: `45% of row width`.
+ * Computes normalized swipe progress in `[0f, 1f]` from raw finger displacement and threshold.
  */
-internal fun swipeMaxOffsetPx(rowWidthPx: Float): Float =
-    (rowWidthPx * SwipeMaxWidthRatio).coerceAtLeast(0f)
-
-/**
- * Computes the raw finger displacement that maps to [swipeMaxOffsetPx] so reversing direction
- * past the cap responds immediately without a dead zone.
- */
-internal fun swipeMaxRawDragPx(rowWidthPx: Float, maxThresholdPx: Float): Float {
-    val threshold = swipeThresholdPx(rowWidthPx, maxThresholdPx)
-    val maxOffset = swipeMaxOffsetPx(rowWidthPx)
-    if (maxOffset <= threshold) return maxOffset
-    return threshold + (maxOffset - threshold) / SwipeResistance
+internal fun swipeProgress(dragPx: Float, thresholdPx: Float): Float {
+    val safeThreshold = thresholdPx.coerceAtLeast(1f)
+    return (abs(dragPx) / safeThreshold).coerceIn(0f, 1f)
 }
 
 /**
- * Maps raw horizontal finger drag to visual translation:
- * 1:1 up to [thresholdPx], then with [SwipeResistance] (0.35x), capped at 45% of [rowWidthPx].
- */
-internal fun mapSwipeOffsetPx(
-    rawDragPx: Float,
-    rowWidthPx: Float,
-    maxThresholdPx: Float,
-): Float {
-    if (rawDragPx == 0f || rowWidthPx <= 0f) return 0f
-    val threshold = swipeThresholdPx(rowWidthPx, maxThresholdPx)
-    val maxOffset = swipeMaxOffsetPx(rowWidthPx)
-    val absRaw = abs(rawDragPx)
-    val mapped = if (absRaw <= threshold) {
-        absRaw
-    } else {
-        threshold + (absRaw - threshold) * SwipeResistance
-    }
-    return sign(rawDragPx) * mapped.coerceAtMost(maxOffset)
-}
-
-/**
- * Resolves the active swipe direction from visual translation, mirroring for RTL layouts.
- * In LTR, positive X (right swipe) reveals the start edge for Queue; negative X reveals Secondary.
- * In RTL, negative X (left swipe) reveals the start edge for Queue; positive X reveals Secondary.
+ * Resolves the active swipe direction from horizontal drag displacement, mirroring for RTL layouts.
+ * In LTR, positive X (right swipe) triggers Queue; negative X triggers Secondary.
+ * In RTL, negative X (left swipe) triggers Queue; positive X triggers Secondary.
  */
 internal fun swipeDirectionForOffset(visualOffsetPx: Float, isRtl: Boolean): SwipeDirection {
     val logical = if (isRtl) -visualOffsetPx else visualOffsetPx
@@ -160,6 +149,29 @@ internal fun swipeCrossedDirection(
     if (abs(visualOffsetPx) < thresholdPx) return SwipeDirection.None
     return swipeDirectionForOffset(visualOffsetPx, isRtl)
 }
+
+/**
+ * Computes the maximum width available at the trailing end of the row for the action chip
+ * without overlapping the measured title/subtitle text.
+ */
+internal fun swipeChipAvailableWidthPx(
+    rowWidthPx: Float,
+    contentTextEndPx: Float,
+    minTrailingSlotPx: Float,
+): Float {
+    if (rowWidthPx <= 0f) return minTrailingSlotPx.coerceAtLeast(0f)
+    val freeAfterText = (rowWidthPx - contentTextEndPx).coerceAtLeast(0f)
+    return maxOf(minTrailingSlotPx.coerceAtLeast(0f), freeAfterText).coerceAtMost(rowWidthPx)
+}
+
+/**
+ * Returns `true` when the full icon + label chip fits inside the non-overlapping trailing space.
+ * Otherwise the chip falls back to icon-only so the label is never truncated and never covers text.
+ */
+internal fun swipeChipShowsLabel(
+    fullChipWidthPx: Float,
+    availableChipWidthPx: Float,
+): Boolean = fullChipWidthPx > 0f && fullChipWidthPx <= availableChipWidthPx
 
 /**
  * Pure state machine for tracking threshold crossings during a swipe drag so haptic feedback
@@ -184,13 +196,22 @@ internal class SwipeThresholdTracker {
     }
 }
 
+@Immutable
+private data class LatchedSwipeVisual(
+    val direction: SwipeDirection,
+    val label: String,
+    val icon: ImageVector,
+    val isDestructive: Boolean,
+)
+
 /**
  * Wraps a song row with horizontal swipe gestures (start-side queue, end-side favourite or
  * remove-from-playlist) and equivalent TalkBack custom accessibility actions.
  *
- * The foreground [content] is never resized or clipped; it translates as a rigid unit via
- * `graphicsLayer { translationX }` while the action backdrop fills only the revealed strip
- * behind it so transparent theme rows never show bleed-through and dividers stay stationary.
+ * The foreground [content] never translates, scales, or resizes: artwork, title, and subtitle stay
+ * stationary throughout the gesture. Visual feedback is rendered as a colour sweep behind the row
+ * growing from the edge the finger moves away from, paired with a trailing action chip that covers
+ * the row's trailing controls without overlapping the title.
  */
 @Composable
 internal fun SwipeActionRow(
@@ -204,6 +225,7 @@ internal fun SwipeActionRow(
     val strings = LocalStrings.current
     val colors = OpenfyTheme.colors
     val isMinimal = OpenfyTheme.isMinimal
+    val isClay = OpenfyTheme.isClay
     val isMaterial = LocalOpenfyMaterial.current
     val reducedMotion = LocalReducedMotion.current
     val motionConfig = LocalMotionUiConfig.current
@@ -211,6 +233,7 @@ internal fun SwipeActionRow(
     val density = LocalDensity.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val textMeasurer = rememberTextMeasurer()
 
     val currentSong by rememberUpdatedState(song)
     val currentSwipe by rememberUpdatedState(swipe)
@@ -219,7 +242,9 @@ internal fun SwipeActionRow(
 
     val maxThresholdPx = with(density) { SwipeMaxThresholdDp.toPx() }
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
-    val offsetAnim = remember { Animatable(0f) }
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var latchedVisual by remember { mutableStateOf<LatchedSwipeVisual?>(null) }
+    val overlayAlphaAnim = remember { Animatable(0f) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
     val queueLabel = strings.t("player.addToQueue")
@@ -229,14 +254,20 @@ internal fun SwipeActionRow(
         }
         is SongSwipeLeft.RemoveFromPlaylist -> strings.t("player.removeFromPlaylist")
     }
+    val currentQueueLabel by rememberUpdatedState(queueLabel)
+    val currentSecondaryLabel by rememberUpdatedState(secondaryLabel)
 
-    val currentOffset = offsetAnim.value
     val thresholdPx = swipeThresholdPx(rowWidthPx, maxThresholdPx)
-    val activeDirection = swipeDirectionForOffset(currentOffset, isRtl)
-    val thresholdReached = swipeCrossedDirection(currentOffset, thresholdPx, isRtl) != SwipeDirection.None
+    val liveDirection = swipeDirectionForOffset(dragPx, isRtl)
+    val activeDirection = latchedVisual?.direction ?: liveDirection
+    val progress = swipeProgress(dragPx, thresholdPx)
+    val thresholdReached = swipeCrossedDirection(dragPx, thresholdPx, isRtl) != SwipeDirection.None
+    val overlayAlpha = overlayAlphaAnim.value
 
     val actionShape = if (isMinimal) RectangleShape else RoundedCornerShape(Radii.row)
-    val isDestructive = activeDirection == SwipeDirection.Secondary && swipe.leading is SongSwipeLeft.RemoveFromPlaylist
+    val chipShape = if (isMinimal) RectangleShape else CircleShape
+    val isDestructive = latchedVisual?.isDestructive
+        ?: (activeDirection == SwipeDirection.Secondary && swipe.leading is SongSwipeLeft.RemoveFromPlaylist)
 
     val solidFill = if (isDestructive && isMaterial) {
         MaterialTheme.colorScheme.error
@@ -248,27 +279,48 @@ internal fun SwipeActionRow(
     } else {
         colors.onAccent
     }
-    val mutedFill = solidFill.copy(alpha = 0.35f)
-    val mutedContent = if (isTinted) TintedPageText else colors.text
+    val sweepMutedFill = solidFill.copy(alpha = SwipeMutedFillAlpha)
+    val sweepArmedFill = solidFill.copy(alpha = SwipeArmedFillAlpha)
 
-    val containerColor by animateColorAsState(
-        targetValue = if (thresholdReached) solidFill else mutedFill,
+    val chipSurfaceBase = if (isTinted) colors.scrim else colors.surface
+    val chipMutedFill = solidFill.copy(alpha = SwipeChipMutedTintAlpha).compositeOver(chipSurfaceBase)
+    val chipMutedContent = if (isTinted) TintedPageText else colors.text
+
+    val sweepColor by animateColorAsState(
+        targetValue = if (thresholdReached) sweepArmedFill else sweepMutedFill,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 120),
-        label = "swipeActionContainer",
+        label = "swipeSweepColor",
     )
-    val contentColor by animateColorAsState(
-        targetValue = if (thresholdReached) solidContent else mutedContent,
+    val chipContainerColor by animateColorAsState(
+        targetValue = if (thresholdReached) solidFill else chipMutedFill,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 120),
-        label = "swipeActionContent",
+        label = "swipeChipContainer",
     )
-    val iconScale by animateFloatAsState(
-        targetValue = if (thresholdReached && !reducedMotion) SwipeActionIconScale else 1f,
+    val chipContentColor by animateColorAsState(
+        targetValue = if (thresholdReached) solidContent else chipMutedContent,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 120),
+        label = "swipeChipContent",
+    )
+    val chipArmedScale by animateFloatAsState(
+        targetValue = if (thresholdReached && !reducedMotion) SwipeChipArmedScale else 1f,
         animationSpec = if (reducedMotion) snap() else spring(
-            dampingRatio = 0.65f,
+            dampingRatio = 0.7f,
             stiffness = Spring.StiffnessMedium,
         ),
-        label = "swipeActionIconScale",
+        label = "swipeChipArmedScale",
     )
+
+    fun resolveIcon(direction: SwipeDirection, targetSong: Song, targetSwipe: SongSwipe): ImageVector =
+        when (direction) {
+            SwipeDirection.Queue -> Icons.AutoMirrored.Filled.QueueMusic
+            SwipeDirection.Secondary -> when (targetSwipe.leading) {
+                is SongSwipeLeft.Favorite -> {
+                    if (targetSong.favorite) Icons.Default.HeartBroken else Icons.Default.Favorite
+                }
+                is SongSwipeLeft.RemoveFromPlaylist -> Icons.Default.RemoveCircleOutline
+            }
+            SwipeDirection.None -> Icons.AutoMirrored.Filled.QueueMusic
+        }
 
     val gestureModifier = if (enabled) {
         Modifier.pointerInput(enabled, isRtl, maxThresholdPx) {
@@ -303,17 +355,19 @@ internal fun SwipeActionRow(
                 if (!dragging) return@awaitEachGesture
 
                 settleJob?.cancel()
+                latchedVisual = null
                 val width = rowWidthPx
-                val maxRaw = swipeMaxRawDragPx(width, maxThresholdPx)
                 val dragThreshold = swipeThresholdPx(width, maxThresholdPx)
+                val maxRaw = dragThreshold * SwipeMaxDragThresholdMultiplier
                 val tracker = SwipeThresholdTracker()
                 var rawDrag = (totalDx - sign(totalDx) * touchSlop).coerceIn(-maxRaw, maxRaw)
                 var completed = false
 
+                scope.launch { overlayAlphaAnim.snapTo(1f) }
+
                 fun applyDrag(raw: Float) {
-                    val mapped = mapSwipeOffsetPx(raw, width, maxThresholdPx)
-                    scope.launch { offsetAnim.snapTo(mapped) }
-                    val crossed = swipeCrossedDirection(mapped, dragThreshold, isRtl)
+                    dragPx = raw
+                    val crossed = swipeCrossedDirection(raw, dragThreshold, isRtl)
                     if (tracker.update(crossed)) {
                         MotionHaptics.threshold(view, currentMotion)
                     }
@@ -340,11 +394,24 @@ internal fun SwipeActionRow(
                     }
                 }
 
-                val finalOffset = mapSwipeOffsetPx(rawDrag, width, maxThresholdPx)
+                val releaseDirection = swipeDirectionForOffset(rawDrag, isRtl)
                 val triggered = if (completed) {
-                    swipeCrossedDirection(finalOffset, dragThreshold, isRtl)
+                    swipeCrossedDirection(rawDrag, dragThreshold, isRtl)
                 } else {
                     SwipeDirection.None
+                }
+
+                // Latch visual label/icon so toggling favorite does not swap copy mid-fade-out.
+                if (releaseDirection != SwipeDirection.None) {
+                    val targetSong = currentSong
+                    val targetSwipe = currentSwipe
+                    latchedVisual = LatchedSwipeVisual(
+                        direction = releaseDirection,
+                        label = if (releaseDirection == SwipeDirection.Queue) currentQueueLabel else currentSecondaryLabel,
+                        icon = resolveIcon(releaseDirection, targetSong, targetSwipe),
+                        isDestructive = releaseDirection == SwipeDirection.Secondary &&
+                            targetSwipe.leading is SongSwipeLeft.RemoveFromPlaylist,
+                    )
                 }
 
                 if (triggered != SwipeDirection.None) {
@@ -361,17 +428,10 @@ internal fun SwipeActionRow(
                 }
 
                 settleJob = scope.launch {
-                    if (currentReduced) {
-                        offsetAnim.animateTo(0f, tween(durationMillis = SwipeReducedReturnMs))
-                    } else {
-                        offsetAnim.animateTo(
-                            0f,
-                            spring(
-                                dampingRatio = 0.8f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        )
-                    }
+                    val fadeDuration = if (currentReduced) SwipeReducedFadeOutMs else SwipeFadeOutMs
+                    overlayAlphaAnim.animateTo(0f, tween(durationMillis = fadeDuration))
+                    dragPx = 0f
+                    latchedVisual = null
                 }
             }
         }
@@ -400,6 +460,8 @@ internal fun SwipeActionRow(
         Modifier
     }
 
+    val showOverlay = progress > 0f && overlayAlpha > 0.001f && activeDirection != SwipeDirection.None
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -407,104 +469,143 @@ internal fun SwipeActionRow(
             .then(semanticsModifier)
             .then(gestureModifier),
     ) {
-        val revealedWidthPx = abs(currentOffset)
-        if (revealedWidthPx > 0.5f && activeDirection != SwipeDirection.None) {
-            val revealedWidthDp = with(density) { revealedWidthPx.toDp() }
-            val actionAlignment = if (activeDirection == SwipeDirection.Queue) {
+        // 1. Background colour sweep behind the stationary row content.
+        if (showOverlay) {
+            val sweepAlignment = if (activeDirection == SwipeDirection.Queue) {
                 Alignment.CenterStart
             } else {
                 Alignment.CenterEnd
             }
-            val actionIcon: ImageVector = when (activeDirection) {
-                SwipeDirection.Queue -> Icons.AutoMirrored.Filled.QueueMusic
-                SwipeDirection.Secondary -> when (swipe.leading) {
-                    is SongSwipeLeft.Favorite -> {
-                        if (song.favorite) Icons.Default.HeartBroken else Icons.Default.Favorite
-                    }
-                    is SongSwipeLeft.RemoveFromPlaylist -> Icons.Default.RemoveCircleOutline
-                }
-                SwipeDirection.None -> Icons.AutoMirrored.Filled.QueueMusic
-            }
-            val actionLabel = if (activeDirection == SwipeDirection.Queue) queueLabel else secondaryLabel
+            val sweepFraction = if (thresholdReached) 1f else progress
 
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .clip(actionShape)
                     .clearAndSetSemantics {},
             ) {
                 Box(
                     modifier = Modifier
-                        .align(actionAlignment)
+                        .align(sweepAlignment)
                         .fillMaxHeight()
-                        .width(revealedWidthDp)
-                        .clip(actionShape)
-                        .background(containerColor),
-                    contentAlignment = actionAlignment,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .wrapContentWidth(
-                                align = if (activeDirection == SwipeDirection.Queue) Alignment.Start else Alignment.End,
-                                unbounded = true,
-                            )
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (activeDirection == SwipeDirection.Queue) {
-                            Icon(
-                                imageVector = actionIcon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    },
-                            )
-                            Text(
-                                text = actionLabel,
-                                color = contentColor,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
-                            )
-                        } else {
-                            Text(
-                                text = actionLabel,
-                                color = contentColor,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip,
-                            )
-                            Icon(
-                                imageVector = actionIcon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    },
-                            )
-                        }
-                    }
-                }
+                        .fillMaxWidth(fraction = sweepFraction)
+                        .background(sweepColor.copy(alpha = sweepColor.alpha * overlayAlpha)),
+                )
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationX = offsetAnim.value
-                },
-        ) {
+        // 2. Stationary row content: never translates, scales, or resizes.
+        Box(modifier = Modifier.fillMaxWidth()) {
             content()
+        }
+
+        // 3. Trailing action chip anchored at the end, never overlapping title or subtitle.
+        if (showOverlay) {
+            val actionIcon = latchedVisual?.icon ?: resolveIcon(activeDirection, song, swipe)
+            val actionLabel = latchedVisual?.label
+                ?: if (activeDirection == SwipeDirection.Queue) queueLabel else secondaryLabel
+
+            val titleMeasureStyle = if (isClay) {
+                MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+            } else {
+                MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+            }
+            val subtitleMeasureStyle = MaterialTheme.typography.bodySmall
+            val chipLabelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+
+            val titleWidthPx = remember(song.title, titleMeasureStyle, textMeasurer) {
+                textMeasurer.measure(song.title, style = titleMeasureStyle, maxLines = 1).size.width.toFloat()
+            }
+            val artistWidthPx = remember(song.artist, subtitleMeasureStyle, textMeasurer) {
+                if (song.artist.isBlank()) {
+                    0f
+                } else {
+                    textMeasurer.measure(song.artist, style = subtitleMeasureStyle, maxLines = 1).size.width.toFloat()
+                }
+            }
+            val labelWidthPx = remember(actionLabel, chipLabelStyle, textMeasurer) {
+                textMeasurer.measure(actionLabel, style = chipLabelStyle, maxLines = 1).size.width.toFloat()
+            }
+
+            val startPrefixPx = with(density) { SwipeRowStartPrefixDp.toPx() }
+            val safeGapPx = with(density) { SwipeChipTextSafeGapDp.toPx() }
+            val minTrailingSlotPx = with(density) { SwipeMinTrailingSlotDp.toPx() }
+            val contentTextEndPx = startPrefixPx + maxOf(titleWidthPx, artistWidthPx) + safeGapPx
+            val availableChipWidthPx = swipeChipAvailableWidthPx(
+                rowWidthPx = rowWidthPx,
+                contentTextEndPx = contentTextEndPx,
+                minTrailingSlotPx = minTrailingSlotPx,
+            )
+            // Horizontal padding (10.dp * 2) + icon (18.dp) + spacing (6.dp) + end margin (6.dp) + label.
+            val chipChromePx = with(density) { (20.dp + 18.dp + 6.dp + 6.dp).toPx() }
+            val showChipLabel = swipeChipShowsLabel(
+                fullChipWidthPx = chipChromePx + labelWidthPx,
+                availableChipWidthPx = availableChipWidthPx,
+            )
+
+            val chipAlpha = (progress * 1.4f).coerceIn(0f, 1f) * overlayAlpha
+            val chipScale = if (reducedMotion) {
+                1f
+            } else {
+                (0.88f + 0.12f * progress) * chipArmedScale
+            }
+            val chipBorderColor = when {
+                thresholdReached && isMinimal -> solidFill
+                thresholdReached -> Color.Transparent
+                else -> solidFill.copy(alpha = SwipeChipBorderAlpha)
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .clearAndSetSemantics {}
+                    .graphicsLayer {
+                        alpha = chipAlpha
+                        scaleX = chipScale
+                        scaleY = chipScale
+                    }
+                    .heightIn(min = 36.dp)
+                    .clip(chipShape)
+                    .background(chipContainerColor)
+                    .border(1.dp, chipBorderColor, chipShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showChipLabel) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = null,
+                            tint = chipContentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = actionLabel,
+                            color = chipContentColor,
+                            style = chipLabelStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = actionIcon,
+                            contentDescription = null,
+                            tint = chipContentColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

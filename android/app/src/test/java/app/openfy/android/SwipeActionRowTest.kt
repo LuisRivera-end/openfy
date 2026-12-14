@@ -1,13 +1,12 @@
 package app.openfy.android
 
 import app.openfy.android.ui.SwipeDirection
-import app.openfy.android.ui.SwipeResistance
 import app.openfy.android.ui.SwipeThresholdTracker
-import app.openfy.android.ui.mapSwipeOffsetPx
+import app.openfy.android.ui.swipeChipAvailableWidthPx
+import app.openfy.android.ui.swipeChipShowsLabel
 import app.openfy.android.ui.swipeCrossedDirection
 import app.openfy.android.ui.swipeDirectionForOffset
-import app.openfy.android.ui.swipeMaxOffsetPx
-import app.openfy.android.ui.swipeMaxRawDragPx
+import app.openfy.android.ui.swipeProgress
 import app.openfy.android.ui.swipeThresholdPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,32 +26,19 @@ class SwipeActionRowTest {
     }
 
     @Test
-    fun offsetFollowsOneToOneUpToThresholdThenRubberBandsAndCaps() {
-        val width = 400f
-        val maxThreshold = 96f
-        val threshold = swipeThresholdPx(width, maxThreshold) // 96f
-        val maxOffset = swipeMaxOffsetPx(width) // 180f (45% of 400)
-
-        assertEquals(180f, maxOffset, 0.001f)
-        // 1:1 up to threshold
-        assertEquals(0f, mapSwipeOffsetPx(0f, width, maxThreshold), 0.001f)
-        assertEquals(40f, mapSwipeOffsetPx(40f, width, maxThreshold), 0.001f)
-        assertEquals(-40f, mapSwipeOffsetPx(-40f, width, maxThreshold), 0.001f)
-        assertEquals(threshold, mapSwipeOffsetPx(threshold, width, maxThreshold), 0.001f)
-        assertEquals(-threshold, mapSwipeOffsetPx(-threshold, width, maxThreshold), 0.001f)
-
-        // Beyond threshold: 0.35x resistance
-        val expectedPast = threshold + 100f * SwipeResistance // 96 + 35 = 131
-        assertEquals(expectedPast, mapSwipeOffsetPx(threshold + 100f, width, maxThreshold), 0.001f)
-        assertEquals(-expectedPast, mapSwipeOffsetPx(-(threshold + 100f), width, maxThreshold), 0.001f)
-
-        // Capped at 45% of row width
-        assertEquals(maxOffset, mapSwipeOffsetPx(1000f, width, maxThreshold), 0.001f)
-        assertEquals(-maxOffset, mapSwipeOffsetPx(-1000f, width, maxThreshold), 0.001f)
-
-        // Max raw drag maps exactly to max offset (no reverse dead zone)
-        val maxRaw = swipeMaxRawDragPx(width, maxThreshold)
-        assertEquals(maxOffset, mapSwipeOffsetPx(maxRaw, width, maxThreshold), 0.01f)
+    fun progressNormalizesAndClampsBetweenZeroAndOne() {
+        val threshold = 96f
+        assertEquals(0f, swipeProgress(0f, threshold), 0.001f)
+        assertEquals(0.25f, swipeProgress(24f, threshold), 0.001f)
+        assertEquals(0.25f, swipeProgress(-24f, threshold), 0.001f)
+        assertEquals(0.5f, swipeProgress(48f, threshold), 0.001f)
+        assertEquals(1f, swipeProgress(96f, threshold), 0.001f)
+        assertEquals(1f, swipeProgress(-96f, threshold), 0.001f)
+        // Clamped past threshold in both directions
+        assertEquals(1f, swipeProgress(180f, threshold), 0.001f)
+        assertEquals(1f, swipeProgress(-180f, threshold), 0.001f)
+        // Safe against zero/negative threshold
+        assertEquals(1f, swipeProgress(10f, 0f), 0.001f)
     }
 
     @Test
@@ -75,6 +61,34 @@ class SwipeActionRowTest {
         assertEquals(SwipeDirection.None, swipeCrossedDirection(-95.9f, threshold, isRtl = true))
         assertEquals(SwipeDirection.Queue, swipeCrossedDirection(-96f, threshold, isRtl = true))
         assertEquals(SwipeDirection.Secondary, swipeCrossedDirection(96f, threshold, isRtl = true))
+    }
+
+    @Test
+    fun chipAvailableWidthRespectsMeasuredTextEndAndFallsBackToIconOnly() {
+        // Short title leaves 160 px free after text -> full label chip (148 px) fits cleanly.
+        val shortTitleAvailable = swipeChipAvailableWidthPx(
+            rowWidthPx = 360f,
+            contentTextEndPx = 200f,
+            minTrailingSlotPx = 48f,
+        )
+        assertEquals(160f, shortTitleAvailable, 0.001f)
+        assertTrue(swipeChipShowsLabel(fullChipWidthPx = 148f, availableChipWidthPx = shortTitleAvailable))
+
+        // Long title extends past row width -> available space collapses to trailing slot (48 px).
+        val longTitleAvailable = swipeChipAvailableWidthPx(
+            rowWidthPx = 360f,
+            contentTextEndPx = 380f,
+            minTrailingSlotPx = 48f,
+        )
+        assertEquals(48f, longTitleAvailable, 0.001f)
+        assertFalse(swipeChipShowsLabel(fullChipWidthPx = 148f, availableChipWidthPx = longTitleAvailable))
+
+        // Unmeasured row falls back to minimum trailing slot.
+        assertEquals(
+            48f,
+            swipeChipAvailableWidthPx(rowWidthPx = 0f, contentTextEndPx = 120f, minTrailingSlotPx = 48f),
+            0.001f,
+        )
     }
 
     @Test
