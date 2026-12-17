@@ -34,9 +34,12 @@ final class LibraryRepository: ObservableObject {
     let localChanges = PassthroughSubject<Void, Never>()
     /// Emits whenever a local listening session is saved, observed only while telemetry sync is enabled.
     let sessionChanges = PassthroughSubject<Void, Never>()
-    /// Optional hook wired to `DownloadManager` so playlists with `keepDownloaded` auto-enqueue new YouTube tracks.
+    /// Optional hook wired to `DownloadManager` so maintained collections auto-enqueue new YouTube tracks.
     var keepDownloadedEnqueuer: (([String]) -> Void)?
 
+    @Published private(set) var keepFavoritesDownloaded: Bool
+    private let defaults: UserDefaults
+    private static let keepFavoritesKey = "openfy.keepFavoritesDownloaded"
     private let database: LibraryDatabase
     private let filesRoot: URL
     private var observationCancellable: (any DatabaseCancellable)?
@@ -48,7 +51,9 @@ final class LibraryRepository: ObservableObject {
     private static let supportedExtensions: Set<String> = ["mp3", "m4a", "aac", "flac"]
     private static let listeningDeviceIdKey = "listeningDeviceId"
 
-    init(database: LibraryDatabase, filesRoot: URL) {
+    init(database: LibraryDatabase, filesRoot: URL, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.keepFavoritesDownloaded = defaults.bool(forKey: Self.keepFavoritesKey)
         self.database = database
         self.filesRoot = filesRoot
 
@@ -498,7 +503,17 @@ final class LibraryRepository: ObservableObject {
         reloadSnapshot()
     }
 
-    /// Returns YouTube song IDs belonging to playlists with `keepDownloaded == true` that are not yet
+    func setKeepFavoritesDownloaded(_ enabled: Bool) {
+        guard enabled != keepFavoritesDownloaded else { return }
+        defaults.set(enabled, forKey: Self.keepFavoritesKey)
+        keepFavoritesDownloaded = enabled
+        if enabled {
+            let ids = CollectionRules.downloadableSongs(favorites, downloads: downloads).map(\.id)
+            if !ids.isEmpty { keepDownloadedEnqueuer?(ids) }
+        }
+    }
+
+    /// Returns YouTube song IDs belonging to maintained collections with `keepDownloaded == true` that are not yet
     /// `offlineReady` and have no existing download record, matching Android's `Downloads.syncCollections()`.
     func pendingKeepDownloadedSongIds(playlistId: String? = nil) -> [String] {
         let targets: [PlaylistRecord]
@@ -507,19 +522,9 @@ final class LibraryRepository: ObservableObject {
         } else {
             targets = playlists.filter(\.keepDownloaded)
         }
-        var seen: Set<String> = []
-        var pending: [String] = []
-        for playlist in targets {
-            for songId in playlist.entryIds where seen.insert(songId).inserted {
-                guard let song = songsById[songId],
-                      song.source == "youtube",
-                      !song.offlineReady,
-                      downloads[songId] == nil
-                else { continue }
-                pending.append(songId)
-            }
-        }
-        return pending
+        let entries = targets.flatMap(\.entryIds).compactMap { songsById[$0] }
+        let songs = playlistId == nil && keepFavoritesDownloaded ? entries + favorites : entries
+        return CollectionRules.downloadableSongs(songs, downloads: downloads, automatic: true).map(\.id)
     }
 
     // MARK: - Local file import
@@ -537,13 +542,19 @@ final class LibraryRepository: ObservableObject {
     // MARK: - Downloads persistence
 
     func setDownload(_ record: DownloadRecord) throws {
-        let isReady = record.downloadState == .ready ? 1 : 0
+        try setDownloads([record])
+    }
+
+    func setDownloads(_ records: [DownloadRecord]) throws {
+        guard !records.isEmpty else { return }
         try database.writer.write { db in
-            try record.save(db)
-            try db.execute(
-                sql: "UPDATE songs SET offlineReady = ? WHERE id = ?",
-                arguments: [isReady, record.id]
-            )
+            for record in records {
+                try record.save(db)
+                try db.execute(
+                    sql: "UPDATE songs SET offlineReady = ? WHERE id = ?",
+                    arguments: [record.downloadState == .ready ? 1 : 0, record.id]
+                )
+            }
         }
         reloadSnapshot()
     }
@@ -1320,6 +1331,7 @@ final class LibraryRepository: ObservableObject {
 
     private func apply(_ snapshot: LibrarySnapshot) {
         guard snapshot != lastSnapshot else { return }
+        let previousFavorites = favoriteIds
         let previousPlaylists = lastSnapshot?.playlists
         lastSnapshot = snapshot
         songs = snapshot.songs
@@ -1331,26 +1343,23 @@ final class LibraryRepository: ObservableObject {
         downloads = snapshot.downloads
 
         if let previousPlaylists,
-           previousPlaylists != snapshot.playlists,
+           previousPlaylists != snapshot.playlists || (keepFavoritesDownloaded && previousFavorites != favoriteIds),
            let enqueuer = keepDownloadedEnqueuer {
             let previousKeepEntries: [String: Set<String>] = Dictionary(
                 uniqueKeysWithValues: previousPlaylists
                     .filter(\.keepDownloaded)
                     .map { ($0.id, Set($0.entryIds)) }
             )
-            var seen: Set<String> = []
-            var newlyPending: [String] = []
+            var candidates = keepFavoritesDownloaded ? favs.filter { !previousFavorites.contains($0.id) } : []
             for playlist in snapshot.playlists where playlist.keepDownloaded {
                 guard let priorEntries = previousKeepEntries[playlist.id] else { continue }
-                for songId in playlist.entryIds where !priorEntries.contains(songId) && seen.insert(songId).inserted {
-                    guard let song = snapshot.songsById[songId],
-                          song.source == "youtube",
-                          !song.offlineReady,
-                          snapshot.downloads[songId] == nil
-                    else { continue }
-                    newlyPending.append(songId)
+                for songId in playlist.entryIds where !priorEntries.contains(songId) {
+                    if let song = snapshot.songsById[songId] { candidates.append(song) }
                 }
             }
+            let newlyPending = CollectionRules.downloadableSongs(
+                candidates, downloads: snapshot.downloads, automatic: true
+            ).map(\.id)
             if !newlyPending.isEmpty {
                 enqueuer(newlyPending)
             }

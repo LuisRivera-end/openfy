@@ -42,13 +42,15 @@ final class AppServices {
         }
 
         filesRoot = fixtures?.filesRoot ?? ((try? LibraryDatabase.filesRoot()) ?? FileManager.default.temporaryDirectory)
-        library = LibraryRepository(database: database, filesRoot: filesRoot)
+        library = LibraryRepository(database: database, filesRoot: filesRoot, defaults: fixtures?.defaults ?? .standard)
         downloads = DownloadManager(catalog: catalog, library: library, filesRoot: filesRoot)
         downloads.reconcile()
         let downloadManager = downloads
         library.keepDownloadedEnqueuer = { [weak downloadManager] songIds in
-            for songId in songIds { downloadManager?.enqueue(songId: songId) }
+            downloadManager?.enqueue(songIds: songIds)
         }
+
+        downloadManager.enqueue(songIds: library.pendingKeepDownloadedSongIds())
 
         fixtures?.seed(library: library, database: database)
         mixSettings = MixSettings(defaults: fixtures?.defaults ?? .standard)
