@@ -1,11 +1,11 @@
 # Fase 5 · Reproductor de Openfy
 
-> **Agentes:** GPT `gpt-6.3-astra` medium (fondo ambiente Metal, contratos y lógica) + Gemini 4 Neon medium (layout) | **Worktree:** `E:/openfy-ios-f5` | **Rama:** `feat/ios-paridad-f5` | **QA visual:** GPT `gpt-6.1-terra`
+> **Agentes:** GPT `gpt-6.3-astra` medium (fondo ambiente Metal, contratos y lógica) + Gemini 4 Neon medium (layout) | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-5/openfy` | **Rama:** `codex/ios-paridad-f5` | **QA visual:** GPT `gpt-6.1-terra`
 
 Antes de empezar, aplica las reglas comunes de [README.md](README.md).
 
 ## Dependencias
-Fase 3a fusionada (`OpenfySheetMenu`, `IconCircleButton`). «Cruce» ya está en `dev`: su escena (`ios/Openfy/Mix/MixScene.swift` y su uso dentro de `PlayerView`) se conserva y se recoloca, no se reescribe. Puede ir en paralelo con 3b y 4.
+Esta fase abre la ola 2, en paralelo con las fases 4 y 3b, sin esperar a ninguna de las dos. Su arranque exige la ola 1 ya integrada (entre ella, la 3a con `OpenfySheetMenu` e `IconCircleButton`) y la **Puerta 1 aprobada**; no exige la fase 4. «Cruce» ya está en `dev`: su escena (`ios/Openfy/Mix/MixScene.swift` y su uso dentro de `PlayerView`) se conserva y se recoloca, no se reescribe.
 
 ## Decisión del dueño (13/12/2026, literal)
 «Reproductor de Openfy»: el layout de Android, con fondo ambiente, título a la izquierda, barra de progreso ondulada y una fila de iconos (Letras, Big Picture, Cola). Interruptor Canción/Vídeo. AirPlay pasa al menú ⋯ (o a un icono pequeño). Sin deslizador de volumen.
@@ -31,6 +31,7 @@ Fase 3a fusionada (`OpenfySheetMenu`, `IconCircleButton`). «Cruce» ya está en
 7. Gesto de deslizar hacia abajo para cerrar; la escena «Cruce» sigue apareciendo en el mismo hueco que hoy.
 
 ## Hecho cuando
-- Pruebas `AmbientContractTests` e `ImmersiveLayoutContractTests` en verde contra las fixtures compartidas.
-- Capturas del reproductor (portada, letras, cola, ⋯) en los cuatro temas comparadas con Android, sin errores de implementación abiertos.
+- Pruebas `AmbientContractTests` e `ImmersiveLayoutContractTests` en verde contra las fixtures compartidas en la CI que lanza el orquestador.
+- Capturas del reproductor (portada, letras, cola, ⋯) en los cuatro temas comparadas con Android, sin errores de implementación abiertos; sus rutas se preparan en esta rama y las añade al recorrido de la fase 2, como única escritora de ese cambio, quien integra la rama.
+- La rama está entregada al terminar la fase (commit del orquestador) para combinarla al cerrar la ola 2 en el orden de integración.
 - El dueño comprueba en el iPhone: fondo animado que se congela al pausar, letras con línea activa en pausa, AirPlay accesible.
