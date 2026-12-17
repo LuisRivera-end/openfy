@@ -92,6 +92,7 @@ struct ComponentsGallery: View {
                 collectionHeadersSection
                 sheetMenuSection
             }
+            .containerRelativeFrame(.horizontal, alignment: .leading)
             .padding(.top, 16)
             .padding(.bottom, 48)
         }
@@ -253,15 +254,13 @@ struct ComponentsGallery: View {
             OpenfySectionHeader("Controles y píldoras")
 
             VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 12)], spacing: 12) {
                     PlayCircleButton(isPlaying: isPlayingDemo) {
                         isPlayingDemo.toggle()
                     }
                     PlayCircleButton(isPlaying: true, size: 48, useClayPebble: true) {}
                     PlayCircleButton(isPlaying: false, size: 48) {}
                         .disabled(true)
-
-                    Spacer(minLength: 8)
 
                     IconCircleButton(
                         systemImage: "shuffle",
@@ -313,7 +312,7 @@ struct ComponentsGallery: View {
         VStack(alignment: .leading, spacing: 12) {
             OpenfySectionHeader("Estados de descarga")
 
-            HStack(spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 12)], spacing: 12) {
                 downloadStateSample(label: "Descargar", state: .idle)
                 downloadStateSample(label: "En cola", state: .queued)
                 downloadStateSample(label: "62 %", state: .downloading(progress: 0.62))
@@ -333,8 +332,8 @@ struct ComponentsGallery: View {
             Text(label)
                 .openfyFont(.labelSmall)
                 .foregroundStyle(colors.secondaryForeground)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
     }

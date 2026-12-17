@@ -86,6 +86,7 @@ struct RootView: View {
             bottomDock
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .background { colors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .sheet(isPresented: $isPlayerPresented) {
             playerSheetContent
         }

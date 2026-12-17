@@ -114,7 +114,7 @@ struct DetailView: View {
             reduceTransparency: reduceTransparency
         ))
         .toolbar {
-            toolbarContent(colors: activeColors)
+            toolbarContent()
         }
         .sheet(isPresented: $showBiographySheet) {
             if let biography = model.descriptionText {
@@ -167,19 +167,8 @@ struct DetailView: View {
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
-    private func toolbarContent(colors: OpenfyColors) -> some ToolbarContent {
-        if isArtist {
-            if model.descriptionText != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showBiographySheet = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                    }
-                    .accessibilityLabel("Acerca de \(model.title)")
-                }
-            }
-        } else {
+    private func toolbarContent() -> some ToolbarContent {
+        if !isArtist {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !model.songs.isEmpty {
                     Button {
@@ -270,16 +259,10 @@ struct DetailView: View {
                         .clipped()
                 }
 
-                // Scrim for AA contrast over any portrait/banner brightness, fading into page background.
                 LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.28), location: 0.0),
-                        .init(color: Color.black.opacity(0.08), location: 0.35),
-                        .init(color: Color.black.opacity(0.55), location: 0.78),
-                        .init(color: colors.bg, location: 1.0),
-                    ],
+                    colors: [colors.scrim.opacity(0.28), colors.scrim.opacity(0)],
                     startPoint: .top,
-                    endPoint: .bottom
+                    endPoint: .center
                 )
                 .frame(height: heroHeight)
                 .accessibilityHidden(true)
@@ -299,6 +282,22 @@ struct DetailView: View {
                 }
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    // Keep the full title area dark even when the page surface is light.
+                    let shade = colors.scrim.opacity(reduceTransparency ? 1 : 0.78)
+                    let fadeHeight = heroHeight * 0.25
+                    shade.overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [colors.scrim.opacity(0), shade],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: fadeHeight)
+                        .offset(y: -fadeHeight)
+                    }
+                    .accessibilityHidden(true)
+                }
             }
             .frame(maxWidth: .infinity)
             .frame(height: heroHeight)
