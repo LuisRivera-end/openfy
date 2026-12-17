@@ -32,7 +32,7 @@ struct FavoritesView: View {
                             .foregroundStyle(colors.textMuted)
                     }
 
-                    CollectionDownloadButton(songs: library.favorites, favorites: true)
+                    LibraryBatchDownloadButton(songs: library.favorites, favorites: true)
                     LibraryPlaybackActions(
                         songs: library.favorites,
                         context: "Tus favoritas",
@@ -96,7 +96,7 @@ struct FavoritesView: View {
 }
 
 /// Shared batch confirmation for favorites, library collections and listening history.
-struct CollectionDownloadButton: View {
+struct LibraryBatchDownloadButton: View {
     let songs: [SongRecord]
     var favorites = false
 

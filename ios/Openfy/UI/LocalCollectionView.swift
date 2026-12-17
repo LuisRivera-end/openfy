@@ -56,7 +56,7 @@ struct LocalCollectionView: View {
                     }
                     .padding(.horizontal, Theme.Spacing.md)
 
-                    CollectionDownloadButton(songs: songs)
+                    LibraryBatchDownloadButton(songs: songs)
                     LibraryPlaybackActions(
                         songs: songs,
                         context: title,

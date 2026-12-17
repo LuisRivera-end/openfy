@@ -83,7 +83,7 @@ struct MostPlayedView: View {
             }
             .disabled(tracks.isEmpty)
             .accessibilityLabel("Aleatorio")
-            CollectionDownloadButton(songs: rankedSongs.map(\.song))
+            LibraryBatchDownloadButton(songs: rankedSongs.map(\.song))
             Spacer(minLength: 0)
             Button {
                 playback.play(tracks, startAt: 0, context: "Más reproducidas")
