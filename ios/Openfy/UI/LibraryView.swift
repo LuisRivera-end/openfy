@@ -598,6 +598,7 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("openfy.library.playlist.\(playlist.id)")
                         .accessibilityHint("Abre la lista")
 
                         rowDivider

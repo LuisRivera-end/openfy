@@ -149,6 +149,7 @@ jobs:
               if (phones.length) { console.log(phones[0].udid); process.exit(0); }
             }
             process.exit(1);')
+          xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Capturar pantallas
         timeout-minutes: 90

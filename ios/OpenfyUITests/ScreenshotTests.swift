@@ -36,6 +36,7 @@ final class ScreenshotTests: XCTestCase {
                                    "-openfyTheme", "glass", "-openfyMode", "dark",
                                    "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
             app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), scene)
             let anchor = app.descendants(matching: .any).matching(identifier: "openfy.mix.scene").firstMatch
             XCTAssertTrue(anchor.waitForExistence(timeout: 8), scene)
             sleep(2)
@@ -69,6 +70,7 @@ final class ScreenshotTests: XCTestCase {
             app.launchArguments = ["-openfyScreenshots", "YES", "-openfyMixScene", "\(layout):0.5",
                                    "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
             app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), layout)
             let close = app.buttons["Cerrar reproductor"]
             XCTAssertTrue(close.waitForExistence(timeout: 8), layout)
             device.orientation = layout == "diagonal" ? .landscapeRight : .landscapeLeft
@@ -91,10 +93,31 @@ final class ScreenshotTests: XCTestCase {
             "-AppleLocale", "es_ES",
         ]
 
-        func launch(extraArguments: [String] = []) {
+        func launch(
+            extraArguments: [String] = [],
+            file: StaticString = #filePath,
+            line: UInt = #line
+        ) {
             app.terminate()
             app.launchArguments = baseArguments + extraArguments
             app.launch()
+            guard app.wait(for: .runningForeground, timeout: 10) else {
+                failRequired("La app no llegó a primer plano", file: file, line: line)
+                return
+            }
+            // The artist and gallery launch directly into their own destinations.
+            guard !extraArguments.contains("-openfyScreenshotArtist"),
+                  !extraArguments.contains("-openfyComponentGallery") else { return }
+            let home = app.buttons[ShellID.tabHome]
+            let settings = app.buttons[ShellID.homeSettings]
+            let title = pageTitle("Inicio", route: "home.root")
+            guard waitUntil({
+                home.exists && home.isSelected && home.isHittable
+                    && title.exists && settings.exists && settings.isHittable
+            }) else {
+                failRequired("Inicio no tiene la pestaña seleccionada y la cabecera operativa", file: file, line: line)
+                return
+            }
         }
 
         func failRequired(_ description: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -103,8 +126,10 @@ final class ScreenshotTests: XCTestCase {
             screenshot.name = "fallo-\(suffix)"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            let summary = app.debugDescription.components(separatedBy: .newlines)
-                .filter { $0.contains("openfy.") || $0.contains("NavigationBar") || $0.contains("Button,") }
+            let lines = app.debugDescription.components(separatedBy: .newlines)
+            let shell = lines.filter { $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") }
+            let controls = lines.filter { $0.contains("NavigationBar") || $0.contains("Button,") }
+            let summary = (shell + controls)
                 .prefix(50)
                 .map { String($0.prefix(240)) }
                 .joined(separator: "\n")
@@ -176,7 +201,38 @@ final class ScreenshotTests: XCTestCase {
 
         @discardableResult
         func tapTab(_ identifier: String, named name: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
-            tap(byIdentifier(identifier), named: "pestaña \(name) (\(identifier))", file: file, line: line)
+            let button = app.buttons[identifier]
+            let destination: XCUIElement
+            switch identifier {
+            case ShellID.tabLibrary: destination = app.buttons["Listas"]
+            case ShellID.tabSearch: destination = app.buttons["Buscar Junior H"]
+            case ShellID.tabDownloads: destination = app.buttons[ShellID.downloadsSettings]
+            case ShellID.tabHome: destination = app.buttons[ShellID.homeSettings]
+            default:
+                failRequired("Pestaña desconocida: \(identifier)", file: file, line: line)
+                return false
+            }
+
+            // Hidden navigation stacks can expose their controls. Verify the selected tab
+            // and a hittable destination together before relying on any screen contents.
+            guard tap(button, named: "pestaña \(name) (\(identifier))", file: file, line: line) else { return false }
+            if !waitUntil(timeout: 4, { button.exists && button.isSelected }) {
+                guard waitUntil({ button.exists && button.isHittable }) else {
+                    failRequired("La pestaña \(name) dejó de estar disponible", file: file, line: line)
+                    return false
+                }
+                if !button.isSelected {
+                    print("Reintento único de la pestaña \(name) tras no quedar seleccionada")
+                    button.tap()
+                }
+            }
+            guard waitUntil({
+                button.exists && button.isSelected && destination.exists && destination.isHittable
+            }) else {
+                failRequired("La pestaña \(name) no quedó seleccionada con su destino operativo", file: file, line: line)
+                return false
+            }
+            return true
         }
 
         func requireMiniPlayer(context: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -274,8 +330,8 @@ final class ScreenshotTests: XCTestCase {
         launch()
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
            tapLabel("Listas"),
-           tap(containing("GYM"), named: "GYM") {
-            shot("07-lista", anchor: element("GYM"))
+           tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Listas") {
+            shot("07-lista", anchor: app.navigationBars["GYM"])
         }
 
         // 4. Most played ("Más reproducidas" — Phase 1 integrates before Phase 2)
