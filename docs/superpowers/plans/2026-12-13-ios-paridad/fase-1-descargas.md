@@ -1,17 +1,19 @@
 # Fase 1 · Descargas completas en iOS
 
-> **Agente:** GPT gpt-6.3-astra medium | **Worktree:** `E:/openfy-ios-f1` | **Rama:** `feat/ios-paridad-f1` | **Respaldo:** Gemini Neon medium
+> **Agente:** GPT gpt-6.3-astra medium | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-1/openfy` | **Rama:** `codex/ios-paridad-f1` | **Respaldo:** Gemini Neon medium
 
 Antes de empezar, aplica las reglas comunes de [README.md](README.md).
 
 ## Dependencias
-Ninguna. Arranca ya. `DetailView.swift` es de la fase 0: lo que falte ahí (Mantener descargado del álbum remoto, ⋯ de artista con «Descargar populares») lo hace la fase 4.
+Ninguna dentro de la ola: es la ola 1, en paralelo e independiente de las fases 0, 2 y 3a, sin esperar a ninguna de ellas. El título «Más reproducidas» que deja esta fase lo consume el arnés de la fase 2 tras combinar la ola 1 (ver su encargo). `DetailView.swift` no es de esta fase: lo que falte ahí (Mantener descargado del álbum remoto, ⋯ de artista con «Descargar populares») lo hace la fase 4 en la ola 2, que es quien extrae sus páginas.
 
 ## Alcance de escritura
-`ios/Openfy/Downloads/DownloadManager.swift`, `ios/Openfy/Library/CollectionRules.swift`, `ios/Openfy/Library/LibraryRepository.swift` (solo lo necesario para «mantener descargada»), `ios/Openfy/UI/DownloadsView.swift`, `ios/Openfy/UI/LibraryView.swift` (`FavoritesView`, `LocalCollectionView`, el puente de «mantener descargada» ~:933-955 y la agrupación de artistas), `ios/Openfy/Library/LibraryQuery.swift` (agrupación), nuevos `ios/Openfy/UI/FavoritesView.swift` y `ios/Openfy/UI/LocalCollectionView.swift`, `ios/Openfy/UI/PlaylistDetailView.swift` (solo si reutilizas su lógica de lote), `ios/Openfy/UI/MostPlayedView.swift` (fila de acciones y título), `ios/OpenfyTests/`. **No toques `DetailView.swift`** (lo tiene la fase 0); deja descrito en el mensaje final qué falta allí (Mantener descargado del álbum remoto, ⋯ de artista con «Descargar populares»).
+`ios/Openfy/Downloads/DownloadManager.swift`, `ios/Openfy/Library/CollectionRules.swift`, `ios/Openfy/Library/LibraryRepository.swift` (solo lo necesario para «mantener descargada»), `ios/Openfy/UI/DownloadsView.swift`, `ios/Openfy/UI/LibraryView.swift` (`FavoritesView`, `LocalCollectionView`, el puente de «mantener descargada» ~:933-955, la agrupación de artistas y la visibilidad interna de abajo), `ios/Openfy/Library/LibraryQuery.swift` (agrupación), nuevos `ios/Openfy/UI/FavoritesView.swift` y `ios/Openfy/UI/LocalCollectionView.swift`, `ios/Openfy/App/OpenfyApp.swift` (solo la inyección de abajo), `ios/Openfy/UI/PlaylistDetailView.swift` (solo si reutilizas su lógica de lote), `ios/Openfy/UI/MostPlayedView.swift` (fila de acciones y título), `ios/OpenfyTests/`. **No toques `DetailView.swift`**; deja descrito en el mensaje final qué falta allí (Mantener descargado del álbum remoto, ⋯ de artista con «Descargar populares») para la fase 4.
 
 ## Reorganización previa
-Antes de los cambios, mueve `FavoritesView` y `LocalCollectionView` de `LibraryView.swift` a archivos propios (`ios/Openfy/UI/FavoritesView.swift` y `ios/Openfy/UI/LocalCollectionView.swift`) sin cambiar su comportamiento. Así las fases 3b y 4 pueden trabajar en paralelo sin compartir archivo.
+Antes de los cambios, mueve `FavoritesView` y `LocalCollectionView` de `LibraryView.swift` a archivos propios (`ios/Openfy/UI/FavoritesView.swift` y `ios/Openfy/UI/LocalCollectionView.swift`) sin cambiar su comportamiento. Así las fases 3b y 4 no comparten el archivo de `LibraryView.swift` entre sí.
+- **Visibilidad interna:** en `LibraryView.swift`, `LibrarySongRow` (~:860) y `LibraryPlaybackActions` (~:883) son hoy `private struct`, ligados a ese archivo. Cambia solo su visibilidad a interna (quita `private`, sin hacerlas públicas) para que las vistas extraídas las reutilicen desde sus archivos propios; no copies sus cuerpos en `FavoritesView` ni en `LocalCollectionView`.
+- **Inyección:** `ios/Openfy/App/OpenfyApp.swift` entra en el alcance solo para la inyección: `AppServices` es el único lugar que construye los servicios y el único cableado `library.keepDownloadedEnqueuer` → `DownloadManager`, y la raíz inyecta una sola vez los `environmentObject` que consumen las vistas extraídas (`library`, `downloads`, `playback`, `recents`). Las vistas nuevas no construyen servicios ni duplican el puente de «mantener descargada». Si la extracción no exige cambio ahí, déjalo intacto y dilo en el mensaje final.
 
 ## Estado actual (de `output/ios-parity/inventory/ios.md` §4)
 - Playlist: botón de lote (`PlaylistDetailView.swift:285-298`, filtro :52-58, confirmación >10 :328-337, encolado :339-343) y «Mantener descargada» (:160-168, :345-387; puente `LibraryView.swift:933-955`).
@@ -29,9 +31,10 @@ Antes de los cambios, mueve `FavoritesView` y `LocalCollectionView` de `LibraryV
 7. Accesibilidad: etiquetas de VoiceOver en cada botón; objetivos táctiles de 44 pt.
 
 ## Verificación
-Pruebas en `ios/OpenfyTests/`: regla de mantener descargadas las favoritas (marcar una nueva → se encola; local o sin `videoId` → no), selección del lote (excluye listas/en cola/locales), y acciones globales de la cola de descargas.
+Pruebas en `ios/OpenfyTests/`: regla de mantener descargadas las favoritas (marcar una nueva → se encola; local o sin `videoId` → no), selección del lote (excluye listas/en cola/locales), y acciones globales de la cola de descargas. La visibilidad interna de `LibrarySongRow` y `LibraryPlaybackActions` la prueba la propia compilación en Xcode de la CI: los archivos extraídos las usan sin copiarlas; y el texto de Biblioteca pasa a decir «Más reproducidas» en todas partes (el selector de capturas de la fase 2 busca ese texto exacto tras combinar la ola 1).
 
 ## Hecho cuando
 - Favoritas, colecciones locales y Más reproducidas se pueden descargar; Favoritas se puede «Mantener descargadas».
 - La pestaña Descargas tiene resumen, acciones globales y colecciones mantenidas.
-- Pruebas en verde en la CI de iOS; el dueño descarga sus 517 favoritas en el iPhone y las reproduce sin conexión.
+- Pruebas en verde en la CI de iOS que lanza el orquestador en la rama de la fase, entregada al terminar (commit del orquestador); se combina con su ola en el orden de integración.
+- El dueño descarga sus 517 favoritas en el iPhone y las reproduce sin conexión.
