@@ -94,6 +94,7 @@ struct DetailView: View {
                     albumContentSections(colors: activeColors)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 136)
         }
         .ignoresSafeArea(edges: isArtist ? .top : [])
@@ -262,9 +263,11 @@ struct DetailView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: heroHeight)
                 } else {
-                    ArtistHeroImage(source: heroSource, fallbackColor: colors.artworkFallback)
-                        .frame(maxWidth: .infinity)
+                    colors.artworkFallback
                         .frame(height: heroHeight)
+                        .overlay {
+                            ArtistHeroImage(source: heroSource, fallbackColor: colors.artworkFallback)
+                        }
                         .clipped()
                 }
 
@@ -290,7 +293,8 @@ struct DetailView: View {
                     Text(model.title)
                         .font(.largeTitle.weight(.bold))
                         .foregroundStyle(Color.white)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
                         .shadow(color: Color.black.opacity(0.35), radius: 6, x: 0, y: 2)
                 }
                 .padding(.horizontal, Theme.Spacing.md)
@@ -377,35 +381,46 @@ struct DetailView: View {
 
     @ViewBuilder
     private func albumArtistsLinks(colors: OpenfyColors) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
-                if index > 0 {
-                    Text("·")
-                        .font(.subheadline)
-                        .foregroundStyle(colors.textMuted)
-                        .accessibilityHidden(true)
-                }
-                if let artistId = artist.id, !artistId.isEmpty {
-                    NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
-                        HStack(spacing: 2) {
-                            Text(artist.name)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(colors.accentText)
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(colors.accentText.opacity(0.8))
-                                .accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 32)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.xs) {
+                albumArtistItems(colors: colors, separators: true)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: Theme.Spacing.xxs) {
+                albumArtistItems(colors: colors, separators: false)
+            }
+        }
+        .lineLimit(2)
+    }
+
+    private func albumArtistItems(colors: OpenfyColors, separators: Bool) -> some View {
+        ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
+            if separators && index > 0 {
+                Text("·")
+                    .font(.subheadline)
+                    .foregroundStyle(colors.textMuted)
+                    .accessibilityHidden(true)
+            }
+            if let artistId = artist.id, !artistId.isEmpty {
+                NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
+                    HStack(spacing: 2) {
+                        Text(artist.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(colors.accentText)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(colors.accentText.opacity(0.8))
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Artista: \(artist.name)")
-                    .accessibilityHint("Abre el perfil del artista")
-                } else {
-                    Text(artist.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(colors.textMuted)
+                    .frame(minHeight: Theme.Size.minTouchTarget)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Artista: \(artist.name)")
+                .accessibilityHint("Abre el perfil del artista")
+            } else {
+                Text(artist.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(colors.textMuted)
             }
         }
     }
@@ -431,25 +446,35 @@ struct DetailView: View {
 
     // MARK: - Primary & Secondary Action Buttons
 
+    private func actionLabel(_ title: String, icon: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Label(title, systemImage: icon)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: icon)
+        }
+    }
+
     private func actionButtonsRow(colors: OpenfyColors, showAboutButton: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
+        let isPlaceholder = !model.hasLoaded && model.errorMessage == nil
+        return HStack(spacing: Theme.Spacing.sm) {
             Button {
                 playAll()
             } label: {
-                Label("Reproducir", systemImage: "play.fill")
+                actionLabel("Reproducir", icon: "play.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(AccentPillButtonStyle())
-            .disabled(model.songs.isEmpty)
+            .disabled(model.songs.isEmpty && !isPlaceholder)
             .accessibilityLabel("Reproducir")
             .accessibilityHint("Reproduce todas las canciones")
 
             Button {
                 playShuffled()
             } label: {
-                Label("Aleatorio", systemImage: "shuffle")
+                actionLabel("Aleatorio", icon: "shuffle")
                     .font(Theme.Typography.buttonLabel)
-                    .foregroundStyle(model.songs.count > 1 ? colors.accentText : colors.textMuted)
+                    .foregroundStyle(isPlaceholder || model.songs.count > 1 ? colors.accentText : colors.textMuted)
                     .padding(.horizontal, Theme.Spacing.md)
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
             }
@@ -473,6 +498,8 @@ struct DetailView: View {
                 .accessibilityLabel("Acerca de \(model.title)")
             }
         }
+        .allowsHitTesting(!isPlaceholder)
+        .accessibilityHidden(isPlaceholder)
     }
 
     // MARK: - Loading Skeleton (Reserved Height, Zero Layout Jump)

@@ -1,6 +1,6 @@
 # iOS con la filosofía Openfy: paridad de diseño y funciones con Android y Windows
 
-> **Categoría:** Plan · iOS | **Fecha:** 13/12/2026 (actualizado 14/12/2026) | **Estado:** Encargos listos, pendiente de arrancar la ola 1 | **Encargos por fase:** [`2026-12-13-ios-paridad/`](2026-12-13-ios-paridad/README.md) | **Orquestación:** skill `orquestacion-agentes`
+> **Categoría:** Plan · iOS | **Fecha:** 13/12/2026 (actualizado 16/12/2026) | **Estado:** Encargos listos; desarrollo en olas paralelas 1=(0, 1, 2, 3a), 2=(4, 5, 3b), 3=(6, 7, 8), 4=(9); el orden 0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8 → 9 es solo de integración | **Encargos por fase:** [`2026-12-13-ios-paridad/`](2026-12-13-ios-paridad/README.md) | **Orquestación:** skill `orquestacion-agentes-general`, sin Claude
 
 ## Por qué
 
@@ -86,23 +86,23 @@ Evidencia reunida el 13/12/2026 (todo en `output/ios-parity/`):
 - **Swift solo compila en macOS.** En Windows no hay `xcodebuild`. Cada fase se verifica con GitHub Actions: `gh workflow run ios.yml --ref <rama>` corre las pruebas del simulador y el trabajo «Capturas iOS» (iOS 26, artefacto `capturas-ios`); se descarga con `gh run download <id> -n capturas-ios -D output/ios-parity/fN/capturas`. Las capturas usan `ios/OpenfyUITests/ScreenshotTests.swift` con `-openfyScreenshots YES` y los datos de `ios/Openfy/App/ScreenshotFixtures.swift`: toda pantalla nueva debe añadirse a ese recorrido.
 - **Contratos compartidos:** el fondo ambiente (`shared/utils/ambient.ts`, GLSL en `app/lib/ambient-gl.ts`), el layout del expandido (`shared/utils/immersive.ts`), el tinte Clay (`clay-tint-contract.json`), la sincronía de vídeo (`music-video-contract.json`) y las letras (`lyrics-contract.json`) ya tienen fixtures. iOS los porta cargando esas mismas fixtures en `ios/OpenfyTests`, como ya hace con paleta, letras y mix.
 - **iOS es independiente del PC.** Lo que en Android/Windows resuelve el servidor (motion art de Apple, Recap del historial) iOS lo hace en el teléfono o a través del vínculo LAN con el PC; cada fase lo indica.
-- **Archivos compartidos con la sesión «Cruce»:** `UI/PlayerView.swift`, `UI/RootView.swift`, `UI/PersonalizationView.swift`, `App/ScreenshotFixtures.swift`, `Playback/PlaybackController.swift`, `OpenfyUITests/ScreenshotTests.swift`, `project.yml`. Las fases 2, 6 y 7 empiezan **después** de que esa rama llegue a `dev`.
-- Cada fase en su worktree: `git worktree add -b feat/ios-paridad-fN E:/openfy-ios-fN dev`. Un escritor por archivo y fase. Los agentes no hacen commits.
+- **Archivos compartidos con la sesión «Cruce»:** `UI/PlayerView.swift`, `UI/RootView.swift`, `UI/PersonalizationView.swift`, `App/ScreenshotFixtures.swift`, `Playback/PlaybackController.swift`, `OpenfyUITests/ScreenshotTests.swift`, `project.yml`. «Cruce» ya está en `dev` y no es una condición de arranque de ninguna ola; cada fase conserva y recoloca lo que ya vive ahí según su alcance.
+- Cada fase en su worktree de Codex: `C:/Users/lelie/.codex/worktrees/openfy-ios-N/openfy`, rama `codex/ios-paridad-fN` (con `N` = `0`, `1`, `3a`, `2`, `4`, `5`, `3b`, `6`, `7`, `8` o `9`). Un escritor por archivo y fase. Los agentes no hacen commits, push ni tocan el índice; al terminar cada fase, el orquestador hace el commit en la rama de la fase. Las fases de una misma ola se desarrollan en paralelo sin esperar a la fusión de ningún PR; al cerrar la ola, el orquestador combina las ramas en el orden de integración (en la ola 3, los archivos compartidos de 6 y 7 se integran 6 primero y 7 después).
 
 ## Fases
 
 Cada fase tiene su encargo autosuficiente en [`2026-12-13-ios-paridad/`](2026-12-13-ios-paridad/README.md). Si un encargo y este resumen difieren, manda el encargo (allí se repartieron los archivos para que no haya dos escritores: el margen inferior pasa a la fase 2, los artistas duplicados y la separación de `FavoritesView`/`LocalCollectionView` a la fase 1, y `OpenfyPageHeader` es de la fase 2).
 
-Cada fase indica: objetivo, archivos que puede tocar (escritura exclusiva), agente, qué se verifica y si depende de otra. Las fases A (0, 1, 3a, 4) no tocan los archivos de «Cruce» y pueden arrancar ya, en paralelo, porque sus archivos no se solapan.
+Cada fase indica: objetivo, archivos que puede tocar (escritura exclusiva), agente, qué se verifica y su ola. El desarrollo va en olas paralelas: ola 1 = (0, 1, 2, 3a) independientes entre sí, con la galería de la 3a y las capturas de la fase 2 conectadas y verificadas tras combinar la ola 1; ola 2 = (4, 5, 3b) en paralelo, una vez integrada la ola 1 y aprobada la **Puerta 1** del dueño; ola 3 = (6, 7, 8) en paralelo, con la integración en archivos compartidos de 6 y 7 secuencial en ese orden (6 primero, 7 después); ola 4 = (9). El orden **0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8 → 9** es solo de integración al combinar ramas: no ordena el arranque del desarrollo ni exige fusionar un PR por fase para empezar la siguiente.
 
-### Fase 0 · Fallos del vídeo (arranca ya)
+### Fase 0 · Fallos del vídeo (ola 1)
 
-- **Objetivo:** los fallos 1-5, 9 y las incoherencias baratas del 12 (nombre «Más reproducidas» en todas partes, artistas agrupados sin distinguir mayúsculas). Los fallos 6-8 se resuelven con la cáscara nueva (fase 2) y el 10-11 en sus fases (5 y 4).
-- **Archivos:** `UI/DetailView.swift`, `UI/SearchView.swift`, `Home/HomeCards.swift`, `Home/HomeView.swift` (solo márgenes inferiores y cuadrícula), `UI/SettingsView.swift` (solo margen inferior), `UI/LibraryView.swift` (margen inferior y agrupación de artistas), `Library/LibraryQuery.swift` (agrupación sin mayúsculas).
+- **Objetivo:** los fallos 1-5, 9 y la parte del 12 que le toca en su alcance (la tarjeta de Inicio con el nombre «Más reproducidas»; el título de la pantalla y la agrupación de artistas sin distinguir mayúsculas son de la fase 1). Los fallos 6-8 se resuelven con la cáscara nueva (fase 2) y el 10-11 en sus fases (5 y 4).
+- **Archivos:** `UI/DetailView.swift`, `UI/SearchView.swift`, `Search/SearchModel.swift` (reutilizando su debounce existente de 300 ms, sin añadir otro en la vista), `Home/HomeCards.swift`, `OpenfyTests/SearchAndDetailTests.swift` (pruebas del debounce y del estado de búsqueda). El margen inferior único es de la fase 2 y la agrupación de artistas, de la fase 1 (ver el reparto de arriba).
 - **Agente:** GPT `gpt-6.3-astra` medium (nativo). Respaldo: Gemini Neon medium.
-- **Verificación:** captura nueva del artista con una foto ancha y un nombre largo en `ScreenshotFixtures` (rama propia, no el archivo de «Cruce»: si hace falta, se añade el fixture en la fase 2); prueba de UI que comprueba que el ancho del contenido de `DetailView` es igual al de la pantalla; dueño: repetir en el iPhone el recorrido del vídeo.
+- **Verificación:** pruebas en `SearchAndDetailTests` sobre el `SearchModel` real (una sola búsqueda tras teclear rápido, resultado anterior visible mientras llega el nuevo, un único estado de carga); la captura del artista con foto ancha y nombre largo la añade la fase 2, propietaria de capturas, tras combinar la ola 1; dueño: repetir en el iPhone el recorrido del vídeo.
 
-### Fase 1 · Descargas completas (arranca ya; la queja principal)
+### Fase 1 · Descargas completas (ola 1; la queja principal)
 
 - **Objetivo:** paridad con Windows y Android en descargas, primero en la UI actual y luego con el nuevo encabezado de colección (fase 4).
   - Favoritas: botón de descarga en la cabecera de `FavoritesView` con confirmación si hay más de 10 canciones, y «Mantener descargadas» (auto-sincroniza las favoritas nuevas), como en Windows.
@@ -111,77 +111,85 @@ Cada fase indica: objetivo, archivos que puede tocar (escritura exclusiva), agen
   - Artista remoto: «Descargar populares» en el ⋯ (nuevo menú de artista).
   - Más escuchadas: fila Aleatorio · descargar · Reproducir como en Android.
   - Pestaña Descargas: resumen «n canciones · MB», «Pausar todo/Reanudar todo/Reintentar fallidas», sección «Colecciones que se mantienen descargadas» con «Dejar de actualizar» (como Windows).
-- **Archivos:** `Downloads/DownloadManager.swift`, `Library/CollectionRules.swift`, `Library/LibraryRepository.swift` (solo la regla de mantener descargada), `UI/DownloadsView.swift`, `UI/LibraryView.swift` (solo `FavoritesView` y `LocalCollectionView`), `UI/MostPlayedView.swift` (fila de acciones y título «Más reproducidas»). Las cabeceras de `DetailView` van en la fase 0 o se coordinan: un único escritor de `DetailView` por vez (fase 0 primero).
+- **Archivos:** `Downloads/DownloadManager.swift`, `Library/CollectionRules.swift`, `Library/LibraryRepository.swift` (solo la regla de mantener descargada), `UI/DownloadsView.swift`, `UI/LibraryView.swift` (solo `FavoritesView` y `LocalCollectionView`, que se extraen a archivos propios, y la visibilidad interna de `LibrarySongRow` y `LibraryPlaybackActions`, hoy `private` en ese archivo), `App/OpenfyApp.swift` (solo la inyección: `AppServices` como único constructor y cableado de «mantener descargada», sin servicios nuevos en las vistas), nuevos `UI/FavoritesView.swift` y `UI/LocalCollectionView.swift`, `UI/MostPlayedView.swift` (fila de acciones y título «Más reproducidas»). Las cabeceras de `DetailView` van en la fase 4, que además extrae sus páginas.
 - **Agente:** GPT Astra medium (lógica) + Muse Ember 1.1 para textos. Respaldo: Gemini Neon medium.
 - **Verificación:** pruebas unitarias en `ios/OpenfyTests` (regla «mantener descargada» de favoritas al marcar una nueva, cola de lote con límite y confirmación >10), capturas de Favoritas y Descargas.
 
-### Fase 2 · Cáscara de Openfy (tras fusionar «Cruce»)
+### Fase 2 · Cáscara de Openfy (ola 1; propietaria de capturas)
 
-- **Objetivo:** decisión 1. `OpenfyTabBar` propia con 4 destinos en los cuatro temas (cápsula flotante; material de cristal en Clásico/Glass, sólida en Clay/Minimal con su pastilla de selección), la misma forma en los cuatro temas; se compacta al desplazar como Android (nunca a `engranaje · mini · lupa`); margen inferior único para todas las pantallas; mini reproductor acoplado encima con portada, título/artista, corazón, play y siguiente, y la línea de progreso visible en todos los temas; botón atrás que nunca se monta sobre el título; `OpenfyPageHeader` con título a la izquierda y engranaje que abre Ajustes como hoja/página. Ajustes deja de ser pestaña. iOS 17-25 y 26 se ven igual.
+- **Objetivo:** decisión 1. `OpenfyTabBar` propia con 4 destinos en los cuatro temas (cápsula flotante; material de cristal en Clásico/Glass, sólida en Clay/Minimal con su pastilla de selección), la misma forma en los cuatro temas; se compacta al desplazar como Android (nunca a `engranaje · mini · lupa`); margen inferior único para todas las pantallas; mini reproductor acoplado encima con portada, título/artista, corazón, play y siguiente, y la línea de progreso visible en todos los temas; botón atrás que nunca se monta sobre el título; `OpenfyPageHeader` con título a la izquierda y engranaje con identificador estable que abre Ajustes como hoja/página. Ajustes deja de ser pestaña. iOS 17-25 y 26 se ven igual.
 - **Archivos:** `UI/RootView.swift`, `UI/MiniPlayerView.swift`, `UI/Glass.swift`, nuevos `UI/Shell/OpenfyTabBar.swift`, `UI/Shell/OpenfyPageHeader.swift`, `App/ScreenshotFixtures.swift`, `OpenfyUITests/ScreenshotTests.swift`.
+- **Arnés de capturas:** esta fase es la propietaria de `ScreenshotFixtures`/`ScreenshotTests`. Pasa de 5 a **8 combinaciones** (cuatro temas × claro/oscuro) y el fallo es **obligatorio** si faltan el selector «Más reproducidas», el engranaje de Ajustes, el mini reproductor, la ruta del artista ancho (foto ancha y nombre largo, regresión de la fase 0) o la galería de componentes de la 3a — nada de notas de «captura omitida» en silencio.
 - **Agente:** Gemini Neon medium (visual) con revisión de GPT terra sobre capturas.
-- **Puerta 1 (dueño):** capturas de Inicio, Biblioteca y reproductor mini en los cuatro temas, claro y oscuro, junto a las de Android.
+- **Puerta 1 (dueño, bloqueante para la ola 2):** capturas de Inicio, Biblioteca y reproductor mini en las 8 combinaciones, junto a las de Android, una vez combinada la ola 1 (con la galería de la 3a y el selector «Más reproducidas» de la 1 ya en la cáscara). Sin su aprobación no arranca la ola 2 (4, 5 y 3b).
 
 ### Fase 3 · Sistema visual común y pantallas de contenido
 
-- **3a (arranca ya, solo archivos nuevos):** componentes en `UI/Components/`: `OpenfySectionHeader` (título + «Ver todo»/recarga), `OpenfyCard` y `OpenfyTile`, `PlayCircleButton`, `IconCircleButton`, `OpenfyPill`, `CollectionHeader` (mosaico, título, meta, fila aleatorio · descargar · ⋯ + círculo de play, buscador de colección con filtro), `OpenfySheetMenu` (hoja inferior con filas icono + texto, sustituye a los menús contextuales), y `OpenfyType` con la escala de `android/.../ui/Theme.kt` (Inter empaquetada como en Android; Dynamic Type limitado a escalado proporcional). Tokens desde `Theme/ThemeTokens.swift` sin cambiar los valores generados.
-- **3b (tras la fase 2):** Inicio (sin avatar; engranaje; acceso rápido igualado), Buscar (campo arriba como Android con categorías Todo/Canciones/Artistas/Álbumes/Vídeos, estado vacío con recientes), Biblioteca (chips Canciones/Álbumes/Artistas/Playlists, Favoritas y Más reproducidas arriba), Ajustes (hub con descripción por fila, sin `insetGrouped`; nueva subpágina «Reproducción y apariencia»; Personalización con pestañas Tema/Logotipo/Fuente/Idioma y Clásico sin el subtítulo «Minimalista»), Descargas y Más escuchadas. Los menús ⋯ pasan a `OpenfySheetMenu` en `UI/SongActionsMenu.swift`.
+- **3a (ola 1, solo archivos nuevos):** componentes en `UI/Components/`: `OpenfySectionHeader` (título + «Ver todo»/recarga), `OpenfyCard` y `OpenfyTile`, `PlayCircleButton`, `IconCircleButton`, `OpenfyPill`, `CollectionHeader` (mosaico, título, meta, fila aleatorio · descargar · ⋯ + círculo de play, buscador de colección con filtro), `OpenfySheetMenu` (hoja inferior con filas icono + texto, sustituye a los menús contextuales), y `OpenfyType` con la escala de `android/.../ui/Theme.kt` (Inter empaquetada como en Android; Dynamic Type limitado a escalado proporcional). Tokens desde `Theme/ThemeTokens.swift` sin cambiar los valores generados. El registro de Inter en `ios/project.yml` (`UIAppFonts`) lo hace el **orquestador** en la misma rama, antes de integrarla; el agente de la 3a no toca `project.yml` ni el arnés de capturas (la galería la conecta y captura la fase 2 tras combinar la ola 1).
+- **3b (ola 2, con la Puerta 1 aprobada y la ola 1 integrada; en paralelo con 4 y 5):** Inicio (sin avatar; engranaje; acceso rápido igualado; deja el punto de inserción de la tarjeta de Recap para la fase 8), Buscar (campo arriba como Android con categorías Todo/Canciones/Artistas/Álbumes/Vídeos, estado vacío con recientes), Biblioteca (chips Canciones/Álbumes/Artistas/Playlists, Favoritas y Más reproducidas arriba), Ajustes (hub con descripción por fila, sin `insetGrouped`; nueva subpágina «Reproducción y apariencia»; Personalización con pestañas Tema/Logotipo/Fuente/Idioma y Clásico sin el subtítulo «Minimalista»), Descargas y Más escuchadas. Los menús ⋯ pasan a `OpenfySheetMenu` en `UI/SongActionsMenu.swift`.
 - **Agentes:** 3a Gemini Neon medium; 3b repartido por archivos: Neon (Inicio, Buscar), Muse Ember MAX (Ajustes, Descargas, cambios posicionales), GPT Astra (Biblioteca y menú de canción).
 
-### Fase 4 · Álbum, artista y colecciones (tras fase 0 y 3a)
+### Fase 4 · Álbum, artista y colecciones (ola 2, tras la Puerta 1)
 
-- **Objetivo:** las páginas tintadas de Android. Artista: fondo tintado por la foto (`Theme/ClayTint.swift`/contrato), foto superior desvanecida, nombre centrado, botones circulares info/play/aleatorio + ⋯ (Descargar populares, Compartir), Último lanzamiento, Populares, Álbumes, Singles y EPs, Vídeos (vacío hasta fase 8), Fans también escuchan, Acerca de en hoja. Álbum: tintado, título a la izquierda, `CollectionHeader`, «Más» en la descripción. Favoritas, playlists y Más escuchadas con `CollectionHeader` (búsqueda y filtro dentro de la colección; mismo botón de reproducir y misma posición de descarga en todas). Sin el recuadro borroso de la portada detrás de la barra en playlist; acciones al deslizar con el estilo de Openfy y sin cortar la fila. Indicador de «descargada» en las filas (`UI/SongRowView.swift`). Zonas tintadas siempre oscuras en todos los temas.
-- **Archivos:** `UI/DetailView.swift` (se puede dividir en `UI/Detail/ArtistPage.swift` y `UI/Detail/AlbumPage.swift`), `UI/PlaylistDetailView.swift`, `UI/LibraryView.swift` (solo `FavoritesView`/`LocalCollectionView`, después de la fase 1).
+- **Objetivo:** las páginas tintadas de Android. Artista: fondo tintado por la foto (`Theme/ClayTint.swift`/contrato), foto superior desvanecida, nombre centrado, botones circulares info/play/aleatorio + ⋯ (Descargar populares, Compartir), Último lanzamiento, Populares, Álbumes, Singles y EPs, Vídeos (oculto hasta fase 7), Fans también escuchan, Acerca de en hoja. Álbum: tintado, título a la izquierda, `CollectionHeader`, «Más» en la descripción. Favoritas, playlists y Más escuchadas con `CollectionHeader` (búsqueda y filtro dentro de la colección; mismo botón de reproducir y misma posición de descarga en todas). Sin el recuadro borroso de la portada detrás de la barra en playlist; acciones al deslizar con el estilo de Openfy y sin cortar la fila. Indicador de «descargada» en las filas (`UI/SongRowView.swift`). Zonas tintadas siempre oscuras en todos los temas.
+- **Archivos:** `UI/DetailView.swift`, dividido obligatoriamente en esta fase en `UI/Detail/ArtistPage.swift` y `UI/Detail/AlbumPage.swift` (más `DetailSections.swift` para lo compartido; `DetailView` queda como despachador con la misma firma), para que en la ola 3 las fases 6 y 7 integren cada cabecera en orden 6 → 7 en los archivos compartidos. Ojo: las vistas no se llaman `ArtistPage`/`AlbumPage`, porque esos nombres ya son los DTO del proveedor en `Provider/ProviderModels.swift`. Además: `UI/PlaylistDetailView.swift`, `UI/FavoritesView.swift` y `UI/LocalCollectionView.swift` (extraídos por la fase 1).
 - **Agente:** Gemini Neon medium; GPT terra para QA visual frente a `android-shots/09-*`, `13-album.png`, `15-favoritas.png`, `75-playlist.png`.
 
-### Fase 5 · Reproductor de Openfy (tras fusionar «Cruce»)
+### Fase 5 · Reproductor de Openfy (ola 2, en paralelo con 4 y 3b)
 
-- **Objetivo:** decisión 2. Fondo ambiente con un shader Metal gemelo del GLSL de `app/lib/ambient-gl.ts` (muestreo 64×64, dos capas, luminancia mínima 0,04, se congela al pausar y respeta movimiento reducido) con fixture `ambient` en las pruebas; layout de `shared/utils/immersive.ts`; título y corazón a la izquierda; barra ondulada mientras suena; transporte con círculo blanco; fila de iconos Letras · Big Picture · Cola; «Cambiar a vídeo» (activo en fase 8); El ⋯ pasa a hoja inferior y conserva lo que solo tiene iOS (Reproducir a continuación, Compartir, Temporizador) junto a AirPlay y el ecualizador. Letras grandes a la izquierda con palabra activa y la línea actual resaltada también en pausa; un único estilo de indicador activo; cola con «Ahora suena / A continuación» y arrastre.
+- **Objetivo:** decisión 2. Fondo ambiente con un shader Metal gemelo del GLSL de `app/lib/ambient-gl.ts` (muestreo 64×64, dos capas, luminancia mínima 0,04, se congela al pausar y respeta movimiento reducido) con fixture `ambient` en las pruebas; layout de `shared/utils/immersive.ts`; título y corazón a la izquierda; barra ondulada mientras suena; transporte con círculo blanco; fila de iconos Letras · Big Picture · Cola; «Cambiar a vídeo» (activo en fase 7); El ⋯ pasa a hoja inferior y conserva lo que solo tiene iOS (Reproducir a continuación, Compartir, Temporizador) junto a AirPlay y el ecualizador. Letras grandes a la izquierda con palabra activa y la línea actual resaltada también en pausa; un único estilo de indicador activo; cola con «Ahora suena / A continuación» y arrastre.
 - **Archivos:** `UI/PlayerView.swift`, `UI/LyricsView.swift`, `UI/QueueView.swift`, `UI/AirPlayButton.swift`, nuevo `UI/Player/AmbientBackground.swift` + `.metal`, `ios/OpenfyTests/AmbientContractTests.swift`.
 - **Agente:** GPT Astra medium (shader y contrato) + Gemini Neon medium (layout). Coordinar con la escena «Cruce» que ya vive en `PlayerView`.
 
-### Fase 6 · Big Picture, Escenas y motion art (tras fase 5)
+### Fase 6 · Big Picture, Escenas y motion art (ola 3; en integración integra en compartidos antes que la 7)
 
 - **Objetivo:** Big Picture a pantalla completa con controles que se ocultan, letras cinéticas y Escenas (Clásico/Escenas como en Android, `ui/MobileBigPicture.kt`, `ui/BigPictureScenes.kt`); motion art en el reproductor, la portada de álbum y la cabecera de artista (`AVPlayerLayer` en bucle, sin sonido). **Fuente del motion art:** iOS no tiene servidor; se resuelve con el endpoint de Apple Music desde el teléfono, portando la lógica de `server/utils/apple-motion.ts`, con caché en disco limitada (como `motion-cache/`, 1 GB) o, si el dueño lo prefiere, a través del PC vinculado. Ajustes: «Movimiento ambiente», «Portada animada», «Estilo de Big Picture». Sin descargar con datos móviles ni con «Ahorro de datos».
 - **Agente:** GPT Astra medium + Gemini Neon medium (escenas).
 
-### Fase 7 · Vídeos musicales
+### Fase 7 · Vídeos musicales (ola 3, en paralelo con 6 y 8; integración en compartidos después de la 6)
 
 - **Objetivo:** pestaña Vídeos en Buscar y sección en Artista; interruptor Canción/Vídeo en el reproductor y Big Picture; sincronía con el contrato `music-video-contract.json` (`shared/utils/music-video.ts` ↔ nuevo `Playback/MusicVideoSync.swift`). Necesita los formatos de vídeo del proveedor (`android/provider-js`, ya usados por Android): revisar con Muse qué expone y reutilizarlo sin cambiarlo. El vídeo se reproduce por streaming, nunca se escribe en disco.
 - **Agente:** GPT Astra medium.
 
-### Fase 8 · Recap y Más escuchadas
+### Fase 8 · Recap y Más escuchadas (ola 3, en paralelo con 6 y 7)
 
-- **Objetivo:** Más escuchadas con periodos 7 días/30 días/Este año/Todo, minutos y reproducciones, facetas y orden; Recap anual como historia a pantalla completa (port de `ui/RecapStoryOverlay.kt` y de las reglas de Windows) con tarjeta en Inicio. Datos: historial local de iOS (`ListeningClock`, índice `v5-listening-index`) más el del PC vinculado si existe.
+- **Objetivo:** Más escuchadas con periodos 7 días/30 días/Este año/Todo, minutos y reproducciones, facetas y orden; Recap anual como historia a pantalla completa (port de `ui/RecapStoryOverlay.kt` y de las reglas de Windows) con tarjeta en Inicio. La ola 2 integrada aporta las fases **4** (cabecera de colección) y **3b** (`HomeView` reestructurada) para integrar la tarjeta en `HomeView.swift`. Datos: historial local de iOS (`ListeningClock`, índice `v5-listening-index`) más el del PC vinculado si existe.
 - **Agente:** Gemini Neon medium (historia visual) + GPT Astra (agregados y pruebas).
 
-### Fase 9 · Integración, QA y versión
+### Fase 9 · Integración, QA y versión (ola 4)
 
-- Fusionar las ramas en orden 0 → 1 → 3a → 4 → 2 → 3b → 5 → 6 → 7 → 8, con `dev` fusionado antes de cada una.
-- QA visual (GPT terra) con las capturas de CI frente a `android-shots/`; revisión en frío (Opus o Muse Ember MAX) por fase.
-- **Puerta 2 (dueño):** artifact con capturas reales de iOS, Android y Windows lado a lado.
-- iPhone físico: el dueño repite el recorrido del vídeo y prueba descargas sin conexión, Big Picture y vídeo. Lo pendiente en iPhone físico no se da por hecho desde el simulador.
-- Versión: `package.json`, entrada de Novedades en `shared/release-notes.json`, `docs/platforms/ios/ios-native.md` actualizado y publicación del `.ipa` con `gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true`.
+- Verificar que las fases 0 a 8 están combinadas en `dev` en el orden de integración 0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8, y repetir la CI de iOS sobre `dev`. Esta fase no combina las fases: comprueba la combinación.
+- QA visual (GPT terra) con las capturas de CI frente a `android-shots/`; revisión en frío (Muse Ember MAX) por fase.
+- **Puerta 2 (dueño, bloqueante):** artifact con capturas reales de iOS, Android y Windows lado a lado.
+- iPhone físico (bloqueante, después de la Puerta 2): el dueño repite el recorrido del vídeo y prueba descargas sin conexión, Big Picture y vídeo. Lo pendiente en iPhone físico no se da por hecho desde el simulador.
+- Versión y publicación **solo tras** la Puerta 2 y las pruebas del dueño en el iPhone: `package.json`, entrada de Novedades en `shared/release-notes.json`, `docs/platforms/ios/ios-native.md` actualizado y publicación del `.ipa` con `gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true`.
 
-## Calendario y paralelismo
+## Calendario y orden
 
-«Cruce» llegó a `dev` el 14/12/2026 (PR #13), así que las fases 2 y 5 ya no esperan.
+El desarrollo va en olas paralelas y las ramas se combinan al cerrar cada ola. La tabla se lee en el orden de integración (0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8 → 9), que no es el orden de arranque dentro de una ola:
 
-| Ola | Fases | Condición |
+| Orden de integración | Fase | Ola y arranque |
 |---|---|---|
-| 1 (ya) | 0, 1, 2, 3a | Archivos disjuntos |
-| 2 | 4, 5, 3b | 4 tras 0, 1 y 3a; 5 tras 3a; 3b tras 1, 2 y 3a |
-| 3 | 6, 7, 8 | 6 y 7 tras 5; 8 tras 1 y 3a |
-| 4 | 9 | Al final |
-| Aparte | A (Android y Windows reciben lo de iOS) | En su propia sesión y rama |
+| 0 | Fallos del vídeo | Ola 1: en paralelo, sin esperar a otra fase de la ola |
+| 1 | Descargas completas | Ola 1: en paralelo |
+| 3a | Componentes | Ola 1: en paralelo; el orquestador registra Inter en `project.yml` en la misma rama, antes de integrarla |
+| 2 | Cáscara de Openfy | Ola 1: en paralelo; la galería de la 3a y las capturas de esta fase se conectan y verifican tras combinar la ola 1, y entonces se celebra la **Puerta 1** del dueño |
+| 4 | Álbum, artista y colecciones | Ola 2: tras la Puerta 1 aprobada y la ola 1 integrada, en paralelo con 5 y 3b |
+| 5 | Reproductor de Openfy | Ola 2: tras la Puerta 1 y la ola 1 integrada, en paralelo con 4 y 3b |
+| 3b | Pantallas de contenido | Ola 2: tras la Puerta 1 y la ola 1 integrada, en paralelo con 4 y 5 |
+| 6 | Big Picture, Escenas y motion art | Ola 3: tras integrar la ola 2, en paralelo con 7 y 8; al integrar, sus archivos compartidos van primero |
+| 7 | Vídeos musicales | Ola 3: tras integrar la ola 2, en paralelo con 6 y 8; al integrar, sus archivos compartidos van **después** de los de la 6 |
+| 8 | Recap y Más reproducidas | Ola 3: tras integrar la ola 2 (que aporta 4 y 3b para la tarjeta en `HomeView`), en paralelo con 6 y 7 |
+| 9 | Integración, QA y versión | Ola 4: tras integrar y verificar las olas 1-3; publica solo tras la Puerta 2 y las pruebas del dueño en el iPhone |
+| Aparte | A (Android y Windows reciben lo de iOS) | En su propia sesión y rama; no forma parte de este orden |
 
-## Trabajar sin Claude
+## Orquestación (sin Claude)
 
-Si mañana no hay Claude, el plan se ejecuta igual:
+El plan se ejecuta sin Claude, con GPT Astra en Codex:
 
-- **Orquestador interino:** GPT `gpt-6.3-astra` medium en Codex, con este archivo y la skill `.claude/skills/orquestacion-agentes/SKILL.md` como instrucciones. Revisa diffs, busca mojibake (`grep -rn "Ã\|Â\|â€"`) y lanza CI; el dueño hace los commits y las fusiones.
+- **Orquestador:** GPT `gpt-6.3-astra` medium en Codex, con este archivo y la skill `orquestacion-agentes-general` como instrucciones. Crea cada worktree en `C:/Users/lelie/.codex/worktrees/openfy-ios-N/openfy` con la rama `codex/ios-paridad-fN`, revisa diffs, busca mojibake (`grep -rn "Ã\|Â\|â€"`), lanza la CI de iOS en la rama de la fase y hace el commit de la fase. Las ramas de una ola se desarrollan en paralelo y se combinan al cerrar la ola, en el orden de integración. Los agentes de fase no hacen commits ni tocan el índice.
 - Cada fase lleva su propio encargo en `docs/superpowers/plans/2026-12-13-ios-paridad/` (todas escritas), con las reglas comunes en su `README.md`.
-- Revisión en frío: Muse Ember 1.1 MAX en lugar de Opus.
+- Revisión en frío: Muse Ember 1.1 MAX.
 - Si un modelo se queda sin cuota, se pausa esa fase y se avisa al dueño (regla vigente).
 
 ## Información que falta del iPhone
