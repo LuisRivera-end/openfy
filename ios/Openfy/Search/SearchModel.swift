@@ -302,6 +302,13 @@ final class SearchModel: ObservableObject {
         songsState.isLoading || artistsState.isLoading || albumsState.isLoading
     }
 
+    /// A single-section retry keeps the other sections, including empty ones, in place.
+    @Published private(set) var isRefreshingPreview = false
+
+    func previewState(_ state: SectionState) -> SectionState {
+        isAnySectionLoading && !isRefreshingPreview ? .loaded : state
+    }
+
     /// True when all three sections have loaded in "Todo" with zero matches.
     var allSectionsEmpty: Bool {
         songsState.isLoaded
@@ -419,7 +426,9 @@ final class SearchModel: ObservableObject {
     }
 
     func retrySection(_ section: Kind) {
-        guard section != .all, !submittedQuery.isEmpty else { return }
+        guard section != .all, !submittedQuery.isEmpty, submittedQuery == trimmedQuery,
+              !isAnySectionLoading else { return }
+        isRefreshingPreview = true
         loadSection(section, append: false)
     }
 
@@ -578,6 +587,7 @@ final class SearchModel: ObservableObject {
             defer {
                 if !Task.isCancelled, self.submittedQuery == activeQuery, !self.isAnySectionLoading {
                     self.displayed = self.incoming
+                    self.isRefreshingPreview = false
                 }
             }
             do {
@@ -653,6 +663,7 @@ final class SearchModel: ObservableObject {
     }
 
     private func cancelResultTasks() {
+        isRefreshingPreview = false
         songsTask?.cancel()
         artistsTask?.cancel()
         albumsTask?.cancel()

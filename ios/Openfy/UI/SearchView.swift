@@ -263,7 +263,7 @@ struct SearchView: View {
             categoryErrorState(message: message, isOffline: search.allSectionsOffline)
         } else {
             topResultSection
-            let ready = !search.isAnySectionLoading && !search.submittedQuery.isEmpty
+            let ready = search.isRefreshingPreview || (!search.isAnySectionLoading && !search.submittedQuery.isEmpty)
             if ready || !search.songs.isEmpty { songsPreviewSection }
             if ready || !search.artists.isEmpty { artistsPreviewSection }
             if ready || !search.albums.isEmpty { albumsPreviewSection }
@@ -272,7 +272,8 @@ struct SearchView: View {
 
     @ViewBuilder
     private var topResultSection: some View {
-        if search.topResult != nil || search.isAnySectionLoading || search.allSectionsEmpty || search.submittedQuery.isEmpty {
+        if search.topResult != nil || (search.isAnySectionLoading && !search.isRefreshingPreview)
+            || search.allSectionsEmpty || search.submittedQuery.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text("Resultado más relevante")
                     .font(Theme.Typography.sectionTitle)
@@ -499,9 +500,10 @@ struct SearchView: View {
                 action: { search.openCategory(.songs) }
             )
 
-            switch search.isAnySectionLoading ? SearchModel.SectionState.loaded : search.songsState {
+            switch search.previewState(search.songsState) {
             case .idle, .loading:
-                EmptyView()
+                sectionLoadingRow("Actualizando…")
+                    .frame(minHeight: Theme.Size.minTouchTarget)
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.songs) }
             case .loaded:
@@ -544,9 +546,10 @@ struct SearchView: View {
                 action: { search.openCategory(.artists) }
             )
 
-            switch search.isAnySectionLoading ? SearchModel.SectionState.loaded : search.artistsState {
+            switch search.previewState(search.artistsState) {
             case .idle, .loading:
-                EmptyView()
+                sectionLoadingRow("Actualizando…")
+                    .frame(minHeight: Theme.Size.minTouchTarget)
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.artists) }
             case .loaded:
@@ -576,9 +579,10 @@ struct SearchView: View {
                 action: { search.openCategory(.albums) }
             )
 
-            switch search.isAnySectionLoading ? SearchModel.SectionState.loaded : search.albumsState {
+            switch search.previewState(search.albumsState) {
             case .idle, .loading:
-                EmptyView()
+                sectionLoadingRow("Actualizando…")
+                    .frame(minHeight: Theme.Size.minTouchTarget)
             case let .failed(message, _):
                 sectionErrorRow(message: message) { search.retrySection(.albums) }
             case .loaded:
@@ -815,6 +819,7 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button("Reintentar", action: retry)
+                .disabled(search.isAnySectionLoading)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(colors.accentText)
                 .frame(minHeight: Theme.Size.minTouchTarget)

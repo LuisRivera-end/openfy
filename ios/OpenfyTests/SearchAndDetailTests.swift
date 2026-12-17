@@ -353,11 +353,16 @@ final class SearchAndDetailTests: XCTestCase {
         // The provider serializes calls. A pending query must release the VM when cancelled.
         let bundle = """
         const queries = [];
+        let failedOnce = false;
         globalThis.openfy = {
           probe: async () => queries,
           searchSuggestions: async () => [],
           search: async ({query, kind}) => {
             queries.push(query);
+            if (query === "parcial" && kind === "artists" && !failedOnce) {
+              failedOnce = true;
+              throw new Error("Falló la sección");
+            }
             if (query === "error") throw new Error("Falló la búsqueda");
             if (query === "lenta") return new Promise(() => {});
             if (kind === "artists") return {artists: [{id: query, name: query}]};
@@ -368,7 +373,7 @@ final class SearchAndDetailTests: XCTestCase {
         """
         let runtime = ProviderRuntime(sources: {
             ProviderSources(polyfills: "", iosPolyfills: "", bundle: bundle)
-        })
+        }, callTimeout: 7)
         let model = SearchModel(
             catalog: Catalog(runtime: runtime),
             recentSearches: RecentSearchesStore(defaults: defaults)
@@ -403,6 +408,21 @@ final class SearchAndDetailTests: XCTestCase {
         try await waitUntil { model.topResult?.title == "oscar" }
         XCTAssertEqual(model.artists.first?.name, "oscar")
         XCTAssertEqual(model.songs.first?.title, "oscar")
+
+        model.applyTerm("parcial")
+        try await waitUntil { !model.isAnySectionLoading }
+        XCTAssertTrue(model.artistsState.isFailed)
+        XCTAssertTrue(model.albumsState.isLoaded)
+        XCTAssertTrue(model.albums.isEmpty)
+        model.retrySection(.artists)
+        XCTAssertTrue(model.isRefreshingPreview)
+        XCTAssertEqual(model.previewState(model.artistsState), .loading)
+        XCTAssertEqual(model.previewState(model.albumsState), .loaded)
+        XCTAssertEqual(model.songs.first?.title, "parcial")
+        XCTAssertTrue(model.albumsState.isLoaded)
+        try await waitUntil { !model.isAnySectionLoading }
+        XCTAssertFalse(model.isRefreshingPreview)
+        XCTAssertEqual(model.artists.first?.name, "parcial")
 
         model.applyTerm("error")
         try await waitUntil { model.allSectionsFailed }
