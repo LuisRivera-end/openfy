@@ -138,7 +138,7 @@ struct HomeView: View {
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Más escuchadas, Tu resumen")
+            .accessibilityLabel("Más reproducidas, Tu resumen")
             .accessibilityHint("Abre tus canciones más escuchadas")
         }
         .padding(.horizontal, Theme.Spacing.md)

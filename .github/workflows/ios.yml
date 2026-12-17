@@ -194,7 +194,7 @@ jobs:
               if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
             }
             const missing = [];
-            for (let n = 1; n <= 19; n++) {
+            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), 25, 26, 27]) {
               const number = String(n).padStart(2, "0");
               for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
                 if (!present.has(number + "-" + theme + "-" + mode)) missing.push(number + "-" + theme + "-" + mode);

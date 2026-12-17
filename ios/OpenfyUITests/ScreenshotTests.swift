@@ -278,5 +278,8 @@ final class ScreenshotTests: XCTestCase {
         // 9. Isolated artist walkthrough with wide banner photo and long title
         launch(extraArguments: ["-openfyScreenshotArtist"])
         shot("25-artista-ancho", anchor: containing("Sinfonía del Pacífico"))
+
+        launch(extraArguments: ["-openfyComponentGallery"])
+        shot("27-componentes", anchor: element("Galería de componentes"))
     }
 }

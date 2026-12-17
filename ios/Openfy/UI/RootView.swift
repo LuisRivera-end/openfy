@@ -40,6 +40,14 @@ struct RootView: View {
     }
 
     var body: some View {
+        if ScreenshotFixtures.active && ProcessInfo.processInfo.arguments.contains("-openfyComponentGallery") {
+            NavigationStack { ComponentsGallery() }
+        } else {
+            shell
+        }
+    }
+
+    private var shell: some View {
         ZStack {
             tabLayer(for: .home) {
                 tabStack(for: .home, path: $homePath, usesShellHeader: true) {
