@@ -48,7 +48,7 @@ final class ScreenshotFixtures {
 
     /// Synthetic artist profile with a wide 1600x480 banner photo, long name, biography,
     /// popular tracks, albums, singles, and related artists (zero real user data or network calls).
-    nonisolated static func makeWideArtistProfile() -> YouTubeArtistProfile {
+    private static func makeWideArtistProfile() -> YouTubeArtistProfile {
         let artistRef = YouTubeArtistRef(id: wideArtistId, name: wideArtistName)
         let topSongs: [YouTubeSong] = [
             YouTubeSong(

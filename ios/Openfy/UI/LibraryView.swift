@@ -450,6 +450,8 @@ struct LibraryView: View {
                 Section {
                     ForEach(songs) { song in
                         LibrarySongRow(record: song, songs: songs, context: "Tu biblioteca")
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(song.id == songs.last?.id ? "openfy.library.lastSong" : "openfy.library.song")
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                             .listRowSeparatorTint(colors.line)
@@ -701,7 +703,8 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Abre tu historial de canciones más escuchadas")
+        .accessibilityIdentifier("openfy.library.mostPlayed")
+        .accessibilityHint("Abre tu historial de canciones más reproducidas")
     }
 
     private var emptyLibraryView: some View {

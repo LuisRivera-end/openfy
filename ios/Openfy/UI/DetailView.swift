@@ -95,7 +95,6 @@ struct DetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 136)
         }
         .ignoresSafeArea(edges: isArtist ? .top : [])
         .environment(\.openfyColors, activeColors)

@@ -47,7 +47,7 @@ struct RootView: View {
         }
     }
 
-    private var shell: some View {
+    private var tabContent: some View {
         ZStack {
             tabLayer(for: .home) {
                 tabStack(for: .home, path: $homePath, usesShellHeader: true) {
@@ -76,8 +76,15 @@ struct RootView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+    }
+
+    private var shell: some View {
+        VStack(spacing: 0) {
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             bottomDock
+                .fixedSize(horizontal: false, vertical: true)
         }
         .sheet(isPresented: $isPlayerPresented) {
             playerSheetContent
@@ -164,6 +171,7 @@ struct RootView: View {
                     .toolbar(.hidden, for: .navigationBar)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         OpenfyPageHeader(
+                            tab: tab,
                             title: "Ajustes",
                             isCompact: false,
                             backAction: { popTop(in: tab) }
@@ -199,6 +207,7 @@ struct RootView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     OpenfyPageHeader(
+                        tab: tab,
                         title: tab.title,
                         isCompact: headerCompactByTab[tab, default: false],
                         onOpenSettings: { openSettings(in: tab) }
@@ -211,7 +220,7 @@ struct RootView: View {
             content()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        OpenfySettingsToolbarButton {
+                        OpenfySettingsToolbarButton(tab: tab) {
                             openSettings(in: tab)
                         }
                     }

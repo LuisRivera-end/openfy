@@ -63,6 +63,7 @@ struct SettingsView: View {
             Section("Personalización") {
                 NavigationLink {
                     PersonalizationView()
+                        .toolbar(.visible, for: .navigationBar)
                 } label: {
                     HStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "paintpalette.fill")
@@ -85,12 +86,14 @@ struct SettingsView: View {
                 }
                 .listRowBackground(colors.surface)
                 .listRowSeparatorTint(colors.line)
+                .accessibilityIdentifier("openfy.settings.personalization")
                 .accessibilityLabel("Tema y colores, \(themeStore.style.displayName), \(themeStore.mode.displayName)")
             }
 
             Section("Reproducción") {
                 NavigationLink {
                     EqualizerView()
+                        .toolbar(.visible, for: .navigationBar)
                 } label: {
                     HStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "slider.vertical.3")
@@ -113,6 +116,7 @@ struct SettingsView: View {
                 }
                 .listRowBackground(colors.surface)
                 .listRowSeparatorTint(colors.line)
+                .accessibilityIdentifier("openfy.settings.equalizer")
                 .accessibilityLabel("Ecualizador, \(equalizerSummary)")
 
                 NavigationLink {

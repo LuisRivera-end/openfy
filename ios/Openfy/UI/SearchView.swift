@@ -40,6 +40,7 @@ struct SearchView: View {
         .modifier(SearchNavigationBarChrome(colors: colors, reduceTransparency: reduceTransparency))
         .searchable(
             text: $search.query,
+            placement: .navigationBarDrawer(displayMode: .always),
             prompt: "¿Qué quieres escuchar?"
         )
         .onSubmit(of: .search) {
@@ -92,7 +93,6 @@ struct SearchView: View {
                     }
                 }
                 .padding(.top, Theme.Spacing.sm)
-                .padding(.bottom, 136)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -145,7 +145,6 @@ struct SearchView: View {
                     }
                 }
                 .padding(.top, Theme.Spacing.sm)
-                .padding(.bottom, 136)
             }
             .scrollDismissesKeyboard(.interactively)
         }

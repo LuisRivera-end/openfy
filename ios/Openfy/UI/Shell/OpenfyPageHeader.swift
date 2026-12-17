@@ -4,6 +4,7 @@ import SwiftUI
 /// without centering on scroll, a trailing settings gear on top-level tabs, and a strictly
 /// separated leading back button on subpages so the back chevron never overlaps the title.
 struct OpenfyPageHeader<Trailing: View>: View {
+    let tab: OpenfyTab
     let title: String
     let isCompact: Bool
     let backAction: (() -> Void)?
@@ -15,12 +16,14 @@ struct OpenfyPageHeader<Trailing: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(
+        tab: OpenfyTab,
         title: String,
         isCompact: Bool = false,
         backAction: (() -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
+        self.tab = tab
         self.title = title
         self.isCompact = isCompact
         self.backAction = backAction
@@ -43,12 +46,12 @@ struct OpenfyPageHeader<Trailing: View>: View {
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier(OpenfyShellIdentifiers.pageHeaderTitle)
+                    .accessibilityIdentifier(OpenfyShellIdentifiers.pageHeaderTitle(for: tab, isRoot: backAction == nil))
 
                 trailing()
 
                 if let onOpenSettings {
-                    OpenfySettingsGearButton(action: onOpenSettings)
+                    OpenfySettingsGearButton(tab: tab, action: onOpenSettings)
                 }
             }
             .padding(.horizontal, OpenfyShellMetrics.headerHorizontalPadding)
@@ -92,12 +95,14 @@ struct OpenfyPageHeader<Trailing: View>: View {
 
 extension OpenfyPageHeader where Trailing == EmptyView {
     init(
+        tab: OpenfyTab,
         title: String,
         isCompact: Bool = false,
         backAction: (() -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil
     ) {
         self.init(
+            tab: tab,
             title: title,
             isCompact: isCompact,
             backAction: backAction,
@@ -110,6 +115,7 @@ extension OpenfyPageHeader where Trailing == EmptyView {
 
 /// Theme-matched settings gear button used in `OpenfyPageHeader` with a guaranteed 44 pt hit target.
 struct OpenfySettingsGearButton: View {
+    let tab: OpenfyTab
     let action: () -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -127,7 +133,7 @@ struct OpenfySettingsGearButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Ajustes")
-        .accessibilityIdentifier(OpenfyShellIdentifiers.settingsButton)
+        .accessibilityIdentifier(OpenfyShellIdentifiers.settingsButton(for: tab))
     }
 
     @ViewBuilder
@@ -157,8 +163,9 @@ struct OpenfySettingsGearButton: View {
 }
 
 /// Compact settings gear button for screens that still host a system navigation toolbar
-/// (Search and Library prior to phase 3b), exposing the exact same stable identifier.
+/// (Search and Library prior to phase 3b), scoped to the owning tab.
 struct OpenfySettingsToolbarButton: View {
+    let tab: OpenfyTab
     let action: () -> Void
 
     @Environment(\.openfyColors) private var colors
@@ -172,7 +179,7 @@ struct OpenfySettingsToolbarButton: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Ajustes")
-        .accessibilityIdentifier(OpenfyShellIdentifiers.settingsButton)
+        .accessibilityIdentifier(OpenfyShellIdentifiers.settingsButton(for: tab))
     }
 }
 

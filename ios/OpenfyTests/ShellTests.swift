@@ -78,6 +78,21 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(dock.isCompact(for: .library, atRoot: true))
     }
 
+    func testBottomBounceAndChangingViewportKeepDockCompactUntilUserScrollsBack() {
+        var state = OpenfyShellScrollState()
+        state.update(scrollOffset: 90, maximumOffset: 100)
+        XCTAssertTrue(state.isTabBarCompact)
+        state.update(scrollOffset: 155, maximumOffset: 100)
+        state.update(scrollOffset: 100, maximumOffset: 100)
+        XCTAssertTrue(state.isTabBarCompact)
+        state.update(scrollOffset: 86, maximumOffset: 86)
+        XCTAssertTrue(state.isTabBarCompact)
+        state.update(scrollOffset: 70, maximumOffset: 86)
+        XCTAssertFalse(state.isTabBarCompact)
+        state.update(scrollOffset: 50, maximumOffset: 0)
+        XCTAssertFalse(state.isHeaderCompact)
+    }
+
     func testScrollStateCompactsOnScrollDownAndExpandsOnScrollUpOrTop() {
         var state = OpenfyShellScrollState()
         XCTAssertFalse(state.isTabBarCompact)

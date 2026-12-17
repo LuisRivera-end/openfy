@@ -8,8 +8,15 @@ enum OpenfyShellIdentifiers {
     static let tabSearch = "openfy.shell.tab.search"
     static let tabLibrary = "openfy.shell.tab.library"
     static let tabDownloads = "openfy.shell.tab.downloads"
-    static let settingsButton = "openfy.shell.settings"
-    static let pageHeaderTitle = "openfy.pageHeader.title"
+    static func settingsButton(for tab: OpenfyTab) -> String {
+        "openfy.shell.settings.\(tab.rawValue)"
+    }
+
+    static func pageHeaderTitle(for tab: OpenfyTab, isRoot: Bool) -> String {
+        let route = isRoot ? "root" : "settings"
+        return "openfy.pageHeader.title.\(tab.rawValue).\(route)"
+    }
+
     static let backButton = "openfy.pageHeader.back"
     static let miniPlayer = "openfy.shell.miniPlayer"
     static let miniPlayerFavorite = "openfy.shell.miniPlayer.favorite"
@@ -80,8 +87,14 @@ struct OpenfyShellScrollState: Equatable, Sendable {
         accumulatedDelta = 0
     }
 
-    mutating func update(scrollOffset: CGFloat, isUserDriven: Bool = true) {
-        let clampedOffset = max(0, scrollOffset)
+    mutating func update(
+        scrollOffset: CGFloat,
+        maximumOffset: CGFloat = .greatestFiniteMagnitude,
+        isUserDriven: Bool = true
+    ) {
+        // Rubber-banding and dock height changes can both move the bottom boundary.
+        let limit = max(0, maximumOffset)
+        let clampedOffset = min(limit, max(0, scrollOffset))
         isHeaderCompact = clampedOffset >= OpenfyShellMetrics.headerCompactOffset
 
         if clampedOffset <= 4 {
@@ -91,7 +104,7 @@ struct OpenfyShellScrollState: Equatable, Sendable {
             return
         }
 
-        let delta = clampedOffset - lastOffset
+        let delta = clampedOffset - min(lastOffset, limit)
         lastOffset = clampedOffset
 
         guard isUserDriven else { return }
@@ -149,6 +162,11 @@ struct OpenfyScrollObserver: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             onAttach?(self)
+            // A SwiftUI List can install its collection view after the host enters the window.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                self.onAttach?(self)
+            }
         }
 
         override func layoutSubviews() {
@@ -217,19 +235,25 @@ struct OpenfyScrollObserver: UIViewRepresentable {
                 guard observations[id] == nil else { return }
                 observations[id] = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] sv, change in
                     guard let oldOffset = change.oldValue, let newOffset = change.newValue else { return }
-                    guard abs(newOffset.y - oldOffset.y) > 0.5 else { return }
-                    Task { @MainActor [weak self, weak sv] in
-                        guard let self, let sv, self.isActive, sv.window != nil else { return }
-                        // Ignore horizontal carousels and small embedded scrollers.
-                        guard sv.bounds.height >= 220 else { return }
-                        let isVertical = sv.contentSize.height > sv.bounds.height + 1 || sv.alwaysBounceVertical
-                        guard isVertical else { return }
-                        let offset = sv.contentOffset.y + sv.adjustedContentInset.top
-                        let userDriven = sv.isDragging || sv.isDecelerating
+                    guard newOffset.y != oldOffset.y else { return }
+                    // UIKit delivers offset changes on the main thread. Snapshot the gesture
+                    // immediately so a quick flick cannot finish before we process its samples.
+                    MainActor.assumeIsolated {
+                        guard let self, self.isActive, sv.window != nil else { return }
+                        let insets = sv.adjustedContentInset
+                        let limit = sv.contentSize.height + insets.top + insets.bottom - sv.bounds.height
+                        guard sv.bounds.height >= 220, limit > 1 || sv.alwaysBounceVertical else { return }
                         let previous = self.state
-                        self.state.update(scrollOffset: offset, isUserDriven: userDriven)
-                        if self.state.isTabBarCompact != previous.isTabBarCompact
-                            || self.state.isHeaderCompact != previous.isHeaderCompact {
+                        self.state.update(
+                            scrollOffset: newOffset.y + insets.top,
+                            maximumOffset: limit,
+                            isUserDriven: sv.isDragging || sv.isDecelerating || sv.isTracking
+                        )
+                        guard self.state.isTabBarCompact != previous.isTabBarCompact
+                            || self.state.isHeaderCompact != previous.isHeaderCompact else { return }
+                        // Defer SwiftUI writes until the current UIKit layout pass finishes.
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.isActive else { return }
                             self.onStateChange(self.state.isTabBarCompact, self.state.isHeaderCompact)
                         }
                     }
