@@ -343,4 +343,78 @@ final class SearchAndDetailTests: XCTestCase {
         XCTAssertFalse(model.isEmptyResult)
         XCTAssertTrue(model.allSectionsErrorMessage?.contains("Sin conexión") == true)
     }
+
+    @MainActor
+    func testSearchKeepsCompleteResultsUntilReplacementAndRejectsStaleResponses() async throws {
+        let suite = "openfy.tests.search.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // The provider serializes calls. A pending query must release the VM when cancelled.
+        let bundle = """
+        const queries = [];
+        globalThis.openfy = {
+          probe: async () => queries,
+          searchSuggestions: async () => [],
+          search: async ({query, kind}) => {
+            queries.push(query);
+            if (query === "error") throw new Error("Falló la búsqueda");
+            if (query === "lenta") return new Promise(() => {});
+            if (kind === "artists") return {artists: [{id: query, name: query}]};
+            if (kind === "songs") return {songs: [{videoId: "abcdefghijk", title: query, artists: ["A"]}]};
+            return {albums: []};
+          }
+        };
+        """
+        let runtime = ProviderRuntime(sources: {
+            ProviderSources(polyfills: "", iosPolyfills: "", bundle: bundle)
+        })
+        let model = SearchModel(
+            catalog: Catalog(runtime: runtime),
+            recentSearches: RecentSearchesStore(defaults: defaults)
+        )
+        @MainActor
+        func waitUntil(_ ready: @MainActor () -> Bool) async throws {
+            for _ in 0..<250 {
+                if ready() { return }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTFail("Timed out waiting for search state")
+        }
+
+        model.query = "ju"
+        model.query = "jun"
+        model.query = "junior h"
+        XCTAssertTrue(model.submittedQuery.isEmpty)
+        try await waitUntil { model.topResult?.title == "junior h" }
+        XCTAssertEqual(model.songs.first?.title, "junior h")
+
+        let queries = try await runtime.call("probe", as: [String].self)
+        XCTAssertEqual(queries.filter { $0 == "junior h" }.count, 3)
+        XCTAssertFalse(queries.contains("ju") || queries.contains("jun"))
+
+        model.applyTerm("lenta")
+        await Task.yield()
+        XCTAssertTrue(model.isAnySectionLoading)
+        XCTAssertEqual(model.topResult?.title, "junior h")
+        XCTAssertEqual(model.songs.first?.title, "junior h")
+
+        model.query = "oscar"
+        try await waitUntil { model.topResult?.title == "oscar" }
+        XCTAssertEqual(model.artists.first?.name, "oscar")
+        XCTAssertEqual(model.songs.first?.title, "oscar")
+
+        model.applyTerm("error")
+        try await waitUntil { model.allSectionsFailed }
+        XCTAssertNil(model.topResult)
+        XCTAssertTrue(model.songs.isEmpty)
+        XCTAssertFalse(model.allSectionsEmpty)
+
+        model.applyTerm("otra")
+        model.query = ""
+        XCTAssertNil(model.topResult)
+        XCTAssertTrue(model.submittedQuery.isEmpty)
+        XCTAssertFalse(model.isAnySectionLoading)
+        XCTAssertTrue(model.suggestions.isEmpty)
+    }
 }

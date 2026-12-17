@@ -230,9 +230,19 @@ final class SearchModel: ObservableObject {
     }
 
     @Published private(set) var submittedQuery = ""
-    @Published private(set) var songs: [YouTubeSong] = []
-    @Published private(set) var artists: [YouTubeArtist] = []
-    @Published private(set) var albums: [YouTubeAlbum] = []
+    // Publish a whole query at once so the top result never ranks mixed or partial pages.
+    private struct Results {
+        let query: String
+        var songs: [YouTubeSong] = []
+        var artists: [YouTubeArtist] = []
+        var albums: [YouTubeAlbum] = []
+    }
+
+    @Published private var displayed = Results(query: "")
+    private var incoming = Results(query: "")
+    var songs: [YouTubeSong] { displayed.songs }
+    var artists: [YouTubeArtist] { displayed.artists }
+    var albums: [YouTubeAlbum] { displayed.albums }
 
     @Published private(set) var songsState: SectionState = .idle
     @Published private(set) var artistsState: SectionState = .idle
@@ -280,7 +290,7 @@ final class SearchModel: ObservableObject {
     /// Top result for the "Todo" view ("Resultado más relevante").
     var topResult: TopSearchResult? {
         SearchCatalogLogic.selectTopResult(
-            query: submittedQuery,
+            query: displayed.query,
             artists: artists,
             songs: songs,
             albums: albums
@@ -351,7 +361,7 @@ final class SearchModel: ObservableObject {
 
     var canLoadMore: Bool {
         guard kind != .all else { return false }
-        return cursors[kind] != nil && !isLoading
+        return trimmedQuery == submittedQuery && cursors[kind] != nil && !isLoading && !isAnySectionLoading
     }
 
     var hasReachedEnd: Bool {
@@ -365,6 +375,7 @@ final class SearchModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         debounceTask?.cancel()
         suggestionsTask?.cancel()
+        isLoadingSuggestions = false
         suggestions = []
         recentSearches.record(trimmed)
         executeSearch(for: trimmed)
@@ -376,6 +387,7 @@ final class SearchModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         debounceTask?.cancel()
         suggestionsTask?.cancel()
+        isLoadingSuggestions = false
         suggestions = []
         if query != trimmed {
             suppressNextQueryChange = true
@@ -387,8 +399,8 @@ final class SearchModel: ObservableObject {
 
     /// Records the active submitted query in recent searches when the user opens a result.
     func recordCurrentSearchIfNeeded() {
-        guard !submittedQuery.isEmpty else { return }
-        recentSearches.record(submittedQuery)
+        guard !displayed.query.isEmpty else { return }
+        recentSearches.record(displayed.query)
     }
 
     func loadMore() {
@@ -460,18 +472,15 @@ final class SearchModel: ObservableObject {
         debounceTask?.cancel()
         suggestionsTask?.cancel()
 
-        if trimmed.isEmpty {
-            resetResults()
-            suggestions = []
-            isLoadingSuggestions = false
-            return
-        }
-
+        suggestions = []
+        isLoadingSuggestions = false
         if trimmed.count < Self.minimumQueryLength {
             resetResults()
-            suggestions = []
-            isLoadingSuggestions = false
             return
+        }
+        if trimmed != submittedQuery {
+            cancelResultTasks()
+            isLoadingMore = false
         }
 
         debounceTask = Task { [weak self] in
@@ -503,14 +512,12 @@ final class SearchModel: ObservableObject {
     }
 
     private func executeSearch(for term: String) {
-        if submittedQuery == term && hasLoadedRequiredSections(for: kind) {
+        if submittedQuery == term && !isAnySectionLoading && hasLoadedRequiredSections(for: kind) {
             return
         }
         cancelResultTasks()
         submittedQuery = term
-        songs = []
-        artists = []
-        albums = []
+        incoming = Results(query: term)
         cursors = [:]
         loaded = []
         songsState = .idle
@@ -539,7 +546,7 @@ final class SearchModel: ObservableObject {
     }
 
     private func loadKindIfNeeded() {
-        guard !submittedQuery.isEmpty else { return }
+        guard !submittedQuery.isEmpty, submittedQuery == trimmedQuery else { return }
         switch kind {
         case .all:
             if !loaded.contains(.songs) && !songsState.isLoading { loadSection(.songs, append: false) }
@@ -557,7 +564,7 @@ final class SearchModel: ObservableObject {
     private func loadSection(_ section: Kind, append: Bool) {
         guard section != .all else { return }
         let activeQuery = submittedQuery
-        guard !activeQuery.isEmpty else { return }
+        guard !activeQuery.isEmpty, activeQuery == trimmedQuery else { return }
         let cursor = append ? cursors[section] : nil
 
         if append {
@@ -568,6 +575,11 @@ final class SearchModel: ObservableObject {
         }
 
         let task = Task { [catalog] in
+            defer {
+                if !Task.isCancelled, self.submittedQuery == activeQuery, !self.isAnySectionLoading {
+                    self.displayed = self.incoming
+                }
+            }
             do {
                 switch section {
                 case .songs:
@@ -575,7 +587,7 @@ final class SearchModel: ObservableObject {
                     try Task.checkCancellation()
                     guard self.submittedQuery == activeQuery else { return }
                     let merged = append ? self.songs + page.songs : page.songs
-                    self.songs = SearchCatalogLogic.deduplicateSongs(merged)
+                    self.incoming.songs = SearchCatalogLogic.deduplicateSongs(merged)
                     self.cursors[.songs] = page.nextCursor
                     self.loaded.insert(.songs)
                     self.songsState = .loaded
@@ -584,7 +596,7 @@ final class SearchModel: ObservableObject {
                     try Task.checkCancellation()
                     guard self.submittedQuery == activeQuery else { return }
                     let merged = append ? self.artists + page.artists : page.artists
-                    self.artists = SearchCatalogLogic.deduplicateArtists(merged)
+                    self.incoming.artists = SearchCatalogLogic.deduplicateArtists(merged)
                     self.cursors[.artists] = page.nextCursor
                     self.loaded.insert(.artists)
                     self.artistsState = .loaded
@@ -593,7 +605,7 @@ final class SearchModel: ObservableObject {
                     try Task.checkCancellation()
                     guard self.submittedQuery == activeQuery else { return }
                     let merged = append ? self.albums + page.albums : page.albums
-                    self.albums = SearchCatalogLogic.deduplicateAlbums(merged)
+                    self.incoming.albums = SearchCatalogLogic.deduplicateAlbums(merged)
                     self.cursors[.albums] = page.nextCursor
                     self.loaded.insert(.albums)
                     self.albumsState = .loaded
@@ -603,8 +615,6 @@ final class SearchModel: ObservableObject {
                 if append {
                     self.isLoadingMore = false
                 }
-            } catch is CancellationError {
-                // Replaced by a newer search.
             } catch {
                 guard !Task.isCancelled, self.submittedQuery == activeQuery else { return }
                 let message = catalogMessage(error)
@@ -654,9 +664,8 @@ final class SearchModel: ObservableObject {
     private func resetResults() {
         cancelResultTasks()
         submittedQuery = ""
-        songs = []
-        artists = []
-        albums = []
+        incoming = Results(query: "")
+        displayed = incoming
         cursors = [:]
         loaded = []
         songsState = .idle

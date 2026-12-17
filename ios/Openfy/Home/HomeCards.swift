@@ -40,7 +40,7 @@ struct HomeQuickAccessTile: View {
     let subtitle: String?
 
     @Environment(\.openfyColors) private var colors
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var tileHeight: CGFloat = 76
 
     init(context: RecentContext, subtitle: String? = nil) {
         self.context = context
@@ -99,7 +99,7 @@ struct HomeQuickAccessTile: View {
                 Text(context.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(colors.text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -114,7 +114,7 @@ struct HomeQuickAccessTile: View {
         }
         .padding(.horizontal, Theme.Spacing.xs)
         .padding(.vertical, Theme.Spacing.xs)
-        .frame(minHeight: 60)
+        .frame(height: max(60, tileHeight))
         .background(tileShape.fill(surfaceFill))
         .clipShape(tileShape)
         .overlay(
@@ -138,10 +138,10 @@ struct HomeQuickAccessTile: View {
     }
 }
 
-/// Dedicated quick-access tile opening "Más escuchadas" ("Tu resumen").
+/// Dedicated quick-access tile for the most played tracks.
 struct HomeMostPlayedTile: View {
     @Environment(\.openfyColors) private var colors
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var tileHeight: CGFloat = 76
 
     private var tileRadius: CGFloat {
         switch colors.style {
@@ -195,10 +195,10 @@ struct HomeMostPlayedTile: View {
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Más escuchadas")
+                Text("Más reproducidas")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(colors.text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -211,7 +211,7 @@ struct HomeMostPlayedTile: View {
         }
         .padding(.horizontal, Theme.Spacing.xs)
         .padding(.vertical, Theme.Spacing.xs)
-        .frame(minHeight: 60)
+        .frame(height: max(60, tileHeight))
         .background(tileShape.fill(surfaceFill))
         .clipShape(tileShape)
         .overlay(
