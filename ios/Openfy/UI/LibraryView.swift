@@ -450,6 +450,8 @@ struct LibraryView: View {
                 Section {
                     ForEach(songs) { song in
                         LibrarySongRow(record: song, songs: songs, context: "Tu biblioteca")
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(song.id == songs.last?.id ? "openfy.library.lastSong" : "openfy.library.song")
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                             .listRowSeparatorTint(colors.line)
@@ -596,6 +598,7 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("openfy.library.playlist.\(playlist.id)")
                         .accessibilityHint("Abre la lista")
 
                         rowDivider
@@ -701,7 +704,8 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Abre tu historial de canciones más escuchadas")
+        .accessibilityIdentifier("openfy.library.mostPlayed")
+        .accessibilityHint("Abre tu historial de canciones más reproducidas")
     }
 
     private var emptyLibraryView: some View {
@@ -857,7 +861,7 @@ struct LibraryView: View {
 }
 
 /// Isolated song row that observes `PlaybackController` so parent list views do not recompute on position ticks.
-private struct LibrarySongRow: View {
+struct LibrarySongRow: View {
     let record: SongRecord
     let songs: [SongRecord]
     let context: String?
@@ -880,7 +884,7 @@ private struct LibrarySongRow: View {
 }
 
 /// Isolated Play/Shuffle bar that observes `PlaybackController` without forcing parent list recomputation.
-private struct LibraryPlaybackActions: View {
+struct LibraryPlaybackActions: View {
     let songs: [SongRecord]
     let context: String?
     var playHint: String? = nil
@@ -943,14 +947,10 @@ private struct KeepDownloadedSyncBridge: View {
                 if library.keepDownloadedEnqueuer == nil {
                     let manager = downloads
                     library.keepDownloadedEnqueuer = { [weak manager] songIds in
-                        for songId in songIds {
-                            manager?.enqueue(songId: songId)
-                        }
+                        manager?.enqueue(songIds: songIds)
                     }
                 }
-                for songId in library.pendingKeepDownloadedSongIds() {
-                    downloads.enqueue(songId: songId)
-                }
+                downloads.enqueue(songIds: library.pendingKeepDownloadedSongIds())
             }
     }
 }
@@ -1018,206 +1018,5 @@ struct LocalCollectionGroup: Identifiable, Hashable, Sendable {
         self.artwork = artwork
         self.count = count
         self.latestAddedAt = latestAddedAt
-    }
-}
-
-/// Local detail view for a grouped album or artist from the user's library.
-struct LocalCollectionView: View {
-    let kind: LocalCollectionGroup.Kind
-    let title: String
-
-    @EnvironmentObject private var library: LibraryRepository
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private var songs: [SongRecord] {
-        library.songs.filter { song in
-            switch kind {
-            case .album:
-                let albumName = (song.album ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                return (albumName.isEmpty ? "Sin álbum" : albumName) == title
-            case .artist:
-                let primary = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let fallback = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-                let artistName = primary.isEmpty ? fallback : primary
-                return (artistName.isEmpty ? "Artista desconocido" : artistName) == title
-            }
-        }
-    }
-
-    private var artwork: String? {
-        songs.compactMap(\.artwork).first(where: { !$0.isEmpty })
-    }
-
-    private var subtitle: String {
-        let label = kind == .album ? "Álbum" : "Artista"
-        return "\(label) · \(songCountText(songs.count))"
-    }
-
-    var body: some View {
-        List {
-            Section {
-                VStack(spacing: Theme.Spacing.md) {
-                    ArtworkView(
-                        source: artwork,
-                        resolution: .large,
-                        cornerRadius: kind == .artist ? 0 : colors.radii.card,
-                        isCircular: kind == .artist
-                    )
-                    .frame(width: 176, height: 176)
-                    .padding(.top, Theme.Spacing.sm)
-
-                    VStack(spacing: Theme.Spacing.xxs) {
-                        Text(title)
-                            .font(Theme.Typography.screenTitle)
-                            .foregroundStyle(colors.text)
-                            .multilineTextAlignment(.center)
-
-                        Text(subtitle)
-                            .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(colors.textMuted)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, Theme.Spacing.md)
-
-                    LibraryPlaybackActions(
-                        songs: songs,
-                        context: title,
-                        playHint: "Reproduce todas las canciones"
-                    )
-                    .padding(.horizontal, Theme.Spacing.md)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, Theme.Spacing.md)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-
-            if songs.isEmpty {
-                Section {
-                    Text("No hay canciones en esta colección.")
-                        .font(Theme.Typography.rowSubtitle)
-                        .foregroundStyle(colors.textMuted)
-                        .frame(maxWidth: .infinity)
-                        .padding(Theme.Spacing.xl)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
-            } else {
-                Section {
-                    ForEach(songs) { song in
-                        LibrarySongRow(record: song, songs: songs, context: title)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                            .listRowSeparatorTint(colors.line)
-                    }
-                }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(OpenfyScreenBackground())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
-        .safeAreaPadding(.bottom, Theme.Spacing.lg)
-    }
-}
-
-/// Dedicated live view for the user's favorite songs.
-struct FavoritesView: View {
-    @EnvironmentObject private var library: LibraryRepository
-    @EnvironmentObject private var recents: RecentContextStore
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        List {
-            Section {
-                VStack(spacing: Theme.Spacing.md) {
-                    ZStack {
-                        Image(systemName: "heart.fill")
-                            .font(.largeTitle)
-                            .foregroundStyle(colors.accent)
-                    }
-                    .frame(width: 140, height: 140)
-                    .openfySurface(.surface, cornerRadius: colors.radii.card)
-                    .padding(.top, Theme.Spacing.sm)
-                    .accessibilityHidden(true)
-
-                    VStack(spacing: Theme.Spacing.xxs) {
-                        Text("Tus favoritas")
-                            .font(Theme.Typography.screenTitle)
-                            .foregroundStyle(colors.text)
-                            .multilineTextAlignment(.center)
-
-                        Text("Playlist · \(songCountText(library.favorites.count))")
-                            .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(colors.textMuted)
-                    }
-
-                    LibraryPlaybackActions(
-                        songs: library.favorites,
-                        context: "Tus favoritas",
-                        playHint: "Reproduce tus canciones favoritas",
-                        onBeforePlay: { recents.record(.favorites) }
-                    )
-                    .padding(.horizontal, Theme.Spacing.md)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, Theme.Spacing.md)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-
-            if library.favorites.isEmpty {
-                Section {
-                    VStack(spacing: Theme.Spacing.sm) {
-                        Text("Aquí van las que más te gustan.")
-                            .font(Theme.Typography.sectionTitle)
-                            .foregroundStyle(colors.text)
-                            .multilineTextAlignment(.center)
-
-                        Text("Toca el corazón de cualquier canción para guardarla aquí.")
-                            .font(Theme.Typography.rowSubtitle)
-                            .foregroundStyle(colors.textMuted)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(Theme.Spacing.xl)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
-            } else {
-                Section {
-                    ForEach(library.favorites) { song in
-                        LibrarySongRow(
-                            record: song,
-                            songs: library.favorites,
-                            context: "Tus favoritas",
-                            onBeforePlay: { recents.record(.favorites) }
-                        )
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(colors.line)
-                    }
-                }
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(OpenfyScreenBackground())
-        .navigationTitle("Tus favoritas")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(
-            colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
-            for: .navigationBar
-        )
-        .safeAreaPadding(.bottom, Theme.Spacing.lg)
     }
 }

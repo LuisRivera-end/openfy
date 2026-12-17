@@ -1,17 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Top-level tab destinations shared by the root shell.
-enum OpenfyTab: Hashable, Sendable {
-    case home
-    case search
-    case library
-    case downloads
+/// Shell-owned navigation destinations pushed onto the active tab's navigation stack.
+enum OpenfyShellRoute: Hashable, Sendable {
     case settings
 }
 
-/// Root tab shell hosting Home, Library, Downloads, Settings, and Search,
-/// adopting native Liquid Glass on iOS 26+ for Classic and Glass themes.
+/// Root Openfy shell hosting Home, Search, Library, and Downloads with a unified floating
+/// `OpenfyTabBar`, docked `MiniPlayerView`, and shell-managed headers across iOS 17-26.
 struct RootView: View {
     let makeDetail: @MainActor (DetailModel.Target) -> DetailModel
     let libraryWarning: String?
@@ -19,13 +15,20 @@ struct RootView: View {
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedTab: OpenfyTab = .home
+    @State private var homePath = NavigationPath()
+    @State private var searchPath = NavigationPath()
+    @State private var libraryPath = NavigationPath()
+    @State private var downloadsPath = NavigationPath()
+    @State private var dockState = OpenfyDockState()
+    @State private var headerCompactByTab: [OpenfyTab: Bool] = [:]
+    @State private var scrollResetTokens: [OpenfyTab: Int] = [:]
     @State private var isPlayerPresented = false
     @State private var isLibraryWarningPresented = false
     @State private var isKeyboardVisible = false
+    @State private var hasAppliedLaunchRoute = false
     @Namespace private var playerTransitionNamespace
 
     init(
@@ -37,207 +40,323 @@ struct RootView: View {
     }
 
     var body: some View {
-        rootTabContainer
-            .sheet(isPresented: $isPlayerPresented) {
-                playerSheetContent
-            }
-            .onChange(of: playback.current == nil) { _, isEmpty in
-                if isEmpty {
-                    isPlayerPresented = false
-                }
-            }
-            .onAppear {
-                if ScreenshotFixtures.mixScene != nil { isPlayerPresented = true }
-                applyTabBarContrast()
-                if libraryWarning != nil {
-                    isLibraryWarningPresented = true
-                }
-            }
-            .onChange(of: colors) { _, _ in
-                applyTabBarContrast()
-            }
-            .onChange(of: reduceTransparency) { _, _ in
-                applyTabBarContrast()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                isKeyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                isKeyboardVisible = false
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-                isKeyboardVisible = false
-            }
-            .alert("Biblioteca temporal", isPresented: $isLibraryWarningPresented) {
-                Button("Aceptar", role: .cancel) {}
-            } message: {
-                Text(libraryWarning ?? "")
-            }
-            .tint(colors.accentText)
-    }
-
-    @ViewBuilder
-    private var rootTabContainer: some View {
-        if #available(iOS 26.0, *) {
-            unifiedTabView
+        if ScreenshotFixtures.active && ProcessInfo.processInfo.arguments.contains("-openfyComponentGallery") {
+            NavigationStack { ComponentsGallery() }
         } else {
-            legacyTabView
+            shell
         }
     }
 
-    // MARK: - iOS 26+ Unified Shell (Liquid Glass for Classic/Glass, Solid Bar for Clay/Minimal)
-
-    @available(iOS 26.0, *)
-    private var unifiedTabView: some View {
-        let systemTabBarVisibility: Visibility = colors.usesSystemGlass ? .visible : .hidden
-
-        return TabView(selection: $selectedTab) {
-            SwiftUI.Tab("Inicio", systemImage: "house", value: OpenfyTab.home) {
-                navigationRoot {
+    private var tabContent: some View {
+        ZStack {
+            tabLayer(for: .home) {
+                tabStack(for: .home, path: $homePath, usesShellHeader: true) {
                     HomeView(
-                        onOpenSearch: { selectedTab = .search },
-                        onOpenSettings: { selectedTab = .settings }
+                        onOpenSearch: { selectTab(.search) },
+                        onOpenSettings: { openSettings(in: .home) }
                     )
                 }
-                .toolbar(systemTabBarVisibility, for: .tabBar)
             }
 
-            SwiftUI.Tab("Biblioteca", systemImage: "books.vertical", value: OpenfyTab.library) {
-                navigationRoot {
-                    LibraryView()
-                }
-                .toolbar(systemTabBarVisibility, for: .tabBar)
-            }
-
-            SwiftUI.Tab("Descargas", systemImage: "arrow.down.circle", value: OpenfyTab.downloads) {
-                navigationRoot {
-                    DownloadsView(onOpenSearch: { selectedTab = .search })
-                }
-                .toolbar(systemTabBarVisibility, for: .tabBar)
-            }
-
-            SwiftUI.Tab("Ajustes", systemImage: "gearshape", value: OpenfyTab.settings) {
-                navigationRoot {
-                    SettingsView(onOpenSearch: { selectedTab = .search })
-                }
-                .toolbar(systemTabBarVisibility, for: .tabBar)
-            }
-
-            SwiftUI.Tab("Buscar", systemImage: "magnifyingglass", value: OpenfyTab.search, role: .search) {
-                navigationRoot {
+            tabLayer(for: .search) {
+                tabStack(for: .search, path: $searchPath, usesShellHeader: false) {
                     SearchView()
                 }
-                .toolbar(systemTabBarVisibility, for: .tabBar)
+            }
+
+            tabLayer(for: .library) {
+                tabStack(for: .library, path: $libraryPath, usesShellHeader: false) {
+                    LibraryView()
+                }
+            }
+
+            tabLayer(for: .downloads) {
+                tabStack(for: .downloads, path: $downloadsPath, usesShellHeader: true) {
+                    DownloadsView(onOpenSearch: { selectTab(.search) })
+                }
             }
         }
-        .tabBarMinimizeBehavior(colors.usesSystemGlass ? .onScrollDown : .never)
-        .modifier(
-            SystemTabBarAccessoryModifier(
-                isEnabled: colors.usesSystemGlass && playback.current != nil
-            ) {
-                MiniPlayerView(isSystemAccessory: true) {
-                    isPlayerPresented = true
-                }
-                .modifier(PlayerZoomSourceModifier(namespace: playerTransitionNamespace, reduceMotion: reduceMotion))
+    }
+
+    private var shell: some View {
+        VStack(spacing: 0) {
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            bottomDock
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .background { colors.bg.ignoresSafeArea(.container, edges: .vertical) }
+        .sheet(isPresented: $isPlayerPresented) {
+            playerSheetContent
+        }
+        .onChange(of: selectedTab) { _, _ in
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+        .onChange(of: playback.current == nil) { _, isEmpty in
+            if isEmpty {
+                isPlayerPresented = false
             }
-        )
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !colors.usesSystemGlass && !isKeyboardVisible {
-                VStack(spacing: 0) {
+        }
+        .onAppear {
+            if ScreenshotFixtures.mixScene != nil {
+                isPlayerPresented = true
+            }
+            if !hasAppliedLaunchRoute, let artistTarget = ScreenshotFixtures.artistTarget {
+                hasAppliedLaunchRoute = true
+                selectedTab = .home
+                var path = NavigationPath()
+                path.append(artistTarget)
+                homePath = path
+            }
+            if libraryWarning != nil {
+                isLibraryWarningPresented = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isKeyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isKeyboardVisible = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            isKeyboardVisible = false
+        }
+        .alert("Biblioteca temporal", isPresented: $isLibraryWarningPresented) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(libraryWarning ?? "")
+        }
+        .tint(colors.accentText)
+    }
+
+    // MARK: - Tab Layers & Navigation Stacks
+
+    @ViewBuilder
+    private func tabLayer<Content: View>(
+        for tab: OpenfyTab,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isSelected = selectedTab == tab
+        content()
+            .opacity(isSelected ? 1 : 0)
+            .allowsHitTesting(isSelected)
+            .accessibilityHidden(!isSelected)
+            .zIndex(isSelected ? 1 : 0)
+    }
+
+    @ViewBuilder
+    private func tabStack<Content: View>(
+        for tab: OpenfyTab,
+        path: Binding<NavigationPath>,
+        usesShellHeader: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        NavigationStack(path: path) {
+            rootScreen(
+                for: tab,
+                usesShellHeader: usesShellHeader,
+                isRootVisible: selectedTab == tab && path.wrappedValue.isEmpty,
+                content: content
+            )
+            .navigationDestination(for: DetailModel.Target.self) { target in
+                DetailView(model: resolveDetail(target))
+            }
+            .navigationDestination(for: OpenfyShellRoute.self) { route in
+                switch route {
+                case .settings:
+                    SettingsView(onOpenSearch: {
+                        popAll(in: tab)
+                        selectTab(.search)
+                    })
+                    .toolbar(.hidden, for: .navigationBar)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        OpenfyPageHeader(
+                            tab: tab,
+                            title: "Ajustes",
+                            isCompact: false,
+                            backAction: { popTop(in: tab) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rootScreen<Content: View>(
+        for tab: OpenfyTab,
+        usesShellHeader: Bool,
+        isRootVisible: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let observer = OpenfyScrollObserver(
+            isActive: isRootVisible,
+            resetToken: scrollResetTokens[tab, default: 0]
+        ) { tabCompact, headerCompact in
+            if dockState.isCompact(for: tab, atRoot: true) != tabCompact {
+                dockState.setCompact(tabCompact, for: tab)
+            }
+            if headerCompactByTab[tab, default: false] != headerCompact {
+                headerCompactByTab[tab] = headerCompact
+            }
+        }
+
+        if usesShellHeader {
+            // Hide the system navigation bar on screens owned by shell headers to avoid duplicate titles.
+            content()
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    OpenfyPageHeader(
+                        tab: tab,
+                        title: tab.title,
+                        isCompact: headerCompactByTab[tab, default: false],
+                        onOpenSettings: { openSettings(in: tab) }
+                    )
+                }
+                .background(observer)
+        } else {
+            // Preserve native `.searchable` and toolbar items on Search/Library while adding the
+            // shell's stable Settings gear entry without duplicating the screen title.
+            content()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        OpenfySettingsToolbarButton(tab: tab) {
+                            openSettings(in: tab)
+                        }
+                    }
+                }
+                .background(observer)
+        }
+    }
+
+    // MARK: - Bottom Dock (Mini Player + Floating Tab Bar)
+
+    private var isTabBarCompact: Bool {
+        let atRoot: Bool
+        switch selectedTab {
+        case .home: atRoot = homePath.isEmpty
+        case .search: atRoot = searchPath.isEmpty
+        case .library: atRoot = libraryPath.isEmpty
+        case .downloads: atRoot = downloadsPath.isEmpty
+        }
+        return dockState.isCompact(for: selectedTab, atRoot: atRoot)
+    }
+
+    @ViewBuilder
+    private var bottomDock: some View {
+        if !isKeyboardVisible {
+            OpenfyGlassGroup(spacing: OpenfyShellMetrics.miniPlayerGap) {
+                VStack(spacing: OpenfyShellMetrics.miniPlayerGap) {
                     if playback.current != nil {
-                        MiniPlayerView(isSystemAccessory: false) {
+                        MiniPlayerView {
                             isPlayerPresented = true
                         }
-                        .modifier(PlayerZoomSourceModifier(namespace: playerTransitionNamespace, reduceMotion: reduceMotion))
+                        .modifier(
+                            PlayerZoomSourceModifier(
+                                namespace: playerTransitionNamespace,
+                                reduceMotion: reduceMotion
+                            )
+                        )
+                        .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
-                    SolidTabBar(selectedTab: $selectedTab)
+
+                    OpenfyTabBar(
+                        selectedTab: $selectedTab,
+                        isCompact: isTabBarCompact,
+                        onReselect: { tab in
+                            resetTab(tab)
+                        }
+                    )
+                    .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
                 }
             }
-        }
-    }
-
-    // MARK: - iOS 17-25 Shell
-
-    private var legacyTabView: some View {
-        TabView(selection: $selectedTab) {
-            legacyTabStack {
-                HomeView(
-                    onOpenSearch: { selectedTab = .search },
-                    onOpenSettings: { selectedTab = .settings }
-                )
-            }
-            .tabItem {
-                Label("Inicio", systemImage: "house")
-            }
-            .tag(OpenfyTab.home)
-
-            legacyTabStack {
-                SearchView()
-            }
-            .tabItem {
-                Label("Buscar", systemImage: "magnifyingglass")
-            }
-            .tag(OpenfyTab.search)
-
-            legacyTabStack {
-                LibraryView()
-            }
-            .tabItem {
-                Label("Biblioteca", systemImage: "books.vertical")
-            }
-            .tag(OpenfyTab.library)
-
-            legacyTabStack {
-                DownloadsView(onOpenSearch: { selectedTab = .search })
-            }
-            .tabItem {
-                Label("Descargas", systemImage: "arrow.down.circle")
-            }
-            .tag(OpenfyTab.downloads)
-
-            legacyTabStack {
-                SettingsView(onOpenSearch: { selectedTab = .search })
-            }
-            .tabItem {
-                Label("Ajustes", systemImage: "gearshape")
-            }
-            .tag(OpenfyTab.settings)
-        }
-    }
-
-    @ViewBuilder
-    private func navigationRoot<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        NavigationStack {
-            content()
-                .navigationDestination(for: DetailModel.Target.self) { target in
-                    DetailView(model: makeDetail(target))
-                }
-        }
-    }
-
-    @ViewBuilder
-    private func legacyTabStack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        navigationRoot(content: content)
-            .toolbarBackground(
-                colors.tabBarBackgroundStyle(reduceTransparency: reduceTransparency),
-                for: .tabBar
+            .padding(.top, OpenfyShellMetrics.dockTopPadding)
+            .padding(.bottom, OpenfyShellMetrics.tabBarBottomPadding)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86),
+                value: isTabBarCompact
             )
-            .toolbarBackground(.visible, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if playback.current != nil && !isKeyboardVisible {
-                    MiniPlayerView(isSystemAccessory: false) {
-                        isPlayerPresented = true
-                    }
-                    .modifier(PlayerZoomSourceModifier(namespace: playerTransitionNamespace, reduceMotion: reduceMotion))
-                }
+            .animation(
+                reduceMotion ? nil : .easeInOut(duration: 0.22),
+                value: playback.current != nil
+            )
+        }
+    }
+
+    // MARK: - Navigation Helpers
+
+    private func selectTab(_ tab: OpenfyTab) {
+        if reduceMotion {
+            selectedTab = tab
+        } else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                selectedTab = tab
             }
+        }
+    }
+
+    private func resetTab(_ tab: OpenfyTab) {
+        popAll(in: tab)
+        dockState.setCompact(false, for: tab)
+        headerCompactByTab[tab] = false
+        scrollResetTokens[tab, default: 0] += 1
+    }
+
+    private func openSettings(in tab: OpenfyTab) {
+        switch tab {
+        case .home:
+            homePath.append(OpenfyShellRoute.settings)
+        case .search:
+            searchPath.append(OpenfyShellRoute.settings)
+        case .library:
+            libraryPath.append(OpenfyShellRoute.settings)
+        case .downloads:
+            downloadsPath.append(OpenfyShellRoute.settings)
+        }
+    }
+
+    private func popTop(in tab: OpenfyTab) {
+        switch tab {
+        case .home:
+            if !homePath.isEmpty { homePath.removeLast() }
+        case .search:
+            if !searchPath.isEmpty { searchPath.removeLast() }
+        case .library:
+            if !libraryPath.isEmpty { libraryPath.removeLast() }
+        case .downloads:
+            if !downloadsPath.isEmpty { downloadsPath.removeLast() }
+        }
+    }
+
+    private func popAll(in tab: OpenfyTab) {
+        switch tab {
+        case .home:
+            homePath = NavigationPath()
+        case .search:
+            searchPath = NavigationPath()
+        case .library:
+            libraryPath = NavigationPath()
+        case .downloads:
+            downloadsPath = NavigationPath()
+        }
+    }
+
+    @MainActor
+    private func resolveDetail(_ target: DetailModel.Target) -> DetailModel {
+        if ScreenshotFixtures.active,
+           let fixtureModel = ScreenshotFixtures.makeFixtureDetail(for: target) {
+            return fixtureModel
+        }
+        return makeDetail(target)
     }
 
     // MARK: - Player Sheet
 
     @ViewBuilder
     private var playerSheetContent: some View {
-        let base = PlayerView(makeDetail: makeDetail)
+        let base = PlayerView(makeDetail: resolveDetail)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
             .presentationBackground(colors.bg)
@@ -249,187 +368,6 @@ struct RootView: View {
         } else {
             base
         }
-    }
-
-    // MARK: - Tab Bar Contrast
-
-    @MainActor
-    private func applyTabBarContrast() {
-        let tintColor: UIColor?
-        if #available(iOS 26.0, *), colors.usesSystemGlass, !reduceTransparency {
-            tintColor = nil
-        } else {
-            tintColor = UIColor(colors.tabInactiveForeground)
-        }
-
-        UITabBar.appearance().unselectedItemTintColor = tintColor
-        updateLiveTabBars(unselectedTint: tintColor)
-    }
-
-    @MainActor
-    private func updateLiveTabBars(unselectedTint: UIColor?) {
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows {
-                applyUnselectedTint(unselectedTint, in: window)
-            }
-        }
-    }
-
-    @MainActor
-    private func applyUnselectedTint(_ tint: UIColor?, in view: UIView) {
-        if let tabBar = view as? UITabBar {
-            tabBar.unselectedItemTintColor = tint
-            tabBar.setNeedsLayout()
-        }
-        for subview in view.subviews {
-            applyUnselectedTint(tint, in: subview)
-        }
-    }
-}
-
-@available(iOS 26.0, *)
-private struct SystemTabBarAccessoryModifier<Accessory: View>: ViewModifier {
-    let isEnabled: Bool
-    @ViewBuilder let accessory: () -> Accessory
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: isEnabled) {
-                accessory()
-            }
-        } else {
-            content.tabViewBottomAccessory {
-                if isEnabled {
-                    accessory()
-                }
-            }
-        }
-    }
-}
-
-/// Solid edge-to-edge tab bar rendered on iOS 26+ for Clay and Minimal themes
-/// so the system TabView does not force a floating Liquid Glass capsule.
-private struct SolidTabBar: View {
-    @Binding var selectedTab: OpenfyTab
-
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.displayScale) private var displayScale
-
-    private struct TabItem: Identifiable, Sendable {
-        let tab: OpenfyTab
-        let title: String
-        let icon: String
-        let selectedIcon: String
-
-        var id: OpenfyTab { tab }
-    }
-
-    private static let items: [TabItem] = [
-        TabItem(tab: .home, title: "Inicio", icon: "house", selectedIcon: "house.fill"),
-        TabItem(tab: .search, title: "Buscar", icon: "magnifyingglass", selectedIcon: "magnifyingglass"),
-        TabItem(tab: .library, title: "Biblioteca", icon: "books.vertical", selectedIcon: "books.vertical.fill"),
-        TabItem(tab: .downloads, title: "Descargas", icon: "arrow.down.circle", selectedIcon: "arrow.down.circle.fill"),
-        TabItem(tab: .settings, title: "Ajustes", icon: "gearshape", selectedIcon: "gearshape.fill")
-    ]
-
-    private var barFill: Color {
-        switch colors.style {
-        case .clay:
-            return colors.isDark ? colors.raised : colors.surface
-        case .minimal, .classic, .glass:
-            return colors.surface
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            topEdge
-
-            HStack(spacing: 0) {
-                ForEach(Self.items) { item in
-                    tabButton(for: item)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.xxs)
-            .padding(.top, 6)
-            .padding(.bottom, 4)
-        }
-        .background {
-            barFill
-                .ignoresSafeArea(edges: .bottom)
-        }
-        .shadow(
-            color: colors.style == .clay ? (colors.clay?.dropContact ?? .clear) : .clear,
-            radius: colors.style == .clay ? 4 : 0,
-            x: 0,
-            y: colors.style == .clay ? -2 : 0
-        )
-        .shadow(
-            color: colors.style == .clay ? (colors.clay?.dropAmbient ?? .clear) : .clear,
-            radius: colors.style == .clay ? 12 : 0,
-            x: 0,
-            y: colors.style == .clay ? -4 : 0
-        )
-    }
-
-    @ViewBuilder
-    private var topEdge: some View {
-        if colors.style == .clay, let clay = colors.clay {
-            VStack(spacing: 0) {
-                OpenfyDivider()
-                Rectangle()
-                    .fill(clay.highlight)
-                    .frame(height: 1.0 / max(displayScale, 1.0))
-                    .accessibilityHidden(true)
-            }
-        } else {
-            OpenfyDivider()
-        }
-    }
-
-    private func tabButton(for item: TabItem) -> some View {
-        let isSelected = selectedTab == item.tab
-        let foreground = isSelected ? colors.accentText : colors.tabInactiveForeground
-
-        return Button {
-            selectedTab = item.tab
-        } label: {
-            VStack(spacing: 3) {
-                ZStack {
-                    if isSelected && colors.style == .clay {
-                        Capsule()
-                            .fill(colors.accent.opacity(colors.isDark ? 0.22 : 0.14))
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(
-                                        (colors.clay?.boundary ?? colors.line).opacity(0.35),
-                                        lineWidth: 1
-                                    )
-                            )
-                            .frame(width: 52, height: 28)
-                    }
-
-                    Image(systemName: isSelected ? item.selectedIcon : item.icon)
-                        .font(.body.weight(isSelected ? .semibold : .regular))
-                        .imageScale(.medium)
-                }
-                .frame(height: 28)
-
-                Text(item.title)
-                    .font(.caption2.weight(isSelected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(foreground)
-            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

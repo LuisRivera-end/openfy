@@ -400,21 +400,34 @@ enum LibraryQuery {
         return sortGroups(items, by: sort)
     }
 
+    static func artistKey(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    static func primaryArtist(_ song: SongRecord) -> String {
+        let primary = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = primary.isEmpty ? song.artist.trimmingCharacters(in: .whitespacesAndNewlines) : primary
+        return name.isEmpty ? "Artista desconocido" : name
+    }
+
     /// Groups songs by primary artist name and sorts either alphabetically or by most recently added.
     static func artistGroups(
         from songs: [SongRecord],
         sort: CollectionSortOrder = .alphabetical
     ) -> [LocalCollectionGroup] {
         let grouped = Dictionary(grouping: songs) { song -> String in
-            let primary = song.artists.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let fallback = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = primary.isEmpty ? fallback : primary
-            return name.isEmpty ? "Artista desconocido" : name
+            artistKey(primaryArtist(song))
         }
-        let items = grouped.map { key, groupSongs in
-            LocalCollectionGroup(
+        let items = grouped.values.map { groupSongs in
+            let counts = Dictionary(grouping: groupSongs, by: primaryArtist).mapValues { $0.count }
+            let name = counts.keys.sorted {
+                let lhs = counts[$0] ?? 0
+                let rhs = counts[$1] ?? 0
+                return lhs == rhs ? $0 < $1 : lhs > rhs
+            }.first ?? "Artista desconocido"
+            return LocalCollectionGroup(
                 kind: .artist,
-                name: key,
+                name: name,
                 artwork: groupSongs.compactMap(\.artwork).first(where: { !$0.isEmpty }),
                 count: groupSongs.count,
                 latestAddedAt: groupSongs.map(\.addedAt).max() ?? 0

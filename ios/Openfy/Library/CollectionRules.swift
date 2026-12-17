@@ -2,6 +2,18 @@ import Foundation
 
 /// Cross-platform playlist entry rules matching Android's `CollectionRules.kt`.
 enum CollectionRules {
+    static func downloadableSongs(
+        _ songs: [SongRecord], downloads: [String: DownloadRecord], automatic: Bool = false
+    ) -> [SongRecord] {
+        var seen = Set<String>()
+        return songs.filter { song in
+            guard song.source == "youtube", isPortableId(song.id), !song.offlineReady,
+                  seen.insert(song.id).inserted else { return false }
+            guard let state = downloads[song.id]?.downloadState else { return true }
+            return !automatic && (state == .paused || state == .error || state == .removed)
+        }
+    }
+
     static func entries(_ json: String) -> [String] {
         guard let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([String].self, from: data) else {

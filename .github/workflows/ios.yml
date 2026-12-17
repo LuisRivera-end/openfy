@@ -115,7 +115,7 @@ jobs:
     name: Capturas iOS
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
-    timeout-minutes: 55
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,9 +149,10 @@ jobs:
               if (phones.length) { console.log(phones[0].udid); process.exit(0); }
             }
             process.exit(1);')
+          xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Capturar pantallas
-        timeout-minutes: 45
+        timeout-minutes: 90
         run: |
           set -euo pipefail
           xcodebuild test -project ios/Openfy.xcodeproj -scheme OpenfyScreenshots \
@@ -160,23 +161,62 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 1200 \
             CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Extraer capturas
+      - name: Resumen de las capturas
         if: always() && hashFiles('ios/build/Capturas.xcresult/Info.plist') != ''
+        run: xcrun xcresulttool get test-results summary --path ios/build/Capturas.xcresult --compact | node ios/scripts/test-summary.mjs
+      - name: Extraer capturas
+        if: always()
         run: |
           set -euo pipefail
+          if [ ! -f ios/build/Capturas.xcresult/Info.plist ]; then
+            echo "Falta el resultado de las capturas: ios/build/Capturas.xcresult" >&2
+            exit 1
+          fi
           xcrun xcresulttool export attachments --path ios/build/Capturas.xcresult --output-path ios/build/adjuntos
-          mkdir -p ios/build/capturas
+          mkdir -p ios/build/capturas ios/build/fallos
           node -e '
             const fs = require("fs"), path = require("path");
             const input = "ios/build/adjuntos", output = "ios/build/capturas";
             const manifest = JSON.parse(fs.readFileSync(path.join(input, "manifest.json"), "utf8"));
             for (const test of manifest) for (const a of test.attachments || []) {
-              if (!a.exportedFileName?.toLowerCase().endsWith(".png")) continue;
-              const match = /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(a.suggestedHumanReadableName || "");
-              if (!match) continue;
-              let name = match[1] + ".png", n = 2;
-              while (fs.existsSync(path.join(output, name))) name = match[1] + "-" + n++ + ".png";
-              fs.copyFileSync(path.join(input, a.exportedFileName), path.join(output, name));
+              const label = a.suggestedHumanReadableName || "";
+              const diagnostic = label.startsWith("fallo-");
+              const ext = path.extname(a.exportedFileName || "").toLowerCase();
+              if (ext !== ".png" && !(diagnostic && ext === ".txt")) continue;
+              const folder = diagnostic ? "ios/build/fallos" : output;
+              const stem = diagnostic
+                ? label.replace(/\.(png|txt)$/i, "").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 160)
+                : /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(label)?.[1];
+              if (!stem) continue;
+              let name = stem + ext, n = 2;
+              while (fs.existsSync(path.join(folder, name))) name = stem + "-" + n++ + ext;
+              fs.copyFileSync(path.join(input, a.exportedFileName), path.join(folder, name));
+            }
+            const present = new Set(), cruce = new Set();
+            for (const file of fs.readdirSync(output)) {
+              if (!file.toLowerCase().endsWith(".png")) continue;
+              const found = /(?:^|\s)(\d{2}-[a-z0-9-]+-(?:classic|glass|clay|minimal)-(?:light|dark))/.exec(file);
+              if (!found) continue;
+              const captureName = found[1], number = captureName.slice(0, 2);
+              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
+                if (captureName.endsWith("-" + theme + "-" + mode)) present.add(number + "-" + theme + "-" + mode);
+              }
+              if (captureName.startsWith(number + "-cruce-") && captureName.endsWith("-glass-dark")) cruce.add(number);
+            }
+            const missing = [];
+            for (const n of [...Array.from({ length: 19 }, (_, i) => i + 1), 25, 26, 27]) {
+              const number = String(n).padStart(2, "0");
+              for (const theme of ["classic", "glass", "clay", "minimal"]) for (const mode of ["light", "dark"]) {
+                if (!present.has(number + "-" + theme + "-" + mode)) missing.push(number + "-" + theme + "-" + mode);
+              }
+            }
+            for (let n = 20; n <= 24; n++) {
+              const number = String(n).padStart(2, "0");
+              if (!cruce.has(number)) missing.push(number + "-cruce-glass-dark");
+            }
+            if (missing.length) {
+              console.error("Faltan capturas: " + missing.join(", "));
+              process.exit(1);
             }'
       - name: Guardar capturas
         if: always()
@@ -185,6 +225,7 @@ jobs:
           name: capturas-ios
           path: |
             ios/build/capturas
+            ios/build/fallos
             ios/build/adjuntos/manifest.json
           if-no-files-found: warn
 

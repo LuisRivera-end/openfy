@@ -94,7 +94,7 @@ struct DetailView: View {
                     albumContentSections(colors: activeColors)
                 }
             }
-            .padding(.bottom, 136)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .ignoresSafeArea(edges: isArtist ? .top : [])
         .environment(\.openfyColors, activeColors)
@@ -114,7 +114,7 @@ struct DetailView: View {
             reduceTransparency: reduceTransparency
         ))
         .toolbar {
-            toolbarContent(colors: activeColors)
+            toolbarContent()
         }
         .sheet(isPresented: $showBiographySheet) {
             if let biography = model.descriptionText {
@@ -167,19 +167,8 @@ struct DetailView: View {
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
-    private func toolbarContent(colors: OpenfyColors) -> some ToolbarContent {
-        if isArtist {
-            if model.descriptionText != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showBiographySheet = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                    }
-                    .accessibilityLabel("Acerca de \(model.title)")
-                }
-            }
-        } else {
+    private func toolbarContent() -> some ToolbarContent {
+        if !isArtist {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !model.songs.isEmpty {
                     Button {
@@ -262,22 +251,18 @@ struct DetailView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: heroHeight)
                 } else {
-                    ArtistHeroImage(source: heroSource, fallbackColor: colors.artworkFallback)
-                        .frame(maxWidth: .infinity)
+                    colors.artworkFallback
                         .frame(height: heroHeight)
+                        .overlay {
+                            ArtistHeroImage(source: heroSource, fallbackColor: colors.artworkFallback)
+                        }
                         .clipped()
                 }
 
-                // Scrim for AA contrast over any portrait/banner brightness, fading into page background.
                 LinearGradient(
-                    stops: [
-                        .init(color: Color.black.opacity(0.28), location: 0.0),
-                        .init(color: Color.black.opacity(0.08), location: 0.35),
-                        .init(color: Color.black.opacity(0.55), location: 0.78),
-                        .init(color: colors.bg, location: 1.0),
-                    ],
+                    colors: [colors.scrim.opacity(0.28), colors.scrim.opacity(0)],
                     startPoint: .top,
-                    endPoint: .bottom
+                    endPoint: .center
                 )
                 .frame(height: heroHeight)
                 .accessibilityHidden(true)
@@ -288,13 +273,31 @@ struct DetailView: View {
                         .foregroundStyle(Color.white.opacity(0.88))
 
                     Text(model.title)
+                        .accessibilityIdentifier(model.hasLoaded ? "openfy.artist.loadedTitle" : "openfy.artist.pendingTitle")
                         .font(.largeTitle.weight(.bold))
                         .foregroundStyle(Color.white)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
                         .shadow(color: Color.black.opacity(0.35), radius: 6, x: 0, y: 2)
                 }
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.bottom, Theme.Spacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    // Keep the full title area dark even when the page surface is light.
+                    let shade = colors.scrim.opacity(reduceTransparency ? 1 : 0.78)
+                    let fadeHeight = heroHeight * 0.25
+                    shade.overlay(alignment: .top) {
+                        LinearGradient(
+                            colors: [colors.scrim.opacity(0), shade],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: fadeHeight)
+                        .offset(y: -fadeHeight)
+                    }
+                    .accessibilityHidden(true)
+                }
             }
             .frame(maxWidth: .infinity)
             .frame(height: heroHeight)
@@ -377,35 +380,46 @@ struct DetailView: View {
 
     @ViewBuilder
     private func albumArtistsLinks(colors: OpenfyColors) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
-                if index > 0 {
-                    Text("·")
-                        .font(.subheadline)
-                        .foregroundStyle(colors.textMuted)
-                        .accessibilityHidden(true)
-                }
-                if let artistId = artist.id, !artistId.isEmpty {
-                    NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
-                        HStack(spacing: 2) {
-                            Text(artist.name)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(colors.accentText)
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(colors.accentText.opacity(0.8))
-                                .accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 32)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.xs) {
+                albumArtistItems(colors: colors, separators: true)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: Theme.Spacing.xxs) {
+                albumArtistItems(colors: colors, separators: false)
+            }
+        }
+        .lineLimit(2)
+    }
+
+    private func albumArtistItems(colors: OpenfyColors, separators: Bool) -> some View {
+        ForEach(Array(model.albumArtists.enumerated()), id: \.offset) { index, artist in
+            if separators && index > 0 {
+                Text("·")
+                    .font(.subheadline)
+                    .foregroundStyle(colors.textMuted)
+                    .accessibilityHidden(true)
+            }
+            if let artistId = artist.id, !artistId.isEmpty {
+                NavigationLink(value: DetailModel.Target.artist(id: artistId, name: artist.name)) {
+                    HStack(spacing: 2) {
+                        Text(artist.name)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(colors.accentText)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(colors.accentText.opacity(0.8))
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Artista: \(artist.name)")
-                    .accessibilityHint("Abre el perfil del artista")
-                } else {
-                    Text(artist.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(colors.textMuted)
+                    .frame(minHeight: Theme.Size.minTouchTarget)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Artista: \(artist.name)")
+                .accessibilityHint("Abre el perfil del artista")
+            } else {
+                Text(artist.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(colors.textMuted)
             }
         }
     }
@@ -431,25 +445,35 @@ struct DetailView: View {
 
     // MARK: - Primary & Secondary Action Buttons
 
+    private func actionLabel(_ title: String, icon: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Label(title, systemImage: icon)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Image(systemName: icon)
+        }
+    }
+
     private func actionButtonsRow(colors: OpenfyColors, showAboutButton: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
+        let isPlaceholder = !model.hasLoaded && model.errorMessage == nil
+        return HStack(spacing: Theme.Spacing.sm) {
             Button {
                 playAll()
             } label: {
-                Label("Reproducir", systemImage: "play.fill")
+                actionLabel("Reproducir", icon: "play.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(AccentPillButtonStyle())
-            .disabled(model.songs.isEmpty)
+            .disabled(model.songs.isEmpty && !isPlaceholder)
             .accessibilityLabel("Reproducir")
             .accessibilityHint("Reproduce todas las canciones")
 
             Button {
                 playShuffled()
             } label: {
-                Label("Aleatorio", systemImage: "shuffle")
+                actionLabel("Aleatorio", icon: "shuffle")
                     .font(Theme.Typography.buttonLabel)
-                    .foregroundStyle(model.songs.count > 1 ? colors.accentText : colors.textMuted)
+                    .foregroundStyle(isPlaceholder || model.songs.count > 1 ? colors.accentText : colors.textMuted)
                     .padding(.horizontal, Theme.Spacing.md)
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
             }
@@ -473,6 +497,8 @@ struct DetailView: View {
                 .accessibilityLabel("Acerca de \(model.title)")
             }
         }
+        .allowsHitTesting(!isPlaceholder)
+        .accessibilityHidden(isPlaceholder)
     }
 
     // MARK: - Loading Skeleton (Reserved Height, Zero Layout Jump)
