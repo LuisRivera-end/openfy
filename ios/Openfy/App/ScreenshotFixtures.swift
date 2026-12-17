@@ -1,9 +1,18 @@
 import Foundation
 import GRDB
+import UIKit
 
 /// Isolated data for simulator screenshots; never enabled in a normal launch.
 @MainActor
 final class ScreenshotFixtures {
+    static let wideArtistId = "screenshot-wide-artist"
+    static let wideArtistName = "Los Internacionales Caminantes del Pacífico Norte y Orquesta Sinfónica"
+    static let wideBannerURL = "https://openfy-fixture.invalid/artist-wide-banner.png"
+    static let wideAvatarURL = "https://openfy-fixture.invalid/artist-avatar.png"
+    static let wideAlbumCoverURL = "https://openfy-fixture.invalid/artist-album.png"
+
+    private static var cachedFixtureCatalog: Catalog?
+
     static var active: Bool {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-openfyScreenshots"), index + 1 < args.count else { return false }
@@ -19,11 +28,168 @@ final class ScreenshotFixtures {
         return (layout, progress)
     }()
 
+    /// Isolated artist walkthrough target featuring a wide banner photo and long artist title.
+    static var artistTarget: DetailModel.Target? {
+        guard active, ProcessInfo.processInfo.arguments.contains("-openfyScreenshotArtist") else {
+            return nil
+        }
+        return .artist(id: wideArtistId, name: wideArtistName)
+    }
+
+    /// Returns a fully offline `DetailModel` backed by synthetic artist data when matching the
+    /// isolated wide-banner artist fixture; returns `nil` for all non-fixture targets.
+    static func makeFixtureDetail(for target: DetailModel.Target) -> DetailModel? {
+        guard case let .artist(id, _) = target, id == wideArtistId else {
+            return nil
+        }
+        ScreenshotFixtureImages.registerIfNeeded()
+        return DetailModel(target: target, catalog: fixtureCatalog())
+    }
+
+    /// Synthetic artist profile with a wide 1600x480 banner photo, long name, biography,
+    /// popular tracks, albums, singles, and related artists (zero real user data or network calls).
+    nonisolated static func makeWideArtistProfile() -> YouTubeArtistProfile {
+        let artistRef = YouTubeArtistRef(id: wideArtistId, name: wideArtistName)
+        let topSongs: [YouTubeSong] = [
+            YouTubeSong(
+                videoId: "fixtureW001",
+                title: "Sinfonía del Pacífico al Anochecer (Versión Extendida en Vivo)",
+                artists: [wideArtistName],
+                album: "Horizontes del Norte",
+                artwork: wideAlbumCoverURL,
+                duration: 248,
+                artistRefs: [artistRef],
+                albumId: "fixture-album-1"
+            ),
+            YouTubeSong(
+                videoId: "fixtureW002",
+                title: "Brisa Costera",
+                artists: [wideArtistName],
+                album: "Horizontes del Norte",
+                artwork: wideAlbumCoverURL,
+                duration: 204,
+                artistRefs: [artistRef],
+                albumId: "fixture-album-1"
+            ),
+            YouTubeSong(
+                videoId: "fixtureW003",
+                title: "Camino de Faro y Sal",
+                artists: [wideArtistName],
+                album: "Crónicas de Marea Alta",
+                artwork: wideAlbumCoverURL,
+                duration: 221,
+                artistRefs: [artistRef],
+                albumId: "fixture-album-2"
+            ),
+            YouTubeSong(
+                videoId: "fixtureW004",
+                title: "Vientos de Octubre",
+                artists: [wideArtistName],
+                album: "Crónicas de Marea Alta",
+                artwork: wideAlbumCoverURL,
+                duration: 193,
+                artistRefs: [artistRef],
+                albumId: "fixture-album-2"
+            ),
+            YouTubeSong(
+                videoId: "fixtureW005",
+                title: "Estación del Puerto",
+                artists: [wideArtistName],
+                album: "Sesiones del Muelle",
+                artwork: wideAlbumCoverURL,
+                duration: 235,
+                artistRefs: [artistRef],
+                albumId: "fixture-single-1"
+            ),
+        ]
+
+        let albums: [YouTubeAlbum] = [
+            YouTubeAlbum(
+                id: "fixture-album-1",
+                title: "Horizontes del Norte (Edición Completa)",
+                artists: [artistRef],
+                artwork: wideAlbumCoverURL,
+                year: 2026
+            ),
+            YouTubeAlbum(
+                id: "fixture-album-2",
+                title: "Crónicas de Marea Alta",
+                artists: [artistRef],
+                artwork: wideAlbumCoverURL,
+                year: 2024
+            ),
+        ]
+
+        let singles: [YouTubeAlbum] = [
+            YouTubeAlbum(
+                id: "fixture-single-1",
+                title: "Sesiones del Muelle",
+                artists: [artistRef],
+                artwork: wideAlbumCoverURL,
+                year: 2025
+            ),
+            YouTubeAlbum(
+                id: "fixture-single-2",
+                title: "Amanecer Instrumental",
+                artists: [artistRef],
+                artwork: wideAlbumCoverURL,
+                year: 2023
+            ),
+        ]
+
+        let similar: [YouTubeArtist] = [
+            YouTubeArtist(id: "fixture-sim-1", name: "Ensamble Marítimo", artwork: wideAvatarURL),
+            YouTubeArtist(id: "fixture-sim-2", name: "Trío de la Bahía", artwork: wideAvatarURL),
+            YouTubeArtist(id: "fixture-sim-3", name: "Orquesta Austral", artwork: wideAvatarURL),
+        ]
+
+        return YouTubeArtistProfile(
+            id: wideArtistId,
+            name: wideArtistName,
+            artwork: wideAvatarURL,
+            banner: wideBannerURL,
+            description: "Agrupación ficticia de prueba aislada diseñada para validar el encuadre de fotografías panorámicas, títulos largos y botones de acción en la página de artista sin depender de red ni datos reales.",
+            topSongs: topSongs,
+            albums: albums,
+            singles: singles,
+            similar: similar,
+            expandable: YouTubeArtistExpandable(songs: false, albums: false, singles: false, videos: false)
+        )
+    }
+
+    private static func fixtureCatalog() -> Catalog {
+        if let cachedFixtureCatalog {
+            return cachedFixtureCatalog
+        }
+        let profile = makeWideArtistProfile()
+        let encoded = (try? JSONEncoder().encode(profile)) ?? Data("{}".utf8)
+        let profileJSON = String(decoding: encoded, as: UTF8.self)
+        let runtime = ProviderRuntime(
+            sources: {
+                ProviderSources(
+                    polyfills: "",
+                    iosPolyfills: "",
+                    bundle: """
+                    var openfy = {
+                      artist: async function() { return \(profileJSON); },
+                      artistSongs: async function() { return { songs: [], nextCursor: null }; },
+                      artistReleases: async function() { return { albums: [], nextCursor: null }; }
+                    };
+                    """
+                )
+            }
+        )
+        let catalog = Catalog(runtime: runtime)
+        cachedFixtureCatalog = catalog
+        return catalog
+    }
+
     let defaults: UserDefaults
     let filesRoot: URL
     var sessionStore: PlaybackSessionStore { PlaybackSessionStore(defaults: defaults) }
 
     init() {
+        ScreenshotFixtureImages.registerIfNeeded()
         let suite = "app.openfy.screenshots.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suite)!
         filesRoot = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
@@ -102,4 +268,147 @@ final class ScreenshotFixtures {
             fatalError("Could not seed screenshot fixtures: \(error)")
         }
     }
+}
+
+// MARK: - Synthetic Offline Images for Isolated Artist Walkthrough
+
+private enum ScreenshotFixtureImages {
+    static let host = "openfy-fixture.invalid"
+
+    private static let wideBannerPath = "/artist-wide-banner.png"
+    private static let avatarPath = "/artist-avatar.png"
+    private static let albumPath = "/artist-album.png"
+
+    static let payloads: [String: Data] = [
+        wideBannerPath: renderPNG(
+            size: CGSize(width: 1600, height: 480),
+            startColor: UIColor(red: 0.10, green: 0.24, blue: 0.36, alpha: 1.0),
+            endColor: UIColor(red: 0.38, green: 0.18, blue: 0.44, alpha: 1.0),
+            accentColor: UIColor(red: 0.90, green: 0.68, blue: 0.36, alpha: 0.42)
+        ),
+        avatarPath: renderPNG(
+            size: CGSize(width: 512, height: 512),
+            startColor: UIColor(red: 0.16, green: 0.30, blue: 0.42, alpha: 1.0),
+            endColor: UIColor(red: 0.28, green: 0.16, blue: 0.38, alpha: 1.0),
+            accentColor: UIColor(red: 0.72, green: 0.85, blue: 0.95, alpha: 0.35)
+        ),
+        albumPath: renderPNG(
+            size: CGSize(width: 512, height: 512),
+            startColor: UIColor(red: 0.18, green: 0.20, blue: 0.32, alpha: 1.0),
+            endColor: UIColor(red: 0.42, green: 0.24, blue: 0.28, alpha: 1.0),
+            accentColor: UIColor(red: 0.96, green: 0.76, blue: 0.46, alpha: 0.35)
+        ),
+    ]
+
+    @MainActor
+    private static var isRegistered = false
+
+    @MainActor
+    static func registerIfNeeded() {
+        guard !isRegistered else { return }
+        isRegistered = true
+        URLProtocol.registerClass(ScreenshotArtworkURLProtocol.self)
+
+        for (path, data) in payloads {
+            guard let url = URL(string: "https://\(host)\(path)"),
+                  let response = HTTPURLResponse(
+                    url: url,
+                    statusCode: 200,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: [
+                        "Content-Type": "image/png",
+                        "Content-Length": "\(data.count)",
+                        "Cache-Control": "public, max-age=86400",
+                    ]
+                  ) else {
+                continue
+            }
+            let cached = CachedURLResponse(response: response, data: data)
+            URLCache.shared.storeCachedResponse(cached, for: URLRequest(url: url))
+            if let image = UIImage(data: data) {
+                ArtworkImageCache.shared.insert(image, forKey: url.absoluteString)
+            }
+        }
+    }
+
+    static func pngData(forPath path: String) -> Data? {
+        payloads[path]
+    }
+
+    private static func renderPNG(
+        size: CGSize,
+        startColor: UIColor,
+        endColor: UIColor,
+        accentColor: UIColor
+    ) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let image = renderer.image { context in
+            let cgContext = context.cgContext
+            let rect = CGRect(origin: .zero, size: size)
+            let colors = [startColor.cgColor, endColor.cgColor] as CFArray
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors,
+                locations: [0.0, 1.0]
+            ) {
+                cgContext.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: size.width, y: size.height),
+                    options: []
+                )
+            } else {
+                startColor.setFill()
+                cgContext.fill(rect)
+            }
+
+            accentColor.setFill()
+            let bandHeight = size.height * 0.45
+            let bandRect = CGRect(
+                x: size.width * 0.12,
+                y: size.height * 0.22,
+                width: size.width * 0.76,
+                height: bandHeight
+            )
+            let path = UIBezierPath(roundedRect: bandRect, cornerRadius: bandHeight * 0.45)
+            path.fill()
+        }
+        return image.pngData() ?? Data()
+    }
+}
+
+private final class ScreenshotArtworkURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host?.lowercased() == ScreenshotFixtureImages.host
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let url = request.url,
+              let data = ScreenshotFixtureImages.pngData(forPath: url.path),
+              let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: [
+                    "Content-Type": "image/png",
+                    "Content-Length": "\(data.count)",
+                    "Cache-Control": "public, max-age=86400",
+                ]
+              ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
