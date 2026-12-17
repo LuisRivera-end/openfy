@@ -162,6 +162,7 @@ interface LibraryDao {
     @Upsert suspend fun putPlaylist(playlist: PlaylistRow)
     @Query("DELETE FROM playlists WHERE id=:id") suspend fun deletePlaylist(id: String)
     @Upsert suspend fun putDownload(row: DownloadRow)
+    @Query("SELECT * FROM downloads") suspend fun downloads(): List<DownloadRow>
     @Query("SELECT * FROM downloads WHERE id=:id") suspend fun download(id: String): DownloadRow?
     @Query("DELETE FROM downloads WHERE id=:id") suspend fun deleteDownload(id: String)
     @Query("SELECT * FROM lyrics WHERE id=:id") suspend fun lyrics(id: String): LyricsRow?

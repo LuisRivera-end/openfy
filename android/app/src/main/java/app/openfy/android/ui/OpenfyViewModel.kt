@@ -476,7 +476,10 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
                 controller=controllerFuture.get()
                 controller!!.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) { updatePlayer(events) }
-                    override fun onPlayerError(error: PlaybackException) { notice.value="No se pudo reproducir la canción. Reintenta o elige otra." }
+                    override fun onPlayerError(error: PlaybackException) {
+                        DiagnosticsLog.error("OpenfyViewModel", "MediaController error code=${error.errorCodeName}(${error.errorCode}) id=${player.value.id}", error)
+                        notice.value="No se pudo reproducir la canción. Reintenta o elige otra."
+                    }
                 })
                 updatePlayer()
             }.onFailure { notice.value="No se pudo iniciar el reproductor." }
@@ -649,8 +652,20 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         } ?: return@run
         val (youtubeObjects, items, resolvedIndex) = prepared
         if (youtubeObjects.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
-                app.database.withTransaction { for(obj in youtubeObjects) app.repository.saveRemote(obj) }
+            // Persist the tapped song immediately so PlaybackService can read it at once,
+            // and save the rest of the queue asynchronously so large playlists never delay playback.
+            val tappedId = song.id.removePrefix("youtube:")
+            val tappedObj = youtubeObjects.firstOrNull { it["videoId"]?.jsonPrimitive?.contentOrNull == tappedId }
+            val remaining = if (tappedObj != null) youtubeObjects.filterNot { it === tappedObj } else youtubeObjects
+            if (tappedObj != null) {
+                withContext(Dispatchers.IO) { app.repository.saveRemote(tappedObj) }
+            }
+            if (remaining.isNotEmpty()) {
+                app.scope.launch {
+                    runCatching {
+                        app.database.withTransaction { for (obj in remaining) app.repository.saveRemote(obj) }
+                    }
+                }
             }
         }
         val bridge = app.playbackCommands

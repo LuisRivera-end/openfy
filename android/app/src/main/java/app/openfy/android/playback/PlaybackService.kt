@@ -36,6 +36,7 @@ import androidx.room.withTransaction
 import app.openfy.android.MainActivity
 import app.openfy.android.NextRoundSong
 import app.openfy.android.OpenfyApplication
+import app.openfy.android.data.DiagnosticsLog
 import app.openfy.android.data.LibraryDao
 import app.openfy.android.data.ListeningRow
 import app.openfy.android.data.ListeningSessionRow
@@ -1048,6 +1049,17 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val role = when {
+                deck === fadingOutDeck && isTransitionActive -> "fadingOut"
+                deck === activeDeck -> "active"
+                else -> "standby"
+            }
+            val itemId = deck.currentMediaItem?.mediaId ?: "none"
+            DiagnosticsLog.error(
+                TAG,
+                "Player error deck=$role mediaId=$itemId code=${error.errorCodeName}(${error.errorCode})",
+                error,
+            )
             if (deck === fadingOutDeck && isTransitionActive) {
                 onOutgoingEndedEarly()
             } else if (deck === activeDeck && isTransitionActive) {

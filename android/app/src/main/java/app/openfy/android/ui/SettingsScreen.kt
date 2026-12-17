@@ -1,6 +1,10 @@
 package app.openfy.android.ui
 
+import android.content.Intent
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
@@ -73,6 +77,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.openfy.android.BuildConfig
+import app.openfy.android.data.DiagnosticsLog
 import app.openfy.android.lyrics.BigPictureStyle
 import app.openfy.android.lyrics.bigPictureStyle
 import app.openfy.android.playback.QueuePosition
@@ -89,6 +94,7 @@ import app.openfy.android.themePreferences
 import app.openfy.android.updates.UpdateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal val Effects = booleanPreferencesKey("effects")
@@ -503,6 +509,96 @@ private fun SettingsHubPage(
                     subtitle = strings.t("android.settings.storageDesc"),
                     onClick = { onOpenPage(SettingsPage.Storage) },
                 )
+            }
+        }
+        item(key = "diagnostics") {
+            val exportScope = rememberCoroutineScope()
+            var exportingLogs by remember { mutableStateOf(false) }
+            val saveLogsLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("text/plain"),
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                exportScope.launch {
+                    exportingLogs = true
+                    try {
+                        val report = DiagnosticsLog.buildReport(vm.app)
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                                stream.write(report.toByteArray(Charsets.UTF_8))
+                            } ?: error("Cannot open output stream")
+                        }
+                        vm.notice.value = strings.t("android.settings.diagnosticsSaved")
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        DiagnosticsLog.error("SettingsDiagnostics", "Failed saving diagnostic logs", error)
+                        vm.notice.value = strings.t("android.settings.diagnosticsFailed")
+                    } finally {
+                        exportingLogs = false
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    strings.t("android.settings.diagnosticsTitle"),
+                    style = typography.titleLarge,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
+                )
+                SettingsSectionCard(colors) {
+                    Text(
+                        strings.t("android.settings.diagnosticsDesc"),
+                        color = colors.textMuted,
+                        style = typography.bodyMedium,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SettingsSecondaryButton(
+                            onClick = { saveLogsLauncher.launch(DiagnosticsLog.exportFileName()) },
+                            enabled = !exportingLogs,
+                        ) {
+                            Text(
+                                strings.t(
+                                    if (exportingLogs) "android.settings.diagnosticsExporting"
+                                    else "android.settings.diagnosticsDownload"
+                                )
+                            )
+                        }
+                        SettingsSecondaryButton(
+                            onClick = {
+                                exportScope.launch {
+                                    exportingLogs = true
+                                    try {
+                                        val file = DiagnosticsLog.writeShareableReport(vm.app)
+                                        val shareUri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.updates",
+                                            file,
+                                        )
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(send, strings.t("android.settings.diagnosticsShare"))
+                                        )
+                                    } catch (error: Exception) {
+                                        if (error is CancellationException) throw error
+                                        DiagnosticsLog.error("SettingsDiagnostics", "Failed sharing diagnostic logs", error)
+                                        vm.notice.value = strings.t("android.settings.diagnosticsFailed")
+                                    } finally {
+                                        exportingLogs = false
+                                    }
+                                }
+                            },
+                            enabled = !exportingLogs,
+                        ) {
+                            Text(strings.t("android.settings.diagnosticsShare"))
+                        }
+                    }
+                }
             }
         }
         if (notice != null) {
