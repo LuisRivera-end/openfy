@@ -1,11 +1,14 @@
 # Fase 6 · Big Picture, Escenas y motion art
 
-> **Agentes:** GPT `gpt-6.3-astra` medium (motion art, caché y reproducción) + Gemini 4 Neon medium (Big Picture y Escenas) | **Worktree:** `E:/openfy-ios-f6` | **Rama:** `feat/ios-paridad-f6` | **QA visual:** GPT `gpt-6.1-terra`
+> **Agentes:** GPT `gpt-6.3-astra` medium (motion art, caché y reproducción) + Gemini 4 Neon medium (Big Picture y Escenas) | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-6/openfy` | **Rama:** `codex/ios-paridad-f6` | **QA visual:** GPT `gpt-6.1-terra`
 
 Antes de empezar, aplica las reglas comunes de [README.md](README.md).
 
 ## Dependencias
-Fase 5 fusionada (el botón Big Picture y el fondo ambiente viven en el reproductor nuevo). La pregunta de abajo, respondida por el dueño.
+Esta fase abre la ola 3, en paralelo con las fases 7 y 8, sin esperar a ninguna de las dos. Su arranque exige la ola 2 ya integrada: de ella vienen la fase 5 (el botón Big Picture y el fondo ambiente viven en el reproductor nuevo), la 4 con `UI/Detail/ArtistPage.swift` y `AlbumPage.swift` extraídos para las cabeceras, y la 3b con `PlaybackAppearanceView.swift`. La pregunta de abajo, respondida por el dueño, antes de empezar esta fase.
+
+## Paralelismo en la ola 3 (compartidos secuenciales solo al integrar)
+Los **módulos nuevos** de esta fase se desarrollan en paralelo con los de las fases 7 y 8. La **integración en archivos compartidos** (`UI/PlayerView.swift`, `UI/Detail/ArtistPage.swift`, `UI/Detail/AlbumPage.swift`, `UI/PlaybackAppearanceView.swift` y `UI/BigPicture/BigPictureView.swift`) es secuencial únicamente al combinar las ramas al cerrar la ola: **los archivos compartidos de esta fase se integran primero y los de la fase 7 después**, sobre esa base ya combinada. Ese orden de integración no bloquea el arranque ni el desarrollo en paralelo de la fase 7.
 
 ## Decisión pendiente del dueño (preguntar antes de empezar)
 Fuente del motion art en iOS, que no tiene servidor: **(a, recomendada)** el teléfono consulta el mismo endpoint de Apple Music que usa el servidor, portando `server/utils/apple-motion.ts`, con caché propia en disco; o **(b)** solo cuando hay un PC vinculado, pidiéndolo por la LAN a `POST /api/motion/resolve` y `/api/motion/<key>.mp4`.
@@ -28,5 +31,6 @@ Fuente del motion art en iOS, que no tiene servidor: **(a, recomendada)** el tel
 5. Ninguna URL firmada ni consulta en los registros.
 
 ## Hecho cuando
-- Pruebas del contrato cinético y de la caché (límite, conservar descargadas, fallo → estático) en verde.
+- Pruebas del contrato cinético y de la caché (límite, conservar descargadas, fallo → estático) en verde en la CI que lanza el orquestador.
 - Capturas de Big Picture en Clásico y Escenas, vertical y horizontal; el dueño lo ve funcionar en el iPhone con un álbum que tenga motion art.
+- La rama está entregada (commit del orquestador) y, al combinar la ola 3, sus archivos compartidos quedan integrados antes que los de la fase 7; sin exigir la fusión de un PR por fase para que la 7 haya podido desarrollarse en paralelo.

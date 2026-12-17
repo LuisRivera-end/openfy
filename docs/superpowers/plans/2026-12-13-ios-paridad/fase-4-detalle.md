@@ -1,14 +1,22 @@
 # Fase 4 · Álbum, artista y colecciones con la identidad de Openfy
 
-> **Agente:** Gemini 4 Neon medium | **Worktree:** `E:/openfy-ios-f4` | **Rama:** `feat/ios-paridad-f4` | **QA visual:** GPT `gpt-6.1-terra` | **Respaldo:** GPT Astra medium
+> **Agente:** Gemini 4 Neon medium | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-4/openfy` | **Rama:** `codex/ios-paridad-f4` | **QA visual:** GPT `gpt-6.1-terra` | **Respaldo:** GPT Astra medium
 
 Antes de empezar, aplica las reglas comunes de [README.md](README.md).
 
 ## Dependencias
-Fases 0 (arregla el desbordamiento de `DetailView`), 1 (descargas y archivos propios de Favoritas) y 3a (componentes) fusionadas en `dev`. Puede ir en paralelo con 3b y 5.
+Esta fase abre la ola 2, en paralelo con las fases 5 y 3b, sin esperar a ninguna de las dos. Su arranque exige la ola 1 ya integrada (la 0 arregla el desbordamiento de `DetailView`, la 1 aporta descargas y los archivos propios de Favoritas, la 3a los componentes y la 2 la cáscara) y la **Puerta 1 aprobada** por el dueño: sin ambas no se empieza.
 
 ## Alcance de escritura
-`ios/Openfy/UI/DetailView.swift` (puede dividirse en `ios/Openfy/UI/Detail/ArtistPage.swift`, `AlbumPage.swift` y `DetailSections.swift`), `ios/Openfy/UI/PlaylistDetailView.swift`, `ios/Openfy/UI/FavoritesView.swift`, `ios/Openfy/UI/LocalCollectionView.swift`, `ios/Openfy/UI/MostPlayedView.swift` (solo la cabecera, con `CollectionHeader`), `ios/OpenfyTests/`.
+`ios/Openfy/UI/DetailView.swift` (a dividir, ver abajo, en los nuevos `ios/Openfy/UI/Detail/ArtistPage.swift`, `AlbumPage.swift` y `DetailSections.swift`), `ios/Openfy/UI/PlaylistDetailView.swift`, `ios/Openfy/UI/FavoritesView.swift`, `ios/Openfy/UI/LocalCollectionView.swift`, `ios/Openfy/UI/MostPlayedView.swift` (solo la cabecera, con `CollectionHeader`), `ios/OpenfyTests/`.
+
+## Extracción obligatoria (para las fases 6 y 7)
+Divide `DetailView.swift` en esta fase, no la dejes como un solo archivo:
+- `UI/Detail/ArtistPage.swift`: la página de artista completa (cabecera y secciones). En la ola 3, la fase 6 añadirá ahí la cabecera con motion art y la fase 7 la sección Vídeos; al integrar, los cambios compartidos de la 6 van antes que los de la 7.
+- `UI/Detail/AlbumPage.swift`: la página de álbum completa. La fase 6 añadirá ahí la portada con motion art.
+- `UI/Detail/DetailSections.swift`: solo lo compartido entre ambas (esqueleto, errores, filas).
+- `DetailView.swift` queda como despachador fino que sigue recibiendo `DetailModel` como hoy (`RootView` y `PlayerView` lo invocan así) y delega en una página u otra; su firma no cambia.
+- **Nombres de tipo:** los archivos se llaman `ArtistPage.swift` y `AlbumPage.swift`, pero las vistas no pueden llamarse `ArtistPage` ni `AlbumPage`: esos nombres ya son los DTO del proveedor en `Provider/ProviderModels.swift` (`struct ArtistPage: Codable`, `struct AlbumPage: Codable`) y chocarían en el mismo módulo. Nombra las vistas p. ej. `ArtistDetailPage` y `AlbumDetailPage`, o anídalas en un tipo contenedor.
 
 ## Referencia
 - Android: `android-shots/09-artista-cabecera.png`, `10-artista-acerca.png`, `11-artista-populares.png`, `12-artista-discografia.png`, `13-album.png`, `15-favoritas.png`, `16-mas-reproducidas.png`, `75-playlist.png`. Código: `android/.../ui/DetailScreen.kt` (artista `:142-272`, `ArtistActions:1257`; álbum `:280-321`, `AlbumHeader:1763`, `AlbumActions:2038`; colección `:358-401`, `CollectionHeader:490`).
@@ -25,6 +33,7 @@ Fases 0 (arregla el desbordamiento de `DetailView`), 1 (descargas y archivos pro
 7. Ningún contenedor de la página puede ser más ancho que la pantalla: prueba de UI o de diseño que mida el ancho del contenido con una foto ancha y un nombre largo.
 
 ## Hecho cuando
-- Capturas de artista, álbum, Favoritas, playlist y Más reproducidas en los cuatro temas, claro y oscuro, comparadas con Android por GPT terra, sin errores de implementación abiertos.
-- Pruebas del filtro de colección y del tinte (fixture compartida) en verde.
+- `ArtistPage.swift` y `AlbumPage.swift` existen como archivos propios con las páginas completas, `DetailView` delega en ellos sin cambiar su firma, y ninguna vista reutiliza los nombres de los DTO del proveedor.
+- Capturas de artista, álbum, Favoritas, playlist y Más reproducidas en los cuatro temas, claro y oscuro, comparadas con Android por GPT terra, sin errores de implementación abiertos. Sus rutas se preparan en esta rama y las añade al recorrido de la fase 2, como única escritora de ese cambio, quien integra la rama.
+- Pruebas del filtro de colección y del tinte (fixture compartida) en verde en la CI que lanza el orquestador en la rama de la fase, entregada al terminar (commit del orquestador) para combinarla al cerrar la ola 2 en el orden de integración.
 - El dueño abre en el iPhone Junior H, un álbum y sus Favoritas sin cortes ni saltos.

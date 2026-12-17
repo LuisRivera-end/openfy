@@ -6,13 +6,13 @@ Antes de empezar, aplica las reglas comunes de [README.md](README.md). La fase t
 
 ## 3a · Componentes (solo archivos nuevos)
 
-> **Agente:** Gemini 4 Neon medium | **Worktree:** `E:/openfy-ios-f3a` | **Rama:** `feat/ios-paridad-f3a` | **Respaldo:** GPT Astra medium
+> **Agente:** Gemini 4 Neon medium | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-3a/openfy` | **Rama:** `codex/ios-paridad-f3a` | **Respaldo:** GPT Astra medium
 
 ### Dependencias
-Ninguna. Arranca ya, en paralelo con 0, 1 y 2.
+Ninguna dentro de la ola: la 3a se desarrolla en la ola 1 en paralelo e independiente de las fases 0, 1 y 2, sin esperar a ninguna de ellas. Su galería se conecta a las capturas de la fase 2 tras combinar la ola 1.
 
 ### Alcance de escritura
-Solo archivos **nuevos** en `ios/Openfy/UI/Components/` y `ios/Openfy/Resources/Fonts/` (copia de `E:/openfy/android/app/src/main/res/font/inter_regular.ttf`, `inter_medium.ttf`, `inter_semibold.ttf`, `inter_bold.ttf`), más pruebas en `ios/OpenfyTests/`. No edites archivos existentes. El registro de las fuentes (`UIAppFonts` en la sección `info` de `ios/project.yml`, `:63`) lo hace el orquestador: indica en el mensaje final la clave exacta.
+Solo archivos **nuevos** en `ios/Openfy/UI/Components/` y `ios/Openfy/Resources/Fonts/` (copia de `E:/openfy/android/app/src/main/res/font/inter_regular.ttf`, `inter_medium.ttf`, `inter_semibold.ttf`, `inter_bold.ttf`), más pruebas en `ios/OpenfyTests/`. No edites archivos existentes. El registro de las fuentes en `ios/project.yml` (`UIAppFonts` en la sección `info`) lo hace el **orquestador**, no el agente de esta fase: entrada la entrega, el orquestador añade las cuatro claves de Inter (`Resources/Fonts/inter_regular.ttf`, `inter_medium.ttf`, `inter_semibold.ttf`, `inter_bold.ttf`) en esa misma rama y relanza la CI antes de integrar la rama al cerrar la ola. El agente indica en el mensaje final la clave exacta que debe añadir. Tampoco edites el arnés de capturas: la galería la conecta la fase 2, propietaria de capturas, al integrar la ola 1.
 
 ### Referencia
 Capturas Android en `E:/openfy/output/ios-parity/android-shots/`: `13-album.png` (cabecera de álbum), `15-favoritas.png` y `75-playlist.png` (cabecera de colección), `16-mas-reproducidas.png`, `08-menu-cancion.png` y `43-menu-reproductor.png` (hojas de menú), `01-inicio.png` (secciones y tarjetas), `09-artista-cabecera.png` (botones circulares). Código: `android/app/src/main/java/app/openfy/android/ui/Theme.kt` (radios `:435-441`, gutter `:443`, tipografía `:547-592`), `Components.kt`, `DetailScreen.kt` (`CollectionHeader` `:490`, `CollectionActions` `:1514-1545`), `Sheets.kt`. Principios: `output/ios-parity/inventory/android-windows.md` §3.
@@ -29,27 +29,27 @@ Capturas Android en `E:/openfy/output/ios-parity/android-shots/`: `13-album.png`
 Todos leen `@Environment(\.openfyColors)` y los radios de `Theme/ThemeTokens.swift`. Sin colores literales.
 
 ### Hecho cuando
-- Componentes y galería entregados; prueba de `OpenfyType` (resuelve las cuatro fuentes registradas y cae al sistema si no) en verde.
-- El orquestador añade la galería a las capturas (en la fase 2 o en la 3b, la que tenga `ScreenshotTests` abierto) y la compara con Android.
+- Componentes y galería entregados; prueba de `OpenfyType` (resuelve las cuatro fuentes registradas por el orquestador en `project.yml` y cae al sistema si no) en verde en la CI que lanza el orquestador.
+- Tras combinar la ola 1, la fase 2, propietaria de capturas, conecta la galería a las 8 combinaciones del recorrido y la compara con Android; esta fase no toca `ScreenshotTests`.
 
 ---
 
 ## 3b · Pantallas de contenido
 
-> **Agentes (por archivos disjuntos):** Gemini Neon medium → Inicio y Buscar · Muse Ember 1.1 MAX → Ajustes y Descargas · GPT Astra medium → Biblioteca y menú de canción | **Worktree:** `E:/openfy-ios-f3b` | **Rama:** `feat/ios-paridad-f3b`
+> **Agentes (por archivos disjuntos):** Gemini Neon medium → Inicio y Buscar · Muse Ember 1.1 MAX → Ajustes y Descargas · GPT Astra medium → Biblioteca y menú de canción | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-3b/openfy` | **Rama:** `codex/ios-paridad-f3b`
 
 ### Dependencias
-Fase 2 (cáscara) y 3a (componentes) fusionadas en `dev`. Fase 1 fusionada antes de tocar `DownloadsView.swift` y `LibraryView.swift`.
+La 3b abre la ola 2, en paralelo con las fases 4 y 5, sin esperar a ninguna de las dos. Su arranque exige la ola 1 ya integrada (fases 0, 1, 2 y 3a combinadas, entre ellas los componentes de la 3a, la cáscara de la 2 y lo que la 1 dejó en `DownloadsView.swift` y `LibraryView.swift`) y la **Puerta 1 aprobada** en la fase 2; sin ambas no se empieza.
 
 ### Alcance de escritura (un agente por archivo)
 | Agente | Archivos |
 |---|---|
 | Gemini Neon | `ios/Openfy/Home/HomeView.swift`, `ios/Openfy/Home/HomeCards.swift`, `ios/Openfy/UI/SearchView.swift` |
 | Muse Ember 1.1 MAX | `ios/Openfy/UI/SettingsView.swift`, `ios/Openfy/UI/DownloadsView.swift`, `ios/Openfy/UI/PersonalizationView.swift`, nuevo `ios/Openfy/UI/PlaybackAppearanceView.swift` |
-| GPT Astra | `ios/Openfy/UI/LibraryView.swift` (`FavoritesView` y `LocalCollectionView` ya viven en archivos propios desde la fase 1 y son de la fase 4), `ios/Openfy/UI/LibraryFilterSheet.swift`, `ios/Openfy/UI/SongActionsMenu.swift`, `ios/Openfy/UI/SongRowView.swift` (menú e indicador de descarga) |
+| GPT Astra | `ios/Openfy/UI/LibraryView.swift` (`FavoritesView` y `LocalCollectionView` viven en archivos propios desde la fase 1, integrada en la ola 1, y son de la fase 4 en esta ola), `ios/Openfy/UI/LibraryFilterSheet.swift`, `ios/Openfy/UI/SongActionsMenu.swift`, `ios/Openfy/UI/SongRowView.swift` (menú e indicador de descarga) |
 
 ### Requisitos
-**Inicio** (Android `01-inicio.png`, `02-inicio-final.png`; `docs/general/home-design.md`): `OpenfyPageHeader` con engranaje; acceso rápido 2×2 con `OpenfyTile` de altura igual; «Sugerencias para ti» con recargar; «Lanzamientos de [año]»; «Escuchado recientemente»; «Tus favoritas y playlists»; tarjeta de Recap cuando exista (fase 8). Sin duplicar el mismo lanzamiento en dos bloques seguidos.
+**Inicio** (Android `01-inicio.png`, `02-inicio-final.png`; `docs/general/home-design.md`): `OpenfyPageHeader` con engranaje; acceso rápido 2×2 con `OpenfyTile` de altura igual; «Sugerencias para ti» con recargar; «Lanzamientos de [año]»; «Escuchado recientemente»; «Tus favoritas y playlists». Sin duplicar el mismo lanzamiento en dos bloques seguidos. La tarjeta de Recap **no** se implementa aquí: con la ola 2 integrada, la fase 8 la integra en `HomeView.swift` en la ola 3, así que deja «Sugerencias para ti» con un único punto de inserción claro y estable para esa tarjeta.
 
 **Buscar** (Android `03`-`07`): campo arriba, categorías Todo, Canciones, Artistas, Álbumes y Vídeos (Vídeos vacío y oculto hasta la fase 7); estado vacío con búsquedas recientes; sugerencias al escribir; «Resultado más relevante» en tarjeta grande con botón de play.
 
