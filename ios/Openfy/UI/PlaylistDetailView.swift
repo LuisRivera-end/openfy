@@ -50,11 +50,7 @@ struct PlaylistDetailView: View {
     }
 
     private var downloadableSongs: [SongRecord] {
-        songs.filter { song in
-            guard !song.isLocal, song.videoId != nil else { return false }
-            let state = library.downloads[song.id]?.downloadState
-            return state != .ready && state != .downloading && state != .queued && state != .verifying
-        }
+        CollectionRules.downloadableSongs(songs, downloads: library.downloads)
     }
 
     private var isKeepDownloaded: Bool {
@@ -197,7 +193,7 @@ struct PlaylistDetailView: View {
             Text("Tus canciones seguirán en tu biblioteca.")
         }
         .confirmationDialog(
-            "Descargar \(songCountText(downloadableSongs.count))",
+            "¿Descargar \(downloadableSongs.count) canciones?",
             isPresented: $showDownloadConfirmation,
             titleVisibility: .visible
         ) {
@@ -337,9 +333,7 @@ struct PlaylistDetailView: View {
     }
 
     private func enqueueDownloadableSongs() {
-        for song in downloadableSongs {
-            downloads.enqueue(songId: song.id)
-        }
+        downloads.enqueue(songIds: downloadableSongs.map(\.id))
     }
 
     private func toggleKeepDownloaded() {
@@ -373,17 +367,13 @@ struct PlaylistDetailView: View {
         guard library.keepDownloadedEnqueuer == nil else { return }
         let manager = downloads
         library.keepDownloadedEnqueuer = { [weak manager] songIds in
-            for songId in songIds {
-                manager?.enqueue(songId: songId)
-            }
+            manager?.enqueue(songIds: songIds)
         }
     }
 
     private func syncKeepDownloadedIfActive() {
         guard isKeepDownloaded else { return }
-        for songId in library.pendingKeepDownloadedSongIds(playlistId: playlistId) {
-            downloads.enqueue(songId: songId)
-        }
+        downloads.enqueue(songIds: library.pendingKeepDownloadedSongIds(playlistId: playlistId))
     }
 
     private func removeEntry(_ entry: PlaylistEntry) {
@@ -447,7 +437,7 @@ struct PlaylistDetailView: View {
     }
 }
 
-private struct SecondaryActionCircleBackground: ViewModifier {
+struct SecondaryActionCircleBackground: ViewModifier {
     @Environment(\.openfyColors) private var colors
 
     func body(content: Content) -> some View {

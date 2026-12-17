@@ -1,17 +1,22 @@
 import SwiftUI
 
-/// Compact persistent mini player bar shown as a TabView bottom accessory on iOS 26+
-/// or above the tab bar on iOS 17-25 and Clay/Minimal themes.
+/// Persistent mini player docked directly above `OpenfyTabBar` across all four themes and iOS 17-26.
+/// Displays artwork, title/artist (or playback error), favorite heart, play/pause, next track,
+/// and a high-contrast progress bar (>= 2 pt) using the active theme's accent and surface material.
 struct MiniPlayerView: View {
-    let isSystemAccessory: Bool
     let onTap: () -> Void
 
     @EnvironmentObject private var playback: PlaybackController
+    @EnvironmentObject private var library: LibraryRepository
     @Environment(\.openfyColors) private var colors
+    @Environment(\.displayScale) private var displayScale
 
-    init(isSystemAccessory: Bool = false, onTap: @escaping () -> Void) {
-        self.isSystemAccessory = isSystemAccessory
+    init(onTap: @escaping () -> Void) {
         self.onTap = onTap
+    }
+
+    private var hairline: CGFloat {
+        1.0 / max(displayScale, 1.0)
     }
 
     private var errorMessage: String? {
@@ -26,94 +31,40 @@ struct MiniPlayerView: View {
         return min(max(playback.position / playback.duration, 0), 1)
     }
 
+    private var containerCornerRadius: CGFloat {
+        switch colors.style {
+        case .classic, .glass:
+            return colors.radii.player
+        case .clay:
+            return colors.radii.card
+        case .minimal:
+            return colors.radii.shell
+        }
+    }
+
+    private var artworkCornerRadius: CGFloat {
+        colors.style == .minimal ? 4 : max(colors.radii.art, 8)
+    }
+
     var body: some View {
         if let track = playback.current {
-            if #available(iOS 26.0, *), isSystemAccessory {
-                SystemAccessoryMiniPlayer { isInline in
-                    accessoryBody(for: track, isInline: isInline)
-                }
-            } else {
-                fallbackBody(for: track)
-            }
+            miniPlayerBody(for: track)
         }
     }
 
-    // MARK: - iOS 26 System Accessory Layout
+    private func miniPlayerBody(for track: Track) -> some View {
+        let shape = RoundedRectangle(cornerRadius: containerCornerRadius, style: .continuous)
 
-    @ViewBuilder
-    private func accessoryBody(for track: Track, isInline: Bool) -> some View {
-        let artworkSize: CGFloat = isInline ? 32 : 38
-
-        VStack(spacing: 0) {
-            HStack(spacing: isInline ? Theme.Spacing.xs : Theme.Spacing.sm) {
-                Button(action: onTap) {
-                    HStack(spacing: isInline ? Theme.Spacing.xs : Theme.Spacing.sm) {
-                        ArtworkView(
-                            source: track.artwork,
-                            resolution: .sized(artworkSize),
-                            cornerRadius: isInline ? 6 : 8
-                        )
-                        .frame(width: artworkSize, height: artworkSize)
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(track.title)
-                                .font(isInline ? .subheadline.weight(.semibold) : .subheadline.weight(.semibold))
-                                .foregroundStyle(colors.text)
-                                .lineLimit(1)
-
-                            if !isInline {
-                                subtitleView(for: track)
-                            }
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: Theme.Size.minTouchTarget)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(openPlayerLabel(for: track))
-                .accessibilityHint("Abre el reproductor")
-                .accessibilityAddTraits(.isButton)
-
-                HStack(spacing: 0) {
-                    playPauseButton(compact: isInline)
-                    if !isInline {
-                        nextButton
-                    }
-                }
-            }
-            .padding(.leading, isInline ? Theme.Spacing.xs : Theme.Spacing.sm)
-            .padding(.trailing, Theme.Spacing.xxs)
-
-            if !isInline {
-                progressTrack
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.bottom, 2)
-            }
-        }
-    }
-
-    // MARK: - iOS 17-25 & Clay/Minimal Layout
-
-    private func fallbackBody(for track: Track) -> some View {
-        let artworkSize: CGFloat = 38
-        let cornerRadius: CGFloat = {
-            if colors.usesSystemGlass { return 999 }
-            return colors.style == .minimal ? 8 : colors.radii.player
-        }()
-
-        let inner = VStack(spacing: 0) {
-            HStack(spacing: Theme.Spacing.xs) {
+        return VStack(spacing: 0) {
+            HStack(spacing: Theme.Spacing.xxs) {
                 Button(action: onTap) {
                     HStack(spacing: Theme.Spacing.sm) {
                         ArtworkView(
                             source: track.artwork,
-                            resolution: .sized(artworkSize),
-                            cornerRadius: colors.style == .minimal ? 4 : 8
+                            resolution: .sized(40),
+                            cornerRadius: artworkCornerRadius
                         )
-                        .frame(width: artworkSize, height: artworkSize)
+                        .frame(width: 40, height: 40)
 
                         VStack(alignment: .leading, spacing: 1) {
                             Text(track.title)
@@ -134,32 +85,24 @@ struct MiniPlayerView: View {
                 .accessibilityLabel(openPlayerLabel(for: track))
                 .accessibilityHint("Abre el reproductor")
                 .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier(OpenfyShellIdentifiers.miniPlayer)
 
                 HStack(spacing: 0) {
-                    playPauseButton(compact: false)
+                    favoriteButton(for: track)
+                    playPauseButton
                     nextButton
                 }
             }
             .padding(.leading, Theme.Spacing.sm)
             .padding(.trailing, Theme.Spacing.xxs)
-            .padding(.vertical, 4)
+            .padding(.vertical, 5)
 
             progressTrack
-                .padding(.horizontal, colors.usesSystemGlass ? Theme.Spacing.lg : 0)
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.bottom, 4)
         }
-
-        return Group {
-            if colors.usesSystemGlass {
-                inner
-                    .openfyGlass(Capsule(), interactive: true)
-            } else {
-                inner
-                    .openfySurface(.raised, cornerRadius: cornerRadius)
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.sm)
-        .padding(.top, Theme.Spacing.xxs)
-        .padding(.bottom, Theme.Spacing.xs)
+        .frame(minHeight: OpenfyShellMetrics.miniPlayerHeight)
+        .openfyShellChrome(shape, interactive: true)
     }
 
     // MARK: - Subviews
@@ -184,35 +127,54 @@ struct MiniPlayerView: View {
         }
     }
 
-    private func playPauseButton(compact: Bool) -> some View {
+    private func favoriteButton(for track: Track) -> some View {
+        let isFavorite = library.favoriteIds.contains(track.songId)
+        let activeColor = colors.isDark ? colors.accent : colors.accentText
+
+        return Button {
+            toggleFavorite(for: track)
+        } label: {
+            Image(systemName: isFavorite ? "heart.fill" : "heart")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(isFavorite ? activeColor : colors.text)
+                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            isFavorite
+                ? "Quitar de favoritas: \(track.title)"
+                : "Añadir a favoritas: \(track.title)"
+        )
+        .accessibilityAddTraits(isFavorite ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(OpenfyShellIdentifiers.miniPlayerFavorite)
+    }
+
+    private var playPauseButton: some View {
         Button {
             playback.togglePlayPause()
         } label: {
             Group {
-                if colors.style == .clay {
-                    Group {
-                        if playback.status == .loading {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(colors.onAccent)
-                        } else {
-                            Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(colors.onAccent)
-                        }
-                    }
-                    .frame(width: 34, height: 34)
-                    .openfySurface(.pebble)
-                } else {
-                    if playback.status == .loading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(colors.text)
-                    } else {
-                        Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
-                            .font(compact ? .body.weight(.semibold) : .title3)
-                            .foregroundStyle(colors.text)
-                    }
+                switch colors.style {
+                case .clay:
+                    playPauseIcon(foreground: colors.onAccent, font: .subheadline.weight(.bold))
+                        .frame(width: 34, height: 34)
+                        .openfySurface(.pebble)
+
+                case .glass:
+                    playPauseIcon(foreground: colors.onAccent, font: .subheadline.weight(.bold))
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(colors.accent))
+
+                case .minimal:
+                    let shape = RoundedRectangle(cornerRadius: colors.radii.control, style: .continuous)
+                    playPauseIcon(foreground: colors.text, font: .subheadline.weight(.semibold))
+                        .frame(width: 34, height: 34)
+                        .background(shape.fill(colors.surface))
+                        .overlay(shape.strokeBorder(colors.glassBorder, lineWidth: hairline))
+
+                case .classic:
+                    playPauseIcon(foreground: colors.text, font: .title3)
                 }
             }
             .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
@@ -221,6 +183,20 @@ struct MiniPlayerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(playback.isPlaying ? "Pausar" : "Reproducir")
         .accessibilityValue(playback.status == .loading ? "Cargando" : "")
+        .accessibilityIdentifier(OpenfyShellIdentifiers.miniPlayerPlayPause)
+    }
+
+    @ViewBuilder
+    private func playPauseIcon(foreground: Color, font: Font) -> some View {
+        if playback.status == .loading {
+            ProgressView()
+                .controlSize(.small)
+                .tint(foreground)
+        } else {
+            Image(systemName: playback.status == .playing ? "pause.fill" : "play.fill")
+                .font(font)
+                .foregroundStyle(foreground)
+        }
     }
 
     private var nextButton: some View {
@@ -240,20 +216,45 @@ struct MiniPlayerView: View {
         .buttonStyle(.plain)
         .disabled(!playback.hasNext)
         .accessibilityLabel("Siguiente")
+        .accessibilityIdentifier(OpenfyShellIdentifiers.miniPlayerNext)
     }
 
     private var progressTrack: some View {
-        GeometryReader { proxy in
+        let trackFill: Color = {
+            if colors.style == .clay, let clay = colors.clay {
+                return clay.well
+            }
+            return colors.text.opacity(colors.isDark ? 0.24 : 0.16)
+        }()
+        let activeFill = colors.isDark ? colors.accent : colors.accentText
+
+        return GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(colors.clay?.well ?? colors.line)
+                    .fill(trackFill)
                 Capsule()
-                    .fill(colors.accent)
+                    .fill(activeFill)
                     .frame(width: max(0, proxy.size.width * progress))
             }
         }
-        .frame(height: 2)
+        .frame(height: OpenfyShellMetrics.miniPlayerProgressHeight)
         .accessibilityHidden(true)
+    }
+
+    private func toggleFavorite(for track: Track) {
+        if library.songsById[track.songId] != nil {
+            try? library.toggleFavorite(id: track.songId)
+        } else if track.source == "youtube", !track.videoId.isEmpty {
+            let song = YouTubeSong(
+                videoId: track.videoId,
+                title: track.title,
+                artists: track.artists,
+                album: track.album,
+                artwork: track.artwork,
+                duration: track.duration
+            )
+            try? library.toggleFavorite(song)
+        }
     }
 
     private func openPlayerLabel(for track: Track) -> String {
@@ -261,15 +262,5 @@ struct MiniPlayerView: View {
             return "\(track.title), \(errorMessage)"
         }
         return track.artistLine.isEmpty ? track.title : "\(track.title), \(track.artistLine)"
-    }
-}
-
-@available(iOS 26.0, *)
-private struct SystemAccessoryMiniPlayer<Content: View>: View {
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    let content: (Bool) -> Content
-
-    var body: some View {
-        content(placement == .inline)
     }
 }

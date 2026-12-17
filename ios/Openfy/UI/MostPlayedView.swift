@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Listening history ranking screen ("Más escuchadas") backed by local SQLite `listening` rows.
+/// Listening history ranking screen ("Más reproducidas") backed by local SQLite `listening` rows.
 struct MostPlayedView: View {
     private struct ReloadKey: Equatable {
         let period: ListeningPeriod
@@ -35,6 +35,7 @@ struct MostPlayedView: View {
                 if rankedSongs.isEmpty {
                     emptyStateView
                 } else {
+                    rankingActions
                     songsRankingSection
 
                     if !topArtists.isEmpty {
@@ -46,7 +47,7 @@ struct MostPlayedView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(OpenfyScreenBackground())
-        .navigationTitle("Más escuchadas")
+        .navigationTitle("Más reproducidas")
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(
             colors.navBarBackgroundStyle(reduceTransparency: reduceTransparency),
@@ -69,6 +70,35 @@ struct MostPlayedView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    private var rankingActions: some View {
+        let tracks = rankedSongs.compactMap(\.song.track)
+        return HStack(spacing: Theme.Spacing.md) {
+            Button {
+                playback.playShuffled(tracks, context: "Más reproducidas")
+            } label: {
+                Label("Aleatorio", systemImage: "shuffle")
+                    .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+            }
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel("Aleatorio")
+            LibraryBatchDownloadButton(songs: rankedSongs.map(\.song))
+            Spacer(minLength: 0)
+            Button {
+                playback.play(tracks, startAt: 0, context: "Más reproducidas")
+            } label: {
+                Label("Reproducir", systemImage: "play.fill")
+                    .frame(minWidth: Theme.Size.minTouchTarget, minHeight: Theme.Size.minTouchTarget)
+            }
+            .buttonStyle(AccentPillButtonStyle())
+            .disabled(tracks.isEmpty)
+            .accessibilityLabel("Reproducir")
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .foregroundStyle(colors.accentText)
+        .padding(.horizontal, Theme.Spacing.md)
     }
 
     @ViewBuilder
@@ -421,6 +451,6 @@ struct MostPlayedView: View {
     private func playRanked(startingAt item: MostPlayedSong) {
         let tracks = rankedSongs.compactMap(\.song.track)
         guard let index = tracks.firstIndex(where: { $0.songId == item.song.id }) else { return }
-        playback.play(tracks, startAt: index, context: "Más escuchadas")
+        playback.play(tracks, startAt: index, context: "Más reproducidas")
     }
 }

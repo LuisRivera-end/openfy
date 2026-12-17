@@ -98,16 +98,6 @@ struct HomeView: View {
         .navigationTitle("Inicio")
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: onOpenSettings) {
-                    Image(systemName: "person.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(colors.text)
-                }
-                .accessibilityLabel("Ajustes")
-            }
-        }
         .task {
             home.setActiveSongId(playback.current?.songId)
             await home.discover(force: false)
@@ -148,7 +138,7 @@ struct HomeView: View {
             }
             .buttonStyle(HomeCardButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Más escuchadas, Tu resumen")
+            .accessibilityLabel("Más reproducidas, Tu resumen")
             .accessibilityHint("Abre tus canciones más escuchadas")
         }
         .padding(.horizontal, Theme.Spacing.md)

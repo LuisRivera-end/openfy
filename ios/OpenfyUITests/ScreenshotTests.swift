@@ -1,11 +1,30 @@
 import XCTest
 
 final class ScreenshotTests: XCTestCase {
-    func testGlassClaro() { captureAll(theme: "glass", mode: "light") }
+    private enum ShellID {
+        static let tabBar = "openfy.shell.tabBar"
+        static let tabHome = "openfy.shell.tab.home"
+        static let tabSearch = "openfy.shell.tab.search"
+        static let tabLibrary = "openfy.shell.tab.library"
+        static let tabDownloads = "openfy.shell.tab.downloads"
+        static let homeSettings = "openfy.shell.settings.home"
+        static let downloadsSettings = "openfy.shell.settings.downloads"
+        static let mostPlayed = "openfy.library.mostPlayed"
+        static let lastSong = "openfy.library.lastSong"
+        static let personalization = "openfy.settings.personalization"
+        static let equalizer = "openfy.settings.equalizer"
+        static let backButton = "openfy.pageHeader.back"
+        static let miniPlayer = "openfy.shell.miniPlayer"
+    }
+
     func testClasicoClaro() { captureAll(theme: "classic", mode: "light") }
+    func testClasicoOscuro() { captureAll(theme: "classic", mode: "dark") }
+    func testGlassClaro() { captureAll(theme: "glass", mode: "light") }
     func testGlassOscuro() { captureAll(theme: "glass", mode: "dark") }
     func testClayClaro() { captureAll(theme: "clay", mode: "light") }
+    func testClayOscuro() { captureAll(theme: "clay", mode: "dark") }
     func testMinimalClaro() { captureAll(theme: "minimal", mode: "light") }
+    func testMinimalOscuro() { captureAll(theme: "minimal", mode: "dark") }
 
     func testCruce() {
         let app = XCUIApplication()
@@ -17,6 +36,7 @@ final class ScreenshotTests: XCTestCase {
                                    "-openfyTheme", "glass", "-openfyMode", "dark",
                                    "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
             app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), scene)
             let anchor = app.descendants(matching: .any).matching(identifier: "openfy.mix.scene").firstMatch
             XCTAssertTrue(anchor.waitForExistence(timeout: 8), scene)
             sleep(2)
@@ -50,6 +70,7 @@ final class ScreenshotTests: XCTestCase {
             app.launchArguments = ["-openfyScreenshots", "YES", "-openfyMixScene", "\(layout):0.5",
                                    "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
             app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), layout)
             let close = app.buttons["Cerrar reproductor"]
             XCTAssertTrue(close.waitForExistence(timeout: 8), layout)
             device.orientation = layout == "diagonal" ? .landscapeRight : .landscapeLeft
@@ -63,64 +84,205 @@ final class ScreenshotTests: XCTestCase {
 
     private func captureAll(theme: String, mode: String) {
         let app = XCUIApplication()
-        let arguments = ["-openfyScreenshots", "YES", "-openfyTheme", theme, "-openfyMode", mode, "-AppleLanguages", "(es)", "-AppleLocale", "es_ES"]
-        func launch(longTitle: Bool = false) {
+        XCUIDevice.shared.orientation = .portrait
+        let baseArguments = [
+            "-openfyScreenshots", "YES",
+            "-openfyTheme", theme,
+            "-openfyMode", mode,
+            "-AppleLanguages", "(es)",
+            "-AppleLocale", "es_ES",
+        ]
+
+        func launch(
+            extraArguments: [String] = [],
+            file: StaticString = #filePath,
+            line: UInt = #line
+        ) {
             app.terminate()
-            app.launchArguments = arguments + (longTitle ? ["-openfyScreenshotLongTitle"] : [])
+            app.launchArguments = baseArguments + extraArguments
             app.launch()
-        }
-        func missing(_ description: String) {
-            print("Captura omitida (\(theme), \(mode)): \(description)")
-            XCTContext.runActivity(named: "Captura omitida: \(description)") { activity in
-                let attachment = XCTAttachment(string: "No se encontró o no estaba accesible: \(description)")
-                attachment.name = "ausente-\(theme)-\(mode)"
-                attachment.lifetime = .keepAlways
-                activity.add(attachment)
+            guard app.wait(for: .runningForeground, timeout: 10) else {
+                failRequired("La app no llegó a primer plano", file: file, line: line)
+                return
+            }
+            // The artist and gallery launch directly into their own destinations.
+            guard !extraArguments.contains("-openfyScreenshotArtist"),
+                  !extraArguments.contains("-openfyComponentGallery") else { return }
+            let home = app.buttons[ShellID.tabHome]
+            let settings = app.buttons[ShellID.homeSettings]
+            let title = pageTitle("Inicio", route: "home.root")
+            guard waitUntil({
+                home.exists && home.isSelected && home.isHittable
+                    && title.exists && settings.exists && settings.isHittable
+            }) else {
+                failRequired("Inicio no tiene la pestaña seleccionada y la cabecera operativa", file: file, line: line)
+                return
             }
         }
+
+        func failRequired(_ description: String, file: StaticString = #filePath, line: UInt = #line) {
+            let suffix = "\(theme)-\(mode)-\(line)"
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "fallo-\(suffix)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let lines = app.debugDescription.components(separatedBy: .newlines)
+            let shell = lines.filter { $0.contains("openfy.shell.") || $0.contains("openfy.pageHeader.") }
+            let controls = lines.filter { $0.contains("NavigationBar") || $0.contains("Button,") }
+            let summary = (shell + controls)
+                .prefix(50)
+                .map { String($0.prefix(240)) }
+                .joined(separator: "\n")
+            let diagnostic = "\(description)\n\(summary)"
+            print("fallo-accesibilidad-\(suffix)\n\(diagnostic)")
+            let tree = XCTAttachment(string: diagnostic)
+            tree.name = "fallo-accesibilidad-\(suffix)"
+            tree.lifetime = .keepAlways
+            add(tree)
+            XCTFail("Captura obligatoria ausente (\(theme), \(mode)): \(description)", file: file, line: line)
+        }
+
+        func waitUntil(timeout: TimeInterval = 8, _ ready: () -> Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(timeout)
+            repeat {
+                if ready() { return true }
+                Thread.sleep(forTimeInterval: 0.15)
+            } while Date() < deadline
+            return false
+        }
+
         func element(_ label: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
         }
+
+        func pageTitle(_ title: String, route: String) -> XCUIElement {
+            app.staticTexts.matching(identifier: "openfy.pageHeader.title.\(route)")
+                .matching(NSPredicate(format: "label == %@", title)).firstMatch
+        }
+
+        func tappable(_ label: String) -> XCUIElement {
+            let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            if button.waitForExistence(timeout: 3) { return button }
+            return element(label)
+        }
+
         func containing(_ text: String) -> XCUIElement {
             let predicate = NSPredicate(format: "label CONTAINS %@", text)
             let button = app.buttons.matching(predicate).firstMatch
             if button.waitForExistence(timeout: 3) { return button }
             return app.descendants(matching: .any).matching(predicate).firstMatch
         }
-        @discardableResult func tap(_ candidate: XCUIElement, named name: String) -> Bool {
-            guard candidate.waitForExistence(timeout: 6), candidate.isHittable else {
-                missing(name)
+
+        func byIdentifier(_ id: String) -> XCUIElement {
+            let button = app.buttons[id]
+            if button.waitForExistence(timeout: 4) { return button }
+            return app.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+
+        @discardableResult
+        func tap(
+            _ candidate: XCUIElement,
+            named name: String,
+            file: StaticString = #filePath,
+            line: UInt = #line
+        ) -> Bool {
+            guard waitUntil({ candidate.exists && candidate.isHittable }) else {
+                failRequired("No se pudo tocar \(name)", file: file, line: line)
                 return false
             }
             candidate.tap()
             return true
         }
-        @discardableResult func tapLabel(_ label: String) -> Bool {
-            tap(element(label), named: label)
+
+        @discardableResult
+        func tapLabel(_ label: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+            tap(tappable(label), named: label, file: file, line: line)
         }
-        func shot(_ name: String, anchor: XCUIElement) {
-            guard anchor.waitForExistence(timeout: 6) else {
-                missing(name)
+
+        @discardableResult
+        func tapTab(_ identifier: String, named name: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+            let button = app.buttons[identifier]
+            let destination: XCUIElement
+            switch identifier {
+            case ShellID.tabLibrary: destination = app.buttons["Listas"]
+            case ShellID.tabSearch: destination = app.buttons["Buscar Junior H"]
+            case ShellID.tabDownloads: destination = app.buttons[ShellID.downloadsSettings]
+            case ShellID.tabHome: destination = app.buttons[ShellID.homeSettings]
+            default:
+                failRequired("Pestaña desconocida: \(identifier)", file: file, line: line)
+                return false
+            }
+
+            // Hidden navigation stacks can expose their controls. Verify the selected tab
+            // and a hittable destination together before relying on any screen contents.
+            guard tap(button, named: "pestaña \(name) (\(identifier))", file: file, line: line) else { return false }
+            if !waitUntil(timeout: 4, { button.exists && button.isSelected }) {
+                guard waitUntil({ button.exists && button.isHittable }) else {
+                    failRequired("La pestaña \(name) dejó de estar disponible", file: file, line: line)
+                    return false
+                }
+                if !button.isSelected {
+                    print("Reintento único de la pestaña \(name) tras no quedar seleccionada")
+                    button.tap()
+                }
+            }
+            guard waitUntil({
+                button.exists && button.isSelected && destination.exists && destination.isHittable
+            }) else {
+                failRequired("La pestaña \(name) no quedó seleccionada con su destino operativo", file: file, line: line)
+                return false
+            }
+            return true
+        }
+
+        func requireMiniPlayer(context: String, file: StaticString = #filePath, line: UInt = #line) {
+            let mini = app.buttons[ShellID.miniPlayer]
+            if !mini.waitForExistence(timeout: 6) {
+                failRequired("Mini reproductor visible en \(context)", file: file, line: line)
+            }
+        }
+
+        func shot(
+            _ name: String,
+            anchor: XCUIElement,
+            file: StaticString = #filePath,
+            line: UInt = #line
+        ) {
+            guard anchor.waitForExistence(timeout: 8) else {
+                failRequired(name, file: file, line: line)
                 return
             }
-            sleep(2)
+            Thread.sleep(forTimeInterval: 1.2)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = "\(name)-\(theme)-\(mode)"
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        func tab(_ label: String) -> Bool {
-            let item = app.tabBars.buttons[label]
-            if item.waitForExistence(timeout: 5), item.isHittable { item.tap(); return true }
-            return tapLabel(label)
-        }
 
+        // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
         launch()
-        shot("01-inicio", anchor: element("Inicio"))
-        app.swipeUp()
-        shot("02-inicio-desplazado", anchor: element("Inicio"))
-        if tab("Buscar") {
-            shot("03-buscar-recientes", anchor: element("Junior H"))
+        requireMiniPlayer(context: "Inicio")
+        shot("01-inicio", anchor: pageTitle("Inicio", route: "home.root"))
+        let bar = app.descendants(matching: .any).matching(identifier: ShellID.tabBar).firstMatch
+        var compact = false
+        for _ in 0..<3 {
+            app.swipeUp()
+            compact = waitUntil(timeout: 3) {
+                guard bar.exists else { return false }
+                let height = bar.frame.height
+                return height >= 44 && height <= 49
+            }
+            if compact { break }
+        }
+        if !compact {
+            failRequired("La barra no se compactó en Inicio. Altura: \(bar.exists ? bar.frame.height : 0)")
+        } else if !pageTitle("Inicio", route: "home.root").waitForExistence(timeout: 8) {
+            failRequired("Falta la cabecera de Inicio tras desplazar")
+        } else {
+            shot("02-inicio-desplazado", anchor: bar)
+        }
+        if tapTab(ShellID.tabSearch, named: "Buscar") {
+            shot("03-buscar-recientes", anchor: containing("Junior H"))
             let field = app.searchFields.firstMatch
             if tap(field, named: "campo de búsqueda") {
                 field.typeText("Junior")
@@ -128,43 +290,88 @@ final class ScreenshotTests: XCTestCase {
             }
         }
 
+        // 2. Library + Filters + scrolled Library end
         launch()
-        if tab("Biblioteca") {
-            shot("05-biblioteca", anchor: element("Biblioteca"))
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
+            requireMiniPlayer(context: "Biblioteca")
+            shot("05-biblioteca", anchor: app.navigationBars["Biblioteca"])
             if tapLabel("Filtros y orden") {
-                shot("06-filtros", anchor: element("Filtros y orden"))
+                shot("06-filtros", anchor: app.navigationBars["Filtros y orden"])
                 _ = tapLabel("Aplicar")
             }
-            let list = app.tables.firstMatch
+            let list: XCUIElement = {
+                let collection = app.collectionViews.firstMatch
+                if collection.waitForExistence(timeout: 4) { return collection }
+                let table = app.tables.firstMatch
+                if table.waitForExistence(timeout: 2) { return table }
+                return app.scrollViews.firstMatch
+            }()
             if list.waitForExistence(timeout: 6) {
-                for _ in 0..<15 { list.swipeUp() }
-                shot("18-biblioteca-final", anchor: list)
+                for _ in 0..<12 { list.swipeUp() }
+                let last = app.descendants(matching: .any).matching(identifier: ShellID.lastSong).firstMatch
+                let dock = app.buttons[ShellID.miniPlayer]
+                if waitUntil({
+                    guard last.exists, dock.exists, dock.isHittable else { return false }
+                    let row = last.frame
+                    let control = last.buttons.firstMatch
+                    return !row.isEmpty && row.minY >= list.frame.minY && row.maxY <= dock.frame.minY
+                        && (last.isHittable || (control.exists && control.isHittable))
+                }) {
+                    shot("18-biblioteca-final", anchor: last)
+                } else {
+                    failRequired("Última canción fuera de la zona visible. Fila: \(last.exists ? last.frame : .zero), mini: \(dock.exists ? dock.frame : .zero)")
+                }
             } else {
-                missing("Biblioteca al final")
+                failRequired("18-biblioteca-final")
             }
         }
+
+        // 3. Playlist detail ("GYM")
         launch()
-        if tab("Biblioteca"), tapLabel("Listas"), tapLabel("GYM") {
-            shot("07-lista", anchor: element("GYM"))
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
+           tapLabel("Listas"),
+           tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Listas") {
+            shot("07-lista", anchor: app.navigationBars["GYM"])
         }
+
+        // 4. Most played ("Más reproducidas" — Phase 1 integrates before Phase 2)
         launch()
-        if tab("Biblioteca"), tap(containing("Más reproducidas"), named: "Más reproducidas") {
-            shot("08-mas-escuchadas", anchor: app.navigationBars["Más escuchadas"])
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
+           tap(byIdentifier(ShellID.mostPlayed), named: "Más reproducidas en Biblioteca") {
+            shot("08-mas-reproducidas", anchor: app.navigationBars["Más reproducidas"])
         }
+
+        // 5. Downloads + Settings (via shell gear) + Equalizer
         launch()
-        if tab("Descargas") { shot("09-descargas", anchor: element("Descargas")) }
-        if tab("Ajustes") {
-            shot("10-ajustes", anchor: element("Ajustes"))
-            if tap(containing("Ecualizador,"), named: "Ecualizador") {
-                shot("11-ecualizador", anchor: app.navigationBars["Ecualizador"])
+        if tapTab(ShellID.tabDownloads, named: "Descargas") {
+            shot("09-descargas", anchor: pageTitle("Descargas", route: "downloads.root"))
+            if tap(byIdentifier(ShellID.downloadsSettings), named: "Ajustes desde Descargas") {
+                shot("10-ajustes", anchor: pageTitle("Ajustes", route: "downloads.settings"))
+                if tap(byIdentifier(ShellID.equalizer), named: "Ecualizador") {
+                    shot("11-ecualizador", anchor: app.navigationBars["Ecualizador"])
+                }
             }
         }
+
+        // 6. Personalization with mini player visible (top + scrolled bottom)
         launch()
-        if tab("Ajustes"), tap(containing("Tema y colores"), named: "Tema y colores") {
-            shot("12-personalizacion", anchor: app.navigationBars["Personalización"])
+        if tap(byIdentifier(ShellID.homeSettings), named: "Ajustes desde Inicio") {
+            if !pageTitle("Ajustes", route: "home.settings").waitForExistence(timeout: 8) {
+                failRequired("Falta la cabecera de Ajustes desde Inicio")
+            }
+            if tap(byIdentifier(ShellID.personalization), named: "Tema y colores") {
+                requireMiniPlayer(context: "Personalización")
+                shot("12-personalizacion", anchor: app.navigationBars["Personalización"])
+                app.swipeUp()
+                app.swipeUp()
+                requireMiniPlayer(context: "Personalización al final")
+                shot("26-personalizacion-final", anchor: byIdentifier(ShellID.miniPlayer))
+            }
         }
+
+        // 7. Mini player + Expanded player (cover, lyrics, queue, song options)
         launch()
-        let mini = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Blinding Lights,")).firstMatch
+        let mini = app.buttons[ShellID.miniPlayer]
         shot("13-minireproductor", anchor: mini)
         if tap(mini, named: "mini reproductor") {
             shot("14-reproductor-portada", anchor: element("Cerrar reproductor"))
@@ -174,10 +381,22 @@ final class ScreenshotTests: XCTestCase {
                 shot("17-reproductor-menu", anchor: element("Abrir ecualizador"))
             }
         }
-        launch(longTitle: true)
-        let longMini = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Flower In A Hurricane")).firstMatch
+
+        // 8. Expanded player with long title
+        launch(extraArguments: ["-openfyScreenshotLongTitle"])
+        let longMini = app.buttons[ShellID.miniPlayer]
         if tap(longMini, named: "mini reproductor con título largo") {
-            shot("19-reproductor-titulo-largo", anchor: element("Flower In A Hurricane [From GTAVI: Original Score]"))
+            shot(
+                "19-reproductor-titulo-largo",
+                anchor: element("Flower In A Hurricane [From GTAVI: Original Score]")
+            )
         }
+
+        // 9. Isolated artist walkthrough with wide banner photo and long title
+        launch(extraArguments: ["-openfyScreenshotArtist"])
+        shot("25-artista-ancho", anchor: app.staticTexts["openfy.artist.loadedTitle"])
+
+        launch(extraArguments: ["-openfyComponentGallery"])
+        shot("27-componentes", anchor: app.staticTexts["Galería de componentes"])
     }
 }

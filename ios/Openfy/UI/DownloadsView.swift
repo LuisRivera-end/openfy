@@ -21,6 +21,16 @@ struct DownloadsView: View {
 
     @State private var usedBytes: Int64 = 0
 
+    @State private var updateError: String?
+
+    private var maintainedPlaylists: [PlaylistRecord] {
+        library.playlists.filter(\.keepDownloaded)
+    }
+
+    private var hasCollections: Bool {
+        library.keepFavoritesDownloaded || !maintainedPlaylists.isEmpty
+    }
+
     private var downloadStatesById: [String: DownloadState] {
         library.downloads.mapValues(\.downloadState)
     }
@@ -75,7 +85,7 @@ struct DownloadsView: View {
 
     var body: some View {
         Group {
-            if entries.isEmpty {
+            if entries.isEmpty && !hasCollections {
                 emptyState
             } else {
                 downloadsList
@@ -86,6 +96,14 @@ struct DownloadsView: View {
         .navigationTitle("Descargas")
         .navigationBarTitleDisplayMode(.large)
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
+        .alert("No se pudo actualizar la lista", isPresented: Binding(
+            get: { updateError != nil },
+            set: { if !$0 { updateError = nil } }
+        )) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(updateError ?? "")
+        }
         .onAppear {
             refreshStorage()
         }
@@ -133,6 +151,21 @@ struct DownloadsView: View {
                     .listRowSeparatorTint(colors.line)
             }
 
+            queueControls
+            if hasCollections {
+                Section("Se mantienen descargadas") {
+                    if library.keepFavoritesDownloaded {
+                        maintainedRow("Favoritas") { library.setKeepFavoritesDownloaded(false) }
+                    }
+                    ForEach(maintainedPlaylists) { playlist in
+                        maintainedRow(playlist.name) {
+                            do { try library.setPlaylistKeepDownloaded(id: playlist.id, keepDownloaded: false) }
+                            catch { updateError = libraryErrorMessage(error) }
+                        }
+                    }
+                }
+            }
+
             Section {
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 0) {
@@ -171,15 +204,50 @@ struct DownloadsView: View {
     }
 
     @ViewBuilder
+    private var queueControls: some View {
+        let states = downloadStatesById.values
+        if states.contains(.queued) || states.contains(.downloading) {
+            queueAction("Pausar todo", icon: "pause.circle") { downloads.pauseAll() }
+        }
+        if states.contains(.paused) {
+            queueAction("Reanudar todo", icon: "play.circle") { downloads.resumeAll() }
+        }
+        if states.contains(.error) {
+            queueAction("Reintentar fallidas", icon: "arrow.clockwise") { downloads.retryFailed() }
+        }
+    }
+
+    private func queueAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .foregroundStyle(colors.accentText)
+        .listRowBackground(colors.surface)
+        .accessibilityLabel(title)
+    }
+
+    private func maintainedRow(_ title: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Text(title).font(Theme.Typography.rowTitle).foregroundStyle(colors.text)
+            Button(action: action) {
+                Text("Dejar de actualizar")
+                    .frame(minHeight: Theme.Size.minTouchTarget)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(colors.accentText)
+            .accessibilityLabel("Dejar de actualizar \(title)")
+        }
+        .listRowBackground(colors.surface)
+    }
+
+    @ViewBuilder
     private var downloadsHeader: some View {
         let summary = VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(songCountText(readySongs.count))
+            Text("\(songCountText(readySongs.count)) · \(usedSpaceText)")
                 .font(Theme.Typography.rowTitle)
                 .foregroundStyle(colors.text)
-
-            Text("Espacio usado: \(usedSpaceText)")
-                .font(Theme.Typography.rowSubtitle)
-                .foregroundStyle(colors.textMuted)
         }
         .accessibilityElement(children: .combine)
 

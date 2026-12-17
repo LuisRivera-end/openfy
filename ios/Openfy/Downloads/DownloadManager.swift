@@ -165,66 +165,78 @@ final class DownloadManager: ObservableObject {
     }
 
     func enqueue(songId: String) {
-        guard let videoId = Self.videoId(fromSongId: songId) else { return }
-        if let existing = library.download(id: songId), existing.downloadState == .ready {
-            let finalURL = finalFileURL(forVideoId: videoId)
-            if FileManager.default.fileExists(atPath: finalURL.path) {
-                return
-            }
-        }
-        if activeTasks[songId] != nil || queueOrder.contains(songId) {
-            return
-        }
-        pausedIds.remove(songId)
-        removedIds.remove(songId)
+        enqueue(songIds: [songId])
+    }
 
-        let existing = library.download(id: songId)
-        let partialURL = partialFileURL(forVideoId: videoId)
-        if existing?.downloadState == .error {
-            // Restart failed downloads from zero (same rule as Android).
-            Self.removeFileIfExists(partialURL)
-            Self.removeFileIfExists(verifyingFileURL(forVideoId: videoId))
+    /// Persist a collection in one transaction before starting any transfers.
+    func enqueue(songIds: [String]) {
+        var queued = Set(queueOrder)
+        var records: [DownloadRecord] = []
+        for id in songIds {
+            guard let videoId = Self.videoId(fromSongId: id),
+                  activeTasks[id] == nil, queued.insert(id).inserted else { continue }
+            let existing = library.downloads[id]
+            if existing?.downloadState == .ready,
+               FileManager.default.fileExists(atPath: finalFileURL(forVideoId: videoId).path) { continue }
+            let partial = partialFileURL(forVideoId: videoId)
+            if existing?.downloadState == .error {
+                Self.removeFileIfExists(partial)
+                Self.removeFileIfExists(verifyingFileURL(forVideoId: videoId))
+            }
+            records.append(DownloadRecord(
+                id: id, state: DownloadState.queued.rawValue, bytes: Self.fileSize(partial),
+                total: existing?.downloadState == .error ? 0 : (existing?.total ?? 0),
+                updatedAt: Self.nowMs()
+            ))
         }
-        let have = Self.fileSize(partialURL)
-        let total = existing?.downloadState == .error ? 0 : (existing?.total ?? 0)
-        progress[songId] = total > 0 ? min(1.0, Double(have) / Double(total)) : 0
-        try? library.setDownload(DownloadRecord(
-            id: songId,
-            state: DownloadState.queued.rawValue,
-            bytes: have,
-            total: total,
-            hash: nil,
-            error: nil,
-            updatedAt: Self.nowMs()
-        ))
-        queueOrder.append(songId)
+        do { try library.setDownloads(records) } catch { return }
+        for record in records {
+            pausedIds.remove(record.id)
+            removedIds.remove(record.id)
+            progress[record.id] = record.total > 0 ? min(1.0, Double(record.bytes) / Double(record.total)) : 0
+            queueOrder.append(record.id)
+        }
         pumpQueue()
     }
 
     func pause(_ id: String) {
-        pausedIds.insert(id)
-        queueOrder.removeAll { $0 == id }
-        activeTokens.removeValue(forKey: id)
-        if let task = activeTasks.removeValue(forKey: id) {
-            task.cancel()
+        pause(ids: [id])
+    }
+
+    private func pause(ids: Set<String>) {
+        var records: [DownloadRecord] = []
+        queueOrder.removeAll { ids.contains($0) }
+        for id in ids {
+            pausedIds.insert(id)
+            activeTokens.removeValue(forKey: id)
+            activeTasks.removeValue(forKey: id)?.cancel()
+            let existing = library.downloads[id]
+            let have = Self.videoId(fromSongId: id).map { Self.fileSize(partialFileURL(forVideoId: $0)) }
+                ?? (existing?.bytes ?? 0)
+            records.append(DownloadRecord(
+                id: id, state: DownloadState.paused.rawValue, bytes: have,
+                total: existing?.total ?? 0, updatedAt: Self.nowMs()
+            ))
         }
-        let existing = library.download(id: id)
-        let have = Self.videoId(fromSongId: id).map { Self.fileSize(partialFileURL(forVideoId: $0)) } ?? (existing?.bytes ?? 0)
-        let total = existing?.total ?? 0
-        try? library.setDownload(DownloadRecord(
-            id: id,
-            state: DownloadState.paused.rawValue,
-            bytes: have,
-            total: total,
-            hash: nil,
-            error: nil,
-            updatedAt: Self.nowMs()
-        ))
+        try? library.setDownloads(records)
         pumpQueue()
     }
 
+    func pauseAll() {
+        pause(ids: Set(library.downloads.values.filter {
+            $0.downloadState == .queued || $0.downloadState == .downloading
+        }.map(\.id)))
+    }
+
+    func resumeAll() {
+        enqueue(songIds: library.downloads.values.filter { $0.downloadState == .paused }.map(\.id))
+    }
+
+    func retryFailed() {
+        enqueue(songIds: library.downloads.values.filter { $0.downloadState == .error }.map(\.id))
+    }
+
     func resume(_ id: String) {
-        pausedIds.remove(id)
         enqueue(songId: id)
     }
 
@@ -441,6 +453,7 @@ final class DownloadManager: ObservableObject {
             }
         }
 
+        guard isCurrent(songId: songId, token: token) else { return }
         guard let videoId = Self.videoId(fromSongId: songId) else {
             recordFailure(songId: songId, token: token, total: 0, message: DownloadManagerError.invalidSong.localizedDescription)
             return

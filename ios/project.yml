@@ -71,6 +71,11 @@ targets:
         CFBundleDevelopmentRegion: es
         LSRequiresIPhoneOS: true
         UIBackgroundModes: [audio]
+        UIAppFonts:
+          - inter_regular.ttf
+          - inter_medium.ttf
+          - inter_semibold.ttf
+          - inter_bold.ttf
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:
