@@ -56,6 +56,28 @@ final class ShellTests: XCTestCase {
         )
     }
 
+    func testDockRestoresCompactionAfterSwitchingTabsAndPoppingRoutes() {
+        var dock = OpenfyDockState()
+        var home = OpenfyShellScrollState()
+        home.update(scrollOffset: 65)
+        dock.setCompact(home.isTabBarCompact, for: .home)
+        XCTAssertTrue(dock.isCompact(for: .home, atRoot: true))
+        XCTAssertFalse(dock.isCompact(for: .library, atRoot: true))
+        XCTAssertTrue(dock.isCompact(for: .home, atRoot: true))
+
+        // Push a route, switch tabs and return before popping the route.
+        XCTAssertFalse(dock.isCompact(for: .home, atRoot: false))
+        dock.setCompact(true, for: .library)
+        XCTAssertTrue(dock.isCompact(for: .library, atRoot: true))
+        XCTAssertFalse(dock.isCompact(for: .home, atRoot: false))
+        XCTAssertTrue(dock.isCompact(for: .home, atRoot: true))
+
+        home.reset()
+        dock.setCompact(home.isTabBarCompact, for: .home)
+        XCTAssertFalse(dock.isCompact(for: .home, atRoot: true))
+        XCTAssertTrue(dock.isCompact(for: .library, atRoot: true))
+    }
+
     func testScrollStateCompactsOnScrollDownAndExpandsOnScrollUpOrTop() {
         var state = OpenfyShellScrollState()
         XCTAssertFalse(state.isTabBarCompact)

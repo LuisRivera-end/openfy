@@ -22,7 +22,7 @@ struct RootView: View {
     @State private var searchPath = NavigationPath()
     @State private var libraryPath = NavigationPath()
     @State private var downloadsPath = NavigationPath()
-    @State private var isTabBarCompact = false
+    @State private var dockState = OpenfyDockState()
     @State private var headerCompactByTab: [OpenfyTab: Bool] = [:]
     @State private var scrollResetTokens: [OpenfyTab: Int] = [:]
     @State private var isPlayerPresented = false
@@ -83,7 +83,6 @@ struct RootView: View {
             playerSheetContent
         }
         .onChange(of: selectedTab) { _, _ in
-            isTabBarCompact = false
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
         .onChange(of: playback.current == nil) { _, isEmpty in
@@ -173,11 +172,6 @@ struct RootView: View {
                 }
             }
         }
-        .onChange(of: path.wrappedValue.count) { _, count in
-            if count > 0 {
-                isTabBarCompact = false
-            }
-        }
     }
 
     @ViewBuilder
@@ -191,8 +185,8 @@ struct RootView: View {
             isActive: isRootVisible,
             resetToken: scrollResetTokens[tab, default: 0]
         ) { tabCompact, headerCompact in
-            if isTabBarCompact != tabCompact {
-                isTabBarCompact = tabCompact
+            if dockState.isCompact(for: tab, atRoot: true) != tabCompact {
+                dockState.setCompact(tabCompact, for: tab)
             }
             if headerCompactByTab[tab, default: false] != headerCompact {
                 headerCompactByTab[tab] = headerCompact
@@ -227,6 +221,17 @@ struct RootView: View {
     }
 
     // MARK: - Bottom Dock (Mini Player + Floating Tab Bar)
+
+    private var isTabBarCompact: Bool {
+        let atRoot: Bool
+        switch selectedTab {
+        case .home: atRoot = homePath.isEmpty
+        case .search: atRoot = searchPath.isEmpty
+        case .library: atRoot = libraryPath.isEmpty
+        case .downloads: atRoot = downloadsPath.isEmpty
+        }
+        return dockState.isCompact(for: selectedTab, atRoot: atRoot)
+    }
 
     @ViewBuilder
     private var bottomDock: some View {
@@ -284,13 +289,12 @@ struct RootView: View {
 
     private func resetTab(_ tab: OpenfyTab) {
         popAll(in: tab)
-        isTabBarCompact = false
+        dockState.setCompact(false, for: tab)
         headerCompactByTab[tab] = false
         scrollResetTokens[tab, default: 0] += 1
     }
 
     private func openSettings(in tab: OpenfyTab) {
-        isTabBarCompact = false
         switch tab {
         case .home:
             homePath.append(OpenfyShellRoute.settings)

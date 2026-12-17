@@ -291,6 +291,7 @@ struct DetailView: View {
                         .foregroundStyle(Color.white.opacity(0.88))
 
                     Text(model.title)
+                        .accessibilityIdentifier(model.hasLoaded ? "openfy.artist.loadedTitle" : "openfy.artist.pendingTitle")
                         .font(.largeTitle.weight(.bold))
                         .foregroundStyle(Color.white)
                         .lineLimit(2)

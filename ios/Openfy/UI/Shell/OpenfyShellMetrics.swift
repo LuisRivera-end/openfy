@@ -49,6 +49,23 @@ enum OpenfyShellMetrics {
     }
 }
 
+/// Routes temporarily expand the dock without changing the source tab's scroll state.
+struct OpenfyDockState: Sendable {
+    private var compactTabs: Set<OpenfyTab> = []
+
+    mutating func setCompact(_ compact: Bool, for tab: OpenfyTab) {
+        if compact {
+            compactTabs.insert(tab)
+        } else {
+            compactTabs.remove(tab)
+        }
+    }
+
+    func isCompact(for tab: OpenfyTab, atRoot: Bool) -> Bool {
+        atRoot && compactTabs.contains(tab)
+    }
+}
+
 /// Pure scroll compaction state machine driving both the floating tab bar and page header.
 struct OpenfyShellScrollState: Equatable, Sendable {
     var isTabBarCompact: Bool = false

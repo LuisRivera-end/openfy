@@ -101,6 +101,11 @@ final class ScreenshotTests: XCTestCase {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
         }
 
+        func pageTitle(_ title: String) -> XCUIElement {
+            app.staticTexts.matching(identifier: ShellID.pageHeaderTitle)
+                .matching(NSPredicate(format: "label == %@", title)).firstMatch
+        }
+
         func tappable(_ label: String) -> XCUIElement {
             let button = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
             if button.waitForExistence(timeout: 3) { return button }
@@ -177,8 +182,9 @@ final class ScreenshotTests: XCTestCase {
         // 1. Home + scrolled Home (tab bar compaction) + Search + Search keyboard
         launch()
         requireMiniPlayer(context: "Inicio")
-        shot("01-inicio", anchor: element("Inicio"))
+        shot("01-inicio", anchor: pageTitle("Inicio"))
         app.swipeUp()
+        XCTAssertTrue(pageTitle("Inicio").waitForExistence(timeout: 8))
         shot("02-inicio-desplazado", anchor: byIdentifier(ShellID.tabBar))
         if tapTab(ShellID.tabSearch, named: "Buscar") {
             shot("03-buscar-recientes", anchor: containing("Junior H"))
@@ -193,9 +199,9 @@ final class ScreenshotTests: XCTestCase {
         launch()
         if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
             requireMiniPlayer(context: "Biblioteca")
-            shot("05-biblioteca", anchor: element("Biblioteca"))
+            shot("05-biblioteca", anchor: app.navigationBars["Biblioteca"])
             if tapLabel("Filtros y orden") {
-                shot("06-filtros", anchor: element("Filtros y orden"))
+                shot("06-filtros", anchor: app.navigationBars["Filtros y orden"])
                 _ = tapLabel("Aplicar")
             }
             let list: XCUIElement = {
@@ -231,9 +237,9 @@ final class ScreenshotTests: XCTestCase {
         // 5. Downloads + Settings (via shell gear) + Equalizer
         launch()
         if tapTab(ShellID.tabDownloads, named: "Descargas") {
-            shot("09-descargas", anchor: element("Descargas"))
+            shot("09-descargas", anchor: pageTitle("Descargas"))
             if openSettings() {
-                shot("10-ajustes", anchor: element("Ajustes"))
+                shot("10-ajustes", anchor: pageTitle("Ajustes"))
                 if tap(containing("Ecualizador,"), named: "Ecualizador") {
                     shot("11-ecualizador", anchor: app.navigationBars["Ecualizador"])
                 }
@@ -277,9 +283,9 @@ final class ScreenshotTests: XCTestCase {
 
         // 9. Isolated artist walkthrough with wide banner photo and long title
         launch(extraArguments: ["-openfyScreenshotArtist"])
-        shot("25-artista-ancho", anchor: containing("Sinfonía del Pacífico"))
+        shot("25-artista-ancho", anchor: app.staticTexts["openfy.artist.loadedTitle"])
 
         launch(extraArguments: ["-openfyComponentGallery"])
-        shot("27-componentes", anchor: element("Galería de componentes"))
+        shot("27-componentes", anchor: app.staticTexts["Galería de componentes"])
     }
 }
