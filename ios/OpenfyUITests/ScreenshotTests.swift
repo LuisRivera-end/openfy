@@ -417,12 +417,41 @@ final class ScreenshotTests: XCTestCase {
             requireWithinWidth(app.navigationBars["GYM"], named: "Cabecera de GYM")
         }
 
-        // 4. Most played ("Más reproducidas" — Phase 1 integrates before Phase 2)
-        launch()
+        // 4. The same isolated launch covers rankings and the complete annual story.
+        launch(extraArguments: ["-openfyScreenshotRecap"])
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
            tap(byIdentifier(ShellID.mostPlayed), named: "Más reproducidas en Biblioteca") {
             shot("08-mas-reproducidas", anchor: app.navigationBars["Más reproducidas"])
             requireWithinWidth(app.navigationBars["Más reproducidas"], named: "Cabecera de Más reproducidas")
+            for (period, capture) in [
+                ("sevenDays", "41-ranking-7-dias"), ("thirtyDays", "42-ranking-30-dias"),
+                ("thisYear", "43-ranking-este-ano"), ("all", "44-ranking-todo")
+            ] {
+                let chip = app.buttons["openfy.ranking.period.\(period)"]
+                guard tap(chip, named: "Periodo \(period)") else { break }
+                guard waitUntil({ chip.exists && chip.isSelected }) else {
+                    failRequired("El periodo \(period) no quedó seleccionado")
+                    break
+                }
+                let loaded = app.descendants(matching: .any)
+                    .matching(identifier: "openfy.ranking.loaded.\(period)").firstMatch
+                shot(capture, anchor: loaded)
+            }
+            if tap(app.buttons["openfy.recap.open"], named: "Abrir Recap anual") {
+                let cards = [
+                    "intro", "minutes", "topTrack", "topTracks", "topArtist", "topArtists",
+                    "topAlbum", "topAlbums", "topGenres", "hour", "weekday", "streak", "discoveries", "summary"
+                ]
+                for (index, card) in cards.enumerated() {
+                    if index > 0 && !tap(app.buttons["openfy.recap.next"], named: "Avanzar a \(card)") { break }
+                    let stage = app.descendants(matching: .any).matching(identifier: "openfy.recap.slide.\(card)").firstMatch
+                    guard stage.waitForExistence(timeout: 8), stage.frame.intersects(app.frame) else {
+                        failRequired("No se ve la tarjeta \(card) del Recap")
+                        break
+                    }
+                    shot("\(45 + index)-recap-\(card.lowercased())", anchor: stage)
+                }
+            }
         }
 
         // 5. Both grids and populated downloads share one isolated launch.

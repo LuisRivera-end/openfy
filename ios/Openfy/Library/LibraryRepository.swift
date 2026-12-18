@@ -40,7 +40,7 @@ final class LibraryRepository: ObservableObject {
     @Published private(set) var keepFavoritesDownloaded: Bool
     private let defaults: UserDefaults
     private static let keepFavoritesKey = "openfy.keepFavoritesDownloaded"
-    private let database: LibraryDatabase
+    let database: LibraryDatabase
     private let filesRoot: URL
     private var observationCancellable: (any DatabaseCancellable)?
     private var listeningObservationCancellable: (any DatabaseCancellable)?

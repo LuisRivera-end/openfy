@@ -28,8 +28,12 @@ struct HomeView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @AppStorage(RecapSeenStore.storageKey) private var seenRecapPeriods = ""
+
     @State private var playlistTarget: SongActionTarget?
     @State private var actionErrorMessage: String?
+    @State private var annualRecap: RecapAnnual?
+    @State private var presentedRecap: RecapSummary?
 
     init(
         onOpenSearch: @escaping () -> Void = {},
@@ -68,16 +72,22 @@ struct HomeView: View {
         return nil
     }
 
-    /// Reserved hook for Phase 8 (Recap): set to `true` when an unseen Recap card is present.
+    /// True when an annual Recap summary is available for the leading slot of "Sugerencias para ti".
     private var hasRecapCard: Bool {
-        false
+        annualRecap?.summary != nil
     }
 
-    /// Single stable insertion point for Phase 8's Recap card at the leading edge of
-    /// "Sugerencias para ti". Phase 8 replaces this `EmptyView` with the Recap home card.
+    /// Leading Recap card in "Sugerencias para ti" when an annual Recap is available.
     @ViewBuilder
     private var recapLeadingCard: some View {
-        EmptyView()
+        if let summary = annualRecap?.summary {
+            RecapHomeCard(
+                summary: summary,
+                seen: RecapSeenStore.isSeen(summary.periodId, stored: seenRecapPeriods)
+            ) {
+                presentedRecap = summary
+            }
+        }
     }
 
     private var shouldShowSuggestionsSection: Bool {
@@ -203,8 +213,21 @@ struct HomeView: View {
             home.setActiveSongId(playback.current?.songId)
             await home.discover(force: false)
         }
+        .task(id: library.listeningRevision) {
+            do {
+                let result = try await RecapRepository.annual(library: library)
+                guard !Task.isCancelled else { return }
+                annualRecap = result
+            } catch {
+                guard !Task.isCancelled else { return }
+                actionErrorMessage = "No se pudo consultar el historial para tu Recap."
+            }
+        }
         .onChange(of: playback.current?.songId) { _, newValue in
             home.setActiveSongId(newValue)
+        }
+        .fullScreenCover(item: $presentedRecap) { summary in
+            RecapStoryView(summary: summary)
         }
         .sheet(item: $playlistTarget) { target in
             AddToPlaylistSheet(target: target)
