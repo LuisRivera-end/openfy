@@ -1374,7 +1374,7 @@ struct ScenesCompactSongBlock: View {
                     Text(track.title)
                         .font(OpenfyType.font(size: 17, weight: .semibold, relativeTo: .headline))
                         .foregroundStyle(colors.text)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .accessibilityIdentifier("openfy.bigPicture.scenes.songTitle")
 
                     if !track.artistLine.isEmpty {

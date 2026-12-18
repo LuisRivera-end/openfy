@@ -158,7 +158,7 @@ struct BigPictureView: View {
                 stageRoot
             }
         }
-        .statusBarHidden(effectiveIdle)
+        .statusBarHidden(true)
         .persistentSystemOverlays(effectiveIdle ? .hidden : .automatic)
         .onAppear {
             if let initialStyle {
@@ -355,6 +355,28 @@ struct BigPictureView: View {
                             toggleIdleControls()
                         }
                         .gesture(dismissDragGesture)
+
+                        if isScenes && !idle {
+                            VStack(spacing: 0) {
+                                LinearGradient(
+                                    colors: [.black.opacity(0.88), .black.opacity(0.72), .clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                .frame(height: isLandscape ? 100 : 150)
+                                Spacer(minLength: 0)
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.80), .black.opacity(0.92)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                .frame(height: isLandscape ? 180 : 240)
+                            }
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .transition(allowMotion ? .opacity : .identity)
+                        }
 
                         VStack(spacing: 0) {
                             topBar(idle: idle)
@@ -1673,7 +1695,7 @@ private struct BigPictureFixtureLyricsList: View {
                             } label: {
                                 Text(line.text)
                                     .font(OpenfyType.font(size: 24, weight: .bold, relativeTo: .title2))
-                                    .foregroundStyle(isActive ? colors.text : colors.text.opacity(isPast ? 0.36 : 0.50))
+                                    .foregroundStyle(isActive ? colors.text : colors.text.opacity(isPast ? 0.70 : 0.76))
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
                                     .contentShape(Rectangle())

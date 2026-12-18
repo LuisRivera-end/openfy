@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class ScreenshotTests: XCTestCase {
     private enum ShellID {
@@ -322,7 +323,46 @@ final class ScreenshotTests: XCTestCase {
                     failRequired("Falta la letra sincronizada o la orientación de \(name)")
                     return false
                 }
-                shot(name, anchor: lyrics)
+                if landscape {
+                    Thread.sleep(forTimeInterval: 1.2)
+                    let screenshot = XCUIScreen.main.screenshot()
+                    let source = screenshot.image
+                    let sourceSize = source.size
+                    guard sourceSize.width > 0, sourceSize.height > 0 else {
+                        failRequired("La captura de pantalla de \(name) está vacía")
+                        return false
+                    }
+                    let rotated = sourceSize.height > sourceSize.width
+                    let outputSize = rotated
+                        ? CGSize(width: sourceSize.height, height: sourceSize.width)
+                        : sourceSize
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = source.scale
+                    let image = UIGraphicsImageRenderer(size: outputSize, format: format).image { context in
+                        if rotated {
+                            context.cgContext.translateBy(x: 0, y: outputSize.height)
+                            context.cgContext.rotate(by: -.pi / 2)
+                        }
+                        source.draw(in: CGRect(origin: .zero, size: sourceSize))
+                    }
+                    guard let pixels = image.cgImage,
+                          pixels.width > pixels.height,
+                          abs(CGFloat(pixels.width) / CGFloat(pixels.height)
+                              - window.frame.width / window.frame.height) < 0.08 else {
+                        failRequired("Dimensiones inesperadas en \(name): \(outputSize), ventana: \(window.frame)")
+                        return false
+                    }
+                    guard let png = image.pngData() else {
+                        failRequired("No se pudo codificar la captura de \(name)")
+                        return false
+                    }
+                    let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                    attachment.name = "\(name)-\(theme)-\(mode)"
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                } else {
+                    shot(name, anchor: lyrics)
+                }
                 return true
             }
 
@@ -480,6 +520,17 @@ final class ScreenshotTests: XCTestCase {
                 .matching(NSPredicate(format: "label CONTAINS %@", "Descargando 42 %")).firstMatch
             if !waitUntil({ rowMenu.exists && rowMenu.isHittable && progress.exists }) {
                 failRequired("Faltan la descarga en curso, su progreso o su menú")
+            }
+            let playDownloads = app.buttons["Reproducir descargas"]
+            if waitUntil({ playDownloads.exists && playDownloads.isHittable }) {
+                let frame = playDownloads.frame
+                let window = app.windows.firstMatch
+                if !window.exists || frame.isEmpty || frame.height < 44 || frame.height > 72
+                    || frame.width <= 95 || !window.frame.contains(frame) {
+                    failRequired("Marco no válido para Reproducir descargas: \(frame)")
+                }
+            } else {
+                failRequired("El botón Reproducir descargas no está visible")
             }
             shot("09-descargas", anchor: pageTitle("Descargas", route: "downloads.root"))
             if tap(byIdentifier(ShellID.downloadsSettings), named: "Ajustes desde Descargas") {
