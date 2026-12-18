@@ -13,6 +13,10 @@ struct PersonalizationView: View {
     @Environment(\.displayScale) private var displayScale
 
     @State private var previewCache = PersonalizationPreviewCache()
+    @State private var selectedSection = "Tema"
+    @AppStorage("openfy.language") private var language = "system"
+    @AppStorage("openfy.font") private var font = "openfy"
+    @AppStorage("openfy.logo") private var logo = "auto"
 
     private var hairline: CGFloat {
         1.0 / max(displayScale, 1.0)
@@ -67,12 +71,37 @@ struct PersonalizationView: View {
 
                 chromePreviewSection
 
-                styleSection
+                Picker("Personalización", selection: $selectedSection) {
+                    Text("Tema").tag("Tema")
+                    Text("Logotipo").tag("Logotipo")
+                    Text("Fuente").tag("Fuente")
+                    Text("Idioma").tag("Idioma")
+                }
+                .pickerStyle(.segmented)
 
-                colorSection
+                if selectedSection == "Tema" {
+                    styleSection
+                    colorSection
+                    modeSection
+                } else if selectedSection == "Logotipo" {
+                    preferenceChoices(selection: $logo, choices: [
+                        ("auto", "Automático"), ("classic", "Clásico"), ("lilac", "Lila")
+                    ])
+                } else if selectedSection == "Fuente" {
+                    preferenceChoices(selection: $font, choices: [
+                        ("openfy", "Openfy"), ("system", "Sistema"),
+                        ("condensed", "Condensada"), ("serif", "Serif"),
+                        ("mono", "Monoespaciada"), ("typewriter", "Máquina de escribir"),
+                        ("casual", "Casual"), ("script", "Manuscrita"),
+                        ("smallcaps", "Versalitas")
+                    ])
+                } else {
+                    preferenceChoices(selection: $language, choices: [
+                        ("system", "Sistema"), ("es-MX", "Español"), ("en-US", "English")
+                    ])
+                }
 
-                modeSection
-
+                if selectedSection == "Tema" {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text("settings.playbackAndAppearance.mixLayout")
                         .font(Theme.Typography.sectionTitle)
@@ -97,6 +126,7 @@ struct PersonalizationView: View {
                     .foregroundStyle(colors.textMuted)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, Theme.Spacing.xs)
+                }
             }
             .padding(.horizontal, Theme.Spacing.md)
             .padding(.top, Theme.Spacing.xs)
@@ -109,6 +139,35 @@ struct PersonalizationView: View {
         .openfyNavigationBarBackground(colors: colors, reduceTransparency: reduceTransparency)
         .onDisappear {
             themeStore.flushPendingPersistence()
+        }
+    }
+
+    private func preferenceChoices(
+        selection: Binding<String>,
+        choices: [(String, String)]
+    ) -> some View {
+        VStack(spacing: 0) {
+            ForEach(choices, id: \.0) { value, title in
+                Button {
+                    selection.wrappedValue = value
+                } label: {
+                    HStack {
+                        Text(LocalizedStringKey(title))
+                            .font(Theme.Typography.rowTitle)
+                            .foregroundStyle(colors.text)
+                        Spacer()
+                        if selection.wrappedValue == value {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(colors.accentText)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection.wrappedValue == value ? [.isButton, .isSelected] : .isButton)
+            }
         }
     }
 
@@ -372,7 +431,7 @@ struct PersonalizationView: View {
                         .accessibilityHidden(true)
                 }
 
-                Text(mode.displayName)
+                Text(LocalizedStringKey(mode.displayName))
                     .font(Theme.Typography.rowSubtitle.weight(isSelected ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -573,19 +632,14 @@ private struct ThemeChromePreview: View {
                 HStack(spacing: Theme.Spacing.xs) {
                     HStack(spacing: 0) {
                         previewTabItem(icon: "house.fill", title: "Inicio", active: true)
+                        previewTabItem(icon: "magnifyingglass", title: "Buscar", active: false)
                         previewTabItem(icon: "books.vertical", title: "Biblioteca", active: false)
                         previewTabItem(icon: "arrow.down.circle", title: "Descargas", active: false)
-                        previewTabItem(icon: "gearshape", title: "Ajustes", active: false)
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 6)
                     .openfyGlass(Capsule(), interactive: false)
 
-                    Image(systemName: "magnifyingglass")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(colors.text)
-                        .frame(width: 42, height: 42)
-                        .openfyGlass(Circle(), interactive: false)
                 }
             }
         } else {
@@ -594,7 +648,6 @@ private struct ThemeChromePreview: View {
                 previewTabItem(icon: "magnifyingglass", title: "Buscar", active: false)
                 previewTabItem(icon: "books.vertical", title: "Biblioteca", active: false)
                 previewTabItem(icon: "arrow.down.circle", title: "Descargas", active: false)
-                previewTabItem(icon: "gearshape", title: "Ajustes", active: false)
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 6)
@@ -606,7 +659,7 @@ private struct ThemeChromePreview: View {
         VStack(spacing: 2) {
             Image(systemName: icon)
                 .font(.caption.weight(active ? .semibold : .regular))
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 9, weight: active ? .semibold : .regular))
                 .lineLimit(1)
         }
@@ -646,7 +699,7 @@ private struct ThemeStyleCard: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xxs) {
-                        Text(style.displayName)
+                        Text(LocalizedStringKey(style.displayName))
                             .font(Theme.Typography.rowTitle.weight(.semibold))
                             .foregroundStyle(isClayActive && isSelected ? activeColors.accentText : activeColors.text)
                             .lineLimit(1)
@@ -661,7 +714,7 @@ private struct ThemeStyleCard: View {
                         }
                     }
 
-                    Text(style.description)
+                    Text(LocalizedStringKey(style.description))
                         .font(Theme.Typography.caption)
                         .foregroundStyle(activeColors.textMuted)
                         .lineLimit(2)

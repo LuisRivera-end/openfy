@@ -1,6 +1,6 @@
 # Fase 9 · Integración, QA y versión
 
-> **Responsable:** el orquestador (GPT Astra medium en Codex, con la skill `orquestacion-agentes-general`), sin Claude | **Apoyo:** GPT `gpt-6.1-terra` (QA visual), Muse Ember 1.1 MAX (revisión en frío), Gemini Hydrogen medium (documentación y Novedades) | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-9/openfy` | **Rama:** `codex/ios-paridad-f9`
+> **Responsable:** el orquestador (GPT Astra medium en Codex, con la skill `orquestacion-agentes-general`), sin Claude | **Apoyo:** GPT `gpt-6.1-terra` (QA visual), GPT `gpt-6.1-terra` high (revisión en frío), Gemini Hydrogen medium (documentación y Novedades) | **Worktree:** `C:/Users/lelie/.codex/worktrees/openfy-ios-9/openfy` | **Rama:** `codex/ios-paridad-f9`
 
 Antes de empezar, aplica las reglas comunes de [README.md](README.md). Solo la ejecuta el orquestador; ningún paso de versión o publicación empieza antes de superar la Puerta 2 y las pruebas del dueño en el iPhone.
 

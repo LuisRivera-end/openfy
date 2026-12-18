@@ -12,6 +12,7 @@ final class ScreenshotTests: XCTestCase {
         static let mostPlayed = "openfy.library.mostPlayed"
         static let lastSong = "openfy.library.lastSong"
         static let personalization = "openfy.settings.personalization"
+        static let playbackAppearance = "openfy.settings.playbackAppearance"
         static let equalizer = "openfy.settings.equalizer"
         static let backButton = "openfy.pageHeader.back"
         static let miniPlayer = "openfy.shell.miniPlayer"
@@ -205,7 +206,7 @@ final class ScreenshotTests: XCTestCase {
             let button = app.buttons[identifier]
             let destination: XCUIElement
             switch identifier {
-            case ShellID.tabLibrary: destination = app.buttons["Listas"]
+            case ShellID.tabLibrary: destination = app.buttons["openfy.library.favorites"]
             case ShellID.tabSearch: destination = app.buttons["Buscar Junior H"]
             case ShellID.tabDownloads: destination = app.buttons[ShellID.downloadsSettings]
             case ShellID.tabHome: destination = app.buttons[ShellID.homeSettings]
@@ -231,6 +232,23 @@ final class ScreenshotTests: XCTestCase {
                 button.exists && button.isSelected && destination.exists && destination.isHittable
             }) else {
                 failRequired("La pestaña \(name) no quedó seleccionada con su destino operativo", file: file, line: line)
+                return false
+            }
+            return true
+        }
+
+        func selectLibrarySection(_ title: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+            // At larger type sizes the final chips may be outside the horizontal viewport.
+            let sections = app.descendants(matching: .any).matching(identifier: "openfy.library.sections").firstMatch
+            let chip = sections.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+            for _ in 0..<3 {
+                if chip.exists && chip.isHittable { break }
+                guard sections.exists else { break }
+                sections.swipeLeft()
+            }
+            guard tap(chip, named: title, file: file, line: line) else { return false }
+            guard waitUntil({ chip.exists && chip.isSelected && chip.isHittable }) else {
+                failRequired("No quedó seleccionado el filtro \(title)", file: file, line: line)
                 return false
             }
             return true
@@ -338,6 +356,10 @@ final class ScreenshotTests: XCTestCase {
                         && (last.isHittable || (control.exists && control.isHittable))
                 }) {
                     shot("18-biblioteca-final", anchor: last)
+                    let menu = last.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Más opciones de ")).firstMatch
+                    if tap(menu, named: "Más opciones de la última canción") {
+                        shot("31-menu-cancion", anchor: app.buttons["Reproducir a continuación"])
+                    }
                 } else {
                     failRequired("Última canción fuera de la zona visible. Fila: \(last.exists ? last.frame : .zero), mini: \(dock.exists ? dock.frame : .zero)")
                 }
@@ -349,8 +371,8 @@ final class ScreenshotTests: XCTestCase {
         // 3. Playlist detail ("GYM")
         launch()
         if tapTab(ShellID.tabLibrary, named: "Biblioteca"),
-           tapLabel("Listas"),
-           tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Listas") {
+           selectLibrarySection("Playlists"),
+           tap(byIdentifier("openfy.library.playlist.screenshot-gym"), named: "GYM en Playlists") {
             shot("07-lista", anchor: app.navigationBars["GYM"])
             requireWithinWidth(app.navigationBars["GYM"], named: "Cabecera de GYM")
         }
@@ -363,12 +385,37 @@ final class ScreenshotTests: XCTestCase {
             requireWithinWidth(app.navigationBars["Más reproducidas"], named: "Cabecera de Más reproducidas")
         }
 
-        // 5. Downloads + Settings (via shell gear) + Equalizer
-        launch()
+        // 5. Both grids and populated downloads share one isolated launch.
+        launch(extraArguments: ["-openfyScreenshotCollections"])
+        if tapTab(ShellID.tabLibrary, named: "Biblioteca") {
+            for (section, subtitle, name) in [
+                ("Álbumes", "Álbum · ", "32-biblioteca-albumes"),
+                ("Artistas", "Artista · ", "33-biblioteca-artistas"),
+            ] {
+                guard selectLibrarySection(section) else { continue }
+                let cards = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", subtitle))
+                guard waitUntil({ cards.count >= 2 && cards.firstMatch.isHittable }) else {
+                    failRequired("Faltan tarjetas en la rejilla de \(section)")
+                    continue
+                }
+                shot(name, anchor: cards.firstMatch)
+            }
+        }
         if tapTab(ShellID.tabDownloads, named: "Descargas") {
+            let rowMenu = app.buttons["Opciones de descarga de Blinding Lights"]
+            let progress = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "Descargando 42 %")).firstMatch
+            if !waitUntil({ rowMenu.exists && rowMenu.isHittable && progress.exists }) {
+                failRequired("Faltan la descarga en curso, su progreso o su menú")
+            }
             shot("09-descargas", anchor: pageTitle("Descargas", route: "downloads.root"))
             if tap(byIdentifier(ShellID.downloadsSettings), named: "Ajustes desde Descargas") {
                 shot("10-ajustes", anchor: pageTitle("Ajustes", route: "downloads.settings"))
+                if tap(byIdentifier(ShellID.playbackAppearance), named: "Reproducción y apariencia") {
+                    let navigation = app.navigationBars["Reproducción y apariencia"]
+                    shot("30-reproduccion-apariencia", anchor: navigation)
+                    _ = tap(navigation.buttons.firstMatch, named: "Volver a Ajustes")
+                }
                 if tap(byIdentifier(ShellID.equalizer), named: "Ecualizador") {
                     shot("11-ecualizador", anchor: app.navigationBars["Ecualizador"])
                 }

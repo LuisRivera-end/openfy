@@ -408,7 +408,8 @@ final class PlaybackController: ObservableObject {
 
     func addToQueue(_ tracks: [Track]) {
         guard !tracks.isEmpty else { return }
-        editQueue { $0.insert(tracks, playNext: false) }
+        let playNext = store.defaults.string(forKey: "openfy.queuePlacement") == "next"
+        editQueue { $0.insert(tracks, playNext: playNext) }
     }
 
     func playNext(_ tracks: [Track]) {

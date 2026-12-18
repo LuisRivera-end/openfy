@@ -1,6 +1,6 @@
 # iOS con la filosofía Openfy: paridad de diseño y funciones con Android y Windows
 
-> **Categoría:** Plan · iOS | **Fecha:** 13/12/2026 (actualizado 16/12/2026) | **Estado:** Encargos listos; desarrollo en olas paralelas 1=(0, 1, 2, 3a), 2=(4, 5, 3b), 3=(6, 7, 8), 4=(9); el orden 0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8 → 9 es solo de integración | **Encargos por fase:** [`2026-12-13-ios-paridad/`](2026-12-13-ios-paridad/README.md) | **Orquestación:** skill `orquestacion-agentes-general`, sin Claude
+> **Categoría:** Plan · iOS | **Fecha:** 13/12/2026 (actualizado 17/12/2026) | **Estado:** Ola 1 integrada en `dev` mediante el PR #15 (`097d62b`); Puerta 1 aprobada; ola 2 en curso; Puerta 2 y comprobación física en iPhone pendientes. Desarrollo en olas paralelas 1=(0, 1, 2, 3a), 2=(4, 5, 3b), 3=(6, 7, 8), 4=(9); el orden 0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8 → 9 es solo de integración | **Encargos por fase:** [`2026-12-13-ios-paridad/`](2026-12-13-ios-paridad/README.md) | **Orquestación:** skill `orquestacion-agentes-general`, sin Claude
 
 ## Por qué
 
@@ -127,7 +127,7 @@ Cada fase indica: objetivo, archivos que puede tocar (escritura exclusiva), agen
 
 - **3a (ola 1, solo archivos nuevos):** componentes en `UI/Components/`: `OpenfySectionHeader` (título + «Ver todo»/recarga), `OpenfyCard` y `OpenfyTile`, `PlayCircleButton`, `IconCircleButton`, `OpenfyPill`, `CollectionHeader` (mosaico, título, meta, fila aleatorio · descargar · ⋯ + círculo de play, buscador de colección con filtro), `OpenfySheetMenu` (hoja inferior con filas icono + texto, sustituye a los menús contextuales), y `OpenfyType` con la escala de `android/.../ui/Theme.kt` (Inter empaquetada como en Android; Dynamic Type limitado a escalado proporcional). Tokens desde `Theme/ThemeTokens.swift` sin cambiar los valores generados. El registro de Inter en `ios/project.yml` (`UIAppFonts`) lo hace el **orquestador** en la misma rama, antes de integrarla; el agente de la 3a no toca `project.yml` ni el arnés de capturas (la galería la conecta y captura la fase 2 tras combinar la ola 1).
 - **3b (ola 2, con la Puerta 1 aprobada y la ola 1 integrada; en paralelo con 4 y 5):** Inicio (sin avatar; engranaje; acceso rápido igualado; deja el punto de inserción de la tarjeta de Recap para la fase 8), Buscar (campo arriba como Android con categorías Todo/Canciones/Artistas/Álbumes/Vídeos, estado vacío con recientes), Biblioteca (chips Canciones/Álbumes/Artistas/Playlists, Favoritas y Más reproducidas arriba), Ajustes (hub con descripción por fila, sin `insetGrouped`; nueva subpágina «Reproducción y apariencia»; Personalización con pestañas Tema/Logotipo/Fuente/Idioma y Clásico sin el subtítulo «Minimalista»), Descargas y Más escuchadas. Los menús ⋯ pasan a `OpenfySheetMenu` en `UI/SongActionsMenu.swift`.
-- **Agentes:** 3a Gemini Neon medium; 3b repartido por archivos: Neon (Inicio, Buscar), Muse Ember MAX (Ajustes, Descargas, cambios posicionales), GPT Astra (Biblioteca y menú de canción).
+- **Agentes:** 3a Gemini Neon medium; 3b repartido por archivos: Neon (Inicio, Buscar), GPT `gpt-6.1-terra` high (Ajustes, Descargas, cambios posicionales), GPT Astra (Biblioteca y menú de canción).
 
 ### Fase 4 · Álbum, artista y colecciones (ola 2, tras la Puerta 1)
 
@@ -143,12 +143,12 @@ Cada fase indica: objetivo, archivos que puede tocar (escritura exclusiva), agen
 
 ### Fase 6 · Big Picture, Escenas y motion art (ola 3; en integración integra en compartidos antes que la 7)
 
-- **Objetivo:** Big Picture a pantalla completa con controles que se ocultan, letras cinéticas y Escenas (Clásico/Escenas como en Android, `ui/MobileBigPicture.kt`, `ui/BigPictureScenes.kt`); motion art en el reproductor, la portada de álbum y la cabecera de artista (`AVPlayerLayer` en bucle, sin sonido). **Fuente del motion art:** iOS no tiene servidor; se resuelve con el endpoint de Apple Music desde el teléfono, portando la lógica de `server/utils/apple-motion.ts`, con caché en disco limitada (como `motion-cache/`, 1 GB) o, si el dueño lo prefiere, a través del PC vinculado. Ajustes: «Movimiento ambiente», «Portada animada», «Estilo de Big Picture». Sin descargar con datos móviles ni con «Ahorro de datos».
+- **Objetivo:** Big Picture a pantalla completa con controles que se ocultan, letras cinéticas y Escenas (Clásico/Escenas como en Android, `ui/MobileBigPicture.kt`, `ui/BigPictureScenes.kt`); motion art en el reproductor, la portada de álbum y la cabecera de artista (`AVPlayerLayer` en bucle, sin sonido). **Fuente del motion art:** decisión del dueño confirmada el 17/12: el teléfono consulta directamente Apple Music, portando la lógica de `server/utils/apple-motion.ts`, con caché local en disco limitada (como `motion-cache/`, 1 GB), sin requerir PC. Ajustes: «Movimiento ambiente», «Portada animada», «Estilo de Big Picture». Sin descargar con datos móviles ni con «Ahorro de datos».
 - **Agente:** GPT Astra medium + Gemini Neon medium (escenas).
 
 ### Fase 7 · Vídeos musicales (ola 3, en paralelo con 6 y 8; integración en compartidos después de la 6)
 
-- **Objetivo:** pestaña Vídeos en Buscar y sección en Artista; interruptor Canción/Vídeo en el reproductor y Big Picture; sincronía con el contrato `music-video-contract.json` (`shared/utils/music-video.ts` ↔ nuevo `Playback/MusicVideoSync.swift`). Necesita los formatos de vídeo del proveedor (`android/provider-js`, ya usados por Android): revisar con Muse qué expone y reutilizarlo sin cambiarlo. El vídeo se reproduce por streaming, nunca se escribe en disco.
+- **Objetivo:** pestaña Vídeos en Buscar y sección en Artista; interruptor Canción/Vídeo en el reproductor y Big Picture; sincronía con el contrato `music-video-contract.json` (`shared/utils/music-video.ts` ↔ nuevo `Playback/MusicVideoSync.swift`). Necesita los formatos de vídeo del proveedor (`android/provider-js`, ya usados por Android): revisar con GPT `gpt-6.1-terra` high qué expone y reutilizarlo sin cambiarlo. El vídeo se reproduce por streaming, nunca se escribe en disco.
 - **Agente:** GPT Astra medium.
 
 ### Fase 8 · Recap y Más escuchadas (ola 3, en paralelo con 6 y 7)
@@ -159,7 +159,7 @@ Cada fase indica: objetivo, archivos que puede tocar (escritura exclusiva), agen
 ### Fase 9 · Integración, QA y versión (ola 4)
 
 - Verificar que las fases 0 a 8 están combinadas en `dev` en el orden de integración 0 → 1 → 3a → 2 → 4 → 5 → 3b → 6 → 7 → 8, y repetir la CI de iOS sobre `dev`. Esta fase no combina las fases: comprueba la combinación.
-- QA visual (GPT terra) con las capturas de CI frente a `android-shots/`; revisión en frío (Muse Ember MAX) por fase.
+- QA visual (GPT terra) con las capturas de CI frente a `android-shots/`; revisión en frío (GPT `gpt-6.1-terra` high) por fase.
 - **Puerta 2 (dueño, bloqueante):** artifact con capturas reales de iOS, Android y Windows lado a lado.
 - iPhone físico (bloqueante, después de la Puerta 2): el dueño repite el recorrido del vídeo y prueba descargas sin conexión, Big Picture y vídeo. Lo pendiente en iPhone físico no se da por hecho desde el simulador.
 - Versión y publicación **solo tras** la Puerta 2 y las pruebas del dueño en el iPhone: `package.json`, entrada de Novedades en `shared/release-notes.json`, `docs/platforms/ios/ios-native.md` actualizado y publicación del `.ipa` con `gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true`.
@@ -189,7 +189,7 @@ El plan se ejecuta sin Claude, con GPT Astra en Codex:
 
 - **Orquestador:** GPT `gpt-6.3-astra` medium en Codex, con este archivo y la skill `orquestacion-agentes-general` como instrucciones. Crea cada worktree en `C:/Users/lelie/.codex/worktrees/openfy-ios-N/openfy` con la rama `codex/ios-paridad-fN`, revisa diffs, busca mojibake (`grep -rn "Ã\|Â\|â€"`), lanza la CI de iOS en la rama de la fase y hace el commit de la fase. Las ramas de una ola se desarrollan en paralelo y se combinan al cerrar la ola, en el orden de integración. Los agentes de fase no hacen commits ni tocan el índice.
 - Cada fase lleva su propio encargo en `docs/superpowers/plans/2026-12-13-ios-paridad/` (todas escritas), con las reglas comunes en su `README.md`.
-- Revisión en frío: Muse Ember 1.1 MAX.
+- Revisión en frío: GPT `gpt-6.1-terra` high, por decisión del dueño.
 - Si un modelo se queda sin cuota, se pausa esa fase y se avisa al dueño (regla vigente).
 
 ## Información que falta del iPhone
