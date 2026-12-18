@@ -1,32 +1,81 @@
 import SwiftUI
+import UIKit
 
 struct PlayerView: View {
     var makeDetail: (@MainActor (DetailModel.Target) -> DetailModel)? = nil
+    var onOpenBigPicture: (() -> Void)? = nil
+
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var mixSettings: MixSettings
     @EnvironmentObject private var library: LibraryRepository
+    @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var search: SearchModel
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
+
     @State private var mode: Mode = .art
-    @State private var tint: String?
+    @State private var navigationPath: [DetailModel.Target] = []
+    @State private var showOptionsMenu = false
+    @State private var menuPage: MenuPage = .main
+    @State private var pendingSheetAction: PendingSheetAction?
     @State private var playlistTarget: SongActionTarget?
+    @State private var shareTarget: ShareURLItem?
     @State private var showEqualizer = false
     @State private var actionError: String?
     @State private var notice: String?
     @State private var favoriteChanges = 0
+    @State private var coverDragOffset: CGFloat = 0
 
     private enum Mode { case art, lyrics, queue }
+
+    private enum MenuPage: Equatable {
+        case main
+        case sleepTimer
+        case artists
+    }
+
+    private enum PendingSheetAction {
+        case addToPlaylist(SongActionTarget)
+        case equalizer
+        case share(URL)
+        case airPlay
+        case navigate(DetailModel.Target)
+    }
+
+    /// Always-dark semantic tokens for the ambient player stage across all four themes and light/dark modes.
+    private var playerColors: OpenfyColors {
+        colors.isDark
+            ? colors
+            : OpenfyColors.resolve(
+                style: colors.style,
+                mode: .dark,
+                colorScheme: .dark,
+                selection: colors.style.supportsColor ? .custom(colors.seed) : nil
+            )
+    }
+
+    private var sheetBackground: Color {
+        colors.style == .glass ? colors.glassSolid : colors.surface
+    }
 
     private var scene: MixSceneSnapshot? {
         guard mode == .art else { return nil }
         if ScreenshotFixtures.mixScene != nil, playback.queue.count >= 2 {
-            let input = MixScene.DescribeInput(mode: "crossfade", durationSec: 6, planKind: "crossfade",
-                                               outgoing: nil, incoming: nil)
-            return MixSceneSnapshot(hostStart: 0, outgoing: playback.queue[1], incoming: playback.queue[0], input: input)
+            let input = MixScene.DescribeInput(
+                mode: "crossfade",
+                durationSec: 6,
+                planKind: "crossfade",
+                outgoing: nil,
+                incoming: nil
+            )
+            return MixSceneSnapshot(
+                hostStart: 0,
+                outgoing: playback.queue[1],
+                incoming: playback.queue[0],
+                input: input
+            )
         }
         guard let snapshot = playback.mixScene, MixScene.presents(snapshot.duration) else { return nil }
         return snapshot
@@ -35,54 +84,72 @@ struct PlayerView: View {
     private var replacesInfo: Bool { scene != nil && !reduceMotion }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             GeometryReader { proxy in
                 if let track = playback.current {
                     let target = actionTarget(track)
                     let context = playback.queueContext ?? track.album ?? (track.artistLine.isEmpty ? track.title : track.artistLine)
-                    let wide = proxy.size.width > proxy.size.height * 1.2
+                    let immersive = ImmersiveLayout.resolve(
+                        width: proxy.size.width,
+                        height: proxy.size.height,
+                        lyrics: mode == .lyrics
+                    )
+                    let isSplit = immersive == .split
+                    let wide = isSplit || proxy.size.width > proxy.size.height * 1.2
                     let compact = wide || proxy.size.height < 680 || typeSize.isAccessibilitySize
-                    let controlLimit: DynamicTypeSize = wide || proxy.size.height < 550 ? .xLarge : .accessibility1
-                    let layout = wide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 0))
-                    layout {
-                        VStack(spacing: 4) {
-                            header(target, context: context)
-                                .dynamicTypeSize(...controlLimit)
-                            center(track, context: context)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .mixAnchor(.stage)
-                                .clipped()
-                                .padding(.bottom, mode == .art || wide ? 0 : compact ? 8 : 16)
-                                .layoutPriority(-1)
+                    Group {
+                        if typeSize.isAccessibilitySize && mode == .art {
+                            ScrollView {
+                                playerStage(
+                                    track: track,
+                                    target: target,
+                                    context: context,
+                                    immersive: immersive,
+                                    wide: wide,
+                                    compact: compact,
+                                    size: proxy.size
+                                )
+                                .frame(minHeight: proxy.size.height)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                        } else {
+                            playerStage(
+                                track: track,
+                                target: target,
+                                context: context,
+                                immersive: immersive,
+                                wide: wide,
+                                compact: compact,
+                                size: proxy.size
+                            )
                         }
-                        controls(track, target: target, compact: compact, wide: wide)
-                            .mixHidden(wide && replacesInfo)
-                            .dynamicTypeSize(...controlLimit)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .layoutPriority(wide ? 0 : 1)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, proxy.size.width < 360 ? 12 : 20)
-                    .padding(.top, wide ? 0 : 14)
-                    .padding(.bottom, compact ? 2 : 14)
-                    .foregroundStyle(colors.text)
-                    .buttonStyle(.plain)
-                    .background { atmosphere(track) }
-                    .overlayPreferenceValue(MixAnchorKey.self) { anchors in
-                        mixOverlay(anchors, wide: wide)
-                    }
+                    .environment(\.openfyColors, playerColors)
                 }
             }
-            .allowsMediaRotation(playlistTarget == nil && !showEqualizer)
+            .allowsMediaRotation(playlistTarget == nil && !showEqualizer && !showOptionsMenu && shareTarget == nil)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: DetailModel.Target.self) { destination in
                 if let makeDetail {
                     DetailView(model: makeDetail(destination))
+                        .environment(\.openfyColors, colors)
                         .toolbar(.visible, for: .navigationBar)
                 }
             }
         }
-        .sheet(item: $playlistTarget) { AddToPlaylistSheet(target: $0) }
+        .sheet(isPresented: $showOptionsMenu, onDismiss: performPendingSheetAction) {
+            if let track = playback.current {
+                optionsSheet(track: track, target: actionTarget(track))
+            }
+        }
+        .sheet(item: $playlistTarget) { target in
+            AddToPlaylistSheet(target: target)
+                .environment(\.openfyColors, colors)
+        }
+        .sheet(item: $shareTarget) { item in
+            PlayerShareSheet(items: [item.url])
+                .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showEqualizer) {
             NavigationStack {
                 EqualizerView()
@@ -92,12 +159,23 @@ struct PlayerView: View {
                         }
                     }
             }
+            .environment(\.openfyColors, colors)
+            .tint(colors.accentText)
         }
         .alert("No se pudo guardar", isPresented: Binding(
-            get: { actionError != nil }, set: { if !$0 { actionError = nil } }
-        )) { Button("Aceptar", role: .cancel) {} } message: { Text(actionError ?? "") }
-        .onChange(of: playback.shuffleMode) { _, value in notice = "Aleatorio: \(value.playerValue)" }
-        .onChange(of: playback.repeatMode) { _, value in notice = value.playerValue }
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(actionError ?? "")
+        }
+        .onChange(of: playback.shuffleMode) { _, value in
+            notice = "Aleatorio: \(value.playerValue)"
+        }
+        .onChange(of: playback.repeatMode) { _, value in
+            notice = value.playerValue
+        }
         .sensoryFeedback(.selection, trigger: playback.shuffleMode)
         .sensoryFeedback(.selection, trigger: playback.repeatMode)
         .task(id: notice) {
@@ -107,6 +185,104 @@ struct PlayerView: View {
         }
     }
 
+    // MARK: - Main Stage Layout
+
+    @ViewBuilder
+    private func playerStage(
+        track: Track,
+        target: SongActionTarget,
+        context: String,
+        immersive: ImmersiveLayout,
+        wide: Bool,
+        compact: Bool,
+        size: CGSize
+    ) -> some View {
+        let horizontalPadding: CGFloat = size.width < 360 ? 16 : 24
+
+        Group {
+            if typeSize.isAccessibilitySize && mode != .art {
+                VStack(spacing: Theme.Spacing.sm) {
+                    center(track, context: context)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .layoutPriority(1)
+
+                    ScrollView {
+                        VStack(spacing: Theme.Spacing.sm) {
+                            header(context: playback.queueContext)
+                            controls(track, target: target, compact: compact, wide: wide)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: size.height * 0.55)
+                }
+            } else if immersive == .split {
+                VStack(spacing: Theme.Spacing.sm) {
+                    header(context: playback.queueContext)
+
+                    HStack(spacing: Theme.Spacing.lg) {
+                        VStack(spacing: Theme.Spacing.md) {
+                            artworkStage(track)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .mixAnchor(.stage)
+                                .clipped()
+                            controls(track, target: target, compact: true, wide: true)
+                                .mixHidden(replacesInfo)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        LyricsView(embedded: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                let layout = wide ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                    VStack(spacing: wide ? 4 : 8) {
+                        header(context: playback.queueContext)
+                        center(track, context: context)
+                            .frame(minHeight: typeSize.isAccessibilitySize && mode == .art ? 160 : 0)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .mixAnchor(.stage)
+                            .clipped()
+                            .padding(.bottom, mode == .art || wide ? 0 : (compact ? 8 : 12))
+                            .layoutPriority(-1)
+                    }
+
+                    controls(track, target: target, compact: compact, wide: wide)
+                        .mixHidden(wide && replacesInfo)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(wide ? 0 : 1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, wide ? 4 : 12)
+        .padding(.bottom, compact ? 4 : 12)
+        .foregroundStyle(playerColors.text)
+        .buttonStyle(.plain)
+        .background {
+            ZStack {
+                AmbientBackground(artwork: track.artwork, isPlaying: playback.isPlaying)
+                if mode != .art {
+                    playerColors.scrim
+                        .opacity(mode == .lyrics ? 0.18 : 0.24)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: mode)
+                }
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+        }
+        .overlayPreferenceValue(MixAnchorKey.self) { anchors in
+            mixOverlay(anchors, wide: wide)
+        }
+    }
+
+    // MARK: - Cruce (MixCrossSceneView)
+
     @ViewBuilder
     private func mixOverlay(_ anchors: [MixAnchor: Anchor<CGRect>], wide: Bool) -> some View {
         if let scene {
@@ -115,14 +291,19 @@ struct PlayerView: View {
                     let top = bounds[stage].minY
                     let bottom = wide ? bounds.size.height - 56 : bounds[buttons].minY
                     let area = CGRect(x: 0, y: top, width: bounds.size.width, height: max(1, bottom - top))
-                    MixCrossSceneView(snapshot: scene, slot: bounds[art], stage: area,
-                                      portrait: !wide, arrangement: ScreenshotFixtures.mixScene?.layout ?? mixSettings.layout,
-                                      frozen: ScreenshotFixtures.mixScene?.progress)
-                        .id(scene.hostStart)
+                    MixCrossSceneView(
+                        snapshot: scene,
+                        slot: bounds[art],
+                        stage: area,
+                        portrait: !wide,
+                        arrangement: ScreenshotFixtures.mixScene?.layout ?? mixSettings.layout,
+                        frozen: ScreenshotFixtures.mixScene?.progress
+                    )
+                    .id(scene.hostStart)
                     if wide && replacesInfo {
                         transport(size: 52)
                             .buttonStyle(.plain)
-                            .foregroundStyle(colors.text)
+                            .foregroundStyle(playerColors.text)
                             .frame(maxWidth: 380)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     }
@@ -131,297 +312,822 @@ struct PlayerView: View {
         }
     }
 
-    private func atmosphere(_ track: Track) -> some View {
-        ZStack {
-            colors.bg
-            if colors.usesSystemGlass {
-                if !reduceTransparency {
-                    GeometryReader { bounds in
-                        let side = max(bounds.size.width, bounds.size.height)
-                        // Use the cover's cache key and fallback, including late remote loads.
-                        ArtworkView(source: track.artwork, resolution: .large, cornerRadius: 0)
-                            .frame(width: side, height: side)
-                            .saturation(1.6)
-                            .blur(radius: 46, opaque: true)
-                            .position(x: bounds.size.width * 0.65, y: bounds.size.height / 2)
-                            .id(track.artwork)
-                            .transition(.opacity)
-                    }
-                    .clipped()
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: track.artwork)
-                    LinearGradient(stops: [
-                        .init(color: colors.bg.opacity(0.88), location: 0),
-                        .init(color: colors.bg.opacity(mode == .art ? 0.38 : 0.92), location: 0.34),
-                        .init(color: colors.bg.opacity(0.93), location: 0.64),
-                        .init(color: colors.bg.opacity(0.96), location: 1)
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                if let tint {
-                    let pigment = Color(openfyHex: tint)
-                    if reduceTransparency {
-                        pigment.opacity(0.12)
-                    } else {
-                        LinearGradient(stops: [
-                            .init(color: pigment.opacity(0.08), location: 0),
-                            .init(color: pigment.opacity(mode == .art ? 0.42 : 0.08), location: 0.32),
-                            .init(color: pigment.opacity(0.04), location: 0.64)
-                        ], startPoint: .top, endPoint: .bottom)
-                            .saturation(1.5)
-                    }
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-        .task(id: colors.usesSystemGlass ? track.artwork : nil) {
-            let source = colors.usesSystemGlass ? track.artwork : nil
-            let hex = await ClayTint.extractHex(fromArtwork: source)
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { tint = hex }
-        }
-    }
+    // MARK: - Header
 
-    private func actionTarget(_ track: Track) -> SongActionTarget {
-        if let record = library.songsById[track.songId] { return .record(record) }
-        if !track.isLocal, let song = search.songs.first(where: { $0.videoId == track.videoId }) {
-            return .youtube(song)
-        }
-        return .youtube(YouTubeSong(videoId: track.videoId, title: track.title, artists: track.artists,
-                                    album: track.album, artwork: track.artwork, duration: track.duration))
-    }
-
-    private func header(_ target: SongActionTarget, context: String) -> some View {
-        HStack(spacing: 8) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.down").frame(width: 44, height: 44).contentShape(Circle())
+    private func header(context: String?) -> some View {
+        let trimmedContext = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return HStack(spacing: Theme.Spacing.xs) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(playerColors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Circle())
             }
-            .openfyGlass(Circle(), interactive: true)
+            .buttonStyle(OpenfyPressButtonStyle())
             .accessibilityLabel("Cerrar reproductor")
 
             VStack(spacing: 1) {
                 if playback.isTransitionActive, scene == nil, let incoming = playback.current {
                     Text(playback.transitionLabel)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(colors.text)
+                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .foregroundStyle(playerColors.text)
                         .accessibilityLabel(Text("Mezclando con \(incoming.title)"))
                         .transition(reduceMotion ? .identity : .opacity)
-                } else {
-                    Text("Sonando ahora").font(.caption)
+                } else if trimmedContext.isEmpty {
+                    Text("Sonando ahora")
+                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .foregroundStyle(playerColors.text)
                         .transition(reduceMotion ? .identity : .opacity)
+                } else {
+                    Text("Reproduciendo desde")
+                        .openfyFont(.labelSmall)
+                        .foregroundStyle(playerColors.text.opacity(0.72))
+                        .transition(reduceMotion ? .identity : .opacity)
+                    Text(trimmedContext)
+                        .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                        .foregroundStyle(playerColors.text)
                 }
-                Text(context).font(.subheadline.weight(.semibold))
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: playback.isTransitionActive)
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
 
-            Menu {
-                SongActionsMenuContent(target: target, onAddToPlaylist: { playlistTarget = target },
-                                       onError: { actionError = $0 }, canNavigate: makeDetail != nil)
-                Divider()
-                timerMenu
-                Button("Abrir ecualizador", systemImage: "slider.horizontal.3") { showEqualizer = true }
+            Button {
+                openOptionsMenu()
             } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(playerColors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Circle())
             }
-            .openfyGlass(Circle(), interactive: true)
+            .buttonStyle(OpenfyPressButtonStyle())
             .accessibilityLabel("Opciones de la canción")
         }
     }
 
-    private var timerMenu: some View {
-        Menu {
-            ForEach([5, 15, 30, 45, 60], id: \.self) { minutes in
-                Button("\(minutes) min") { playback.setSleepTimer(minutes: minutes) }
-            }
-            Button("Al terminar la canción") { playback.setSleepAtTrackEnd() }
-            if playback.sleepTimerEnd != nil || playback.sleepAtTrackEnd {
-                Button("Cancelar temporizador", role: .destructive) { playback.cancelSleepTimer() }
-            }
-        } label: {
-            Label(timerTitle, systemImage: "timer")
-        }
-    }
-
-    private var timerTitle: String {
-        if let end = playback.sleepTimerEnd {
-            return "Temporizador · \(Theme.TimeFormat.mmss(max(0, end.timeIntervalSinceNow)))"
-        }
-        return playback.sleepAtTrackEnd ? "Temporizador · Al terminar la canción" : "Temporizador"
-    }
+    // MARK: - Center Stage
 
     private func center(_ track: Track, context: String) -> some View {
         ZStack(alignment: .top) {
             switch mode {
             case .art:
-                GeometryReader { bounds in
-                    let size = max(0, min(bounds.size.height - 16, bounds.size.width * 0.87))
-                    ArtworkView(source: track.artwork, resolution: .large, cornerRadius: colors.radii.art)
-                        .frame(width: size, height: size)
-                        .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
-                        .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.92)
-                        .mixAnchor(.art)
-                        .opacity(scene == nil ? 1 : 0)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: playback.isPlaying)
-                        .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
-                        .accessibilityHidden(true)
-                }
-            case .lyrics: LyricsView(embedded: true)
-            case .queue: QueueView(context: context)
+                artworkStage(track)
+            case .lyrics:
+                LyricsView(embedded: true)
+            case .queue:
+                QueueView(
+                    context: context,
+                    sheetColors: colors,
+                    onOpenCurrentOptions: { openOptionsMenu() }
+                )
             }
+
             if let notice {
-                Text(notice).font(.footnote.bold()).padding(10)
-                    .background(colors.surface, in: Capsule())
+                Text(notice)
+                    .font(OpenfyType.font(size: 13, weight: .semibold, relativeTo: .footnote))
+                    .foregroundStyle(playerColors.text)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(playerColors.surface.opacity(0.92), in: Capsule())
+                    .padding(.top, Theme.Spacing.xs)
                     .allowsHitTesting(false)
+                    .transition(reduceMotion ? .identity : .opacity)
             }
+
             if case let .failed(message) = playback.status {
-                Button { playback.play() } label: {
+                Button {
+                    playback.play()
+                } label: {
                     Label("\(message) Reintentar", systemImage: "arrow.clockwise")
-                        .font(.subheadline).padding(12).frame(minHeight: 44)
-                        .background(colors.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .openfyFont(.bodyMedium)
+                        .foregroundStyle(playerColors.text)
+                        .padding(.horizontal, Theme.Spacing.md)
+                        .padding(.vertical, Theme.Spacing.sm)
+                        .frame(minHeight: Theme.Size.minTouchTarget)
+                        .background(
+                            playerColors.surface.opacity(0.92),
+                            in: RoundedRectangle(cornerRadius: playerColors.radii.card, style: .continuous)
+                        )
                 }
+                .padding(.top, Theme.Spacing.xs)
             }
         }
     }
 
+    private func artworkStage(_ track: Track) -> some View {
+        GeometryReader { bounds in
+            let side = max(0, min(bounds.size.height - 20, bounds.size.width * 0.92))
+            ArtworkView(source: track.artwork, resolution: .large, cornerRadius: playerColors.radii.player)
+                .frame(width: side, height: side)
+                .shadow(color: playerColors.scrim.opacity(0.38), radius: 18, x: 0, y: 8)
+                .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.92)
+                .offset(y: coverDragOffset)
+                .mixAnchor(.art)
+                .opacity(scene == nil ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: playback.isPlaying)
+                .position(x: bounds.size.width / 2, y: bounds.size.height / 2)
+                .accessibilityHidden(true)
+                .gesture(
+                    DragGesture(minimumDistance: 24)
+                        .onChanged { drag in
+                            guard scene == nil else { return }
+                            if drag.translation.height > 0 && drag.translation.height > abs(drag.translation.width) {
+                                coverDragOffset = min(140, drag.translation.height * 0.65)
+                            }
+                        }
+                        .onEnded { drag in
+                            guard scene == nil else {
+                                coverDragOffset = 0
+                                return
+                            }
+                            let shouldDismiss = drag.translation.height > 85
+                                && drag.translation.height > abs(drag.translation.width) * 1.4
+                            if shouldDismiss {
+                                coverDragOffset = 0
+                                dismiss()
+                            } else if reduceMotion {
+                                coverDragOffset = 0
+                            } else {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                    coverDragOffset = 0
+                                }
+                            }
+                        }
+                )
+        }
+    }
+
+    // MARK: - Controls
+
     private func controls(_ track: Track, target: SongActionTarget, compact: Bool, wide: Bool) -> some View {
-        VStack(spacing: compact ? 0 : 8) {
+        VStack(spacing: compact ? 4 : 10) {
             metadata(track, target: target, compact: compact)
                 .mixHidden(replacesInfo)
-            PlayerProgress().id(track.songId)
-                .mixHidden(replacesInfo)
-            transport(size: wide ? 52 : compact ? 60 : 72)
+
+            WavyProgress(
+                position: playback.position,
+                duration: playback.duration,
+                isPlaying: playback.isPlaying,
+                compact: compact,
+                onSeek: { playback.seek(to: $0) }
+            )
+            .id(track.songId)
+            .mixHidden(replacesInfo)
+
+            transport(size: wide ? 54 : compact ? 60 : 72)
+                .padding(.vertical, compact ? 0 : 4)
                 .mixAnchor(.buttons)
-            HStack(spacing: 10) {
-                Image(systemName: "speaker.fill").accessibilityHidden(true)
-                SystemVolumeView().frame(height: 44)
-                Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
-            }
-            .font(.footnote)
-            .frame(height: 44)
-            HStack(spacing: 12) {
-                switchButton(.lyrics, "Letras", "quote.bubble")
-                AirPlayButton().frame(width: 52, height: 44)
-                    .openfyGlass(Capsule(), interactive: true)
-                    .accessibilityLabel("AirPlay")
-                switchButton(.queue, "Cola", "list.bullet")
-            }
+
+            actionRow
         }
     }
 
     private func metadata(_ track: Track, target: SongActionTarget, compact: Bool) -> some View {
         let favorite = library.favoriteIds.contains(track.songId)
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 0) {
+        return HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
-                    .font(compact ? .headline : .title2.bold())
-                    .lineLimit(2).minimumScaleFactor(0.85)
+                    .font(OpenfyType.font(
+                        size: compact ? 18 : 22,
+                        weight: .bold,
+                        relativeTo: compact ? .headline : .title2
+                    ))
+                    .foregroundStyle(playerColors.text)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.leading)
                     .accessibilityLabel(track.title)
-                if let artist = target.artistTarget, makeDetail != nil {
-                    let refs = artistRefs(target)
-                    if refs.count > 1 {
-                        Menu {
-                            ForEach(refs, id: \.self) { ref in
-                                if let id = ref.id {
-                                    NavigationLink(ref.name, value: DetailModel.Target.artist(id: id, name: ref.name))
-                                }
-                            }
-                        } label: { artistLabel(track.artistLine) }
-                    } else {
-                        NavigationLink(value: artist) { artistLabel(track.artistLine) }
-                    }
-                } else {
-                    Text(track.artistLine).lineLimit(1).padding(.top, 3)
-                }
+
+                artistLinksRow(track: track, target: target)
             }
-            .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
+
             Button {
-                do {
-                    switch target {
-                    case let .youtube(song): try library.toggleFavorite(song)
-                    case let .record(song): try library.toggleFavorite(id: song.id)
-                    }
-                    favoriteChanges += 1
-                } catch { actionError = libraryErrorMessage(error) }
+                toggleFavorite(target)
             } label: {
-                Image(systemName: favorite ? "heart.fill" : "heart").font(.title3)
-                    .foregroundStyle(favorite ? colors.accentText : colors.text)
-                    .frame(width: 44, height: 44).contentShape(Circle())
+                Image(systemName: favorite ? "heart.fill" : "heart")
+                    .font(.system(size: 23, weight: .medium))
+                    .foregroundStyle(favorite ? playerColors.accentText : playerColors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Circle())
             }
-            .openfyGlass(Circle(), interactive: true)
+            .buttonStyle(OpenfyPressButtonStyle())
             .accessibilityLabel(favorite ? "Quitar de favoritas" : "Añadir a favoritas")
+            .accessibilityAddTraits(favorite ? .isSelected : [])
             .sensoryFeedback(.selection, trigger: favoriteChanges)
         }
     }
 
-    private func artistRefs(_ target: SongActionTarget) -> [YouTubeArtistRef] {
-        let song: YouTubeSong?
-        switch target {
-        case .youtube(let remote): song = remote
-        case .record(let record):
-            song = try? JSONDecoder().decode(YouTubeSong.self, from: Data(record.metadata.utf8))
-        }
-        return (song?.artistRefs ?? []).filter { !($0.id ?? "").isEmpty && !$0.name.isEmpty }
-    }
+    @ViewBuilder
+    private func artistLinksRow(track: Track, target: SongActionTarget) -> some View {
+        let refs = artistRefs(target)
+        if makeDetail != nil, refs.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(Array(refs.enumerated()), id: \.offset) { index, ref in
+                        if let id = ref.id, !id.isEmpty {
+                            Button {
+                                navigationPath.append(.artist(id: id, name: ref.name))
+                            } label: {
+                                HStack(spacing: 2) {
+                                    Text(ref.name)
+                                        .openfyFont(.bodyMedium)
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .accessibilityHidden(true)
+                                }
+                                .foregroundStyle(playerColors.text.opacity(0.80))
+                                .frame(minHeight: Theme.Size.minTouchTarget)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Ir al artista \(ref.name)")
+                        } else {
+                            Text(ref.name)
+                                .openfyFont(.bodyMedium)
+                                .foregroundStyle(playerColors.text.opacity(0.80))
+                                .lineLimit(1)
+                        }
 
-    private func artistLabel(_ title: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title).lineLimit(1)
-            Image(systemName: "chevron.right").font(.caption)
+                        if index < refs.count - 1 {
+                            Text(", ")
+                                .openfyFont(.bodyMedium)
+                                .foregroundStyle(playerColors.text.opacity(0.80))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+            }
+            .frame(height: Theme.Size.minTouchTarget)
+            .padding(.vertical, -8)
+        } else if makeDetail != nil, let artist = target.artistTarget {
+            Button {
+                navigationPath.append(artist)
+            } label: {
+                HStack(spacing: 3) {
+                    Text(track.artistLine)
+                        .openfyFont(.bodyMedium)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(playerColors.text.opacity(0.80))
+                .frame(minHeight: Theme.Size.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -8)
+            .accessibilityLabel("Ir al artista \(track.artistLine)")
+        } else if !track.artistLine.isEmpty {
+            Text(track.artistLine)
+                .openfyFont(.bodyMedium)
+                .foregroundStyle(playerColors.text.opacity(0.80))
+                .lineLimit(1)
+                .padding(.top, 2)
         }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
     }
 
     private func transport(size: CGFloat) -> some View {
         HStack(spacing: 0) {
             PlayerModeButton(shuffle: true)
             Spacer(minLength: 0)
-            Button { playback.previous() } label: {
-                Image(systemName: "backward.fill").font(.system(size: 25))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+
+            Button {
+                playback.previous()
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(playerColors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(OpenfyPressButtonStyle())
             .accessibilityLabel("Anterior")
+
             Spacer(minLength: 0)
-            Button { playback.togglePlayPause() } label: {
-                Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: size * 0.44))
-                    .frame(width: size, height: size).contentShape(Circle())
-            }
-            .openfyGlass(Circle(), interactive: true)
-            .accessibilityLabel(playback.isPlaying ? "Pausar" : "Reproducir")
+
+            primaryPlayPauseButton(size: size)
+
             Spacer(minLength: 0)
-            Button { playback.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 25))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+
+            Button {
+                playback.next()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(playerColors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(OpenfyPressButtonStyle())
             .accessibilityLabel("Siguiente")
             .disabled(!playback.hasNext)
-            .opacity(playback.hasNext ? 1 : 0.45)
+            .opacity(playback.hasNext ? 1 : 0.4)
+
             Spacer(minLength: 0)
             PlayerModeButton(shuffle: false)
         }
     }
 
-    private func switchButton(_ destination: Mode, _ title: String, _ symbol: String) -> some View {
+    @ViewBuilder
+    private func primaryPlayPauseButton(size: CGFloat) -> some View {
+        ZStack {
+            if playback.status == .loading && !reduceMotion {
+                PlayerLoadingRing(color: playerColors.overlay, diameter: size + 8)
+            }
+
+            if playerColors.style == .clay {
+                PlayCircleButton(
+                    isPlaying: playback.isPlaying,
+                    size: size,
+                    useClayPebble: true,
+                    action: playback.togglePlayPause
+                )
+            } else {
+                Button {
+                    playback.togglePlayPause()
+                } label: {
+                    Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: size * 0.42, weight: .bold))
+                        .foregroundStyle(playerColors.scrim)
+                        .offset(x: playback.isPlaying ? 0 : 1.5)
+                        .frame(width: size, height: size)
+                        .background(Circle().fill(playerColors.overlay))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityLabel(playback.isPlaying ? "Pausar" : "Reproducir")
+            }
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            AirPlayButton()
+                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                .accessibilityLabel("AirPlay")
+
+            Spacer(minLength: 0)
+
+            actionToggleButton(.lyrics, title: "Letras", symbol: "quote.bubble")
+
+            if let onOpenBigPicture {
+                Button(action: onOpenBigPicture) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(playerColors.text)
+                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(OpenfyPressButtonStyle())
+                .accessibilityLabel("Big Picture")
+            }
+
+            actionToggleButton(.queue, title: "Cola", symbol: "list.bullet")
+        }
+        .padding(.bottom, 2)
+    }
+
+    /// Quiet destination toggle matching Android's bottom row with a single unified active dot indicator.
+    private func actionToggleButton(_ destination: Mode, title: String, symbol: String) -> some View {
         let selected = mode == destination
         return Button {
             mode = selected ? .art : destination
         } label: {
-            PlayerControlLabel(title: title, symbol: symbol)
-                .foregroundStyle(selected ? colors.accentText : colors.text)
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(selected ? playerColors.accentText : playerColors.text)
+                .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
                 .overlay(alignment: .bottom) {
-                    if selected { Capsule().frame(width: 18, height: 3).padding(.bottom, 3) }
+                    if selected {
+                        Circle()
+                            .fill(playerColors.accentText)
+                            .frame(width: 4.5, height: 4.5)
+                            .padding(.bottom, 3)
+                    }
                 }
+                .contentShape(Circle())
         }
-        .openfyGlass(Capsule(), interactive: true)
+        .buttonStyle(OpenfyPressButtonStyle())
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(selected ? "Mostrar portada" : "")
     }
+
+    // MARK: - Options Sheet Menu (OpenfySheetMenu)
+
+    private func openOptionsMenu() {
+        menuPage = .main
+        pendingSheetAction = nil
+        showOptionsMenu = true
+    }
+
+    @ViewBuilder
+    private func optionsSheet(track: Track, target: SongActionTarget) -> some View {
+        let content: OpenfySheetMenu = {
+            switch menuPage {
+            case .main:
+                return OpenfySheetMenu(
+                    header: OpenfySheetMenuHeader(
+                        title: track.title,
+                        subtitle: track.artistLine,
+                        artwork: .remote(track.artwork)
+                    ),
+                    items: mainMenuItems(track: track, target: target),
+                    dismissesSheet: true,
+                    scrollable: true
+                )
+            case .sleepTimer:
+                return OpenfySheetMenu(
+                    header: OpenfySheetMenuHeader(
+                        title: "Temporizador",
+                        subtitle: sleepTimerSubtitle ?? "Pausa la reproducción automáticamente"
+                    ),
+                    items: sleepTimerMenuItems(),
+                    dismissesSheet: true,
+                    scrollable: true
+                )
+            case .artists:
+                return OpenfySheetMenu(
+                    header: OpenfySheetMenuHeader(
+                        title: "Ir al artista",
+                        subtitle: track.title,
+                        artwork: .remote(track.artwork)
+                    ),
+                    items: artistSubmenuItems(target: target),
+                    dismissesSheet: true,
+                    scrollable: true
+                )
+            }
+        }()
+
+        content
+            .environment(\.openfyColors, colors)
+            .presentationDetents([.fraction(0.78), .large])
+            .presentationDragIndicator(.hidden)
+            .presentationCornerRadius(colors.radii.shell)
+            .presentationBackground(sheetBackground)
+    }
+
+    private func mainMenuItems(track: Track, target: SongActionTarget) -> [OpenfySheetMenuItem] {
+        var items: [OpenfySheetMenuItem] = []
+        let isFavorite = library.favoriteIds.contains(target.songId)
+
+        items.append(
+            OpenfySheetMenuItem(
+                id: "favorite",
+                title: isFavorite ? "Quitar de favoritas" : "Añadir a favoritas",
+                systemImage: isFavorite ? "heart.fill" : "heart",
+                role: isFavorite ? .accent : .standard
+            ) {
+                toggleFavorite(target)
+            }
+        )
+
+        if let playable = playableTrack(for: target) {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "play-next",
+                    title: "Reproducir a continuación",
+                    systemImage: "text.insert"
+                ) {
+                    playback.playNext([playable])
+                }
+            )
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "add-queue",
+                    title: "Añadir a la cola",
+                    systemImage: "text.append"
+                ) {
+                    playback.addToQueue([playable])
+                }
+            )
+        }
+
+        if target.canDownload {
+            items.append(contentsOf: downloadMenuItems(target: target))
+        }
+
+        if makeDetail != nil, let album = target.albumTarget {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "go-album",
+                    title: "Ir al álbum",
+                    systemImage: "opticaldisc"
+                ) {
+                    pendingSheetAction = .navigate(album)
+                }
+            )
+        }
+
+        if makeDetail != nil {
+            let refs = artistRefs(target)
+            if refs.count > 1 {
+                items.append(
+                    OpenfySheetMenuItem(
+                        id: "go-artist",
+                        title: "Ir al artista",
+                        systemImage: "person.circle",
+                        hasSubmenu: true,
+                        dismissOnTap: false
+                    ) {
+                        menuPage = .artists
+                    }
+                )
+            } else if let artist = target.artistTarget {
+                items.append(
+                    OpenfySheetMenuItem(
+                        id: "go-artist",
+                        title: "Ir al artista",
+                        systemImage: "person.circle"
+                    ) {
+                        pendingSheetAction = .navigate(artist)
+                    }
+                )
+            }
+        }
+
+        items.append(
+            OpenfySheetMenuItem(
+                id: "add-playlist",
+                title: "Añadir a playlist",
+                systemImage: "text.badge.plus"
+            ) {
+                pendingSheetAction = .addToPlaylist(target)
+            }
+        )
+
+        if !target.isLocal,
+           let id = target.videoId,
+           ListeningEntryCodec.isValidYouTubeVideoId(id),
+           let url = URL(string: "https://music.youtube.com/watch?v=\(id)") {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "share",
+                    title: "Compartir",
+                    systemImage: "square.and.arrow.up"
+                ) {
+                    pendingSheetAction = .share(url)
+                }
+            )
+        }
+
+        let timerActive = playback.sleepTimerEnd != nil || playback.sleepAtTrackEnd
+        items.append(
+            OpenfySheetMenuItem(
+                id: "sleep-timer",
+                title: "Temporizador",
+                subtitle: sleepTimerSubtitle,
+                systemImage: "timer",
+                role: timerActive ? .accent : .standard,
+                hasSubmenu: true,
+                dismissOnTap: false
+            ) {
+                menuPage = .sleepTimer
+            }
+        )
+
+        items.append(
+            OpenfySheetMenuItem(
+                id: "airplay",
+                title: "AirPlay",
+                systemImage: "airplayaudio"
+            ) {
+                pendingSheetAction = .airPlay
+            }
+        )
+
+        items.append(
+            OpenfySheetMenuItem(
+                id: "equalizer",
+                title: "Abrir ecualizador",
+                systemImage: "slider.horizontal.3"
+            ) {
+                pendingSheetAction = .equalizer
+            }
+        )
+
+        return items
+    }
+
+    private func downloadMenuItems(target: SongActionTarget) -> [OpenfySheetMenuItem] {
+        let state = library.downloads[target.songId]?.downloadState
+        switch state {
+        case nil, .removed, .removing:
+            return [
+                OpenfySheetMenuItem(id: "download", title: "Descargar", systemImage: "arrow.down.circle") {
+                    enqueueDownload(target)
+                }
+            ]
+        case .queued, .downloading:
+            return [
+                OpenfySheetMenuItem(id: "pause-download", title: "Pausar descarga", systemImage: "pause.circle") {
+                    downloads.pause(target.songId)
+                },
+                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
+                    downloads.remove(target.songId)
+                }
+            ]
+        case .paused:
+            return [
+                OpenfySheetMenuItem(id: "resume-download", title: "Reanudar descarga", systemImage: "play.circle") {
+                    downloads.resume(target.songId)
+                },
+                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
+                    downloads.remove(target.songId)
+                }
+            ]
+        case .verifying, .ready:
+            return [
+                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
+                    downloads.remove(target.songId)
+                }
+            ]
+        case .error:
+            return [
+                OpenfySheetMenuItem(id: "retry-download", title: "Reintentar descarga", systemImage: "arrow.clockwise") {
+                    downloads.retry(target.songId)
+                },
+                OpenfySheetMenuItem(id: "remove-download", title: "Eliminar descarga", systemImage: "trash", role: .destructive) {
+                    downloads.remove(target.songId)
+                }
+            ]
+        }
+    }
+
+    private func sleepTimerMenuItems() -> [OpenfySheetMenuItem] {
+        var items: [OpenfySheetMenuItem] = [
+            OpenfySheetMenuItem(
+                id: "timer-back",
+                title: "Volver",
+                systemImage: "chevron.left",
+                dismissOnTap: false
+            ) {
+                menuPage = .main
+            }
+        ]
+
+        for minutes in [5, 15, 30, 45, 60] {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "timer-\(minutes)",
+                    title: "\(minutes) min",
+                    systemImage: "clock"
+                ) {
+                    playback.setSleepTimer(minutes: minutes)
+                    notice = "Temporizador: \(minutes) min"
+                }
+            )
+        }
+
+        items.append(
+            OpenfySheetMenuItem(
+                id: "timer-track-end",
+                title: "Al terminar la canción",
+                systemImage: "music.note",
+                isChecked: playback.sleepAtTrackEnd
+            ) {
+                playback.setSleepAtTrackEnd()
+                notice = "Temporizador: al terminar la canción"
+            }
+        )
+
+        if playback.sleepTimerEnd != nil || playback.sleepAtTrackEnd {
+            items.append(
+                OpenfySheetMenuItem(
+                    id: "timer-cancel",
+                    title: "Cancelar temporizador",
+                    systemImage: "xmark.circle",
+                    role: .destructive
+                ) {
+                    playback.cancelSleepTimer()
+                    notice = "Temporizador cancelado"
+                }
+            )
+        }
+
+        return items
+    }
+
+    private func artistSubmenuItems(target: SongActionTarget) -> [OpenfySheetMenuItem] {
+        var items: [OpenfySheetMenuItem] = [
+            OpenfySheetMenuItem(
+                id: "artists-back",
+                title: "Volver",
+                systemImage: "chevron.left",
+                dismissOnTap: false
+            ) {
+                menuPage = .main
+            }
+        ]
+
+        for ref in artistRefs(target) {
+            if let id = ref.id, !id.isEmpty {
+                items.append(
+                    OpenfySheetMenuItem(
+                        id: "artist-\(id)",
+                        title: ref.name,
+                        systemImage: "person.circle"
+                    ) {
+                        pendingSheetAction = .navigate(.artist(id: id, name: ref.name))
+                    }
+                )
+            }
+        }
+        return items
+    }
+
+    private var sleepTimerSubtitle: String? {
+        if let end = playback.sleepTimerEnd {
+            return Theme.TimeFormat.mmss(max(0, end.timeIntervalSinceNow))
+        }
+        return playback.sleepAtTrackEnd ? "Al terminar la canción" : nil
+    }
+
+    private func performPendingSheetAction() {
+        guard let action = pendingSheetAction else { return }
+        pendingSheetAction = nil
+        switch action {
+        case let .addToPlaylist(target):
+            playlistTarget = target
+        case .equalizer:
+            showEqualizer = true
+        case let .share(url):
+            shareTarget = ShareURLItem(url: url)
+        case .airPlay:
+            AirPlayRoutePicker.present()
+        case let .navigate(destination):
+            navigationPath.append(destination)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func actionTarget(_ track: Track) -> SongActionTarget {
+        if let record = library.songsById[track.songId] { return .record(record) }
+        if !track.isLocal, let song = search.songs.first(where: { $0.videoId == track.videoId }) {
+            return .youtube(song)
+        }
+        return .youtube(
+            YouTubeSong(
+                videoId: track.videoId,
+                title: track.title,
+                artists: track.artists,
+                album: track.album,
+                artwork: track.artwork,
+                duration: track.duration
+            )
+        )
+    }
+
+    private func playableTrack(for target: SongActionTarget) -> Track? {
+        switch target {
+        case let .youtube(song): return Track(song: song)
+        case let .record(record): return record.track
+        }
+    }
+
+    private func toggleFavorite(_ target: SongActionTarget) {
+        do {
+            switch target {
+            case let .youtube(song): try library.toggleFavorite(song)
+            case let .record(song): try library.toggleFavorite(id: song.id)
+            }
+            favoriteChanges += 1
+        } catch {
+            actionError = libraryErrorMessage(error)
+        }
+    }
+
+    private func enqueueDownload(_ target: SongActionTarget) {
+        switch target {
+        case let .youtube(song):
+            downloads.enqueue(song)
+        case let .record(record):
+            downloads.enqueue(songId: record.id)
+        }
+    }
+
+    private func artistRefs(_ target: SongActionTarget) -> [YouTubeArtistRef] {
+        let song: YouTubeSong?
+        switch target {
+        case let .youtube(remote): song = remote
+        case let .record(record):
+            song = try? JSONDecoder().decode(YouTubeSong.self, from: Data(record.metadata.utf8))
+        }
+        return (song?.artistRefs ?? []).filter { !($0.id ?? "").isEmpty && !$0.name.isEmpty }
+    }
 }
+
+// MARK: - Shared Player Subcomponents
 
 struct PlayerControlLabel: View {
     let title: String
@@ -431,12 +1137,15 @@ struct PlayerControlLabel: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
-                Text(title).font(.caption.weight(.semibold))
+                    .font(.system(size: 14, weight: .semibold))
+                Text(title)
+                    .font(OpenfyType.font(size: 12, weight: .semibold, relativeTo: .caption))
             }
             .fixedSize()
             Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
         }
-        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+        .frame(minWidth: Theme.Size.minTouchTarget, maxWidth: .infinity, minHeight: Theme.Size.minTouchTarget)
         .contentShape(Capsule())
     }
 }
@@ -477,73 +1186,68 @@ struct PlayerModeButton: View {
                 if showTitle {
                     PlayerControlLabel(title: shuffle ? "Aleatorio" : "Repetir", symbol: symbol)
                 } else {
-                    Image(systemName: symbol).font(.system(size: 20, weight: .semibold))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: symbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                        .contentShape(Rectangle())
                 }
             }
             .overlay(alignment: .bottom) {
-                if active { Circle().frame(width: 5, height: 5).padding(.bottom, 3) }
+                if active {
+                    Circle()
+                        .fill(colors.accentText)
+                        .frame(width: 4.5, height: 4.5)
+                        .padding(.bottom, 3)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if shuffle && playback.shuffleMode == .smart {
-                    Image(systemName: "sparkles").font(.system(size: 12, weight: .bold)).padding(2)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 11, weight: .bold))
+                        .padding(2)
                 }
             }
             .foregroundStyle(active ? colors.accentText : colors.text)
         }
+        .buttonStyle(OpenfyPressButtonStyle())
         .accessibilityLabel(shuffle ? "Reproducción aleatoria" : "Repetir en reproductor ampliado")
         .accessibilityValue(shuffle ? playback.shuffleMode.playerValue : playback.repeatMode.playerValue)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
-private struct PlayerProgress: View {
-    @EnvironmentObject private var playback: PlaybackController
-    @Environment(\.openfyColors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var fraction: CGFloat? = nil
+private struct PlayerLoadingRing: View {
+    let color: Color
+    let diameter: CGFloat
+
+    @State private var spinning = false
 
     var body: some View {
-        let duration = playback.duration
-        let ratio = fraction ?? (duration > 0 ? CGFloat(min(1, max(0, playback.position / duration))) : 0)
-        let time = Double(ratio) * duration
-        VStack(spacing: -6) {
-            GeometryReader { bounds in
-                let width = max(1, bounds.size.width)
-                let height: CGFloat = fraction == nil ? 4 : 9
-                ZStack(alignment: .leading) {
-                    Capsule().fill(colors.text.opacity(0.5)).frame(height: height)
-                    Capsule().fill(colors.accentText).frame(width: ratio * width, height: height)
-                    if fraction != nil {
-                        Circle().fill(colors.accentText).frame(width: 14, height: 14)
-                            .offset(x: ratio * width - 7)
-                    }
+        Circle()
+            .trim(from: 0, to: 0.28)
+            .stroke(color.opacity(0.85), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .frame(width: diameter, height: diameter)
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .onAppear {
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) {
+                    spinning = true
                 }
-                .frame(width: width, height: 44, alignment: .leading)
-                .contentShape(Rectangle())
-                .animation(reduceMotion ? nil : .spring(duration: 0.18), value: fraction == nil)
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($fraction) { drag, state, _ in
-                        state = min(1, max(0, drag.location.x / width))
-                    }
-                    .onEnded { drag in
-                        let target = Double(min(1, max(0, drag.location.x / width))) * duration
-                        if duration > 0 { playback.seek(to: target) }
-                    })
             }
-            .frame(height: 44)
-            HStack {
-                Text(Theme.TimeFormat.mmss(time))
-                Spacer()
-                Text("-" + Theme.TimeFormat.mmss(duration - time))
-            }
-            .font(.caption.monospacedDigit())
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Posición de reproducción")
-        .accessibilityValue("\(Theme.TimeFormat.mmss(time)) de \(Theme.TimeFormat.mmss(duration))")
-        .accessibilityAdjustableAction { direction in
-            guard duration > 0 else { return }
-            playback.seek(to: min(duration, max(0, time + (direction == .increment ? 10 : -10))))
-        }
+            .accessibilityHidden(true)
     }
+}
+
+private struct ShareURLItem: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+private struct PlayerShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

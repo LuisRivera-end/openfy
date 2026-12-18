@@ -397,8 +397,20 @@ final class ScreenshotTests: XCTestCase {
         shot("13-minireproductor", anchor: mini)
         if tap(mini, named: "mini reproductor") {
             shot("14-reproductor-portada", anchor: element("Cerrar reproductor"))
-            if tapLabel("Letras") { shot("15-reproductor-letras", anchor: element("Letras")) }
-            if tapLabel("Cola") { shot("16-reproductor-cola", anchor: element("Cola")) }
+            if tapLabel("Letras") {
+                if waitUntil({ app.buttons["Letras"].isSelected }) {
+                    shot("15-reproductor-letras", anchor: app.descendants(matching: .any)["openfy.player.lyrics"])
+                } else {
+                    failRequired("Letras no quedó seleccionada")
+                }
+            }
+            if tapLabel("Cola") {
+                if waitUntil({ app.buttons["Cola"].isSelected }) {
+                    shot("16-reproductor-cola", anchor: app.descendants(matching: .any)["openfy.player.queue"])
+                } else {
+                    failRequired("Cola no quedó seleccionada")
+                }
+            }
             if tapLabel("Opciones de la canción") {
                 shot("17-reproductor-menu", anchor: element("Abrir ecualizador"))
             }
