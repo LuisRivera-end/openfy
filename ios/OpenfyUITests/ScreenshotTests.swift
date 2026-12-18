@@ -648,12 +648,28 @@ final class ScreenshotTests: XCTestCase {
         if tapTab(ShellID.tabSearch, named: "Buscar") {
             let videos = app.buttons["openfy.search.videos"]
             let categories = app.descendants(matching: .any).matching(identifier: "openfy.search.categories").firstMatch
-            for _ in 0..<3 {
-                if videos.exists && videos.isHittable { break }
-                guard categories.exists else { break }
-                categories.swipeLeft()
-            }
-            if tap(videos, named: "Vídeos en Buscar"),
+            let videosVisible: Bool = {
+                guard categories.waitForExistence(timeout: 8) else { return false }
+                let window = app.windows.firstMatch
+                for _ in 0..<12 {
+                    categories.swipeLeft()
+                    if waitUntil(timeout: 1, {
+                        guard window.exists, categories.exists, videos.exists else { return false }
+                        let frame = videos.frame
+                        let windowFrame = window.frame
+                        let categoriesFrame = categories.frame
+                        guard !frame.isEmpty, !windowFrame.isEmpty, !categoriesFrame.isEmpty else { return false }
+                        let center = CGPoint(x: frame.midX, y: frame.midY)
+                        return windowFrame.contains(center) && categoriesFrame.contains(center)
+                    }) {
+                        return true
+                    }
+                }
+                return false
+            }()
+            if !videosVisible {
+                failRequired("El botón Vídeos no quedó visible en el carrusel de categorías")
+            } else if tap(videos, named: "Vídeos en Buscar"),
                tapLabel("Buscar The Weeknd") {
                 let clip = app.buttons["openfy.search.video.4NRXx6U8ABQ"]
                 if waitUntil({ videos.exists && videos.isSelected && clip.exists && clip.isHittable }) {
